@@ -1267,6 +1267,171 @@ pub unsafe extern "C" fn rust_dom_dispatch(
     .as_ptr()
 }
 
+/// Where C++ puts a target of the composed path of an event: before or after the targets it already has.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum ComposedPathPosition {
+    Prepend,
+    Append,
+}
+
+/// Hands each target of the composed path of `event` to `add`, which puts it at `position` in `composed_path`.
+/// https://dom.spec.whatwg.org/#dom-event-composedpath
+///
+/// # Safety
+///
+/// The event must be live, `add` must not run script or change the event, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_event_composed_path(
+    event: &EventCell,
+    composed_path: *mut core::ffi::c_void,
+    add: unsafe extern "C" fn(
+        composed_path: *mut core::ffi::c_void,
+        target: RawEventTargetRef,
+        position: ComposedPathPosition,
+    ),
+) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    let event = unsafe { EventRef::from_cell(event, &main_thread) };
+    // NB: Each target is read from the path anew before it is handed to C++, which keeps it alive in the composed path.
+    let add = |target: EventTargetRef, position: ComposedPathPosition| {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { add(composed_path, target, position) };
+    };
+    // SAFETY: The event is alive, which keeps the targets of its path alive.
+    let invocation_target = |index: usize| unsafe { event.core().path().items()[index].invocation_target() };
+
+    // 1. Let composedPath be an empty list.
+    // 2. Let path be this’s path.
+    let path_size = event.core().path().items().len();
+
+    // 3. If path is empty, then return composedPath.
+    if path_size == 0 {
+        return;
+    }
+
+    // 4. Let currentTarget be this’s currentTarget attribute value.
+    // 5. Assert: currentTarget is an EventTarget object.
+    // NB: If path is not empty, then the event is being dispatched and will have a currentTarget.
+    // SAFETY: The event is alive, which keeps its currentTarget alive.
+    let current_target = unsafe { event.core().current_target() }.expect("an event with a path has a currentTarget");
+
+    // 6. Append currentTarget to composedPath.
+    add(current_target, ComposedPathPosition::Append);
+
+    // 7. Let currentTargetIndex be 0.
+    let mut current_target_index = 0;
+
+    // 8. Let currentTargetHiddenSubtreeLevel be 0.
+    // NB: The levels wrap as C++'s size_t did.
+    let mut current_target_hidden_subtree_level: usize = 0;
+
+    // 9. Let index be path’s size − 1.
+    // 10. While index is greater than or equal to 0:
+    for index in (0..path_size).rev() {
+        let (root_of_closed_tree, slot_in_closed_tree) = {
+            let item = &event.core().path().items()[index];
+            (item.root_of_closed_tree(), item.slot_in_closed_tree())
+        };
+
+        // 1. If path[index]'s root-of-closed-tree is true, then increase currentTargetHiddenSubtreeLevel by 1.
+        if root_of_closed_tree {
+            current_target_hidden_subtree_level = current_target_hidden_subtree_level.wrapping_add(1);
+        }
+
+        // 2. If path[index]'s invocation target is currentTarget, then set currentTargetIndex to index and break.
+        if invocation_target(index).as_ptr() == current_target.as_ptr() {
+            current_target_index = index;
+            break;
+        }
+
+        // 3. If path[index]'s slot-in-closed-tree is true, then decrease currentTargetHiddenSubtreeLevel by 1.
+        if slot_in_closed_tree {
+            current_target_hidden_subtree_level = current_target_hidden_subtree_level.wrapping_sub(1);
+        }
+
+        // 4. Decrease index by 1.
+    }
+
+    // 11. Let currentHiddenLevel and maxHiddenLevel be currentTargetHiddenSubtreeLevel.
+    let mut current_hidden_level = current_target_hidden_subtree_level;
+    let mut max_hidden_level = current_target_hidden_subtree_level;
+
+    // 12. Set index to currentTargetIndex − 1.
+    // 13. While index is greater than or equal to 0:
+    for index in (0..current_target_index).rev() {
+        let (root_of_closed_tree, slot_in_closed_tree) = {
+            let item = &event.core().path().items()[index];
+            (item.root_of_closed_tree(), item.slot_in_closed_tree())
+        };
+
+        // 1. If path[index]'s root-of-closed-tree is true, then increase currentHiddenLevel by 1.
+        if root_of_closed_tree {
+            current_hidden_level = current_hidden_level.wrapping_add(1);
+        }
+
+        // 2. If currentHiddenLevel is less than or equal to maxHiddenLevel, then prepend path[index]'s invocation
+        //    target to composedPath.
+        if current_hidden_level <= max_hidden_level {
+            add(invocation_target(index), ComposedPathPosition::Prepend);
+        }
+
+        // 3. If path[index]'s slot-in-closed-tree is true, then:
+        if slot_in_closed_tree {
+            // 1. Decrease currentHiddenLevel by 1.
+            current_hidden_level = current_hidden_level.wrapping_sub(1);
+
+            // 2. If currentHiddenLevel is less than maxHiddenLevel, then set maxHiddenLevel to currentHiddenLevel.
+            if current_hidden_level < max_hidden_level {
+                max_hidden_level = current_hidden_level;
+            }
+        }
+
+        // 4. Decrease index by 1.
+    }
+
+    // 14. Set currentHiddenLevel and maxHiddenLevel to currentTargetHiddenSubtreeLevel.
+    current_hidden_level = current_target_hidden_subtree_level;
+    max_hidden_level = current_target_hidden_subtree_level;
+
+    // 15. Set index to currentTargetIndex + 1.
+    // 16. While index is less than path’s size:
+    for index in current_target_index + 1..path_size {
+        let (root_of_closed_tree, slot_in_closed_tree) = {
+            let item = &event.core().path().items()[index];
+            (item.root_of_closed_tree(), item.slot_in_closed_tree())
+        };
+
+        // 1. If path[index]'s slot-in-closed-tree is true, then increase currentHiddenLevel by 1.
+        if slot_in_closed_tree {
+            current_hidden_level = current_hidden_level.wrapping_add(1);
+        }
+
+        // 2. If currentHiddenLevel is less than or equal to maxHiddenLevel, then append path[index]'s invocation
+        //    target to composedPath.
+        if current_hidden_level <= max_hidden_level {
+            add(invocation_target(index), ComposedPathPosition::Append);
+        }
+
+        // 3. If path[index]'s root-of-closed-tree is true, then:
+        if root_of_closed_tree {
+            // 1. Decrease currentHiddenLevel by 1.
+            current_hidden_level = current_hidden_level.wrapping_sub(1);
+
+            // 2. If currentHiddenLevel is less than maxHiddenLevel, then set maxHiddenLevel to currentHiddenLevel.
+            if current_hidden_level < max_hidden_level {
+                max_hidden_level = current_hidden_level;
+            }
+        }
+
+        // 4. Increase index by 1.
+    }
+
+    // 17. Return composedPath.
+}
+
 /// The "get the parent" of `target` given an event that is not being dispatched, whose path's first invocation target
 /// would be `origin`, for the C++ code that walks the path an event would take before it dispatches it.
 ///

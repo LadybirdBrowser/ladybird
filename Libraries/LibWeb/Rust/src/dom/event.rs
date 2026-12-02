@@ -118,6 +118,16 @@ impl EventPathItem {
     pub(super) fn invocation_target_in_shadow_tree(&self) -> bool {
         self.invocation_target_in_shadow_tree.get()
     }
+
+    #[inline(always)]
+    pub(super) fn root_of_closed_tree(&self) -> bool {
+        self.root_of_closed_tree.get()
+    }
+
+    #[inline(always)]
+    pub(super) fn slot_in_closed_tree(&self) -> bool {
+        self.slot_in_closed_tree.get()
+    }
 }
 
 /// The path of an event, as its core holds it: its items, and the touch target list of each, in buffers that Rust
@@ -352,6 +362,15 @@ impl EventCore {
     #[inline(always)]
     pub(super) fn set_related_target(&self, related_target: Option<EventTargetRef>) {
         self.related_target.set(related_target);
+    }
+
+    /// # Safety
+    ///
+    /// See [`EventCore::target`].
+    #[inline(always)]
+    pub(super) unsafe fn current_target(&self) -> Option<EventTargetRef> {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { EventTargetRef::from_member(&self.current_target) }
     }
 
     #[inline(always)]
