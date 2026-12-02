@@ -2074,9 +2074,10 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
     auto user_involvement = request.user_involvement;
     auto navigation_id = request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { request.navigation_id };
     auto navigation_timing_type = request.navigation_timing_type;
+    auto response_handled_as_a_download = result.response_handled_as_a_download;
 
     // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to run these steps:
-    queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*active_window()), GC::create_function<void()>(heap(), GC::captures(*this, url, source_allows_downloading, source_interface_origin, user_involvement, navigation_id, navigation_params, navigation_timing_type, output, completion_steps), [](LocalNavigable& self, auto& url, auto& source_allows_downloading, auto& source_interface_origin, auto& user_involvement, auto& navigation_id, NavigationParamsVariant& navigation_params, auto& navigation_timing_type, auto& output, auto& completion_steps) {
+    queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*active_window()), GC::create_function<void()>(heap(), GC::captures(*this, url, source_allows_downloading, source_interface_origin, user_involvement, navigation_id, navigation_params, navigation_timing_type, response_handled_as_a_download, output, completion_steps), [](LocalNavigable& self, auto& url, auto& source_allows_downloading, auto& source_interface_origin, auto& user_involvement, auto& navigation_id, NavigationParamsVariant& navigation_params, auto& navigation_timing_type, auto& response_handled_as_a_download, auto& output, auto& completion_steps) {
         // 1. If navigable's ongoing navigation no longer equals navigationId, then run completionSteps and abort these steps.
         // NB: A reload history job keeps the traversal marker while its document is populated.
         auto is_reload_traversal = navigation_timing_type == Bindings::NavigationTimingType::Reload && self.ongoing_navigation().has<Traversal>();
@@ -2138,6 +2139,12 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
             //          implementations do.
             if (WebDriver::BiDi::is_active())
                 WebDriver::BiDi::navigation_event(self, "browsingContext.navigationFailed"sv, navigation_id, error_url);
+        }
+
+        // NB: The UI process handled the response as a download, as step 5 or loading a document in step 6 does.
+        else if (response_handled_as_a_download) {
+            output->download_handled = true;
+            output->save_extra_document_state = false;
         }
 
         // 5. Otherwise, if navigationParams's response has a `Content-Disposition` header specifying the attachment

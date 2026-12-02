@@ -15,6 +15,7 @@
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
+#include <LibWebCommon/HTML/DocumentLoading.h>
 #include <LibWebCommon/HTML/EmbedderPolicy.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HTML/XFrameOptions.h>
@@ -130,6 +131,57 @@ bool NavigationLoader::response_may_be_shown_in_the_pdf_viewer() const
     return !supplied_type.has_value() || supplied_type->essence().is_one_of("application/pdf"sv, "text/pdf"sv, "unknown/unknown"sv, "application/unknown"sv);
 }
 
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
+// NB: Whether the response is handled as a download, if the UI process can tell before reading the response's body.
+bool NavigationLoader::response_is_handled_as_a_download() const
+{
+    auto const* navigation_params = result().navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    if (!navigation_params || navigation_params->response.body.has<Empty>())
+        return false;
+    auto const& response = navigation_params->response;
+    auto header_list = HTTP::HeaderList::create(response.headers);
+
+    // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to run these
+    //    steps:
+    //    5. Otherwise, if navigationParams's response has a `Content-Disposition` header specifying the attachment
+    //       disposition type, then: [...]
+    if (HTTP::parse_content_disposition(*header_list).is_attachment)
+        return true;
+
+    //    6. Otherwise, if navigationParams's response's status is not 204 and is not 205, then set entry's document
+    //       state's document to the result of loading a document given navigationParams, sourceSnapshotParams, and
+    //       entry's document state's initiator origin.
+    if (response.status == 204 || response.status == 205)
+        return false;
+
+    // NB: The process creating the document decides whether a body it has yet to read is empty.
+    auto const* body = response.body.get_pointer<ByteBuffer>();
+    auto is_error_response_to_a_top_level_navigation = m_navigable && m_navigable->is_top_level_traversable() && response.status >= 400 && response.status <= 599;
+    if (is_error_response_to_a_top_level_navigation && (!body || body->is_empty()))
+        return false;
+
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#loading-a-document
+    // 1. Let type be the computed type of navigationParams's response.
+    auto resource_header = body ? Optional<ReadonlyBytes> { body->bytes() } : Optional<ReadonlyBytes> {};
+    auto type = Web::HTML::computed_type_of_a_navigation_response(*header_list, resource_header);
+    if (!type.has_value())
+        return false;
+
+    // 2. If the user agent has been configured to process resources of the given type using some mechanism other than
+    //    rendering the content in a navigable, then skip this step.
+    //    Otherwise, if the type is one of the following types: [...]
+    if (Web::HTML::document_loading_algorithm_for_type(*type).has_value())
+        return false;
+
+    // 4. Otherwise, the document's type is such that the resource will not affect navigationParams's navigable, e.g.,
+    //    because the resource is to be handed to an external application or because it is an unknown type that will be
+    //    processed by handle as a download. Hand-off to external software given navigationParams's response,
+    //    navigationParams's navigable, navigationParams's final sandboxing flag set, sourceSnapshotParams's has
+    //    transient activation, and initiatorOrigin.
+    // AD-HOC: No external software takes responses, so the response is handled as a download, as an attachment is.
+    return true;
+}
+
 static Web::HTML::NavigationResponseBodyHandle* response_body_handle(Web::HTML::NavigationPopulationResult& result)
 {
     if (!result.navigation_params.has<Web::HTML::NavigationParamsDescriptor>())
@@ -183,6 +235,11 @@ bool NavigationLoader::attempt_to_populate_the_history_entrys_document(Canonical
     m_entry = entry;
     m_navigable = navigable.make_weak_ptr();
     m_population_page = population_page;
+    // NB: The source document can be gone by now, which leaves the navigation's initiator origin.
+    if (source.has_value())
+        m_source_origin = source->client_context->origin;
+    else if (m_request.source_snapshot_params.fetch_client.has_value())
+        m_source_origin = m_request.history_entry.document_state.initiator_origin;
     m_redirects_update_entry = redirects_update_entry;
     m_population_completion_steps = move(completion_steps);
     m_navigation_params_creation = population_page.start_creating_navigation_params(navigable, m_request, source, allow_POST, may_read_local_file, [weak_this = make_weak_ptr()](Web::HTML::NavigationPopulationResult result) {
@@ -218,6 +275,7 @@ void NavigationLoader::did_create_navigation_params(Web::HTML::NavigationPopulat
 
     if (population_page.handle_navigation_response_as_a_download(*this)) {
         m_handled_response_as_a_download = true;
+        m_result->response_handled_as_a_download = true;
         m_result->navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response.body = Empty {};
         complete_population(population_page);
         return;

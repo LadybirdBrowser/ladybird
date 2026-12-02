@@ -77,6 +77,7 @@ struct NavigationPopulationResult {
     // The origin the UI process gives the PDF viewer, if the process creating the document shows the response in it.
     Optional<URL::Origin> pdf_viewer_origin {};
     Optional<CrossProcessId> document_id {};
+    bool response_handled_as_a_download { false };
 };
 
 struct HistoryNavigationPopulation {

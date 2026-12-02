@@ -80,6 +80,7 @@ public:
         bool requests_oac { false };
     };
     Optional<ResponseDocument> response_document() const;
+    bool response_is_handled_as_a_download() const;
     void set_document(CanonicalDocument const&, CanonicalNavigable const&);
 
     using PopulationCompletionSteps = Function<void(RefPtr<WebContentPage>)>;
@@ -92,6 +93,8 @@ public:
     RefPtr<CanonicalDocument> take_populated_document();
     bool handled_response_as_a_download() const { return m_handled_response_as_a_download; }
     void cancel();
+    // The origin of the document that started the navigation, if any.
+    Optional<URL::Origin> const& source_origin() const { return m_source_origin; }
 
     // Building the response's descriptor left the end of its WebDriver BiDi events, in the context given, to the
     // process that takes the result. The loader reports that end as a fetch error if it lets go of the response first.
@@ -168,6 +171,7 @@ private:
     WeakPtr<CanonicalNavigable> m_navigable;
     RefPtr<CanonicalSessionHistoryEntry> m_entry;
     RefPtr<WebContentPage> m_population_page;
+    Optional<URL::Origin> m_source_origin;
     RedirectsUpdateEntry m_redirects_update_entry { RedirectsUpdateEntry::Yes };
     RefPtr<CanonicalDocumentState> m_document_state;
     RefPtr<CanonicalDocument> m_populated_document;

@@ -117,8 +117,7 @@ public:
     // Takes the text directive user activation of the active document of the navigable, which this page hosts. The
     // steps get false if the page closes first.
     void take_text_directive_user_activation(Web::HTML::CrossProcessId navigable_id, Function<void(bool)> steps);
-    // Handles a navigation's response as a download if it is an attachment that RequestServer holds the body of. Returns
-    // whether it did, in which case the navigation creates no document.
+    // Returns whether the response was handled as a download.
     bool handle_navigation_response_as_a_download(NavigationLoader&);
     // Starts creating the navigation params of a navigation of the navigable, from the source document that the request's
     // fetch client names. Returns null if the request names one and the source is not given.
