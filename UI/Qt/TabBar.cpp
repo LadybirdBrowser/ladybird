@@ -353,6 +353,24 @@ static HorizontalTabEndRoom settled_horizontal_tab_end_room(int index, int count
     return { index == 0 ? static_cast<qreal>(HORIZONTAL_TAB_END_ROOM) : 0, index == count - 1 ? static_cast<qreal>(HORIZONTAL_TAB_END_ROOM) : 0 };
 }
 
+static int qt_horizontal_scroll_offset(QTabBar const& tab_bar)
+{
+    // NB: QTabBar scrolls the strip to reveal the selected tab even with its scroll buttons disabled. Its tab
+    //     rectangles include that shift. We use the first tab's position to recover the unscrolled layout so we can
+    //     apply our own scroll offset.
+    return max(0, -tab_bar.tabRect(0).left());
+}
+
+static QRect horizontal_tab_rect_in_strip(QTabBar const& tab_bar, int index)
+{
+    return tab_bar.tabRect(index).translated(qt_horizontal_scroll_offset(tab_bar), 0);
+}
+
+static int horizontal_tab_at_strip_position(QTabBar const& tab_bar, QPoint position_in_strip)
+{
+    return tab_bar.tabAt(position_in_strip - QPoint(qt_horizontal_scroll_offset(tab_bar), 0));
+}
+
 // How much of its padding a horizontal tab keeps, from all of it at the padded width down to none at the minimum width.
 static qreal horizontal_tab_padding_scale(QRectF const& rect, HorizontalTabEndRoom end_room)
 {
@@ -1991,7 +2009,7 @@ void TabBar::update_layout_animation()
     HashMap<Tab const*, HorizontalTabEndRoom> target_end_rooms;
     for (int index = 0; index < count(); ++index) {
         if (auto* tab = m_tab_widget->tab(index)) {
-            targets.set(tab, tabRect(index));
+            targets.set(tab, horizontal_tab_rect_in_strip(*this, index));
             target_end_rooms.set(tab, settled_horizontal_tab_end_room(index, count()));
         }
     }
@@ -2711,7 +2729,7 @@ bool TabBar::pinned_tabs_are_tiles() const
 QRect TabBar::visual_tab_rect(int index) const
 {
     if (tab_layout() == TabLayout::Horizontal)
-        return tabRect(index).translated(-m_scroll_offset, 0).adjusted(0, HORIZONTAL_TAB_TOP_INSET, 0, 0);
+        return horizontal_tab_rect_in_strip(*this, index).translated(-m_scroll_offset, 0).adjusted(0, HORIZONTAL_TAB_TOP_INSET, 0, 0);
 
     if (index < 0 || index >= count())
         return {};
@@ -2742,7 +2760,7 @@ int TabBar::tab_index_at(QPoint const& position) const
     if (tab_layout() == TabLayout::Horizontal) {
         if (position.x() < 0 || position.x() >= width())
             return -1;
-        auto index = tabAt(position + QPoint(m_scroll_offset, 0));
+        auto index = horizontal_tab_at_strip_position(*this, position + QPoint(m_scroll_offset, 0));
         // NB: The room for the selected tab's foot at either end of the strip is not part of the tab, so a press there
         //     drags the window, as one elsewhere on the empty strip does.
         if (index >= 0) {
@@ -2806,7 +2824,7 @@ bool TabBar::vertical_tabs_are_on_right() const
 int TabBar::max_scroll_offset() const
 {
     if (tab_layout() == TabLayout::Horizontal)
-        return count() > 0 ? max(0, tabRect(count() - 1).right() + 1 - width()) : 0;
+        return count() > 0 ? max(0, horizontal_tab_rect_in_strip(*this, count() - 1).right() + 1 - width()) : 0;
     auto region = pinned_region();
     return max(0, (2 * VERTICAL_TAB_BAR_END_ROOM) + region.height + ((count() - region.count) * VERTICAL_TAB_HEIGHT) - height());
 }
@@ -2829,7 +2847,7 @@ void TabBar::ensure_tab_visible(int index)
 
     if (tab_layout() == TabLayout::Horizontal) {
         // A tab scrolled into view clears the fade at the end it comes from, unless it is the first or the last.
-        auto tab_rect = tabRect(index);
+        auto tab_rect = horizontal_tab_rect_in_strip(*this, index);
         auto left = tab_rect.left() - (index > 0 ? HORIZONTAL_TAB_STRIP_FADE_WIDTH : 0);
         auto right = tab_rect.right() + 1 + (index < count() - 1 ? HORIZONTAL_TAB_STRIP_FADE_WIDTH : 0);
         if (left < m_scroll_offset)
