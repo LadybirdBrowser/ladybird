@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A query for a bound object answers that object.
+    function boundObjects() {
+        const gl = document.createElement("canvas").getContext("webgl2");
+
+        // NB: The texture is created first, so that GL gives the buffer the same name that the texture has as a WebGL
+        //     object, and a query that answered the GL name would answer the texture.
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+        const sampler = gl.createSampler();
+        gl.bindSampler(0, sampler);
+
+        const boundBuffer = gl.getVertexAttrib(0, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING);
+        println(`VERTEX_ATTRIB_ARRAY_BUFFER_BINDING is the buffer: ${boundBuffer === buffer}`);
+        println(`VERTEX_ATTRIB_ARRAY_BUFFER_BINDING of an unused attribute: ${gl.getVertexAttrib(1, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING)}`);
+        println(`SAMPLER_BINDING is the sampler: ${gl.getParameter(gl.SAMPLER_BINDING) === sampler}`);
+
+        gl.deleteBuffer(boundBuffer);
+        println(`the buffer is deleted: ${!gl.isBuffer(buffer)}`);
+        println(`the texture is not: ${gl.isTexture(texture)}`);
+        println(`VERTEX_ATTRIB_ARRAY_BUFFER_BINDING after deleting the buffer: ${gl.getVertexAttrib(0, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING)}`);
+
+        gl.bindSampler(0, null);
+        println(`SAMPLER_BINDING after unbinding: ${gl.getParameter(gl.SAMPLER_BINDING)}`);
+        gl.bindSampler(0, sampler);
+        gl.deleteSampler(sampler);
+        println(`SAMPLER_BINDING after deleting the sampler: ${gl.getParameter(gl.SAMPLER_BINDING)}`);
+
+        const transformFeedback = gl.createTransformFeedback();
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, transformFeedback);
+        println(
+            `TRANSFORM_FEEDBACK_BINDING is the transform feedback object: ${gl.getParameter(gl.TRANSFORM_FEEDBACK_BINDING) === transformFeedback}`
+        );
+        gl.deleteTransformFeedback(transformFeedback);
+        println(`TRANSFORM_FEEDBACK_BINDING after deleting it: ${gl.getParameter(gl.TRANSFORM_FEEDBACK_BINDING)}`);
+    }
+
+    // A buffer that is deleted while a vertex array object that is not bound uses it stays in use there, even once
+    // GL gives its name to another buffer.
+    function deletedBufferOfVertexArrayObject() {
+        const gl = document.createElement("canvas").getContext("webgl2");
+
+        const vertexArray = gl.createVertexArray();
+        gl.bindVertexArray(vertexArray);
+        const deletedBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, deletedBuffer);
+        gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+
+        gl.bindVertexArray(null);
+        gl.deleteBuffer(deletedBuffer);
+        const newBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, newBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, 16, gl.STATIC_DRAW);
+
+        gl.bindVertexArray(vertexArray);
+        const boundBuffer = gl.getVertexAttrib(0, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING);
+        println(`the vertex array object uses the deleted buffer: ${boundBuffer === deletedBuffer}`);
+        println(`the vertex array object does not use the new buffer: ${boundBuffer !== newBuffer}`);
+    }
+
+    test(() => {
+        boundObjects();
+        deletedBufferOfVertexArrayObject();
+    });
+</script>
