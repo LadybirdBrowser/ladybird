@@ -1,0 +1,10 @@
+Ladybird compares the value on release with the value at the start of
+the pending pointer edit. Chromium 158.0.8127.89 and Firefox 151.0
+committed 9 on the key step and 5 on release after the thumb returned
+to its starting value. WebKit 26.5 ignored the key during the drag.
+
+Blink tracks the first edit with SetValueBeforeFirstUserEditIfNotSet
+and dispatches through DispatchFormControlChangeEvent. Gecko compares
+against mFocusedValue in HTMLInputElement::FireChangeEventIfNeeded.
+WebKit handles keys in RangeInputType::handleKeydownEvent and commits
+the thumb through dispatchFormControlChangeEvent.
