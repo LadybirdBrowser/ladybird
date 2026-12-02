@@ -1,0 +1,18 @@
+Ladybird exposes the range input’s effective value and bounds, with the
+HTML step as its minimum increment. On Linux, Chromium 149.0.7827.0,
+Firefox 151.0 and WebKitGTK 2.53.3 all reported 25 for a slider from 5
+to 85 with step 5. With default bounds, all three reported 50 in a range
+from 0 to 100. Their default minimum increments were 0, 1 and 5
+respectively.
+
+Chromium’s AXPlatformNodeAuraLinux::GetGTypeInterfaceMask enables
+AtkValue, which GetCurrentValue reads. Gecko’s getCurrentValueCB and
+getMinimumIncrementCB read the accessible’s values. WebKitGTK’s
+AccessibilityObjectAtspi::currentValue() reads valueForRange(), and
+setCurrentValue() updates the control.
+
+An accessibility write that changes the value dispatches input and
+change, including when a different control has focus. Chromium and
+Firefox both dispatched those events on an AT-SPI write from 25 to 40.
+In WebKit source, AccessibilitySlider::setValue() passes
+DispatchInputAndChangeEvent to the input when its value differs.
