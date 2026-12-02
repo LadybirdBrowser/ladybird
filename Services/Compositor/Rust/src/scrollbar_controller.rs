@@ -191,8 +191,9 @@ impl ScrollbarController {
 
         self.scrollbars = scrollbars.to_vec();
         self.visibilities = visibilities;
-        self.hovered_scrollbar_index =
-            hovered_scrollbar_identity.and_then(|identity| find_scrollbar_index(&self.scrollbars, &identity));
+        self.hovered_scrollbar_index = hovered_scrollbar_identity
+            .and_then(|identity| find_scrollbar_index(&self.scrollbars, &identity))
+            .filter(|&index| !self.scrollbars[index].ignores_pointer_input);
         self.captured_scrollbar_index =
             captured_scrollbar_identity.and_then(|identity| find_scrollbar_index(&self.scrollbars, &identity));
         if self.captured_scrollbar_index.is_none() {
@@ -244,7 +245,7 @@ impl ScrollbarController {
         position: FloatPoint,
     ) -> Option<usize> {
         for (i, scrollbar) in self.scrollbars.iter().enumerate().rev() {
-            if scrollbar.scroller_stable_node_id.is_none() || !self.is_shown(i) {
+            if scrollbar.ignores_pointer_input || scrollbar.scroller_stable_node_id.is_none() || !self.is_shown(i) {
                 continue;
             }
             if async_scroll_tree
@@ -700,5 +701,26 @@ mod tests {
         controller.set_hovered_scrollbar(Some(0));
         controller.update_visibility(&snapshot, fade_start + OverlayFade::DURATION);
         assert!(!controller.is_shown(0));
+    }
+
+    #[test]
+    fn a_hovered_scrollbar_that_stops_taking_pointer_input_is_no_longer_hovered() {
+        let scrollbar = AsyncScrollbar {
+            scroll_node_index: VISUAL_VIEWPORT_NODE_INDEX,
+            track_rect: IntRect::new(90, 0, 10, 100),
+            expanded_gutter_rect: IntRect::new(86, 0, 14, 100),
+            vertical: true,
+            ..Default::default()
+        };
+        let mut controller = ScrollbarController::new(false);
+        controller.set_scrollbars(std::slice::from_ref(&scrollbar));
+        controller.set_hovered_scrollbar(Some(0));
+        assert!(controller.is_expanded(0));
+
+        controller.set_scrollbars(&[AsyncScrollbar {
+            ignores_pointer_input: true,
+            ..scrollbar
+        }]);
+        assert!(!controller.is_expanded(0));
     }
 }

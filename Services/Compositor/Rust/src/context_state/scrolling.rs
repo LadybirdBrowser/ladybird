@@ -1421,4 +1421,66 @@ mod tests {
             assert_eq!(pressed.scrollbar_dragged_by_compositor.is_some(), !scrolls_viewport);
         }
     }
+
+    // A scrollbar the main thread wouldn't hit test (an inert scroller's, e.g.) is given to the compositor only to fade.
+    #[test]
+    fn a_scrollbar_that_takes_no_pointer_input_is_not_hovered() {
+        for kind in [AsyncScrollNodeKind::Viewport, AsyncScrollNodeKind::Element] {
+            let mut test = WheelTest::new(kind);
+            let scrolls_viewport = kind == AsyncScrollNodeKind::Viewport;
+            test.context.scrollbar_controller = ScrollbarController::new(true);
+            test.context.scrollbar_controller.set_scrollbars(&[AsyncScrollbar {
+                scroller_stable_node_id: Some(scroller_of_kind(kind)),
+                scroll_node_index: test.node_index,
+                context: ContextRef {
+                    spatial: VISUAL_VIEWPORT_NODE_INDEX,
+                    clip: ClipNodeIndex::NONE,
+                    effect: EffectNodeIndex::NONE,
+                },
+                thumb_rect: IntRect::new(90, 0, 10, 25),
+                track_rect: IntRect::new(90, 0, 10, 100),
+                expanded_gutter_rect: IntRect::new(86, 0, 14, 100),
+                expanded_thumb_rect: IntRect::new(88, 0, 12, 25),
+                scroll_size: 0.075,
+                expanded_scroll_size: 0.075,
+                max_scroll_offset: 1000.0,
+                vertical: true,
+                scrolls_viewport,
+                ignores_pointer_input: true,
+                ..Default::default()
+            }]);
+            test.context.rebuild_wheel_hit_test_targets();
+            let position = FloatPoint { x: 95.0, y: 10.0 };
+            let mouse_event = |r#type, button| MouseEvent {
+                r#type,
+                position: DevicePixelPoint { x: 95, y: 10 },
+                screen_position: DevicePixelPoint { x: 95, y: 10 },
+                button,
+                buttons: button,
+                modifiers: KeyModifier::Mod_None,
+                wheel_delta_x: 0.0,
+                wheel_delta_y: 0.0,
+                wheel_tick_120ths_x: 0.0,
+                wheel_tick_120ths_y: 0.0,
+                wheel_delta_precision: WheelDeltaPrecision::Discrete,
+                scroll_gesture_phase: ScrollGesturePhase::None,
+                click_count: 1,
+                async_scroll_performed_default_action: false,
+                id: 1,
+                scrollbar_dragged_by_compositor: None,
+                pointer_data: PointerInputData { properties: None },
+                wheel_gesture_mark: None,
+            };
+            let now = MonotonicTime::from_nanoseconds(1_000_000_000);
+            let hovered = test.context.handle_mouse_event_from_containing_context(
+                &mouse_event(MouseEventType::MouseMove, MouseButton::None),
+                position,
+                now,
+            );
+            assert!(!matches!(
+                hovered.routing_decision,
+                Some(InputRoutingDecision::HoveringViewportScrollbar | InputRoutingDecision::HoveringElementScrollbar)
+            ));
+        }
+    }
 }
