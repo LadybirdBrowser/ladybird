@@ -258,7 +258,6 @@
 #include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/SVG/SVGScriptElement.h>
 #include <LibWeb/SVG/SVGStyleElement.h>
-#include <LibWeb/SVG/SVGTitleElement.h>
 #include <LibWeb/SVG/SVGUseElement.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
@@ -1926,18 +1925,10 @@ HTML::HTMLHeadElement* Document::head()
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-title-element-2
+// NB: libweb_rust finds the title element, see Rust/src/html/title.rs.
 GC::Ptr<HTML::HTMLTitleElement> Document::title_element()
 {
-    // The title element of a document is the first title element in the document (in tree order), if there is one, or
-    // null otherwise.
-    GC::Ptr<HTML::HTMLTitleElement> title_element = nullptr;
-
-    for_each_in_subtree_of_type<HTML::HTMLTitleElement>([&](auto& title_element_in_tree) {
-        title_element = title_element_in_tree;
-        return TraversalDecision::Break;
-    });
-
-    return title_element;
+    return static_cast<HTML::HTMLTitleElement*>(const_cast<Node*>(RustFFI::rust_html_document_title_element(this)));
 }
 
 void Document::update_has_mutation_listener()
@@ -1950,136 +1941,17 @@ void Document::update_has_mutation_listener()
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-body-element-2
+// NB: libweb_rust finds the body element, see Rust/src/html/title.rs.
 HTML::HTMLElement* Document::body()
 {
-    // The body element of a document is the first of the html element's children that is either
-    // a body element or a frameset element, or null if there is no such element.
-    auto* html = html_element();
-    if (!html)
-        return nullptr;
-    for (auto* child = html->first_child(); child; child = child->next_sibling()) {
-        if (is<HTML::HTMLBodyElement>(*child) || is<HTML::HTMLFrameSetElement>(*child))
-            return static_cast<HTML::HTMLElement*>(child);
-    }
-    return nullptr;
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#dom-document-body
-WebIDL::ExceptionOr<void> Document::set_body(HTML::HTMLElement* new_body)
-{
-    if (!is<HTML::HTMLBodyElement>(new_body) && !is<HTML::HTMLFrameSetElement>(new_body))
-        return WebIDL::HierarchyRequestError::create("Invalid document body element, must be 'body' or 'frameset'"_utf16);
-
-    auto* existing_body = body();
-    if (existing_body) {
-        (void)TRY(existing_body->parent()->replace_child(*new_body, *existing_body));
-        return {};
-    }
-
-    auto* document_element = this->document_element();
-    if (!document_element)
-        return WebIDL::HierarchyRequestError::create("Missing document element"_utf16);
-
-    (void)TRY(document_element->append_child(*new_body));
-    return {};
+    return static_cast<HTML::HTMLElement*>(const_cast<Node*>(RustFFI::rust_html_document_body_element(this)));
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#document.title
+// NB: libweb_rust works out the title, see Rust/src/html/title.rs.
 Utf16String Document::title() const
 {
-    Utf16String svg_title;
-    Optional<Utf16String> html_title;
-    Utf16View value = u""sv;
-
-    // 1. If the document element is an SVG svg element, then let value be the child text content of the first SVG title
-    //    element that is a child of the document element.
-    if (auto const* document_element = this->document_element(); is<SVG::SVGSVGElement>(document_element)) {
-        if (auto const* title_element = document_element->first_child_of_type<SVG::SVGTitleElement>()) {
-            svg_title = title_element->child_text_content();
-            value = svg_title.utf16_view();
-        }
-    }
-
-    // 2. Otherwise, let value be the child text content of the title element, or the empty string if the title element
-    //    is null.
-    else if (auto title_element = this->title_element()) {
-        html_title = title_element->text_content();
-        value = html_title.has_value() ? html_title->utf16_view() : u""sv;
-    }
-
-    // 3. Strip and collapse ASCII whitespace in value.
-    auto title = Infra::strip_and_collapse_whitespace(value);
-
-    // 4. Return value.
-    return title;
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#document.title
-WebIDL::ExceptionOr<void> Document::set_title(Utf16View title)
-{
-    auto* document_element = this->document_element();
-
-    // -> If the document element is an SVG svg element
-    if (is<SVG::SVGSVGElement>(document_element)) {
-        GC::Ptr<SVG::SVGTitleElement> element;
-
-        // 1. If there is an SVG title element that is a child of the document element, let element be the first such
-        //    element.
-        if (auto* title_element = document_element->first_child_of_type<SVG::SVGTitleElement>()) {
-            element = title_element;
-        }
-        // 2. Otherwise:
-        else {
-            // 1. Let element be the result of creating an element given the document element's node document, "title",
-            //    and the SVG namespace.
-            element = as<SVG::SVGTitleElement>(*TRY(DOM::create_element(*this, HTML::TagNames::title, Namespace::SVG)));
-
-            // 2. Insert element as the first child of the document element.
-            document_element->insert_before(*element, document_element->first_child());
-        }
-
-        // 3. String replace all with the given value within element.
-        element->set_text(title);
-    }
-
-    // -> If the document element is in the HTML namespace
-    else if (document_element && document_element->namespace_uri() == Namespace::HTML) {
-        auto title_element = this->title_element();
-        auto* head_element = this->head();
-
-        // 1. If the title element is null and the head element is null, then return.
-        if (title_element == nullptr && head_element == nullptr)
-            return {};
-
-        GC::Ptr<HTML::HTMLTitleElement> element;
-
-        // 2. If the title element is non-null, let element be the title element.
-        if (title_element) {
-            element = title_element;
-        }
-        // 3. Otherwise:
-        else {
-            // 1. Let element be the result of creating an element given the document element's node document, "title",
-            //    and the HTML namespace.
-            element = as<HTML::HTMLTitleElement>(*TRY(DOM::create_element(*this, HTML::TagNames::title, Namespace::HTML)));
-
-            // 2. Append element to the head element.
-            TRY(head_element->append_child(*element));
-        }
-
-        // 4. String replace all with the given value within element.
-        // NB: libweb_rust sets the text of the title element, see Rust/src/html/title.rs.
-        auto value = Utf16String::from_utf16(title);
-        RustFFI::rust_html_title_element_set_text(element.ptr(), value.raw_identity());
-    }
-
-    // -> Otherwise
-    else {
-        // Do nothing.
-        return {};
-    }
-
-    return {};
+    return Utf16String::adopt_raw(RustFFI::rust_html_document_title(this));
 }
 
 Compositing::RustFFI::NodeSlotId Document::layout_root_slot(Layout::BegunRead const& read) const

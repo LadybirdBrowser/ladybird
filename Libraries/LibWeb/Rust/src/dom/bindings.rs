@@ -4317,3 +4317,66 @@ pub unsafe fn form_data_entry_list(
     let submitter = submitter.map(|submitter| unsafe { NodeRef::from_cell(submitter, &main_thread) });
     form_submission::form_data_entry_list(&mut main_thread, form, submitter).map(form_submission::EntryList::into_raw)
 }
+
+pub use crate::html::title::SetBodyError;
+
+/// The title IDL attribute of `this`, a document.
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn document_title(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    crate::html::title::document_title(&main_thread, document)
+}
+
+/// Sets the title IDL attribute of `this`, a document, to `value`, answering which DOMException to throw, if it throws
+/// one.
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_document_title(this: &NodeCell, value: &ak::Utf16String) -> PreInsertValidity {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    // SAFETY: The caller's string lives for the call.
+    let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
+    match crate::html::title::set_document_title(&mut main_thread, document, value) {
+        Ok(()) => PreInsertValidity::Valid,
+        Err(validity) => validity,
+    }
+}
+
+/// The body IDL attribute of `this`, a document.
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn document_body(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let document = unsafe { node(this) };
+    crate::html::title::body_element(document).map(|body| cell_of(this, body))
+}
+
+/// Sets the body IDL attribute of `this`, a document, to `new_body`.
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn set_document_body(this: &NodeCell, new_body: Option<&NodeCell>) -> Result<(), SetBodyError> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The nodes are live.
+    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let (document, new_body) = (reference(this), new_body.map(reference));
+    crate::html::title::set_document_body(&mut main_thread, document, new_body)
+}

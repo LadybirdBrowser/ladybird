@@ -39,6 +39,7 @@ use super::range::RangeCell;
 use super::rooted_nodes::RootedNodes;
 use super::steps::children_changed_steps_do_nothing;
 use super::steps::element_has_list_owner;
+use super::strings::BorrowedString;
 use super::traversal::NodeFilterCall;
 use crate::html::close_watcher::CloseWatcherManagerField;
 use crate::html::media_data::MediaBufferedAhead;
@@ -471,6 +472,8 @@ pub struct ElementStepHooks {
     pub run_reset_algorithm: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`create_html_element`].
     pub create_html_element: unsafe extern "C" fn(document: RawNodeRef, name: CreatedElementName) -> RawNodeRef,
+    /// See [`svg_title_element_set_text`].
+    pub svg_title_element_set_text: unsafe extern "C" fn(element: RawNodeRef, value: usize),
     /// See [`obtain_theme_color`].
     pub obtain_theme_color: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`obtain_supported_color_schemes`].
@@ -3037,9 +3040,10 @@ pub(crate) fn event_handler_content_attribute_changed(
     }
 }
 
-/// The local names of the HTML elements that Rust creates through [`create_html_element`]: those that the methods of
-/// tables, table sections and rows create, the option elements that an HTMLOptionsCollection appends, and the br
-/// elements of a rendered text fragment.
+/// The names of the elements that Rust creates through [`create_html_element`]: those that the methods of tables, table
+/// sections and rows create, the option elements that an HTMLOptionsCollection appends, the br elements of a rendered
+/// text fragment, and the title elements, in the HTML namespace or the SVG one, that the title setter of a document
+/// creates.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CreatedElementName {
@@ -3051,6 +3055,9 @@ pub enum CreatedElementName {
     Td,
     Option,
     Br,
+    Title,
+    /// A title element in the SVG namespace.
+    SvgTitle,
 }
 
 /// The result of creating an element given the node document `document`, the local name `name` and the HTML namespace,
@@ -3067,6 +3074,16 @@ pub(crate) fn create_html_element(
 ) -> NodeRef {
     // SAFETY: The callback is called on the main thread with a live document.
     unsafe { (hooks(main_thread).element_steps.create_html_element)(document, name) }
+}
+
+/// String replaces all with the string `value` within `element`, an SVG title element, which C++ does, telling the page
+/// of the title once rather than as each step changes the element's children.
+///
+/// Allocates. Runs no script.
+#[inline]
+pub(crate) fn svg_title_element_set_text(main_thread: &mut MainThread<'_>, element: NodeRef, value: BorrowedString) {
+    // SAFETY: The callback is called on the main thread with a live SVG title element and a live string.
+    unsafe { (hooks(main_thread).element_steps.svg_title_element_set_text)(element, value.raw()) }
 }
 
 /// Tells the page of the theme color of `document`, which the meta elements named theme-color give.
