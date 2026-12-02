@@ -1897,6 +1897,35 @@
         "category": "sync"
     },
     {
+        "name": "glGetInteger64i_vRobustANGLE",
+        "args": [
+            {
+                "type": "GLenum",
+                "name": "target"
+            },
+            {
+                "type": "GLuint",
+                "name": "index"
+            },
+            {
+                "type": "GLsizei",
+                "name": "bufSize"
+            },
+            {
+                "type": "GLsizei*",
+                "name": "length",
+                "out": true
+            },
+            {
+                "type": "GLint64*",
+                "name": "data",
+                "out": true,
+                "payload": "bufSize * sizeof(GLint64)"
+            }
+        ],
+        "category": "sync"
+    },
+    {
         "name": "glGetIntegerv",
         "args": [
             {

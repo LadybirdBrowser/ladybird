@@ -68,6 +68,18 @@ fn names_are_converted_as_the_cpp_generators_convert_them() {
 }
 
 #[test]
+fn the_names_of_a_function_in_rust_have_no_underscores() {
+    let functions = parse_functions(
+        r#"[{"name": "glGetInteger64i_vRobustANGLE", "category": "sync", "args": [
+            {"type": "GLenum", "name": "target"},
+            {"type": "GLuint", "name": "index"}]}]"#,
+    )
+    .unwrap();
+    assert_eq!(functions[0].command_name(), "GetInteger64ivRobustANGLE");
+    assert_eq!(functions[0].method_name(), "get_integer64iv_robust_angle");
+}
+
+#[test]
 fn the_structs_of_a_function_follow_from_its_signature() {
     let functions = parse_functions(
         r#"[

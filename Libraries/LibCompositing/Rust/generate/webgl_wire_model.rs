@@ -291,12 +291,15 @@ impl Function {
         self.return_type.as_deref() == Some("void")
     }
 
-    pub fn command_name(&self) -> &str {
-        if self.is_builtin() { &self.name } else { &self.name[2..] }
+    /// The name of the function without its "gl" prefix, and without the underscores that some GL names have, such as
+    /// glGetInteger64i_v: The name is the name of Rust types.
+    pub fn command_name(&self) -> String {
+        let name = if self.is_builtin() { &self.name } else { &self.name[2..] };
+        name.replace('_', "")
     }
 
     pub fn method_name(&self) -> String {
-        title_case_to_snake_case(self.command_name())
+        title_case_to_snake_case(&self.command_name())
     }
 
     pub fn is_command_stream_entry(&self) -> bool {
