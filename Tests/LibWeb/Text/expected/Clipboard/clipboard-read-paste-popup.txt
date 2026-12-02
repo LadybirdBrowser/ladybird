@@ -1,0 +1,7 @@
+readText() without activation: rejected with NotAllowedError
+readText() after a click, Paste pressed: resolved with "other application"
+read(), Paste pressed: resolved with types [["text/plain"]]
+readText(), popup dismissed: rejected with NotAllowedError
+Two reads, Paste pressed: resolved with "other application", resolved with types [["text/plain"]]
+Two reads, popup dismissed: rejected with NotAllowedError, rejected with NotAllowedError
+readText() with no answer: rejected with NotAllowedError

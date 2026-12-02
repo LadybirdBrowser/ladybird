@@ -2039,6 +2039,12 @@ void WebContentPage::set_next_permission_prompt_outcome_for_testing(String const
         view().set_next_permission_prompt_outcome_for_testing(*permission_name, *prompt_outcome, held);
 }
 
+void WebContentPage::set_paste_confirmation_answer_for_testing(String const& answer, u32 reads)
+{
+    if (answer == "paste"sv || answer == "dismiss"sv)
+        view().set_paste_confirmation_answer_for_testing(answer == "paste"sv, reads);
+}
+
 static Optional<MicrophoneAuthorization> microphone_authorization_from_string(StringView string)
 {
     if (string == "not-determined"sv)
@@ -3019,7 +3025,6 @@ void WebContentPage::did_request_clipboard_entries_for_paste(u64 request_id)
     });
 }
 
-// NB: Outside a paste, a page reads only data that its own origin wrote to the clipboard, which tells it nothing new.
 void WebContentPage::did_request_clipboard_entries(u64 request_id, Web::HTML::CrossProcessId reading_document_id)
 {
     Vector<Web::Clipboard::SystemClipboardItem> items;
@@ -3028,13 +3033,38 @@ void WebContentPage::did_request_clipboard_entries(u64 request_id, Web::HTML::Cr
         async_retrieved_clipboard_entries(request_id, items);
         return;
     }
-    view().read_clipboard_item([page = NonnullRefPtr { *this }, request_id, origin = document->origin()](Web::Clipboard::SystemClipboardItem item) {
+    view().read_clipboard_item([page = NonnullRefPtr { *this }, request_id, reading_document_id, origin = document->origin()](Web::Clipboard::SystemClipboardItem item) mutable {
         if (!page->is_open())
             return;
-        Vector<Web::Clipboard::SystemClipboardItem> items;
-        if (auto view = page->traversable().view(); view.has_value() && view->is_clipboard_data_written_by(item, origin))
+        auto* view = page->view_if_exists();
+        if (!view || item.system_clipboard_representations.is_empty()) {
+            page->async_retrieved_clipboard_entries(request_id, {});
+            return;
+        }
+        if (view->is_clipboard_data_written_by(item, origin)) {
+            Vector<Web::Clipboard::SystemClipboardItem> items;
             items.append(move(item));
-        page->async_retrieved_clipboard_entries(request_id, items);
+            page->async_retrieved_clipboard_entries(request_id, items);
+            return;
+        }
+        // The clipboard is read again once the user presses Paste, so the page gets what the user is pasting.
+        view->request_paste_confirmation(origin, [page = move(page), request_id, reading_document_id](bool accepted) {
+            if (!page->is_open())
+                return;
+            auto* view = page->view_if_exists();
+            if (!accepted || !view || !page->hosted_document_with_id(reading_document_id)) {
+                page->async_retrieved_clipboard_entries(request_id, {});
+                return;
+            }
+            view->read_clipboard_item([page, request_id](Web::Clipboard::SystemClipboardItem item) {
+                if (!page->is_open())
+                    return;
+                Vector<Web::Clipboard::SystemClipboardItem> items;
+                if (!item.system_clipboard_representations.is_empty())
+                    items.append(move(item));
+                page->async_retrieved_clipboard_entries(request_id, items);
+            });
+        });
     });
 }
 

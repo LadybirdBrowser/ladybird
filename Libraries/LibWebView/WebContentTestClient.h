@@ -53,6 +53,7 @@ private:
     virtual Messages::WebContentTestClient::DidRequestReportedSessionHistoryForTestingResponse did_request_reported_session_history_for_testing(Web::PageId page_id) override;
     virtual Messages::WebContentTestClient::SetPermissionForTestingResponse set_permission_for_testing(Web::PageId, Web::HTML::CrossProcessId document_id, String name, String state) override;
     virtual void set_next_permission_prompt_outcome_for_testing(Web::PageId, String name, String outcome, bool held) override;
+    virtual void set_paste_confirmation_answer_for_testing(Web::PageId, String answer, u32 reads) override;
     virtual void set_system_microphone_authorization_for_testing(Web::PageId, String authorization, String answer, bool held) override;
     virtual void release_system_microphone_answer_for_testing(Web::PageId) override;
     virtual Messages::WebContentTestClient::DidRequestMicrophoneStateForTestingResponse did_request_microphone_state_for_testing(Web::PageId) override;

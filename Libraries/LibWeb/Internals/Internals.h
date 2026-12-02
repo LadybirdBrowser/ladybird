@@ -161,6 +161,7 @@ public:
     bool is_dimmed_for_find_in_page();
 
     WebIDL::ExceptionOr<void> set_clipboard_file(Utf16String const& name, Utf16String const& mime_type, Utf16String const& data);
+    void set_clipboard_text(Utf16String const& text);
 
     void set_marked_text_from_input_method(Utf16String const& text);
     void commit_text_from_input_method(Utf16String const& text, WebIDL::Long replacement_start, WebIDL::Long replacement_length);
@@ -301,6 +302,7 @@ public:
     WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> request_permission(Utf16String const& name);
     GC::Ref<WebIDL::Promise> set_permission(Utf16String const& name, Utf16String const& state);
     void set_next_permission_prompt_outcome(Utf16String const& name, Utf16String const& outcome, bool held);
+    void set_paste_popup_answer(Utf16String const& answer, u32 reads);
     void set_system_microphone_authorization(Utf16String const& authorization, Utf16String const& answer, bool held);
     void release_system_microphone_answer();
     Utf16String microphone_state();

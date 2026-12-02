@@ -336,6 +336,83 @@ void ViewImplementation::ignore_pending_permission_prompts()
     }
 }
 
+void ViewImplementation::request_paste_confirmation(URL::Origin const& reading_origin, Function<void(bool)> on_answer)
+{
+    if (traversable().system_visibility_state() != Web::HTML::VisibilityState::Visible) {
+        on_answer(false);
+        return;
+    }
+
+    if (m_pending_paste_confirmation.has_value()) {
+        if (!m_pending_paste_confirmation->reading_origin.is_same_origin(reading_origin)) {
+            on_answer(false);
+            return;
+        }
+        m_pending_paste_confirmation->waiters.append(move(on_answer));
+        answer_paste_confirmation_if_ready_for_testing();
+        return;
+    }
+
+    auto id = m_next_paste_confirmation_id++;
+    m_pending_paste_confirmation = PendingPasteConfirmation { .id = id, .reading_origin = reading_origin, .waiters = {} };
+    m_pending_paste_confirmation->waiters.append(move(on_answer));
+
+    if (Application::web_content_options().is_test_mode == IsTestMode::Yes) {
+        if (!m_paste_confirmation_answer_for_testing.has_value())
+            settle_paste_confirmation(id, false);
+        else
+            answer_paste_confirmation_if_ready_for_testing();
+        return;
+    }
+
+    if (!on_request_paste_confirmation) {
+        settle_paste_confirmation(id, false);
+        return;
+    }
+
+    on_request_paste_confirmation([weak_this = make_weak_ptr(), id](bool accepted) {
+        if (auto* view = weak_this.ptr())
+            view->settle_paste_confirmation(id, accepted);
+    });
+}
+
+void ViewImplementation::settle_paste_confirmation(u64 id, bool accepted)
+{
+    if (!m_pending_paste_confirmation.has_value() || m_pending_paste_confirmation->id != id)
+        return;
+
+    auto pending = m_pending_paste_confirmation.release_value();
+    for (auto& waiter : pending.waiters)
+        waiter(accepted);
+}
+
+void ViewImplementation::cancel_paste_confirmation()
+{
+    if (!m_pending_paste_confirmation.has_value())
+        return;
+
+    auto id = m_pending_paste_confirmation->id;
+    if (on_cancel_paste_confirmation)
+        on_cancel_paste_confirmation();
+    settle_paste_confirmation(id, false);
+}
+
+void ViewImplementation::set_paste_confirmation_answer_for_testing(bool paste, u32 reads)
+{
+    m_paste_confirmation_answer_for_testing = PasteConfirmationAnswerForTesting { .paste = paste, .reads = max(reads, 1u) };
+    answer_paste_confirmation_if_ready_for_testing();
+}
+
+void ViewImplementation::answer_paste_confirmation_if_ready_for_testing()
+{
+    if (!m_pending_paste_confirmation.has_value() || !m_paste_confirmation_answer_for_testing.has_value())
+        return;
+    if (m_pending_paste_confirmation->waiters.size() < m_paste_confirmation_answer_for_testing->reads)
+        return;
+    auto answer = m_paste_confirmation_answer_for_testing.release_value();
+    settle_paste_confirmation(m_pending_paste_confirmation->id, answer.paste);
+}
+
 void ViewImplementation::set_next_permission_prompt_outcome_for_testing(Web::Permissions::PermissionName name, Web::Permissions::PromptOutcome outcome, bool held)
 {
     m_next_permission_prompt_outcomes_for_testing.set(name, { outcome, held });
@@ -398,6 +475,7 @@ void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
     m_page_translation->did_change_active_document();
     // A prompt the document that asked has left behind goes unanswered: the user ignored it.
     ignore_pending_permission_prompts();
+    cancel_paste_confirmation();
     report_permission_presence();
     m_permissions_requested_by_page.clear();
     set_title(Utf16String::from_utf8(url().serialize()));
@@ -645,6 +723,7 @@ void ViewImplementation::set_system_visibility_state(Web::HTML::VisibilityState 
         m_hidden_since.clear();
         m_discard_requested = false;
     } else {
+        cancel_paste_confirmation();
         start_being_hidden();
     }
 }

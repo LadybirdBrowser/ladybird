@@ -408,6 +408,10 @@ public:
 
     void did_insert_clipboard_item_written_by(URL::Origin, Web::Clipboard::SystemClipboardItem);
     bool is_clipboard_data_written_by(Web::Clipboard::SystemClipboardItem const&, URL::Origin const&) const;
+
+    void request_paste_confirmation(URL::Origin const& reading_origin, Function<void(bool)> on_answer);
+    // Answers the next popup once this many reads wait on it, since the reads arrive over another connection.
+    void set_paste_confirmation_answer_for_testing(bool paste, u32 reads);
     // Consumes the activation of the earliest input giving the page activation that the page has yet to finish
     // handling, which leaves the input queued behind it the activation it gives.
     void consume_user_activation_of_input_in_flight_to(Badge<WebContentPage>, WebContentPage const&);
@@ -791,6 +795,8 @@ public:
     Function<void(WebContentPage& requesting_page, u64 request_id)> on_stop_geolocation_position_watch;
     Function<void(PermissionPromptRequest const&, PermissionPromptCallback)> on_request_permission;
     Function<void(PermissionPromptRequest const&)> on_cancel_permission_prompt;
+    Function<void(Function<void(bool)>)> on_request_paste_confirmation;
+    Function<void()> on_cancel_paste_confirmation;
     // Asks the user to choose among the options of a WebAuthn ceremony for the Relying Party: the accounts of the
     // passkeys to sign in with, or the authenticators to create a passkey on. The answer is the index of one, or
     // nothing when the user chooses none. With no accounts, there is no passkey for the Relying Party, which the
@@ -927,6 +933,9 @@ protected:
     void report_permission_presence();
     void update_location_in_use();
     void ignore_pending_permission_prompts();
+    void settle_paste_confirmation(u64 id, bool accepted);
+    void cancel_paste_confirmation();
+    void answer_paste_confirmation_if_ready_for_testing();
     void set_title(Utf16String);
     void set_favicon(Optional<Gfx::Bitmap const&>);
     bool shows_background_activity() const;
@@ -1357,6 +1366,19 @@ protected:
         bool shown { false };
     };
     Vector<PendingPermissionPrompt> m_pending_permission_prompts;
+
+    struct PendingPasteConfirmation {
+        u64 id { 0 };
+        URL::Origin reading_origin;
+        Vector<Function<void(bool)>> waiters;
+    };
+    Optional<PendingPasteConfirmation> m_pending_paste_confirmation;
+    u64 m_next_paste_confirmation_id { 1 };
+    struct PasteConfirmationAnswerForTesting {
+        bool paste { false };
+        u32 reads { 1 };
+    };
+    Optional<PasteConfirmationAnswerForTesting> m_paste_confirmation_answer_for_testing;
 
     struct PermissionPromptOutcomeForTesting {
         Web::Permissions::PromptOutcome outcome;

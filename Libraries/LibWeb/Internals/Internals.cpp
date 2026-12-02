@@ -1269,6 +1269,12 @@ WebIDL::ExceptionOr<void> Internals::set_clipboard_file(Utf16String const& name,
     return {};
 }
 
+void Internals::set_clipboard_text(Utf16String const& text)
+{
+    Clipboard::SystemClipboardRepresentation item { "text/plain"_string, MUST(text.utf16_view().to_byte_string()) };
+    page().client().page_did_insert_clipboard_item({ { move(item) } }, "unspecified"sv, {});
+}
+
 Optional<Utf16String> Internals::generate_text_fragment_url(DOM::Range& range, Utf16String const& current_url)
 {
     auto url = DOMURL::parse(current_url.utf16_view());
@@ -2851,6 +2857,11 @@ GC::Ref<WebIDL::Promise> Internals::set_permission(Utf16String const& name, Utf1
 void Internals::set_next_permission_prompt_outcome(Utf16String const& name, Utf16String const& outcome, bool held)
 {
     page().client().page_did_set_next_permission_prompt_outcome_for_testing(name.to_utf8(), outcome.to_utf8(), held);
+}
+
+void Internals::set_paste_popup_answer(Utf16String const& answer, u32 reads)
+{
+    page().client().page_did_set_paste_confirmation_answer_for_testing(answer.to_utf8(), reads);
 }
 
 void Internals::set_system_microphone_authorization(Utf16String const& authorization, Utf16String const& answer, bool held)

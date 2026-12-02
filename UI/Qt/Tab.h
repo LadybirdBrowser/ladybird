@@ -51,6 +51,7 @@ class BrowserWindow;
 enum class ChromeIcon;
 class JavaScriptDialog;
 class MessagePopover;
+class PastePopover;
 
 class HyperlinkLabel final : public QLabel {
 public:
@@ -231,6 +232,7 @@ private:
     void set_screen_wake_lock_state(Web::ScreenWakeLockState);
 
     QPointer<MessagePopover> m_private_session_popover;
+    QPointer<PastePopover> m_paste_popover;
     QPointer<SiteSettingsPopover> m_site_settings_popover;
     // The site the open popover shows, which its changes apply to whatever the tab shows by then.
     Optional<URL::Origin> m_site_settings_popover_origin;
