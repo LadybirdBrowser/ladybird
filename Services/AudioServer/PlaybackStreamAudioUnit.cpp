@@ -7,8 +7,9 @@
  */
 
 #include <AK/Atomic.h>
+#include <AK/AtomicRefCounted.h>
 #include <AK/Math.h>
-#include <AK/Mutex.h>
+#include <AK/OwnPtr.h>
 #include <AK/SourceLocation.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
@@ -20,6 +21,7 @@
 #include <AudioToolbox/AudioFormat.h>
 #include <AudioUnit/AudioUnit.h>
 #include <CoreAudio/CoreAudio.h>
+#include <dispatch/dispatch.h>
 #include <mach/mach_time.h>
 
 namespace Audio {
@@ -37,30 +39,6 @@ static void log_os_error_code(OSStatus error_code, SourceLocation location = Sou
             return Error::from_errno(_temporary_result);                           \
         }                                                                          \
     })
-
-struct AudioTask {
-    enum class Type {
-        Play,
-        Pause,
-        PauseAndDiscard,
-        Volume,
-    };
-
-    void resolve()
-    {
-        promise->resolve();
-    }
-
-    void reject(OSStatus error)
-    {
-        log_os_error_code(error);
-        promise->reject(Error::from_errno(error));
-    }
-
-    Type type;
-    NonnullRefPtr<Core::ThreadedPromise<void>> promise;
-    Optional<double> data {};
-};
 
 template<typename T>
 class CoreAudioPropertyValue {
@@ -210,11 +188,11 @@ static Optional<ChannelMap> channel_map_of_device_layout_if_every_channel_is_nam
     return channel_map.release_value();
 }
 
-class AudioState : public RefCounted<AudioState> {
+class AudioState : public AtomicRefCounted<AudioState> {
 public:
     static ErrorOr<NonnullRefPtr<AudioState>> create(PlaybackStream::AudioDataRequestCallback data_request_callback, OutputState initial_output_state)
     {
-        auto state = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) AudioState(move(data_request_callback), initial_output_state)));
+        auto state = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) AudioState(move(data_request_callback))));
 
         AudioComponentDescription component_description;
         component_description.componentType = kAudioUnitType_Output;
@@ -270,15 +248,15 @@ public:
             sizeof(callbackStruct)));
 
         AU_TRY(AudioUnitInitialize(state->m_audio_unit));
-        // FIXME: Update the latency when the output device changes.
-        state->m_hardware_latency = hardware_latency_of_output(state->m_audio_unit, device, description->mSampleRate);
-        AU_TRY(AudioOutputUnitStart(state->m_audio_unit));
+        if (initial_output_state == OutputState::Playing)
+            TRY(state->start());
 
         return state;
     }
 
     ~AudioState()
     {
+        dispatch_release(m_control_queue);
         if (m_audio_unit == nullptr)
             return;
         AudioOutputUnitStop(m_audio_unit);
@@ -286,11 +264,86 @@ public:
         AudioComponentInstanceDispose(m_audio_unit);
     }
 
-    void queue_task(AudioTask task)
+    // NB: Starting and stopping the audio unit can block for a long time, and they must not run at the same time. So
+    //     the control functions run in order on a queue, where they also settle their promise.
+    NonnullRefPtr<Core::ThreadedPromise<void>> run_on_control_queue(ErrorOr<void> (AudioState::*function)())
     {
-        MutexLocker lock(m_task_queue_mutex);
-        m_task_queue.append(move(task));
-        m_task_queue_is_empty = false;
+        struct Task {
+            AK_ALLOC_WITH_KMALLOC;
+
+            NonnullRefPtr<AudioState> state;
+            NonnullRefPtr<Core::ThreadedPromise<void>> promise;
+            ErrorOr<void> (AudioState::*function)();
+        };
+        auto promise = Core::ThreadedPromise<void>::create();
+        auto* task = new Task { *this, promise, function };
+        dispatch_async_f(m_control_queue, task, [](void* context) {
+            auto task = adopt_own(*static_cast<Task*>(context));
+            auto result = (*task->state.*task->function)();
+            if (result.is_error())
+                task->promise->reject(result.release_error());
+            else
+                task->promise->resolve();
+        });
+        return promise;
+    }
+
+    // NB: A running output unit keeps the output device running even while we only render silence into it. So we stop
+    //     the unit while the stream is suspended, which also stops its render callbacks.
+    ErrorOr<void> start()
+    {
+        m_data_notified = false;
+        if (m_is_running) {
+            m_paused = Paused::No;
+            return {};
+        }
+        // The output device can change while the unit is stopped. Without one the unit still starts but never asks
+        // for audio, which would leave the clocks of what plays into this stream stopped.
+        auto device = TRY(output_device_of_audio_unit(m_audio_unit));
+        if (device == kAudioObjectUnknown)
+            return Error::from_string_literal("No audio output device");
+        // FIXME: Update the latency when the output device changes while the unit is running.
+        m_hardware_latency = hardware_latency_of_output(m_audio_unit, device, m_sample_specification.sample_rate());
+        m_paused = Paused::No;
+        if (auto error = AudioOutputUnitStart(m_audio_unit); error != noErr) {
+            m_paused = Paused::Explicit;
+            log_os_error_code(error);
+            return Error::from_errno(error);
+        }
+        m_is_running = true;
+        return {};
+    }
+
+    ErrorOr<void> stop()
+    {
+        if (!m_is_running) {
+            m_paused = Paused::Explicit;
+            return {};
+        }
+        // Stopping waits for a render in progress, which is not silenced so that all it took is played.
+        auto error = AudioOutputUnitStop(m_audio_unit);
+        m_paused = Paused::Explicit;
+        AU_TRY(error);
+        m_is_running = false;
+        return {};
+    }
+
+    ErrorOr<void> stop_and_discard()
+    {
+        auto stop_result = stop();
+        AU_TRY(AudioUnitReset(m_audio_unit, kAudioUnitScope_Global, AUDIO_UNIT_OUTPUT_BUS));
+        return stop_result;
+    }
+
+    void set_volume(double volume)
+    {
+        m_volume = static_cast<float>(volume);
+    }
+
+    ErrorOr<void> apply_volume()
+    {
+        AU_TRY(AudioUnitSetParameter(m_audio_unit, kHALOutputParam_Volume, kAudioUnitScope_Global, 0, m_volume.load(), 0));
+        return {};
     }
 
     void notify_data_available()
@@ -301,23 +354,10 @@ public:
     SampleSpecification const& sample_specification() const { return m_sample_specification; }
 
 private:
-    AudioState(PlaybackStream::AudioDataRequestCallback data_request_callback, OutputState initial_output_state)
-        : m_paused(initial_output_state == OutputState::Playing ? Paused::No : Paused::Explicit)
+    explicit AudioState(PlaybackStream::AudioDataRequestCallback data_request_callback)
+        : m_control_queue(dispatch_queue_create("org.ladybird.AudioServer.PlaybackStreamAudioUnit", DISPATCH_QUEUE_SERIAL))
         , m_data_request_callback(move(data_request_callback))
     {
-    }
-
-    Optional<AudioTask> dequeue_task()
-    {
-        // OPTIMIZATION: We can avoid taking a lock in the audio decoder thread if there are no queued commands, which
-        //               will be the case most of the time.
-        if (m_task_queue_is_empty.load())
-            return {};
-
-        MutexLocker lock(m_task_queue_mutex);
-
-        m_task_queue_is_empty = m_task_queue.size() == 1;
-        return m_task_queue.take_first();
     }
 
     static OSStatus on_audio_unit_buffer_request(void* user_data, AudioUnitRenderActionFlags*, AudioTimeStamp const* time_stamp, UInt32 element, UInt32 frames_to_render, AudioBufferList* output_buffer_list)
@@ -328,36 +368,11 @@ private:
         auto& state = *static_cast<AudioState*>(user_data);
         VERIFY(state.m_sample_specification.is_valid());
 
-        if (state.m_paused == Paused::Underrun && state.m_data_notified.exchange(false))
-            state.m_paused = Paused::No;
-
-        if (auto task = state.dequeue_task(); task.has_value()) {
-            OSStatus error = noErr;
-
-            switch (task->type) {
-            case AudioTask::Type::Play:
-                state.m_paused = Paused::No;
-                break;
-
-            case AudioTask::Type::Pause:
-                state.m_paused = Paused::Explicit;
-                break;
-
-            case AudioTask::Type::PauseAndDiscard:
-                error = AudioUnitReset(state.m_audio_unit, kAudioUnitScope_Global, AUDIO_UNIT_OUTPUT_BUS);
-                state.m_paused = Paused::Explicit;
-                break;
-
-            case AudioTask::Type::Volume:
-                VERIFY(task->data.has_value());
-                error = AudioUnitSetParameter(state.m_audio_unit, kHALOutputParam_Volume, kAudioUnitScope_Global, 0, static_cast<float>(*task->data), 0);
-                break;
-            }
-
-            if (error == noErr)
-                task->resolve();
-            else
-                task->reject(error);
+        // NB: The control thread can suspend the stream during a render, so the underrun transitions here must never
+        //     replace an explicit pause.
+        if (state.m_paused == Paused::Underrun && state.m_data_notified.exchange(false)) {
+            auto expected = Paused::Underrun;
+            (void)state.m_paused.compare_exchange_strong(expected, Paused::No);
         }
 
         auto& raw_buffer = output_buffer_list->mBuffers[0];
@@ -375,8 +390,10 @@ private:
             auto written_buffer = state.m_data_request_callback(output_buffer, buffer_starts_playing_at);
             output_buffer.slice(written_buffer.size()).fill(0);
 
-            if (written_buffer.is_empty())
-                state.m_paused = Paused::Underrun;
+            if (written_buffer.is_empty()) {
+                auto expected = Paused::No;
+                (void)state.m_paused.compare_exchange_strong(expected, Paused::Underrun);
+            }
         }
 
         if (state.m_paused != Paused::No)
@@ -389,16 +406,16 @@ private:
     SampleSpecification m_sample_specification;
     AK::Duration m_hardware_latency;
 
-    Mutex m_task_queue_mutex;
-    Vector<AudioTask, 4> m_task_queue;
-    Atomic<bool> m_task_queue_is_empty { true };
+    dispatch_queue_t m_control_queue;
+    Atomic<float> m_volume { 1 };
+    bool m_is_running { false };
 
     enum class Paused : u8 {
         No,
         Explicit,
         Underrun,
     };
-    Paused m_paused { Paused::Explicit };
+    Atomic<Paused> m_paused { Paused::Explicit };
 
     PlaybackStream::AudioDataRequestCallback m_data_request_callback;
     Atomic<bool> m_data_notified { false };
@@ -449,26 +466,17 @@ SampleSpecification PlaybackStreamAudioUnit::sample_specification() const
 
 NonnullRefPtr<Core::ThreadedPromise<void>> PlaybackStreamAudioUnit::resume()
 {
-    auto promise = Core::ThreadedPromise<void>::create();
-    m_state->queue_task({ AudioTask::Type::Play, promise });
-
-    return promise;
+    return m_state->run_on_control_queue(&AudioState::start);
 }
 
 NonnullRefPtr<Core::ThreadedPromise<void>> PlaybackStreamAudioUnit::drain_buffer_and_suspend()
 {
-    auto promise = Core::ThreadedPromise<void>::create();
-    m_state->queue_task({ AudioTask::Type::Pause, promise });
-
-    return promise;
+    return m_state->run_on_control_queue(&AudioState::stop);
 }
 
 NonnullRefPtr<Core::ThreadedPromise<void>> PlaybackStreamAudioUnit::discard_buffer_and_suspend()
 {
-    auto promise = Core::ThreadedPromise<void>::create();
-    m_state->queue_task({ AudioTask::Type::PauseAndDiscard, promise });
-
-    return promise;
+    return m_state->run_on_control_queue(&AudioState::stop_and_discard);
 }
 
 void PlaybackStreamAudioUnit::notify_data_available()
@@ -478,10 +486,8 @@ void PlaybackStreamAudioUnit::notify_data_available()
 
 NonnullRefPtr<Core::ThreadedPromise<void>> PlaybackStreamAudioUnit::set_volume(double volume)
 {
-    auto promise = Core::ThreadedPromise<void>::create();
-    m_state->queue_task({ AudioTask::Type::Volume, promise, volume });
-
-    return promise;
+    m_state->set_volume(volume);
+    return m_state->run_on_control_queue(&AudioState::apply_volume);
 }
 
 void log_os_error_code([[maybe_unused]] OSStatus error_code, [[maybe_unused]] SourceLocation location)
