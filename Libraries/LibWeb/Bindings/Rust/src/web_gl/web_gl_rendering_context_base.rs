@@ -19,7 +19,7 @@ use super::constants::{
     GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS, GL_PIXEL_PACK_BUFFER, GL_PIXEL_UNPACK_BUFFER, GL_READ_FRAMEBUFFER,
     GL_RENDERBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP,
     GL_TEXTURE_CUBE_MAP_NEGATIVE_X, GL_TEXTURE_CUBE_MAP_NEGATIVE_Y, GL_TEXTURE_CUBE_MAP_NEGATIVE_Z,
-    GL_TEXTURE_CUBE_MAP_POSITIVE_X, GL_TEXTURE_CUBE_MAP_POSITIVE_Y, GL_TEXTURE_CUBE_MAP_POSITIVE_Z,
+    GL_TEXTURE_CUBE_MAP_POSITIVE_X, GL_TEXTURE_CUBE_MAP_POSITIVE_Y, GL_TEXTURE_CUBE_MAP_POSITIVE_Z, GL_TEXTURE0,
     GL_TRANSFORM_FEEDBACK_BUFFER, GL_UNIFORM_BUFFER, GL_UNPACK_ALIGNMENT, GL_UNPACK_COLORSPACE_CONVERSION_WEBGL,
     GL_UNPACK_FLIP_Y_WEBGL, GL_UNPACK_IMAGE_HEIGHT, GL_UNPACK_PREMULTIPLY_ALPHA_WEBGL, GL_UNPACK_ROW_LENGTH,
     GL_UNPACK_SKIP_IMAGES, GL_UNPACK_SKIP_PIXELS, GL_UNPACK_SKIP_ROWS, GL_VERTEX_ATTRIB_ARRAY_POINTER,
@@ -162,6 +162,11 @@ impl<V: Version> RenderingContext<V> {
     }
 
     pub(crate) fn active_texture(&self, _: &mut CallContext, texture: u32) -> WebIdlResult<()> {
+        // NB: GL rejects a texture unit that doesn't exist, and keeps the active one.
+        let unit = texture.wrapping_sub(GL_TEXTURE0);
+        if unit < self.max_combined_texture_image_units() {
+            self.active_texture_unit.set(unit);
+        }
         self.proxy.active_texture(texture);
         Ok(())
     }
@@ -532,7 +537,7 @@ impl<V: Version> RenderingContext<V> {
         Ok(())
     }
 
-    pub(crate) fn delete_buffer(&self, _: &mut CallContext, buffer: Option<Ref<WebGLBuffer>>) -> WebIdlResult<()> {
+    pub(crate) fn delete_buffer(&self, cx: &mut CallContext, buffer: Option<Ref<WebGLBuffer>>) -> WebIdlResult<()> {
         let Some(buffer) = buffer else {
             return Ok(());
         };
@@ -541,7 +546,9 @@ impl<V: Version> RenderingContext<V> {
         };
         self.proxy.delete_buffers(1, &[handle]);
 
-        // NB: GL unbinds a deleted buffer from the bindings of the context and of the bound vertex array object.
+        // NB: GL unbinds a deleted buffer from the bindings of the context, and from those of the bound vertex array
+        //     object and transform feedback object. Other vertex array objects and transform feedback objects keep
+        //     using it.
         for binding in [
             &self.array_buffer_binding,
             &self.uniform_buffer_binding,
@@ -561,6 +568,9 @@ impl<V: Version> RenderingContext<V> {
         {
             self.set_element_array_buffer_binding(None);
         }
+        self.attribute_buffer_bindings(|bindings| bindings.unbind(cx.vm(), buffer));
+        self.uniform_buffer_bindings.unbind(cx.vm(), buffer);
+        self.transform_feedback_buffer_bindings(|bindings| bindings.unbind(cx.vm(), buffer));
         Ok(())
     }
 
@@ -1519,7 +1529,7 @@ impl<V: Version> RenderingContext<V> {
 
     pub(crate) fn vertex_attrib_pointer(
         &self,
-        _: &mut CallContext,
+        cx: &mut CallContext,
         index: u32,
         size: i32,
         r#type: u32,
@@ -1531,6 +1541,7 @@ impl<V: Version> RenderingContext<V> {
             return Ok(());
         }
 
+        self.note_attribute_buffer_binding(cx.vm(), index);
         self.proxy
             .vertex_attrib_pointer(index, size, r#type, normalized, stride, offset);
         Ok(())

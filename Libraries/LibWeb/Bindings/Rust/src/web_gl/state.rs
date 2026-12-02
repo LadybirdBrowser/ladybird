@@ -13,15 +13,17 @@ use core::ops::Deref;
 use std::collections::HashMap;
 
 use ak::Utf16String;
-use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, Realm, Trace, Visitor};
+use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, Realm, Trace, Visitor, Vm};
 
 use super::canvas::{Canvas, TexImageSourceKind, texture_image_frame};
 use super::constants::{
     GL_BROWSER_DEFAULT_WEBGL, GL_CONTEXT_LOST_WEBGL, GL_FLOAT, GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE,
+    GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS, GL_MAX_UNIFORM_BUFFER_BINDINGS,
     GL_MAX_VERTEX_ATTRIBS, GL_NO_ERROR,
 };
 use super::extensions::{EnabledEmptyExtension, EnabledExtension};
 use super::host::{Frame, RemoteContext};
+use super::indexed_bindings::IndexedBindings;
 use super::pixel_unpacking::PixelUnpackState;
 use super::proxy::custom::FrameUpload;
 use super::proxy::recorder::Proxy;
@@ -33,6 +35,7 @@ use super::web_gl_query::WebGLQuery;
 use super::web_gl_renderbuffer::WebGLRenderbuffer;
 use super::web_gl_rendering_context_base::WebGLContextAttributes;
 use super::web_gl_rendering_context_overloads::TexImageSource;
+use super::web_gl_sampler::WebGLSampler;
 use super::web_gl_texture::WebGLTexture;
 use super::web_gl_transform_feedback::WebGLTransformFeedback;
 use super::web_gl_uniform_location::WebGLUniformLocation;
@@ -182,6 +185,8 @@ pub(crate) struct ContextState {
     pub(crate) array_buffer_binding: Binding<WebGLBuffer>,
     /// NB: ELEMENT_ARRAY_BUFFER_BINDING is state of the bound vertex array object, so this is that of the default one.
     default_vertex_array_element_array_buffer_binding: Binding<WebGLBuffer>,
+    /// NB: VERTEX_ATTRIB_ARRAY_BUFFER_BINDING is state of the bound vertex array object too.
+    default_vertex_array_attribute_buffer_bindings: IndexedBindings<WebGLBuffer>,
     pub(crate) current_program: Binding<WebGLProgram>,
     // NB: FRAMEBUFFER_BINDING and DRAW_FRAMEBUFFER_BINDING are the same enum, and WebGL 1 has only that binding.
     pub(crate) draw_framebuffer_binding: Binding<WebGLFramebuffer>,
@@ -199,6 +204,14 @@ pub(crate) struct ContextState {
     pub(crate) texture_binding_2d_array: Binding<WebGLTexture>,
     pub(crate) texture_binding_3d: Binding<WebGLTexture>,
     pub(crate) transform_feedback_binding: Binding<WebGLTransformFeedback>,
+    /// NB: The indexed TRANSFORM_FEEDBACK_BUFFER bindings are state of the bound transform feedback object, so these
+    ///     are those of the default one.
+    default_transform_feedback_buffer_bindings: IndexedBindings<WebGLBuffer>,
+    pub(crate) uniform_buffer_bindings: IndexedBindings<WebGLBuffer>,
+    pub(crate) sampler_units: IndexedBindings<WebGLSampler>,
+    /// The index of the active texture unit: ACTIVE_TEXTURE minus TEXTURE0.
+    #[gc(untraced)]
+    pub(crate) active_texture_unit: Cell<u32>,
     pub(crate) any_samples_passed: Binding<WebGLQuery>,
     pub(crate) any_samples_passed_conservative: Binding<WebGLQuery>,
     pub(crate) transform_feedback_primitives_written: Binding<WebGLQuery>,
@@ -210,6 +223,12 @@ pub(crate) struct ContextState {
     /// MAX_VERTEX_ATTRIBS, once asked for: The value types are noted only for the attributes that exist.
     #[gc(untraced)]
     max_vertex_attribs: Cell<Option<u32>>,
+    #[gc(untraced)]
+    max_combined_texture_image_units: Cell<Option<u32>>,
+    #[gc(untraced)]
+    max_uniform_buffer_bindings: Cell<Option<u32>>,
+    #[gc(untraced)]
+    max_transform_feedback_separate_attribs: Cell<Option<u32>>,
 }
 
 pub(crate) struct ContextParameters {
@@ -222,7 +241,7 @@ pub(crate) struct ContextParameters {
 }
 
 impl ContextState {
-    pub(crate) fn new(_: &DeferGc<'_>, parameters: ContextParameters) -> Self {
+    pub(crate) fn new(defer_gc: &DeferGc<'_>, parameters: ContextParameters) -> Self {
         let canvas_cell = ForeignCellSlot::empty();
         // SAFETY: The canvas is a live cell of the heap that the runtime allocates from.
         unsafe { canvas_cell.set(Some(parameters.canvas.cell)) };
@@ -249,6 +268,7 @@ impl ContextState {
             enabled_empty_extensions: RefCell::new(Vec::new()),
             array_buffer_binding: Cell::new(None),
             default_vertex_array_element_array_buffer_binding: Cell::new(None),
+            default_vertex_array_attribute_buffer_bindings: IndexedBindings::new(defer_gc),
             current_program: Cell::new(None),
             draw_framebuffer_binding: Cell::new(None),
             renderbuffer_binding: Cell::new(None),
@@ -270,6 +290,13 @@ impl ContextState {
             current_vertex_array: Cell::new(None),
             current_vertex_attrib_value_types: RefCell::new(HashMap::new()),
             max_vertex_attribs: Cell::new(None),
+            max_combined_texture_image_units: Cell::new(None),
+            max_uniform_buffer_bindings: Cell::new(None),
+            max_transform_feedback_separate_attribs: Cell::new(None),
+            default_transform_feedback_buffer_bindings: IndexedBindings::new(defer_gc),
+            uniform_buffer_bindings: IndexedBindings::new(defer_gc),
+            sampler_units: IndexedBindings::new(defer_gc),
+            active_texture_unit: Cell::new(0),
         }
     }
 
@@ -387,16 +414,48 @@ impl ContextState {
         }
     }
 
-    fn max_vertex_attribs(&self) -> u32 {
-        if let Some(max_vertex_attribs) = self.max_vertex_attribs.get() {
-            return max_vertex_attribs;
+    /// A limit of the implementation, asked of GL once.
+    fn limit(&self, cache: &Cell<Option<u32>>, pname: u32) -> u32 {
+        if let Some(limit) = cache.get() {
+            return limit;
         }
         let mut result = [0];
-        self.proxy
-            .get_integerv_robust_angle(GL_MAX_VERTEX_ATTRIBS, 1, &mut result);
-        let max_vertex_attribs = u32::try_from(result[0]).unwrap_or(0);
-        self.max_vertex_attribs.set(Some(max_vertex_attribs));
-        max_vertex_attribs
+        self.proxy.get_integerv_robust_angle(pname, 1, &mut result);
+        let limit = u32::try_from(result[0]).unwrap_or(0);
+        cache.set(Some(limit));
+        limit
+    }
+
+    pub(crate) fn max_vertex_attribs(&self) -> u32 {
+        self.limit(&self.max_vertex_attribs, GL_MAX_VERTEX_ATTRIBS)
+    }
+
+    pub(crate) fn max_combined_texture_image_units(&self) -> u32 {
+        self.limit(
+            &self.max_combined_texture_image_units,
+            GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,
+        )
+    }
+
+    pub(crate) fn max_uniform_buffer_bindings(&self) -> u32 {
+        self.limit(&self.max_uniform_buffer_bindings, GL_MAX_UNIFORM_BUFFER_BINDINGS)
+    }
+
+    pub(crate) fn max_transform_feedback_separate_attribs(&self) -> u32 {
+        self.limit(
+            &self.max_transform_feedback_separate_attribs,
+            GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS,
+        )
+    }
+
+    /// vertexAttribPointer() and vertexAttribIPointer() use the buffer bound to ARRAY_BUFFER for the attribute.
+    pub(crate) fn note_attribute_buffer_binding(&self, vm: &Vm, index: u32) {
+        // NB: GL rejects an attribute that doesn't exist.
+        if index >= self.max_vertex_attribs() {
+            return;
+        }
+        let buffer = self.array_buffer_binding.get();
+        self.attribute_buffer_bindings(|bindings| bindings.set(vm, index, buffer));
     }
 
     pub(crate) fn current_vertex_attrib_value_type(&self, index: u32) -> VertexAttribValueType {
@@ -557,6 +616,26 @@ impl ContextState {
         }
     }
 
+    /// The buffers of the vertex attributes of the bound vertex array object.
+    pub(crate) fn attribute_buffer_bindings<R>(&self, f: impl FnOnce(&IndexedBindings<WebGLBuffer>) -> R) -> R {
+        match self.current_vertex_array.get() {
+            Some(VertexArrayBinding::WebGL2(array)) => f(&array.attribute_buffer_bindings),
+            Some(VertexArrayBinding::Oes(array)) => f(&array.attribute_buffer_bindings),
+            None => f(&self.default_vertex_array_attribute_buffer_bindings),
+        }
+    }
+
+    /// The indexed TRANSFORM_FEEDBACK_BUFFER bindings of the bound transform feedback object.
+    pub(crate) fn transform_feedback_buffer_bindings<R>(
+        &self,
+        f: impl FnOnce(&IndexedBindings<WebGLBuffer>) -> R,
+    ) -> R {
+        match self.transform_feedback_binding.get() {
+            Some(transform_feedback) => f(&transform_feedback.buffer_bindings),
+            None => f(&self.default_transform_feedback_buffer_bindings),
+        }
+    }
+
     pub(crate) fn did_update_canvas_content(&self) {
         self.canvas.did_change_content();
     }
@@ -618,6 +697,14 @@ impl ContextState {
         self.current_vertex_array.set(None);
         self.current_vertex_attrib_value_types.borrow_mut().clear();
         self.max_vertex_attribs.set(None);
+        self.max_combined_texture_image_units.set(None);
+        self.max_uniform_buffer_bindings.set(None);
+        self.max_transform_feedback_separate_attribs.set(None);
+        self.default_vertex_array_attribute_buffer_bindings.clear();
+        self.default_transform_feedback_buffer_bindings.clear();
+        self.uniform_buffer_bindings.clear();
+        self.sampler_units.clear();
+        self.active_texture_unit.set(0);
         self.any_samples_passed.set(None);
         self.any_samples_passed_conservative.set(None);
         self.transform_feedback_primitives_written.set(None);

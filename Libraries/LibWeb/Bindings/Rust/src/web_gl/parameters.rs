@@ -24,15 +24,16 @@ use super::constants::{
     GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE, GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL, GL_FRAMEBUFFER_BINDING,
     GL_FRONT_FACE, GL_GENERATE_MIPMAP_HINT, GL_GREEN_BITS, GL_IMPLEMENTATION_COLOR_READ_FORMAT,
     GL_IMPLEMENTATION_COLOR_READ_TYPE, GL_INT, GL_INT_SAMPLER_2D, GL_INT_SAMPLER_2D_ARRAY, GL_INT_SAMPLER_3D,
-    GL_INT_SAMPLER_CUBE, GL_INT_VEC2, GL_INT_VEC3, GL_INT_VEC4, GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_LINE_WIDTH,
-    GL_LINK_STATUS, GL_MAX_3D_TEXTURE_SIZE, GL_MAX_ARRAY_TEXTURE_LAYERS, GL_MAX_CLIENT_WAIT_TIMEOUT_WEBGL,
-    GL_MAX_COLOR_ATTACHMENTS, GL_MAX_COMBINED_FRAGMENT_UNIFORM_COMPONENTS, GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,
-    GL_MAX_COMBINED_UNIFORM_BLOCKS, GL_MAX_COMBINED_VERTEX_UNIFORM_COMPONENTS, GL_MAX_CUBE_MAP_TEXTURE_SIZE,
-    GL_MAX_DRAW_BUFFERS, GL_MAX_ELEMENT_INDEX, GL_MAX_ELEMENTS_INDICES, GL_MAX_ELEMENTS_VERTICES,
-    GL_MAX_FRAGMENT_INPUT_COMPONENTS, GL_MAX_FRAGMENT_UNIFORM_BLOCKS, GL_MAX_FRAGMENT_UNIFORM_COMPONENTS,
-    GL_MAX_FRAGMENT_UNIFORM_VECTORS, GL_MAX_PROGRAM_TEXEL_OFFSET, GL_MAX_RENDERBUFFER_SIZE, GL_MAX_SAMPLES,
-    GL_MAX_SERVER_WAIT_TIMEOUT, GL_MAX_TEXTURE_IMAGE_UNITS, GL_MAX_TEXTURE_LOD_BIAS, GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT,
-    GL_MAX_TEXTURE_SIZE, GL_MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS, GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS,
+    GL_INT_SAMPLER_CUBE, GL_INT_VEC2, GL_INT_VEC3, GL_INT_VEC4, GL_INVALID_ENUM, GL_INVALID_OPERATION,
+    GL_INVALID_VALUE, GL_LINE_WIDTH, GL_LINK_STATUS, GL_MAX_3D_TEXTURE_SIZE, GL_MAX_ARRAY_TEXTURE_LAYERS,
+    GL_MAX_CLIENT_WAIT_TIMEOUT_WEBGL, GL_MAX_COLOR_ATTACHMENTS, GL_MAX_COMBINED_FRAGMENT_UNIFORM_COMPONENTS,
+    GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, GL_MAX_COMBINED_UNIFORM_BLOCKS, GL_MAX_COMBINED_VERTEX_UNIFORM_COMPONENTS,
+    GL_MAX_CUBE_MAP_TEXTURE_SIZE, GL_MAX_DRAW_BUFFERS, GL_MAX_ELEMENT_INDEX, GL_MAX_ELEMENTS_INDICES,
+    GL_MAX_ELEMENTS_VERTICES, GL_MAX_FRAGMENT_INPUT_COMPONENTS, GL_MAX_FRAGMENT_UNIFORM_BLOCKS,
+    GL_MAX_FRAGMENT_UNIFORM_COMPONENTS, GL_MAX_FRAGMENT_UNIFORM_VECTORS, GL_MAX_PROGRAM_TEXEL_OFFSET,
+    GL_MAX_RENDERBUFFER_SIZE, GL_MAX_SAMPLES, GL_MAX_SERVER_WAIT_TIMEOUT, GL_MAX_TEXTURE_IMAGE_UNITS,
+    GL_MAX_TEXTURE_LOD_BIAS, GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, GL_MAX_TEXTURE_SIZE,
+    GL_MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS, GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS,
     GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS, GL_MAX_UNIFORM_BLOCK_SIZE, GL_MAX_UNIFORM_BUFFER_BINDINGS,
     GL_MAX_VARYING_COMPONENTS, GL_MAX_VARYING_VECTORS, GL_MAX_VERTEX_ATTRIBS, GL_MAX_VERTEX_OUTPUT_COMPONENTS,
     GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, GL_MAX_VERTEX_UNIFORM_BLOCKS, GL_MAX_VERTEX_UNIFORM_COMPONENTS,
@@ -69,12 +70,10 @@ use super::constants::{
 use super::gl_string::utf16_string_from_gl_string;
 use super::state::{ContextState, RenderingContext, Version, VertexArrayBinding, VertexAttribValueType};
 use super::values::{object_or_null, string_value};
-use super::web_gl_buffer::WebGLBuffer;
 use super::web_gl_program::WebGLProgram;
 use super::web_gl_rendering_context_base::{
     active_name_buffer, gl_size_of_buffer, is_valid_framebuffer_attachment, is_valid_framebuffer_binding_target,
 };
-use super::web_gl_sampler::WebGLSampler;
 use super::web_gl_shader::WebGLShader;
 use super::web_gl_uniform_location::WebGLUniformLocation;
 
@@ -479,12 +478,7 @@ fn parameter_of_webgl2(context: &ContextState, cx: &CallContext, pname: u32) -> 
         GL_TRANSFORM_FEEDBACK_BINDING => object_or_null(cx, context.transform_feedback_binding.get()),
         GL_TRANSFORM_FEEDBACK_BUFFER_BINDING => object_or_null(cx, context.transform_feedback_buffer_binding.get()),
         GL_UNIFORM_BUFFER_BINDING => object_or_null(cx, context.uniform_buffer_binding.get()),
-        // FIXME: Return the sampler that was bound, or null without one, instead of a new object for the name that GL
-        //        has bound.
-        GL_SAMPLER_BINDING => {
-            let handle = integer_parameter(context, pname).cast_unsigned();
-            Value::from_object(wrap(cx, WebGLSampler::create(cx.vm(), context, handle)))
-        }
+        GL_SAMPLER_BINDING => object_or_null(cx, context.sampler_units.get(context.active_texture_unit.get())),
 
         // A page must never be able to block the compositor, so clientWaitSync never waits; the host clamps the
         // timeout to zero to match.
@@ -800,11 +794,16 @@ impl<V: Version> RenderingContext<V> {
                     self.uint32_array(cx, &result)
                 }
             }),
-            // FIXME: Return the buffer that was bound, or null without one, instead of a new object for the name that
-            //        GL has bound.
             GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING => {
-                let handle = integer_vertex_attrib(self, index, pname).cast_unsigned();
-                Ok(Value::from_object(wrap(cx, WebGLBuffer::create(cx.vm(), self, handle))))
+                // NB: GL generates INVALID_VALUE for an attribute that doesn't exist.
+                if index >= self.max_vertex_attribs() {
+                    self.set_error(GL_INVALID_VALUE);
+                    return Ok(Value::NULL);
+                }
+                Ok(object_or_null(
+                    cx,
+                    self.attribute_buffer_bindings(|bindings| bindings.get(index)),
+                ))
             }
             // NB: This has the same value as VERTEX_ATTRIB_ARRAY_DIVISOR_ANGLE.
             GL_VERTEX_ATTRIB_ARRAY_DIVISOR => {
