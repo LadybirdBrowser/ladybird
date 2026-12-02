@@ -27,14 +27,17 @@ struct AudioDecoderRegistration {
     AudioDecoderFactory create;
 };
 
+struct CreatedAudioDecoder {
+    NonnullOwnPtr<AudioDecoder> decoder;
+    AudioDecoderSelection selection;
+};
+
 // Each process installs the sets of audio decoders it hosts, in priority order, before it decodes anything.
 MEDIACODECS_API void install_audio_decoders(Vector<ReadonlySpan<AudioDecoderRegistration>>);
 
 MEDIACODECS_API Optional<DecoderCapabilities> audio_decoder_capabilities(ParsedCodec const&);
 
-// Identifies the highest-priority decoder after the optionally-provided selection that can handle this codec.
-MEDIACODECS_API AudioDecoderSelection select_audio_decoder(ParsedCodec const&, AudioDecoderSelection after = {});
-
-MEDIACODECS_API DecoderErrorOr<NonnullOwnPtr<AudioDecoder>> create_audio_decoder(AudioDecoderSelection, CodecID, Audio::SampleSpecification const&, ReadonlyBytes codec_initialization_data);
+// Creates the highest-priority decoder that can decode the codec, or if a selection is given, the first after it.
+MEDIACODECS_API DecoderErrorOr<CreatedAudioDecoder> create_audio_decoder(ParsedCodec const&, Audio::SampleSpecification const&, ReadonlyBytes codec_initialization_data, AudioDecoderSelection after = {});
 
 }

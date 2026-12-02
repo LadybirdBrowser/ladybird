@@ -144,6 +144,8 @@ void DecodedVideoProducer::ThreadData::enter_halting_state(PipelineStatus status
 
     VERIFY(status == PipelineStatus::EndOfStream || status == PipelineStatus::Error);
     m_current_halting_status = status;
+    if (status == PipelineStatus::Error)
+        m_replacement_decoder.clear();
     dispatch_wake_if_needed_while_locked();
     if (error.has_value()) {
         invoke_on_main_thread_while_locked([error = error.release_value()](auto const& self) mutable {
@@ -213,15 +215,11 @@ void DecodedVideoProducer::ThreadData::dispatch_wake_later()
     });
 }
 
-VideoDecoderSelection DecodedVideoProducer::ThreadData::select_decoder_for_frame(CodedFrame const& frame, VideoDecoderSelection after) const
-{
-    return select_video_decoder(parsed_codec_for_coded_frame(frame, m_track.parsed_codec()), after);
-}
-
-void DecodedVideoProducer::ThreadData::replace_decoder_once_drained(CodedFrame const& frame, DecodeIntent intent)
+void DecodedVideoProducer::ThreadData::replace_decoder_once_drained(CodedFrame const& frame, DecodeIntent intent, Optional<CreatedVideoDecoder> replacement)
 {
     m_frame_awaiting_decoder_replacement = frame;
     m_intent_awaiting_decoder_replacement = intent;
+    m_replacement_decoder = move(replacement);
     m_decoder->signal_end_of_stream();
 }
 
@@ -246,27 +244,18 @@ DecoderErrorOr<void> DecodedVideoProducer::ThreadData::receive_into_decoder(Code
     return receive_result;
 }
 
-DecoderErrorOr<void> DecodedVideoProducer::ThreadData::create_decoder_for_frame(CodedFrame const& frame)
+DecoderErrorOr<CreatedVideoDecoder> DecodedVideoProducer::ThreadData::create_decoder_for_frame(CodedFrame const& frame, VideoDecoderSelection after) const
 {
     auto codec_initialization_data = frame.new_codec_configuration();
     if (!codec_initialization_data.has_value())
         return DecoderError::with_description(DecoderErrorCategory::Corrupted, "Coded frame starting a decode sequence carries no codec configuration"sv);
+    return create_video_decoder(parsed_codec_for_coded_frame(frame, m_track.parsed_codec()), *codec_initialization_data, m_demuxer->decoder_latency(), after);
+}
 
-    // A decoder that cannot be created for the codec after all, such as one whose server cannot be reached, is passed
-    // over for the next one.
-    auto selection = exchange(m_decoder_that_failed_due_to_missing_features, {});
-    while (true) {
-        selection = select_decoder_for_frame(frame, selection);
-        if (!selection.has_value())
-            return DecoderError::format(DecoderErrorCategory::NotImplemented, "Could not find a video decoder for codec {}", frame.codec_id());
-
-        auto decoder_or_error = create_video_decoder(selection, frame.codec_id(), *codec_initialization_data, m_demuxer->decoder_latency());
-        if (decoder_or_error.is_error() && decoder_or_error.error().category() == DecoderErrorCategory::NotImplemented)
-            continue;
-        m_decoder = TRY(move(decoder_or_error));
-        break;
-    }
-    m_decoder_selection = selection;
+void DecodedVideoProducer::ThreadData::install_decoder(CreatedVideoDecoder created_decoder, CodecID codec_id)
+{
+    m_decoder = move(created_decoder.decoder);
+    m_decoder_selection = created_decoder.selection;
     // Only the decode thread waits for storage, so a release on the decode thread itself never needs a wake:
     // its next attempt to take output comes after this release in program order.
     m_decoder->set_storage_freed_callback([wait_state = m_wait_state, decode_thread_id = m_decode_thread_id] {
@@ -282,8 +271,7 @@ DecoderErrorOr<void> DecodedVideoProducer::ThreadData::create_decoder_for_frame(
         if (wait_state->output_should_interrupt_demuxer_reads.load(MemoryOrder::memory_order_relaxed))
             demuxer->set_blocking_reads_aborted_for_track(track);
     });
-    m_decoder_codec_id = frame.codec_id();
-    return {};
+    m_decoder_codec_id = codec_id;
 }
 
 void DecodedVideoProducer::ThreadData::wait_for_another_seek_or_exit(u32 seek_id)
@@ -314,16 +302,25 @@ DecoderErrorOr<void> DecodedVideoProducer::ThreadData::receive_coded_frame(Coded
 {
     VERIFY(!m_frame_awaiting_decoder_replacement.has_value());
     if (m_decoder == nullptr) [[unlikely]] {
-        TRY(create_decoder_for_frame(frame));
-    } else {
-        auto frame_carries_new_config = frame.new_codec_configuration().has_value();
-        auto decoder_needs_replacement = m_decoder_codec_id != frame.codec_id();
-        if (!decoder_needs_replacement && frame_carries_new_config) {
-            auto selection = select_decoder_for_frame(frame);
-            decoder_needs_replacement = selection != m_decoder_selection;
-        }
-        if (decoder_needs_replacement) [[unlikely]] {
-            replace_decoder_once_drained(frame, intent);
+        // A decoder that could not decode the stream is passed over for the next one.
+        install_decoder(TRY(create_decoder_for_frame(frame, exchange(m_decoder_that_failed_due_to_missing_features, {}))), frame.codec_id());
+        return receive_into_decoder(frame, intent);
+    }
+
+    auto codec_changed = m_decoder_codec_id != frame.codec_id();
+    if (codec_changed && !frame.new_codec_configuration().has_value()) [[unlikely]] {
+        replace_decoder_once_drained(frame, intent);
+        return {};
+    }
+    // A new codec or configuration may suit a higher-priority decoder than the one decoding now, so a decoder is
+    // created from the top again, and replaces the current one only if it is a different decoder.
+    if (frame.new_codec_configuration().has_value()) [[unlikely]] {
+        auto replacement_or_error = create_decoder_for_frame(frame);
+        if (replacement_or_error.is_error() && !codec_changed)
+            return receive_into_decoder(frame, intent);
+        auto replacement = TRY(move(replacement_or_error));
+        if (codec_changed || replacement.selection != m_decoder_selection) {
+            replace_decoder_once_drained(frame, intent, move(replacement));
             return {};
         }
     }
@@ -336,10 +333,14 @@ DecoderErrorOr<bool> DecodedVideoProducer::ThreadData::replace_drained_decoder()
         return false;
     auto frame = m_frame_awaiting_decoder_replacement.release_value();
     auto intent = m_intent_awaiting_decoder_replacement;
+    auto replacement = exchange(m_replacement_decoder, {});
     m_decoder.clear();
-    if (!frame.new_codec_configuration().has_value())
-        return DecoderError::with_description(DecoderErrorCategory::NeedsResubmission, "The frame awaiting a new decoder carries no codec configuration"sv);
-    TRY(create_decoder_for_frame(frame));
+    if (!replacement.has_value()) {
+        if (!frame.new_codec_configuration().has_value())
+            return DecoderError::with_description(DecoderErrorCategory::NeedsResubmission, "The frame awaiting a new decoder carries no codec configuration"sv);
+        replacement = TRY(create_decoder_for_frame(frame, exchange(m_decoder_that_failed_due_to_missing_features, {})));
+    }
+    install_decoder(replacement.release_value(), frame.codec_id());
     TRY(receive_into_decoder(frame, intent));
     return true;
 }
@@ -507,6 +508,8 @@ bool DecodedVideoProducer::ThreadData::handle_auto_suspension()
     m_queue.clear();
     m_last_queued_frame = nullptr;
     m_decoder.clear();
+    m_frame_awaiting_decoder_replacement.clear();
+    m_replacement_decoder.clear();
     // A seek requested before the consumer suspended us is one that no consumer waits for anymore.
     if (exchange(m_suspension_request, SuspensionRequest::None) == SuspensionRequest::FromConsumer)
         resolve_seek(m_seek_id);
@@ -684,6 +687,7 @@ void DecodedVideoProducer::ThreadData::handle_seek()
             // start over with a new decoder and have the demuxer provide the configuration again.
             if (m_frame_awaiting_decoder_replacement.has_value()) {
                 m_frame_awaiting_decoder_replacement.clear();
+                m_replacement_decoder.clear();
                 m_decoder.clear();
             }
             m_decoder_is_draining_before_unavailable_data = false;

@@ -9,50 +9,53 @@
 
 namespace Media {
 
-static Vector<AudioDecoderRegistration>& installed_audio_decoders()
+static Vector<ReadonlySpan<AudioDecoderRegistration>>& installed_audio_decoder_sets()
 {
-    static NeverDestroyed<Vector<AudioDecoderRegistration>> registrations;
-    return *registrations;
+    static NeverDestroyed<Vector<ReadonlySpan<AudioDecoderRegistration>>> sets;
+    return *sets;
 }
 
 void install_audio_decoders(Vector<ReadonlySpan<AudioDecoderRegistration>> sets)
 {
-    auto& registrations = installed_audio_decoders();
-    registrations.clear();
-    for (auto set : sets)
-        registrations.append(set.data(), set.size());
+    installed_audio_decoder_sets() = move(sets);
 }
 
 Optional<DecoderCapabilities> audio_decoder_capabilities(ParsedCodec const& codec)
 {
-    for (auto const& registration : installed_audio_decoders()) {
-        auto capabilities = registration.capabilities(codec);
-        if (capabilities.has_value())
-            return capabilities;
+    for (auto set : installed_audio_decoder_sets()) {
+        for (auto const& registration : set) {
+            if (auto capabilities = registration.capabilities(codec); capabilities.has_value())
+                return capabilities;
+        }
     }
     return {};
 }
 
-AudioDecoderSelection select_audio_decoder(ParsedCodec const& codec, AudioDecoderSelection after)
+DecoderErrorOr<CreatedAudioDecoder> create_audio_decoder(ParsedCodec const& codec, Audio::SampleSpecification const& sample_specification, ReadonlyBytes codec_initialization_data, AudioDecoderSelection after)
 {
     if (track_type_from_codec_id(codec.codec_id()) != TrackType::Audio)
-        return {};
+        return DecoderError::format(DecoderErrorCategory::NotImplemented, "{} is not an audio codec", codec.codec_id());
 
-    auto const& registrations = installed_audio_decoders();
-    auto registration_count = static_cast<i32>(registrations.size());
-    for (auto index = after.registration_index() + 1; index < registration_count; index++) {
-        if (registrations[index].capabilities(codec).has_value())
-            return AudioDecoderSelection { index };
+    auto const& sets = installed_audio_decoder_sets();
+    i32 set_index = 0;
+    u32 first_decoder_index = 0;
+    if (after.has_value()) {
+        set_index = after.set_index();
+        first_decoder_index = after.decoder_index() + 1;
     }
-    return {};
-}
-
-DecoderErrorOr<NonnullOwnPtr<AudioDecoder>> create_audio_decoder(AudioDecoderSelection selection, CodecID codec_id, Audio::SampleSpecification const& sample_specification, ReadonlyBytes codec_initialization_data)
-{
-    auto const& registrations = installed_audio_decoders();
-    VERIFY(selection.has_value());
-    VERIFY(selection.registration_index() < static_cast<i32>(registrations.size()));
-    return registrations[selection.registration_index()].create(codec_id, sample_specification, codec_initialization_data);
+    for (; set_index < static_cast<i32>(sets.size()); set_index++, first_decoder_index = 0) {
+        auto set = sets[set_index];
+        for (auto decoder_index = first_decoder_index; decoder_index < set.size(); decoder_index++) {
+            auto const& registration = set[decoder_index];
+            if (!registration.capabilities(codec).has_value())
+                continue;
+            auto decoder_or_error = registration.create(codec.codec_id(), sample_specification, codec_initialization_data);
+            if (decoder_or_error.is_error() && decoder_or_error.error().category() == DecoderErrorCategory::NotImplemented)
+                continue;
+            return CreatedAudioDecoder { TRY(move(decoder_or_error)), AudioDecoderSelection { set_index, decoder_index } };
+        }
+    }
+    return DecoderError::format(DecoderErrorCategory::NotImplemented, "Could not find an audio decoder for codec {}", codec.codec_id());
 }
 
 }

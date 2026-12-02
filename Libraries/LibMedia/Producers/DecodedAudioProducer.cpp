@@ -206,14 +206,10 @@ DecodedAudioProducer::ThreadData::WaitResult DecodedAudioProducer::ThreadData::w
     return WaitResult::ExitDecodeLoop;
 }
 
-AudioDecoderSelection DecodedAudioProducer::ThreadData::select_decoder_for_frame(CodedFrame const& frame, AudioDecoderSelection after) const
-{
-    return select_audio_decoder(parsed_codec_for_coded_frame(frame, m_track.parsed_codec()), after);
-}
-
-void DecodedAudioProducer::ThreadData::replace_decoder_once_drained(CodedFrame const& frame)
+void DecodedAudioProducer::ThreadData::replace_decoder_once_drained(CodedFrame const& frame, Optional<CreatedAudioDecoder> replacement)
 {
     m_frame_awaiting_decoder_replacement = frame;
+    m_replacement_decoder = move(replacement);
     m_decoder->signal_end_of_stream();
 }
 
@@ -235,36 +231,44 @@ DecoderErrorOr<void> DecodedAudioProducer::ThreadData::receive_into_decoder(Code
     return receive_result;
 }
 
-DecoderErrorOr<void> DecodedAudioProducer::ThreadData::create_decoder_for_frame(CodedFrame const& frame)
+DecoderErrorOr<CreatedAudioDecoder> DecodedAudioProducer::ThreadData::create_decoder_for_frame(CodedFrame const& frame, AudioDecoderSelection after) const
 {
-    auto const& sample_specification = m_track.audio_data().sample_specification;
     auto codec_initialization_data = frame.new_codec_configuration();
     if (!codec_initialization_data.has_value())
         return DecoderError::with_description(DecoderErrorCategory::Corrupted, "Coded frame starting a decode sequence carries no codec configuration"sv);
+    return create_audio_decoder(parsed_codec_for_coded_frame(frame, m_track.parsed_codec()), m_track.audio_data().sample_specification, *codec_initialization_data, after);
+}
 
-    auto selection = select_decoder_for_frame(frame, m_decoder_that_failed_due_to_missing_features);
-    m_decoder_that_failed_due_to_missing_features = {};
-    if (!selection.has_value())
-        return DecoderError::format(DecoderErrorCategory::NotImplemented, "Could not find an audio decoder for codec {}", frame.codec_id());
-
-    m_decoder = TRY(create_audio_decoder(selection, frame.codec_id(), sample_specification, *codec_initialization_data));
-    m_decoder_selection = selection;
-    m_decoder_codec_id = frame.codec_id();
-    return {};
+void DecodedAudioProducer::ThreadData::install_decoder(CreatedAudioDecoder created_decoder, CodecID codec_id)
+{
+    m_decoder = move(created_decoder.decoder);
+    m_decoder_selection = created_decoder.selection;
+    m_decoder_codec_id = codec_id;
 }
 
 DecoderErrorOr<void> DecodedAudioProducer::ThreadData::receive_coded_frame(CodedFrame const& frame)
 {
     VERIFY(!m_frame_awaiting_decoder_replacement.has_value());
     if (m_decoder == nullptr) [[unlikely]] {
-        TRY(create_decoder_for_frame(frame));
-    } else {
-        auto frame_carries_new_config = frame.new_codec_configuration().has_value();
-        auto decoder_needs_replacement = m_decoder_codec_id != frame.codec_id();
-        if (!decoder_needs_replacement && frame_carries_new_config)
-            decoder_needs_replacement = select_decoder_for_frame(frame) != m_decoder_selection;
-        if (decoder_needs_replacement) [[unlikely]] {
-            replace_decoder_once_drained(frame);
+        // A decoder that could not decode the stream is passed over for the next one.
+        install_decoder(TRY(create_decoder_for_frame(frame, exchange(m_decoder_that_failed_due_to_missing_features, {}))), frame.codec_id());
+        return receive_into_decoder(frame);
+    }
+
+    auto codec_changed = m_decoder_codec_id != frame.codec_id();
+    if (codec_changed && !frame.new_codec_configuration().has_value()) [[unlikely]] {
+        replace_decoder_once_drained(frame);
+        return {};
+    }
+    // A new codec or configuration may suit a higher-priority decoder than the one decoding now, so a decoder is
+    // created from the top again, and replaces the current one only if it is a different decoder.
+    if (frame.new_codec_configuration().has_value()) [[unlikely]] {
+        auto replacement_or_error = create_decoder_for_frame(frame);
+        if (replacement_or_error.is_error() && !codec_changed)
+            return receive_into_decoder(frame);
+        auto replacement = TRY(move(replacement_or_error));
+        if (codec_changed || replacement.selection != m_decoder_selection) {
+            replace_decoder_once_drained(frame, move(replacement));
             return {};
         }
     }
@@ -276,11 +280,15 @@ DecoderErrorOr<bool> DecodedAudioProducer::ThreadData::replace_drained_decoder()
     if (!m_frame_awaiting_decoder_replacement.has_value())
         return false;
     auto frame = m_frame_awaiting_decoder_replacement.release_value();
+    auto replacement = exchange(m_replacement_decoder, {});
     m_converter->flush();
     m_decoder.clear();
-    if (!frame.new_codec_configuration().has_value())
-        return DecoderError::with_description(DecoderErrorCategory::NeedsResubmission, "The frame awaiting a new decoder carries no codec configuration"sv);
-    TRY(create_decoder_for_frame(frame));
+    if (!replacement.has_value()) {
+        if (!frame.new_codec_configuration().has_value())
+            return DecoderError::with_description(DecoderErrorCategory::NeedsResubmission, "The frame awaiting a new decoder carries no codec configuration"sv);
+        replacement = TRY(create_decoder_for_frame(frame, exchange(m_decoder_that_failed_due_to_missing_features, {})));
+    }
+    install_decoder(replacement.release_value(), frame.codec_id());
     TRY(receive_into_decoder(frame));
     return true;
 }
@@ -359,6 +367,8 @@ void DecodedAudioProducer::ThreadData::enter_halting_state(PipelineStatus status
 
     VERIFY(status == PipelineStatus::EndOfStream || status == PipelineStatus::Error);
     m_current_halting_status = status;
+    if (status == PipelineStatus::Error)
+        m_replacement_decoder.clear();
     dispatch_wake_if_needed_while_locked();
     if (error.has_value()) {
         invoke_on_main_thread_while_locked([error = error.release_value()](auto const& self) mutable {
@@ -415,6 +425,8 @@ bool DecodedAudioProducer::ThreadData::handle_auto_suspension()
 
     m_queue.clear();
     m_decoder.clear();
+    m_frame_awaiting_decoder_replacement.clear();
+    m_replacement_decoder.clear();
     m_auto_suspend_requested = false;
     m_current_halting_status = PipelineStatus::Suspended;
     // The consumer's last peek predates the suspension, so wake it regardless of what it saw.
@@ -585,6 +597,7 @@ void DecodedAudioProducer::ThreadData::handle_seek()
             // start over with a new decoder and have the demuxer provide the configuration again.
             if (m_frame_awaiting_decoder_replacement.has_value()) {
                 m_frame_awaiting_decoder_replacement.clear();
+                m_replacement_decoder.clear();
                 m_decoder.clear();
             }
             m_decoder_is_draining_before_unavailable_data = false;

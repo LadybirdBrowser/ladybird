@@ -127,10 +127,7 @@ DecoderErrorOr<DecodedAudioData> decode_entire_audio_stream(NonnullRefPtr<MediaS
                 auto codec_initialization_data = sample.new_codec_configuration();
                 if (!codec_initialization_data.has_value())
                     return DecoderError::with_description(DecoderErrorCategory::Corrupted, "Coded frame starting a decode sequence carries no codec configuration"sv);
-                auto selection = select_audio_decoder(parsed_codec_for_coded_frame(sample, track->parsed_codec()));
-                if (!selection.has_value())
-                    return DecoderError::format(DecoderErrorCategory::NotImplemented, "Could not find an audio decoder for codec {}", sample.codec_id());
-                decoder = TRY(create_audio_decoder(selection, sample.codec_id(), track->audio_data().sample_specification, *codec_initialization_data));
+                decoder = TRY(create_audio_decoder(parsed_codec_for_coded_frame(sample, track->parsed_codec()), track->audio_data().sample_specification, *codec_initialization_data)).decoder;
             }
             // A frame the decoder cannot read costs only the audio it carried; the frames behind it still decode.
             if (auto result = decoder->receive_coded_data(sample); result.is_error() && result.error().category() != DecoderErrorCategory::Corrupted)
