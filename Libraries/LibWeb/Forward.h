@@ -1198,12 +1198,6 @@ class NavigatorLocks;
 
 }
 
-namespace Web::WebSockets {
-
-class WebSocket;
-
-}
-
 namespace Web::XHR {
 
 class FormData;
