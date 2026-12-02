@@ -22,6 +22,7 @@
 using namespace Core::CrashReportData;
 
 static constexpr u32 abort_exit_code = 3;
+static constexpr u32 fast_fail_exit_code = 0xC0000409;
 
 struct ChildCrash {
     u32 exit_code { 0 };
@@ -185,6 +186,53 @@ TEST_CASE(verification_failure_keeps_its_text_and_location)
     expect_frame_in_crash_function(crash, 0);
     if (!crash.frames.is_empty())
         EXPECT_NE(crash.frames[0].description_length, 0u);
+}
+
+static void expect_fatal_rust_panic(StringView child, StringView mode)
+{
+    auto crash = run_child(mode, child);
+    EXPECT_EQ(crash.exit_code, fast_fail_exit_code);
+    if (!crash.header.has_value()) {
+        FAIL("The child left no crash record");
+        return;
+    }
+    EXPECT_EQ(crash.header->signal, 0);
+    auto const& assertion = crash.header->assertion;
+    EXPECT_EQ(assertion.kind, 3u);
+    EXPECT((StringView { assertion.message.data(), assertion.length }).starts_with("expected Rust panic at Tests/LibWebView/RustCrashReport.rs:"sv));
+    EXPECT(!crash.frames.is_empty());
+    EXPECT(any_of(crash.frames, [&](auto const& frame) { return is_in_executable(crash, frame); }));
+    expect_no_paths(crash);
+}
+
+TEST_CASE(fatal_rust_panic_is_recorded_when_panics_abort)
+{
+    expect_fatal_rust_panic("TestLibCoreCrashHandlerChild_abort"sv, "rust-panic"sv);
+}
+
+TEST_CASE(fatal_rust_panic_on_a_worker_thread_is_recorded_when_panics_abort)
+{
+    expect_fatal_rust_panic("TestLibCoreCrashHandlerChild_abort"sv, "rust-worker-panic"sv);
+}
+
+TEST_CASE(fatal_rust_panic_is_recorded_when_panics_unwind)
+{
+    expect_fatal_rust_panic("TestLibCoreCrashHandlerChild_unwind"sv, "rust-panic"sv);
+}
+
+TEST_CASE(rust_panic_that_cannot_unwind_is_recorded_without_a_backtrace)
+{
+    auto crash = run_child("rust-cannot-unwind"sv, "TestLibCoreCrashHandlerChild_unwind"sv);
+    EXPECT_EQ(crash.exit_code, fast_fail_exit_code);
+    if (!crash.header.has_value()) {
+        FAIL("The child left no crash record");
+        return;
+    }
+    EXPECT_EQ(crash.header->signal, 0);
+    auto const& assertion = crash.header->assertion;
+    EXPECT_EQ(assertion.kind, 3u);
+    EXPECT((StringView { assertion.message.data(), assertion.length }).starts_with("panic in a function that cannot unwind"sv));
+    expect_no_paths(crash);
 }
 
 TEST_CASE(clean_exit_leaves_no_record)

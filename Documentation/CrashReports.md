@@ -134,9 +134,10 @@ by its link timestamp and image size when it was linked without debug
 information, and records addresses relative to where the binary was loaded.
 Once the record is written, the process ends with the exception code, or with
 exit code 3 after `abort()`. A `__fastfail`, which Control Flow Guard and stack
-cookie failures and Rust aborts end in, skips every handler in the process.
-Windows does not give helpers or the browser a record yet, so it produces no
-reports so far.
+cookie failures and Rust aborts end in, skips every handler in the process, so
+a fatal Rust panic is recorded by its panic hook before it gets there. Windows
+does not give helpers or the browser a record yet, so it produces no reports so
+far.
 
 ## Limitations and symbolication
 
