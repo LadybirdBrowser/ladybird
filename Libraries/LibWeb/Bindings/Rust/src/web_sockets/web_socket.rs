@@ -32,8 +32,10 @@ use crate::bindings::event_target::{CppEvent, CppEventTarget, EventListenerListC
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_into_abi, wrap};
 use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::dom::event::EventInit;
 use crate::domurl::url_input;
 use crate::file_api::blob::{Blob, BlobPart};
+use crate::html::close_event::{CloseEvent, CloseEventInit};
 use crate::html::message_event::{MessageEvent, MessageEventInit};
 
 unsafe extern "C" {
@@ -54,14 +56,6 @@ unsafe extern "C" {
     /// Starts the closing handshake with the code and the UTF-8 bytes of the reason.
     fn web_web_socket_close(connection: *mut c_void, code: u16, reason: ak::Span<'_, u8>);
     fn web_web_socket_send(connection: *mut c_void, bytes: ak::Span<'_, u8>, is_text: bool);
-    /// A new CloseEvent named close, with the members, of which the reason is the raw word of a string that the call
-    /// borrows, whose time stamp is relative to the global object.
-    fn web_web_socket_create_close_event(
-        global_object: *mut c_void,
-        was_clean: bool,
-        code: u16,
-        reason: usize,
-    ) -> *mut c_void;
 }
 
 /// The enumeration BinaryType of WebSockets/WebSocket.idl.
@@ -627,7 +621,7 @@ impl WebSocket {
                     was_clean,
                 },
             ),
-            |_,
+            |vm,
              (
                 this,
                 CloseFacts {
@@ -641,16 +635,22 @@ impl WebSocket {
 
                 // 2. If [needed], fire an event named error at the WebSocket object. This is handled by the Protocol's
                 //    WebSocket
-                // SAFETY: The global object is live, the reason is lent for the call, and C++ returns a live event.
-                let event = unsafe {
-                    CppEvent::from_raw(web_web_socket_create_close_event(
-                        this.realm.global_object().as_ptr().cast(),
-                        was_clean,
+                let event = CloseEvent::create(
+                    vm,
+                    this.realm,
+                    &Utf16String::from_ascii(b"close"),
+                    CloseEventInit {
+                        parent: EventInit {
+                            bubbles: false,
+                            cancelable: false,
+                            composed: false,
+                        },
                         code,
-                        reason.raw_identity(),
-                    ))
-                };
-                this.event_target.dispatch_event(&event);
+                        reason: UsvString::from_utf16_string(&reason),
+                        was_clean,
+                    },
+                );
+                this.event_target.dispatch_event(event.event());
             },
         );
     }

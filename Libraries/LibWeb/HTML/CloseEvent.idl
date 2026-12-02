@@ -1,5 +1,5 @@
 // https://websockets.spec.whatwg.org/#the-closeevent-interface
-[Exposed=*]
+[Exposed=*, ImplementedIn=Rust]
 interface CloseEvent : Event {
     constructor(DOMString type, optional CloseEventInit eventInitDict = {});
 

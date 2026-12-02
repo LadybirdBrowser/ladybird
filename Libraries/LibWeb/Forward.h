@@ -645,7 +645,6 @@ class CanvasHost;
 class CanvasRenderingContext2D;
 class CheckUnloadingCanceledState;
 class ClassicScript;
-class CloseEvent;
 class CustomElementDefinition;
 class CustomElementRegistry;
 class CustomStateSet;
