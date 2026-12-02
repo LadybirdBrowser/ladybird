@@ -425,7 +425,8 @@ void SiteSettingsPopover::set_site(Site site)
     m_host_label->setText(qstring_from_ak_string(site.origin.host().serialize()));
     // A secure connection is the norm, so only an insecure one is mentioned.
     m_security_label->setText("Connection is not secure");
-    m_security_label->setVisible(site.origin.scheme() != "https"sv);
+    // NB: Loopback hosts are potentially trustworthy even over plain HTTP, as in the location bar.
+    m_security_label->setVisible(site.origin.scheme() != "https"sv && !site.origin.host().is_loopback_or_localhost());
 
     m_favicon->setPixmap(heading_favicon_pixmap(site.favicon, devicePixelRatioF()));
 
