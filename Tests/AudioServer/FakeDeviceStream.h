@@ -28,9 +28,13 @@ public:
 
     NonnullRefPtr<Core::ThreadedPromise<void>> resume() override
     {
-        m_playing = true;
         resume_count++;
         auto promise = Core::ThreadedPromise<void>::create();
+        if (fails_to_resume) {
+            promise->reject(Error::from_string_literal("The fake device stream failed to resume"));
+            return promise;
+        }
+        m_playing = true;
         promise->resolve();
         return promise;
     }
@@ -82,6 +86,15 @@ public:
         return buffer;
     }
 
+    // One callback worth of output from a callback that may write nothing, as frames written.
+    size_t render_what_is_written(size_t frame_count)
+    {
+        Vector<float> buffer;
+        buffer.resize(frame_count * CHANNEL_COUNT);
+        return m_callback(buffer, MonotonicTime::now() + latency).size() / CHANNEL_COUNT;
+    }
+
+    bool fails_to_resume { false };
     size_t resume_count { 0 };
     size_t drain_count { 0 };
     // What the device claims to hold ahead of the next render.
