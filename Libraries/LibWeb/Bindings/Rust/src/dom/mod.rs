@@ -32,6 +32,10 @@ pub(crate) mod event;
 #[cfg(not(test))]
 pub(crate) mod event_target;
 #[cfg(not(test))]
+pub(crate) mod mutation_observer;
+#[cfg(not(test))]
+pub(crate) mod mutation_record;
+#[cfg(not(test))]
 pub(crate) mod node;
 #[cfg(not(test))]
 pub(crate) mod processing_instruction;

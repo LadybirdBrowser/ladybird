@@ -1,236 +1,38 @@
 /*
  * Copyright (c) 2022, Luke Wilde <lukew@serenityos.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
 #include <AK/QuickSort.h>
 #include <LibGC/Heap.h>
-#include <LibJS/Runtime/Array.h>
-#include <LibWeb/Bindings/MutationRecord.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/DOM/Document.h>
+#include <LibJS/HostClassBuilder.h>
+#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/MutationObserver.h>
-#include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/WebIDL/AbstractOperations.h>
-#include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::DOM {
 
-GC_DEFINE_ALLOCATOR(MutationObserver);
+extern "C" {
+// Defined in Bindings/Rust/src/dom/mutation_observer.rs.
+u64 web_mutation_observer_creation_index(MutationObserver*);
+void web_mutation_observer_notify(JSVM*, MutationObserver*);
 
-GC::Ref<MutationObserver> MutationObserver::create_for_constructor(JS::Object& relevant_global_object, GC::Ptr<WebIDL::CallbackType> callback)
-{
-    return GC::Heap::the().allocate<MutationObserver>(callback, HTML::relevant_similar_origin_window_agent(relevant_global_object));
+// Called by Bindings/Rust/src/dom/mutation_observer.rs.
+u64 web_mutation_observer_take_creation_index(JS::Object* global_object);
 }
 
-// https://dom.spec.whatwg.org/#dom-mutationobserver-mutationobserver
-MutationObserver::MutationObserver(GC::Ptr<WebIDL::CallbackType> callback, HTML::SimilarOriginWindowAgent& relevant_agent)
+u64 web_mutation_observer_take_creation_index(JS::Object* global_object)
 {
-    // 1. Set this’s callback to callback.
-    m_callback = move(callback);
-
-    // 2. Set this’s creation index to this’s relevant agent’s mutation observer counter.
-    m_creation_index = relevant_agent.mutation_observer_counter;
-
-    // 3. Increase this’s relevant agent’s mutation observer counter by 1.
-    ++relevant_agent.mutation_observer_counter;
-}
-
-MutationObserver::~MutationObserver() = default;
-
-void MutationObserver::visit_edges(GC::Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_callback);
-    visitor.visit(m_record_queue);
-}
-
-static MutationObserverOptions to_dom_options(Bindings::MutationObserverInit const& options)
-{
-    return {
-        .attribute_filter = options.attribute_filter.value_or({}),
-        .has_attribute_filter = options.attribute_filter.has_value(),
-        .attribute_old_value = options.attribute_old_value,
-        .attributes = options.attributes,
-        .character_data = options.character_data,
-        .character_data_old_value = options.character_data_old_value,
-        .child_list = options.child_list,
-        .subtree = options.subtree,
-    };
-}
-
-static void invoke_mutation_observer_callback(MutationObserver& mutation_observer, Vector<GC::Root<MutationRecord>>& records)
-{
-    auto& callback = mutation_observer.callback();
-    GC::Ref<HTML::EnvironmentSettingsObject> settings = callback.callback_context;
-
-    auto wrapped_records = MUST(JS::Array::create(settings->realm(), 0));
-    auto& wrapper_world = Bindings::host_defined_wrapper_world(settings->realm());
-    for (size_t i = 0; i < records.size(); ++i) {
-        auto& record = records.at(i);
-        auto property_index = JS::PropertyKey { i };
-        MUST(wrapped_records->create_data_property(property_index, Bindings::wrap(wrapper_world, settings->realm(), GC::Ref { *record })));
-    }
-
-    auto wrapped_mutation_observer = Bindings::wrap(wrapper_world, settings->realm(), GC::Ref { mutation_observer });
-    (void)WebIDL::invoke_callback(callback, wrapped_mutation_observer, WebIDL::ExceptionBehavior::Report, { { wrapped_records, wrapped_mutation_observer } });
-}
-
-// https://dom.spec.whatwg.org/#dom-mutationobserver-observe
-WebIDL::ExceptionOr<void> MutationObserver::observe(Node& target, MutationObserverOptions options)
-{
-    // 1. If either options["attributeOldValue"] or options["attributeFilter"] exists, and options["attributes"] does not exist, then set options["attributes"] to true.
-    if ((options.attribute_old_value.has_value() || options.has_attribute_filter) && !options.attributes.has_value())
-        options.attributes = true;
-
-    // 2. If options["characterDataOldValue"] exists and options["characterData"] does not exist, then set options["characterData"] to true.
-    if (options.character_data_old_value.has_value() && !options.character_data.has_value())
-        options.character_data = true;
-
-    // 3. If none of options["childList"], options["attributes"], and options["characterData"] is true, then throw a TypeError.
-    if (!options.child_list && (!options.attributes.has_value() || !options.attributes.value()) && (!options.character_data.has_value() || !options.character_data.value()))
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Options must have one of childList, attributes or characterData set to true."_utf16 };
-
-    // 4. If options["attributeOldValue"] is true and options["attributes"] is false, then throw a TypeError.
-    // NOTE: If attributeOldValue is present, attributes will be present because of step 1.
-    if (options.attribute_old_value.has_value() && options.attribute_old_value.value() && !options.attributes.value())
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "attributes must be true if attributeOldValue is true."_utf16 };
-
-    // 5. If options["attributeFilter"] is present and options["attributes"] is false, then throw a TypeError.
-    // NOTE: If attributeFilter is present, attributes will be present because of step 1.
-    if (options.has_attribute_filter && !options.attributes.value())
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "attributes must be true if attributeFilter is present."_utf16 };
-
-    // 6. If options["characterDataOldValue"] is true and options["characterData"] is false, then throw a TypeError.
-    // NOTE: If characterDataOldValue is present, characterData will be present because of step 2.
-    if (options.character_data_old_value.has_value() && options.character_data_old_value.value() && !options.character_data.value())
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "characterData must be true if characterDataOldValue is true."_utf16 };
-
-    // NB: libweb_rust keeps the registered observer lists, with the options as RustFFI::OBSERVE_* flags, see
-    //     Rust/src/dom/mutation_observers.rs.
-    u8 flags = 0;
-    if (options.child_list)
-        flags |= RustFFI::OBSERVE_CHILD_LIST;
-    if (options.attributes.value_or(false))
-        flags |= RustFFI::OBSERVE_ATTRIBUTES;
-    if (options.character_data.value_or(false))
-        flags |= RustFFI::OBSERVE_CHARACTER_DATA;
-    if (options.subtree)
-        flags |= RustFFI::OBSERVE_SUBTREE;
-    if (options.attribute_old_value.value_or(false))
-        flags |= RustFFI::OBSERVE_ATTRIBUTE_OLD_VALUE;
-    if (options.character_data_old_value.value_or(false))
-        flags |= RustFFI::OBSERVE_CHARACTER_DATA_OLD_VALUE;
-    if (options.has_attribute_filter)
-        flags |= RustFFI::OBSERVE_HAS_ATTRIBUTE_FILTER;
-    Vector<size_t> attribute_filter;
-    attribute_filter.ensure_capacity(options.attribute_filter.size());
-    for (auto const& name : options.attribute_filter)
-        attribute_filter.unchecked_append(name.raw_identity());
-
-    // 7. Let registered be the registered observer in target’s registered observer list that is not a transient
-    //    registered observer and whose observer is this, if any; otherwise null.
-    bool registered = RustFFI::rust_dom_has_registered_observer(&target, this);
-
-    // 8. If registered is non-null:
-    if (registered) {
-        // 1. For each node of this’s transient node set: remove all transient registered observers whose source is
-        //    registered from node’s registered observer list.
-        for (auto& node : m_transient_node_set) {
-            if (!node)
-                continue;
-            RustFFI::rust_dom_remove_registered_observers(node.ptr().ptr(), this, RustFFI::RegisteredObserversToRemove::TransientWithSource, &target);
-        }
-
-        // 2. Set registered’s options to options.
-        RustFFI::rust_dom_set_registered_observer(&target, this, flags, attribute_filter.span());
-    }
-    // 9. Otherwise:
-    else {
-        // 1. Append a new registered observer whose observer is this and options is options to target’s registered observer list.
-        RustFFI::rust_dom_set_registered_observer(&target, this, flags, attribute_filter.span());
-
-        // 2. Append a weak reference to target to this’s node list.
-        m_node_list.append(target);
-    }
-
-    return {};
-}
-
-WebIDL::ExceptionOr<void> MutationObserver::observe(Node& target, Bindings::MutationObserverInit const& options)
-{
-    return observe(target, to_dom_options(options));
-}
-
-// https://dom.spec.whatwg.org/#dom-mutationobserver-disconnect
-void MutationObserver::disconnect()
-{
-    // 1. For each node of this’s node list, remove any registered observer from node’s registered observer list for which this is the observer.
-    for (auto& node : m_node_list) {
-        // FIXME: Is this correct?
-        if (!node)
-            continue;
-
-        RustFFI::rust_dom_remove_registered_observers(node.ptr().ptr(), this, RustFFI::RegisteredObserversToRemove::All, nullptr);
-    }
-
-    // 2. Remove transient registered observers for this.
-    remove_transient_registered_observers();
-
-    // 3. Empty this’s node list.
-    m_node_list.clear();
-
-    // 4. Empty this’s record queue.
-    m_record_queue.clear();
-}
-
-// https://dom.spec.whatwg.org/#dom-mutationobserver-takerecords
-Vector<GC::Root<MutationRecord>> MutationObserver::take_records()
-{
-    // 1. Let records be a clone of this’s record queue.
-    Vector<GC::Root<MutationRecord>> records;
-    for (auto& record : m_record_queue)
-        records.append(*record);
-
-    // 2. Empty this’s record queue.
-    m_record_queue.clear();
-
-    // 3. Return records.
-    return records;
-}
-
-void MutationObserver::append_to_transient_node_set(Badge<RustDOMHooks>, Node& node)
-{
-    for (auto& transient_node : m_transient_node_set) {
-        if (transient_node.ptr().ptr() == &node)
-            return;
-    }
-    m_transient_node_set.append(node);
-}
-
-// https://dom.spec.whatwg.org/#remove-transient-registered-observers
-void MutationObserver::remove_transient_registered_observers()
-{
-    // 1. For each node of observer’s transient node set: remove all transient registered observers whose observer is
-    //    observer from node’s registered observer list.
-    for (auto& node : m_transient_node_set) {
-        if (!node)
-            continue;
-
-        RustFFI::rust_dom_remove_registered_observers(node.ptr().ptr(), this, RustFFI::RegisteredObserversToRemove::Transient, nullptr);
-    }
-
-    // 2. Empty observer’s transient node set.
-    m_transient_node_set.clear();
+    auto& relevant_agent = HTML::relevant_similar_origin_window_agent(*global_object);
+    return relevant_agent.mutation_observer_counter++;
 }
 
 // https://dom.spec.whatwg.org/#queue-a-mutation-observer-compound-microtask
@@ -259,7 +61,7 @@ void queue_mutation_observer_microtask(HTML::SimilarOriginWindowAgent& surroundi
         // 3. Empty the surrounding agent’s pending mutation observers.
         auto notify_list = move(surrounding_agent.pending_mutation_observers);
         quick_sort(notify_list, [](auto const& a, auto const& b) {
-            return a->creation_index() < b->creation_index();
+            return web_mutation_observer_creation_index(a.ptr()) < web_mutation_observer_creation_index(b.ptr());
         });
 
         // 4. Let signalSet be a clone of the surrounding agent’s signal slots.
@@ -268,18 +70,8 @@ void queue_mutation_observer_microtask(HTML::SimilarOriginWindowAgent& surroundi
 
         // 6. For each mo of notifyList:
         for (auto& mutation_observer : notify_list) {
-            // 1. Let records be a clone of mo’s record queue.
-            // 2. Empty mo’s record queue.
-            auto records = mutation_observer->take_records();
-
-            // 3. Remove transient registered observers for mo.
-            mutation_observer->remove_transient_registered_observers();
-
-            // 4. If records is not empty, then invoke mo’s callback with « records, mo » and "report", and with
-            //    callback this value mo.
-            if (!records.is_empty()) {
-                invoke_mutation_observer_callback(*mutation_observer, records);
-            }
+            // NB: Steps 6.1 to 6.4 run in Rust.
+            web_mutation_observer_notify(JS::HostABI::vm_to_abi(JS::VM::the()), mutation_observer.ptr());
         }
 
         // 7. For each slot of signalSet, fire an event named slotchange, with its bubbles attribute set to true, at slot.
