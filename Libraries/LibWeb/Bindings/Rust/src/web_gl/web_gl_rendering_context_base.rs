@@ -273,6 +273,11 @@ impl<V: Version> RenderingContext<V> {
         target: u32,
         framebuffer: Option<Ref<WebGLFramebuffer>>,
     ) -> WebIdlResult<()> {
+        if !is_valid_framebuffer_binding_target(self.version(), target) {
+            self.set_error(GL_INVALID_ENUM);
+            return Ok(());
+        }
+
         let mut framebuffer_handle = 0;
         if let Some(framebuffer) = framebuffer {
             let Some(handle) = self.handle_of(framebuffer) else {
@@ -282,8 +287,21 @@ impl<V: Version> RenderingContext<V> {
         }
 
         self.proxy.bind_framebuffer(target, framebuffer_handle);
-        self.framebuffer_binding.set(framebuffer);
+        if target != GL_READ_FRAMEBUFFER {
+            self.draw_framebuffer_binding.set(framebuffer);
+        }
+        if target != GL_DRAW_FRAMEBUFFER && self.is_webgl2() {
+            self.read_framebuffer_binding.set(framebuffer);
+        }
         Ok(())
+    }
+
+    /// The framebuffer bound to a target that is valid for is_valid_framebuffer_binding_target().
+    pub(crate) fn framebuffer_binding_at(&self, target: u32) -> Option<Ref<WebGLFramebuffer>> {
+        if target == GL_READ_FRAMEBUFFER {
+            return self.read_framebuffer_binding.get();
+        }
+        self.draw_framebuffer_binding.get()
     }
 
     pub(crate) fn bind_renderbuffer(
@@ -533,8 +551,11 @@ impl<V: Version> RenderingContext<V> {
         };
         self.proxy.delete_framebuffers(1, &[handle]);
 
-        if holds_object(&self.framebuffer_binding, framebuffer) {
-            self.framebuffer_binding.set(None);
+        if holds_object(&self.draw_framebuffer_binding, framebuffer) {
+            self.draw_framebuffer_binding.set(None);
+        }
+        if holds_object(&self.read_framebuffer_binding, framebuffer) {
+            self.read_framebuffer_binding.set(None);
         }
         Ok(())
     }
@@ -712,7 +733,7 @@ impl<V: Version> RenderingContext<V> {
             return Ok(());
         }
 
-        let Some(bound_framebuffer) = self.framebuffer_binding.get() else {
+        let Some(bound_framebuffer) = self.framebuffer_binding_at(target) else {
             self.set_error(GL_INVALID_OPERATION);
             return Ok(());
         };
@@ -759,7 +780,7 @@ impl<V: Version> RenderingContext<V> {
             return Ok(());
         }
 
-        let Some(bound_framebuffer) = self.framebuffer_binding.get() else {
+        let Some(bound_framebuffer) = self.framebuffer_binding_at(target) else {
             self.set_error(GL_INVALID_OPERATION);
             return Ok(());
         };

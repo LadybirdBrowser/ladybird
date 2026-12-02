@@ -1,10 +1,10 @@
-FRAMEBUFFER bound to read: FRAMEBUFFER=read DRAW=read READ=null INVALID_ENUM
-DRAW_FRAMEBUFFER bound to draw: FRAMEBUFFER=draw DRAW=draw READ=null INVALID_ENUM
-DRAW_FRAMEBUFFER bound to null: FRAMEBUFFER=null DRAW=null READ=null INVALID_ENUM
+FRAMEBUFFER bound to read: FRAMEBUFFER=read DRAW=read READ=read NO_ERROR
+DRAW_FRAMEBUFFER bound to draw: FRAMEBUFFER=draw DRAW=draw READ=read NO_ERROR
+DRAW_FRAMEBUFFER bound to null: FRAMEBUFFER=null DRAW=null READ=read NO_ERROR
 bindFramebuffer() with an invalid target: INVALID_ENUM
-after an invalid target: FRAMEBUFFER=draw DRAW=draw READ=null INVALID_ENUM
+after an invalid target: FRAMEBUFFER=null DRAW=null READ=read NO_ERROR
 framebufferTexture2D(READ_FRAMEBUFFER): NO_ERROR
-framebufferTexture2D(DRAW_FRAMEBUFFER) without a framebuffer: NO_ERROR
+framebufferTexture2D(DRAW_FRAMEBUFFER) without a framebuffer: INVALID_OPERATION
 READ_FRAMEBUFFER attachment is a texture: true
 read is complete: true
-after deleting read: FRAMEBUFFER=draw DRAW=draw READ=null INVALID_ENUM
+after deleting read: FRAMEBUFFER=null DRAW=null READ=null NO_ERROR
