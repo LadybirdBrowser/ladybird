@@ -525,6 +525,11 @@ TEST_CASE(resolved_backtrace_descriptions_are_private_and_bounded)
     EXPECT_EQ((StringView { frame.description.data(), frame.description_length }), "(inlined) private_function at Tests/Example.cpp:42:7"sv);
 
     frame = {};
+    resolved.filename = "C:\\private\\checkout\\Tests\\Example.cpp"sv;
+    Core::CrashReportData::describe_backtrace_frame(frame, resolved);
+    EXPECT_EQ((StringView { frame.description.data(), frame.description_length }), "(inlined) private_function at Tests/Example.cpp:42:7"sv);
+
+    frame = {};
     resolved.symbol = "generated</home/private/source.cpp>"sv;
     resolved.filename = "/home/private/external/Example.cpp"sv;
     resolved.is_inline = false;
