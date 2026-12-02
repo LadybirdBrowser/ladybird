@@ -236,6 +236,8 @@ public:
     }
 
     void update_tabs_display();
+    bool is_sidebar_expanded() const { return m_sidebar_expanded; }
+    void toggle_sidebar();
 
     void rebuild_bookmarks_menu();
     enum class DetachedWindowFollowsPointer : bool {
@@ -358,6 +360,15 @@ private:
 
     TabWidget* m_tabs_container { nullptr };
     Tab* m_current_tab { nullptr };
+
+    struct SidebarLayout {
+        bool vertical_tabs_enabled { false };
+        bool everything_in_sidebar { false };
+        WebView::VerticalTabsPosition position { WebView::VerticalTabsPosition::Left };
+        bool operator==(SidebarLayout const&) const = default;
+    };
+    Optional<SidebarLayout> m_sidebar_layout;
+    bool m_sidebar_expanded { true };
     Array<QPointer<PageCard>, 3> m_page_cards;
     QPointer<WebContentView> m_page_cards_view;
     Vector<QPointer<Tab>> m_background_tabs_from_current_tab;

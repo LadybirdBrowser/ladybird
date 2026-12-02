@@ -366,6 +366,7 @@ public:
     void set_everything_in_sidebar(bool);
     void set_vertical_tabs_expanded(bool);
     void set_vertical_tabs_expand_on_hover(bool);
+    Function<void()> on_vertical_tabs_toggle_requested;
     // How strongly the vertical tabs' titles show, which they don't for long once the sidebar starts to collapse.
     qreal vertical_tab_title_opacity() const;
     bool vertical_tabs_are_toggling() const { return m_vertical_tabs_toggling; }
@@ -453,6 +454,7 @@ private:
     void update_tab_chrome_visibility();
     void recreate_icons();
     void update_vertical_tabs_toggle_icon();
+    void update_vertical_tabs_toggle_text();
     void update_chrome_style();
     void update_vertical_tabs_overlay_geometry();
     void update_vertical_tabs_content_overlay();
@@ -516,6 +518,7 @@ private:
     bool m_vertical_tabs_enabled { false };
     bool m_everything_in_sidebar { false };
     bool m_vertical_tabs_expanded { true };
+    bool m_vertical_tabs_toggle_shows_expanded { true };
     bool m_vertical_tabs_expand_on_hover { false };
     WebView::VerticalTabsPosition m_vertical_tabs_position { WebView::VerticalTabsPosition::Left };
     bool m_vertical_tabs_hover_expanded { false };

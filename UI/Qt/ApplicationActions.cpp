@@ -205,9 +205,8 @@ ApplicationActions::ApplicationActions(PageOptions const& options)
     m_motion_menu->items().first().get<NonnullRefPtr<Action>>()->set_checked(true);
 
     m_toggle_vertical_tabs_expanded_action = Action::create("Show Sidebar"sv, ActionID::ToggleVerticalTabsExpanded, [] {
-        auto tab_settings = Application::settings().tab_settings();
-        tab_settings.vertical_tabs_expanded = !tab_settings.vertical_tabs_expanded;
-        Application::settings().set_tab_settings(tab_settings);
+        if (auto* window = Application::the().active_window_if_any())
+            window->toggle_sidebar();
     });
     update_vertical_tabs_action();
 
@@ -404,9 +403,11 @@ void ApplicationActions::update_website_color_scheme_actions()
 void ApplicationActions::update_vertical_tabs_action()
 {
     auto const& tab_settings = Application::settings().tab_settings();
+    auto* window = Application::the().active_window_if_any();
+    auto expanded = window ? window->is_sidebar_expanded() : tab_settings.vertical_tabs_expanded;
     m_toggle_vertical_tabs_expanded_action->set_visible(tab_settings.vertical_tabs_enabled);
-    m_toggle_vertical_tabs_expanded_action->set_engaged(tab_settings.vertical_tabs_expanded);
-    auto text = tab_settings.vertical_tabs_expanded ? "Hide Sidebar"sv : "Show Sidebar"sv;
+    m_toggle_vertical_tabs_expanded_action->set_engaged(expanded);
+    auto text = expanded ? "Hide Sidebar"sv : "Show Sidebar"sv;
     m_toggle_vertical_tabs_expanded_action->set_text(text);
     m_toggle_vertical_tabs_expanded_action->set_tooltip(text);
 }

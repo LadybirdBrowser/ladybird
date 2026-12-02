@@ -3339,17 +3339,12 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
 
     m_vertical_tabs_toggle_button = new ChromeHeaderButton(m_vertical_tab_bar_column);
     m_vertical_tabs_toggle_button->setObjectName("LadybirdVerticalTabsToggleButton");
-    auto* vertical_tabs_toggle_action = create_application_action(*this, ApplicationActions::the().toggle_vertical_tabs_expanded_action(), IncludeActionIcon::No);
-    vertical_tabs_toggle_action->setShortcuts({});
-
     // The toolbar button has its own visibility setting, separate from the View menu action.
-    connect(m_vertical_tabs_toggle_button, &QToolButton::clicked, vertical_tabs_toggle_action, &QAction::trigger);
-    auto update_sidebar_toggle_text = [this, vertical_tabs_toggle_action] {
-        m_vertical_tabs_toggle_button->setText(vertical_tabs_toggle_action->text());
-        m_vertical_tabs_toggle_button->setToolTip(vertical_tabs_toggle_action->toolTip());
-    };
-    connect(vertical_tabs_toggle_action, &QAction::changed, m_vertical_tabs_toggle_button, update_sidebar_toggle_text);
-    update_sidebar_toggle_text();
+    connect(m_vertical_tabs_toggle_button, &QToolButton::clicked, this, [this] {
+        if (on_vertical_tabs_toggle_requested)
+            on_vertical_tabs_toggle_requested();
+    });
+    update_vertical_tabs_toggle_text();
 
     m_vertical_tabs_toggle_button->setAutoRaise(true);
     m_vertical_tabs_toggle_button->setFocusPolicy(Qt::NoFocus);
@@ -3748,6 +3743,9 @@ void TabWidget::set_vertical_tabs_expanded(bool expanded)
         return;
     if (m_vertical_tabs_expanded == expanded && !m_vertical_tabs_collapse_pending)
         return;
+
+    m_vertical_tabs_toggle_shows_expanded = expanded;
+    update_vertical_tabs_toggle_text();
 
     auto animate = m_vertical_tabs_enabled && m_tab_bar_visible && isVisible() && !SystemAppearance::prefers_reduced_motion();
     if (m_vertical_tabs_toggle_animation)
@@ -5552,6 +5550,15 @@ void TabWidget::update_vertical_tabs_toggle_icon()
         return;
     auto icon = vertical_tabs_are_on_right() ? ChromeIcon::SidebarRight : ChromeIcon::Sidebar;
     m_vertical_tabs_toggle_button->setIcon(create_chrome_icon(icon, Theme::chrome_palette(*this), ChromeStyle::window_activity(*this)));
+}
+
+void TabWidget::update_vertical_tabs_toggle_text()
+{
+    if (!m_vertical_tabs_toggle_button)
+        return;
+    auto text = m_vertical_tabs_toggle_shows_expanded ? QStringLiteral("Hide Sidebar") : QStringLiteral("Show Sidebar");
+    m_vertical_tabs_toggle_button->setText(text);
+    m_vertical_tabs_toggle_button->setToolTip(text);
 }
 
 void TabWidget::update_chrome_style()

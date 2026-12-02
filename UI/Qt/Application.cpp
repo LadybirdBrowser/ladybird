@@ -3006,12 +3006,20 @@ bool Application::supports_system_menu_bar() const
     return show_menu_bar_option_available();
 }
 
+void Application::set_active_window(BrowserWindow& window)
+{
+    m_active_window = &window;
+    // The sidebar's menu item tells the active window's state.
+    ApplicationActions::the().update_vertical_tabs_action();
+}
+
 void Application::update_tabs_display() const
 {
     for (auto* widget : QApplication::topLevelWidgets()) {
         if (auto* window = as_if<BrowserWindow>(widget))
             window->update_tabs_display();
     }
+    ApplicationActions::the().update_vertical_tabs_action();
 }
 
 void Application::rebuild_bookmarks_menu() const

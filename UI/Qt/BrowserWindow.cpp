@@ -391,6 +391,9 @@ BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow
     qApp->installEventFilter(this);
     update_window_border();
 
+    m_tabs_container->on_vertical_tabs_toggle_requested = [this] {
+        toggle_sidebar();
+    };
     update_tabs_display();
 
     m_screen_observer = new WindowScreenObserver(*this);
@@ -697,12 +700,33 @@ void BrowserWindow::show_window_context_menu(QPoint global_position)
 void BrowserWindow::update_tabs_display()
 {
     auto const& settings = Application::settings().tab_settings();
-    m_tabs_container->set_vertical_tabs_enabled(settings.vertical_tabs_enabled);
-    m_tabs_container->set_vertical_tabs_expanded(settings.vertical_tabs_expanded);
-    m_tabs_container->set_vertical_tabs_expand_on_hover(settings.vertical_tabs_expand_on_hover);
+
+    // Each window's sidebar stays open or collapsed as the user left it there. The setting is the state a new window
+    // starts in, and every window takes it again when the layout changes, since that can open the sidebar to show it.
     // NB: With everything in the sidebar, the sidebar is on the left, beside the traffic lights.
-    m_tabs_container->set_vertical_tabs_position(settings.everything_in_sidebar ? WebView::VerticalTabsPosition::Left : settings.vertical_tabs_position);
+    auto position = settings.everything_in_sidebar ? WebView::VerticalTabsPosition::Left : settings.vertical_tabs_position;
+    SidebarLayout layout { settings.vertical_tabs_enabled, settings.everything_in_sidebar, position };
+    if (m_sidebar_layout != layout) {
+        m_sidebar_layout = layout;
+        m_sidebar_expanded = settings.vertical_tabs_expanded;
+    }
+
+    m_tabs_container->set_vertical_tabs_enabled(settings.vertical_tabs_enabled);
+    m_tabs_container->set_vertical_tabs_expanded(m_sidebar_expanded);
+    m_tabs_container->set_vertical_tabs_expand_on_hover(settings.vertical_tabs_expand_on_hover);
+    m_tabs_container->set_vertical_tabs_position(position);
     m_tabs_container->set_everything_in_sidebar(settings.everything_in_sidebar);
+}
+
+void BrowserWindow::toggle_sidebar()
+{
+    m_sidebar_expanded = !m_sidebar_expanded;
+    m_tabs_container->set_vertical_tabs_expanded(m_sidebar_expanded);
+    ApplicationActions::the().update_vertical_tabs_action();
+
+    auto tab_settings = Application::settings().tab_settings();
+    tab_settings.vertical_tabs_expanded = m_sidebar_expanded;
+    Application::settings().set_tab_settings(tab_settings);
 }
 
 void BrowserWindow::rebuild_bookmarks_menu()
