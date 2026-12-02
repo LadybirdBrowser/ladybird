@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/obsolete.html#external
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface External {
     undefined AddSearchProvider();
     undefined IsSearchProviderInstalled();
