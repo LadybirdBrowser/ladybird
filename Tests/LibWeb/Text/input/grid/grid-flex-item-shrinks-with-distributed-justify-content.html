@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+body { margin: 0; font: 16px/20px sans-serif; }
+.row { display: flex; width: 600px; outline: 1px solid gray; margin-bottom: 10px; }
+.title { width: 200px; flex: none; }
+.grid { display: grid; grid-template-columns: 1fr 1fr 1fr; width: 100%; }
+.grid > div { outline: 1px solid lightblue; }
+</style>
+<div class="row"><div class="title">Title</div><div class="grid" id="a"><div>Renovated: 2007</div><div>Floors: 8</div><div>Rooms: 235</div></div></div>
+<div class="row"><div class="title">Title</div><div class="grid" id="b" style="justify-content: space-between"><div>Renovated: 2007</div><div>Floors: 8</div><div>Rooms: 235</div></div></div>
+<div class="row"><div class="title">Title</div><div class="grid" id="c" style="justify-content: space-around"><div>Renovated: 2007</div><div>Floors: 8</div><div>Rooms: 235</div></div></div>
+<div class="row"><div class="title">Title</div><div class="grid" id="d" style="justify-content: space-evenly"><div>Renovated: 2007</div><div>Floors: 8</div><div>Rooms: 235</div></div></div>
+<pre id="out">running...</pre>
+<script>
+out.textContent = [..."abcd"].map(id => { const g = document.getElementById(id);
+  return id + ": justify-content " + getComputedStyle(g).justifyContent + " -> grid " + Math.round(g.getBoundingClientRect().width) + "px, columns " + getComputedStyle(g).gridTemplateColumns.split(" ").map(v => Math.round(parseFloat(v))).join(" "); }).join("\n");
+</script>
+<script>
+    test(() => println(document.getElementById("out").textContent));
+</script>
