@@ -154,8 +154,7 @@ CanonicalNavigable& CanonicalTraversable::insert(NonnullRefPtr<WebContentPage> r
 
     document->set_host(reporting_page);
     active_session_history_entry->document_state->document = move(document);
-    auto navigable = make<CanonicalNavigable>(frame_id);
-    navigable->set_container_document({}, container_document);
+    auto navigable = make<CanonicalNavigable>(frame_id, &container_document);
     navigable->set_current_session_history_entry(active_session_history_entry);
     navigable->set_active_session_history_entry(move(active_session_history_entry));
     navigable->set_hosted_state(move(hosted_state));
@@ -1423,7 +1422,7 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_reached_po
         .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
         .history_handling = Web::Bindings::NavigationHistoryBehavior::Replace,
         .user_involvement = operation->algorithm->user_involvement(),
-        .navigation_id = finalized_navigation_id(*operation, navigable_id).value_or(Utf16String {}),
+        .navigation_id = finalized_navigation_id(*operation, navigable_id),
         .navigation_timing_type = navigation_timing_type,
     };
     // NB: The UI process reads an entry's file if its document state held local file content, or if the process running
@@ -2096,18 +2095,24 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
     // NB: The UI process creates its newDocument with initiatorOrigin, and with the opener policy evaluating a
     //     javascript: URL gives it: targetNavigable's active document's opener policy.
     auto const& coop = navigable->active_document().opener_policy();
-    NavigationLoader::ResponseDocument response_document {
+    Web::HTML::NavigationParamsDescriptor navigation_params {
+        .request = {},
+        .response = {},
+        .fetch_timing_info = {},
         .coop_enforcement_result = { .url = history_entry->url, .origin = *initiator_origin, .opener_policy = coop },
-        .response_url = history_entry->url,
-        .request_current_url = {},
+        .reserved_environment = {},
         .origin = *initiator_origin,
-        .opener_policy = coop,
-        .embedder_policy = navigable->active_document().embedder_policy(),
+        .policy_container = {},
         .final_sandboxing_flag_set = navigable->active_document().active_sandboxing_flag_set(),
         .iframe_element_referrer_policy = parameters.iframe_element_referrer_policy,
-        .environment_id = parameters.environment_id,
-        .document_id = *parameters.document_id,
+        .opener_policy = coop,
+        .about_base_url = {},
     };
+    // Evaluate a javascript: URL, step 10: Let response be a new response with
+    //     URL: targetNavigable's active document's URL
+    // NB: WebContent supplies the response's body and header list locally.
+    navigation_params.response.url_list.append(navigable->active_document_url());
+    navigation_params.policy_container.embedder_policy = navigable->active_document().embedder_policy();
 
     // 11. Let documentState be a new document state with
     //     [...]
@@ -2120,7 +2125,9 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
     // 12. Let historyEntry be a new session history entry, with
     //     URL: entryToReplace's URL
     //     document state: documentState
-    navigable->populate_document_for_javascript_url(*navigation, move(history_entry), navigable->create_and_initialize_a_document(response_document));
+    auto initialized = navigable->create_and_initialize_a_document(navigation_params, *parameters.document_id,
+        CanonicalNavigable::ReuseInitialWindow::Yes, parameters.environment_id);
+    navigable->populate_document_for_javascript_url(*navigation, move(history_entry), move(initialized.document));
 }
 
 void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters request, RefPtr<WebContentPage> requesting_page)

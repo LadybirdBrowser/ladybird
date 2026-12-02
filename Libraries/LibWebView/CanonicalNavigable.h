@@ -61,7 +61,7 @@ public:
         Optional<Utf16String> navigation_id {};
     };
 
-    explicit CanonicalNavigable(Web::HTML::CrossProcessId id);
+    explicit CanonicalNavigable(Web::HTML::CrossProcessId id, RefPtr<CanonicalDocument> container_document = {});
     virtual ~CanonicalNavigable();
 
     virtual bool is_top_level_traversable() const { return false; }
@@ -84,7 +84,6 @@ public:
     // A navigable holds its container document, which outlives the navigable's node in the page hosting it: the frames
     // of a document that is gone stay until the page reports their destruction, or the traversable removes them.
     CanonicalDocument* container_document() const { return m_container_document.ptr(); }
-    void set_container_document(Badge<CanonicalTraversable>, CanonicalDocument&);
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-document
     CanonicalDocument& active_document() const;
@@ -121,8 +120,17 @@ public:
     Web::HTML::PreparedNavigationDescriptor prepare_navigation(URL::URL, Web::HTML::DocumentResource = {}, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     void begin_navigation(Web::HTML::PreparedNavigationDescriptor, RefPtr<WebContentPage> source_page = {});
 
-    CanonicalBrowsingContext::BrowsingContextAndDocument obtain_a_browsing_context_to_use_for_a_navigation_response(NavigationLoader::ResponseDocument const&);
-    NonnullRefPtr<CanonicalDocument> create_and_initialize_a_document(NavigationLoader::ResponseDocument const&);
+    CanonicalBrowsingContext::BrowsingContextAndDocument obtain_a_browsing_context_to_use_for_a_navigation_response(Web::HTML::NavigationParamsDescriptor const&);
+
+    enum class ReuseInitialWindow : bool {
+        No,
+        Yes,
+    };
+    struct InitializedDocument {
+        NonnullRefPtr<CanonicalDocument> document;
+        Web::HTML::DocumentInitialization initialization;
+    };
+    InitializedDocument create_and_initialize_a_document(Web::HTML::NavigationParamsDescriptor const&, Web::HTML::CrossProcessId document_id, ReuseInitialWindow = ReuseInitialWindow::Yes, Optional<Web::HTML::EnvironmentId> existing_environment_id = {});
 
     CanonicalNavigable& append_child(NonnullOwnPtr<CanonicalNavigable>);
     NonnullOwnPtr<CanonicalNavigable> remove_child(CanonicalNavigable&);

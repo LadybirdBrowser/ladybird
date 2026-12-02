@@ -270,7 +270,7 @@ WebView::CanonicalNavigable& append_iframe(WebView::CanonicalTraversable& traver
         .local_name = "iframe"_utf16_fly_string,
     };
     auto frame_document = WebView::CanonicalBrowsingContext::create_a_new_browsing_context_and_document(container.document.ptr(), embedder, *container.browsing_context->group(), {}, {}).document;
-    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }));
+    auto& frame = traversable.append_child(make<WebView::CanonicalNavigable>(Web::HTML::CrossProcessId { 2, 1 }, container.document));
     frame.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, frame_document)));
     frame.set_hosted_state({
         .active_document_is_fully_active = true,
@@ -497,15 +497,16 @@ TEST_CASE(the_window_of_a_fetched_document_takes_the_navigations_reserved_enviro
     auto loader = WebView::NavigationLoader::create(population_request(traversable, "http://a.test/"sv));
     results[0].response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string };
     loader->did_finish_navigation_params_creation(move(results[0]), {});
-    auto response_document = loader->response_document();
-    VERIFY(response_document.has_value());
-    auto document = traversable.create_and_initialize_a_document(*response_document);
-    loader->set_document(*document, traversable);
+    auto const* navigation_params = loader->document_navigation_params();
+    VERIFY(navigation_params);
+    auto [document, initialization] = traversable.create_and_initialize_a_document(*navigation_params, { 1, 2 });
+    loader->set_document(*document, move(initialization));
 
     EXPECT(document->relevant_global_object().relevant_settings_object().id() == reserved_environment_id);
-    auto const& handed_over = loader->result().navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
-    VERIFY(handed_over.reserved_environment.has_value());
-    EXPECT(handed_over.reserved_environment->id == reserved_environment_id);
+    auto population = loader->take_population();
+    VERIFY(population.document.has_value());
+    EXPECT(population.document->initialization.has_reserved_environment);
+    EXPECT(population.document->initialization.environment_id == reserved_environment_id);
 }
 
 TEST_CASE(the_pdf_viewer_uses_its_own_document_params_and_keeps_the_pdf_response)
@@ -540,30 +541,30 @@ TEST_CASE(the_pdf_viewer_uses_its_own_document_params_and_keeps_the_pdf_response
     auto loader = WebView::NavigationLoader::create(request);
     results[0].response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::PDF, "application/pdf"_string };
     loader->did_finish_navigation_params_creation(move(results[0]), {});
-    auto response_document = loader->response_document();
-    VERIFY(response_document.has_value());
-    auto document = traversable.create_and_initialize_a_document(*response_document);
-    loader->set_document(*document, traversable);
+    auto const* navigation_params = loader->document_navigation_params();
+    VERIFY(navigation_params);
+    auto [document, initialization] = traversable.create_and_initialize_a_document(*navigation_params, { 1, 2 });
+    loader->set_document(*document, move(initialization));
 
     EXPECT(document->origin().is_opaque());
     EXPECT(document->active_sandboxing_flag_set() == Web::HTML::SandboxingFlagSet {});
     EXPECT_EQ(&document->browsing_context(), &traversable.active_browsing_context());
     EXPECT(document->opener_policy().value == Web::HTML::OpenerPolicyValue::UnsafeNone);
-    auto const& handed_over = loader->result().navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
-    EXPECT(handed_over.origin.is_same_origin(document->origin()));
-    EXPECT(handed_over.final_sandboxing_flag_set == document->active_sandboxing_flag_set());
-    EXPECT(handed_over.policy_container.csp_list.is_empty());
-    EXPECT(!handed_over.reserved_environment.has_value());
-    EXPECT(handed_over.environment_id == document->relevant_global_object().relevant_settings_object().id());
-    EXPECT(handed_over.environment_id != reserved_environment_id);
-    EXPECT(!handed_over.request.has_value());
-    EXPECT(handed_over.fetch_timing_info.has_value());
-    EXPECT(handed_over.response.headers.is_empty());
-    EXPECT(handed_over.response.body.has<Empty>());
-    EXPECT_EQ(handed_over.response.url_list.last().serialize(), "https://b.test/file.pdf"sv);
 
     auto population = loader->take_population();
     VERIFY(population.document.has_value());
+    auto const& handed_over = *population.document;
+    EXPECT(handed_over.initialization.origin.is_same_origin(document->origin()));
+    EXPECT(handed_over.initialization.sandboxing_flags == document->active_sandboxing_flag_set());
+    EXPECT(handed_over.policy_container.csp_list.is_empty());
+    EXPECT(!handed_over.initialization.has_reserved_environment);
+    EXPECT(handed_over.initialization.environment_id == document->relevant_global_object().relevant_settings_object().id());
+    EXPECT(handed_over.initialization.environment_id != reserved_environment_id);
+    EXPECT(!handed_over.initialization.referrer.has_value());
+    EXPECT(handed_over.fetch_timing_info.has_value());
+    EXPECT(handed_over.response.headers.is_empty());
+    EXPECT(handed_over.response.body.has<Empty>());
+    EXPECT_EQ(handed_over.initialization.creation_url.serialize(), "https://b.test/file.pdf"sv);
     auto const& pdf = population.document->content.get<Web::HTML::NavigationPDFViewer>();
     EXPECT(pdf.response.body.has<Web::HTML::NavigationResponseBodyHandle>());
     EXPECT_EQ(pdf.response.url_list.last().serialize(), "https://b.test/file.pdf"sv);
@@ -673,17 +674,8 @@ TEST_CASE(a_navigation_to_a_bundled_resource_is_fetched_only_for_one_of_the_brow
         WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
         (void)give_active_document(traversable, URL::Origin::create_opaque());
         auto url = URL::Parser::basic_parse(source_url).release_value();
-        auto document = traversable.create_and_initialize_a_document({
-            .is_inline_content = false,
-            .coop_enforcement_result = { .url = url, .origin = origin, .opener_policy = {} },
-            .response_url = url,
-            .request_current_url = {},
-            .origin = origin,
-            .opener_policy = {},
-            .embedder_policy = {},
-            .environment_id = {},
-            .document_id = {},
-        });
+        auto top_level = WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({});
+        auto document = WebView::CanonicalDocument::create({ 1, 3 }, url, origin, top_level.browsing_context, top_level.document->relevant_global_object(), {}, WebView::CanonicalDocument::IsInitialAboutBlank::No);
         traversable.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, document)));
 
         auto source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document();
@@ -808,14 +800,15 @@ TEST_CASE(a_srcdoc_documents_window_id_is_given_without_a_reserved_environment)
     auto loader = WebView::NavigationLoader::create(request);
     results[0].response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string };
     loader->did_finish_navigation_params_creation(move(results[0]), {});
-    auto response_document = loader->response_document();
-    VERIFY(response_document.has_value());
-    auto document = frame.create_and_initialize_a_document(*response_document);
-    loader->set_document(*document, frame);
+    auto const* navigation_params = loader->document_navigation_params();
+    VERIFY(navigation_params);
+    auto [document, initialization] = frame.create_and_initialize_a_document(*navigation_params, { 1, 2 });
+    loader->set_document(*document, move(initialization));
 
-    auto const& params = loader->result().navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
-    EXPECT(!params.reserved_environment.has_value());
-    EXPECT(params.environment_id == document->relevant_global_object().relevant_settings_object().id());
+    auto population = loader->take_population();
+    VERIFY(population.document.has_value());
+    EXPECT(!population.document->initialization.has_reserved_environment);
+    EXPECT(population.document->initialization.environment_id == document->relevant_global_object().relevant_settings_object().id());
 }
 
 TEST_CASE(a_top_level_srcdoc_navigation_gets_its_entrys_history_policy_container)
@@ -878,15 +871,9 @@ ResponseCheck check_the_response(WebView::CanonicalNavigable const& navigable, S
     auto response_url = URL::Parser::basic_parse(url).release_value();
     auto loader = WebView::NavigationLoader::create(population_request(navigable, url));
     Web::HTML::NavigationParamsDescriptor navigation_params {
-        .id = {},
-        .navigable_id = navigable.id(),
         .request = Web::HTML::NavigationRequestDescriptor {
-            .url_list = { response_url },
-            .method = "GET"sv,
-            .client_is_null = true,
+            .current_url = response_url,
             .referrer = Web::Fetch::Infrastructure::RequestReferrer::NoReferrer,
-            .referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
-            .policy_container = {},
             .redirect_count = 0,
             .text_directive_user_activation = false,
             .browsing_context_group_has_multiple_contexts = false,
@@ -900,8 +887,6 @@ ResponseCheck check_the_response(WebView::CanonicalNavigable const& navigable, S
         .policy_container = {},
         .opener_policy = {},
         .about_base_url = {},
-        .agent_cluster_id = {},
-        .new_browsing_context_group_id = {},
     };
     navigation_params.response.url_list = { response_url };
     navigation_params.response.headers = move(headers);
@@ -918,7 +903,7 @@ ResponseCheck check_the_response(WebView::CanonicalNavigable const& navigable, S
     loader->check_whether_the_response_creates_its_document(navigable, [&](auto const&, Utf16FlyString const& directive, URL::URL const&) {
         check.violated_directives.append(directive);
     });
-    check.creates_document = loader->result().navigation_params.has<Web::HTML::NavigationParamsDescriptor>();
+    check.creates_document = !loader->response_creates_navigation_error_document();
     return check;
 }
 
@@ -988,10 +973,9 @@ TEST_CASE(a_navigation_to_a_non_fetch_scheme_gets_non_fetch_scheme_navigation_pa
     auto fetch = fetch_navigation_params(traversable, "mailto:someone@a.test"sv, clients, results, Web::HTML::SandboxingFlagSet::SandboxedNavigation);
     spin_until([&] { return results.size() == 1; });
 
-    auto const& params = fetch->non_fetch_scheme_navigation_params();
-    VERIFY(params.has_value());
+    auto const* params = results[0].navigation_params.get_pointer<Web::HTML::NonFetchSchemeNavigationParams>();
+    VERIFY(params);
     EXPECT_EQ(params->url.serialize(), "mailto:someone@a.test"sv);
-    EXPECT(results[0].navigation_params.has<Web::HTML::NavigationParamsNullOrError>());
     EXPECT(clients.sites.is_empty());
 }
 
@@ -1009,11 +993,10 @@ TEST_CASE(a_redirect_to_a_non_fetch_scheme_uses_the_redirecting_responses_origin
     redirect(clients.wait_for_request_server(0), "mailto:someone@b.test"sv);
     spin_until([&] { return results.size() == 1; });
 
-    auto const& params = fetch->non_fetch_scheme_navigation_params();
-    VERIFY(params.has_value());
+    auto const* params = results[0].navigation_params.get_pointer<Web::HTML::NonFetchSchemeNavigationParams>();
+    VERIFY(params);
     EXPECT_EQ(params->url.serialize(), "mailto:someone@b.test"sv);
     EXPECT(params->initiator_origin.is_same_origin(origin_of("http://b.test/"sv)));
-    EXPECT(results[0].navigation_params.has<Web::HTML::NavigationParamsNullOrError>());
 }
 
 TEST_CASE(a_child_navigation_under_an_opaque_top_level_origin_has_no_network_partition_key)
@@ -1453,7 +1436,9 @@ TEST_CASE(a_child_navigation_to_a_response_its_cross_origin_resource_policy_refu
     Vector<Web::HTML::NavigationPopulationResult> results;
     auto fetch = fetch_navigation_params(frame, "http://b.test/"sv, clients, results);
     auto& request_server = clients.wait_for_request_server(0);
-    request_server.send_headers(request_server.wait_for_request("GET"sv), 200, { { "Cross-Origin-Resource-Policy"sv, "same-origin"sv } });
+    auto request_id = request_server.wait_for_request("GET"sv);
+    (void)give_active_document(traversable, origin_of("http://b.test/"sv));
+    request_server.send_headers(request_id, 200, { { "Cross-Origin-Resource-Policy"sv, "same-origin"sv } });
     spin_until([&] { return results.size() == 1; });
 
     auto const* error = results[0].navigation_params.get_pointer<Web::HTML::NavigationParamsNullOrError>();

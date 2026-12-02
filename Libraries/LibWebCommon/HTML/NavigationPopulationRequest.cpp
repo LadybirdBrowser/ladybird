@@ -258,8 +258,13 @@ ErrorOr<Web::HTML::NavigationPDFViewer> decode(Decoder& decoder)
 template<>
 ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationDocument const& document)
 {
-    TRY(encoder.encode(document.params));
-    TRY(encoder.encode(document.document_id));
+    TRY(encoder.encode(document.navigation_id));
+    TRY(encoder.encode(document.initialization));
+    TRY(encoder.encode(document.response));
+    TRY(encoder.encode(document.fetch_timing_info));
+    TRY(encoder.encode(document.policy_container));
+    TRY(encoder.encode(document.iframe_element_referrer_policy));
+    TRY(encoder.encode(document.about_base_url));
     return encoder.encode(document.content);
 }
 
@@ -267,8 +272,13 @@ template<>
 ErrorOr<Web::HTML::NavigationDocument> decode(Decoder& decoder)
 {
     return Web::HTML::NavigationDocument {
-        .params = TRY(decoder.decode<Web::HTML::NavigationParamsDescriptor>()),
-        .document_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
+        .navigation_id = TRY(decoder.decode<Optional<Utf16String>>()),
+        .initialization = TRY(decoder.decode<Web::HTML::DocumentInitialization>()),
+        .response = TRY(decoder.decode<Web::HTML::NavigationResponseDescriptor>()),
+        .fetch_timing_info = TRY(decoder.decode<Optional<Web::HTML::NavigationFetchTimingInfoDescriptor>>()),
+        .policy_container = TRY(decoder.decode<Web::HTML::SerializedPolicyContainer>()),
+        .iframe_element_referrer_policy = TRY(decoder.decode<Web::ReferrerPolicy::ReferrerPolicy>()),
+        .about_base_url = TRY(decoder.decode<Optional<URL::URL>>()),
         .content = TRY(decoder.decode<Web::HTML::NavigationDocumentContent>()),
     };
 }
@@ -294,7 +304,7 @@ ErrorOr<Web::HTML::NavigationPopulation> decode(Decoder& decoder)
 {
     return Web::HTML::NavigationPopulation {
         .navigable_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
-        .navigation_id = TRY(decoder.decode<Utf16String>()),
+        .navigation_id = TRY(decoder.decode<Optional<Utf16String>>()),
         .navigation_timing_type = TRY(decoder.decode<Web::Bindings::NavigationTimingType>()),
         .history_handling = TRY(decoder.decode<Web::Bindings::NavigationHistoryBehavior>()),
         .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),

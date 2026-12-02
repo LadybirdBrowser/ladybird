@@ -137,8 +137,6 @@ Web::HTML::NavigationPopulationResult result_with_response_body_of(int request_s
 {
     auto url = URL::Parser::basic_parse("https://victim.example/"sv).release_value();
     Web::HTML::NavigationParamsDescriptor navigation_params {
-        .id = {},
-        .navigable_id = {},
         .request = {},
         .response = {},
         .fetch_timing_info = {},
@@ -148,9 +146,8 @@ Web::HTML::NavigationPopulationResult result_with_response_body_of(int request_s
         .policy_container = {},
         .opener_policy = {},
         .about_base_url = {},
-        .agent_cluster_id = {},
-        .new_browsing_context_group_id = {},
     };
+    navigation_params.response.url_list.append(url);
     navigation_params.response.body = Web::HTML::NavigationResponseBodyHandle {
         .request_server_client_id = request_server_client_id,
         .request_server_request_id = request_server_request_id,
@@ -294,7 +291,10 @@ public:
         m_loader->let_host_adopt_response_body(host_view.page(), [&](bool designated) { may_adopt = designated; });
         Core::EventLoop::current().spin_until([&] { return may_adopt.has_value(); });
         VERIFY(*may_adopt);
-        m_loader->set_document(host_view.traversable().active_document(), host_view.traversable());
+        auto const* params = m_loader->document_navigation_params();
+        VERIFY(params);
+        auto initialized = host_view.traversable().create_and_initialize_a_document(*params, {});
+        m_loader->set_document(*initialized.document, move(initialized.initialization));
         (void)m_loader->take_population();
     }
 
@@ -386,7 +386,13 @@ TEST_CASE(host_without_a_client_of_the_site_adopts_response_body_through_its_cli
 
     TestPopulation population { *host_view, server.unique_url() };
     population.fetch_response_through(*fetching_client);
-    population.loader().set_document(document, source_view->traversable());
+    auto const* params = population.loader().document_navigation_params();
+    VERIFY(params);
+    auto destination_params = *params;
+    destination_params.origin = document.origin();
+    destination_params.response.url_list = { document.creation_url() };
+    auto initialized = source_view->traversable().create_and_initialize_a_document(destination_params, {});
+    population.loader().set_document(*initialized.document, move(initialized.initialization));
     population.move_response_body_to(*host_view);
 
     population.hand_response_body_to(*host_view);
@@ -409,9 +415,10 @@ TEST_CASE(document_is_placed_with_the_headers_of_the_fetched_response)
         result.response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string };
     }));
 
-    auto document = population.loader().response_document();
-    VERIFY(document.has_value());
-    EXPECT(document->requests_oac);
+    auto const* params = population.loader().document_navigation_params();
+    VERIFY(params);
+    auto document = view->traversable().create_and_initialize_a_document(*params, {});
+    EXPECT(document.initialization.agent_cluster_is_origin_keyed);
 }
 
 TEST_CASE(host_of_the_same_requestserver_adopts_response_body_from_the_fetching_client)

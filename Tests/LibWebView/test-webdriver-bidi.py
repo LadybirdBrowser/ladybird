@@ -257,6 +257,12 @@ class ReloadHandler(http.server.BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass
             return
+        if self.path == "/empty-http-error":
+            self.send_response(404)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path.startswith("/network-held-body/"):
             body = server.held_body
             self.send_response(200)
@@ -2237,6 +2243,28 @@ def check_network_adopted_navigation_events(bidi, context, server):
             bidi.command("browsingContext.navigate", {"context": context, "url": "about:blank", "wait": "complete"})
 
 
+def check_empty_http_error_navigation(bidi, context, server):
+    # The error page shown for an empty HTTP error response is the navigation's document.
+    url = f"http://127.0.0.1:{server.server_port}/empty-http-error"
+    subscription = bidi.command(
+        "session.subscribe",
+        {"events": ["browsingContext.navigationCommitted", "browsingContext.load"], "contexts": [context]},
+    )["subscription"]
+    try:
+        navigation = bidi.command("browsingContext.navigate", {"context": context, "url": url, "wait": "complete"})[
+            "navigation"
+        ]
+        assert navigation is not None
+        committed = bidi.event("browsingContext.navigationCommitted")
+        assert committed["context"] == context and committed["navigation"] == navigation, committed
+        loaded = bidi.event("browsingContext.load")
+        assert loaded["context"] == context and loaded["navigation"] == navigation, loaded
+    finally:
+        if sys.exc_info()[0] is None:
+            bidi.command("session.unsubscribe", {"subscriptions": [subscription]})
+            bidi.command("browsingContext.navigate", {"context": context, "url": "about:blank", "wait": "complete"})
+
+
 def check_network_abort_before_transport(bidi, context, server):
     # A cross-origin fetch waits for its CORS preflight before its own request starts, so it has no network transport.
     terminal_methods = {"network.responseCompleted", "network.fetchError"}
@@ -3168,6 +3196,7 @@ def run_test(
             check_network_interception(bidi, context, server, network_interception_case)
             check_network_download_events(bidi, context, server, downloads)
             check_network_adopted_navigation_events(bidi, context, server)
+            check_empty_http_error_navigation(bidi, context, server)
             check_network_adopted_frame_events(bidi, context, server)
             check_network_refused_frame_events(bidi, context, server)
             check_network_abort_before_transport(bidi, context, server)

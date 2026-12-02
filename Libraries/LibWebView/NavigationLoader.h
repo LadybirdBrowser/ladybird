@@ -59,32 +59,9 @@ public:
 
     ~NavigationLoader();
 
-    struct ResponseDocument {
-        enum class Kind {
-            Fetched,
-            NavigationError,
-            PDFViewer,
-        };
-        Kind kind { Kind::Fetched };
-        Web::HTML::OpenerPolicyEnforcementResult coop_enforcement_result;
-        URL::URL response_url;
-        Optional<URL::URL> request_current_url;
-        URL::Origin origin;
-        Web::HTML::OpenerPolicy opener_policy;
-        // The embedder policy of navigationParams's policy container.
-        Web::HTML::EmbedderPolicy embedder_policy;
-        Web::HTML::SandboxingFlagSet final_sandboxing_flag_set {};
-        Web::ReferrerPolicy::ReferrerPolicy iframe_element_referrer_policy { Web::ReferrerPolicy::ReferrerPolicy::EmptyString };
-        // The id of the navigation params' reserved environment, or of the window environment a process created the
-        // document with before the UI process heard of it.
-        Optional<Web::HTML::EnvironmentId> environment_id;
-        Web::HTML::CrossProcessId document_id;
-        // The permissions policy created for navigationParams in the UI process, if it handled them.
-        Optional<Web::PermissionsPolicy::PermissionsPolicy> permissions_policy {};
-        bool requests_oac { false };
-    };
-    Optional<ResponseDocument> response_document();
-    void set_document(CanonicalDocument const&, CanonicalNavigable const&);
+    Web::HTML::NavigationParamsDescriptor* document_navigation_params();
+    void set_document(CanonicalDocument const&, Web::HTML::DocumentInitialization);
+    bool response_uses_the_pdf_viewer() const;
 
     using PopulationCompletionSteps = Function<void(RefPtr<WebContentPage>)>;
 
@@ -119,10 +96,9 @@ public:
     Optional<WebDriverBiDiResponseEnd> take_webdriver_bidi_response_end();
     // The download adopted the response body, which the loader no longer stops.
     void did_hand_response_body_to_a_download();
-    void create_the_permissions_policy(CanonicalNavigable const&);
-    // Makes the navigation params null if the response fails a check that keeps it from creating its document,
-    // reporting the violations of the response's Content Security Policy that it finds.
+    // Selects an inline error document if a response policy check fails, reporting any CSP violations.
     void check_whether_the_response_creates_its_document(CanonicalNavigable const&, NavigationResponseViolationReporter const&);
+    bool response_creates_navigation_error_document() const;
     // Moves the response to the document host's RequestServer for its top-level site, if different.
     void move_response_body_to(RequestServerSiteBindings const& host_bindings, Function<void(bool)> completion_steps);
     Optional<Requests::RequestTransferLeaseKey> const& response_body_transfer_lease() const { return m_response_body_transfer_lease; }
@@ -145,7 +121,6 @@ private:
     bool is_no_longer_the_ongoing_navigation() const;
     void end_population_before_deciding_response_handling();
     void did_decide_response_handling(Web::HTML::NavigationResponseHandling, Requests::RequestTimingInfo const* = nullptr);
-    bool response_uses_the_pdf_viewer() const;
     Web::HTML::NavigationParamsDescriptor create_navigation_params_for_inline_content(URL::URL const&, Web::HTML::SandboxingFlagSet) const;
     void did_acquire(bool succeeded);
     void set_response_body_callbacks(Requests::Request&);
@@ -153,7 +128,6 @@ private:
     Web::HTML::NavigationResponseBodyHandle* response_body_handle();
     void release_response_body();
     void finish_response_without_body(Requests::RequestTimingInfo const*);
-    void save_request_referrer(Web::HTML::NavigationParamsDescriptor const&);
     void report_webdriver_bidi_response_end(Optional<StringView> error, Requests::RequestTimingInfo const* = nullptr);
     void did_create_navigation_params(Web::HTML::NavigationPopulationResult);
     void attempt_to_create_a_non_fetch_scheme_document(URL::URL const&, URL::Origin const& initiator_origin);
@@ -165,7 +139,8 @@ private:
     Optional<Web::HTML::NavigationPopulationResult> m_result;
     Optional<Web::HTML::NavigationDocumentContent> m_document_content;
     Optional<Web::HTML::NavigationParamsDescriptor> m_inline_document_params;
-    Web::HTML::CrossProcessId m_document_id;
+    Optional<Web::HTML::NavigationErrorPage> m_navigation_error;
+    Optional<Web::HTML::DocumentInitialization> m_document_initialization;
     bool m_replace_fragment_directive { false };
     Optional<WebDriverBiDiResponseEnd> m_webdriver_bidi_response_end;
     RefPtr<Requests::Request> m_response_body_request;

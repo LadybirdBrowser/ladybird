@@ -38,26 +38,6 @@ static NonnullRefPtr<Fetch::Infrastructure::FetchTimingInfo> create_navigation_f
     return timing_info;
 }
 
-static RefPtr<Fetch::Infrastructure::Request> create_navigation_request_from_descriptor(LocalNavigable& navigable, Optional<NavigationRequestDescriptor> const& descriptor)
-{
-    if (!descriptor.has_value())
-        return nullptr;
-
-    auto request = Fetch::Infrastructure::Request::create();
-    request->set_url_list(descriptor->url_list);
-    request->set_method(descriptor->method);
-    if (!descriptor->client_is_null)
-        request->set_client(navigable.active_document()->relevant_settings_object().address());
-    request->set_referrer(descriptor->referrer);
-    request->set_referrer_policy(descriptor->referrer_policy);
-    request->set_policy_container(create_a_policy_container_from_serialized_policy_container(descriptor->policy_container));
-    request->set_redirect_count(descriptor->redirect_count);
-    request->set_text_directive_user_activation(descriptor->text_directive_user_activation);
-    request->set_browsing_context_group_has_multiple_contexts(descriptor->browsing_context_group_has_multiple_contexts);
-    request->set_cache_mode(descriptor->cache_mode);
-    return request;
-}
-
 // Reports the WebDriver BiDi event that ends an adopted navigation response, once.
 static GC::Ref<GC::Function<void(Optional<StringView>)>> network_navigation_response_observer(LocalNavigable& navigable, Fetch::Infrastructure::Response& response, RefPtr<Fetch::Infrastructure::FetchTimingInfo> timing_info, Optional<JsonObject> network_response)
 {
@@ -94,7 +74,6 @@ static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_r
     response->set_header_list(HTTP::HeaderList::create(move(descriptor.headers)));
     response->set_timing_allow_passed(descriptor.timing_allow_passed);
     response->set_cache_state(descriptor.cache_state);
-    response->set_navigation_timing_allow_values_list(move(descriptor.navigation_timing_allow_values_list));
     response->set_redirect_taint(descriptor.redirect_taint);
 
     if (descriptor.body.has<NavigationResponseBodyHandle>()) {
@@ -129,47 +108,33 @@ ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_pdf_navigation_resp
     return create_navigation_response_from_descriptor(realm, navigable, move(response), move(timing_info));
 }
 
-ErrorOr<GC::Ref<NavigationParams>> create_navigation_params_from_descriptor(JS::Realm& realm, LocalNavigable& navigable, NavigationParamsDescriptor params)
+ErrorOr<GC::Ref<NavigationParams>> create_navigation_params_from_document(JS::Realm& realm, LocalNavigable& navigable, Bindings::NavigationTimingType navigation_timing_type, NavigationDocument& document)
 {
-    VERIFY(params.navigable_id == navigable.id());
-    auto request = create_navigation_request_from_descriptor(navigable, params.request);
-    RefPtr<Fetch::Infrastructure::FetchTimingInfo> fetch_timing_info;
-    if (params.fetch_timing_info.has_value())
-        fetch_timing_info = create_navigation_fetch_timing_info_from_descriptor(*params.fetch_timing_info);
-    auto response = TRY(create_navigation_response_from_descriptor(realm, navigable, move(params.response), fetch_timing_info));
-    GC::Ptr<Environment> reserved_environment;
-    if (params.reserved_environment.has_value()) {
-        reserved_environment = Environment::create(
-            move(params.reserved_environment->id),
-            move(params.reserved_environment->creation_url),
-            move(params.reserved_environment->top_level_creation_url),
-            move(params.reserved_environment->top_level_origin),
-            navigable.active_browsing_context());
+    GC::Ptr<Window> window_to_reuse;
+    if (auto reused_document_id = document.initialization.reused_window_document_id; reused_document_id.has_value()) {
+        auto active_document = navigable.active_document();
+        if (!active_document || active_document->id() != *reused_document_id || active_document->relevant_settings_object().id != document.initialization.environment_id)
+            return Error::from_string_literal("The document whose window the navigation reuses is no longer active");
+        window_to_reuse = navigable.active_window();
     }
 
+    RefPtr<Fetch::Infrastructure::FetchTimingInfo> fetch_timing_info;
+    if (document.fetch_timing_info.has_value())
+        fetch_timing_info = create_navigation_fetch_timing_info_from_descriptor(*document.fetch_timing_info);
+    auto response = TRY(create_navigation_response_from_descriptor(realm, navigable, move(document.response), fetch_timing_info));
     auto navigation_params = realm.heap().allocate<NavigationParams>(
-        move(params.id),
+        move(document.navigation_id),
         &navigable,
-        request,
+        move(document.initialization),
         response,
-        nullptr,
-        move(params.coop_enforcement_result),
-        reserved_environment,
-        move(params.origin),
-        create_a_policy_container_from_serialized_policy_container(params.policy_container),
-        params.final_sandboxing_flag_set,
-        params.iframe_element_referrer_policy,
-        move(params.opener_policy),
-        params.navigation_timing_type,
-        move(params.about_base_url),
-        params.user_involvement);
-    navigation_params->fetch_timing_info = fetch_timing_info;
-    navigation_params->environment_id = move(params.environment_id);
-    navigation_params->agent_cluster_id = params.agent_cluster_id;
-    navigation_params->agent_cluster_is_origin_keyed = params.agent_cluster_is_origin_keyed;
-    navigation_params->agent_cluster_cross_origin_isolation_mode = params.agent_cluster_cross_origin_isolation_mode;
-    navigation_params->new_browsing_context_group_id = params.new_browsing_context_group_id;
-    navigation_params->permissions_policy = move(params.permissions_policy);
+        create_a_policy_container_from_serialized_policy_container(document.policy_container),
+        document.iframe_element_referrer_policy,
+        navigation_timing_type,
+        move(document.about_base_url));
+    navigation_params->window_to_reuse = window_to_reuse;
+    if (navigation_params->initialization.has_reserved_environment)
+        navigation_params->reserved_environment_target_browsing_context = navigable.active_browsing_context();
+    navigation_params->fetch_timing_info = move(fetch_timing_info);
     return navigation_params;
 }
 

@@ -80,8 +80,6 @@ Web::HTML::NavigationParamsDescriptor NavigationLoader::create_navigation_params
     Web::HTML::NavigationResponseDescriptor response;
     response.url_list.append(url);
     return {
-        .id = m_request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { m_request.navigation_id },
-        .navigable_id = m_request.navigable_id,
         .request = {},
         .response = move(response),
         .fetch_timing_info = {},
@@ -91,80 +89,48 @@ Web::HTML::NavigationParamsDescriptor NavigationLoader::create_navigation_params
         .policy_container = {},
         .final_sandboxing_flag_set = sandboxing_flags,
         .opener_policy = move(coop),
-        .navigation_timing_type = m_request.navigation_timing_type,
         .about_base_url = {},
-        .user_involvement = m_request.user_involvement,
-        .agent_cluster_id = {},
-        .new_browsing_context_group_id = {},
     };
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#process-a-navigate-response
-// The document the Hub prepares for the navigation and traversal task, if it creates one.
-Optional<NavigationLoader::ResponseDocument> NavigationLoader::response_document()
+Web::HTML::NavigationParamsDescriptor* NavigationLoader::document_navigation_params()
 {
-    auto const* fetched_navigation_params = result().navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
-    auto kind = ResponseDocument::Kind::Fetched;
-    auto response_url = m_request.history_entry.url;
-    if (fetched_navigation_params && !fetched_navigation_params->response.url_list.is_empty())
-        response_url = fetched_navigation_params->response.url_list.last();
+    auto* fetched_navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
 
-    // 5.4.1. Create a document for inline content to display a navigation error.
-    if (!fetched_navigation_params) {
-        kind = ResponseDocument::Kind::NavigationError;
+    // 5.4.1. Set entry's document state's document to the result of creating a document for inline content that
+    //        doesn't have a DOM, given navigable, null, navTimingType, and userInvolvement.
+    //        The inline content should indicate to the user the sort of error that occurred.
+    if (response_creates_navigation_error_document()) {
         if (!m_inline_document_params.has_value())
             m_inline_document_params = create_navigation_params_for_inline_content(URL::about_error(), {});
+        return &*m_inline_document_params;
     }
-    // 5.5–5.6. A download, a 204, or a 205 leaves the document null.
-    else if (result().response_handling.has<Web::HTML::NavigationResponseHandledAsADownload>() || result().response_handling.has<Empty>()) {
-        return {};
-    }
+
+    // 5.5. Handling the response as a download leaves the document null.
+    // 5.6. A 204 or 205 skips loading a document.
+    if (result().response_handling.has<Web::HTML::NavigationResponseHandledAsADownload>() || result().response_handling.has<Empty>())
+        return nullptr;
+
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#loading-a-document
     // 2. For a supported PDF type, create a document for inline content to display the viewer.
+    if (!response_uses_the_pdf_viewer())
+        return fetched_navigation_params;
+
     // AD-HOC: The viewer displays the PDF's final URL and retains the target's sandboxing flags. The inline content
     //         algorithm specifies an empty sandboxing flag set.
-    else if (response_uses_the_pdf_viewer()) {
-        kind = ResponseDocument::Kind::PDFViewer;
-        if (!m_inline_document_params.has_value()) {
-            auto sandboxing_flags = fetched_navigation_params->final_sandboxing_flag_set & m_request.target_snapshot_params.sandboxing_flags;
-            m_inline_document_params = create_navigation_params_for_inline_content(response_url, sandboxing_flags);
-            // NB: The PDF viewer keeps the fetch timing of the navigation params.
-            m_inline_document_params->fetch_timing_info = fetched_navigation_params->fetch_timing_info;
-        }
+    if (!m_inline_document_params.has_value()) {
+        auto const& response_url = fetched_navigation_params->response.url().value();
+        m_inline_document_params = create_navigation_params_for_inline_content(response_url, m_request.target_snapshot_params.sandboxing_flags);
+        // NB: The PDF viewer keeps the fetch timing of the navigation params.
+        m_inline_document_params->fetch_timing_info = fetched_navigation_params->fetch_timing_info;
     }
+    return &*m_inline_document_params;
+}
 
-    auto const& navigation_params = m_inline_document_params.has_value() ? *m_inline_document_params : *fetched_navigation_params;
-    if (m_inline_document_params.has_value())
-        response_url = navigation_params.response.url_list.last();
-
-    Optional<URL::URL> request_current_url;
-    if (navigation_params.request.has_value() && !navigation_params.request->url_list.is_empty())
-        request_current_url = navigation_params.request->url_list.last();
-
-    auto header_list = HTTP::HeaderList::create(navigation_params.response.headers);
-    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
-    // 7.1. Let oacHeader be the result of getting a structured field value given `Origin-Agent-Cluster` and "item"
-    //      from navigationParams's response's header list.
-    auto oac_header = header_list->get_structured_field_value<HTTP::StructuredFields::Item>("Origin-Agent-Cluster"sv);
-
-    // 7.2. Let requestsOAC be true if oacHeader is not null and oacHeader[0] is the boolean true; otherwise false.
-    auto requests_oac = oac_header.has_value() && oac_header->bare_item.has<bool>() && oac_header->bare_item.get<bool>();
-
-    return ResponseDocument {
-        .kind = kind,
-        .coop_enforcement_result = navigation_params.coop_enforcement_result,
-        .response_url = move(response_url),
-        .request_current_url = move(request_current_url),
-        .origin = navigation_params.origin,
-        .opener_policy = navigation_params.opener_policy,
-        .embedder_policy = navigation_params.policy_container.embedder_policy,
-        .final_sandboxing_flag_set = navigation_params.final_sandboxing_flag_set,
-        .iframe_element_referrer_policy = navigation_params.iframe_element_referrer_policy,
-        .environment_id = navigation_params.reserved_environment.has_value() ? Optional<Web::HTML::EnvironmentId> { navigation_params.reserved_environment->id } : navigation_params.environment_id,
-        .document_id = {},
-        .permissions_policy = navigation_params.permissions_policy,
-        .requests_oac = requests_oac,
-    };
+bool NavigationLoader::response_creates_navigation_error_document() const
+{
+    return m_navigation_error.has_value() || result().navigation_params.has<Web::HTML::NavigationParamsNullOrError>();
 }
 
 bool NavigationLoader::response_uses_the_pdf_viewer() const
@@ -178,8 +144,9 @@ bool NavigationLoader::response_uses_the_pdf_viewer() const
 Variant<Web::HTML::NavigationResponseHandling, NavigationLoader::ResponseBodyBytesToRead> NavigationLoader::determine_response_handling(Optional<ReadonlyBytes> resource_header) const
 {
     auto const* navigation_params = result().navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
-    if (!navigation_params)
+    if (response_creates_navigation_error_document())
         return Web::HTML::NavigationResponseHandling {};
+    VERIFY(navigation_params);
     auto const& response = navigation_params->response;
     auto header_list = HTTP::HeaderList::create(response.headers);
 
@@ -320,7 +287,13 @@ void NavigationLoader::did_create_navigation_params(Web::HTML::NavigationPopulat
     if (m_redirects_update_entry == RedirectsUpdateEntry::Yes)
         MUST(m_entry->update_from_descriptor(Web::HTML::create_session_history_entry_descriptor(m_request.history_entry, 0)));
 
-    if (auto const& params = creation->non_fetch_scheme_navigation_params(); params.has_value()) {
+    // 5.3. If navigationParams is a non-fetch scheme navigation params:
+    if (auto const* params = m_result->navigation_params.get_pointer<Web::HTML::NonFetchSchemeNavigationParams>()) {
+        // 1. Set entry's document state's document to the result of running attempt to create a non-fetch scheme
+        //    document given navigationParams.
+        // NB: The handoff leaves the document null.
+        // 2. Set saveExtraDocumentState to false.
+        // NB: There is no document whose state could be saved in step 5.7.
         attempt_to_create_a_non_fetch_scheme_document(params->url, params->initiator_origin);
         return;
     }
@@ -346,7 +319,7 @@ void NavigationLoader::attempt_to_create_a_non_fetch_scheme_document(URL::URL co
     auto is_reload_traversal = m_request.navigation_timing_type == Web::Bindings::NavigationTimingType::Reload
         && ongoing_navigation.has<CanonicalNavigable::Traversal>();
     if (!population_page.is_open()
-        || (!m_request.navigation_id.is_empty() && navigable.ongoing_navigation_id() != m_request.navigation_id && !is_reload_traversal)) {
+        || (m_request.navigation_id.has_value() && navigable.ongoing_navigation_id() != m_request.navigation_id && !is_reload_traversal)) {
         complete_population(nullptr);
         return;
     }
@@ -363,10 +336,8 @@ void NavigationLoader::attempt_to_create_a_non_fetch_scheme_document(URL::URL co
     // Resolving an external handler cannot populate a document. Finish the navigation while the view works on it.
     if (!m_population_completion_steps || !m_navigable)
         return;
-    if (auto* bidi = WebDriverBiDi::the()) {
-        auto id = m_request.navigation_id.is_empty() ? Optional<Utf16String> {} : Optional<Utf16String> { m_request.navigation_id };
-        bidi->navigation_failed(*m_navigable, { .id = move(id), .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = m_request.history_entry.url });
-    }
+    if (auto* bidi = WebDriverBiDi::the())
+        bidi->navigation_failed(*m_navigable, { .id = m_request.navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = m_request.history_entry.url });
     complete_population(population_page);
 }
 
@@ -405,7 +376,7 @@ void NavigationLoader::decide_response_handling()
 //         its response. A reload whose traversal is ongoing still is.
 bool NavigationLoader::is_no_longer_the_ongoing_navigation() const
 {
-    if (!m_navigable || m_request.navigation_id.is_empty())
+    if (!m_navigable || !m_request.navigation_id.has_value())
         return false;
     if (m_request.navigation_timing_type == Web::Bindings::NavigationTimingType::Reload && m_navigable->ongoing_navigation().has<CanonicalNavigable::Traversal>())
         return false;
@@ -443,7 +414,7 @@ void NavigationLoader::did_decide_response_handling(Web::HTML::NavigationRespons
         return;
     }
 
-    if (m_result->response_handling.has<Empty>() && m_result->navigation_params.has<Web::HTML::NavigationParamsDescriptor>()) {
+    if (m_result->response_handling.has<Empty>() && !response_creates_navigation_error_document()) {
         // A 204 or 205 has no document to populate.
         finish_response_without_body(nullptr);
         complete_population(population_page);
@@ -451,17 +422,17 @@ void NavigationLoader::did_decide_response_handling(Web::HTML::NavigationRespons
     }
 
     if (m_result->response_handling.has<Web::HTML::NavigationResponseCreatesAnHTTPErrorPage>()) {
-        auto const& params = m_result->navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
-        auto message = Utf16String::formatted("HTTP error: {} {}", params.response.status, params.response.status_message);
-        save_request_referrer(params);
+        auto& response = m_result->navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response;
+        m_navigation_error = Web::HTML::NavigationErrorPage {
+            .failed_url = response.url().value(),
+            .message = Utf16String::formatted("HTTP error: {} {}", response.status, response.status_message),
+        };
         finish_response_without_body(empty_body_timing);
-        m_result->navigation_params = Web::HTML::NavigationParamsNullOrError { move(message) };
+        response.body = Empty {};
         if (!m_population_completion_steps || !m_navigable)
             return;
     }
 
-    if (m_result->response_handling.has<Web::HTML::NavigationResponseLoadsADocument>() && !response_uses_the_pdf_viewer())
-        create_the_permissions_policy(navigable);
     m_document_state = m_entry->document_state;
     auto page_or_error = navigable.obtain_page_to_populate_document(*m_entry, *this, population_page);
     if (!page_or_error.is_error())
@@ -537,20 +508,6 @@ void NavigationLoader::abandon_populated_document()
         m_navigable->abandon_populated_document(*m_document_state, *document);
 }
 
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
-void NavigationLoader::create_the_permissions_policy(CanonicalNavigable const& navigable)
-{
-    auto* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
-    if (!navigation_params)
-        return;
-
-    // 2. Let permissionsPolicy be the result of creating a permissions policy from a response given navigationParams's
-    //    navigable's container, navigationParams's origin, and navigationParams's response.
-    // NB: The UI process creates it here, from the response's headers, so that the process creating the document
-    //     takes it with navigationParams.
-    navigation_params->permissions_policy = navigable.create_a_permissions_policy_from_a_response(navigation_params->origin, HTTP::HeaderList::create(navigation_params->response.headers));
-}
-
 // https://html.spec.whatwg.org/multipage/browsers.html#check-a-navigation-response's-adherence-to-its-embedder-policy
 // NB: response is only used for violation reports, which are not queued.
 static bool check_a_navigation_responses_adherence_to_its_embedder_policy(CanonicalNavigable const& navigable, Web::HTML::EmbedderPolicy const& response_policy)
@@ -589,7 +546,7 @@ void NavigationLoader::check_whether_the_response_creates_its_document(Canonical
     if (!navigation_params)
         return;
 
-    auto const& response_url = navigation_params->response.url_list.is_empty() ? m_request.history_entry.url : navigation_params->response.url_list.last();
+    auto const& response_url = navigation_params->response.url().value();
     Web::ContentSecurityPolicy::PolicyList csp_list { navigation_params->policy_container.csp_list };
     Vector<URL::Origin> container_document_origins;
     for (auto const* ancestor = navigable.parent(); ancestor; ancestor = ancestor->parent())
@@ -631,11 +588,11 @@ void NavigationLoader::check_whether_the_response_creates_its_document(Canonical
     if (!blocked_with.has_value())
         return;
 
+    m_navigation_error = Web::HTML::NavigationErrorPage { .failed_url = response_url, .message = *blocked_with };
     auto error = blocked_with->to_utf8();
-    save_request_referrer(*navigation_params);
     report_webdriver_bidi_response_end(error.bytes_as_string_view());
     release_response_body();
-    m_result->navigation_params = Web::HTML::NavigationParamsNullOrError { blocked_with.release_value() };
+    navigation_params->response.body = Empty {};
 }
 
 bool NavigationLoader::acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient> client, RefPtr<Requests::Request> request, HTTP::Cookie::SameSiteContext same_site_context)
@@ -803,9 +760,17 @@ Web::HTML::NavigationPopulation NavigationLoader::take_population()
     auto result = m_result.release_value();
     Optional<Web::HTML::NavigationDocument> document;
     if (auto content = move(m_document_content); content.has_value()) {
+        auto& params = m_inline_document_params.has_value() ? *m_inline_document_params : result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
+        // NB: The error page for an empty HTTP error response stands in for the navigation's own document.
+        auto is_inline_content = content->has<Web::HTML::NavigationErrorPage>() && !result.response_handling.has<Web::HTML::NavigationResponseCreatesAnHTTPErrorPage>();
         document = Web::HTML::NavigationDocument {
-            .params = move(result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>()),
-            .document_id = m_document_id,
+            .navigation_id = is_inline_content ? Optional<Utf16String> {} : m_request.navigation_id,
+            .initialization = m_document_initialization.release_value(),
+            .response = move(params.response),
+            .fetch_timing_info = move(params.fetch_timing_info),
+            .policy_container = move(params.policy_container),
+            .iframe_element_referrer_policy = params.iframe_element_referrer_policy,
+            .about_base_url = move(params.about_base_url),
             .content = content.release_value(),
         };
         if (m_response_body_request)
@@ -841,70 +806,74 @@ Web::HTML::NavigationPopulationResult const& NavigationLoader::result() const
     return *m_result;
 }
 
-// The document the result creates takes the UI process's id for it. The navigation params name its window's id, in
-// their reserved environment if they have one, and the agent cluster of the agent the UI process obtained for it.
-void NavigationLoader::set_document(CanonicalDocument const& document, CanonicalNavigable const& navigable)
+void NavigationLoader::set_document(CanonicalDocument const& document, Web::HTML::DocumentInitialization initialization)
 {
     VERIFY(m_result.has_value());
-    m_document_id = document.id();
+    m_document_initialization = move(initialization);
     if (auto top_level_origin = document.top_level_origin(); top_level_origin.has_value())
         m_top_level_site = URL::Site::serialize_for_partitioning(*top_level_origin);
+
+    auto* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+
+    // 5.2. Let saveExtraDocumentState be true.
+    // 5.4.3. Set saveExtraDocumentState to false.
+    // NB: The UA error page for an empty HTTP error response also skips saving the document's origin and policy.
+    auto creates_error_document = response_creates_navigation_error_document();
+    auto save_extra_document_state = !creates_error_document;
 
     // 5.7. If entry's document state's document is not null:
     // 1. Set entry's document state's ever populated to true.
     auto& document_state = m_request.history_entry.document_state;
     document_state.ever_populated = true;
-    auto* navigation_params = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
-    // 2. If saveExtraDocumentState is true, save the document's origin and, for local URLs that require it,
-    //    navigationParams's policy container. Step 5.4.3 disables this for navigation errors.
-    if (navigation_params) {
-        document_state.origin = document.origin();
-        if (Web::HTML::url_requires_storing_the_policy_container_in_history(document.creation_url()))
-            document_state.history_policy_container = navigation_params->policy_container;
 
-        // 3. If the entry's request referrer is "client", save navigationParams's request's referrer.
-        save_request_referrer(*navigation_params);
+    // 2. If saveExtraDocumentState is true:
+    if (save_extra_document_state) {
+        // 1. Let document be entry's document state's document.
+        // 2. Set entry's document state's origin to document's origin.
+        document_state.origin = document.origin();
+
+        // 3. If document's URL requires storing the policy container in history:
+        if (Web::HTML::url_requires_storing_the_policy_container_in_history(document.creation_url())) {
+            // 1. Assert: navigationParams is a navigation params (i.e., neither null nor a non-fetch scheme navigation params).
+            VERIFY(navigation_params);
+
+            // 2. Set entry's document state's history policy container to navigationParams's policy container.
+            document_state.history_policy_container = navigation_params->policy_container;
+        }
     }
 
-    if (!navigation_params) {
-        // 5.4.1. Create a document for inline content to display the error.
-        m_document_content = Web::HTML::NavigationErrorPage {
-            .failed_url = m_result->redirected_url.value_or(m_request.history_entry.url),
-            .message = m_result->navigation_params.get<Web::HTML::NavigationParamsNullOrError>().value_or("Unknown error"_utf16),
-            .report_navigation_failed = !m_result->response_handling.has<Web::HTML::NavigationResponseCreatesAnHTTPErrorPage>(),
-        };
+    // 3. If entry's document state's request referrer is "client", and navigationParams is a navigation params
+    //    (i.e., neither null nor a non-fetch scheme navigation params):
+    if (document_state.request_referrer == Web::Fetch::Infrastructure::RequestReferrer::Client && navigation_params) {
+        // 1. Assert: navigationParams's request is not null.
+        // FIXME: The request can be null for a srcdoc resource.
+        // 2. Set entry's document state's request referrer to navigationParams's request's referrer.
+        if (navigation_params->request.has_value())
+            document_state.request_referrer = navigation_params->request->referrer;
+    }
+
+    // https://wicg.github.io/scroll-to-text-fragment/#restricting-the-text-fragment
+    if (!m_inline_document_params.has_value() && navigation_params && navigation_params->request.has_value()) {
+        m_document_initialization->text_directive_user_activation |= m_request.user_involvement == Web::HTML::UserNavigationInvolvement::Activation
+            || m_request.user_involvement == Web::HTML::UserNavigationInvolvement::BrowserUI;
+    }
+
+    if (creates_error_document) {
+        if (m_navigation_error.has_value()) {
+            m_document_content = *m_navigation_error;
+        } else {
+            m_document_content = Web::HTML::NavigationErrorPage {
+                .failed_url = m_result->redirected_url.value_or(m_request.history_entry.url),
+                .message = m_result->navigation_params.get<Web::HTML::NavigationParamsNullOrError>().value_or("Unknown error"_utf16),
+            };
+        }
+        m_document_content->get<Web::HTML::NavigationErrorPage>().report_navigation_failed = !m_result->response_handling.has<Web::HTML::NavigationResponseCreatesAnHTTPErrorPage>();
     } else if (m_inline_document_params.has_value()) {
+        VERIFY(navigation_params);
         m_document_content = Web::HTML::NavigationPDFViewer { move(navigation_params->response), move(navigation_params->fetch_timing_info) };
     } else {
         m_document_content = m_result->response_handling.get<Web::HTML::NavigationResponseLoadsADocument>();
     }
-
-    // Keep the PDF response as input to the viewer. The agent initializes its document using the same inline params
-    // the canonical document was initialized from.
-    if (m_inline_document_params.has_value()) {
-        m_result->navigation_params = m_inline_document_params.release_value();
-        navigation_params = &m_result->navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
-    }
-    navigation_params->permissions_policy = document.permissions_policy();
-
-    auto const& window = document.relevant_global_object();
-    if (navigation_params->reserved_environment.has_value())
-        navigation_params->reserved_environment->id = window.relevant_settings_object().id();
-    else
-        navigation_params->environment_id = window.relevant_settings_object().id();
-    navigation_params->agent_cluster_id = window.agent().agent_cluster_id();
-    navigation_params->agent_cluster_is_origin_keyed = window.agent().agent_cluster_is_origin_keyed();
-    navigation_params->agent_cluster_cross_origin_isolation_mode = window.agent().agent_cluster_cross_origin_isolation_mode();
-
-    if (&document.browsing_context() != &navigable.active_browsing_context())
-        navigation_params->new_browsing_context_group_id = document.browsing_context().group()->id();
-}
-
-void NavigationLoader::save_request_referrer(Web::HTML::NavigationParamsDescriptor const& params)
-{
-    auto& referrer = m_request.history_entry.document_state.request_referrer;
-    if (referrer == Web::Fetch::Infrastructure::RequestReferrer::Client && params.request.has_value())
-        referrer = params.request->referrer;
 }
 
 void NavigationLoader::finish_response_without_body(Requests::RequestTimingInfo const* timing_info)
