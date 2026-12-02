@@ -156,7 +156,6 @@ pub(crate) enum MatchResult {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum FfiMediaFeatureValueKind {
     Absent,
     Ident,
