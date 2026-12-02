@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<meta charset="utf-8">
+<style>
+body { margin: 0; font: 16px/24px sans-serif; }
+.sec { display: flex; flex-direction: column; min-height: 300px; outline: 1px solid red; margin-bottom: 10px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; align-items: center; flex: 1 1 0%; }
+.a { height: 100px; background: lightblue; }
+.b { height: 50px; background: lightgreen; }
+#s2 { min-height: 0; height: 300px; }
+#s3 .grid { flex: 1 1 auto; }
+</style>
+<section class="sec" id="s1"><div class="grid"><div class="a" id="a1"></div><div class="b" id="b1"></div></div></section>
+<section class="sec" id="s2"><div class="grid"><div class="a" id="a2"></div><div class="b" id="b2"></div></div></section>
+<section class="sec" id="s3"><div class="grid"><div class="a" id="a3"></div><div class="b" id="b3"></div></div></section>
+<pre id="out"></pre>
+<script>
+out.textContent = ["1", "2", "3"].map(n => { const s = document.getElementById("s" + n).getBoundingClientRect().top; return "section " + n + ": a top " + Math.round(document.getElementById("a" + n).getBoundingClientRect().top - s) + ", b top " + Math.round(document.getElementById("b" + n).getBoundingClientRect().top - s) + ", grid height " + Math.round(document.querySelector("#s" + n + " .grid").getBoundingClientRect().height) + ", rows " + getComputedStyle(document.querySelector("#s" + n + " .grid")).gridTemplateRows; }).join("\n");
+</script>
+<script>
+    test(() => println(document.getElementById("out").textContent));
+</script>
