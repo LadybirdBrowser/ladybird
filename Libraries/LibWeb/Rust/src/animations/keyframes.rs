@@ -33,9 +33,20 @@ pub(crate) fn scaled_offset(offset: f64) -> f64 {
 
 /// The key of a keyframe at the offset `offset`, a fraction of an iteration.
 pub(crate) fn key_of_offset(offset: f64) -> u64 {
+    key_of_scaled_offset(scaled_offset(offset))
+}
+
+/// The key of a keyframe at an offset scaled as a key. Only an offset of exactly 0% gets the initial key: A smaller
+/// one would otherwise take the place of the keyframe at 0%, whose values come from the element when no keyframe
+/// declares them. Truncation never reaches the final key from below.
+fn key_of_scaled_offset(scaled_offset: f64) -> u64 {
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let key = scaled_offset(offset) as u64;
-    key
+    let key = scaled_offset as u64;
+    if key == INITIAL_KEY && scaled_offset > 0.0 {
+        INITIAL_KEY + 1
+    } else {
+        key
+    }
 }
 
 /// The offset, a fraction of an iteration, that `key` scales.
@@ -278,9 +289,7 @@ impl PendingKeyframe {
 
 /// The scaled key of a keyframe offset given as a percentage.
 fn key_of_percentage(percentage: f64) -> u64 {
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let key = (percentage * KEY_SCALE_FACTOR) as u64;
-    key
+    key_of_scaled_offset(percentage * KEY_SCALE_FACTOR)
 }
 
 /// Whether a property, by its id, can be animated: a longhand whose animation type is not `none`, or a shorthand
