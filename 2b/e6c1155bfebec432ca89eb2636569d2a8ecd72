@@ -1,0 +1,18 @@
+Ladybird indexes AT-SPI text, caret positions and character bounds in
+Unicode code points. Chromium 149 and WebKitGTK 2.53.3 returned C at
+offset 3 in a text field containing an emoji followed by ABC. Their
+character queries also distinguished a combining accent from its base.
+
+Blink converts hypertext offsets with UnicodeToUTF16OffsetInText and
+UTF16ToUnicodeOffsetInText in AXPlatformNodeAuraLinux. The WebKit
+AT-SPI bridge counts code points in CharacterCount, and translates
+non-character ranges in AccessibilityObjectAtspi::textAtOffset.
+
+Firefox 151 returned B at offset 3 in the same field. Its ATK adapter
+calls HyperTextAccessibleBase::CharacterCount and builds an ATK string
+from the requested offsets with DOMtoATK::NewATKString.
+
+Ladybird, Chromium and Firefox expose the spaces typed at either end
+of an email address. WebKitGTK returned the trimmed address. Firefox
+sent a caret event for keyboard navigation in a read-only text field,
+as Ladybird does. Chromium and WebKitGTK sent none in that probe.
