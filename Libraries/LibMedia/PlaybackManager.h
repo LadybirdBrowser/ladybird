@@ -204,6 +204,7 @@ private:
 
     void apply_track_change_to_ended_state(ResumeEndedPlayback);
     void reseek_audio_sink_input();
+    void recover_live_track_from_error(Track const&, DecoderError const&);
     void seek_clock_and_video_sinks(AK::Duration);
     void seek_tracks_with_invalidated_data(Demuxer const&, TimeRanges const& invalidated_ranges);
     void resume_clock_and_notify_video_sinks();
