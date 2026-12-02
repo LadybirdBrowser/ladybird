@@ -219,7 +219,7 @@ private:
     struct PointerState {
         struct SliderDrag {
             GC::Weak<HTML::HTMLInputElement> input;
-            Utf16String initial_value;
+            Utf16String value_before_edit;
         };
         Optional<SliderDrag> slider_drag;
         void start_slider_drag_for_press(DOM::Node&, CSSPixelPoint, u32 button, u32 modifiers);

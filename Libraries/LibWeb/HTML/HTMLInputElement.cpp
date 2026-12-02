@@ -1570,9 +1570,9 @@ void HTMLInputElement::slider_value_did_change(CommitChange commit)
         commit_slider_change();
 }
 
-void HTMLInputElement::finish_slider_drag(Utf16String const& initial_value)
+void HTMLInputElement::finish_slider_drag(Utf16String const& value_before_edit)
 {
-    if (value() == initial_value)
+    if (value() == value_before_edit)
         m_has_uncommitted_changes = false;
     commit_slider_change();
 }

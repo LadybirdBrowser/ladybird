@@ -36,6 +36,16 @@
             document.addEventListener("mouseup", event => event.stopPropagation(), { once: true });
             drag([[160, 15]]);
         });
+        for (const [label, endX] of [["Return to the press value after a key step", 100], ["Return to the key value", 174]]) {
+            check(label, slider => {
+                internals.mouseDown(100, 15);
+                internals.mouseMove(160, 15, 0, 1);
+                internals.sendKey(slider, "Right");
+                internals.mouseMove(160, 15, 0, 1);
+                internals.mouseMove(endX, 15, 0, 1);
+                internals.mouseUp(endX, 15);
+            });
+        }
         check("Step with the keyboard", slider => internals.sendKey(slider, "Right"));
     });
 </script>

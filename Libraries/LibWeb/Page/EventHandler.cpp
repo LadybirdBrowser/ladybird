@@ -449,10 +449,13 @@ void EventHandler::PointerState::handle_slider_mouse_event(Utf16FlyString const&
         slider_drag.clear();
         return;
     }
-    if (name == UIEvents::EventNames::mousemove)
+    if (name == UIEvents::EventNames::mousemove) {
+        if (!input->has_uncommitted_changes())
+            slider_drag->value_before_edit = input->value();
         input->set_slider_value_from_position(viewport_position);
-    else if (name == UIEvents::EventNames::mouseup && (properties.pointer_type == PointerType::Mouse || button == UIEvents::MouseButton::Primary))
-        input->finish_slider_drag(slider_drag.release_value().initial_value);
+    } else if (name == UIEvents::EventNames::mouseup && (properties.pointer_type == PointerType::Mouse || button == UIEvents::MouseButton::Primary)) {
+        input->finish_slider_drag(slider_drag.release_value().value_before_edit);
+    }
 }
 
 EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, int click_count, Optional<Web::ScrollbarDraggedByCompositor> const& scrollbar_dragged_by_compositor, Optional<RemoteInputEventTarget>* remote_target)
