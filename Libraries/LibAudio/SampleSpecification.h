@@ -49,7 +49,23 @@ template<>
 struct Formatter<Audio::SampleSpecification> : StandardFormatter {
     static ErrorOr<void> format(FormatBuilder& builder, Audio::SampleSpecification sample_specification)
     {
-        return builder.builder().try_appendff("{} Hz, {}", sample_specification.sample_rate(), sample_specification.channel_map());
+        // A whole number of hertz is exact in kilohertz to three decimal places, so the trailing zeros are all that is
+        // left out.
+        auto sample_rate = sample_specification.sample_rate();
+        TRY(builder.builder().try_appendff("{}", sample_rate / 1000));
+        if (auto thousandths = sample_rate % 1000; thousandths != 0) {
+            char digits[] = {
+                static_cast<char>('0' + thousandths / 100),
+                static_cast<char>('0' + thousandths / 10 % 10),
+                static_cast<char>('0' + thousandths % 10),
+            };
+            size_t digit_count = sizeof(digits);
+            while (digits[digit_count - 1] == '0')
+                digit_count--;
+            TRY(builder.builder().try_append('.'));
+            TRY(builder.builder().try_append(StringView { digits, digit_count }));
+        }
+        return builder.builder().try_appendff(" kHz, {}", sample_specification.channel_map());
     }
 };
 
