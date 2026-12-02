@@ -671,6 +671,9 @@ pub struct ElementStepHooks {
     /// See [`offset_parent_step`].
     pub offset_parent_step:
         unsafe extern "C" fn(read: *const c_void, element: RawNodeRef, step: OffsetParentStep) -> bool,
+    /// See [`html_serialization_step`].
+    pub html_serialization_step:
+        unsafe extern "C" fn(node: RawNodeRef, step: HtmlSerializationStep, string: &mut usize) -> bool,
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -3790,4 +3793,49 @@ pub(crate) fn offset_parent_step(
 ) -> bool {
     // SAFETY: The callback is called on the main thread with a live element and the read that the caller holds.
     unsafe { (hooks(main_thread).element_steps.offset_parent_step)(read, element, step) }
+}
+
+/// What the HTML fragment serialization algorithm asks C++ about a node, see [`html_serialization_step`].
+/// https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HtmlSerializationStep {
+    /// Whether the element has an is value, which C++ then lends as the raw word of a Utf16FlyString.
+    /// https://dom.spec.whatwg.org/#concept-element-is-value
+    IsValue,
+    /// Whether scripting is disabled for the node.
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-n-noscript
+    ScriptingIsDisabled,
+    /// Whether the serialization of the shadow root gets a shadowrootcustomelementregistry attribute, which the
+    /// shouldAppendRegistryAttribute steps decide from the custom element registries of the shadow root and of its
+    /// node document.
+    ShouldAppendRegistryAttribute,
+}
+
+/// Asks C++ `step` about `node`. Runs no script.
+#[inline]
+pub(crate) fn html_serialization_step(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    step: HtmlSerializationStep,
+) -> bool {
+    let mut unused = 0;
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).element_steps.html_serialization_step)(node, step, &mut unused) }
+}
+
+/// The is value of `element`, or none.
+/// https://dom.spec.whatwg.org/#concept-element-is-value
+#[inline]
+pub(crate) fn html_serialization_is_value(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+) -> Option<ak::Utf16FlyString> {
+    let mut raw = 0;
+    // SAFETY: The callback is called on the main thread with a live element.
+    let has_is_value = unsafe {
+        (hooks(main_thread).element_steps.html_serialization_step)(element, HtmlSerializationStep::IsValue, &mut raw)
+    };
+    // SAFETY: C++ lends the raw word of the element's is value, which stays alive for the call.
+    has_is_value.then(|| unsafe { ak::Utf16FlyString::from_raw_borrowed(raw) })
 }
