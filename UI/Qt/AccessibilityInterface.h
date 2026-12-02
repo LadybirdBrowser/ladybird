@@ -148,7 +148,14 @@ public:
 #endif
 
 private:
+    enum class TextPosition {
+        Before,
+        At,
+        After,
+    };
+
     QAccessible::Role map_role() const;
+    QString text_relative_to_offset(int, QAccessible::TextBoundaryType, int* start, int* end, TextPosition) const;
     QString build_hypertext() const;
     bool hypertext_has_real_text() const;
     QString flatten_descendant_text(i64 node_id) const;
