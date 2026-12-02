@@ -123,7 +123,7 @@ impl GraphBuilder<'_, '_> {
                     builder.emit(Op::TypedArrayDataAddress, &[offset], Some(Repr::Pointer))
                 };
                 match fixed_length {
-                    Some(length) if self.may_speculate(ExitKind::OutOfBounds) => {
+                    Some(length) if i32::try_from(length).is_ok() && self.may_speculate(ExitKind::OutOfBounds) => {
                         let offset = offset(self);
                         let offset = self.emit_checked(Op::CheckTypedArrayStorage, &[offset], Some(Repr::Pointer));
                         (data(self, offset), self.int32_constant(length as i32))

@@ -2947,6 +2947,16 @@ fn captured_typed_arrays_use_guarded_fixed_lengths() {
     snapshot[captured_bindings][0].1.typed_array.as_mut().unwrap().element = TypedArrayElement::Int8;
     let text = dump(&optimized_graph(&snapshot), &test_layout());
     assert!(text.contains("CheckElements TypedArray(Uint16)"), "{text}");
+    // A length of 2^31 or more is loaded, capped at 2^31, rather than made a constant.
+    snapshot[captured_bindings][0]
+        .1
+        .typed_array
+        .as_mut()
+        .unwrap()
+        .fixed_length = Some(1 << 31);
+    let text = dump(&optimized_graph(&snapshot), &test_layout());
+    assert!(text.contains("LoadTypedArrayLength"), "{text}");
+    assert!(!text.contains("CheckTypedArrayStorage"), "{text}");
 }
 
 #[test]
