@@ -6,48 +6,25 @@
 
 #pragma once
 
-#include <AK/Optional.h>
-#include <AK/Vector.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
+#include <AK/Error.h>
+#include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RTCEncodedAudioFrame.h>
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWeb/Forward.h>
+#include <LibWeb/WebRTC/EncodedFrame.h>
 
 namespace Web::WebRTC {
 
-using Bindings::RTCEncodedAudioFrameMetadata;
-using Bindings::RTCEncodedAudioFrameOptions;
-using Bindings::RTCEncodedFrameMetadata;
-
-class WEB_API RTCEncodedAudioFrame final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(RTCEncodedAudioFrame, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(RTCEncodedAudioFrame);
+// https://w3c.github.io/webrtc-encoded-transform/#rtcencodedaudioframe
+// RTCEncodedAudioFrame is implemented in Bindings/Rust/src/web_rtc/rtc_encoded_audio_frame.rs.
+class WEB_API RTCEncodedAudioFrame final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(RTCEncodedAudioFrame, rtc_encoded_audio_frame)
 
 public:
-    static GC::Ref<RTCEncodedAudioFrame> create();
-    static GC::Ref<RTCEncodedAudioFrame> create(GC::Ref<JS::ArrayBuffer>, RTCEncodedAudioFrameMetadata);
-
-    static WebIDL::ExceptionOr<GC::Ref<RTCEncodedAudioFrame>> construct_impl(JS::Realm&, GC::Ref<RTCEncodedAudioFrame> original_frame, RTCEncodedAudioFrameOptions const& options = {});
-
-    static GC::Ref<RTCEncodedAudioFrame> create_from_packet(JS::Realm&, ByteBuffer payload,
-        u32 ssrc, u8 payload_type, u32 rtp_timestamp, u16 sequence_number);
-
-    virtual ~RTCEncodedAudioFrame() override;
-
-    GC::Ref<JS::ArrayBuffer> data() const;
-    WebIDL::ExceptionOr<void> set_data(GC::Ref<JS::ArrayBuffer>);
-
-    RTCEncodedAudioFrameMetadata get_metadata() const { return m_metadata; }
-
-private:
-    explicit RTCEncodedAudioFrame();
-    virtual void visit_edges(JS::Cell::Visitor&) override;
-
-    // [[data]]
-    GC::Ptr<JS::ArrayBuffer> m_data;
-    // [[metadata]]
-    RTCEncodedAudioFrameMetadata m_metadata;
+    // The wrapper of a frame as it enters a script transform, and the frame as it leaves one.
+    static GC::Ref<JS::Object> create_from_encoded_frame(JS::Realm&, EncodedFrame);
+    ErrorOr<EncodedFrame> to_encoded_frame() const;
 };
 
 }

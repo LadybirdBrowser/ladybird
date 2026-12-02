@@ -22,7 +22,6 @@ pub(crate) enum SerializableSteps {
     Rust,
     DOMException,
     QuotaExceededError,
-    RTCEncodedAudioFrame,
 }
 
 // The version after every serializable object's interface identifier in a storage record. Changing it requires

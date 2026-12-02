@@ -419,16 +419,7 @@ void ConnectionFromClient::run_transform_init(u64 transform_id, Web::HTML::Seria
     auto write_encoded_data = GC::create_function(realm.heap(), GC::captures(NonnullRefPtr { *m_dedicated_worker_thread_link }, transform_id), [](auto& link, auto& transform_id, JS::Value chunk) {
         Optional<Web::WebRTC::EncodedFrame> written;
         if (auto* frame = chunk.is_object() ? Web::Bindings::impl_from<Web::WebRTC::RTCEncodedAudioFrame>(&chunk.as_object()) : nullptr) {
-            auto data = frame->data();
-            auto metadata = frame->get_metadata();
-            written = Web::WebRTC::EncodedFrame {
-                .payload = data->copy_to_byte_buffer(0, data->byte_length()).release_value_but_fixme_should_propagate_errors(),
-                .ssrc = metadata.synchronization_source.value_or(0),
-                .payload_type = metadata.payload_type.value_or(0),
-                .rtp_timestamp = metadata.rtp_timestamp.value_or(0),
-                .sequence_number = static_cast<u16>(metadata.sequence_number.value_or(0)),
-                .video = {},
-            };
+            written = frame->to_encoded_frame().release_value_but_fixme_should_propagate_errors();
         } else if (auto* frame = chunk.is_object() ? Web::Bindings::impl_from<Web::WebRTC::RTCEncodedVideoFrame>(&chunk.as_object()) : nullptr) {
             auto encoded_frame = frame->to_encoded_frame();
             if (encoded_frame.is_error()) {
@@ -483,7 +474,7 @@ void ConnectionFromClient::rtc_transform_encoded_frame(u64 transform_id, Web::We
     if (encoded_frame.video.has_value()) {
         wrapped_frame = Web::Bindings::wrap(world, realm, Web::WebRTC::RTCEncodedVideoFrame::create_from_encoded_frame(realm, move(encoded_frame)));
     } else {
-        wrapped_frame = Web::Bindings::wrap(world, realm, Web::WebRTC::RTCEncodedAudioFrame::create_from_packet(realm, move(encoded_frame.payload), encoded_frame.ssrc, encoded_frame.payload_type, encoded_frame.rtp_timestamp, encoded_frame.sequence_number));
+        wrapped_frame = Web::WebRTC::RTCEncodedAudioFrame::create_from_encoded_frame(realm, move(encoded_frame));
     }
     if (auto result = transformer->enqueue_encoded_frame(wrapped_frame); result.is_exception())
         dbgln_if(WEBRTC_DEBUG, "rtc_transform_encoded_frame: enqueue failed for transform_id={}", transform_id);

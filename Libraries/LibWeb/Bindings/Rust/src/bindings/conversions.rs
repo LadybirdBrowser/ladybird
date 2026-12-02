@@ -306,6 +306,13 @@ pub(crate) fn to_long(vm: &Vm, value: Value) -> ThrowCompletionOr<i32> {
     value.to_i32(vm)
 }
 
+/// A JS value converted to an octet, https://webidl.spec.whatwg.org/#js-octet
+pub(crate) fn to_octet(vm: &Vm, value: Value) -> ThrowCompletionOr<u8> {
+    // 1. Let x be ? ConvertToInt(V, 8, "unsigned").
+    // 2. Return the IDL octet value that represents the same numeric value as x.
+    value.to_u8(vm)
+}
+
 /// https://webidl.spec.whatwg.org/#js-short
 pub(crate) fn to_short(vm: &Vm, value: Value) -> ThrowCompletionOr<i16> {
     // 1. Let x be ? ConvertToInt(V, 16, "signed").
@@ -1256,6 +1263,13 @@ impl ToJs for Gc<Object> {
 impl ToJs for WebIdlPromise {
     fn to_js(self, _: &CallContext) -> ThrowCompletionOr<Value> {
         Ok(Value::from_object(self.promise()))
+    }
+}
+
+/// https://webidl.spec.whatwg.org/#js-octet
+impl ToJs for u8 {
+    fn to_js(self, _: &CallContext) -> ThrowCompletionOr<Value> {
+        Ok(Value::from_i32(i32::from(self)))
     }
 }
 

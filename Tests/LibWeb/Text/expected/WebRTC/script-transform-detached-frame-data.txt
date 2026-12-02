@@ -1,0 +1,3 @@
+attached data: no exception
+data detached: true
+detached data: TypeError: The frame's data is detached

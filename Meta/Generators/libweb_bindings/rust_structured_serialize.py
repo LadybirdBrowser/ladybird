@@ -37,7 +37,7 @@ STORAGE_IDENTIFIERS = (
 IPC_ONLY_INTERFACES = ("Memory", "RTCEncodedAudioFrame")
 
 # The serializable interfaces implemented in C++ whose steps run in Rust.
-CPP_INTERFACES_WITH_RUST_STEPS = ("DOMException", "QuotaExceededError", "RTCEncodedAudioFrame")
+CPP_INTERFACES_WITH_RUST_STEPS = ("DOMException", "QuotaExceededError")
 
 
 def write_rust_serializable_dispatch(out: TextIO, interfaces: List[Interface], values: Dict[str, int]) -> None:
