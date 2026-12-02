@@ -741,8 +741,6 @@ impl LayoutNodeArena {
         link: &FragmentLink,
         fragment_index: u32,
     ) -> Vec<FragmentLink> {
-        let mut met = crate::fast_hash::FastSet::default();
-        let mut contained = Vec::new();
         let holder_fragment = self
             .committed_link_holder(node)
             .map(|(holder, _)| holder)
@@ -753,6 +751,12 @@ impl LayoutNodeArena {
             })
             .map(|holder_link| holder_link.fragment)
             .filter(|holder_fragment| holder_fragment.outer_links != OuterLinks::None);
+        let held_apart = self.links_held_apart_from_their_containing_blocks.held_apart_from(node);
+        if link.fragment.children.is_empty() && holder_fragment.is_none() && held_apart.is_empty() {
+            return Vec::new();
+        }
+        let mut met = crate::fast_hash::FastSet::default();
+        let mut contained = Vec::new();
         let links_held_beside = holder_fragment
             .iter()
             .flat_map(|holder_fragment| holder_fragment.children.iter())
@@ -761,12 +765,7 @@ impl LayoutNodeArena {
         let candidates = contained_links(&link.fragment)
             .map(|contained_link| contained_link.fragment.node)
             .chain(links_held_beside)
-            .chain(
-                self.links_held_apart_from_their_containing_blocks
-                    .held_apart_from(node)
-                    .iter()
-                    .copied(),
-            );
+            .chain(held_apart.iter().copied());
         for candidate in candidates {
             if met.insert(candidate)
                 && self.slot_is_live(candidate)
