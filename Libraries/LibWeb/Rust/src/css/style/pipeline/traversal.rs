@@ -829,17 +829,28 @@ impl<'a> Scratch<'a> {
         let Some(before) = context.records.matches_of(node) else {
             return false;
         };
-        let stayed: SmallVec<[u32; 16]> = self
-            .matches
-            .iter()
-            .map(|matched| matched.entry)
-            .filter(|entry| before.binary_search(entry).is_ok())
-            .collect();
-        let flipped = reasons
-            .iter()
-            .zip(&self.reason_answers)
-            .filter(|&(reason, &holds)| holds != before.binary_search(reason).is_ok())
-            .map(|(&reason, _)| reason);
+        let mut stayed: SmallVec<[u32; 16]> = SmallVec::new();
+        let mut before_index = 0;
+        for matched in &self.matches {
+            let entry = matched.entry;
+            while before_index < before.len() && before[before_index] < entry {
+                before_index += 1;
+            }
+            if before_index < before.len() && before[before_index] == entry {
+                stayed.push(entry);
+            }
+        }
+        let mut flipped: SmallVec<[u32; 8]> = SmallVec::new();
+        let mut before_index = 0;
+        for (&reason, &holds) in reasons.iter().zip(&self.reason_answers) {
+            while before_index < before.len() && before[before_index] < reason {
+                before_index += 1;
+            }
+            let held_before = before_index < before.len() && before[before_index] == reason;
+            if holds != held_before {
+                flipped.push(reason);
+            }
+        }
         all_lose_every_longhand(context.state, context.index, &[], flipped, &stayed)
     }
 
