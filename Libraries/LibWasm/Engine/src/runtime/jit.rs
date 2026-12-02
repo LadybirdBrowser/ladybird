@@ -598,22 +598,22 @@ unsafe fn call_from_native(context: *mut ExecutionContext) -> u64 {
         let address = FunctionAddress::from_ptr(function);
         let parameter_slots = function.header.param_slots as usize;
         let result_slots = function.header.result_slots as usize;
-        // NB: On the stack where they fit; this frame is never skipped, since traps come back as results here.
+        // On the stack where they fit, and in large images of the stack where they do not. No trap skips this frame,
+        // since traps come back as results here, but a call that is suspended may never come back to it (see
+        // `Store::finish_host_call()`), so it owns nothing.
         const SMALL: usize = 32;
         let (mut small_arguments, mut small_results) = ([0u64; SMALL], [0u64; SMALL]);
-        let (mut large_arguments, mut large_results) = (Vec::new(), Vec::new());
         let arguments: &mut [u64] = if parameter_slots <= SMALL {
             &mut small_arguments[..parameter_slots]
         } else {
-            large_arguments.resize(parameter_slots, 0);
-            &mut large_arguments
+            ak::slice_from_raw_parts_mut(native::take_large_image(parameter_slots), parameter_slots)
         };
         let results: &mut [u64] = if result_slots <= SMALL {
             &mut small_results[..result_slots]
         } else {
-            large_results.resize(result_slots, 0);
-            &mut large_results
+            ak::slice_from_raw_parts_mut(native::take_large_image(result_slots), result_slots)
         };
+        let large_images = usize::from(parameter_slots > SMALL) + usize::from(result_slots > SMALL);
         // The operand stack grows down, so the first value is in the highest slots.
         for param in &shape.params {
             let source = location(param);
@@ -629,10 +629,13 @@ unsafe fn call_from_native(context: *mut ExecutionContext) -> u64 {
             //     it in that code's place, so that functions that tail call each other across the tiers do not keep
             //     a native frame per call.
             if native::defer_tail_call(store, address, frame as u64, arguments) {
+                native::give_back_large_images(large_images);
                 return 0;
             }
             store.invoke_slots(address, arguments, results)
         };
+        // The results stay where they are until the next call takes an image, which is after they are read below.
+        native::give_back_large_images(large_images);
         match outcome {
             Ok(()) => {}
             Err(Trap::UncaughtException(exception)) => {
@@ -1691,10 +1694,45 @@ mod native {
 
     /// The images of calls whose image does not fit on the stack, one per call in progress, and how many calls use one.
     /// A trap skips the calls between it and the innermost interpreter entry, which leaves their images counted until
-    /// that entry returns and releases them (see `super::release_large_images()`).
-    struct LargeImages {
+    /// that entry returns and releases them (see `super::release_large_images()`). The values of a call from compiled
+    /// code into the runtime that do not fit on the stack are in images too.
+    #[derive(Default)]
+    pub struct LargeImages {
         buffers: Vec<Box<[u64]>>,
         in_use: usize,
+    }
+
+    /// Takes an image of at least `slots` words for a call, which gives it back once it is done with it, after any
+    /// image taken later.
+    pub fn take_large_image(slots: usize) -> *mut u64 {
+        LARGE_IMAGES.with(|images| {
+            let mut images = images.borrow_mut();
+            let index = images.in_use;
+            images.in_use += 1;
+            if images.buffers.len() <= index {
+                images.buffers.push(Box::new([]));
+            }
+            if images.buffers[index].len() < slots {
+                images.buffers[index] = vec![0; slots].into_boxed_slice();
+            }
+            images.buffers[index].as_mut_ptr()
+        })
+    }
+
+    /// Gives back the `count` images that were taken last.
+    pub fn give_back_large_images(count: usize) {
+        // Most calls take none, and those do not pay for the access to a thread-local.
+        if count == 0 {
+            return;
+        }
+        LARGE_IMAGES.with(|images| images.borrow_mut().in_use -= count);
+    }
+
+    #[cfg(all(test, wasm_suspendable_calls))]
+    impl LargeImages {
+        pub fn in_use(&self) -> usize {
+            self.in_use
+        }
     }
 
     thread_local! {
@@ -1712,6 +1750,14 @@ mod native {
 
     pub fn release_large_images(in_use: usize) {
         LARGE_IMAGES.with(|images| images.borrow_mut().in_use = in_use);
+    }
+
+    /// Makes `images` the thread's large call images, and leaves the ones that were in their place. The calls in
+    /// progress on each native stack use images of their own, since those of one stack end in any order with those
+    /// of another.
+    #[cfg(wasm_suspendable_calls)]
+    pub fn swap_large_images(images: &mut LargeImages) {
+        LARGE_IMAGES.with(|current| std::mem::swap(&mut *current.borrow_mut(), images));
     }
 
     #[cfg(test)]
@@ -1757,18 +1803,7 @@ mod native {
             let mut small_image = [std::mem::MaybeUninit::<u64>::uninit(); SMALL_IMAGE];
             let large = shape.image_slots > SMALL_IMAGE;
             let image = if large {
-                LARGE_IMAGES.with(|images| {
-                    let mut images = images.borrow_mut();
-                    let index = images.in_use;
-                    images.in_use += 1;
-                    if images.buffers.len() <= index {
-                        images.buffers.push(Box::new([]));
-                    }
-                    if images.buffers[index].len() < shape.image_slots {
-                        images.buffers[index] = vec![0; shape.image_slots].into_boxed_slice();
-                    }
-                    images.buffers[index].as_mut_ptr()
-                })
+                take_large_image(shape.image_slots)
             } else {
                 // Initialize only the part the trampoline copies, including any alignment padding.
                 let image = small_image.as_mut_ptr().cast::<u64>();
@@ -1799,9 +1834,7 @@ mod native {
             #[cfg(all(target_arch = "x86_64", windows))]
             let trampoline: extern "sysv64" fn(*mut NativeCall) = std::mem::transmute(stubs().entry as usize);
             trampoline(&raw mut call);
-            if large {
-                LARGE_IMAGES.with(|images| images.borrow_mut().in_use -= 1);
-            }
+            give_back_large_images(usize::from(large));
             let context = (*header_data.instance).context;
             if (*context).exception != 0 {
                 return Ran::Threw(std::mem::take(&mut (*context).exception));
@@ -1992,6 +2025,18 @@ mod native {
     }
 
     pub fn release_large_images(_in_use: usize) {}
+
+    pub fn take_large_image(_slots: usize) -> *mut u64 {
+        unreachable!("the JIT is off where it has no code generator")
+    }
+
+    pub fn give_back_large_images(_count: usize) {
+        unreachable!("the JIT is off where it has no code generator")
+    }
 }
 
 pub use native::StoreJit;
+#[cfg(all(test, wasm_suspendable_calls))]
+pub(crate) use native::{Compile, CompileState, compile_function};
+#[cfg(wasm_suspendable_calls)]
+pub(crate) use native::{LargeImages, swap_large_images};

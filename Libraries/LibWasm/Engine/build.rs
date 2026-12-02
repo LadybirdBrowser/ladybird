@@ -29,6 +29,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../Module/src/abi.rs");
     println!("cargo:rerun-if-changed={}", interpreter_source.display());
     println!("cargo::rustc-check-cfg=cfg(wasm_interpreter)");
+    println!("cargo::rustc-check-cfg=cfg(wasm_suspendable_calls)");
     println!("cargo:rerun-if-changed=cbindgen.toml");
     println!("cargo:rerun-if-changed=src/capi.rs");
     println!("cargo:rerun-if-changed=src/runtime/heap.rs");
@@ -57,6 +58,14 @@ fn main() {
         _ => return,
     };
     println!("cargo:rustc-cfg=wasm_interpreter");
+
+    // A call that a host function can suspend runs on a stack of its own, which AK has on these targets (see
+    // `secondary_stack` in AK/Rust/src/lib.rs).
+    let pointer_width = env::var("CARGO_CFG_TARGET_POINTER_WIDTH").expect("CARGO_CFG_TARGET_POINTER_WIDTH");
+    let is_miri = env::var_os("CARGO_CFG_MIRI").is_some();
+    if matches!(os.as_str(), "linux" | "macos") && pointer_width == "64" && !is_miri {
+        println!("cargo:rustc-cfg=wasm_suspendable_calls");
+    }
 
     let layout = abi::layout_constants();
     let layout_path = output_directory.join("layout.conf");

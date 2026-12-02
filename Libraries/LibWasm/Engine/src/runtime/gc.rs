@@ -453,7 +453,7 @@ impl Store {
     ///
     /// `rtt` must be the runtime type of a struct or array type of the store.
     pub unsafe fn allocate_object(&mut self, rtt: *const Rtt, data_size: u64, length: u64) -> u64 {
-        unsafe { allocate_object(&self.heap, rtt, data_size, length) }
+        self.libgc_on_thread_stack(|| unsafe { allocate_object(&self.heap, rtt, data_size, length) })
     }
 
     /// Allocate a struct of the type `identity` with the given field values, or return zero if there is no memory
@@ -521,7 +521,7 @@ impl Store {
             traces.len(),
             "an exception's payload has the slots of its tag's parameters"
         );
-        allocate_exception(&self.heap, tag, payload, &traces)
+        self.libgc_on_thread_stack(|| allocate_exception(&self.heap, tag, payload, &traces))
     }
 
     /// The exception an exception reference refers to.
@@ -529,7 +529,8 @@ impl Store {
         exception(reference)
     }
 
-    /// Visit what the store keeps: its runtime types, and the exception of a trap that is on its way out.
+    /// Visit what the store keeps: its runtime types, the exception of a trap that is on its way out, and what the
+    /// stacks of its running suspendable calls refer to.
     pub fn trace(&self, visitor: &Visitor) {
         for &rtt in &self.rtt_pointers {
             visitor.visit_cell(cell_of_rtt(rtt));
@@ -537,6 +538,7 @@ impl Store {
         if let Some(super::Trap::UncaughtException(exception)) = &self.pending_trap {
             visitor.visit_cell(*exception as *mut u8);
         }
+        self.trace_running_calls(visitor);
     }
 }
 
