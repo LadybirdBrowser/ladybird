@@ -243,7 +243,8 @@ impl<V: Version> RenderingContext<V> {
         let (binding, kind_of_buffers_at_target) = match target {
             GL_ARRAY_BUFFER => (&self.array_buffer_binding, BufferKind::OtherData),
             GL_ELEMENT_ARRAY_BUFFER => (&self.element_array_buffer_binding, BufferKind::ElementArray),
-            // FIXME: A buffer of indices can be bound to COPY_READ_BUFFER and to COPY_WRITE_BUFFER as well.
+            // NB: "Binding a buffer with type undefined to the COPY_READ_BUFFER or COPY_WRITE_BUFFER binding points
+            //     will set its type to other data." A buffer that has a type keeps it.
             GL_COPY_READ_BUFFER if self.is_webgl2() => (&self.copy_read_buffer_binding, BufferKind::OtherData),
             GL_COPY_WRITE_BUFFER if self.is_webgl2() => (&self.copy_write_buffer_binding, BufferKind::OtherData),
             GL_PIXEL_PACK_BUFFER if self.is_webgl2() => (&self.pixel_pack_buffer_binding, BufferKind::OtherData),

@@ -1,0 +1,11 @@
+bindBuffer(COPY_WRITE_BUFFER, indices): NO_ERROR
+bufferSubData(COPY_WRITE_BUFFER): NO_ERROR
+bindBuffer(COPY_READ_BUFFER, indices): NO_ERROR
+indices: 1,2,3,4
+bindBuffer(ARRAY_BUFFER, indices): INVALID_OPERATION
+copyBufferSubData() between buffers of indices: NO_ERROR
+copied indices: 1,2,3,4
+copyBufferSubData() from indices to other data: INVALID_OPERATION
+copyBufferSubData() from indices to an invalid target: INVALID_ENUM
+bindBuffer(COPY_WRITE_BUFFER, untyped): NO_ERROR
+bindBuffer(ELEMENT_ARRAY_BUFFER, untyped): INVALID_OPERATION
