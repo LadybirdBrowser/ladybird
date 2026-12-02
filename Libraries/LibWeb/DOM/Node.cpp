@@ -1996,70 +1996,29 @@ WebIDL::ExceptionOr<void> Node::replace_with_html(Utf16String const& html, Bindi
     return HTML::filter_and_replace_with_html(*parent, *this, html.utf16_view(), &options, HTML::FragmentParserMode::Safe);
 }
 
+// https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-fragments
+// NB: libweb_rust walks the tree, see Rust/src/dom/queries.rs.
 Vector<Utf16FlyString> Node::get_in_scope_prefixes() const
 {
-    // https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-fragments
-    // "A namespace prefix is in scope if the DOM lookupNamespaceURI() method on the element would return a non-null value for that prefix."
-
     Vector<Utf16FlyString> prefixes;
-    HashTable<Utf16FlyString> seen_prefixes;
-
-    auto add_prefix = [&](Utf16FlyString const& prefix) {
-        if (!seen_prefixes.contains(prefix)) {
-            prefixes.append(prefix);
-            seen_prefixes.set(prefix);
-            VERIFY(lookup_namespace_uri(prefix.view()).has_value());
+    RustFFI::rust_dom_get_in_scope_prefixes(this, &prefixes, [](void* prefixes, RustFFI::InScopePrefixKind kind, size_t string) {
+        auto& list = *static_cast<Vector<Utf16FlyString>*>(prefixes);
+        switch (kind) {
+        case RustFFI::InScopePrefixKind::Xml:
+            list.append("xml"_utf16_fly_string);
+            return;
+        case RustFFI::InScopePrefixKind::Xmlns:
+            list.append("xmlns"_utf16_fly_string);
+            return;
+        case RustFFI::InScopePrefixKind::Empty:
+            list.append(""_utf16_fly_string);
+            return;
+        case RustFFI::InScopePrefixKind::String:
+            list.append(Utf16FlyString::from_raw(string));
+            return;
         }
-    };
-
-    add_prefix("xml"_utf16_fly_string);
-    add_prefix("xmlns"_utf16_fly_string);
-
-    GC::Ptr<Element const> current;
-
-    if (is<Element>(*this)) {
-        current = static_cast<Element const*>(this);
-    } else if (is<Document>(*this)) {
-        current = static_cast<Document const*>(this)->document_element();
-    } else if (is<Attr>(*this)) {
-        current = static_cast<Attr const*>(this)->owner_element();
-    } else {
-        current = parent_element();
-    }
-
-    while (current) {
-        if (current->namespace_uri().has_value()) {
-            auto prefix = current->prefix().has_value()
-                ? current->prefix().value()
-                : ""_utf16_fly_string;
-            add_prefix(move(prefix));
-        }
-
-        if (auto attributes = current->attributes()) {
-            for (size_t i = 0; i < attributes->length(); ++i) {
-                auto attr = attributes->item(i);
-                if (attr->namespace_uri() != Web::Namespace::XMLNS)
-                    continue;
-
-                Optional<Utf16FlyString> declared_prefix;
-
-                if (!attr->prefix().has_value() && attr->local_name() == u"xmlns"sv) {
-                    declared_prefix = ""_utf16_fly_string;
-                } else if (attr->prefix() == u"xmlns"sv) {
-                    declared_prefix = attr->local_name();
-                } else {
-                    continue;
-                }
-
-                if (!attr->value().is_empty())
-                    add_prefix(*declared_prefix);
-                seen_prefixes.set(*declared_prefix); // Mark as seen even if the value is empty
-            }
-        }
-
-        current = current->parent_element();
-    }
-
+        VERIFY_NOT_REACHED();
+    });
     return prefixes;
 }
 
