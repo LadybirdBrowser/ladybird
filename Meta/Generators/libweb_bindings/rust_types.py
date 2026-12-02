@@ -55,6 +55,7 @@ SUPPORTED_TYPE_EXTENDED_ATTRIBUTES = {
 
 # The integer types, with the Rust type of their values.
 INTEGER_TYPES = {
+    "octet": "u8",
     "short": "i16",
     "unsigned short": "u16",
     "long": "i32",
