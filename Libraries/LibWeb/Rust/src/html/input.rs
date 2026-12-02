@@ -16,6 +16,7 @@
 
 use std::fmt::Write;
 
+use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_DATE;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
 use crate::dom::element_core::INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME;
@@ -30,6 +31,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TIME;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::element_core::INPUT_TYPE_STATE_WEEK;
 use crate::dom::hooks;
+use crate::dom::hooks::InputStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::html::dates;
@@ -47,6 +49,7 @@ use crate::html::microsyntaxes::parse_floating_point_number;
 use crate::html::microsyntaxes::parse_non_negative_integer;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::text_control;
 use crate::html::text_control::text_control_core;
 use crate::painting::dump::format_double_like_ak;
 use crate::stage::MainThread;
@@ -680,6 +683,141 @@ pub(crate) fn range_and_step_validity_flags(main_thread: &mut MainThread<'_>, in
         flags |= VALIDITY_STEP_MISMATCH;
     }
     flags
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#valid-e-mail-address
+/// NB: This matches what the regular expression the specification gives matches:
+///     ^[a-zA-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$
+fn is_valid_email_address(address: &[u16]) -> bool {
+    let is_alphanumeric = |code_unit: u16| u8::try_from(code_unit).is_ok_and(|byte| byte.is_ascii_alphanumeric());
+    let is_local_part_code_unit = |code_unit: u16| {
+        is_alphanumeric(code_unit) || u8::try_from(code_unit).is_ok_and(|byte| b".!#$%&'*+/=?^_`{|}~-".contains(&byte))
+    };
+    let is_label = |label: &[u16]| {
+        let (Some(&first), Some(&last)) = (label.first(), label.last()) else {
+            return false;
+        };
+        label.len() <= 63
+            && is_alphanumeric(first)
+            && is_alphanumeric(last)
+            && label
+                .iter()
+                .all(|&code_unit| is_alphanumeric(code_unit) || code_unit == u16::from(b'-'))
+    };
+    let Some(at) = address.iter().position(|&code_unit| code_unit == u16::from(b'@')) else {
+        return false;
+    };
+    let (local_part, domain) = (&address[..at], &address[at + 1..]);
+    !local_part.is_empty()
+        && local_part.iter().all(|&code_unit| is_local_part_code_unit(code_unit))
+        && domain.split(|&code_unit| code_unit == u16::from(b'.')).all(is_label)
+}
+
+/// Whether `input` is suffering from a type mismatch.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-type-mismatch
+pub(crate) fn suffering_from_a_type_mismatch(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
+    match type_state(input) {
+        // https://html.spec.whatwg.org/multipage/input.html#url-state-(type%3Durl)%3Asuffering-from-a-type-mismatch
+        INPUT_TYPE_STATE_URL => {
+            // While the value of the element is neither the empty string nor a valid absolute URL, the element is
+            // suffering from a type mismatch.
+            // AD-HOC: https://github.com/whatwg/html/issues/11083 and https://github.com/web-platform-tests/wpt/pull/51011
+            //         We intentionally don't check if the value is a "valid absolute URL", because that's not what other
+            //         engines actually do. So we instead just implement what matches the behavior in existing engines.
+            !value(input).is_empty() && !hooks::input_step(main_thread, input, InputStep::ValueParsesAsAURL, false)
+        }
+
+        // https://html.spec.whatwg.org/multipage/input.html#email-state-(type%3Demail)%3Asuffering-from-a-type-mismatch
+        INPUT_TYPE_STATE_EMAIL => {
+            let value = value(input);
+            let value = value.to_utf16();
+
+            // When the multiple attribute is not specified on the element: While the value of the element is neither
+            // the empty string nor a single valid email address, the element is suffering from a type mismatch.
+            if !input_has_attribute(main_thread, input, "multiple") {
+                return !value.is_empty() && !is_valid_email_address(&value);
+            }
+
+            // When the multiple attribute is specified on the element: While the value of the element is not a valid
+            // email address list, the element is suffering from a type mismatch.
+            // https://html.spec.whatwg.org/multipage/input.html#valid-e-mail-address-list
+            // A valid email address list is a set of comma-separated tokens, where each token is itself a valid email
+            // address. To obtain the list of tokens from a valid email address list, an implementation must split the
+            // string on commas.
+            // NB: Empty tokens are skipped, as AK's splitting has it.
+            !value
+                .split(|&code_unit| code_unit == u16::from(b','))
+                .filter(|address| !address.is_empty())
+                .all(is_valid_email_address)
+        }
+
+        _ => false,
+    }
+}
+
+/// Whether `input` is suffering from bad input.
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-bad-input
+pub(crate) fn suffering_from_bad_input(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
+    let type_state = type_state(input);
+    match type_state {
+        // https://html.spec.whatwg.org/multipage/input.html#email-state-(type%3Demail)%3Asuffering-from-bad-input
+        // While the user interface is representing input that the user agent cannot convert to punycode, the control
+        // is suffering from bad input.
+        // FIXME: Implement this once email addresses are converted to punycode.
+
+        // https://html.spec.whatwg.org/multipage/input.html#email-state-(type%3Demail)%3Asuffering-from-bad-input-2
+        // While the user interface describes a situation where an individual value contains a U+002C COMMA (,) or is
+        // representing input that the user agent cannot convert to punycode, the control is suffering from bad input.
+        // FIXME: Implement this once email addresses are converted to punycode.
+
+        // https://html.spec.whatwg.org/multipage/input.html#date-state-(type%3Ddate)%3Asuffering-from-bad-input
+        // While the user interface describes input that the user agent cannot convert to a valid date string, the
+        // control is suffering from bad input.
+        // https://html.spec.whatwg.org/multipage/input.html#month-state-(type%3Dmonth)%3Asuffering-from-bad-input
+        // While the user interface describes input that the user agent cannot convert to a valid month string, the
+        // control is suffering from bad input.
+        // https://html.spec.whatwg.org/multipage/input.html#week-state-(type%3Dweek)%3Asuffering-from-bad-input
+        // While the user interface describes input that the user agent cannot convert to a valid week string, the
+        // control is suffering from bad input.
+        // https://html.spec.whatwg.org/multipage/#time-state-(type=time):suffering-from-bad-input
+        // While the user interface describes input that the user agent cannot convert to a valid time string, the
+        // control is suffering from bad input.
+        // https://html.spec.whatwg.org/multipage/input.html#local-date-and-time-state-(type%3Ddatetime-local)%3Asuffering-from-bad-input
+        // While the user interface describes input that the user agent cannot convert to a valid normalized local date
+        // and time string, the control is suffering from bad input.
+        INPUT_TYPE_STATE_DATE
+        | INPUT_TYPE_STATE_MONTH
+        | INPUT_TYPE_STATE_WEEK
+        | INPUT_TYPE_STATE_TIME
+        | INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME => {
+            if hooks::input_step(main_thread, input, InputStep::HasDateTimeFields, false) {
+                return hooks::input_step(main_thread, input, InputStep::DateTimeFieldsDescribeBadInput, false);
+            }
+            let relevant_value = text_control::relevant_value(main_thread, input);
+            !relevant_value.is_empty() && !is_valid_value_string(type_state, &relevant_value.to_utf16())
+        }
+
+        // https://html.spec.whatwg.org/multipage/input.html#number-state-(type%3Dnumber)%3Asuffering-from-bad-input
+        // While the user interface describes input that the user agent cannot convert to a valid floating-point
+        // number, the control is suffering from bad input.
+        // https://html.spec.whatwg.org/multipage/input.html#range-state-(type%3Drange)%3Asuffering-from-bad-input
+        // While the user interface describes input that the user agent cannot convert to a valid floating-point
+        // number, the control is suffering from bad input.
+        INPUT_TYPE_STATE_NUMBER | INPUT_TYPE_STATE_RANGE => {
+            let relevant_value = text_control::relevant_value(main_thread, input);
+            !relevant_value.is_empty() && !is_valid_floating_point_number(&relevant_value.to_utf16())
+        }
+
+        // https://html.spec.whatwg.org/multipage/input.html#color-state-(type%3Dcolor)%3Asuffering-from-bad-input
+        // While the element's value is not the empty string and parsing it returns failure, the control is suffering
+        // from bad input.
+        INPUT_TYPE_STATE_COLOR => {
+            !text_control::relevant_value(main_thread, input).is_empty()
+                && !hooks::input_step(main_thread, input, InputStep::RelevantValueParsesAsACSSColor, false)
+        }
+
+        _ => false,
+    }
 }
 
 /// https://infra.spec.whatwg.org/#strip-newlines
@@ -1342,19 +1480,6 @@ pub unsafe extern "C" fn rust_html_input_value_as_number(input: &NodeCell) -> f6
     // SAFETY: The element is live.
     let input = unsafe { NodeRef::from_cell(input, &main_thread) };
     value_as_number(input)
-}
-
-/// Whether `value` is a valid string for the dates and times type attribute state `type_state` of an input element,
-/// whose raw reference `value` passes in, for C++.
-///
-/// # Safety
-///
-/// `value` must be a raw reference to a string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_is_valid_value_string(type_state: u8, value: usize) -> bool {
-    // SAFETY: The caller passes one reference to the string.
-    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-    is_valid_value_string(type_state, &value.to_utf16())
 }
 
 /// Steps the value of `input`, an input element, down where `is_down` and up otherwise, `n` times, as the stepUp() and

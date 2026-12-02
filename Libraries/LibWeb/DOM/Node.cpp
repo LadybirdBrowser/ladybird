@@ -3530,9 +3530,7 @@ public:
         };
         auto& input = as<HTML::HTMLInputElement>(*element);
         add(RustFFI::VALIDITY_VALUE_MISSING, [&] { return input.suffering_from_being_missing(); });
-        add(RustFFI::VALIDITY_TYPE_MISMATCH, [&] { return input.suffering_from_a_type_mismatch(); });
         add(RustFFI::VALIDITY_PATTERN_MISMATCH, [&] { return input.suffering_from_a_pattern_mismatch(); });
-        add(RustFFI::VALIDITY_BAD_INPUT, [&] { return input.suffering_from_bad_input(); });
         return flags;
     }
 

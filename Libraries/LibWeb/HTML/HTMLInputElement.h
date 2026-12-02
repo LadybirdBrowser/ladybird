@@ -251,9 +251,7 @@ public:
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
     bool suffering_from_being_missing() const;
-    bool suffering_from_a_type_mismatch() const;
     bool suffering_from_a_pattern_mismatch() const;
-    bool suffering_from_bad_input() const;
 
     virtual bool is_mutable() const override;
     virtual bool uses_button_layout() const override { return has_type_fact(DOM::RustFFI::INPUT_FACT_USES_BUTTON_LAYOUT); }
@@ -292,7 +290,6 @@ private:
     Optional<double> convert_string_to_number(Utf16View input) const;
     Utf16String convert_number_to_string(double input) const;
 
-    bool is_valid_value_string(Utf16String const&) const;
     void step_for_range_key(bool is_down, i32 n);
 
     static TypeAttributeState parse_type_attribute(Utf16View);

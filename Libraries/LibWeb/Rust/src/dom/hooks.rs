@@ -1033,6 +1033,15 @@ pub enum InputStep {
     ForgetUndoHistory,
     /// Shows or hides the decorations of the text input of the target, which follow its relevant value.
     UpdateTextInputDecorations,
+    /// Whether the value of the target parses as a URL.
+    ValueParsesAsAURL,
+    /// Whether the target shows the fields of a date and time control.
+    HasDateTimeFields,
+    /// Whether the fields of the date and time control of the target describe input that the user agent cannot convert
+    /// to a valid value string.
+    DateTimeFieldsDescribeBadInput,
+    /// Whether parsing the relevant value of the target as a CSS color value succeeds.
+    RelevantValueParsesAsACSSColor,
 }
 
 /// Runs `step` for `input`, with `flag` as `step` says.

@@ -157,7 +157,6 @@ pub(crate) fn set_face_validation_message(
 /// satisfy.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
 pub(crate) fn validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef, wanted: u16) -> u16 {
-    const HOOK_FLAGS_BEFORE_RANGE: u16 = VALIDITY_VALUE_MISSING | VALIDITY_TYPE_MISMATCH | VALIDITY_PATTERN_MISMATCH;
     const RANGE_AND_STEP_FLAGS: u16 = VALIDITY_RANGE_UNDERFLOW | VALIDITY_RANGE_OVERFLOW | VALIDITY_STEP_MISMATCH;
 
     let stop_at_first = wanted & VALIDITY_STOP_AT_FIRST != 0;
@@ -167,14 +166,26 @@ pub(crate) fn validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef,
             // NB: libweb_rust works out the constraints of the value and checkedness of the element, which are cheap,
             //     before C++ works out the rest.
             let mut flags = input_state::validity_flags(main_thread, element, wanted);
-            if !(stop_at_first && flags != 0) && wanted & HOOK_FLAGS_BEFORE_RANGE != 0 {
-                flags |= hooks::constraint_flags(main_thread, element, wanted & !VALIDITY_BAD_INPUT);
+            if !(stop_at_first && flags != 0) && wanted & VALIDITY_VALUE_MISSING != 0 {
+                flags |= hooks::constraint_flags(main_thread, element, VALIDITY_VALUE_MISSING);
+            }
+            if !(stop_at_first && flags != 0)
+                && wanted & VALIDITY_TYPE_MISMATCH != 0
+                && input::suffering_from_a_type_mismatch(main_thread, element)
+            {
+                flags |= VALIDITY_TYPE_MISMATCH;
+            }
+            if !(stop_at_first && flags != 0) && wanted & VALIDITY_PATTERN_MISMATCH != 0 {
+                flags |= hooks::constraint_flags(main_thread, element, VALIDITY_PATTERN_MISMATCH);
             }
             if !(stop_at_first && flags != 0) && wanted & RANGE_AND_STEP_FLAGS != 0 {
                 flags |= input::range_and_step_validity_flags(main_thread, element, wanted);
             }
-            if !(stop_at_first && flags != 0) && wanted & VALIDITY_BAD_INPUT != 0 {
-                flags |= hooks::constraint_flags(main_thread, element, VALIDITY_BAD_INPUT);
+            if !(stop_at_first && flags != 0)
+                && wanted & VALIDITY_BAD_INPUT != 0
+                && input::suffering_from_bad_input(main_thread, element)
+            {
+                flags |= VALIDITY_BAD_INPUT;
             }
             flags
         }
