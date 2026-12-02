@@ -1,7 +1,7 @@
 enum BinaryType { "blob", "arraybuffer" };
 
 // https://websockets.spec.whatwg.org/#websocket
-[Exposed=(Window,Worker)]
+[Exposed=(Window,Worker), ImplementedIn=Rust]
 interface WebSocket : EventTarget {
 
     constructor(USVString url, optional (DOMString or sequence<DOMString>) protocols);

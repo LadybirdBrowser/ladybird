@@ -333,6 +333,7 @@ pub extern "C" fn web_rust_shut_down_agent(vm: &Vm) {
     crate::html::broadcast_channel::forget_broadcast_channels_of_agent();
     crate::html::event_source::forget_event_sources_of_agent();
     crate::web_gl::context_loss::forget_contexts_of_agent();
+    crate::web_sockets::web_socket::forget_web_sockets_of_agent();
     crate::web_assembly::Agent::shut_down();
     crate::indexed_db::internal::storage::shut_down_storage();
     crate::permissions_api::permission_store::forget_statuses_of_this_agent();

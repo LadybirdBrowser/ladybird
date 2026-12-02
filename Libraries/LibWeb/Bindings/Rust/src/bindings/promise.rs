@@ -86,6 +86,7 @@ pub(crate) enum TaskSource {
     Permissions = 18,
     FontLoading = 19,
     RemoteEvent = 20,
+    WebSocket = 23,
     Gamepad = 25,
     WebGL = 26,
     Crypto = 27,
