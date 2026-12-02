@@ -1,0 +1,5 @@
+value: "a\nb", length 3
+to the end of the text: 3, 3
+to the end of the line: 1, 1
+down a line: 2, 2
+after a key through the UI process: 3, 3

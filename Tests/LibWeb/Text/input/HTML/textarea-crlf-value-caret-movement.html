@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<textarea id="textarea" rows="4" cols="30"></textarea>
+<script>
+    asyncTest(async done => {
+        textarea.value = "a\r\nb";
+        textarea.focus();
+        println(`value: ${JSON.stringify(textarea.value)}, length ${textarea.value.length}`);
+
+        for (const [key, modifiers, label] of [
+            ["End", internals.MOD_PLATFORM_CTRL, "to the end of the text"],
+            ["End", internals.MOD_NONE, "to the end of the line"],
+            ["Down", internals.MOD_NONE, "down a line"],
+        ]) {
+            textarea.setSelectionRange(0, 0);
+            internals.sendKey(textarea, key, modifiers);
+            println(`${label}: ${textarea.selectionStart}, ${textarea.selectionEnd}`);
+        }
+
+        // A key that goes through the UI process also reports the caret's surrounding text to the input method.
+        textarea.setSelectionRange(0, 0);
+        internals.sendKey(textarea, "End", internals.MOD_PLATFORM_CTRL);
+        const keyHandled = new Promise(resolve => textarea.addEventListener("keyup", resolve, { once: true }));
+        internals.sendKeyThroughUIProcess("End");
+        await keyHandled;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        println(`after a key through the UI process: ${textarea.selectionStart}, ${textarea.selectionEnd}`);
+        done();
+    });
+</script>
