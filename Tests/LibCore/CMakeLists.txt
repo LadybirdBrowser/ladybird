@@ -16,10 +16,11 @@ set(TEST_SOURCES
 
 # FIXME: Change these tests to use a portable tempfile directory
 if (LINUX)
-    list(APPEND TEST_SOURCES
-        TestLibCoreFileWatcher.cpp
-        TestLibCoreProcessStatistics.cpp
-    )
+    list(APPEND TEST_SOURCES TestLibCoreFileWatcher.cpp)
+endif()
+
+if (LINUX OR WIN32)
+    list(APPEND TEST_SOURCES TestLibCoreProcessStatistics.cpp)
 endif()
 
 if (APPLE OR LINUX)
