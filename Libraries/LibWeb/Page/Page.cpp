@@ -1487,6 +1487,7 @@ void Page::did_request_color_picker(GC::Weak<HTML::HTMLInputElement> target, Col
 {
     if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::None) {
         m_pending_non_blocking_dialog = PendingNonBlockingDialog::ColorPicker;
+        m_value_before_color_picker = target ? Optional<Utf16String> { target->value() } : OptionalNone {};
         m_pending_non_blocking_dialog_target = move(target);
 
         m_client->page_did_request_color_picker(current_color);
@@ -1504,7 +1505,10 @@ void Page::color_picker_update(Optional<Color> picked_color, HTML::ColorPickerUp
 
         if (m_pending_non_blocking_dialog_target) {
             auto& input_element = as<HTML::HTMLInputElement>(*m_pending_non_blocking_dialog_target);
-            input_element.did_pick_color(move(picked_color), state);
+            if (picked_color.has_value())
+                input_element.did_pick_color(move(picked_color), state);
+            else if (state == HTML::ColorPickerUpdateState::Closed)
+                input_element.did_dismiss_color_picker(exchange(m_value_before_color_picker, {}));
             if (state == HTML::ColorPickerUpdateState::Closed)
                 m_pending_non_blocking_dialog_target = nullptr;
         }

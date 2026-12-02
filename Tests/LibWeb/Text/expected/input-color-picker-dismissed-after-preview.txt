@@ -1,0 +1,9 @@
+input: #ff0000
+input: #123456
+value: #123456
+open: false
+value assigned while the picker is open:
+input: #ff0000
+input: #123456
+value: #123456
+open: false

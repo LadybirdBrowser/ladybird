@@ -623,6 +623,23 @@ void HTMLInputElement::did_pick_color(Optional<Color> picked_color, ColorPickerU
     }
 }
 
+void HTMLInputElement::did_dismiss_color_picker(Optional<Utf16String> value_before_picker)
+{
+    set_is_open(false);
+
+    if (type_state() != TypeAttributeState::Color || !value_before_picker.has_value())
+        return;
+
+    // The alpha or colorspace attribute can have changed since the picker opened.
+    auto restored_value = value_sanitization_algorithm(*value_before_picker);
+    if (restored_value == value())
+        return;
+
+    m_text_control_core.value = move(restored_value);
+    update_color_well_element();
+    user_interaction_did_change_input_value();
+}
+
 void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, MultipleHandling multiple_handling)
 {
     set_is_open(false);
