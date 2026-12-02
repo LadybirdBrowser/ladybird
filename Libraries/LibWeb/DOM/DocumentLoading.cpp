@@ -475,7 +475,8 @@ static WebIDL::ExceptionOr<GC::Ref<DOM::Document>> load_media_document(HTML::Nav
     // be true for the Document.
 }
 
-// Renders the PDF using the bundled pdf.js viewer at an internal resource:// URL.
+// https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-ua-inline
+// NB: Steps 1 to 4 ran when navigationParams was created. The bundled pdf.js viewer renders the PDF response.
 static GC::Ref<DOM::Document> load_pdf_document(HTML::NavigationParams const& navigation_params, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
 {
     auto pdf_url = navigation_params.response->url().value();
@@ -484,10 +485,15 @@ static GC::Ref<DOM::Document> load_pdf_document(HTML::NavigationParams const& na
 
     auto const& transport = pdf_response->network_transport();
     auto body_delivery = transport.has_value() ? transport->handle : RefPtr<Fetch::Engine::NetworkTransportHandle> {};
+    // 5. Create and initialize an HTML document with the inline navigation params.
     auto document = MUST(DOM::Document::create_and_initialize(DOM::Document::Type::HTML, "text/html"_utf16_fly_string, navigation_params, move(body_delivery)));
     document->set_is_pdf_viewer();
     add_pdf_viewer_ready_listener(document, pdf_response);
 
+    // 6. Either associate document with a custom rendering that is not rendered using the normal Document rendering
+    //    rules, or mutate document until it represents the content the user agent wants to render.
+    // 7. Act as if the user agent had stopped parsing document.
+    // NB: Parsing the viewer's markup runs both steps, once the document can run scripts.
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(document, pdf_url), [](auto& document, auto& pdf_url) {
         auto parser = HTML::HTMLParser::create_with_uncertain_encoding(document, *viewer_bytes);
         if (document->ready_to_run_scripts()) {
@@ -499,6 +505,7 @@ static GC::Ref<DOM::Document> load_pdf_document(HTML::NavigationParams const& na
         }
     }));
 
+    // 8. Return document.
     return document;
 }
 

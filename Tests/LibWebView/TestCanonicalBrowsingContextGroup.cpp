@@ -211,7 +211,7 @@ TEST_CASE(response_browsing_context_is_activated_only_at_commit)
     EXPECT(initial_group->browsing_context_set().contains(initial_context));
 
     traversable.clear_ongoing_navigation();
-    EXPECT(!abandoned_document_state->populated_document.has_value());
+    EXPECT(!abandoned_document_state->populated_document);
     EXPECT_EQ(&traversable.active_browsing_context(), initial_context);
     EXPECT(initial_group->browsing_context_set().contains(initial_context));
 
@@ -308,7 +308,7 @@ TEST_CASE(clearing_a_navigation_abandons_only_the_document_populated_for_it)
     traversable.populate_document(job_document_state, job_document);
     traversable.set_ongoing_navigation(navigation_for_testing(Utf16String::from_utf8("navigation"sv)));
     traversable.clear_ongoing_navigation();
-    EXPECT_EQ(job_document_state->populated_document->document.ptr(), job_document.ptr());
+    EXPECT_EQ(job_document_state->populated_document.ptr(), job_document.ptr());
 
     // A document populated for a navigation goes with it.
     auto navigation_id = Utf16String::from_utf8("navigation"sv);
@@ -316,10 +316,10 @@ TEST_CASE(clearing_a_navigation_abandons_only_the_document_populated_for_it)
     traversable.set_ongoing_navigation(navigation_for_testing(navigation_id, 0, WebView::CanonicalSessionHistoryEntry::create(navigation_document_state)));
     auto navigation_document = make_document();
     traversable.populate_document(traversable.uncommitted_navigation()->history_entry->document_state, navigation_document);
-    EXPECT_EQ(navigation_document_state->populated_document->document.ptr(), navigation_document.ptr());
+    EXPECT_EQ(navigation_document_state->populated_document.ptr(), navigation_document.ptr());
     traversable.clear_ongoing_navigation();
-    EXPECT(!navigation_document_state->populated_document.has_value());
-    EXPECT_EQ(job_document_state->populated_document->document.ptr(), job_document.ptr());
+    EXPECT(!navigation_document_state->populated_document);
+    EXPECT_EQ(job_document_state->populated_document.ptr(), job_document.ptr());
 }
 
 TEST_CASE(document_claimed_by_a_history_job_outlives_a_newer_navigation)
@@ -339,7 +339,7 @@ TEST_CASE(document_claimed_by_a_history_job_outlives_a_newer_navigation)
     traversable.set_ongoing_navigation(navigation_for_testing(Utf16String::from_utf8("newer"sv), 0, WebView::CanonicalSessionHistoryEntry::create(newer_document_state)));
     auto newer_document = make_document();
     traversable.populate_document(traversable.uncommitted_navigation()->history_entry->document_state, newer_document);
-    EXPECT_EQ(claimed_document_state->populated_document->document.ptr(), claimed_document.ptr());
+    EXPECT_EQ(claimed_document_state->populated_document.ptr(), claimed_document.ptr());
 
     Web::HTML::HostedNavigableState committed_state {
         .active_document_is_fully_active = true,
@@ -350,8 +350,8 @@ TEST_CASE(document_claimed_by_a_history_job_outlives_a_newer_navigation)
     };
     traversable.did_commit_navigation(*WebView::CanonicalSessionHistoryEntry::create(claimed_document_state), move(committed_state), 1, claimed_navigation_id, {});
     EXPECT_EQ(&traversable.active_document(), claimed_document.ptr());
-    EXPECT(!claimed_document_state->populated_document.has_value());
-    EXPECT_EQ(newer_document_state->populated_document->document.ptr(), newer_document.ptr());
+    EXPECT(!claimed_document_state->populated_document);
+    EXPECT_EQ(newer_document_state->populated_document.ptr(), newer_document.ptr());
     EXPECT(traversable.ongoing_navigation_id().has_value());
 }
 

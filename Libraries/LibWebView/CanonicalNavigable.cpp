@@ -1124,7 +1124,7 @@ ErrorOr<CanonicalNavigable::PageToPopulateDocument> CanonicalNavigable::obtain_p
     // A file-backed PDF is placed with local file content, even though its viewer has a new opaque origin.
     auto resource_origin = fetched_params ? fetched_params->origin : document->origin();
     loader.set_document(*document, *this);
-    populate_document(document_state, document, !is_navigation_error, resource_origin);
+    populate_document(document_state, document, resource_origin);
 
     // The population page hosts a child navigable's error document.
     NonnullRefPtr<WebContentPage> host = population_page;
@@ -1138,7 +1138,7 @@ ErrorOr<CanonicalNavigable::PageToPopulateDocument> CanonicalNavigable::obtain_p
         host = host_or_error.release_value();
 
         // Obtaining the page can replace the tab's process, whose change callbacks can abandon the document.
-        if (!document_state->populated_document.has_value() || document_state->populated_document->document != document)
+        if (document_state->populated_document != document)
             return Error::from_string_literal("The populated document was abandoned");
     }
 
@@ -1153,14 +1153,14 @@ RefPtr<CanonicalDocument> CanonicalNavigable::document_with_id(Web::HTML::CrossP
         return active_document();
     RefPtr<CanonicalDocument> document;
     for_each_populated_document_state([&](CanonicalDocumentState const& document_state) {
-        if (document_state.populated_document->document->id() == id)
-            document = document_state.populated_document->document;
+        if (document_state.populated_document->id() == id)
+            document = document_state.populated_document;
     });
     return document;
 }
 
 // A document state that is not a navigation's is a history job's, which the navigable holds while the job runs.
-void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState> document_state, NonnullRefPtr<CanonicalDocument> document, bool save_extra_document_state, Optional<URL::Origin const&> resource_origin)
+void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState> document_state, NonnullRefPtr<CanonicalDocument> document, Optional<URL::Origin const&> resource_origin)
 {
     document->determine_whether_it_is_local_file_content(blob_url_store(), resource_origin.value_or(document->origin()));
     if (document->is_local_file_content())
@@ -1174,7 +1174,7 @@ void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState>
             abandon_populated_document(m_document_state_populated_by_history_job.release_nonnull());
         m_document_state_populated_by_history_job = document_state;
     }
-    document_state->populated_document = PopulatedDocument { move(document), save_extra_document_state };
+    document_state->populated_document = move(document);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-to-a-javascript:-url
@@ -1194,7 +1194,7 @@ void CanonicalNavigable::populate_document_for_javascript_url(CanonicalNavigatio
 
 void CanonicalNavigable::abandon_populated_document(NonnullRefPtr<CanonicalDocumentState> document_state, CanonicalDocument const& document)
 {
-    if (document_state->populated_document.has_value() && document_state->populated_document->document == &document)
+    if (document_state->populated_document == &document)
         abandon_populated_document(move(document_state));
 }
 
@@ -1203,11 +1203,10 @@ void CanonicalNavigable::abandon_populated_document(NonnullRefPtr<CanonicalDocum
 {
     if (m_document_state_populated_by_history_job == document_state)
         m_document_state_populated_by_history_job = nullptr;
-    if (!document_state->populated_document.has_value())
+    if (!document_state->populated_document)
         return;
-    NonnullRefPtr document = document_state->populated_document->document;
+    auto document = document_state->populated_document.release_nonnull();
     RefPtr<WebContentPage> host = document->host();
-    document_state->populated_document.clear();
     if (!host || top_level_traversable().hosts(*this, *host) || pending_host_matches(*host))
         return;
     host->async_discard_provisional_navigable(id());
@@ -1252,7 +1251,7 @@ void CanonicalNavigable::discard_pending_host(WebContentPage const& page)
         return;
     Vector<NonnullRefPtr<CanonicalDocumentState>> document_states;
     for_each_populated_document_state([&](CanonicalDocumentState& document_state) {
-        if (document_state.populated_document->document->host() == &page)
+        if (document_state.populated_document->host() == &page)
             document_states.append(document_state);
     });
     for (auto& document_state : document_states)
@@ -1594,12 +1593,9 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
     auto active_document_changed = !active_document_is(entry);
     NonnullRefPtr previous_document = active_document();
 
-    // The document populated for the entry becomes its document state's document below.
-    // NB: The process hosting the document ran the steps populating it for the entry it holds.
-    entry.document_state->save_the_state_of_the_populated_document();
-    RefPtr<CanonicalDocument> document;
-    if (auto populated_document = exchange(entry.document_state->populated_document, {}); populated_document.has_value())
-        document = populated_document->document;
+    // The document populated for the entry becomes its document state's document. The state saved during
+    // population was applied by the caller.
+    auto document = exchange(entry.document_state->populated_document, {});
     if (m_document_state_populated_by_history_job == entry.document_state)
         m_document_state_populated_by_history_job = nullptr;
     VERIFY(document || !active_document_changed);

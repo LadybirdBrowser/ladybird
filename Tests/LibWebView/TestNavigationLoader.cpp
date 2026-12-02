@@ -154,6 +154,9 @@ TEST_CASE(a_pdf_viewer_uses_its_own_origin_and_policy_for_placement)
     EXPECT_EQ(document->embedder_policy.value, EmbedderPolicyValue::UnsafeNone);
     EXPECT(!document->coop_enforcement_result.needs_a_browsing_context_group_switch);
     EXPECT(!document->requests_oac);
+    auto placement = loader->response_document();
+    VERIFY(placement.has_value());
+    EXPECT(placement->origin.is_same_origin(document->origin));
 
     auto population = populate_document(*loader, document.release_value());
     auto const& viewer = *population.document;
@@ -204,4 +207,32 @@ TEST_CASE(an_empty_http_error_is_placed_as_an_opaque_about_error_document)
     EXPECT_EQ(error.failed_url, url);
     EXPECT(!error.report_navigation_failed);
     EXPECT_EQ(population.history_entry.url, url);
+}
+
+TEST_CASE(a_no_content_response_keeps_the_entry_and_has_no_document)
+{
+    using namespace Web::HTML;
+    auto url = URL::Parser::basic_parse("https://example.com/no-content"sv).release_value();
+
+    for (auto status : { u16 { 204 }, u16 { 205 } }) {
+        NavigationPopulationRequest request {};
+        request.history_entry.url = url;
+        auto loader = WebView::NavigationLoader::create(move(request));
+
+        auto params = navigation_params_for(url);
+        params.response.status = status;
+        loader->did_finish_navigation_params_creation({
+                                                          .navigation_params = move(params),
+                                                          .redirected_url = {},
+                                                          .classic_history_api_state = {},
+                                                          .replacement_document_state = {},
+                                                      },
+            {});
+
+        EXPECT(!loader->response_document().has_value());
+        auto population = loader->take_population();
+        EXPECT(!population.document.has_value());
+        EXPECT(!population.history_entry.document_state.ever_populated);
+        EXPECT_EQ(population.history_entry.url, url);
+    }
 }
