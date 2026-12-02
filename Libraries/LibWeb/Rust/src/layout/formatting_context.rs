@@ -1976,6 +1976,11 @@ fn size_block_level_root_ahead_of_its_contents(
     sized_root: sizing_context::SizedCells<'_>,
     input: &LayoutInput,
 ) -> Option<AvailableSpace> {
+    // A root whose block size its parent forces (the anonymous content box of a fieldset, e.g.) takes that size, which
+    // dimension_block_level_root() installs, rather than one resolved from its own auto block size.
+    if input.sizing.forced_content_block_size.get().is_some() {
+        return None;
+    }
     let node = run.box_;
     let root = sized_root.cells;
     let constraints = input.containing_block_constraints;
