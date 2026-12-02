@@ -502,7 +502,8 @@ void ConnectionFromClient::add_to_live_audio_source(u64 session_id, u64 source_i
 
 void ConnectionFromClient::add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_keyframe, MonotonicTime captured_at, ByteBuffer data)
 {
-    if (!Media::all_codec_ids.contains_slow(codec_id) || Media::track_type_from_codec_id(codec_id) != Media::TrackType::Video) {
+    // Raw video is only made in the media server, for a disabled track.
+    if (!Media::all_codec_ids.contains_slow(codec_id) || Media::track_type_from_codec_id(codec_id) != Media::TrackType::Video || codec_id == Media::CodecID::RawYUV) {
         did_misbehave("Invalid live video codec");
         return;
     }

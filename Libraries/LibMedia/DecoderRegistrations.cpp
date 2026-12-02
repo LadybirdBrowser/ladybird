@@ -9,6 +9,7 @@
 #include <LibMedia/FFmpeg/FFmpegAudioDecoder.h>
 #include <LibMedia/RemoteVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
+#include <LibMediaCodecs/RawYUVVideoDecoder.h>
 #ifdef AK_OS_MACOS
 #    include <LibMedia/AudioToolbox/AudioToolboxAudioDecoder.h>
 #endif
@@ -38,6 +39,14 @@ ReadonlySpan<VideoDecoderRegistration> ffmpeg_video_decoders()
 #ifdef AK_OS_LINUX
         VideoDecoderRegistration { FFmpeg::system_ffmpeg_video_decoder_capabilities, FFmpeg::create_system_ffmpeg_video_decoder },
 #endif
+    };
+    return decoders;
+}
+
+ReadonlySpan<VideoDecoderRegistration> raw_video_decoders()
+{
+    static Array const decoders {
+        VideoDecoderRegistration { RawYUVVideoDecoder::capabilities, RawYUVVideoDecoder::create },
     };
     return decoders;
 }

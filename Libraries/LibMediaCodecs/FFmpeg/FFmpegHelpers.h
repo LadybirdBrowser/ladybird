@@ -57,6 +57,8 @@ constexpr AVCodecID ffmpeg_codec_id_from_media_codec_id(CodecID codec)
         return AV_CODEC_ID_PCM_ALAW;
     case CodecID::MuLaw:
         return AV_CODEC_ID_PCM_MULAW;
+    // Raw YUV is laid out as a frame's buffer is, which FFmpeg has no decoder for.
+    case CodecID::RawYUV:
     case CodecID::Unknown:
         return AV_CODEC_ID_NONE;
     }

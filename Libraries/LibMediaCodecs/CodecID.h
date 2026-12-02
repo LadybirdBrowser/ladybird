@@ -37,6 +37,8 @@ enum class CodecID : u8 {
     F32LE,
     ALaw,
     MuLaw,
+    // Uncompressed video
+    RawYUV,
 };
 
 constexpr Array all_codec_ids {
@@ -58,6 +60,7 @@ constexpr Array all_codec_ids {
     CodecID::F32LE,
     CodecID::ALaw,
     CodecID::MuLaw,
+    CodecID::RawYUV,
 };
 
 inline TrackType track_type_from_codec_id(CodecID codec)
@@ -69,6 +72,7 @@ inline TrackType track_type_from_codec_id(CodecID codec)
     case CodecID::H265:
     case CodecID::Theora:
     case CodecID::AV1:
+    case CodecID::RawYUV:
         return TrackType::Video;
     case CodecID::MP3:
     case CodecID::AAC:
@@ -130,6 +134,8 @@ constexpr StringView codec_id_to_string(CodecID codec)
         return "A-law PCM"sv;
     case CodecID::MuLaw:
         return "μ-law PCM"sv;
+    case CodecID::RawYUV:
+        return "raw YUV"sv;
     }
     return "Unknown"sv;
 }
