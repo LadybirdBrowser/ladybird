@@ -698,6 +698,7 @@ void BrowserWindow::update_tabs_display()
     // NB: With everything in the sidebar, the sidebar is on the left, beside the traffic lights.
     m_tabs_container->set_vertical_tabs_position(settings.everything_in_sidebar ? WebView::VerticalTabsPosition::Left : settings.vertical_tabs_position);
     m_tabs_container->set_everything_in_sidebar(settings.everything_in_sidebar);
+    m_tabs_container->tab_bar()->set_horizontal_tab_min_width_preset(settings.horizontal_tab_min_width_preset);
 }
 
 void BrowserWindow::rebuild_bookmarks_menu()

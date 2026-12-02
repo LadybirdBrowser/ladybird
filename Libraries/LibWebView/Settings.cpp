@@ -58,6 +58,7 @@ static constexpr auto ZOOM_PER_HOST_KEY = "zoomPerHost"sv;
 static constexpr auto ENABLE_FORCE_DARK_KEY = "enableForceDark"sv;
 
 static constexpr auto TAB_SETTINGS_KEY = "tabs"sv;
+static constexpr auto HORIZONTAL_TAB_MIN_WIDTH_PRESET_KEY = "horizontalTabSize"sv;
 static constexpr auto VERTICAL_TABS_ENABLED_KEY = "verticalTabsEnabled"sv;
 static constexpr auto VERTICAL_TABS_EXPANDED_KEY = "verticalTabsExpanded"sv;
 static constexpr auto VERTICAL_TABS_EXPAND_ON_HOVER_KEY = "verticalTabsExpandOnHover"sv;
@@ -353,6 +354,30 @@ static constexpr Optional<ColorTheme> color_theme_from_string(StringView theme)
         return ColorTheme::name;
     ENUMERATE_COLOR_THEMES(__ENUMERATE_COLOR_THEME)
 #undef __ENUMERATE_COLOR_THEME
+    return {};
+}
+
+static constexpr StringView horizontal_tab_min_width_preset_to_string(HorizontalTabMinWidthPreset preset)
+{
+    switch (preset) {
+    case HorizontalTabMinWidthPreset::Small:
+        return "small"sv;
+    case HorizontalTabMinWidthPreset::Medium:
+        return "medium"sv;
+    case HorizontalTabMinWidthPreset::Large:
+        return "large"sv;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+static constexpr Optional<HorizontalTabMinWidthPreset> horizontal_tab_min_width_preset_from_string(StringView name)
+{
+    if (name == "small"sv)
+        return HorizontalTabMinWidthPreset::Small;
+    if (name == "medium"sv)
+        return HorizontalTabMinWidthPreset::Medium;
+    if (name == "large"sv)
+        return HorizontalTabMinWidthPreset::Large;
     return {};
 }
 
@@ -896,6 +921,7 @@ JsonValue Settings::serialize_json() const
     settings.set(CONTENT_SETTINGS_KEY, move(content_settings));
 
     JsonObject tab_settings;
+    tab_settings.set(HORIZONTAL_TAB_MIN_WIDTH_PRESET_KEY, horizontal_tab_min_width_preset_to_string(m_tab_settings.horizontal_tab_min_width_preset));
     tab_settings.set(VERTICAL_TABS_ENABLED_KEY, m_tab_settings.vertical_tabs_enabled);
     tab_settings.set(VERTICAL_TABS_EXPANDED_KEY, m_tab_settings.vertical_tabs_expanded);
     tab_settings.set(VERTICAL_TABS_EXPAND_ON_HOVER_KEY, m_tab_settings.vertical_tabs_expand_on_hover);
@@ -1321,6 +1347,10 @@ TabSettings Settings::parse_tab_settings(JsonValue const& settings)
 
     TabSettings tab_settings;
 
+    if (auto preset_name = settings.as_object().get_string(HORIZONTAL_TAB_MIN_WIDTH_PRESET_KEY); preset_name.has_value()) {
+        if (auto preset = horizontal_tab_min_width_preset_from_string(*preset_name); preset.has_value())
+            tab_settings.horizontal_tab_min_width_preset = *preset;
+    }
     if (auto vertical_tabs_enabled = settings.as_object().get_bool(VERTICAL_TABS_ENABLED_KEY); vertical_tabs_enabled.has_value())
         tab_settings.vertical_tabs_enabled = *vertical_tabs_enabled;
     if (auto vertical_tabs_expanded = settings.as_object().get_bool(VERTICAL_TABS_EXPANDED_KEY); vertical_tabs_expanded.has_value())

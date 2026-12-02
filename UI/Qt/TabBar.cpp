@@ -101,9 +101,7 @@ static constexpr int HORIZONTAL_WINDOW_CONTROL_HEIGHT = 2 * (HORIZONTAL_TAB_STRI
 static constexpr int HORIZONTAL_TAB_STRIP_LEADING_MARGIN = use_native_macos_window_controls() ? NATIVE_MACOS_WINDOW_CONTROLS_INSET : 13;
 // The window controls run to the window's edge.
 static constexpr int HORIZONTAL_TAB_STRIP_TRAILING_MARGIN = use_native_macos_window_controls() ? 8 : 0;
-// Horizontal tabs shrink until they are just wide enough for their favicon, and past that the strip scrolls. Below the
-// padded width, a tab gives up the room around its card and its content, until only its favicon is left.
-static constexpr int HORIZONTAL_TAB_MIN_WIDTH = 20;
+static constexpr int HORIZONTAL_TAB_FAVICON_ONLY_WIDTH = 20;
 static constexpr int HORIZONTAL_TAB_PADDED_MIN_WIDTH = 32;
 // One notch of the mouse wheel scrolls the horizontal strip this far.
 static constexpr int HORIZONTAL_TAB_STRIP_WHEEL_SCROLL_STEP = 112;
@@ -117,6 +115,9 @@ static constexpr int HORIZONTAL_TAB_STRIP_FADE_WIDTH = 28;
 // Below this content width, a horizontal tab shows its favicon alone.
 static constexpr int HORIZONTAL_TAB_MIN_CONTENT_WIDTH_FOR_TITLE = 48;
 static constexpr int HORIZONTAL_TAB_MAX_WIDTH = 232;
+static constexpr int HORIZONTAL_TAB_MIN_WIDTH_SMALL = HORIZONTAL_TAB_FAVICON_ONLY_WIDTH;
+static constexpr int HORIZONTAL_TAB_MIN_WIDTH_MEDIUM = 112;
+static constexpr int HORIZONTAL_TAB_MIN_WIDTH_LARGE = HORIZONTAL_TAB_MAX_WIDTH;
 // A pinned tab's tile shows only its favicon. In the sidebar, the tiles sit in a grid of this many columns.
 static constexpr int PINNED_TAB_COLUMNS = 4;
 static constexpr int HORIZONTAL_PINNED_TAB_WIDTH = 44;
@@ -375,7 +376,7 @@ static int horizontal_tab_at_strip_position(QTabBar const& tab_bar, QPoint posit
 static qreal horizontal_tab_padding_scale(QRectF const& rect, HorizontalTabEndRoom end_room)
 {
     auto width = rect.width() - end_room.left - end_room.right;
-    return clamp((width - HORIZONTAL_TAB_MIN_WIDTH) / static_cast<qreal>(HORIZONTAL_TAB_PADDED_MIN_WIDTH - HORIZONTAL_TAB_MIN_WIDTH), 0.0, 1.0);
+    return clamp((width - HORIZONTAL_TAB_FAVICON_ONLY_WIDTH) / static_cast<qreal>(HORIZONTAL_TAB_PADDED_MIN_WIDTH - HORIZONTAL_TAB_FAVICON_ONLY_WIDTH), 0.0, 1.0);
 }
 
 static QRectF horizontal_tab_card_shape_rect(QRectF const& rect, HorizontalTabEndRoom end_room = {})
@@ -919,6 +920,21 @@ void TabBar::set_tab_layout(TabLayout tab_layout)
     refresh_tab_layout();
 }
 
+void TabBar::set_horizontal_tab_min_width_preset(WebView::HorizontalTabMinWidthPreset preset)
+{
+    if (m_horizontal_tab_min_width_preset == preset)
+        return;
+
+    m_horizontal_tab_min_width_preset = preset;
+    if (tab_layout() != TabLayout::Horizontal)
+        return;
+
+    m_locked_tab_width = {};
+    m_tab_width_unlock_timer->stop();
+    refresh_tab_layout();
+    ensure_tab_visible(currentIndex());
+}
+
 void TabBar::set_pinned_tabs_in_rows(bool in_rows)
 {
     if (m_pinned_tabs_in_rows == in_rows)
@@ -1043,7 +1059,7 @@ int TabBar::horizontal_tab_min_width(int index) const
         return horizontal_tab_min_width_with_media_indicators(has_speaker, has_microphone);
     if (index == currentIndex())
         return HORIZONTAL_SELECTED_TAB_MIN_WIDTH;
-    return HORIZONTAL_TAB_MIN_WIDTH;
+    return HORIZONTAL_TAB_FAVICON_ONLY_WIDTH;
 }
 
 // The width of each unpinned horizontal tab that is wider than its own minimum. The unpinned tabs share whatever width
@@ -1052,14 +1068,16 @@ int TabBar::horizontal_tab_min_width(int index) const
 int TabBar::horizontal_tab_share() const
 {
     auto pinned_count = pinned_tab_count();
-    auto remaining_width = (m_available_width > 0 ? m_available_width : this->width()) - (pinned_count * HORIZONTAL_PINNED_TAB_WIDTH) - (2 * HORIZONTAL_TAB_END_ROOM);
+    auto available_width = (m_available_width > 0 ? m_available_width : this->width()) - (2 * HORIZONTAL_TAB_END_ROOM);
+    auto remaining_width = available_width - (pinned_count * HORIZONTAL_PINNED_TAB_WIDTH);
+    auto configured_min_width = horizontal_tab_min_width_from_preset(available_width);
     auto sharing_count = count() - pinned_count;
-    if (sharing_count <= 0 || remaining_width / sharing_count <= HORIZONTAL_TAB_MIN_WIDTH)
-        return HORIZONTAL_TAB_MIN_WIDTH;
+    if (sharing_count <= 0 || remaining_width / sharing_count <= configured_min_width)
+        return configured_min_width;
 
     Vector<int, 8> larger_min_widths;
     for (int index = pinned_count; index < count(); ++index) {
-        if (auto min_width = horizontal_tab_min_width(index); min_width > HORIZONTAL_TAB_MIN_WIDTH)
+        if (auto min_width = horizontal_tab_min_width(index); min_width > configured_min_width)
             larger_min_widths.append(min_width);
     }
     quick_sort(larger_min_widths, [](int a, int b) { return a > b; });
@@ -1071,7 +1089,21 @@ int TabBar::horizontal_tab_share() const
     }
 
     auto share = sharing_count > 0 ? remaining_width / sharing_count : 0;
-    return clamp(share, HORIZONTAL_TAB_MIN_WIDTH, HORIZONTAL_TAB_MAX_WIDTH);
+    return clamp(share, configured_min_width, HORIZONTAL_TAB_MAX_WIDTH);
+}
+
+int TabBar::horizontal_tab_min_width_from_preset(int available_width) const
+{
+    available_width = max(available_width, HORIZONTAL_TAB_FAVICON_ONLY_WIDTH);
+    switch (m_horizontal_tab_min_width_preset) {
+    case WebView::HorizontalTabMinWidthPreset::Small:
+        return HORIZONTAL_TAB_MIN_WIDTH_SMALL;
+    case WebView::HorizontalTabMinWidthPreset::Medium:
+        return min(HORIZONTAL_TAB_MIN_WIDTH_MEDIUM, available_width);
+    case WebView::HorizontalTabMinWidthPreset::Large:
+        return min(HORIZONTAL_TAB_MIN_WIDTH_LARGE, available_width);
+    }
+    VERIFY_NOT_REACHED();
 }
 
 void TabBar::resizeEvent(QResizeEvent* event)
@@ -5460,7 +5492,7 @@ void TabWidget::update_tab_layout()
 
     // NB: The tab strip has no minimum width from its contents (see the constructor), so it keeps the window wide enough
     //     for its controls and one narrow tab with a minimum of its own.
-    m_tab_bar_row->setMinimumWidth(controls_width + HORIZONTAL_TAB_MIN_WIDTH + (2 * HORIZONTAL_TAB_END_ROOM));
+    m_tab_bar_row->setMinimumWidth(controls_width + HORIZONTAL_TAB_FAVICON_ONLY_WIDTH + (2 * HORIZONTAL_TAB_END_ROOM));
 
     m_tab_bar->set_available_width(available_for_tabs);
 
