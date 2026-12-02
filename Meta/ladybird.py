@@ -492,6 +492,9 @@ def run_main(host_system: HostSystem, build_dir: Path, target: str, args: list[s
 
     run_args.extend(args)
 
+    if host_system == HostSystem.Windows:
+        os.environ["LADYBIRD_ATTACH_CONSOLE"] = "1"
+
     try:
         run_command(run_args, exit_on_failure=True)
     except FileNotFoundError:

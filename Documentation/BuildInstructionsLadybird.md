@@ -181,6 +181,10 @@ In a VS command prompt build using ladybird.py:
 py Meta\ladybird.py build
 ```
 
+Windows gives the browser no console, so one that is started directly prints nothing to the terminal it was started
+from. `ladybird.py run` has it print there by setting `LADYBIRD_ATTACH_CONSOLE` for it. To see the output of a browser
+that is started another way, set that variable as well, or redirect the output to a file or a pipe.
+
 ### FreeBSD
 
 ```
