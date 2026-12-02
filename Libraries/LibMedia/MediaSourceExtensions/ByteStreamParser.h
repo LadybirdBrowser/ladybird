@@ -8,6 +8,7 @@
 
 #include <AK/Forward.h>
 #include <AK/Types.h>
+#include <LibMedia/ContainerID.h>
 #include <LibMedia/Forward.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/CodedFrame.h>
@@ -47,6 +48,8 @@ public:
     virtual Media::DecoderErrorOr<void> parse_initialization_segment(Media::MediaStreamCursor&) = 0;
     virtual Media::DecoderErrorOr<ParseMediaSegmentResult> parse_media_segment(Media::MediaStreamCursor&) = 0;
     virtual void reset_parser_state() = 0;
+
+    virtual Media::ContainerID container_id() const = 0;
 
     virtual Optional<AK::Duration> duration() const = 0;
 

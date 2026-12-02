@@ -11,6 +11,7 @@
 #include <AK/Function.h>
 #include <AK/HashMap.h>
 #include <AK/NonnullOwnPtr.h>
+#include <AK/String.h>
 #include <AK/Time.h>
 #include <LibCore/EventReceiver.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
@@ -51,6 +52,9 @@ public:
     virtual DecoderErrorOr<Optional<Track>> get_preferred_track_for_type(TrackType) = 0;
 
     virtual DecoderErrorOr<CodedFrame> get_next_sample_for_track(Track const&) = 0;
+
+    // Describes the demuxer and what it reads, for people diagnosing playback.
+    virtual String name() const = 0;
 
     // Live media needs each decoded frame before the next arrives.
     virtual DecoderLatency decoder_latency() const { return DecoderLatency::Default; }

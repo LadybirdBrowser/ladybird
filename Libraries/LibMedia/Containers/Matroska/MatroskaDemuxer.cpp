@@ -45,6 +45,11 @@ MatroskaDemuxer::MatroskaDemuxer(NonnullRefPtr<MediaStream> const& stream, Reade
 {
 }
 
+String MatroskaDemuxer::name() const
+{
+    return m_reader.is_webm() ? "WebM Demuxer"_string : "Matroska Demuxer"_string;
+}
+
 MatroskaDemuxer::~MatroskaDemuxer()
 {
     if (m_buffered_scan_thread != nullptr)

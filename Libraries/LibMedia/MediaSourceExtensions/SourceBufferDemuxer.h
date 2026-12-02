@@ -15,6 +15,7 @@
 #include <AK/RefPtr.h>
 #include <AK/Vector.h>
 #include <LibCore/Forward.h>
+#include <LibMedia/ContainerID.h>
 #include <LibMedia/Demuxer.h>
 #include <LibMedia/Export.h>
 #include <LibMedia/TimeRanges.h>
@@ -106,10 +107,14 @@ public:
     void set_reached_end_of_stream();
     void clear_reached_end_of_stream();
 
+    // The container of the media segments that are appended, which a change of type can change.
+    void set_container_id(Media::ContainerID);
+
     virtual Media::DecoderErrorOr<void> create_context_for_track(Media::Track const&) override;
     virtual Media::DecoderErrorOr<Vector<Media::Track>> get_tracks_for_type(Media::TrackType) override;
     virtual Media::DecoderErrorOr<Optional<Media::Track>> get_preferred_track_for_type(Media::TrackType) override;
     virtual Media::DecoderErrorOr<Media::CodedFrame> get_next_sample_for_track(Media::Track const&) override;
+    virtual String name() const override;
     virtual AK::Duration select_fast_seek_target_for_track(Media::Track const&, AK::Duration target, Media::SeekMode) override;
     virtual Media::DecoderErrorOr<Media::DemuxerSeekResult> seek_to_most_recent_keyframe(Media::Track const&, AK::Duration, Media::DemuxerSeekOptions) override;
     virtual Media::DecoderErrorOr<AK::Duration> duration_of_track(Media::Track const&) override;
@@ -219,6 +224,7 @@ private:
     Vector<NonnullOwnPtr<TrackData>> m_tracks;
 
     mutable Mutex m_mutex;
+    Optional<Media::ContainerID> m_container_id;
     ConditionVariable m_data_changed { m_mutex };
     bool m_reached_end_of_stream { false };
 

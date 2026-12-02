@@ -44,6 +44,7 @@ public:
     virtual void set_scan_state_change_handler(ScanStateChangeHandler) override;
 
     virtual DecoderErrorOr<CodedFrame> get_next_sample_for_track(Track const&) override;
+    virtual String name() const override;
 
     virtual void set_blocking_reads_aborted_for_track(Track const&) override;
     virtual void reset_blocking_reads_aborted_for_track(Track const&) override;
