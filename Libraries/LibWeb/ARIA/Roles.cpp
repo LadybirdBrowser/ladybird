@@ -5,7 +5,6 @@
  */
 
 #include <AK/GenericShorthands.h>
-#include <LibWeb/ARIA/AriaData.h>
 #include <LibWeb/ARIA/Roles.h>
 
 namespace Web::ARIA {

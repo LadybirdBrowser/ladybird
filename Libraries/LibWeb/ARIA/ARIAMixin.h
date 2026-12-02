@@ -12,7 +12,6 @@
 #include <AK/Vector.h>
 #include <LibGC/Cell.h>
 #include <LibGC/Weak.h>
-#include <LibWeb/ARIA/AriaData.h>
 #include <LibWeb/ARIA/AttributeNames.h>
 #include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/Export.h>
@@ -73,9 +72,6 @@ public:
     virtual bool include_in_accessibility_tree() const = 0;
 
     bool has_global_aria_attribute() const;
-
-    // https://www.w3.org/TR/wai-aria-1.2/#valuetype_idref
-    Optional<Utf16String> parse_id_reference(Optional<Utf16String> const&) const;
 
     // https://www.w3.org/TR/wai-aria-1.2/#valuetype_idref_list
     Vector<Utf16String> parse_id_reference_list(Optional<Utf16String> const&) const;

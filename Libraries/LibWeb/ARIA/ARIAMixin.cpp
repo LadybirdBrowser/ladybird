@@ -97,17 +97,6 @@ bool ARIAMixin::has_global_aria_attribute() const
         || aria_role_description().has_value();
 }
 
-Optional<Utf16String> ARIAMixin::parse_id_reference(Optional<Utf16String> const& id_reference) const
-{
-    if (!id_reference.has_value())
-        return {};
-
-    if (id_reference_exists(id_reference.value()))
-        return id_reference.value();
-
-    return {};
-}
-
 Vector<Utf16String> ARIAMixin::parse_id_reference_list(Optional<Utf16String> const& id_list) const
 {
     Vector<Utf16String> result;

@@ -11,7 +11,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
 #include <LibGfx/Font/Font.h>
-#include <LibWeb/ARIA/AriaData.h>
 #include <LibWeb/ARIA/AttributeNames.h>
 #include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/CSS/ComputedValues.h>
@@ -72,6 +71,19 @@ static float glyph_advance(Gfx::Font const& font, u32 code_point)
 {
     auto string = Utf16String::from_code_point(code_point);
     return font.width(string.utf16_view());
+}
+
+static Optional<ARIA::AriaLive> parse_aria_live(Optional<Utf16String> const& value)
+{
+    if (!value.has_value())
+        return {};
+    if (value->utf16_view() == u"assertive"sv)
+        return ARIA::AriaLive::Assertive;
+    if (value->utf16_view() == u"off"sv)
+        return ARIA::AriaLive::Off;
+    if (value->utf16_view() == u"polite"sv)
+        return ARIA::AriaLive::Polite;
+    return {};
 }
 
 static String aria_live_name(ARIA::AriaLive live)
@@ -742,7 +754,7 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
             // Blink and Gecko instead pass an unknown value through as the platform's live attribute for the AT to judge
             // (AXObject::LiveRegionStatus(), nsAccUtils::SetLiveContainerAttributes()) — an attribute our bridges don't
             // expose. Here the value only decides whether a change is announced, and at which priority.
-            auto live = ARIA::AriaData::parse_aria_live(element.aria_live());
+            auto live = parse_aria_live(element.aria_live());
             if (!live.has_value() && role.has_value())
                 live = ARIA::implicit_aria_live_for_role(*role);
             if (live.has_value())
