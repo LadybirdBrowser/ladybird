@@ -56,8 +56,9 @@ use super::constants::{
     GL_TEXTURE_IMMUTABLE_FORMAT, GL_TEXTURE_IMMUTABLE_LEVELS, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MAX_ANISOTROPY_EXT,
     GL_TEXTURE_MAX_LEVEL, GL_TEXTURE_MAX_LOD, GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MIN_LOD, GL_TEXTURE_WRAP_R,
     GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TRANSFORM_FEEDBACK_ACTIVE, GL_TRANSFORM_FEEDBACK_BINDING,
-    GL_TRANSFORM_FEEDBACK_BUFFER_BINDING, GL_TRANSFORM_FEEDBACK_BUFFER_MODE, GL_TRANSFORM_FEEDBACK_PAUSED,
-    GL_TRANSFORM_FEEDBACK_VARYINGS, GL_TRUE, GL_UNIFORM_BUFFER_BINDING, GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT,
+    GL_TRANSFORM_FEEDBACK_BUFFER_BINDING, GL_TRANSFORM_FEEDBACK_BUFFER_MODE, GL_TRANSFORM_FEEDBACK_BUFFER_SIZE,
+    GL_TRANSFORM_FEEDBACK_BUFFER_START, GL_TRANSFORM_FEEDBACK_PAUSED, GL_TRANSFORM_FEEDBACK_VARYINGS, GL_TRUE,
+    GL_UNIFORM_BUFFER_BINDING, GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, GL_UNIFORM_BUFFER_SIZE, GL_UNIFORM_BUFFER_START,
     GL_UNMASKED_RENDERER_WEBGL, GL_UNMASKED_VENDOR_WEBGL, GL_UNPACK_ALIGNMENT, GL_UNPACK_COLORSPACE_CONVERSION_WEBGL,
     GL_UNPACK_FLIP_Y_WEBGL, GL_UNPACK_IMAGE_HEIGHT, GL_UNPACK_PREMULTIPLY_ALPHA_WEBGL, GL_UNPACK_ROW_LENGTH,
     GL_UNPACK_SKIP_IMAGES, GL_UNPACK_SKIP_PIXELS, GL_UNPACK_SKIP_ROWS, GL_UNSIGNED_INT, GL_UNSIGNED_INT_SAMPLER_2D,
@@ -68,7 +69,7 @@ use super::constants::{
     GL_VERTEX_ATTRIB_ARRAY_STRIDE, GL_VERTEX_ATTRIB_ARRAY_TYPE, GL_VIEWPORT,
 };
 use super::gl_string::utf16_string_from_gl_string;
-use super::state::{ContextState, RenderingContext, Version, VertexArrayBinding, VertexAttribValueType};
+use super::state::{ContextState, RenderingContext, Version, VertexArrayBinding, VertexAttribValueType, WebGL2};
 use super::values::{object_or_null, string_value};
 use super::web_gl_program::WebGLProgram;
 use super::web_gl_rendering_context_base::{
@@ -486,6 +487,43 @@ fn parameter_of_webgl2(context: &ContextState, cx: &CallContext, pname: u32) -> 
 
         _ => return None,
     })
+}
+
+impl RenderingContext<WebGL2> {
+    /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.2
+    pub(crate) fn get_indexed_parameter(&self, cx: &mut CallContext, target: u32, index: u32) -> WebIdlResult<Value> {
+        let count_of_indices = match target {
+            GL_TRANSFORM_FEEDBACK_BUFFER_BINDING
+            | GL_TRANSFORM_FEEDBACK_BUFFER_SIZE
+            | GL_TRANSFORM_FEEDBACK_BUFFER_START => self.max_transform_feedback_separate_attribs(),
+            GL_UNIFORM_BUFFER_BINDING | GL_UNIFORM_BUFFER_SIZE | GL_UNIFORM_BUFFER_START => {
+                self.max_uniform_buffer_bindings()
+            }
+            // "If target is not in the table above, generates an INVALID_ENUM error."
+            _ => return Ok(null_with_invalid_enum_error(self)),
+        };
+
+        // "If index is outside of the valid range for the indexed state target, generates an INVALID_VALUE error."
+        // NB: Checking the index here leaves GL no error to generate, so there is no error to ask GL about for "If an
+        //     OpenGL error is generated, returns null."
+        if index >= count_of_indices {
+            self.set_error(GL_INVALID_VALUE);
+            return Ok(Value::NULL);
+        }
+
+        Ok(match target {
+            GL_TRANSFORM_FEEDBACK_BUFFER_BINDING => object_or_null(
+                cx,
+                self.transform_feedback_buffer_bindings(|bindings| bindings.get(index)),
+            ),
+            GL_UNIFORM_BUFFER_BINDING => object_or_null(cx, self.uniform_buffer_bindings.get(index)),
+            _ => {
+                let mut result = [0];
+                self.proxy.get_integer64iv_robust_angle(target, index, 1, &mut result);
+                Value::from_f64(result[0] as f64)
+            }
+        })
+    }
 }
 
 impl<V: Version> RenderingContext<V> {

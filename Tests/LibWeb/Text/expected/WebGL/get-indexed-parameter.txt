@@ -1,1 +1,13 @@
-getIndexedParameter() is missing
+UNIFORM_BUFFER_BINDING is the buffer: true
+UNIFORM_BUFFER_BINDING 1 is the buffer: true
+UNIFORM_BUFFER_START 1 is the alignment: true
+UNIFORM_BUFFER_SIZE 1: 64 NO_ERROR
+UNIFORM_BUFFER_BINDING 0: null NO_ERROR
+TRANSFORM_FEEDBACK_BUFFER_BINDING 0 is the buffer: true
+TRANSFORM_FEEDBACK_BUFFER_SIZE 0: 0 NO_ERROR
+TRANSFORM_FEEDBACK_BUFFER_BINDING is the buffer: true
+TRANSFORM_FEEDBACK_BUFFER_BINDING 0 of a new transform feedback object: null NO_ERROR
+TRANSFORM_FEEDBACK_BUFFER_BINDING 0 of the default transform feedback object is the buffer: true
+TRANSFORM_FEEDBACK_BUFFER_BINDING 0 of the transform feedback object is the other buffer: true
+UNIFORM_BUFFER_BINDING past the last index: null INVALID_VALUE
+an invalid target: null INVALID_ENUM

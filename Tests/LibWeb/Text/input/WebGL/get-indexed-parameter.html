@@ -22,7 +22,9 @@
         const uniforms = gl.createBuffer();
         gl.bindBuffer(gl.UNIFORM_BUFFER, uniforms);
         gl.bufferData(gl.UNIFORM_BUFFER, alignment * 4, gl.DYNAMIC_DRAW);
+        gl.bindBuffer(gl.UNIFORM_BUFFER, null);
         gl.bindBufferRange(gl.UNIFORM_BUFFER, 1, uniforms, alignment, 64);
+        println(`UNIFORM_BUFFER_BINDING is the buffer: ${gl.getParameter(gl.UNIFORM_BUFFER_BINDING) === uniforms}`);
         gl.bindBuffer(gl.UNIFORM_BUFFER, null);
 
         println(`UNIFORM_BUFFER_BINDING 1 is the buffer: ${gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, 1) === uniforms}`);
@@ -36,6 +38,27 @@
             `TRANSFORM_FEEDBACK_BUFFER_BINDING 0 is the buffer: ${gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) === feedback}`
         );
         check("TRANSFORM_FEEDBACK_BUFFER_SIZE 0", () => gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_SIZE, 0));
+        println(
+            `TRANSFORM_FEEDBACK_BUFFER_BINDING is the buffer: ${gl.getParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING) === feedback}`
+        );
+
+        // The indexed transform feedback buffer bindings are those of the bound transform feedback object.
+        const transformFeedback = gl.createTransformFeedback();
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, transformFeedback);
+        check("TRANSFORM_FEEDBACK_BUFFER_BINDING 0 of a new transform feedback object", () =>
+            gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0)
+        );
+        const otherFeedback = gl.createBuffer();
+        gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, otherFeedback);
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+        println(
+            `TRANSFORM_FEEDBACK_BUFFER_BINDING 0 of the default transform feedback object is the buffer: ${gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) === feedback}`
+        );
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, transformFeedback);
+        println(
+            `TRANSFORM_FEEDBACK_BUFFER_BINDING 0 of the transform feedback object is the other buffer: ${gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) === otherFeedback}`
+        );
+        gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
 
         const count = gl.getParameter(gl.MAX_UNIFORM_BUFFER_BINDINGS);
         check("UNIFORM_BUFFER_BINDING past the last index", () => gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, count));
