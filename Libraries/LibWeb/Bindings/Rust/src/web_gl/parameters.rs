@@ -78,19 +78,7 @@ use super::web_gl_rendering_context_base::{
 };
 use super::web_gl_shader::WebGLShader;
 use super::web_gl_uniform_location::WebGLUniformLocation;
-
-unsafe extern "C" {
-    safe fn web_navigator_compatibility_mode() -> u8;
-}
-
-/// The navigator compatibility mode, numbered as Web::NavigatorCompatibilityMode is.
-const MODE_CHROME: u8 = 0;
-const MODE_GECKO: u8 = 1;
-const MODE_WEBKIT: u8 = 2;
-
-fn navigator_compatibility_mode() -> u8 {
-    web_navigator_compatibility_mode()
-}
+use crate::bindings::interface::{NavigatorCompatibilityMode, navigator_compatibility_mode};
 
 /// VENDOR, RENDERER, VERSION, and SHADING_LANGUAGE_VERSION name the browser's WebGL implementation rather than the
 /// GPU, whose own strings are only behind WEBGL_debug_renderer_info. Each engine words them its own way, so the answer
@@ -99,18 +87,22 @@ fn masked_string_parameter(context: &ContextState, cx: &CallContext, pname: u32)
     let mode = navigator_compatibility_mode();
     let webgl2 = context.is_webgl2();
     let text: &str = match (pname, mode) {
-        (GL_VENDOR, MODE_GECKO) => "Mozilla",
+        (GL_VENDOR, NavigatorCompatibilityMode::Gecko) => "Mozilla",
         (GL_VENDOR, _) => "WebKit",
-        (GL_RENDERER, MODE_GECKO) => return string_value(cx, sanitized_renderer(context)),
+        (GL_RENDERER, NavigatorCompatibilityMode::Gecko) => return string_value(cx, sanitized_renderer(context)),
         (GL_RENDERER, _) => "WebKit WebGL",
-        (GL_VERSION, MODE_CHROME) if webgl2 => "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
-        (GL_VERSION, MODE_CHROME) => "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+        (GL_VERSION, NavigatorCompatibilityMode::Chrome) if webgl2 => "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        (GL_VERSION, NavigatorCompatibilityMode::Chrome) => "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
         (GL_VERSION, _) if webgl2 => "WebGL 2.0",
         (GL_VERSION, _) => "WebGL 1.0",
-        (GL_SHADING_LANGUAGE_VERSION, MODE_CHROME) if webgl2 => "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)",
-        (GL_SHADING_LANGUAGE_VERSION, MODE_CHROME) => "WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)",
+        (GL_SHADING_LANGUAGE_VERSION, NavigatorCompatibilityMode::Chrome) if webgl2 => {
+            "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)"
+        }
+        (GL_SHADING_LANGUAGE_VERSION, NavigatorCompatibilityMode::Chrome) => {
+            "WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)"
+        }
         (GL_SHADING_LANGUAGE_VERSION, _) if webgl2 => "WebGL GLSL ES 3.00",
-        (GL_SHADING_LANGUAGE_VERSION, MODE_WEBKIT) => "WebGL GLSL ES 1.0 (1.0)",
+        (GL_SHADING_LANGUAGE_VERSION, NavigatorCompatibilityMode::WebKit) => "WebGL GLSL ES 1.0 (1.0)",
         (GL_SHADING_LANGUAGE_VERSION, _) => "WebGL GLSL ES 1.0",
         _ => return string_parameter(context, cx, pname),
     };
@@ -122,8 +114,8 @@ fn masked_string_parameter(context: &ContextState, cx: &CallContext, pname: u32)
 fn unmasked_vendor(context: &ContextState, cx: &CallContext) -> Value {
     let vendor = context.proxy.get_string(GL_VENDOR);
     let text: Option<&str> = match navigator_compatibility_mode() {
-        MODE_WEBKIT if cfg!(target_os = "macos") => Some("Apple Inc."),
-        MODE_GECKO => gpu_vendor_name(&vendor, &context.proxy.get_string(GL_RENDERER)),
+        NavigatorCompatibilityMode::WebKit if cfg!(target_os = "macos") => Some("Apple Inc."),
+        NavigatorCompatibilityMode::Gecko => gpu_vendor_name(&vendor, &context.proxy.get_string(GL_RENDERER)),
         _ => None,
     };
     match text {
@@ -136,8 +128,10 @@ fn unmasked_vendor(context: &ContextState, cx: &CallContext) -> Value {
 /// there, and one claiming Gecko answers with a representative device of the GPU's family.
 fn unmasked_renderer(context: &ContextState, cx: &CallContext) -> Value {
     match navigator_compatibility_mode() {
-        MODE_WEBKIT if cfg!(target_os = "macos") => string_value(cx, Utf16String::from_ascii(b"Apple GPU")),
-        MODE_GECKO => string_value(cx, sanitized_renderer(context)),
+        NavigatorCompatibilityMode::WebKit if cfg!(target_os = "macos") => {
+            string_value(cx, Utf16String::from_ascii(b"Apple GPU"))
+        }
+        NavigatorCompatibilityMode::Gecko => string_value(cx, sanitized_renderer(context)),
         _ => string_parameter(context, cx, GL_RENDERER),
     }
 }

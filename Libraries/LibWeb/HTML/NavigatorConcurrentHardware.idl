@@ -1,4 +1,4 @@
 // https://html.spec.whatwg.org/multipage/workers.html#navigatorconcurrenthardware
 interface mixin NavigatorConcurrentHardware {
-    readonly attribute unsigned long long hardwareConcurrency;
+    [ImplementedIn=Rust] readonly attribute unsigned long long hardwareConcurrency;
 };

@@ -45,7 +45,12 @@ SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES = {
     "Exposed",
     "FIXME",
     "ImplementedAs",
+    # NB: A member of a mixin is [ImplementedIn=Rust] for the C++ interfaces that include the mixin, which says nothing
+    #     more for an interface implemented in Rust.
+    "ImplementedIn",
     "LegacyNullToEmptyString",
+    # NB: The member is exposed only in that navigator compatibility mode.
+    "NavigatorCompatibilityMode",
     "NeedsCallerRealm",
     "NewObject",
     "PutForwards",
@@ -63,6 +68,9 @@ SUPPORTED_OPERATION_EXTENDED_ATTRIBUTES = {
     "Exposed",
     "FIXME",
     "ImplementedAs",
+    # NB: See SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES.
+    "ImplementedIn",
+    "NavigatorCompatibilityMode",
     "NeedsCallerRealm",
     "NewObject",
     "SameObject",
@@ -83,11 +91,20 @@ MEMBER_EXPOSURE_CONDITIONS = {
 
 
 def member_exposure_condition(extended_attributes: dict) -> Optional[str]:
-    """The condition on the realm under which a member is exposed, if it names the globals that expose it."""
+    """The condition on the realm under which a member is exposed, if it names the globals that expose it or the
+    navigator compatibility mode that exposes it."""
+    conditions = []
     exposure = extended_attributes.get("Exposed")
-    if exposure is None:
+    if exposure is not None:
+        condition = MEMBER_EXPOSURE_CONDITIONS.get(exposure.replace(" ", ""))
+        if condition is not None:
+            conditions.append(condition)
+    mode = extended_attributes.get("NavigatorCompatibilityMode")
+    if mode is not None:
+        conditions.append(f"navigator_compatibility_mode_is(NavigatorCompatibilityMode::{mode})")
+    if not conditions:
         return None
-    return MEMBER_EXPOSURE_CONDITIONS.get(exposure.replace(" ", ""))
+    return " && ".join(conditions)
 
 
 def experimental_member_name(interface: Interface, member_name: str, extended_attributes: dict) -> Optional[str]:

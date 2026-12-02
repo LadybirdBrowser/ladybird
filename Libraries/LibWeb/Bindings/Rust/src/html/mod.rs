@@ -200,6 +200,8 @@ pub(crate) mod navigation_type;
 #[cfg(not(test))]
 pub(crate) mod navigator;
 #[cfg(not(test))]
+pub(crate) mod navigator_mixins;
+#[cfg(not(test))]
 pub(crate) mod numbers;
 #[cfg(not(test))]
 pub(crate) mod offscreen_canvas;
@@ -273,5 +275,7 @@ pub(crate) mod window;
 pub(crate) mod window_or_worker_global_scope;
 #[cfg(not(test))]
 pub(crate) mod worker_location;
+#[cfg(not(test))]
+pub(crate) mod worker_navigator;
 #[cfg(not(test))]
 pub(crate) mod xml_serializer;

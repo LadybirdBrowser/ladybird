@@ -8,36 +8,20 @@
 
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/GPC/GlobalPrivacyControl.h>
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
 #include <LibWeb/HTML/MimeTypeArray.h>
 #include <LibWeb/HTML/NavigatorBeacon.h>
-#include <LibWeb/HTML/NavigatorConcurrentHardware.h>
-#include <LibWeb/HTML/NavigatorDeviceMemory.h>
-#include <LibWeb/HTML/NavigatorID.h>
-#include <LibWeb/HTML/NavigatorLanguage.h>
-#include <LibWeb/HTML/NavigatorOnLine.h>
 #include <LibWeb/HTML/PluginArray.h>
 #include <LibWeb/HTML/UserActivation.h>
 #include <LibWeb/MediaCapabilitiesAPI/MediaCapabilities.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
-#include <LibWeb/StorageAPI/NavigatorStorage.h>
-#include <LibWeb/WebLocks/NavigatorLocks.h>
 
 namespace Web::HTML {
 
 class Navigator
     : public Bindings::GCAllocatedWrappable
     , public NavigatorBeaconPartial
-    , public NavigatorConcurrentHardwareMixin
-    , public NavigatorDeviceMemoryMixin
-    , public Gamepad::NavigatorGamepadPartial
-    , public GlobalPrivacyControl::GlobalPrivacyControlMixin
-    , public NavigatorIDMixin
-    , public NavigatorLanguageMixin
-    , public NavigatorOnLineMixin
-    , public StorageAPI::NavigatorStorage
-    , public WebLocks::NavigatorLocks {
+    , public Gamepad::NavigatorGamepadPartial {
     WEB_WRAPPABLE(Navigator, Bindings::GCAllocatedWrappable);
     GC_DECLARE_ALLOCATOR(Navigator);
 
@@ -89,16 +73,7 @@ protected:
 private:
     explicit Navigator(Window&);
 
-    virtual EnvironmentSettingsObject const& navigator_id_settings_object() const override { return navigator_storage_settings_object(); }
-
-    // ^StorageAPI::NavigatorStorage
-    virtual EnvironmentSettingsObject& navigator_storage_settings_object() const override;
-
     GC::Ref<Window> m_window;
-
-    // ^WebLocks::NavigatorLocks
-    virtual Bindings::Wrappable const& this_navigator_locks_object() const override { return *this; }
-    virtual EnvironmentSettingsObject& this_navigator_locks_settings_object() const override { return navigator_storage_settings_object(); }
 
     GC::Ptr<PluginArray> m_plugin_array;
     GC::Ptr<MimeTypeArray> m_mime_type_array;

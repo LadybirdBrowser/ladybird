@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/workers.html#workernavigator
-[Exposed=Worker]
+[Exposed=Worker, ImplementedIn=Rust]
 interface WorkerNavigator {
     // https://w3c.github.io/media-capabilities/#dom-workernavigator-mediacapabilities
     [SameObject] readonly attribute MediaCapabilities mediaCapabilities;
