@@ -1,0 +1,7 @@
+Ladybird now places an absolutely positioned grid child against the
+grid’s final padding box. Chrome 158, Firefox 151 and WebKit 26.5 make
+the issue’s child 300px tall, the grid’s final height (run with the
+engine-compare script). Blink’s PlaceOutOfFlowItems() builds that
+rectangle from the final fragment size, Gecko’s ReflowAbsoluteChildren()
+from the grid’s resulting content size plus padding, and WebKit’s
+gridAreaRangeForOutOfFlow() from its padding box.
