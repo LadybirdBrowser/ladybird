@@ -57,13 +57,13 @@ fn elements(root: NodeRef) -> impl Iterator<Item = NodeRef> {
 }
 
 /// The value of the name content attribute of `element` where it is not empty, which C++'s Element::name() keeps.
-fn non_empty_name<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
+pub(crate) fn non_empty_name<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
     let element = element.read(main_thread).as_element()?;
     attribute_in_no_namespace(element, "name").filter(|name| !name.is_empty())
 }
 
 /// The ID of `element` where it is not empty.
-fn non_empty_id<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a FlyStringField> {
+pub(crate) fn non_empty_id<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a FlyStringField> {
     let element = element.read(main_thread).as_element()?;
     element.id().filter(|id| !id.is_empty())
 }

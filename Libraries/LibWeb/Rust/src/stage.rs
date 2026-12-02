@@ -202,6 +202,7 @@ ffi_entry!(crate::html::gauges::MainThreadFfiEntry);
 ffi_entry!(crate::html::hyperlink::MainThreadFfiEntry);
 ffi_entry!(crate::html::accessible_name::MainThreadFfiEntry);
 ffi_entry!(crate::html::all_collection::MainThreadFfiEntry);
+ffi_entry!(crate::html::named_properties::MainThreadFfiEntry);
 ffi_entry!(crate::html::aria_role::MainThreadFfiEntry);
 ffi_entry!(crate::html::directionality::MainThreadFfiEntry);
 ffi_entry!(crate::html::autocomplete::MainThreadFfiEntry);
