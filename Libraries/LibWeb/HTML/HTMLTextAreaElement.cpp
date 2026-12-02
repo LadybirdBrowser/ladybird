@@ -134,7 +134,7 @@ void HTMLTextAreaElement::clear_algorithm()
         m_value_before_first_user_edit.clear();
 
     if (m_text_node) {
-        MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), m_text_control_core.value));
+        MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), api_value()));
         update_placeholder_visibility();
     }
 
@@ -168,7 +168,7 @@ void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
         if (m_text_node) {
-            MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), m_text_control_core.value));
+            MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), api_value()));
             update_placeholder_visibility();
         }
 
@@ -179,7 +179,7 @@ void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
         if (m_text_node) {
-            MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), m_text_control_core.value));
+            MUST(m_text_node->replace_data(0, m_text_node->length_in_utf16_code_units(), api_value()));
             update_placeholder_visibility();
         }
         return;
@@ -324,7 +324,7 @@ void HTMLTextAreaElement::create_shadow_tree_if_needed()
 
     // NOTE: If `children_changed()` was called before now, the raw value will hold the text content.
     //       Otherwise, it will get filled in whenever that does get called.
-    m_text_node = DOM::Text::create(document(), m_text_control_core.value);
+    m_text_node = DOM::Text::create(document(), api_value());
     handle_maxlength_attribute();
     MUST(m_inner_text_element->append_child(*m_text_node));
 
@@ -401,7 +401,7 @@ void HTMLTextAreaElement::children_changed(ChildrenChangedMetadata const& metada
     if (!has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE)) {
         set_raw_value(child_text_content());
         if (m_text_node)
-            m_text_node->set_data(m_text_control_core.value);
+            m_text_node->set_data(api_value());
         update_placeholder_visibility();
         CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
     }
