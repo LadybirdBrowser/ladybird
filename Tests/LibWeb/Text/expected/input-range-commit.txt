@@ -2,4 +2,6 @@ Press the thumb without moving: before blur, blur=5
 Drag away and back: input=8, input=5, before blur, blur=5
 Release outside the slider: input=8, change=8 invalid, before blur, blur=8 invalid
 Stop mouseup propagation: input=8, change=8 invalid, before blur, blur=8 invalid
+Return to the press value after a key step: input=8, input=9, change=9 invalid, input=8 invalid, input=5 invalid, change=5 invalid, before blur, blur=5 invalid
+Return to the key value: input=8, input=9, change=9 invalid, input=8 invalid, input=9 invalid, before blur, blur=9 invalid
 Step with the keyboard: input=6, change=6 invalid, before blur, blur=6 invalid

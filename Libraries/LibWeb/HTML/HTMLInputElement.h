@@ -131,7 +131,7 @@ public:
     Optional<double> allowed_value_step() const;
     bool handle_range_key(UIEvents::KeyCode, u32 modifiers);
     void set_slider_value_from_position(CSSPixelPoint viewport_position);
-    void finish_slider_drag(Utf16String const& initial_value);
+    void finish_slider_drag(Utf16String const& value_before_edit);
     void activate_last_date_time_field();
     void update_date_time_fields_for_step();
 
