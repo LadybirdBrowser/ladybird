@@ -177,10 +177,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
         self.masm
             .load64(output, &Address::new(object, layout.typed_array_array_length as i32));
-        // NB: A length that does not fit in 32 bits counts as 0, which sends every access to the slow path.
+        // NB: A length of 2^31 or more counts as 2^31, which no int32 index reaches: The bounds check compares the index
+        //     as unsigned, so every index from 0 up is still checked against the length, but no negative one passes.
+        const LENGTH_CAP: u32 = 1 << 31;
         self.masm
-            .branch_test64(Condition::Zero, output, !u64::from(u32::MAX), done);
-        self.masm.move_imm32(output, 0);
+            .branch64_imm(Condition::BelowOrEqual, output, i64::from(LENGTH_CAP), done);
+        self.masm.move_imm32(output, LENGTH_CAP);
         self.masm.bind(done);
     }
 
