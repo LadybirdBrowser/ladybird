@@ -401,3 +401,48 @@ TEST_CASE(a_stream_neither_the_frame_nor_the_container_describes_is_read_from_it
     EXPECT_EQ(parsed.vp9_parameters()->profile, 0);
     EXPECT_EQ(parsed.vp9_parameters()->bit_depth, 8);
 }
+
+TEST_CASE(codec_strings_are_written_back_as_they_are_read)
+{
+    for (auto codec_string : {
+             "vp8"sv,
+             "opus"sv,
+             "flac"sv,
+             "pcm-s16"sv,
+             "vp09.00.10.08"sv,
+             "vp09.02.10.10.01.09.16.09.01"sv,
+             "vp09.01.20.08.03.01.01.01.00"sv,
+             "av01.0.05M.08"sv,
+             "av01.0.08M.10.0.110.09.16.09.0"sv,
+             "av01.2.12H.12.0.100.01.01.01.1"sv,
+             "avc1.64001f"sv,
+             "avc1.4d401e"sv,
+             "hvc1.1.6.L93.B0"sv,
+             "hvc1.2.4.H120.90"sv,
+             "hvc1.A4.10.L120"sv,
+             "mp4a.40.2"sv,
+             "mp4a.67"sv,
+         }) {
+        auto codec = Media::parse_codec_parameters_string(codec_string);
+        if (!codec.has_value()) {
+            FAIL(ByteString::formatted("{} was not parsed", codec_string));
+            continue;
+        }
+        EXPECT_EQ(Media::codec_parameters_string(*codec), codec_string);
+    }
+}
+
+TEST_CASE(optional_codec_parameters_are_left_out_when_they_are_their_defaults)
+{
+    auto vp9 = Media::parse_codec_parameters_string("vp09.00.10.08.01.01.01.01.00"sv);
+    VERIFY(vp9.has_value());
+    EXPECT_EQ(Media::codec_parameters_string(*vp9), "vp09.00.10.08"sv);
+
+    auto av1 = Media::parse_codec_parameters_string("av01.0.05M.08.0.110.01.01.01.0"sv);
+    VERIFY(av1.has_value());
+    EXPECT_EQ(Media::codec_parameters_string(*av1), "av01.0.05M.08"sv);
+
+    auto h265 = Media::parse_codec_parameters_string("hvc1.1.40000000.L60.80.0.0.0.0.0"sv);
+    VERIFY(h265.has_value());
+    EXPECT_EQ(Media::codec_parameters_string(*h265), "hvc1.1.40000000.L60.80"sv);
+}
