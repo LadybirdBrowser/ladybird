@@ -57,4 +57,5 @@ pub(crate) mod table;
 pub(crate) mod template;
 pub(crate) mod text_area;
 pub(crate) mod text_control;
+pub(crate) mod text_directive;
 pub(crate) mod title;
