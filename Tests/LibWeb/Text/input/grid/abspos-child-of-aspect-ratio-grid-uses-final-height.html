@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+body { margin: 0; font: 16px/20px sans-serif; }
+.hero { position: relative; width: 800px; aspect-ratio: 16 / 4; margin-bottom: 10px; outline: 1px solid gray; }
+.content { height: 300px; }
+.bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 128, 255, .3); }
+</style>
+<!-- a: grid container, b: block container, c: flex container -->
+<div class="hero" id="a" style="display: grid"><div class="content">grid</div><div class="bg"></div></div>
+<div class="hero" id="b"><div class="content">block</div><div class="bg"></div></div>
+<div class="hero" id="c" style="display: flex"><div class="content">flex</div><div class="bg"></div></div>
+<pre id="out">running...</pre>
+<script>
+out.textContent = [..."abc"].map(id => { const h = document.getElementById(id);
+  return id + ": container " + Math.round(h.getBoundingClientRect().height) + "px, absolute child " + Math.round(h.querySelector(".bg").getBoundingClientRect().height) + "px"; }).join("\n");
+</script>
+<script>
+    test(() => println(document.getElementById("out").textContent));
+</script>
