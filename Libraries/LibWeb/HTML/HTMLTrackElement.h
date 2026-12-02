@@ -7,37 +7,32 @@
 
 #pragma once
 
-#include <AK/Utf16View.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/HTMLElement.h>
 
 namespace Web::HTML {
 
+// https://html.spec.whatwg.org/multipage/media.html#the-track-element
+// NB: The text track of the element keeps the state of its track processing model, which runs in
+//     Bindings/Rust/src/html/text_track.rs. The element keeps the fetch of its track URL.
 class HTMLTrackElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLTrackElement, HTMLElement);
 
 public:
-    static constexpr size_t track_offset() { return offsetof(HTMLTrackElement, m_track); }
+    GC::Ref<TextTrack> track() const { return *m_track; }
     virtual ~HTMLTrackElement() override;
 
     WebIDL::UnsignedShort ready_state();
 
-    GC::Ref<TextTrack> track() { return *m_track; }
+    void fetch_the_track_url(Utf16String const& url, u64 src_generation);
+    bool has_fetch_controller() const { return m_fetch_controller != nullptr; }
+    void abort_the_fetch();
 
 private:
     explicit HTMLTrackElement(DOM::RustMadePrefix);
 
     virtual void initialize_element() override;
     virtual void visit_edges(Cell::Visitor&) override;
-
-    Utf16String track_url() const { return m_track_url; }
-    void set_track_url(Utf16View);
-
-    void start_the_track_processing_model();
-    void start_the_track_processing_model_parallel_steps();
-
-    void track_became_ready();
-    void track_failed_to_load();
 
     // ^DOM::Element
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
@@ -48,19 +43,9 @@ private:
     void parent_changed(GC::Ptr<Node> old_parent);
 
     GC::Ptr<TextTrack> m_track;
-    GC::Ptr<TextTrackObserver> m_track_observer;
-
-    // https://html.spec.whatwg.org/multipage/media.html#track-url
-    Utf16String m_track_url {};
 
     GC::Ptr<Fetch::Infrastructure::FetchAlgorithms> m_fetch_algorithms;
     GC::Ptr<Fetch::Infrastructure::FetchController> m_fetch_controller;
-
-    bool m_loading { false };
-    bool m_awaiting_track_url_change { false };
-
-    // Incremented whenever the src attribute changes, so cues from a previously given URL are not added.
-    u64 m_src_generation { 0 };
 };
 
 }

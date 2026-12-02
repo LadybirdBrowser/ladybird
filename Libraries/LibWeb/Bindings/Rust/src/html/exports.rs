@@ -28,7 +28,6 @@ use super::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use super::message_port::MessagePort;
 use super::storage::{Storage, StorageType};
 use super::storage_event::{StorageEvent, StorageEventInit};
-use super::text_track_cue::AnyTextTrackCue;
 use super::window::{PostedMessage, queue_posted_message, window_post_message_steps};
 use super::window_or_worker_global_scope::structured_clone;
 use crate::bindings::CallContext;
@@ -37,7 +36,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{InterfaceCell, allocate, cell_from_abi, cell_into_abi, wrap};
-use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
+use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::canvas_2d::canvas::Canvas;
 use crate::dom::event::EventInit;
@@ -592,71 +591,6 @@ pub extern "C" fn web_image_bitmap_rendering_context_origin_clean(context: &Inte
 #[unsafe(no_mangle)]
 pub extern "C" fn web_image_bitmap_rendering_context_alpha(context: &InterfaceCell) -> bool {
     context.object::<ImageBitmapRenderingContext>().alpha()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_text_track_cue_event_target(cue: &InterfaceCell) -> *mut c_void {
-    AnyTextTrackCue::from_abi(cue).event_target().as_ptr()
-}
-
-/// The cell of the TextTrack whose list of cues the cue is in, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_text_track_cue_track(cue: &InterfaceCell) -> *mut c_void {
-    let cue = AnyTextTrackCue::from_abi(cue);
-    cue.track_cell().map_or(core::ptr::null_mut(), |track| track.as_ptr())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_text_track_cue_set_track(cue: &InterfaceCell, track: Option<&LentCppCell<cpp_class::TextTrack>>) {
-    let cue = AnyTextTrackCue::from_abi(cue);
-    cue.set_track_cell(track.map(CppCell::from_lent));
-}
-
-/// The identifier of the cue, whose reference the caller adopts.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_text_track_cue_id(cue: &InterfaceCell) -> usize {
-    AnyTextTrackCue::from_abi(cue).identifier().into_raw()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_text_track_cue_set_id(cue: &InterfaceCell, id: LentUtf16String<'_>) {
-    let (cue, id) = (AnyTextTrackCue::from_abi(cue), id.to_utf16_string());
-    cue.set_identifier(id);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_text_track_cue_start_time(cue: &InterfaceCell) -> f64 {
-    AnyTextTrackCue::from_abi(cue).start_time_value()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_text_track_cue_end_time(cue: &InterfaceCell) -> f64 {
-    AnyTextTrackCue::from_abi(cue).end_time_value()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_text_track_cue_pause_on_exit(cue: &InterfaceCell) -> bool {
-    AnyTextTrackCue::from_abi(cue).pause_on_exit_flag()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_text_track_cue_is_active(cue: &InterfaceCell) -> bool {
-    AnyTextTrackCue::from_abi(cue).is_active()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_text_track_cue_set_active(cue: &InterfaceCell, active: bool) {
-    AnyTextTrackCue::from_abi(cue).set_active(active);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_text_track_cue_order_added(cue: &InterfaceCell) -> u64 {
-    AnyTextTrackCue::from_abi(cue).order_added()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_text_track_cue_set_order_added(cue: &InterfaceCell, order_added: u64) {
-    AnyTextTrackCue::from_abi(cue).set_order_added(order_added);
 }
 
 /// https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource

@@ -6,46 +6,28 @@
 
 #pragma once
 
-#include <AK/Utf16View.h>
-#include <LibGC/RootVector.h>
-#include <LibWeb/DOM/EventTarget.h>
-#include <LibWeb/HTML/TextTrack.h>
+#include <LibGC/Ptr.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Bindings/TextTrackList.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::HTML {
 
-class TextTrackList final : public DOM::EventTarget {
-    WEB_WRAPPABLE(TextTrackList, DOM::EventTarget);
-    GC_DECLARE_ALLOCATOR(TextTrackList);
+// https://html.spec.whatwg.org/multipage/media.html#texttracklist
+class TextTrackList final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(TextTrackList, text_track_list)
 
 public:
-    static GC::Ref<TextTrackList> create();
+    // Creates a list of text tracks, which is that of the media element if one is given.
+    [[nodiscard]] static GC::Ref<TextTrackList> create(GC::Ptr<HTMLMediaElement> = {});
 
-    virtual ~TextTrackList() override;
+    GC::Ref<DOM::EventTarget> event_target() const;
 
     void add_track(GC::Ref<TextTrack>);
     void remove_track(GC::Ref<TextTrack>);
-    bool contains(TextTrack const&) const;
 
     size_t length() const;
-
-    GC::Ptr<TextTrack> item(size_t index) const;
-    GC::Ptr<TextTrack> get_track_by_id(Utf16View id) const;
-
-    void set_onchange(WebIDL::CallbackType*);
-    WebIDL::CallbackType* onchange();
-
-    void set_onaddtrack(WebIDL::CallbackType*);
-    WebIDL::CallbackType* onaddtrack();
-
-    void set_onremovetrack(WebIDL::CallbackType*);
-    WebIDL::CallbackType* onremovetrack();
-
-private:
-    TextTrackList();
-
-    virtual void visit_edges(Visitor&) override;
-
-    Vector<GC::Ref<TextTrack>> m_text_tracks;
+    GC::Ref<TextTrack> item(size_t index) const;
 };
 
 }

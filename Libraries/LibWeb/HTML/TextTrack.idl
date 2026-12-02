@@ -5,7 +5,7 @@ enum TextTrackMode { "disabled",  "hidden",  "showing" };
 enum TextTrackKind { "subtitles",  "captions",  "descriptions",  "chapters",  "metadata" };
 
 // https://html.spec.whatwg.org/multipage/media.html#texttrack
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface TextTrack : EventTarget {
     readonly attribute TextTrackKind kind;
     readonly attribute DOMString label;

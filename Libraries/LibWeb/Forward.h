@@ -794,10 +794,7 @@ class SharedWorker;
 class SharedWorkerGlobalScope;
 class Storage;
 class TextTrack;
-class TextTrackCue;
-class TextTrackCueList;
 class TextTrackList;
-class TextTrackObserver;
 class Timer;
 class TimeRanges;
 class UserActivation;
@@ -1228,12 +1225,6 @@ class NavigatorLocks;
 namespace Web::WebSockets {
 
 class WebSocket;
-
-}
-
-namespace Web::WebVTT {
-
-class VTTCue;
 
 }
 
