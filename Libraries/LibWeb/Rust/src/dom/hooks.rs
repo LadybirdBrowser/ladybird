@@ -3773,6 +3773,15 @@ pub enum AriaStep {
     RoleFromRoleAttribute,
     /// The default role of the element, an ARIA::Role, or ARIA_ROLE_NONE.
     DefaultRole,
+    /// Whether the accessible name of the element, computed without looking up its role, is the empty string, as 1 or
+    /// 0.
+    AccessibleNameWithoutRoleIsEmpty,
+    /// Whether the element is focusable, as 1 or 0.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#focusable
+    IsFocusable,
+    /// Whether the element has a global WAI-ARIA state or property, as 1 or 0.
+    /// https://www.w3.org/TR/wai-aria-1.2/#global_states
+    HasGlobalAriaAttribute,
 }
 
 /// Asks C++ `step` about `element`. Runs no script.
