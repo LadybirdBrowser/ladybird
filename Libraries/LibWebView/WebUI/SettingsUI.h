@@ -63,6 +63,7 @@ private:
     virtual void permission_settings_changed(Web::Permissions::PermissionName) override { broadcast_settings_change(); }
     virtual void background_networking_settings_changed() override { broadcast_settings_change(); }
     virtual void content_blocker_settings_changed() override { broadcast_settings_change(); }
+    virtual void save_failure_changed() override { broadcast_settings_change(); }
 
     void load_features();
 

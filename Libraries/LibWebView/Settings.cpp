@@ -1060,7 +1060,7 @@ ErrorOr<void> Settings::complete_first_run()
 {
     auto was_complete = m_first_run_complete;
     m_first_run_complete = true;
-    auto result = write_json_file(m_settings_path, serialize_json());
+    auto result = write_settings_file(serialize_json());
     if (result.is_error()) {
         m_first_run_complete = was_complete;
         return result.release_error();
@@ -1784,12 +1784,25 @@ void Settings::persist_settings()
     auto settings = serialize_json();
 
     if (!m_settings_path.is_empty()) {
-        if (auto result = write_json_file(m_settings_path, settings); result.is_error())
+        if (auto result = write_settings_file(settings); result.is_error())
             warnln("Unable to persist Ladybird settings: {}", result.error());
     }
 
     if (on_persist)
         on_persist(settings);
+}
+
+ErrorOr<void> Settings::write_settings_file(JsonValue const& settings)
+{
+    auto result = write_json_file(m_settings_path, settings);
+
+    if (m_last_save_failed != result.is_error()) {
+        m_last_save_failed = result.is_error();
+        for (auto& observer : m_observers)
+            observer.save_failure_changed();
+    }
+
+    return result;
 }
 
 void Settings::add_observer(Badge<SettingsObserver>, SettingsObserver& observer)
