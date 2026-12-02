@@ -3372,6 +3372,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/label.rs"),
             manifest_dir.join("src/html/media.rs"),
             manifest_dir.join("src/html/media_data.rs"),
+            manifest_dir.join("src/html/script.rs"),
             manifest_dir.join("src/html/option.rs"),
             manifest_dir.join("src/html/options_collection.rs"),
             manifest_dir.join("src/html/popover.rs"),

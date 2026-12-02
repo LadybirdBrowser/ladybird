@@ -64,7 +64,7 @@ void HTMLOrSVGScriptElement::script_element_attribute_changed(Utf16FlyString con
     // https://html.spec.whatwg.org/multipage/scripting.html#script-processing-model:script-force-async
     // When an async attribute is added to a script element el, the user agent must set el's force async to false.
     if (name == HTML::AttributeNames::async)
-        m_force_async = false;
+        set_script_flag(DOM::RustFFI::SCRIPT_FORCE_ASYNC, false);
 }
 
 // https://www.w3.org/TR/trusted-types/#prepare-script-text
@@ -129,14 +129,14 @@ void HTMLOrSVGScriptElement::execute_script()
 
     // 5. If el's from an external file is true, or el's type is "module", then increment document's ignore-destructive-writes counter.
     bool incremented_destructive_writes_counter = false;
-    if (m_from_an_external_file || m_script_type == ScriptType::Module) {
+    if (has_script_flag(DOM::RustFFI::SCRIPT_FROM_AN_EXTERNAL_FILE) || script_type() == ScriptType::Module) {
         document->increment_ignore_destructive_writes_counter();
         incremented_destructive_writes_counter = true;
     }
 
     // 5. Switch on el's type:
     // -> "classic"
-    if (m_script_type == ScriptType::Classic) {
+    if (script_type() == ScriptType::Classic) {
         // 1. Let oldCurrentScript be the value to which document's currentScript object was most recently set.
         auto old_current_script = document->current_script();
         // 2. If el's root is not a shadow root, then set document's currentScript attribute to el. Otherwise, set it to null.
@@ -145,7 +145,7 @@ void HTMLOrSVGScriptElement::execute_script()
         else
             document->set_current_script({}, nullptr);
 
-        if (m_from_an_external_file)
+        if (has_script_flag(DOM::RustFFI::SCRIPT_FROM_AN_EXTERNAL_FILE))
             dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Running script {}", source_attribute_value());
         else
             dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Running inline script");
@@ -157,7 +157,7 @@ void HTMLOrSVGScriptElement::execute_script()
         document->set_current_script({}, old_current_script);
     }
     // -> "module"
-    else if (m_script_type == ScriptType::Module) {
+    else if (script_type() == ScriptType::Module) {
         // 1. Assert: document's currentScript attribute is null.
         VERIFY(document->current_script() == nullptr);
 
@@ -165,7 +165,7 @@ void HTMLOrSVGScriptElement::execute_script()
         (void)as<ModuleScript>(*m_result.get<GC::Ref<Script>>()).run();
     }
     // -> "importmap"
-    else if (m_script_type == ScriptType::ImportMap) {
+    else if (script_type() == ScriptType::ImportMap) {
         HTML::TemporaryExecutionContext execution_context { document->relevant_settings_object() };
 
         // 1. Register an import map given el's relevant global object and el's result.
@@ -177,7 +177,7 @@ void HTMLOrSVGScriptElement::execute_script()
         document->decrement_ignore_destructive_writes_counter();
 
     // 8. If el's from an external file is true, then fire an event named load at el.
-    if (m_from_an_external_file)
+    if (has_script_flag(DOM::RustFFI::SCRIPT_FROM_AN_EXTERNAL_FILE))
         element.dispatch_event(create_event_for_element(element, HTML::EventNames::load));
 }
 
@@ -227,161 +227,105 @@ ScriptFetchOptions script_element_fetch_options(DOM::Element const& element, Scr
 // https://html.spec.whatwg.org/multipage/scripting.html#prepare-a-script
 void HTMLOrSVGScriptElement::prepare_script()
 {
+    DOM::RustFFI::rust_prepare_script(&as_element(), &m_script_core, m_parser_document.ptr());
+}
+
+bool HTMLOrSVGScriptElement::rust_script_step(DOM::Node* node, DOM::RustFFI::ScriptStep step, DOM::Node* other, size_t string)
+{
+    using Step = DOM::RustFFI::ScriptStep;
+    auto& element = as<DOM::Element>(*node);
+    auto& self = as<HTMLOrSVGScriptElement>(element);
+    switch (step) {
+    case Step::IsInAUseElementShadowTree:
+        return is_in_a_use_element_shadow_tree(element);
+    case Step::SetParserDocument:
+        self.m_parser_document = as_if<DOM::Document>(other);
+        return false;
+    case Step::PrepareScriptText:
+        return !self.prepare_script_text().is_exception();
+    case Step::ScriptTextIsEmpty:
+        return self.m_script_text.is_empty();
+    case Step::HasSourceAttribute:
+        return self.has_source_attribute();
+    case Step::IsJavaScriptMimeTypeEssenceMatch:
+        return MimeSniff::is_javascript_mime_type_essence_match(Utf16String::from_raw(string));
+    case Step::IsJavaScriptMimeTypeEssenceMatchOnceStripped:
+        return MimeSniff::is_javascript_mime_type_essence_match(Utf16String::from_raw(string).trim(Infra::ASCII_WHITESPACE));
+    case Step::SetPreparationTimeDocument:
+        self.m_preparation_time_document = as<DOM::Document>(other);
+        return false;
+    case Step::IsScriptingDisabled:
+        return element.is_scripting_disabled();
+    case Step::InlineBehaviorIsBlockedByContentSecurityPolicy:
+        return ContentSecurityPolicy::should_elements_inline_type_behavior_be_blocked_by_content_security_policy(element, ContentSecurityPolicy::Directives::Directive::InlineType::Script, self.m_script_text.utf16_view()) == ContentSecurityPolicy::Directives::Directive::Result::Blocked;
+    case Step::QueueErrorEventTask:
+        element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& element) {
+            element.dispatch_event(create_event_for_element(element, HTML::EventNames::error));
+        }));
+        return false;
+    case Step::SourceAttributeIsEmpty:
+        return self.source_attribute_value().is_empty();
+    case Step::FetchExternalScript:
+        return self.fetch_external_script();
+    case Step::CreateInlineClassicScript: {
+        // 1. Let script be the result of creating a classic script using source text, settings object, base URL, and options.
+        auto& document = element.document();
+        auto script = ClassicScript::create(document.url().to_byte_string(), self.m_script_text, document.relevant_settings_object(), document.base_url(), self.m_source_line_number, ClassicScript::MutedErrors::No, ScriptRegistry::IsInlineSource::Yes);
+        script->set_fetch_options(self.prepare_script_fetch_options());
+
+        // 2. Mark as ready el given script.
+        self.mark_as_ready(Result(move(script)));
+        return false;
+    }
+    case Step::FetchInlineModuleScriptGraph:
+        self.fetch_inline_module_script();
+        return false;
+    case Step::CreateImportMapParseResult: {
+        // 1. Let result be the result of creating an import map parse result given source text and base URL.
+        auto result = ImportMapParseResult::parse(HTML::relevant_realm(element), self.m_script_text.utf16_view(), element.document().base_url());
+
+        // 2. Mark as ready el given result.
+        self.mark_as_ready(Result(move(result)));
+        return false;
+    }
+    case Step::AppendToScriptsThatWillExecuteAsSoonAsPossible:
+        self.m_preparation_time_document->scripts_to_execute_as_soon_as_possible().append(element);
+        return false;
+    case Step::AppendToScriptsThatWillExecuteInOrderAsSoonAsPossible:
+        self.m_preparation_time_document->scripts_to_execute_in_order_as_soon_as_possible().append(element);
+        return false;
+    case Step::AppendToScriptsThatWillExecuteWhenParsingHasFinished:
+        self.m_parser_document->add_script_to_execute_when_parsing_has_finished({}, self);
+        return false;
+    case Step::SetPendingParsingBlockingScript:
+        self.m_parser_document->set_pending_parsing_blocking_script(&self);
+        return false;
+    case Step::BlockRendering:
+        element.block_rendering();
+        return false;
+    case Step::ResultIsUninitialized:
+        return self.m_result.has<ResultState::Uninitialized>();
+    case Step::ParserDocumentHasAStyleSheetThatIsBlockingScripts:
+        return self.m_parser_document->has_a_style_sheet_that_is_blocking_scripts();
+    case Step::ExecuteScript:
+        self.execute_script();
+        return false;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+// https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+ScriptFetchOptions HTMLOrSVGScriptElement::prepare_script_fetch_options()
+{
+    // 25-31. Let options be a script fetch options for el.
+    auto options = script_element_fetch_options(as_element(), fetch_attributes());
+    return options;
+}
+
+// https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+bool HTMLOrSVGScriptElement::fetch_external_script()
+{
     auto& element = as_element();
-
-    // 1. If el's already started is true, then return.
-    if (m_already_started)
-        return;
-
-    // AD-HOC: Scripts that a use element copies into its shadow tree are inert, matching other engines.
-    //         See https://github.com/w3c/svgwg/issues/876
-    if (is_in_a_use_element_shadow_tree(element))
-        return;
-
-    // 2. Let parser document be el's parser document.
-    GC::Ptr<DOM::Document> parser_document = m_parser_document;
-
-    // 3. Set el's parser document to null.
-    m_parser_document = nullptr;
-
-    // 4. If parser document is non-null and el does not have an async attribute, then set el's force async to true.
-    if (parser_document && !element.has_attribute(HTML::AttributeNames::async)) {
-        m_force_async = true;
-    }
-
-    // NB: The Trusted Types integration prepares the cached script text value before the HTML source-text step.
-    if (prepare_script_text().is_exception())
-        return;
-
-    // 5. Let source text be el's child text content.
-    // NB: The Trusted Types integration supplies this through the cached script text value.
-    auto source_text = m_script_text;
-
-    // 6. If el has no src attribute, and source text is the empty string, then return.
-    if (!has_source_attribute() && source_text.is_empty()) {
-        return;
-    }
-
-    // 7. If el is not connected, then return.
-    if (!element.is_connected())
-        return;
-
-    // 8. If any of the following are true:
-    //    - el has a type attribute whose value is the empty string;
-    //    - el has no type attribute but it has a language attribute and that attribute's value is the empty string; or
-    //    - el has neither a type attribute nor a language attribute
-    Utf16String script_block_type;
-    auto maybe_type_attribute = element.get_attribute_ns({}, HTML::AttributeNames::type);
-    auto maybe_language_attribute = language_attribute_value();
-    if ((maybe_type_attribute.has_value() && maybe_type_attribute->is_empty())
-        || (!maybe_type_attribute.has_value() && maybe_language_attribute.has_value() && maybe_language_attribute->is_empty())
-        || (!maybe_type_attribute.has_value() && !maybe_language_attribute.has_value())) {
-        // then let the script block's type string for this script element be "text/javascript".
-        script_block_type = "text/javascript"_utf16;
-    }
-    // Otherwise, if el has a type attribute,
-    else if (maybe_type_attribute.has_value()) {
-        // then let the script block's type string be the value of that attribute.
-        script_block_type = *maybe_type_attribute;
-    }
-    // Otherwise, el has a non-empty language attribute;
-    else if (maybe_language_attribute.has_value() && !maybe_language_attribute->is_empty()) {
-        // let the script block's type string be the concatenation of "text/" and the value of el's language attribute.
-        Utf16StringBuilder builder;
-        builder.append("text/"_utf16);
-        builder.append(*maybe_language_attribute);
-        script_block_type = builder.to_string();
-    }
-
-    // 9. If the script block's type string is a JavaScript MIME type essence match, or el has a type attribute whose
-    //    value with leading and trailing ASCII whitespace stripped is a JavaScript MIME type essence match,
-    if (MimeSniff::is_javascript_mime_type_essence_match(script_block_type)
-        || (maybe_type_attribute.has_value() && MimeSniff::is_javascript_mime_type_essence_match(maybe_type_attribute->trim(Infra::ASCII_WHITESPACE)))) {
-        // then set el's type to "classic".
-        m_script_type = ScriptType::Classic;
-    }
-    // 10. Otherwise, if the script block's type string is an ASCII case-insensitive match for the string "module",
-    else if (script_block_type.equals_ignoring_ascii_case(u"module"sv)) {
-        // then set el's type to "module".
-        m_script_type = ScriptType::Module;
-    }
-    // 11. Otherwise, if the script block's type string is an ASCII case-insensitive match for the string "importmap",
-    else if (script_block_type.equals_ignoring_ascii_case(u"importmap"sv)) {
-        // then set el's type to "importmap".
-        m_script_type = ScriptType::ImportMap;
-    }
-    // FIXME: 12. Otherwise, if the script block's type string is an ASCII case-insensitive match for the string "speculationrules", then set el's type to "speculationrules".
-    // 13. Otherwise, return. (No script is executed, and el's type is left as null.)
-    else {
-        VERIFY(m_script_type == ScriptType::Null);
-        return;
-    }
-
-    // 14. If parser document is non-null, then set el's parser document back to parser document and set el's force async to false.
-    if (parser_document) {
-        m_parser_document = parser_document;
-        m_force_async = false;
-    }
-
-    // 15. Set el's already started to true.
-    m_already_started = true;
-
-    // 16. Set el's preparation-time document to its node document.
-    m_preparation_time_document = &element.document();
-
-    // 17. If parser document is non-null, and parser document is not equal to el's preparation-time document, then return.
-    if (parser_document != nullptr && parser_document != m_preparation_time_document) {
-        dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Refusing to run script because the parser document is not the same as the preparation time document.");
-        return;
-    }
-
-    // 18. If scripting is disabled for el, then return.
-    if (element.is_scripting_disabled()) {
-        dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Refusing to run script because scripting is disabled.");
-        return;
-    }
-
-    // 19. If el has a nomodule content attribute and its type is "classic", then return.
-    if (m_script_type == ScriptType::Classic && has_nomodule_attribute()) {
-        dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Refusing to run classic script because it has the nomodule attribute.");
-        return;
-    }
-
-    // FIXME: 20. Let cspType be "script speculationrules" if el's type is "speculationrules"; otherwise, "script".
-
-    // 21. If el does not have a src content attribute, and the Should element's inline behavior be blocked by Content
-    //     Security Policy? algorithm returns "Blocked" when given el, cspType, and source text, then return [CSP]
-    if (!has_source_attribute()
-        && ContentSecurityPolicy::should_elements_inline_type_behavior_be_blocked_by_content_security_policy(element, ContentSecurityPolicy::Directives::Directive::InlineType::Script, source_text.utf16_view()) == ContentSecurityPolicy::Directives::Directive::Result::Blocked) {
-        dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Refusing to run inline script because it violates the Content Security Policy.");
-        return;
-    }
-
-    // 22. If el has an event attribute and a for attribute, and el's type is "classic", then:
-    if (m_script_type == ScriptType::Classic && event_attribute_value().has_value() && for_attribute_value().has_value()) {
-        // 1. Let for be the value of el's' for attribute.
-        auto for_ = for_attribute_value().value_or({});
-
-        // 2. Let event be the value of el's event attribute.
-        auto event = event_attribute_value().value_or({});
-
-        // 3. Strip leading and trailing ASCII whitespace from event and for.
-        for_ = for_.trim_ascii_whitespace();
-        event = event.trim_ascii_whitespace();
-
-        // 4. If for is not an ASCII case-insensitive match for the string "window", then return.
-        if (!for_.equals_ignoring_ascii_case(u"window"sv)) {
-            dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Refusing to run classic script because the provided 'for' attribute is not equal to 'window'");
-            return;
-        }
-
-        // 5. If event is not an ASCII case-insensitive match for either the string "onload" or the string "onload()", then return.
-        if (!event.equals_ignoring_ascii_case(u"onload"sv)
-            && !event.equals_ignoring_ascii_case(u"onload()"sv)) {
-            dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Refusing to run classic script because the provided 'event' attribute is not equal to 'onload' or 'onload()'");
-            return;
-        }
-    }
 
     // 23. If el has a charset attribute, then let encoding be the result of getting an encoding from the value of the charset attribute.
     //     If el does not have a charset attribute, or if getting an encoding failed, then let encoding be el's node document's the encoding.
@@ -411,255 +355,105 @@ void HTMLOrSVGScriptElement::prepare_script()
     auto& settings_object = element.document().relevant_settings_object();
 
     // 33. If el has a src content attribute, then:
-    if (has_source_attribute()) {
-        // 1. If el's type is "importmap" or "speculationrules", then:
-        // FIXME: Add "speculationrules" support.
-        if (m_script_type == ScriptType::ImportMap) {
-            // then queue an element task on the DOM manipulation task source given el to fire an event named error at el, and return.
-            element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& element) {
-                element.dispatch_event(create_event_for_element(element, HTML::EventNames::error));
+    // 2. Let src be the value of el's src attribute.
+    auto src = source_attribute_value();
+
+    // 5. Let url be the result of encoding-parsing a URL given src, relative to el's node document.
+    auto url = element.document().encoding_parse_url(src);
+
+    // 6. If url is failure, then queue an element task on the DOM manipulation task source given el to fire an event named error at el, and return.
+    if (!url.has_value())
+        return false;
+
+    // 7. If el is potentially render-blocking, then block rendering on el.
+    if (element.is_potentially_render_blocking()) {
+        element.block_rendering();
+    }
+
+    // 8. Set el's delaying the load event to true.
+    begin_delaying_document_load_event(*m_preparation_time_document);
+
+    // 9. If el is currently render-blocking, then set options's render-blocking to true.
+    if (element.document().is_render_blocking_element(element))
+        options.render_blocking = true;
+
+    // 10. Let onComplete given result be the following steps:
+    OnFetchScriptComplete on_complete = create_on_fetch_script_complete(element.heap(), GC::captures(element), [](DOM::Element& element, GC::Ptr<Script> result) {
+        auto& self = as<HTMLOrSVGScriptElement>(element);
+
+        // 1. Mark as ready el given result.
+        if (result)
+            self.mark_as_ready(Result { *result });
+        else
+            self.mark_as_ready(ResultState::Null {});
+    });
+
+    // 11. Switch on el's type:
+    // -> "classic"
+    if (script_type() == ScriptType::Classic) {
+        // Fetch a classic script given url, settings object, options, classic script CORS setting, encoding, and onComplete.
+        fetch_classic_script(relevant_realm(element), *url, settings_object, move(options), classic_script_cors_setting, encoding.release_value(), on_complete);
+    }
+    // -> "module"
+    else if (script_type() == ScriptType::Module) {
+        // If el does not have an integrity attribute, then set options's integrity metadata to the result of resolving a module integrity metadata with url and settings object.
+        if (!fetch_attributes.integrity.has_value())
+            options.integrity_metadata = resolve_a_module_integrity_metadata(*url, settings_object);
+
+        // AD-HOC: Queue an element task on the networking task source to run the onComplete steps
+        // This resolves an edge case where mark_as_ready() can execute before we set
+        // m_steps_to_run_when_the_result_is_ready
+        // See https://github.com/whatwg/html/issues/12073
+        auto on_complete = create_on_fetch_script_complete(element.heap(), GC::captures(element), [](DOM::Element& element, GC::Ptr<Script> result) {
+            element.queue_an_element_task(Task::Source::Networking, GC::create_function(GC::Heap::the(), GC::captures(element, result), [](DOM::Element& element, GC::Ptr<Script>& result) {
+                auto& self = as<HTMLOrSVGScriptElement>(element);
+                if (!result)
+                    self.mark_as_ready(ResultState::Null {});
+                else
+                    self.mark_as_ready(Result(*result));
             }));
-            return;
-        }
+        });
 
-        // 2. Let src be the value of el's src attribute.
-        auto src = source_attribute_value();
+        // Fetch an external module script graph given url, settings object, options, and onComplete.
+        fetch_external_module_script_graph(HTML::relevant_realm(element), *url, settings_object, options, on_complete);
+    }
+    return true;
+}
 
-        // 3. If src is the empty string, then queue an element task on the DOM manipulation task source given el to fire an event named error at el, and return.
-        if (src.is_empty()) {
-            dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Refusing to run script because the src attribute is empty.");
-            element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& element) {
-                element.dispatch_event(create_event_for_element(element, HTML::EventNames::error));
-            }));
-            return;
-        }
+// https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+void HTMLOrSVGScriptElement::fetch_inline_module_script()
+{
+    auto& element = as_element();
+    auto options = prepare_script_fetch_options();
 
-        // 4. Set el's from an external file to true.
-        m_from_an_external_file = true;
+    // 34. If el does not have a src content attribute:
+    // -> "module"
+    // 1. Set el's delaying the load event to true.
+    begin_delaying_document_load_event(*m_preparation_time_document);
 
-        // 5. Let url be the result of encoding-parsing a URL given src, relative to el's node document.
-        auto url = element.document().encoding_parse_url(src);
+    // 2. If el is potentially render-blocking:
+    if (element.is_potentially_render_blocking()) {
+        // 1. Block rendering on el.
+        element.block_rendering();
+        // 2. Set options's render-blocking to true.
+        options.render_blocking = true;
+    }
 
-        // 6. If url is failure, then queue an element task on the DOM manipulation task source given el to fire an event named error at el, and return.
-        if (!url.has_value()) {
-            dbgln_if(HTML_SCRIPT_DEBUG, "HTMLScriptElement: Refusing to run script because the src URL '{}' is invalid.", url);
-            element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& element) {
-                element.dispatch_event(create_event_for_element(element, HTML::EventNames::error));
-            }));
-            return;
-        }
-
-        // 7. If el is potentially render-blocking, then block rendering on el.
-        if (element.is_potentially_render_blocking()) {
-            element.block_rendering();
-        }
-
-        // 8. Set el's delaying the load event to true.
-        begin_delaying_document_load_event(*m_preparation_time_document);
-
-        // 9. If el is currently render-blocking, then set options's render-blocking to true.
-        if (element.document().is_render_blocking_element(element))
-            options.render_blocking = true;
-
-        // 10. Let onComplete given result be the following steps:
-        OnFetchScriptComplete on_complete = create_on_fetch_script_complete(element.heap(), GC::captures(element), [](DOM::Element& element, GC::Ptr<Script> result) {
+    auto steps = create_on_fetch_script_complete(element.heap(), GC::captures(element), [](DOM::Element& element, GC::Ptr<Script> result) {
+        // 1. Queue an element task on the networking task source given el to perform the following steps:
+        element.queue_an_element_task(Task::Source::Networking, GC::create_function(GC::Heap::the(), GC::captures(element, result), [](DOM::Element& element, GC::Ptr<Script>& result) {
             auto& self = as<HTMLOrSVGScriptElement>(element);
 
             // 1. Mark as ready el given result.
-            if (result)
-                self.mark_as_ready(Result { *result });
-            else
+            if (!result)
                 self.mark_as_ready(ResultState::Null {});
-        });
+            else
+                self.mark_as_ready(Result(*result));
+        }));
+    });
 
-        // 11. Switch on el's type:
-        // -> "classic"
-        if (m_script_type == ScriptType::Classic) {
-            // Fetch a classic script given url, settings object, options, classic script CORS setting, encoding, and onComplete.
-            fetch_classic_script(relevant_realm(element), *url, settings_object, move(options), classic_script_cors_setting, encoding.release_value(), on_complete);
-        }
-        // -> "module"
-        else if (m_script_type == ScriptType::Module) {
-            // If el does not have an integrity attribute, then set options's integrity metadata to the result of resolving a module integrity metadata with url and settings object.
-            if (!fetch_attributes.integrity.has_value())
-                options.integrity_metadata = resolve_a_module_integrity_metadata(*url, settings_object);
-
-            // AD-HOC: Queue an element task on the networking task source to run the onComplete steps
-            // This resolves an edge case where mark_as_ready() can execute before we set
-            // m_steps_to_run_when_the_result_is_ready
-            // See https://github.com/whatwg/html/issues/12073
-            auto on_complete = create_on_fetch_script_complete(element.heap(), GC::captures(element), [](DOM::Element& element, GC::Ptr<Script> result) {
-                element.queue_an_element_task(Task::Source::Networking, GC::create_function(GC::Heap::the(), GC::captures(element, result), [](DOM::Element& element, GC::Ptr<Script>& result) {
-                    auto& self = as<HTMLOrSVGScriptElement>(element);
-                    if (!result)
-                        self.mark_as_ready(ResultState::Null {});
-                    else
-                        self.mark_as_ready(Result(*result));
-                }));
-            });
-
-            // Fetch an external module script graph given url, settings object, options, and onComplete.
-            fetch_external_module_script_graph(HTML::relevant_realm(element), *url, settings_object, options, on_complete);
-        }
-    }
-
-    // 34. If el does not have a src content attribute:
-    if (!has_source_attribute()) {
-        // 1. Let base URL be el's node document's document base URL.
-        auto base_url = element.document().base_url();
-
-        // 2. Switch on el's type:
-        // -> "classic"
-        if (m_script_type == ScriptType::Classic) {
-            // 1. Let script be the result of creating a classic script using source text, settings object, base URL, and options.
-            auto script = ClassicScript::create(element.document().url().to_byte_string(), source_text, settings_object, base_url, m_source_line_number, ClassicScript::MutedErrors::No, ScriptRegistry::IsInlineSource::Yes);
-            script->set_fetch_options(options);
-
-            // 2. Mark as ready el given script.
-            mark_as_ready(Result(move(script)));
-        }
-        // -> "module"
-        else if (m_script_type == ScriptType::Module) {
-            // 1. Set el's delaying the load event to true.
-            begin_delaying_document_load_event(*m_preparation_time_document);
-
-            // 2. If el is potentially render-blocking:
-            if (element.is_potentially_render_blocking()) {
-                // 1. Block rendering on el.
-                element.block_rendering();
-                // 2. Set options's render-blocking to true.
-                options.render_blocking = true;
-            }
-
-            auto steps = create_on_fetch_script_complete(element.heap(), GC::captures(element), [](DOM::Element& element, GC::Ptr<Script> result) {
-                // 1. Queue an element task on the networking task source given el to perform the following steps:
-                element.queue_an_element_task(Task::Source::Networking, GC::create_function(GC::Heap::the(), GC::captures(element, result), [](DOM::Element& element, GC::Ptr<Script>& result) {
-                    auto& self = as<HTMLOrSVGScriptElement>(element);
-
-                    // 1. Mark as ready el given result.
-                    if (!result)
-                        self.mark_as_ready(ResultState::Null {});
-                    else
-                        self.mark_as_ready(Result(*result));
-                }));
-            });
-
-            // 3. Fetch an inline module script graph, given source text, base URL, settings object, options, and with the following steps given result:
-            fetch_inline_module_script_graph(HTML::relevant_realm(element), element.document().url().to_byte_string(), source_text.utf16_view(), base_url, element.document().relevant_settings_object(), options, m_source_line_number, steps);
-        }
-        // -> "importmap"
-        else if (m_script_type == ScriptType::ImportMap) {
-            // 1. Let result be the result of creating an import map parse result given source text and base URL.
-            auto result = ImportMapParseResult::parse(HTML::relevant_realm(element), source_text.utf16_view(), base_url);
-
-            // 2. Mark as ready el given result.
-            mark_as_ready(Result(move(result)));
-        }
-        // FIXME: -> "speculationrules"
-    }
-
-    // 35. If el's type is "classic" and el has a src attribute, or el's type is "module":
-    if ((m_script_type == ScriptType::Classic && has_source_attribute()) || m_script_type == ScriptType::Module) {
-        // 1. Assert: el's result is "uninitialized".
-        // FIXME: I believe this step to be a spec bug, and it should be removed: https://github.com/whatwg/html/issues/8534
-
-        // 2. If el has an async attribute or el's force async is true:
-        if (element.has_attribute(HTML::AttributeNames::async) || m_force_async) {
-            // 1. Let scripts be el's preparation-time document's set of scripts that will execute as soon as possible.
-            // 2. Append el to scripts.
-            m_preparation_time_document->scripts_to_execute_as_soon_as_possible().append(element);
-
-            // 3. Set el's steps to run when the result is ready to the following:
-            m_steps_to_run_when_the_result_is_ready = [this] {
-                // 1. Execute the script element el.
-                execute_script();
-
-                // 2. Remove el from scripts.
-                m_preparation_time_document->scripts_to_execute_as_soon_as_possible().remove_first_matching([this](auto& entry) {
-                    return entry.ptr() == &as_element();
-                });
-            };
-        }
-
-        // 3. Otherwise, if el is not parser-inserted:
-        else if (!is_parser_inserted()) {
-            // 1. Let scripts be el's preparation-time document's list of scripts that will execute in order as soon as possible.
-            // 2. Append el to scripts.
-            m_preparation_time_document->scripts_to_execute_in_order_as_soon_as_possible().append(element);
-
-            // 3. Set el's steps to run when the result is ready to the following:
-            m_steps_to_run_when_the_result_is_ready = [this] {
-                auto& scripts = m_preparation_time_document->scripts_to_execute_in_order_as_soon_as_possible();
-                // 1. If scripts[0] is not el, then abort these steps.
-                if (scripts[0].ptr() != &as_element())
-                    return;
-
-                // 2. While scripts is not empty, and scripts[0]'s result is not "uninitialized":
-                while (!scripts.is_empty() && !as<HTMLOrSVGScriptElement>(*scripts[0]).m_result.has<ResultState::Uninitialized>()) {
-                    // 1. Execute the script element scripts[0].
-                    as<HTMLOrSVGScriptElement>(*scripts[0]).execute_script();
-
-                    // 2. Remove scripts[0].
-                    scripts.take_first();
-                }
-            };
-        }
-
-        // 4. Otherwise, if el has a defer attribute or el's type is "module":
-        else if (has_defer_attribute() || m_script_type == ScriptType::Module) {
-            // 1. Append el to its parser document's list of scripts that will execute when the document has finished parsing.
-            m_parser_document->add_script_to_execute_when_parsing_has_finished({}, *this);
-
-            // 2. Set el's steps to run when the result is ready to the following:
-            m_steps_to_run_when_the_result_is_ready = [this] {
-                // set el's ready to be parser-executed to true. (The parser will handle executing the script.)
-                m_ready_to_be_parser_executed = true;
-            };
-        }
-
-        // 5. Otherwise:
-        else {
-            // 1. Set el's parser document's pending parsing-blocking script to el.
-            m_parser_document->set_pending_parsing_blocking_script(this);
-
-            // 2. Block rendering on el.
-            element.block_rendering();
-
-            // 3. Set el's steps to run when the result is ready to the following:
-            m_steps_to_run_when_the_result_is_ready = [this] {
-                // set el's ready to be parser-executed to true. (The parser will handle executing the script.)
-                m_ready_to_be_parser_executed = true;
-            };
-        }
-    }
-
-    // 36. Otherwise:
-    else {
-        // 1. Assert: el's result is not "uninitialized".
-        VERIFY(!m_result.has<ResultState::Uninitialized>());
-
-        // 2. If all of the following are true:
-        //    - el's type is "classic";
-        //    - el is parser-inserted;
-        //    - el's parser document has a style sheet that is blocking scripts; and
-        //    FIXME: - either the parser that created el is an XML parser, or it's an HTML parser whose script nesting level is not greater than one,
-        //    then:
-        if (m_script_type == ScriptType::Classic
-            && is_parser_inserted()
-            && m_parser_document->has_a_style_sheet_that_is_blocking_scripts()) {
-            // 1. Set el's parser document's pending parsing-blocking script to el.
-            m_parser_document->set_pending_parsing_blocking_script(this);
-
-            // 2. Set el's ready to be parser-executed to true. (The parser will handle executing the script.)
-            m_ready_to_be_parser_executed = true;
-        }
-
-        // 3. Otherwise,
-        else {
-            // immediately execute the script element el, even if other scripts are already executing.
-            execute_script();
-        }
-    }
+    // 3. Fetch an inline module script graph, given source text, base URL, settings object, options, and with the following steps given result:
+    HTML::fetch_inline_module_script_graph(HTML::relevant_realm(element), element.document().url().to_byte_string(), m_script_text.utf16_view(), element.document().base_url(), element.document().relevant_settings_object(), options, m_source_line_number, steps);
 }
 
 void HTMLOrSVGScriptElement::set_script_text_from_parser()
@@ -719,11 +513,42 @@ void HTMLOrSVGScriptElement::mark_as_ready(Result result)
     m_result = move(result);
 
     // 2. If el's steps to run when the result is ready are not null, then run them.
-    if (m_steps_to_run_when_the_result_is_ready)
-        m_steps_to_run_when_the_result_is_ready();
-
     // 3. Set el's steps to run when the result is ready to null.
-    m_steps_to_run_when_the_result_is_ready = nullptr;
+    switch (exchange(m_script_core.steps_to_run_when_the_result_is_ready, DOM::RustFFI::SCRIPT_READY_STEPS_NONE)) {
+    case DOM::RustFFI::SCRIPT_READY_STEPS_NONE:
+        break;
+    case DOM::RustFFI::SCRIPT_READY_STEPS_EXECUTE_AS_SOON_AS_POSSIBLE:
+        // 1. Execute the script element el.
+        execute_script();
+
+        // 2. Remove el from scripts.
+        m_preparation_time_document->scripts_to_execute_as_soon_as_possible().remove_first_matching([this](auto& entry) {
+            return entry.ptr() == &as_element();
+        });
+        break;
+    case DOM::RustFFI::SCRIPT_READY_STEPS_EXECUTE_IN_ORDER_AS_SOON_AS_POSSIBLE: {
+        auto& scripts = m_preparation_time_document->scripts_to_execute_in_order_as_soon_as_possible();
+        // 1. If scripts[0] is not el, then abort these steps.
+        if (scripts[0].ptr() != &as_element())
+            break;
+
+        // 2. While scripts is not empty, and scripts[0]'s result is not "uninitialized":
+        while (!scripts.is_empty() && !as<HTMLOrSVGScriptElement>(*scripts[0]).m_result.has<ResultState::Uninitialized>()) {
+            // 1. Execute the script element scripts[0].
+            as<HTMLOrSVGScriptElement>(*scripts[0]).execute_script();
+
+            // 2. Remove scripts[0].
+            scripts.take_first();
+        }
+        break;
+    }
+    case DOM::RustFFI::SCRIPT_READY_STEPS_SET_READY_TO_BE_PARSER_EXECUTED:
+        // set el's ready to be parser-executed to true. (The parser will handle executing the script.)
+        set_script_flag(DOM::RustFFI::SCRIPT_READY_TO_BE_PARSER_EXECUTED, true);
+        break;
+    default:
+        VERIFY_NOT_REACHED();
+    }
 
     // 4. Set el's delaying the load event to false.
     m_document_load_event_delayer.clear();
@@ -736,7 +561,7 @@ void HTMLOrSVGScriptElement::mark_as_ready(Result result)
 void HTMLOrSVGScriptElement::script_element_cloned(HTMLOrSVGScriptElement& copy) const
 {
     // The cloning steps for script elements given node, copy, and subtree are to set copy's already started to node's already started.
-    copy.m_already_started = m_already_started;
+    copy.set_script_flag(DOM::RustFFI::SCRIPT_ALREADY_STARTED, has_script_flag(DOM::RustFFI::SCRIPT_ALREADY_STARTED));
 }
 
 }
