@@ -34,6 +34,7 @@ pub(crate) mod input;
 pub(crate) mod input_state;
 pub(crate) mod label;
 pub(crate) mod legend;
+pub(crate) mod link;
 pub(crate) mod map;
 pub(crate) mod media;
 pub(crate) mod meta;
