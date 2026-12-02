@@ -48,7 +48,7 @@ fn is_ascii_hex_digit(unit: u16) -> bool {
 }
 
 /// Steps 1 to 8 of the rules for parsing integers: the ASCII digits, with the sign before them if there is one.
-fn parse_integer_digits<T: Copy + Into<u16>>(input: &[T]) -> Option<&[T]> {
+pub(crate) fn parse_integer_digits<T: Copy + Into<u16>>(input: &[T]) -> Option<&[T]> {
     // 1. Let input be the string being parsed.
     // 2. Let position be a pointer into input, initially pointing at the start of the string.
     // 3. Let sign have the value "positive".

@@ -32,12 +32,6 @@ static Optional<Utf16View> integer_digits(Utf16View string, bool non_negative)
     return string.substring_view(start, length);
 }
 
-// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-integers
-Optional<Utf16View> parse_integer_digits(Utf16View string)
-{
-    return integer_digits(string, false);
-}
-
 Optional<i32> parse_integer(Utf16View string)
 {
     i32 value = 0;
