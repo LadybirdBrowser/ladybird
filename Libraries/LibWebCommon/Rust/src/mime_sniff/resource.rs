@@ -611,8 +611,11 @@ struct Resource<'a> {
 
     // https://mimesniff.spec.whatwg.org/#resource-header
     // A resource header is the byte sequence at the beginning of a resource, as determined by reading the resource header.
-    resource_header: &'a [u8],
+    // NB: None if the resource header has yet to be read.
+    resource_header: Option<&'a [u8]>,
 }
+
+pub struct ResourceHeaderUnavailable;
 
 /// The computed MIME type of the resource whose data is `data`.
 pub fn sniff(
@@ -622,17 +625,41 @@ pub fn sniff(
     supplied_type: Option<MimeType>,
     no_sniff: bool,
 ) -> MimeType {
+    let resource_header = read_the_resource_header(data);
+    match determine_the_computed_mime_type(Some(resource_header), sniffing_context, scheme, supplied_type, no_sniff) {
+        Ok(computed_mime_type) => computed_mime_type,
+        Err(ResourceHeaderUnavailable) => unreachable!(),
+    }
+}
+
+/// Returns `None` if the computed MIME type depends on the resource header.
+pub fn sniff_without_resource_header(
+    sniffing_context: SniffingContext,
+    scheme: &str,
+    supplied_type: Option<MimeType>,
+    no_sniff: bool,
+) -> Option<MimeType> {
+    determine_the_computed_mime_type(None, sniffing_context, scheme, supplied_type, no_sniff).ok()
+}
+
+fn determine_the_computed_mime_type(
+    resource_header: Option<&[u8]>,
+    sniffing_context: SniffingContext,
+    scheme: &str,
+    supplied_type: Option<MimeType>,
+    no_sniff: bool,
+) -> Result<MimeType, ResourceHeaderUnavailable> {
     let mut resource = Resource {
         supplied_mime_type: None,
         check_for_apache_bug_flag: false,
         no_sniff,
         // NB: Non-standard but for cases where pattern matching fails, let's fall back to the safest MIME type.
         computed_mime_type: mime_type("application/octet-stream"),
-        resource_header: read_the_resource_header(data),
+        resource_header,
     };
     resource.supplied_mime_type_detection_algorithm(scheme, supplied_type);
-    resource.context_specific_sniffing_algorithm(sniffing_context);
-    resource.computed_mime_type
+    resource.context_specific_sniffing_algorithm(sniffing_context)?;
+    Ok(resource.computed_mime_type)
 }
 
 // https://mimesniff.spec.whatwg.org/#read-the-resource-header
@@ -650,7 +677,11 @@ fn read_the_resource_header(data: &[u8]) -> &[u8] {
     &data[..data.len().min(MAX_SNIFF_SIZE)]
 }
 
-impl Resource<'_> {
+impl<'a> Resource<'a> {
+    fn resource_header(&self) -> Result<&'a [u8], ResourceHeaderUnavailable> {
+        self.resource_header.ok_or(ResourceHeaderUnavailable)
+    }
+
     // https://mimesniff.spec.whatwg.org/#supplied-mime-type-detection-algorithm
     // NB: Parameters are non-standard.
     fn supplied_mime_type_detection_algorithm(&mut self, scheme: &str, supplied_type: Option<MimeType>) {
@@ -688,14 +719,14 @@ impl Resource<'_> {
     }
 
     // https://mimesniff.spec.whatwg.org/#mime-type-sniffing-algorithm
-    fn mime_type_sniffing_algorithm(&mut self) {
+    fn mime_type_sniffing_algorithm(&mut self) -> Result<(), ResourceHeaderUnavailable> {
         // 1. If the supplied MIME type is an XML MIME type or HTML MIME type, the computed MIME type is the supplied MIME type.
         //    Abort these steps.
         if let Some(supplied_mime_type) = &self.supplied_mime_type
             && (supplied_mime_type.essence().is_xml() || supplied_mime_type.essence().is_html())
         {
             self.computed_mime_type = supplied_mime_type.clone();
-            return;
+            return Ok(());
         }
 
         // 2. If the supplied MIME type is undefined or if the supplied MIME type’s essence
@@ -709,22 +740,21 @@ impl Resource<'_> {
                 ("unknown" | "application", "unknown") | ("*", "*")
             )
         }) else {
-            self.computed_mime_type = self.rules_for_identifying_an_unknown_mime_type(!self.no_sniff);
-            return;
+            self.computed_mime_type = self.rules_for_identifying_an_unknown_mime_type(!self.no_sniff)?;
+            return Ok(());
         };
 
         // 3. If the no-sniff flag is set, the computed MIME type is the supplied MIME type.
         //    Abort these steps.
         if self.no_sniff {
             self.computed_mime_type = supplied_mime_type;
-            return;
+            return Ok(());
         }
 
         // 4. If the check-for-apache-bug flag is set, execute the rules for distinguishing
         //    if a resource is text or binary and abort these steps.
         if self.check_for_apache_bug_flag {
-            self.rules_for_distinguishing_if_a_resource_is_text_or_binary();
-            return;
+            return self.rules_for_distinguishing_if_a_resource_is_text_or_binary();
         }
 
         // FIXME: 5. If the supplied MIME type is an image MIME type supported by the user agent, let matched-type be
@@ -743,10 +773,16 @@ impl Resource<'_> {
 
         // 9. The computed MIME type is the supplied MIME type.
         self.computed_mime_type = supplied_mime_type;
+        Ok(())
     }
 
     // https://mimesniff.spec.whatwg.org/#rules-for-identifying-an-unknown-mime-type
-    fn rules_for_identifying_an_unknown_mime_type(&self, sniff_scriptable: bool) -> MimeType {
+    fn rules_for_identifying_an_unknown_mime_type(
+        &self,
+        sniff_scriptable: bool,
+    ) -> Result<MimeType, ResourceHeaderUnavailable> {
+        let resource_header = self.resource_header()?;
+
         // 1. If the sniff-scriptable flag is set, execute the following steps for each row row in the following table:
         if sniff_scriptable {
             const PATTERN_TABLE: [BytePatternTableRow; 19] = [
@@ -864,8 +900,8 @@ impl Resource<'_> {
             //    the value in the first column of row, the value in the second column of row, and the value in the
             //    third column of row.
             // 2. If patternMatched is true, return the value in the fourth column of row.
-            if let Some(matched_type) = match_a_pattern_table(self.resource_header, &PATTERN_TABLE) {
-                return matched_type;
+            if let Some(matched_type) = match_a_pattern_table(resource_header, &PATTERN_TABLE) {
+                return Ok(matched_type);
             }
         }
 
@@ -890,79 +926,82 @@ impl Resource<'_> {
         //    the value in the first column of row, the value in the second column of row, and the value in the
         //    third column of row.
         // 2. If patternMatched is true, return the value in the fourth column of row.
-        if let Some(matched_type) = match_a_pattern_table(self.resource_header, &PATTERN_TABLE) {
-            return matched_type;
+        if let Some(matched_type) = match_a_pattern_table(resource_header, &PATTERN_TABLE) {
+            return Ok(matched_type);
         }
 
         // 3. Let matchedType be the result of executing the image type pattern matching algorithm given resource’s resource header.
         // 4. If matchedType is not undefined, return matchedType.
-        if let Some(matched_type) = match_an_image_type_pattern(self.resource_header) {
-            return matched_type;
+        if let Some(matched_type) = match_an_image_type_pattern(resource_header) {
+            return Ok(matched_type);
         }
 
         // 5. Set matchedType to the result of executing the audio or video type pattern matching algorithm given resource’s resource header.
         // 6. If matchedType is not undefined, return matchedType.
-        if let Some(matched_type) = match_an_audio_or_video_type_pattern(self.resource_header) {
-            return matched_type;
+        if let Some(matched_type) = match_an_audio_or_video_type_pattern(resource_header) {
+            return Ok(matched_type);
         }
 
         // 7. Set matchedType to the result of executing the archive type pattern matching algorithm given resource’s resource header.
         // 8. If matchedType is not undefined, return matchedType.
-        if let Some(matched_type) = match_an_archive_type_pattern(self.resource_header) {
-            return matched_type;
+        if let Some(matched_type) = match_an_archive_type_pattern(resource_header) {
+            return Ok(matched_type);
         }
 
         // 9. If resource’s resource header contains no binary data bytes, return "text/plain".
-        if !self.resource_header.iter().copied().any(is_binary_data_byte) {
-            return mime_type("text/plain");
+        if !resource_header.iter().copied().any(is_binary_data_byte) {
+            return Ok(mime_type("text/plain"));
         }
 
         // 10. Return "application/octet-stream".
-        mime_type("application/octet-stream")
+        Ok(mime_type("application/octet-stream"))
     }
 
     // https://mimesniff.spec.whatwg.org/#sniffing-a-mislabeled-binary-resource
-    fn rules_for_distinguishing_if_a_resource_is_text_or_binary(&mut self) {
+    fn rules_for_distinguishing_if_a_resource_is_text_or_binary(&mut self) -> Result<(), ResourceHeaderUnavailable> {
+        let resource_header = self.resource_header()?;
+
         // 1. Let length be the number of bytes in the resource header.
-        let length = self.resource_header.len();
+        let length = resource_header.len();
 
         // 2. If length is greater than or equal to 2 and the first 2 bytes of the
         //    resource header are equal to 0xFE 0xFF (UTF-16BE BOM) or 0xFF 0xFE (UTF-16LE BOM), the computed MIME type is "text/plain".
         //    Abort these steps.
-        if length >= 2
-            && (self.resource_header.starts_with(b"\xFE\xFF") || self.resource_header.starts_with(b"\xFF\xFE"))
-        {
+        if length >= 2 && (resource_header.starts_with(b"\xFE\xFF") || resource_header.starts_with(b"\xFF\xFE")) {
             self.computed_mime_type = mime_type("text/plain");
-            return;
+            return Ok(());
         }
 
         // 3. If length is greater than or equal to 3 and the first 3 bytes of the resource header are equal to 0xEF 0xBB 0xBF (UTF-8 BOM),
         //    the computed MIME type is "text/plain".
         //    Abort these steps.
-        if length >= 3 && self.resource_header.starts_with(b"\xEF\xBB\xBF") {
+        if length >= 3 && resource_header.starts_with(b"\xEF\xBB\xBF") {
             self.computed_mime_type = mime_type("text/plain");
-            return;
+            return Ok(());
         }
 
         // 4. If the resource header contains no binary data bytes, the computed MIME type is "text/plain".
         //    Abort these steps.
-        if !self.resource_header.iter().copied().any(is_binary_data_byte) {
+        if !resource_header.iter().copied().any(is_binary_data_byte) {
             self.computed_mime_type = mime_type("text/plain");
         }
 
         // 5. The computed MIME type is "application/octet-stream".
         // NB: This is the default MIME type of the computed MIME type.
+        Ok(())
     }
 
     // https://mimesniff.spec.whatwg.org/#context-specific-sniffing-algorithm
-    fn context_specific_sniffing_algorithm(&mut self, sniffing_context: SniffingContext) {
+    fn context_specific_sniffing_algorithm(
+        &mut self,
+        sniffing_context: SniffingContext,
+    ) -> Result<(), ResourceHeaderUnavailable> {
         // A context-specific sniffing algorithm determines the computed MIME type of a resource only if
         // the resource is a MIME type relevant to a particular context.
         if matches!(sniffing_context, SniffingContext::None | SniffingContext::Browsing) {
             // https://mimesniff.spec.whatwg.org/#sniffing-in-a-browsing-context
             // Use the MIME type sniffing algorithm.
-            self.mime_type_sniffing_algorithm();
-            return;
+            return self.mime_type_sniffing_algorithm();
         }
 
         // NB: Non-standard but if the client expects us to not sniff, we shouldn't be doing any
@@ -971,7 +1010,7 @@ impl Resource<'_> {
             && let Some(supplied_mime_type) = &self.supplied_mime_type
         {
             self.computed_mime_type = supplied_mime_type.clone();
-            return;
+            return Ok(());
         }
 
         match sniffing_context {
@@ -984,7 +1023,7 @@ impl Resource<'_> {
     }
 
     // https://mimesniff.spec.whatwg.org/#sniffing-in-an-image-context
-    fn rules_for_sniffing_images_specifically(&mut self) {
+    fn rules_for_sniffing_images_specifically(&mut self) -> Result<(), ResourceHeaderUnavailable> {
         // 1. If the supplied MIME type is an XML MIME type, the computed MIME type is the supplied MIME type.
         //    Abort these steps.
         // NB: Non-standard but due to the mime type detection algorithm we need this sanity check.
@@ -992,16 +1031,17 @@ impl Resource<'_> {
             && supplied_mime_type.essence().is_xml()
         {
             self.computed_mime_type = supplied_mime_type.clone();
-            return;
+            return Ok(());
         }
 
         // 2. Let image-type-matched be the result of executing the image type pattern matching algorithm with
         //    the resource header as the byte sequence to be matched.
         // 3. If image-type-matched is not undefined, the computed MIME type is image-type-matched.
         //    Abort these steps.
-        if let Some(matched_type) = match_an_image_type_pattern(self.resource_header) {
+        let resource_header = self.resource_header()?;
+        if let Some(matched_type) = match_an_image_type_pattern(resource_header) {
             self.computed_mime_type = matched_type;
-            return;
+            return Ok(());
         }
 
         // 4. The computed MIME type is the supplied MIME type.
@@ -1010,10 +1050,11 @@ impl Resource<'_> {
         if let Some(supplied_mime_type) = &self.supplied_mime_type {
             self.computed_mime_type = supplied_mime_type.clone();
         }
+        Ok(())
     }
 
     // https://mimesniff.spec.whatwg.org/#sniffing-in-an-audio-or-video-context
-    fn rules_for_sniffing_audio_or_video_specifically(&mut self) {
+    fn rules_for_sniffing_audio_or_video_specifically(&mut self) -> Result<(), ResourceHeaderUnavailable> {
         // 1. If the supplied MIME type is an XML MIME type, the computed MIME type is the supplied MIME type.
         //    Abort these steps.
         // NB: Non-standard but due to the mime type detection algorithm we need this sanity check.
@@ -1021,16 +1062,17 @@ impl Resource<'_> {
             && supplied_mime_type.essence().is_xml()
         {
             self.computed_mime_type = supplied_mime_type.clone();
-            return;
+            return Ok(());
         }
 
         // 2. Let audio-or-video-type-matched be the result of executing the audio or video type pattern matching
         //    algorithm with the resource header as the byte sequence to be matched.
         // 3. If audio-or-video-type-matched is not undefined, the computed MIME type is audio-or-video-type-matched.
         //    Abort these steps.
-        if let Some(matched_type) = match_an_audio_or_video_type_pattern(self.resource_header) {
+        let resource_header = self.resource_header()?;
+        if let Some(matched_type) = match_an_audio_or_video_type_pattern(resource_header) {
             self.computed_mime_type = matched_type;
-            return;
+            return Ok(());
         }
 
         // 4. The computed MIME type is the supplied MIME type.
@@ -1039,10 +1081,11 @@ impl Resource<'_> {
         if let Some(supplied_mime_type) = &self.supplied_mime_type {
             self.computed_mime_type = supplied_mime_type.clone();
         }
+        Ok(())
     }
 
     // https://mimesniff.spec.whatwg.org/#sniffing-in-a-font-context
-    fn rules_for_sniffing_fonts_specifically(&mut self) {
+    fn rules_for_sniffing_fonts_specifically(&mut self) -> Result<(), ResourceHeaderUnavailable> {
         // 1. If the supplied MIME type is an XML MIME type, the computed MIME type is the supplied MIME type.
         //    Abort these steps.
         // NB: Non-standard but due to the mime type detection algorithm we need this sanity check.
@@ -1050,16 +1093,17 @@ impl Resource<'_> {
             && supplied_mime_type.essence().is_xml()
         {
             self.computed_mime_type = supplied_mime_type.clone();
-            return;
+            return Ok(());
         }
 
         // 2. Let font-type-matched be the result of executing the font type pattern matching algorithm with the
         //    resource header as the byte sequence to be matched.
         // 3. If font-type-matched is not undefined, the computed MIME type is font-type-matched.
         //    Abort these steps.
-        if let Some(matched_type) = match_a_font_type_pattern(self.resource_header) {
+        let resource_header = self.resource_header()?;
+        if let Some(matched_type) = match_a_font_type_pattern(resource_header) {
             self.computed_mime_type = matched_type;
-            return;
+            return Ok(());
         }
 
         // 4. The computed MIME type is the supplied MIME type.
@@ -1068,5 +1112,6 @@ impl Resource<'_> {
         if let Some(supplied_mime_type) = &self.supplied_mime_type {
             self.computed_mime_type = supplied_mime_type.clone();
         }
+        Ok(())
     }
 }
