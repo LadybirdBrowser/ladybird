@@ -48,6 +48,8 @@ public:
     // Media is held only this far past the live position, which is twice as far as media captured now is, so that a
     // source whose capture times run ahead can't make the demuxer hold media that would only play much later.
     static constexpr AK::Duration MAXIMUM_TIME_PAST_THE_LIVE_POSITION = PLAYBACK_DELAY + PLAYBACK_DELAY;
+    // While a keyframe is awaited, it is asked for again at most this often.
+    static constexpr AK::Duration KEYFRAME_REQUEST_INTERVAL = AK::Duration::from_milliseconds(500);
 
     // Audio is interleaved 32-bit float PCM in the given specification.
     static NonnullRefPtr<LiveDemuxer> create_for_audio(u64 track_identifier, Audio::SampleSpecification, Utf16String const& label = {});
@@ -98,6 +100,7 @@ private:
     DecoderErrorOr<CodedFrame> get_next_audio_block();
     DecoderErrorOr<CodedFrame> get_next_video_frame();
     void request_keyframe_while_locked();
+    void request_keyframe_again_while_locked();
     void follow_video_format_while_locked(CodecID, ReadonlyBytes data);
     void note_video_size_while_locked(Gfx::IntSize);
     void queue_black_frame_while_locked(MonotonicTime captured_at);
@@ -159,6 +162,7 @@ private:
     // until one has arrived or the track has ended.
     bool m_video_track_is_known { false };
     bool m_keyframe_request_is_pending { false };
+    Optional<MonotonicTime> m_last_keyframe_request_time;
     bool m_enabled { true };
     // The size of the pictures that the latest keyframe started, and of the black frame shown while disabled.
     Optional<Gfx::IntSize> m_video_size;
