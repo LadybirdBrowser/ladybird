@@ -518,7 +518,7 @@ pub(crate) fn place_child(
         return None;
     };
     let PlacedChild {
-        mut geometry,
+        geometry,
         facts_decided_by_parent,
         offset_from_relatively_positioned_inline_ancestors,
         contents_shift,
@@ -539,6 +539,83 @@ pub(crate) fn place_child(
         "a box is placed with fragments handed to it for another box, or after it was left unplaced"
     );
     let physical_contents_shift = pass.frame.offset_to_physical(contents_shift);
+    let node_facts = NodeFacts::new(pass, node);
+    let has_url_clip_path = node_facts.is_box()
+        && !crate::painting::style_queries::kind_is_svg_element_box(node_facts.data().kind.get())
+        && node_facts
+            .computed_values_view_if_styled()
+            .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()));
+    let is_anchor_candidate = node_facts.is_box() && node_facts.is_anchor_candidate();
+    if physical_contents_shift == FfiCssPixelPoint::default()
+        && abspos_layout_inputs.is_none()
+        && !has_url_clip_path
+        && !is_anchor_candidate
+        && fragment_arrival
+            .as_ref()
+            .is_some_and(|root| fragments.can_fast_place_child_root(node, root, placement.containing_block))
+    {
+        let root = fragment_arrival.expect("checked above");
+        let committed_offset = point_add(
+            offset,
+            committed_offset_delta_at_placement(
+                pass,
+                node,
+                facts_decided_by_parent.used_insets,
+                offset_from_relatively_positioned_inline_ancestors,
+            ),
+        );
+        let cells_for_abspos = cells_kept_for_contained_abspos(run, node, || geometry.cells);
+        let line_box_index = resolve_containing_line_box_index(pass, node, containing_line_box_fragment);
+        return Some(fragments.fast_place_child_root(
+            pass,
+            node,
+            root,
+            placement,
+            geometry,
+            facts_decided_by_parent,
+            line_box_index,
+            committed_offset,
+            cells_for_abspos,
+        ));
+    }
+    Some(place_child_slow(
+        run,
+        fragments,
+        node,
+        containing_block,
+        placement,
+        geometry,
+        facts_decided_by_parent,
+        abspos_layout_inputs,
+        offset_from_relatively_positioned_inline_ancestors,
+        offset,
+        containing_line_box_fragment,
+        fragment_arrival,
+        physical_contents_shift,
+        has_url_clip_path,
+        is_anchor_candidate,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn place_child_slow(
+    run: &FormattingContextRun,
+    fragments: &fragment_tree::RunFragmentBuilder,
+    node: Node,
+    containing_block: Node,
+    placement: run_state::BoxPlacement,
+    mut geometry: fragment_tree::FragmentGeometry,
+    facts_decided_by_parent: run_state::FactsDecidedByParent,
+    abspos_layout_inputs: Option<std::sync::Arc<abspos_inputs::AbsposLayoutInputs>>,
+    offset_from_relatively_positioned_inline_ancestors: FfiCssPixelPoint,
+    offset: FfiCssPixelPoint,
+    containing_line_box_fragment: Option<used_values::LineBoxFragmentCoordinate>,
+    fragment_arrival: Option<fragment_tree::RunRootFragment>,
+    physical_contents_shift: FfiCssPixelPoint,
+    has_url_clip_path: bool,
+    is_anchor_candidate: bool,
+) -> fragment_tree::PlacedFragment {
+    let pass = &run.pass;
     let fragment_arrival = if physical_contents_shift == FfiCssPixelPoint::default() {
         fragment_arrival
     } else {
@@ -568,13 +645,7 @@ pub(crate) fn place_child(
         }
         abspos_boxes_placed_with_it.extend(lay_out_pending_abspos_children(run, batch));
     }
-    let node_facts = NodeFacts::new(pass, node);
-    if node_facts.is_box()
-        && !crate::painting::style_queries::kind_is_svg_element_box(node_facts.data().kind.get())
-        && node_facts
-            .computed_values_view_if_styled()
-            .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()))
-    {
+    if has_url_clip_path {
         let metrics = &geometry.cells;
         let collapsed = metrics.uses_collapsing_borders_model();
         svg_formatting_context::lay_out_clip_path_of_css_box(
@@ -595,7 +666,7 @@ pub(crate) fn place_child(
             offset_from_relatively_positioned_inline_ancestors,
         ),
     );
-    let own_anchor_candidate_border_box_rect = (node_facts.is_box() && node_facts.is_anchor_candidate()).then(|| {
+    let own_anchor_candidate_border_box_rect = is_anchor_candidate.then(|| {
         let metrics = &geometry.cells;
         let collapsed = metrics.uses_collapsing_borders_model();
         CssPixelRect {
@@ -617,10 +688,10 @@ pub(crate) fn place_child(
         own_anchor_candidate_border_box_rect,
         physical_contents_shift,
     );
-    Some(fragment_tree::PlacedFragment {
+    fragment_tree::PlacedFragment {
         abspos_boxes_placed_with_it,
         ..placed
-    })
+    }
 }
 
 /// The sizes and box sides `cells_in_run_frame` of `node`, which `run` is placing, where the box may be the containing
