@@ -131,6 +131,15 @@ void LiveDemuxer::push_audio(ReadonlyBytes interleaved_samples, MonotonicTime ca
     m_data_changed.broadcast();
 }
 
+void LiveDemuxer::request_keyframe_again_while_locked()
+{
+    // Each frame that arrives while a keyframe is awaited asks again, in case the request went nowhere, so these are
+    // spaced out.
+    if (m_last_keyframe_request_time.has_value() && MonotonicTime::now() - m_last_keyframe_request_time.value() < KEYFRAME_REQUEST_INTERVAL)
+        return;
+    request_keyframe_while_locked();
+}
+
 void LiveDemuxer::request_keyframe_while_locked()
 {
     if (m_keyframe_request_is_pending)
@@ -139,6 +148,7 @@ void LiveDemuxer::request_keyframe_while_locked()
     if (!event_loop)
         return;
     m_keyframe_request_is_pending = true;
+    m_last_keyframe_request_time = MonotonicTime::now();
     event_loop->deferred_invoke([self = NonnullRefPtr { *this }] {
         {
             MutexLocker locker { self->m_mutex };
@@ -161,7 +171,7 @@ void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, Monotonic
     if (is_too_far_past_the_live_position(captured_at)) {
         // The frames after this one can't be decoded without it.
         m_waiting_for_keyframe = true;
-        request_keyframe_while_locked();
+        request_keyframe_again_while_locked();
         return;
     }
 
@@ -189,10 +199,12 @@ void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, Monotonic
         // Decoding starts from a keyframe whose headers have said what the decoder needs to know, such as the
         // parameter sets that it refers to.
         if (!is_keyframe || !codec_configuration) {
-            request_keyframe_while_locked();
+            request_keyframe_again_while_locked();
             return;
         }
         m_waiting_for_keyframe = false;
+        // The keyframe answered the requests so far, so the next time one is needed, it is asked for at once.
+        m_last_keyframe_request_time.clear();
     }
 
     if (keyframe_size.has_value())

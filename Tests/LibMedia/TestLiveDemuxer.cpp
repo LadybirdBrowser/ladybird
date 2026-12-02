@@ -505,6 +505,41 @@ TEST_CASE(video_is_held_from_the_keyframe_before_the_live_position)
     EXPECT_EQ(second.presentation_timestamp() - first.presentation_timestamp(), milliseconds(100));
 }
 
+TEST_CASE(frames_that_arrive_while_a_keyframe_is_awaited_ask_for_it_now_and_then)
+{
+    Core::EventLoop loop;
+    auto clock = advancing_clock_at(AK::Duration::from_seconds(1));
+    auto demuxer = create_video_demuxer(clock);
+    size_t keyframe_requests = 0;
+    demuxer->on_keyframe_needed = [&] { keyframe_requests++; };
+
+    for (i64 i = 0; i < 5; i++) {
+        push_video_frame(*demuxer, false, MonotonicTime::now());
+        loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+    }
+    EXPECT_EQ(keyframe_requests, 1u);
+}
+
+// A keyframe answers the requests made before it, so one that is needed afterwards is asked for at once.
+TEST_CASE(a_keyframe_needed_after_one_has_arrived_is_asked_for_at_once)
+{
+    Core::EventLoop loop;
+    auto clock = advancing_clock_at(AK::Duration::from_seconds(1));
+    auto demuxer = create_video_demuxer(clock);
+    size_t keyframe_requests = 0;
+    demuxer->on_keyframe_needed = [&] { keyframe_requests++; };
+
+    push_video_frame(*demuxer, false, MonotonicTime::now());
+    loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT_EQ(keyframe_requests, 1u);
+    push_video_frame(*demuxer, true, MonotonicTime::now());
+
+    // A frame captured too far past the live position is dropped, and the frames after it need a new keyframe.
+    push_video_frame(*demuxer, false, MonotonicTime::now() + AK::Duration::from_seconds(10));
+    loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT_EQ(keyframe_requests, 2u);
+}
+
 TEST_CASE(video_that_is_not_read_needs_a_new_keyframe)
 {
     Core::EventLoop loop;
