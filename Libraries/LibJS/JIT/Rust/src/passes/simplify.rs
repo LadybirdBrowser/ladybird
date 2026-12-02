@@ -198,11 +198,15 @@ fn checked_double(graph: &Graph, value: NodeId) -> Option<NodeId> {
 /// all take the double (see `dissolvable_checks()`).
 fn may_stand_for_result(graph: &Graph, value: NodeId) -> bool {
     let check = graph.node(graph.unrefined(value));
-    check.op != Op::CheckInt32
-        || !matches!(
-            graph.node(graph.unrefined(check.inputs[0])).op,
-            Op::BoxFloat64 | Op::Phi | Op::BoxInt32
-        )
+    if check.op != Op::CheckInt32 {
+        return true;
+    }
+    // An inlined callee's return value folds to the box it wraps.
+    let mut checked = graph.unrefined(check.inputs[0]);
+    while graph.node(checked).op == Op::EmptyToUndefined {
+        checked = graph.unrefined(graph.node(checked).inputs[0]);
+    }
+    !matches!(graph.node(checked).op, Op::BoxFloat64 | Op::Phi | Op::BoxInt32)
 }
 
 /// The checks of doubles to be int32 values whose users all take the
