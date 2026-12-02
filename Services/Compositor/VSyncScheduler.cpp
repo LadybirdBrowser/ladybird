@@ -18,6 +18,17 @@
 #    include <CoreGraphics/CoreGraphics.h>
 #    include <CoreVideo/CoreVideo.h>
 #    include <LibCore/EventLoop.h>
+#elif defined(AK_OS_WINDOWS)
+#    include <AK/Atomic.h>
+#    include <AK/AtomicRefCounted.h>
+#    include <AK/NonnullRefPtr.h>
+#    include <AK/RefPtr.h>
+#    include <LibCore/EventLoop.h>
+#    include <LibThreading/Thread.h>
+
+#    include <AK/Windows.h>
+#    include <dxgi.h>
+#    include <wrl/client.h>
 #endif
 
 namespace Compositor {
@@ -340,6 +351,305 @@ OwnPtr<VSyncScheduler> create_vsync_scheduler(Optional<u64> display_id, Function
 {
     if (display_id.has_value()) {
         if (auto scheduler = CVDisplayLinkVSyncScheduler::try_create(*display_id, move(tick_callback)); scheduler)
+            return scheduler;
+    }
+
+    return make<TimerVSyncScheduler>(move(tick_callback));
+}
+
+#elif defined(AK_OS_WINDOWS)
+
+static constexpr auto vsync_thread_idle_stop_delay = AK::Duration::from_milliseconds(250);
+static constexpr auto shortest_vsync_wait = AK::Duration::from_milliseconds(1);
+static constexpr DWORD compositor_clock_timeout_ms = 100;
+
+using WaitForCompositorClockFunction = DWORD(WINAPI*)(UINT, HANDLE const*, DWORD);
+
+static WaitForCompositorClockFunction wait_for_compositor_clock_function()
+{
+    static WaitForCompositorClockFunction const function = []() -> WaitForCompositorClockFunction {
+        auto* dcomp = LoadLibraryExW(L"dcomp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!dcomp)
+            return nullptr;
+#    pragma clang diagnostic push
+#    pragma clang diagnostic ignored "-Wcast-function-type-mismatch"
+        return reinterpret_cast<WaitForCompositorClockFunction>(GetProcAddress(dcomp, "DCompositionWaitForCompositorClock"));
+#    pragma clang diagnostic pop
+    }();
+    return function;
+}
+
+static i64 frame_interval_nanoseconds(double refresh_rate)
+{
+    return static_cast<i64>((1'000'000'000.0 / refresh_rate) + 0.5);
+}
+
+class VSyncThreadState final : public AtomicRefCounted<VSyncThreadState> {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    static RefPtr<VSyncThreadState> create(Function<void(MonotonicTime)>&& tick_callback)
+    {
+        auto state = adopt_ref(*new VSyncThreadState(Core::EventLoop::current_weak()));
+        state->m_stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        state->m_wake_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        state->m_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        if (!state->m_timer)
+            state->m_timer = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+        if (!state->m_stop_event || !state->m_wake_event || !state->m_timer)
+            return nullptr;
+
+        state->m_tick_callback = move(tick_callback);
+        return state;
+    }
+
+    ~VSyncThreadState()
+    {
+        if (m_stop_event)
+            CloseHandle(m_stop_event);
+        if (m_wake_event)
+            CloseHandle(m_wake_event);
+        if (m_timer)
+            CloseHandle(m_timer);
+    }
+
+    void request_tick(double refresh_rate)
+    {
+        m_frame_interval_nanoseconds.store(frame_interval_nanoseconds(refresh_rate));
+        m_last_request_nanoseconds.store(MonotonicTime::now().nanoseconds());
+        if (!m_tick_requested.exchange(true) && m_parked.load())
+            SetEvent(m_wake_event);
+    }
+
+    void stop()
+    {
+        m_invalidated.store(true);
+        m_tick_requested.store(false);
+        SetEvent(m_stop_event);
+    }
+
+    Optional<MonotonicTime> most_recent_tick_time(MonotonicTime now, double refresh_rate) const
+    {
+        auto tick_time_nanoseconds = m_most_recent_tick_time_nanoseconds.load();
+        if (tick_time_nanoseconds == 0 || tick_time_nanoseconds > now.nanoseconds())
+            return {};
+
+        auto age_nanoseconds = now.nanoseconds() - tick_time_nanoseconds;
+        if (age_nanoseconds >= frame_interval_nanoseconds(refresh_rate))
+            return {};
+        return now - AK::Duration::from_nanoseconds(age_nanoseconds);
+    }
+
+    intptr_t run()
+    {
+        int consecutive_early_returns = 0;
+        Optional<MonotonicTime> fallback_tick_time;
+        while (!m_invalidated.load()) {
+            if (!park_while_idle())
+                break;
+
+            auto wait_began = MonotonicTime::now();
+            auto result = wait_for_vertical_blank();
+            if (result == WaitResult::Stopped)
+                break;
+
+            auto frame_time = MonotonicTime::now();
+            auto returned_early = frame_time - wait_began < shortest_vsync_wait;
+            consecutive_early_returns = returned_early ? consecutive_early_returns + 1 : 0;
+            if (result == WaitResult::Failed || consecutive_early_returns > 1) {
+                auto interval = AK::Duration::from_nanoseconds(m_frame_interval_nanoseconds.load());
+                if (fallback_tick_time.has_value() && *fallback_tick_time + interval > wait_began)
+                    fallback_tick_time = *fallback_tick_time + interval;
+                else if (wait_began + interval > frame_time)
+                    fallback_tick_time = wait_began + interval;
+                else
+                    fallback_tick_time = frame_time;
+                if (!sleep_until(*fallback_tick_time))
+                    break;
+                frame_time = *fallback_tick_time;
+            } else {
+                fallback_tick_time = {};
+            }
+
+            tick(frame_time);
+        }
+        return 0;
+    }
+
+private:
+    enum class WaitResult : u8 {
+        VerticalBlank,
+        Failed,
+        Stopped,
+    };
+
+    explicit VSyncThreadState(NonnullRefPtr<Core::WeakEventLoopReference> event_loop)
+        : m_event_loop(move(event_loop))
+    {
+    }
+
+    bool park_while_idle()
+    {
+        for (;;) {
+            if (m_tick_requested.load())
+                return true;
+            if (MonotonicTime::now().nanoseconds() - m_last_request_nanoseconds.load() < vsync_thread_idle_stop_delay.to_nanoseconds())
+                return true;
+
+            m_parked.store(true);
+            if (m_tick_requested.load()) {
+                m_parked.store(false);
+                return true;
+            }
+            HANDLE handles[] = { m_stop_event, m_wake_event };
+            auto result = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+            m_parked.store(false);
+            if (result != WAIT_OBJECT_0 + 1)
+                return false;
+        }
+    }
+
+    WaitResult wait_for_vertical_blank()
+    {
+        if (auto wait_for_compositor_clock = wait_for_compositor_clock_function())
+            return wait_for_compositor_clock_tick(wait_for_compositor_clock);
+        return wait_for_primary_output_vertical_blank();
+    }
+
+    WaitResult wait_for_compositor_clock_tick(WaitForCompositorClockFunction wait_for_compositor_clock)
+    {
+        auto result = wait_for_compositor_clock(1, &m_stop_event, compositor_clock_timeout_ms);
+        if (result == WAIT_OBJECT_0)
+            return WaitResult::Stopped;
+        if (result == WAIT_OBJECT_0 + 1)
+            return WaitResult::VerticalBlank;
+        if (!m_reported_compositor_clock_failure) {
+            m_reported_compositor_clock_failure = true;
+            dbgln("Compositor: Waiting for the compositor clock returned {:#x}, so vsync falls back to the refresh interval while it does", result);
+        }
+        return WaitResult::Failed;
+    }
+
+    WaitResult wait_for_primary_output_vertical_blank()
+    {
+        if (!m_dxgi_factory || !m_dxgi_factory->IsCurrent())
+            find_primary_output();
+        if (!m_primary_output || FAILED(m_primary_output->WaitForVBlank()))
+            return WaitResult::Failed;
+        return WaitResult::VerticalBlank;
+    }
+
+    void find_primary_output()
+    {
+        m_primary_output.Reset();
+        m_dxgi_factory.Reset();
+        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&m_dxgi_factory))))
+            return;
+
+        auto* primary_monitor = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+        Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+        for (UINT adapter_index = 0; SUCCEEDED(m_dxgi_factory->EnumAdapters1(adapter_index, &adapter)); ++adapter_index) {
+            Microsoft::WRL::ComPtr<IDXGIOutput> output;
+            for (UINT output_index = 0; SUCCEEDED(adapter->EnumOutputs(output_index, &output)); ++output_index) {
+                DXGI_OUTPUT_DESC description {};
+                if (SUCCEEDED(output->GetDesc(&description)) && description.Monitor == primary_monitor) {
+                    m_primary_output = move(output);
+                    return;
+                }
+            }
+        }
+    }
+
+    bool sleep_until(MonotonicTime deadline)
+    {
+        auto remaining = deadline - MonotonicTime::now();
+        if (remaining.is_negative() || remaining.is_zero())
+            return !m_invalidated.load();
+
+        LARGE_INTEGER due_time {};
+        due_time.QuadPart = -AK::max<i64>((remaining.to_nanoseconds() + 99) / 100, 1);
+        if (!SetWaitableTimer(m_timer, &due_time, 0, nullptr, nullptr, FALSE))
+            return WaitForSingleObject(m_stop_event, static_cast<DWORD>(remaining.to_milliseconds())) != WAIT_OBJECT_0;
+
+        HANDLE handles[] = { m_stop_event, m_timer };
+        return WaitForMultipleObjects(2, handles, FALSE, INFINITE) == WAIT_OBJECT_0 + 1;
+    }
+
+    void tick(MonotonicTime frame_time)
+    {
+        m_most_recent_tick_time_nanoseconds.store(frame_time.nanoseconds());
+        if (m_invalidated.load() || !m_tick_requested.exchange(false))
+            return;
+
+        m_event_loop->deferred_invoke([state = NonnullRefPtr { *this }, frame_time] {
+            if (!state->m_invalidated.load())
+                state->m_tick_callback(frame_time);
+        });
+    }
+
+    NonnullRefPtr<Core::WeakEventLoopReference> m_event_loop;
+    Function<void(MonotonicTime)> m_tick_callback;
+    Atomic<bool> m_invalidated { false };
+    Atomic<bool> m_tick_requested { false };
+    Atomic<bool> m_parked { false };
+    Atomic<i64> m_last_request_nanoseconds { 0 };
+    Atomic<i64> m_frame_interval_nanoseconds { frame_interval_nanoseconds(60.0) };
+    Atomic<i64> m_most_recent_tick_time_nanoseconds { 0 };
+    HANDLE m_stop_event { nullptr };
+    HANDLE m_wake_event { nullptr };
+    HANDLE m_timer { nullptr };
+
+    bool m_reported_compositor_clock_failure { false };
+    Microsoft::WRL::ComPtr<IDXGIFactory1> m_dxgi_factory;
+    Microsoft::WRL::ComPtr<IDXGIOutput> m_primary_output;
+};
+
+class WindowsVSyncScheduler final : public VSyncScheduler {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    static OwnPtr<WindowsVSyncScheduler> try_create(Function<void(MonotonicTime)>&& tick_callback)
+    {
+        auto state = VSyncThreadState::create(move(tick_callback));
+        if (!state)
+            return nullptr;
+
+        auto thread = Threading::Thread::construct("VSync"sv, [state = NonnullRefPtr { *state }] {
+            return state->run();
+        });
+        thread->start();
+        thread->detach();
+        return adopt_own(*new WindowsVSyncScheduler(state.release_nonnull()));
+    }
+
+    explicit WindowsVSyncScheduler(NonnullRefPtr<VSyncThreadState> state)
+        : m_state(move(state))
+    {
+    }
+
+    virtual ~WindowsVSyncScheduler() override
+    {
+        m_state->stop();
+    }
+
+    virtual void schedule(double refresh_rate) override
+    {
+        m_state->request_tick(refresh_rate);
+    }
+
+    virtual Optional<MonotonicTime> most_recent_tick_time(MonotonicTime now, double refresh_rate) override
+    {
+        return m_state->most_recent_tick_time(now, refresh_rate);
+    }
+
+private:
+    NonnullRefPtr<VSyncThreadState> m_state;
+};
+
+OwnPtr<VSyncScheduler> create_vsync_scheduler(Optional<u64> display_id, Function<void(MonotonicTime)>&& tick_callback)
+{
+    if (display_id.has_value()) {
+        if (auto scheduler = WindowsVSyncScheduler::try_create(move(tick_callback)); scheduler)
             return scheduler;
     }
 
