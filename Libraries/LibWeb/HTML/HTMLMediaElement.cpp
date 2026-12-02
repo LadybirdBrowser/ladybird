@@ -13,6 +13,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Date.h>
 #include <LibJS/Runtime/Promise.h>
 #include <LibMedia/MediaSupport.h>
@@ -53,7 +54,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/TextTrack.h>
-#include <LibWeb/HTML/TextTrackCue.h>
 #include <LibWeb/HTML/TextTrackList.h>
 #include <LibWeb/HTML/TimeRanges.h>
 #include <LibWeb/HTML/TrackEvent.h>
@@ -78,9 +78,33 @@
 namespace Web::HTML {
 
 // NB: The media elements are not to grow.
-static_assert(sizeof(HTMLMediaElement) == 1152);
-static_assert(sizeof(HTMLAudioElement) == 1152);
+static_assert(sizeof(HTMLMediaElement) == 1112);
+static_assert(sizeof(HTMLAudioElement) == 1112);
 static_assert(sizeof(HTMLSourceElement) == 320);
+
+// The tasks that the element queues for its text tracks.
+enum class TextTrackEventTask : u8 {
+    Enter,
+    Exit,
+    CueChange,
+    AddTrack,
+    RemoveTrack,
+};
+
+extern "C" {
+// Defined in Bindings/Rust/src/html/text_track_list.rs.
+void* web_rust_text_track_list_add_text_track(JSVM*, void* list, Bindings::TextTrackKind, FlatPtr label, FlatPtr language);
+void web_rust_text_track_list_time_marches_on(JSVM*, void* list, HTMLMediaElement::TimeMarchesOnReason);
+void web_rust_text_track_list_unset_active_flag_of_cues(void* list);
+
+// Declared in Bindings/Rust/src/html/text_track_list.rs.
+double web_html_media_element_current_playback_position(HTMLMediaElement&);
+bool web_html_media_element_show_poster(HTMLMediaElement&);
+void web_html_media_element_pause_element(HTMLMediaElement&);
+void web_html_media_element_queue_time_update_event_if_due(HTMLMediaElement&);
+void web_html_media_element_text_track_mode_changed(HTMLMediaElement&);
+void web_html_media_element_queue_text_track_event_task(HTMLMediaElement&, TextTrackEventTask, GC::Cell* target, void* other);
+}
 
 class HTMLMediaElement::ActiveVideoSink {
 public:
@@ -269,7 +293,7 @@ void HTMLMediaElement::initialize_element()
 {
     m_audio_tracks = AudioTrackList::create();
     m_video_tracks = VideoTrackList::create(this);
-    m_text_tracks = TextTrackList::create();
+    m_text_tracks = TextTrackList::create(this);
     m_document_observer = DOM::DocumentObserver::create(document());
 
     // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:media-element-82
@@ -392,7 +416,6 @@ void HTMLMediaElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_audio_tracks);
     visitor.visit(m_video_tracks);
     visitor.visit(m_text_tracks);
-    visitor.visit(m_list_of_newly_introduced_cues);
     visitor.visit(m_document_observer);
     visitor.visit(m_media_core.source_candidate);
     visitor.visit(m_media_core.node_before_pointer);
@@ -689,8 +712,7 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         self.time_marches_on(TimeMarchesOnReason::Other);
         return false;
     case Step::UnsetActiveFlagOfCues:
-        for (size_t i = 0; i < self.m_text_tracks->length(); ++i)
-            self.m_text_tracks->item(i)->unset_active_flag_of_cues();
+        web_rust_text_track_list_unset_active_flag_of_cues(self.m_text_tracks.ptr());
         return false;
     case Step::UponCurrentPlaybackPositionPossiblyChanged:
         self.upon_current_playback_position_possibly_changed();
@@ -754,7 +776,7 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         self.set_error(nullptr);
         return false;
     case Step::FireChangeAtTextTracks:
-        self.m_text_tracks->dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::change));
+        self.m_text_tracks->event_target()->dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::change));
         return false;
     }
     VERIFY_NOT_REACHED();
@@ -1161,37 +1183,10 @@ void HTMLMediaElement::update_volume()
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-addtexttrack
-GC::Ref<TextTrack> HTMLMediaElement::add_text_track(Bindings::TextTrackKind kind, Utf16View label, Utf16View language)
+// https://html.spec.whatwg.org/multipage/media.html#dom-media-addtexttrack
+GC::Ref<TextTrack> HTMLMediaElement::add_text_track(Bindings::TextTrackKind kind, Utf16String const& label, Utf16String const& language)
 {
-    // 1. Create a new TextTrack object.
-    auto text_track = TextTrack::create();
-
-    // 2. Create a new text track corresponding to the new object, and set its text track kind to kind, its text track
-    //    label to label, its text track language to language, its text track readiness state to the text track loaded
-    //    state, its text track mode to the text track hidden mode, and its text track list of cues to an empty list.
-    text_track->set_kind(kind);
-    text_track->set_label(label);
-    text_track->set_language(language);
-    text_track->set_readiness_state(TextTrack::ReadinessState::Loaded);
-    text_track->set_mode(TextTrackMode::Hidden);
-
-    // FIXME: 3. Initially, the text track list of cues is not associated with any rules for updating the text track rendering.
-    //    When a text track cue is added to it, the text track list of cues has its rules permanently set accordingly.
-
-    // 4. Add the new text track to the media element's list of text tracks.
-    m_text_tracks->add_track(text_track);
-    text_track->set_media_element(this);
-
-    // 5. Queue a media element task given the media element to fire an event named addtrack at the media element's
-    //    textTracks attribute's TextTrackList object, using TrackEvent, with the track attribute initialized to the new
-    //    text track's TextTrack object.
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(text_track), [](auto& text_track, HTMLMediaElement& self) {
-        auto event = create_track_event(HTML::relevant_realm(self), HTML::EventNames::addtrack, text_track);
-        self.m_text_tracks->dispatch_event(event);
-    }));
-
-    // 6. Return the new TextTrack object.
-    return text_track;
+    return *static_cast<TextTrack*>(web_rust_text_track_list_add_text_track(JS::HostABI::vm_to_abi(vm()), m_text_tracks.ptr(), kind, label.raw_identity(), language.raw_identity()));
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#media-element-load-algorithm
@@ -3342,236 +3337,7 @@ void HTMLMediaElement::dispatch_time_update_event()
 // https://html.spec.whatwg.org/multipage/media.html#time-marches-on
 void HTMLMediaElement::time_marches_on(TimeMarchesOnReason reason)
 {
-    auto current_position = current_playback_position();
-
-    auto for_each_cue_of_hidden_or_showing_text_tracks = [&](auto callback) {
-        for (size_t i = 0; i < m_text_tracks->length(); ++i) {
-            auto text_track = m_text_tracks->item(i);
-            if (text_track->mode() == TextTrackMode::Disabled)
-                continue;
-            for (auto const& cue : text_track->text_track_list_of_cues())
-                callback(cue);
-        }
-    };
-
-    // 1. Let current cues be a list of cues, initialized to contain all the cues of all the hidden or showing text tracks
-    //    of the media element (not the disabled ones) whose start times are less than or equal to the current playback
-    //    position and whose end times are greater than the current playback position.
-    // 2. Let other cues be a list of cues, initialized to contain all the cues of hidden and showing text tracks of the
-    //    media element that are not present in current cues.
-    GC::RootVector<GC::Ref<TextTrackCue>> current_cues;
-    GC::RootVector<GC::Ref<TextTrackCue>> other_cues;
-    for_each_cue_of_hidden_or_showing_text_tracks([&](GC::Ref<TextTrackCue> cue) {
-        if (cue->start_time() <= current_position && cue->end_time() > current_position)
-            current_cues.append(cue);
-        else
-            other_cues.append(cue);
-    });
-
-    // 3. Let last time be the current playback position at the time this algorithm was last run for this media element,
-    //    if this is not the first time it has run.
-    auto last_time = m_time_marches_on_last_time;
-    m_time_marches_on_last_time = current_position;
-
-    // 4. If the current playback position has, since the last time this algorithm was run, only changed through its usual
-    //    monotonic increase during normal playback, then let missed cues be the list of cues in other cues whose start times
-    //    are greater than or equal to last time and whose end times are less than or equal to the current playback position.
-    //    Otherwise, let missed cues be an empty list.
-    GC::RootVector<GC::Ref<TextTrackCue>> missed_cues;
-    if (reason == TimeMarchesOnReason::NormalPlayback && last_time.has_value()) {
-        for (auto const& cue : other_cues) {
-            if (cue->start_time() >= *last_time && cue->end_time() <= current_position)
-                missed_cues.append(cue);
-        }
-    }
-
-    // 5. Remove all the cues in missed cues that are also in the media element's list of newly introduced cues, and then
-    //    empty the element's list of newly introduced cues.
-    missed_cues.remove_all_matching([&](auto const& cue) { return m_list_of_newly_introduced_cues.contains_slow(cue); });
-    m_list_of_newly_introduced_cues.clear();
-
-    // 6. If the time was reached through the usual monotonic increase of the current playback position during normal
-    //    playback, and if the user agent has not fired a timeupdate event at the element in the past 15 to 250ms and is
-    //    not still running event handlers for such an event, then the user agent must queue a media element task given
-    //    the media element to fire an event named timeupdate at the element. (In the other cases, such as explicit seeks,
-    //    relevant events get fired as part of the overall process of changing the current playback position.)
-    if (reason == TimeMarchesOnReason::NormalPlayback && !has_media_flag(DOM::RustFFI::MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER)) {
-        constexpr auto interval = AK::Duration::from_milliseconds(250);
-        auto dispatch_event = true;
-
-        auto now = MonotonicTime::now();
-        if (m_last_time_update_event_time.has_value()) {
-            auto time_since_last_event = now - *m_last_time_update_event_time;
-            dispatch_event = time_since_last_event > interval;
-        }
-
-        if (dispatch_event) {
-            m_last_time_update_event_time = now;
-            queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-                self.dispatch_time_update_event();
-            }));
-        }
-    }
-
-    // 7. If all of the cues in current cues have their text track cue active flag set, none of the cues in other cues have
-    //    their text track cue active flag set, and missed cues is empty, then return.
-    if (all_of(current_cues, [](auto const& cue) { return cue->is_active(); })
-        && !any_of(other_cues, [](auto const& cue) { return cue->is_active(); })
-        && missed_cues.is_empty()) {
-        return;
-    }
-
-    // 8. If the time was reached through the usual monotonic increase of the current playback position during normal playback,
-    //    and there are cues in other cues that have their text track cue pause-on-exit flag set and that either have their
-    //    text track cue active flag set or are also in missed cues, then immediately pause the media element.
-    if (reason == TimeMarchesOnReason::NormalPlayback) {
-        auto should_pause = any_of(other_cues, [&](auto const& cue) {
-            return cue->pause_on_exit() && (cue->is_active() || missed_cues.contains_slow(cue));
-        });
-        if (should_pause)
-            pause_element();
-    }
-
-    // 9. Let events be a list of tasks, initially empty. Each task in this list will be associated with a text track, a
-    //    text track cue, and a time, which are used to sort the list before the tasks are queued.
-    //
-    //    Let affected tracks be a list of text tracks, initially empty.
-    struct CueEvent {
-        Utf16FlyString name;
-        GC::Ref<TextTrackCue> target;
-        double time { 0 };
-
-        void visit_edges(GC::Cell::Visitor& visitor) { visitor.visit(target); }
-    };
-    GC::RootVector<CueEvent> events;
-    GC::RootVector<GC::Ref<TextTrack>> affected_tracks;
-
-    //    When the steps below say to prepare an event named event for a text track cue target with a time time, the user
-    //    agent must run these steps:
-    auto prepare_an_event = [&](Utf16FlyString const& event, GC::Ref<TextTrackCue> target, double time) {
-        // 1. Let track be the text track with which the text track cue target is associated.
-        auto track = target->track();
-        VERIFY(track);
-
-        // 2. Create a task to fire an event named event at target.
-        // 3. Add the newly created task to events, associated with the time time, the text track track, and the text
-        //    track cue target.
-        events.append({ event, target, time });
-
-        // 4. Add track to affected tracks.
-        if (!affected_tracks.contains_slow(GC::Ref { *track }))
-            affected_tracks.append(*track);
-    };
-
-    // 10. For each text track cue in missed cues, prepare an event named enter for the TextTrackCue object with the text
-    //     track cue start time.
-    for (auto const& cue : missed_cues)
-        prepare_an_event(HTML::EventNames::enter, cue, cue->start_time());
-
-    // 11. For each text track cue in other cues that either has its text track cue active flag set or is in missed cues,
-    //     prepare an event named exit for the TextTrackCue object with the later of the text track cue end time and the
-    //     text track cue start time.
-    for (auto const& cue : other_cues) {
-        if (cue->is_active() || missed_cues.contains_slow(cue))
-            prepare_an_event(HTML::EventNames::exit, cue, max(cue->end_time(), cue->start_time()));
-    }
-
-    // 12. For each text track cue in current cues that does not have its text track cue active flag set, prepare an event
-    //     named enter for the TextTrackCue object with the text track cue start time.
-    for (auto const& cue : current_cues) {
-        if (!cue->is_active())
-            prepare_an_event(HTML::EventNames::enter, cue, cue->start_time());
-    }
-
-    // 13. Sort the tasks in events in ascending time order (tasks with earlier times first).
-    //
-    //     Further sort tasks in events that have the same time by the relative text track cue order of the text track cues
-    //     associated with these tasks.
-    //
-    //     Finally, sort tasks in events that have the same time and same text track cue order by placing tasks that fire
-    //     enter events before those that fire exit events.
-    auto text_track_index = [&](TextTrack const& text_track) {
-        for (size_t i = 0; i < m_text_tracks->length(); ++i) {
-            if (m_text_tracks->item(i).ptr() == &text_track)
-                return i;
-        }
-        VERIFY_NOT_REACHED();
-    };
-    auto index_in_text_track_list_of_cues = [&](TextTrackCue const& cue) {
-        auto cues = cue.track()->text_track_list_of_cues();
-        for (size_t i = 0; i < cues.size(); ++i) {
-            if (cues[i].ptr() == &cue)
-                return i;
-        }
-        VERIFY_NOT_REACHED();
-    };
-    quick_sort(events, [&](auto const& a, auto const& b) {
-        if (a.time != b.time)
-            return a.time < b.time;
-        auto a_track_index = text_track_index(*a.target->track());
-        auto b_track_index = text_track_index(*b.target->track());
-        if (a_track_index != b_track_index)
-            return a_track_index < b_track_index;
-        auto a_cue_index = index_in_text_track_list_of_cues(a.target);
-        auto b_cue_index = index_in_text_track_list_of_cues(b.target);
-        if (a_cue_index != b_cue_index)
-            return a_cue_index < b_cue_index;
-        return a.name == HTML::EventNames::enter && b.name == HTML::EventNames::exit;
-    });
-
-    // 14. Queue a media element task given the media element for each task in events, in list order.
-    for (auto& event : events) {
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(event.name), event.target), [](auto& name, auto& target, HTMLMediaElement& self) {
-            target->event_target()->dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), name));
-        }));
-    }
-
-    // 15. Sort affected tracks in the same order as the text tracks appear in the media element's list of text tracks, and
-    //     remove duplicates.
-    quick_sort(affected_tracks, [&](auto const& a, auto const& b) {
-        return text_track_index(a) < text_track_index(b);
-    });
-
-    // 16. For each text track in affected tracks, in the list order, queue a media element task given the media element to
-    //     fire an event named cuechange at the TextTrack object, and, if the text track has a corresponding track element,
-    //     to then fire an event named cuechange at the track element as well.
-    for (auto const& text_track : affected_tracks) {
-        queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(text_track), [](auto& text_track, HTMLMediaElement& self) {
-            text_track->dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::cuechange));
-            if (auto track_element = text_track->track_element())
-                track_element->dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::cuechange));
-        }));
-    }
-
-    // 17. Set the text track cue active flag of all the cues in the current cues, and unset the text track cue active flag
-    //     of all the cues in the other cues.
-    for (auto const& cue : current_cues)
-        cue->set_active(true);
-    for (auto const& cue : other_cues)
-        cue->set_active(false);
-
-    // FIXME: 18. Run the rules for updating the text track rendering of each of the text tracks in affected tracks that are showing,
-    //            providing the text track's text track language as the fallback language if it is not the empty string. For example,
-    //            for text tracks based on WebVTT, the rules for updating the display of WebVTT text tracks.
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#list-of-newly-introduced-cues
-void HTMLMediaElement::add_newly_introduced_cues(ReadonlySpan<GC::Ref<TextTrackCue>> cues)
-{
-    if (cues.is_empty())
-        return;
-
-    // Whenever a text track cue is added to the list of cues of a text track that is in the list of text tracks for a
-    // media element, that cue must be added to the media element's list of newly introduced cues. Whenever a text track
-    // is added to the list of text tracks for a media element, all of the cues in that text track's list of cues must
-    // be added to the media element's list of newly introduced cues.
-    for (auto const& cue : cues)
-        m_list_of_newly_introduced_cues.append(cue);
-
-    // When a media element's list of newly introduced cues has new cues added while the media element's show poster flag
-    // is not set, then the user agent must run the time marches on steps.
-    if (!show_poster())
-        time_marches_on(TimeMarchesOnReason::Other);
+    web_rust_text_track_list_time_marches_on(JS::HostABI::vm_to_abi(vm()), m_text_tracks.ptr(), reason);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#list-of-newly-introduced-cues
@@ -3584,10 +3350,71 @@ void HTMLMediaElement::text_track_cue_or_text_track_removed()
         time_marches_on(TimeMarchesOnReason::Other);
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#pending-text-track-change-notification-flag
-void HTMLMediaElement::text_track_mode_changed()
+double web_html_media_element_current_playback_position(HTMLMediaElement& element)
 {
-    DOM::RustFFI::rust_html_media_text_track_mode_changed(this);
+    return element.current_playback_position();
+}
+
+bool web_html_media_element_show_poster(HTMLMediaElement& element)
+{
+    return element.show_poster();
+}
+
+void web_html_media_element_pause_element(HTMLMediaElement& element)
+{
+    DOM::RustFFI::rust_html_media_pause_element(&element);
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#time-marches-on
+void HTMLMediaElement::queue_time_update_event_if_due()
+{
+    // 6. ...if the user agent has not fired a timeupdate event at the element in the past 15 to 250ms and is not still
+    //    running event handlers for such an event, then the user agent must queue a media element task given the media
+    //    element to fire an event named timeupdate at the element.
+    if (has_media_flag(DOM::RustFFI::MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER))
+        return;
+
+    constexpr auto interval = AK::Duration::from_milliseconds(250);
+    auto now = MonotonicTime::now();
+    if (m_last_time_update_event_time.has_value() && now - *m_last_time_update_event_time <= interval)
+        return;
+
+    m_last_time_update_event_time = now;
+    queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
+        self.dispatch_time_update_event();
+    }));
+}
+
+void web_html_media_element_queue_time_update_event_if_due(HTMLMediaElement& element)
+{
+    element.queue_time_update_event_if_due();
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#pending-text-track-change-notification-flag
+void web_html_media_element_text_track_mode_changed(HTMLMediaElement& element)
+{
+    DOM::RustFFI::rust_html_media_text_track_mode_changed(&element);
+}
+
+void web_html_media_element_queue_text_track_event_task(HTMLMediaElement& element, TextTrackEventTask task, GC::Cell* target, void* other)
+{
+    GC::Ref event_target = static_cast<DOM::EventTarget&>(*target);
+    if (task == TextTrackEventTask::AddTrack || task == TextTrackEventTask::RemoveTrack) {
+        GC::Ref track = *static_cast<TextTrack*>(other);
+        element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, event_target, track), [](auto& task, auto& target, auto& track, HTMLMediaElement& self) {
+            auto const& name = task == TextTrackEventTask::AddTrack ? HTML::EventNames::addtrack : HTML::EventNames::removetrack;
+            target->dispatch_event(create_track_event(HTML::relevant_realm(self), name, track));
+        }));
+        return;
+    }
+    GC::Ptr track_element = static_cast<HTMLTrackElement*>(static_cast<GC::Cell*>(other));
+    element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, event_target, track_element), [](auto& task, auto& target, auto& track_element, HTMLMediaElement& self) {
+        auto const& name = task == TextTrackEventTask::Enter ? HTML::EventNames::enter : task == TextTrackEventTask::Exit ? HTML::EventNames::exit
+                                                                                                                          : HTML::EventNames::cuechange;
+        target->dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), name));
+        if (track_element)
+            track_element->dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::cuechange));
+    }));
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#take-pending-play-promises

@@ -488,7 +488,7 @@ WebIDL::ExceptionOr<void> MediaSource::remove_source_buffer(GC::Ref<SourceBuffer
 
     //        4. For each text track in the SourceBuffer textTracks list, run the following steps:
     while (source_buffer_text_tracks->length() > 0) {
-        GC::Ref text_track = *source_buffer_text_tracks->item(0);
+        auto text_track = source_buffer_text_tracks->item(0);
         auto text_track_mode = text_track->mode();
         auto text_track_was_showing_or_hidden = text_track_mode == HTML::TextTrackMode::Showing || text_track_mode == HTML::TextTrackMode::Hidden;
 
@@ -501,7 +501,7 @@ WebIDL::ExceptionOr<void> MediaSource::remove_source_buffer(GC::Ref<SourceBuffer
         //       list. If the mode attribute on text track was "showing" or "hidden" at the beginning of this removal
         //       step, then this should also trigger TextTrackList [HTML] logic to queue a task to fire an event named
         //       change at the SourceBuffer textTracks list.
-        queue_track_removal_events_at_source_buffer_list(*this, source_buffer_text_tracks, text_track, text_track_was_showing_or_hidden);
+        queue_track_removal_events_at_source_buffer_list(*this, source_buffer_text_tracks->event_target(), text_track, text_track_was_showing_or_hidden);
 
         // 3. Remove text track from the HTMLMediaElement textTracks list.
         media_element_text_tracks->remove_track(text_track);
@@ -511,7 +511,7 @@ WebIDL::ExceptionOr<void> MediaSource::remove_source_buffer(GC::Ref<SourceBuffer
         //       textTracks list. If the mode attribute on text track was "showing" or "hidden" at the beginning of
         //       this removal step, then this should also trigger TextTrackList [HTML] logic to queue a task to fire
         //       an event named change at the HTMLMediaElement textTracks list.
-        queue_track_removal_events_at_media_element_list(media_element, media_element_text_tracks, text_track, text_track_was_showing_or_hidden);
+        queue_track_removal_events_at_media_element_list(media_element, media_element_text_tracks->event_target(), text_track, text_track_was_showing_or_hidden);
     }
 
     // 6. If sourceBuffer is in activeSourceBuffers, then remove sourceBuffer from activeSourceBuffers and queue a task

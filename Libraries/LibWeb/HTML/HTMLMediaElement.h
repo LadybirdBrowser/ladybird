@@ -87,7 +87,6 @@ public:
 
     static constexpr size_t audio_tracks_offset() { return offsetof(HTMLMediaElement, m_audio_tracks); }
     static constexpr size_t video_tracks_offset() { return offsetof(HTMLMediaElement, m_video_tracks); }
-    static constexpr size_t text_tracks_offset() { return offsetof(HTMLMediaElement, m_text_tracks); }
 
     virtual ~HTMLMediaElement() override;
 
@@ -191,10 +190,9 @@ public:
         Other,
     };
     void time_marches_on(TimeMarchesOnReason = TimeMarchesOnReason::NormalPlayback);
+    void queue_time_update_event_if_due();
 
-    void add_newly_introduced_cues(ReadonlySpan<GC::Ref<TextTrackCue>>);
     void text_track_cue_or_text_track_removed();
-    void text_track_mode_changed();
 
     void set_audio_track_enabled(Badge<AudioTrack>, GC::Ptr<HTML::AudioTrack> audio_track, bool);
 
@@ -215,7 +213,7 @@ public:
     void video_sink_ticking_inputs_changed();
     void detach_video_sink_edge();
 
-    GC::Ref<TextTrack> add_text_track(Bindings::TextTrackKind kind, Utf16View label, Utf16View language);
+    GC::Ref<TextTrack> add_text_track(Bindings::TextTrackKind kind, Utf16String const& label, Utf16String const& language);
 
     void update_ready_state();
 
@@ -463,11 +461,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-media-texttracks
     GC::Ptr<TextTrackList> m_text_tracks;
-
-    // https://html.spec.whatwg.org/multipage/media.html#list-of-newly-introduced-cues
-    Vector<GC::Ref<TextTrackCue>> m_list_of_newly_introduced_cues;
-
-    Optional<double> m_time_marches_on_last_time;
 
     // https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
     Optional<DOM::DocumentLoadEventDelayer> m_delaying_the_load_event;

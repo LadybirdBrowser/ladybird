@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/media.html#texttracklist
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface TextTrackList : EventTarget {
     readonly attribute unsigned long length;
     getter TextTrack (unsigned long index);

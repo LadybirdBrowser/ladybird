@@ -461,7 +461,10 @@ void {initialize_constructor}(JSVM*, void* realm, JSObject* constructor);
             )
     if interface.constructors:
         out.write(f"JSCompletion {construct}(JSVM*, JSObject* constructor, JSObject* new_target);\n")
-    if has_cpp_ancestor:
+    # NB: The hooks of a legacy platform object with indexed properties keep the C++ object that a wrapper owns as its
+    #     wrappable alive, so an interface that inherits from one implemented in C++ can have its own indexed
+    #     properties, which the wrappers of the branch below read.
+    if has_cpp_ancestor and not (supports_indexed_properties and indexed_interface is interface):
         if supports_indexed_properties or named_properties is not None:
             raise UnsupportedByRustBindings(
                 f"{interface.path}: {interface.name} supports indexed or named properties and inherits from an "
@@ -498,6 +501,11 @@ constexpr JSHostClass {wrapper_host_class_symbol(interface)} = JS::make_host_cla
 """
             )
     elif named_properties is not None:
+        if has_cpp_ancestor:
+            raise UnsupportedByRustBindings(
+                f"{interface.path}: {interface.name} supports named properties and inherits from an interface "
+                "implemented in C++, which the Rust bindings do not handle yet"
+            )
         write_cpp_named_properties(out, includes, interface, parent_host_class, named_properties, indexed_interface)
     elif not supports_indexed_properties:
         out.write(
@@ -512,6 +520,11 @@ constexpr JSHostClass {wrapper_host_class_symbol(interface)} = JS::make_host_cla
 """
         )
     else:
+        if has_cpp_ancestor and has_indexed_property_setter:
+            raise UnsupportedByRustBindings(
+                f"{interface.path}: {interface.name} has an indexed property setter and inherits from an interface "
+                "implemented in C++, which the Rust bindings do not handle yet"
+            )
         includes.add("LibWeb/Bindings/PlatformObject.h")
         legacy_info = f"{wrapper_name(interface)}_legacy_platform_object_info"
         setter_functions = ""

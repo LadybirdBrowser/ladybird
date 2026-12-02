@@ -218,9 +218,13 @@ pub(crate) mod text_control;
 #[cfg(not(test))]
 pub(crate) mod text_metrics;
 #[cfg(not(test))]
+pub(crate) mod text_track;
+#[cfg(not(test))]
 pub(crate) mod text_track_cue;
 #[cfg(not(test))]
 pub(crate) mod text_track_cue_list;
+#[cfg(not(test))]
+pub(crate) mod text_track_list;
 #[cfg(not(test))]
 pub(crate) mod time_ranges;
 #[cfg(not(test))]
