@@ -2063,9 +2063,9 @@ impl<'pass> TableFormattingContext<'pass> {
     fn compute_outer_content_sizes(&mut self) {
         let basis = self.table_constraints.inline_basis();
         let fixed = self.use_fixed_mode_layout();
-        // Only lengths take part in the outer sizes of a column. A percentage width or max-width is the column's
-        // percentage contribution (https://www.w3.org/TR/css-tables-3/#percentage-contribution) and is resolved
-        // against the assignable table inline size during distribution, not against the containing block.
+        // Only lengths take part in the outer sizes of a column. A percentage width is the column's percentage
+        // contribution (https://www.w3.org/TR/css-tables-3/#percentage-contribution) and is resolved against the
+        // assignable table inline size during distribution, not against the containing block.
         let outer_sizes = |style: StyleValues<'_>| {
             let length_or_zero = |size: &ComputedSize| {
                 if size.is_length() {
@@ -2075,11 +2075,6 @@ impl<'pass> TableFormattingContext<'pass> {
                 }
             };
             let min_size = length_or_zero(style.min_width());
-            let max_size = if style.max_width().is_length() {
-                style.max_width().to_px(basis)
-            } else {
-                CssPixels::from_raw(i32::MAX)
-            };
             let size = length_or_zero(style.width());
             // The outer min-content width of a table-column or table-column-group is max('min-width', 'width').
             // AD-HOC: Like other engines, take only 'min-width' as the minimum in automatic table layout: a column's
@@ -2087,7 +2082,8 @@ impl<'pass> TableFormattingContext<'pass> {
             let min_content_size = if fixed { min_size.max(size) } else { min_size };
             // The outer max-content width of a table-column or table-column-group is
             // max('min-width', min('max-width', 'width')).
-            (min_content_size, min_size.max(max_size.min(size)))
+            // AD-HOC: Like most other engines, ignore a length 'max-width' on a table-column or table-column-group.
+            (min_content_size, min_size.max(size))
         };
         for &range in &self.column_track_ranges {
             let (min_size, max_size) = outer_sizes(self.style(self.column_sizing_box(range)));
@@ -2209,12 +2205,19 @@ impl<'pass> TableFormattingContext<'pass> {
                 self.rows[index].intrinsic_percentage = Self::cell_percentage(style, axis);
             }
         } else {
+            let fixed = self.use_fixed_mode_layout();
             for &range in &self.column_track_ranges {
                 let style = self.style(self.column_sizing_box(range));
-                // Definition of percentage contribution: https://www.w3.org/TR/css-tables-3/#percentage-contribution
-                let has_intrinsic_percentage =
-                    style.max_width().percentage_fraction().is_some() || style.width().percentage_fraction().is_some();
                 let intrinsic_percentage = Self::cell_percentage(style, axis);
+                // https://www.w3.org/TR/css-tables-3/#table-percent-column
+                // percent-column: a column whose any constraint is defined to use a percentage only (with a value
+                // different from 0%)
+                // AD-HOC: Like most other engines, let a 'width' of 0% still size a column in fixed table layout.
+                let has_intrinsic_percentage = if fixed {
+                    style.width().percentage_fraction().is_some()
+                } else {
+                    intrinsic_percentage > 0.0
+                };
                 for index in range.start..range.end {
                     self.columns[index].has_intrinsic_percentage = has_intrinsic_percentage;
                     self.columns[index].intrinsic_percentage = intrinsic_percentage;
