@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<style>
+div { width: 100px; height: 50px; animation: 1s linear 1 paused both; }
+@keyframes tiny { 0.0001% { transform: scale(0.5); } 100% { transform: none; } }
+@keyframes small { 1% { transform: scale(0.5); } 100% { transform: none; } }
+@keyframes almost-final { 0% { transform: none; } 99.9999% { transform: scale(0.5); } }
+#almostFinal { animation-delay: -1s; animation-fill-mode: forwards; }
+</style>
+<div id="tiny" style="animation-name: tiny"></div>
+<div id="small" style="animation-name: small"></div>
+<div id="almostFinal" style="animation-name: almost-final"></div>
+<div id="waapi" style="animation: none"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const animation = waapi.animate([{ offset: 0.000001, transform: "scale(0.5)" }, { transform: "none" }], { duration: 1000, fill: "backwards" });
+        animation.pause();
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            for (const element of [tiny, small, almostFinal, waapi])
+                println(`${element.id}: ${getComputedStyle(element).transform}`);
+            done();
+        }));
+    });
+</script>
