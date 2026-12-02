@@ -44,6 +44,7 @@ use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::is_ascii_whitespace;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
 use crate::html::microsyntaxes::parse_floating_point_number;
+use crate::html::microsyntaxes::parse_non_negative_integer;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::text_control::text_control_core;
@@ -1135,6 +1136,109 @@ impl From<Option<f64>> for InputNumber {
             value: number.unwrap_or(0.0),
         }
     }
+}
+
+/// The number of characters an input element in the Number state is wide: its size attribute, if that is a valid
+/// positive number, or else as many as its min, max and step take when written out as they are, or none.
+fn number_input_size_in_characters(main_thread: &MainThread<'_>, input: NodeRef) -> Option<u32> {
+    if type_state(input) != INPUT_TYPE_STATE_NUMBER {
+        return None;
+    }
+    if let Some(explicit_size) = attribute_units(main_thread, input, "size") {
+        let parsed_size = parse_non_negative_integer(&explicit_size);
+        if let Some(parsed_size) = parsed_size
+            && parsed_size > 0
+            && parsed_size <= 2147483647
+        {
+            return Some(parsed_size);
+        }
+    }
+
+    let minimum = attribute_units(main_thread, input, "min");
+    let maximum = attribute_units(main_thread, input, "max");
+    let step = attribute_units(main_thread, input, "step");
+    let (Some(minimum), Some(maximum)) = (minimum, maximum) else {
+        return None;
+    };
+    let is_any = |text: &[u16]| {
+        text.len() == 3
+            && text
+                .iter()
+                .zip(b"any")
+                .all(|(&unit, &letter)| unit < 0x80 && (unit as u8).to_ascii_lowercase() == letter)
+    };
+    if step.as_deref().is_some_and(is_any) {
+        return None;
+    }
+
+    // An invalid step, e.g. "garbage", falls back to the default step rather than reading as an exponent form.
+    let uses_exponent = |text: &[u16]| {
+        is_valid_floating_point_number(text)
+            && text
+                .iter()
+                .any(|&unit| unit == u16::from(b'e') || unit == u16::from(b'E'))
+    };
+    if uses_exponent(&minimum) || uses_exponent(&maximum) || step.as_deref().is_some_and(uses_exponent) {
+        return None;
+    }
+
+    let mut integer_columns: u32 = 1;
+    let mut fractional_columns: u32 = 0;
+    let mut include_number = |mut text: &[u16]| {
+        if !is_valid_floating_point_number(text) {
+            return false;
+        }
+        let Some(value) = parse_floating_point_number(text).filter(|value| value.is_finite()) else {
+            return false;
+        };
+        // Zero takes one column, however it's written, e.g. -0 or 0.000.
+        if value == 0.0 {
+            return true;
+        }
+
+        let negative = text.first() == Some(&u16::from(b'-'));
+        if negative {
+            text = &text[1..];
+        }
+        let point = text
+            .iter()
+            .position(|&unit| unit == u16::from(b'.'))
+            .unwrap_or(text.len());
+        let leading_zeros = text[..point]
+            .iter()
+            .take_while(|&&unit| unit == u16::from(b'0'))
+            .count();
+        let integer = &text[leading_zeros..point];
+        let fraction = if point < text.len() { &text[point + 1..] } else { &[] };
+
+        let integer_digits = integer.len().max(1);
+        integer_columns = integer_columns.max(integer_digits as u32 + u32::from(negative));
+        fractional_columns = fractional_columns.max(fraction.len() as u32);
+        true
+    };
+
+    if !include_number(&minimum) || !include_number(&maximum) {
+        return None;
+    }
+    if step.as_deref().is_none_or(|step| !include_number(step)) {
+        include_number(&[u16::from(b'1')]);
+    }
+    Some(integer_columns + fractional_columns + u32::from(fractional_columns > 0))
+}
+
+/// The number of characters `input`, an input element, is wide, as number_input_size_in_characters() works it out,
+/// or 0 if it has none, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_input_number_size_in_characters(input: &NodeCell) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    number_input_size_in_characters(&main_thread, input).unwrap_or(0)
 }
 
 /// The minimum of `input`, an input element, for C++.
