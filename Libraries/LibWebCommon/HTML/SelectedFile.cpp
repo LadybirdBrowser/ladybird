@@ -11,16 +11,32 @@
 
 namespace Web::HTML {
 
-SelectedFile::SelectedFile(Utf16String name, ByteBuffer contents)
+SelectedFile::SelectedFile(Utf16String name, ByteBuffer contents, Optional<i64> last_modified)
     : m_name(move(name))
     , m_file_or_contents(move(contents))
+    , m_last_modified(last_modified)
 {
 }
 
-SelectedFile::SelectedFile(Utf16String name, IPC::File file)
+SelectedFile::SelectedFile(Utf16String name, IPC::File file, Optional<i64> last_modified)
     : m_name(move(name))
     , m_file_or_contents(move(file))
+    , m_last_modified(last_modified)
 {
+}
+
+Optional<i64> SelectedFile::last_modified_time_of_file(int fd)
+{
+    auto status = Core::File::fstat(fd);
+    if (status.is_error())
+        return {};
+#if defined(AK_OS_MACOS)
+    return UnixDateTime::from_unix_timespec(status.value().st_mtimespec).milliseconds_since_epoch();
+#elif !defined(AK_OS_WINDOWS)
+    return UnixDateTime::from_unix_timespec(status.value().st_mtim).milliseconds_since_epoch();
+#else
+    return UnixDateTime::from_seconds_since_epoch(status.value().st_mtime).milliseconds_since_epoch();
+#endif
 }
 
 static Variant<IPC::File, ByteBuffer> copy_file_or_contents(SelectedFile const& other)
@@ -37,6 +53,7 @@ static Variant<IPC::File, ByteBuffer> copy_file_or_contents(SelectedFile const& 
 SelectedFile::SelectedFile(SelectedFile const& other)
     : m_name(other.name())
     , m_file_or_contents(copy_file_or_contents(other))
+    , m_last_modified(other.m_last_modified)
 {
 }
 
@@ -45,6 +62,7 @@ SelectedFile& SelectedFile::operator=(SelectedFile const& other)
     if (&other != this) {
         m_name = other.m_name;
         m_file_or_contents = copy_file_or_contents(other);
+        m_last_modified = other.m_last_modified;
     }
 
     return *this;
@@ -63,6 +81,7 @@ ErrorOr<void> IPC::encode(Encoder& encoder, Web::HTML::SelectedFile const& file)
 {
     TRY(encoder.encode(file.name()));
     TRY(encoder.encode(file.file_or_contents()));
+    TRY(encoder.encode(file.last_modified()));
     return {};
 }
 
@@ -71,6 +90,7 @@ ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
 {
     auto name = TRY(decoder.decode<Utf16String>());
     auto file_or_contents = TRY((decoder.decode<Variant<IPC::File, ByteBuffer>>()));
+    auto last_modified = TRY(decoder.decode<Optional<i64>>());
 
     ByteBuffer contents;
 
@@ -81,5 +101,5 @@ ErrorOr<Web::HTML::SelectedFile> IPC::decode(Decoder& decoder)
         contents = move(file_or_contents.get<ByteBuffer>());
     }
 
-    return Web::HTML::SelectedFile { move(name), move(contents) };
+    return Web::HTML::SelectedFile { move(name), move(contents), last_modified };
 }

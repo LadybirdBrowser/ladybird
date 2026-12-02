@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<input id="input" type="file" accept=".bin" />
+<script src="./include.js"></script>
+<script>
+    promiseTest(async () => {
+        const input = document.getElementById("input");
+        await new Promise(resolve => {
+            input.addEventListener("change", resolve, { once: true });
+            internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+            input.showPicker();
+        });
+
+        const file = input.files[0];
+        println(`${file.name}: lastModified ${file.lastModified}, size ${file.size}`);
+    });
+</script>

@@ -34,6 +34,8 @@
 #include <LibCore/File.h>
 #include <LibCore/MappedFile.h>
 #include <LibCore/Process.h>
+#include <LibCore/StandardPaths.h>
+#include <LibCore/System.h>
 #include <LibCore/Timer.h>
 #include <LibDiff/Format.h>
 #include <LibDiff/Generator.h>
@@ -1109,6 +1111,7 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
         bool add_txt_files = accepted_file_types.filters.is_empty();
         bool add_cpp_files = false;
         bool add_svg_files = false;
+        [[maybe_unused]] bool add_bin_files = false;
 
         for (auto const& filter : accepted_file_types.filters) {
             filter.visit(
@@ -1122,6 +1125,8 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
                 [&](Web::HTML::FileFilter::Extension const& extension) {
                     if (extension.value == "cpp"sv)
                         add_cpp_files = true;
+                    if (extension.value == "bin"sv)
+                        add_bin_files = true;
                 });
         }
 
@@ -1145,6 +1150,25 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
 
         if (add_svg_files)
             selected_files.empend("icon.svg"_utf16, MUST(ByteBuffer::copy(R"(<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="green"/></svg>)"sv.bytes())));
+
+#if !defined(AK_OS_WINDOWS)
+        // A file on disk, for its modification time, and a new one for each pick, since views run in parallel.
+        if (add_bin_files) {
+            static size_t pick_count = 0;
+            auto directory = LexicalPath::join(Core::StandardPaths::tempfile_directory(), ByteString::formatted("ladybird-test-web-{}-{}", Core::System::getpid(), ++pick_count));
+            MUST(Core::System::mkdir(directory.string(), 0700));
+            auto path = LexicalPath::join(directory.string(), "old.bin"sv);
+            auto file = MUST(Core::File::open(path.string(), Core::File::OpenMode::Write | Core::File::OpenMode::MustBeNew));
+            MUST(file->write_until_depleted("\x81\x00\x44\xfe"sv.bytes()));
+            file->close();
+
+            struct timespec times[2] = { { 1443210987, 123'000'000 }, { 1443210987, 123'000'000 } };
+            MUST(Core::System::utimensat(AT_FDCWD, path.string(), times, 0));
+            selected_files.append(MUST(WebView::create_selected_file(path.string())));
+            MUST(Core::System::unlink(path.string()));
+            MUST(Core::System::rmdir(path.dirname()));
+        }
+#endif
 
         view.file_picker_closed(move(selected_files));
     };

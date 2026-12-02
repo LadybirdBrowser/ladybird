@@ -673,8 +673,7 @@ void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, Multi
         if (mime_type == "application/octet-stream"sv || mime_type.starts_with("extra/"sv))
             mime_type = {};
 
-        // FIXME: Fill in other fields (e.g. last_modified).
-        auto file = FileAPI::File::create(contents, file_name, Utf16String::from_ascii_without_validation(mime_type.bytes()));
+        auto file = FileAPI::File::create(contents, file_name, Utf16String::from_ascii_without_validation(mime_type.bytes()), selected_file.last_modified());
         files->add_file(file);
     }
 
