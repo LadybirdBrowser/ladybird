@@ -468,6 +468,9 @@ where
     /// that a row it commits as it was copies no chunk a published generation shares.
     pub(crate) fn begin_paintable_row_recommit(&mut self, id: NodeSlotId) {
         // The row's stamps are deliberately kept; the commit diff stamps what actually changed.
+        if self.arena.committed_side_data(id).fragment_ownership.is_none() {
+            return;
+        }
         let filter = self.arena.committed_side_data_mut(id).fragment_ownership.take();
         if filter.is_some() {
             self.arena
@@ -1239,7 +1242,11 @@ impl LayoutNodeArena {
         row: NodeSlotId,
         inputs: crate::painting::paint_order_plan::PaintOrderInputs,
     ) -> bool {
-        std::mem::replace(&mut self.committed_side_data_mut(row).order_inputs, inputs) != inputs
+        if self.committed_side_data(row).order_inputs == inputs {
+            return false;
+        }
+        self.committed_side_data_mut(row).order_inputs = inputs;
+        true
     }
 
     pub(crate) fn committed_side_data(&self, id: NodeSlotId) -> &CommittedSideData {

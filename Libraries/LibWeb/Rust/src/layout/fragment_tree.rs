@@ -892,6 +892,7 @@ pub(crate) struct LinkChange {
     pub(crate) content_size_change: Option<(FfiCssPixelSize, FfiCssPixelSize)>,
     pub(crate) scrollable_overflow_changed: bool,
     pub(crate) had_scrollable_overflow: bool,
+    pub(crate) paint_order_link_inputs_changed: bool,
 }
 
 impl LinkChange {
@@ -987,6 +988,12 @@ impl FragmentLink {
                 .then_some((previous_content_size, content_size)),
             scrollable_overflow_changed: previous_scrollable_overflow != fragment.scrollable_overflow,
             had_scrollable_overflow: previous_scrollable_overflow.has_scrollable_overflow,
+            paint_order_link_inputs_changed: previous.is_none_or(|previous| {
+                previous.placement.containing_block != self.placement.containing_block
+                    || previous.placement.hidden_by_collapsed_columns() != self.placement.hidden_by_collapsed_columns()
+                    || previous.fragment.collapsed_table_borders().is_some()
+                        != fragment.collapsed_table_borders().is_some()
+            }),
         }
     }
 }
