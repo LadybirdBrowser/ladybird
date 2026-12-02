@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+body { margin: 0; font: 16px/20px sans-serif; }
+.outer { display: flex; flex-direction: column; height: 600px; outline: 1px solid gray; }
+.minh { display: flex; flex-direction: column; min-height: 600px; outline: 1px solid gray; }
+.mid { display: flex; flex-direction: column; flex-grow: 1; }
+.grid { display: grid; grid-template-rows: 5fr auto 6fr; flex-grow: 1; }
+.grid > div { background: lightblue; }
+</style>
+<div class="outer"><div class="grid" id="a"><div>row 1</div><div>row 2</div></div></div>
+<div class="minh"><div class="grid" id="b"><div>row 1</div><div>row 2</div></div></div>
+<div class="minh"><div class="mid"><div class="grid" id="c"><div>row 1</div><div>row 2</div></div></div></div>
+<pre id="out"></pre>
+<script>
+out.textContent = [..."abc"].map(id => { const g = document.getElementById(id);
+  return id + ": grid height " + Math.round(g.getBoundingClientRect().height) + ", rows " + getComputedStyle(g).gridTemplateRows.split(" ").map(v => Math.round(parseFloat(v))).join(" "); }).join("\n");
+</script>
+<script>
+    test(() => println(document.getElementById("out").textContent));
+</script>
