@@ -80,6 +80,7 @@ enum class CompletionType : u8 {
     Timer,
     Socket,
     PipeNotifier,
+    WaitableNotifier,
     Signal,
 };
 
@@ -276,6 +277,13 @@ struct EventLoopPipeNotifier final : CompletionPacket {
     bool pipe_read_is_pending { false };
 };
 
+struct EventLoopWaitableNotifier final : CompletionPacket {
+    Notifier* notifier;
+    HANDLE object { nullptr };
+    OwnHandle wait_packet;
+    bool wait_packet_associated { false };
+};
+
 struct EventLoopProcess {
     AK_ALLOC_WITH_KMALLOC;
 
@@ -347,6 +355,9 @@ struct ThreadData {
     // activation has been handled, so that it activates again only if there is still something to read, as a poll()
     // would report.
     Vector<EventLoopPipeNotifier*, 8> pipe_notifiers_to_rearm;
+
+    HashMap<Notifier*, NonnullOwnPtr<EventLoopWaitableNotifier>> waitable_notifiers;
+    Vector<EventLoopWaitableNotifier*, 8> waitable_notifiers_to_rearm;
 
     // Owns the timer allocations; ids stay valid until unregister_timer even after a one-shot timer fires.
     HashMap<intptr_t, NonnullOwnPtr<EventLoopTimer>> timers;
@@ -596,9 +607,10 @@ static void handle_socket_poll_completion(ThreadData& thread_data, ThreadEventQu
     }
 }
 
+static constexpr ULONG file_mode_information = 16;
+
 static bool handle_is_overlapped(HANDLE handle)
 {
-    constexpr ULONG file_mode_information = 16;
     constexpr ULONG synchronous_io_alert = 0x10;
     constexpr ULONG synchronous_io_nonalert = 0x20;
 
@@ -607,6 +619,21 @@ static bool handle_is_overlapped(HANDLE handle)
     NTSTATUS status = g_system.NtQueryInformationFile(handle, &io_status, &mode, sizeof(mode), file_mode_information);
     VERIFY(NT_SUCCESS(status));
     return !(mode & (synchronous_io_alert | synchronous_io_nonalert));
+}
+
+static bool handle_is_not_a_file(HANDLE handle)
+{
+    IO_STATUS_BLOCK io_status {};
+    ULONG mode = 0;
+    return g_system.NtQueryInformationFile(handle, &io_status, &mode, sizeof(mode), file_mode_information) == STATUS_OBJECT_TYPE_MISMATCH;
+}
+
+static void wait_for_waitable_object(ThreadData& thread_data, EventLoopWaitableNotifier& notifier_data)
+{
+    VERIFY(!notifier_data.wait_packet_associated);
+    NTSTATUS status = g_system.NtAssociateWaitCompletionPacket(notifier_data.wait_packet.handle, thread_data.iocp.handle, notifier_data.object, &notifier_data, NULL, 0, 0, NULL);
+    VERIFY(NT_SUCCESS(status));
+    notifier_data.wait_packet_associated = true;
 }
 
 static void read_pipe_until_readable(EventLoopPipeNotifier& notifier_data)
@@ -683,6 +710,13 @@ static void handle_completion(ThreadData& thread_data, OVERLAPPED_ENTRY const& e
         thread_data.pipe_notifiers_to_rearm.append(notifier_data);
         return;
     }
+    if (packet->type == CompletionType::WaitableNotifier) {
+        auto* notifier_data = static_cast<EventLoopWaitableNotifier*>(packet);
+        notifier_data->wait_packet_associated = false;
+        event_queue.post_event(notifier_data->notifier, Core::Event::Type::NotifierActivation);
+        thread_data.waitable_notifiers_to_rearm.append(notifier_data);
+        return;
+    }
     VERIFY_NOT_REACHED();
 }
 
@@ -715,6 +749,10 @@ size_t EventLoopImplementationWindows::pump(PumpMode pump_mode)
     for (auto* notifier_data : thread_data->pipe_notifiers_to_rearm)
         read_pipe_until_readable(*notifier_data);
     thread_data->pipe_notifiers_to_rearm.clear();
+
+    for (auto* notifier_data : thread_data->waitable_notifiers_to_rearm)
+        wait_for_waitable_object(*thread_data, *notifier_data);
+    thread_data->waitable_notifiers_to_rearm.clear();
 
     OVERLAPPED_ENTRY entries[completion_entry_count];
     ULONG entries_removed = 0;
@@ -834,14 +872,42 @@ static void unregister_pipe_notifier(ThreadData& thread_data, NonnullOwnPtr<Even
     cancel_pipe_read(*notifier_data);
 }
 
+static void register_waitable_notifier(ThreadData& thread_data, Notifier& notifier)
+{
+    VERIFY(!has_flag(notifier.type(), NotificationType::Write));
+
+    auto notifier_data = make<EventLoopWaitableNotifier>();
+    notifier_data->type = CompletionType::WaitableNotifier;
+    notifier_data->notifier = &notifier;
+    notifier_data->object = to_handle(notifier.fd());
+    NTSTATUS status = g_system.NtCreateWaitCompletionPacket(&notifier_data->wait_packet.handle, GENERIC_READ | GENERIC_WRITE, NULL);
+    VERIFY(NT_SUCCESS(status));
+    wait_for_waitable_object(thread_data, *notifier_data);
+    thread_data.waitable_notifiers.set(&notifier, move(notifier_data));
+}
+
+static void unregister_waitable_notifier(ThreadData& thread_data, NonnullOwnPtr<EventLoopWaitableNotifier> notifier_data)
+{
+    if (notifier_data->wait_packet_associated) {
+        NTSTATUS status = g_system.NtCancelWaitCompletionPacket(notifier_data->wait_packet.handle, TRUE);
+        VERIFY(NT_SUCCESS(status));
+    }
+    thread_data.waitable_notifiers_to_rearm.remove_first_matching([&](auto* entry) { return entry == notifier_data.ptr(); });
+}
+
 void EventLoopManagerWindows::register_notifier(Notifier& notifier)
 {
     auto* thread_data = ThreadData::the();
-    if (thread_data->socket_notifiers.contains(&notifier) || thread_data->pipe_notifiers.contains(&notifier))
+    if (thread_data->socket_notifiers.contains(&notifier) || thread_data->pipe_notifiers.contains(&notifier) || thread_data->waitable_notifiers.contains(&notifier))
         return;
 
-    if (!System::is_socket(notifier.fd()) && GetFileType(to_handle(notifier.fd())) == FILE_TYPE_PIPE)
+    auto* handle = to_handle(notifier.fd());
+    if (System::is_socket(notifier.fd()))
+        register_socket_notifier(*thread_data, notifier);
+    else if (GetFileType(handle) == FILE_TYPE_PIPE)
         register_pipe_notifier(*thread_data, notifier);
+    else if (handle_is_not_a_file(handle))
+        register_waitable_notifier(*thread_data, notifier);
     else
         register_socket_notifier(*thread_data, notifier);
 }
@@ -854,6 +920,8 @@ void EventLoopManagerWindows::unregister_notifier(Notifier& notifier)
 
     if (auto notifier_data = thread_data->pipe_notifiers.take(&notifier); notifier_data.has_value())
         unregister_pipe_notifier(*thread_data, notifier_data.release_value());
+    else if (auto waitable_notifier_data = thread_data->waitable_notifiers.take(&notifier); waitable_notifier_data.has_value())
+        unregister_waitable_notifier(*thread_data, waitable_notifier_data.release_value());
     else if (auto socket = thread_data->socket_notifiers.take(&notifier); socket.has_value())
         unregister_socket_notifier(*thread_data, notifier, **socket);
 }
