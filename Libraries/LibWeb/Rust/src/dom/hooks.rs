@@ -654,6 +654,9 @@ pub struct ElementStepHooks {
     pub media_buffered_ahead: unsafe extern "C" fn(element: RawNodeRef) -> MediaBufferedAhead,
     /// See [`set_media_error`].
     pub set_media_error: unsafe extern "C" fn(element: RawNodeRef, code: u8, message: usize),
+    /// See [`script_step`].
+    pub script_step:
+        unsafe extern "C" fn(element: RawNodeRef, step: ScriptStep, node: RawNullableNodeRef, string: usize) -> bool,
     /// See [`image_step`].
     pub image_step:
         unsafe extern "C" fn(node: RawNodeRef, step: ImageStep, string: usize, other: RawNullableNodeRef) -> f64,
@@ -2044,6 +2047,89 @@ pub(crate) fn media_buffered_ahead(main_thread: &mut MainThread<'_>, element: No
 pub(crate) fn set_media_error(main_thread: &mut MainThread<'_>, element: NodeRef, code: u8, message: usize) {
     // SAFETY: The callback is called on the main thread with a live element, and the caller keeps the string alive.
     unsafe { (hooks(main_thread).element_steps.set_media_error)(element, code, message) }
+}
+
+/// A step that C++ takes for a script element, whose parser document, preparation-time document, script text and result
+/// C++ keeps, see [`script_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScriptStep {
+    /// Whether the element is in the shadow tree of a use element, or of an element in such a tree.
+    IsInAUseElementShadowTree,
+    /// Sets the parser document of the element to the node, or to null.
+    /// https://html.spec.whatwg.org/multipage/scripting.html#parser-document
+    SetParserDocument,
+    /// Prepares the script text of the element, and answers whether that threw no exception. Runs script.
+    /// https://www.w3.org/TR/trusted-types/#prepare-script-text
+    PrepareScriptText,
+    /// Whether the script text of the element is the empty string.
+    ScriptTextIsEmpty,
+    /// Whether the element has a src content attribute, or for an SVG script element, an href attribute.
+    HasSourceAttribute,
+    /// Whether the string is a JavaScript MIME type essence match.
+    /// https://mimesniff.spec.whatwg.org/#javascript-mime-type-essence-match
+    IsJavaScriptMimeTypeEssenceMatch,
+    /// Whether the string, with leading and trailing ASCII whitespace stripped, is a JavaScript MIME type essence
+    /// match.
+    IsJavaScriptMimeTypeEssenceMatchOnceStripped,
+    /// Sets the preparation-time document of the element to the node.
+    /// https://html.spec.whatwg.org/multipage/scripting.html#preparation-time-document
+    SetPreparationTimeDocument,
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-n-noscript
+    IsScriptingDisabled,
+    /// Whether the Should element's inline behavior be blocked by Content Security Policy? algorithm returns "Blocked"
+    /// for the element, "script" and its script text.
+    InlineBehaviorIsBlockedByContentSecurityPolicy,
+    /// Queues an element task on the DOM manipulation task source given the element to fire an event named error at
+    /// it.
+    QueueErrorEventTask,
+    /// Whether the value of the src attribute of the element is the empty string.
+    SourceAttributeIsEmpty,
+    /// Runs steps 5 to 11 of preparing the element, which has a src attribute: encoding-parses its URL, and where that
+    /// does not fail, delays the load event and fetches the script. Answers false where the URL is failure.
+    FetchExternalScript,
+    /// Creates a classic script from the script text of the element, and marks the element as ready given it.
+    CreateInlineClassicScript,
+    /// Fetches an inline module script graph from the script text of the element.
+    FetchInlineModuleScriptGraph,
+    /// Creates an import map parse result from the script text of the element, and marks the element as ready given
+    /// it.
+    CreateImportMapParseResult,
+    /// Appends the element to the set of scripts that will execute as soon as possible of its preparation-time
+    /// document.
+    AppendToScriptsThatWillExecuteAsSoonAsPossible,
+    /// Appends the element to the list of scripts that will execute in order as soon as possible of its
+    /// preparation-time document.
+    AppendToScriptsThatWillExecuteInOrderAsSoonAsPossible,
+    /// Appends the element to the list of scripts that will execute when its parser document has finished parsing.
+    AppendToScriptsThatWillExecuteWhenParsingHasFinished,
+    /// Sets the pending parsing-blocking script of the parser document of the element to the element.
+    SetPendingParsingBlockingScript,
+    /// https://html.spec.whatwg.org/multipage/dom.html#block-rendering
+    BlockRendering,
+    /// Whether the result of the element is "uninitialized".
+    ResultIsUninitialized,
+    /// Whether the parser document of the element has a style sheet that is blocking scripts.
+    ParserDocumentHasAStyleSheetThatIsBlockingScripts,
+    /// Executes the script element. Runs script.
+    /// https://html.spec.whatwg.org/multipage/scripting.html#execute-the-script-element
+    ExecuteScript,
+}
+
+/// Runs `step` for `element`, a script element, with `node` and `string`, a borrowed string, as `step` says, and
+/// answers what the step asks, or false.
+///
+/// Can allocate. Runs no script but where the step says so.
+#[inline]
+pub(crate) fn script_step(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    step: ScriptStep,
+    node: Option<NodeRef>,
+    string: usize,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with live nodes and a live string.
+    unsafe { (hooks(main_thread).element_steps.script_step)(element, step, node.into(), string) }
 }
 
 /// Runs `step` for `element`, which `source`, a source element, affects, and returns whether the step holds, for a step

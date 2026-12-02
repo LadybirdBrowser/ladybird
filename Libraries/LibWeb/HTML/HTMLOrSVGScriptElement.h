@@ -40,16 +40,18 @@ class HTMLOrSVGScriptElement {
 public:
     virtual ~HTMLOrSVGScriptElement() = default;
 
-    bool is_force_async() const { return m_force_async; }
-    bool is_ready_to_be_parser_executed() const { return m_ready_to_be_parser_executed; }
+    bool is_force_async() const { return has_script_flag(DOM::RustFFI::SCRIPT_FORCE_ASYNC); }
+    bool is_ready_to_be_parser_executed() const { return has_script_flag(DOM::RustFFI::SCRIPT_READY_TO_BE_PARSER_EXECUTED); }
     bool is_parser_inserted() const { return !!m_parser_document; }
 
     void set_parser_document(Badge<XMLDocumentBuilder, HTMLParser>, DOM::Document& document) { m_parser_document = &document; }
-    void set_force_async(Badge<XMLDocumentBuilder, HTMLParser>, bool force_async) { m_force_async = force_async; }
-    void set_already_started(Badge<XMLDocumentBuilder, HTMLParser>, bool already_started) { m_already_started = already_started; }
+    void set_force_async(Badge<XMLDocumentBuilder, HTMLParser>, bool force_async) { set_script_flag(DOM::RustFFI::SCRIPT_FORCE_ASYNC, force_async); }
+    void set_already_started(Badge<XMLDocumentBuilder, HTMLParser>, bool already_started) { set_script_flag(DOM::RustFFI::SCRIPT_ALREADY_STARTED, already_started); }
     void prepare_script(Badge<XMLDocumentBuilder, HTMLParser>) { prepare_script(); }
 
     void execute_script();
+
+    static bool rust_script_step(DOM::Node*, DOM::RustFFI::ScriptStep, DOM::Node*, size_t string);
     void stop_delaying_document_load_event(Badge<DOM::Document>) { m_document_load_event_delayer.clear(); }
 
     void set_source_line_number(Badge<HTMLParser>, size_t source_line_number) { m_source_line_number = source_line_number; }
@@ -84,15 +86,15 @@ public:
     virtual DOM::Element const& as_element() const = 0;
 
 protected:
-    enum class ScriptType {
-        Null,
-        Classic,
-        Module,
-        ImportMap,
+    enum class ScriptType : u8 {
+        Null = DOM::RustFFI::SCRIPT_TYPE_NULL,
+        Classic = DOM::RustFFI::SCRIPT_TYPE_CLASSIC,
+        Module = DOM::RustFFI::SCRIPT_TYPE_MODULE,
+        ImportMap = DOM::RustFFI::SCRIPT_TYPE_IMPORT_MAP,
     };
 
-    ScriptType script_type() const { return m_script_type; }
-    void set_force_async(bool force_async) { m_force_async = force_async; }
+    ScriptType script_type() const { return static_cast<ScriptType>(m_script_core.script_type); }
+    void set_force_async(bool force_async) { set_script_flag(DOM::RustFFI::SCRIPT_FORCE_ASYNC, force_async); }
 
     void script_element_attribute_changed(Utf16FlyString const& name);
     void script_element_children_changed(DOM::Node::ChildrenChangedMetadata const&);
@@ -123,8 +125,20 @@ private:
 
     // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
     void prepare_script();
+    ScriptFetchOptions prepare_script_fetch_options();
+    bool fetch_external_script();
+    void fetch_inline_module_script();
 
     void begin_delaying_document_load_event(DOM::Document&);
+
+    bool has_script_flag(u8 flag) const { return m_script_core.flags & flag; }
+    void set_script_flag(u8 flag, bool value)
+    {
+        if (value)
+            m_script_core.flags |= flag;
+        else
+            m_script_core.flags &= ~flag;
+    }
 
     struct ResultState {
         struct Uninitialized { };
@@ -142,23 +156,13 @@ private:
     // https://html.spec.whatwg.org/multipage/scripting.html#preparation-time-document
     GC::Ptr<DOM::Document> m_preparation_time_document;
 
-    // https://html.spec.whatwg.org/multipage/scripting.html#script-force-async
-    bool m_force_async { true };
-
-    // https://html.spec.whatwg.org/multipage/scripting.html#already-started
-    bool m_already_started { false };
-
-    // https://html.spec.whatwg.org/multipage/scripting.html#concept-script-external
-    bool m_from_an_external_file { false };
-
-    // https://html.spec.whatwg.org/multipage/scripting.html#ready-to-be-parser-executed
-    bool m_ready_to_be_parser_executed { false };
-
-    // https://html.spec.whatwg.org/multipage/scripting.html#concept-script-type
-    ScriptType m_script_type { ScriptType::Null };
-
-    // https://html.spec.whatwg.org/multipage/scripting.html#steps-to-run-when-the-result-is-ready
-    Function<void()> m_steps_to_run_when_the_result_is_ready;
+    // NB: The force async, already started, from an external file and ready to be parser-executed flags, the type and
+    //     the steps to run when the result is ready. See Rust/src/html/script.rs.
+    DOM::RustFFI::ScriptCore m_script_core {
+        .flags = DOM::RustFFI::SCRIPT_INITIAL_FLAGS,
+        .script_type = DOM::RustFFI::SCRIPT_TYPE_NULL,
+        .steps_to_run_when_the_result_is_ready = DOM::RustFFI::SCRIPT_READY_STEPS_NONE,
+    };
 
     // https://html.spec.whatwg.org/multipage/scripting.html#concept-script-result
     Result m_result { ResultState::Uninitialized {} };
