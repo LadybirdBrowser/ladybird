@@ -102,6 +102,7 @@ enum class ActionID {
     ShowControls,
     HideControls,
     ToggleMediaLoopState,
+    ToggleMediaStatistics,
     EnterFullscreen,
     ExitFullscreen,
     EnterPictureInPicture,

@@ -335,6 +335,11 @@ static NonnullRefPtr<Menu> create_media_context_menu(RemoteView& view, ContextMe
     auto loop_action = Action::create_checkable("Loop"sv, ActionID::ToggleMediaLoopState, send(ContextMenuMediaAction::ToggleLoop));
     loop_action->set_checked(media.is_looping);
     menu->add_action(move(loop_action));
+    if (media.is_video && Application::settings().config_variable_as_bool(WebView::ConfigVariableID::ShowAdvancedDebugMenu)) {
+        auto statistics_action = Action::create_checkable("Statistics"sv, ActionID::ToggleMediaStatistics, send(ContextMenuMediaAction::ToggleStatistics));
+        statistics_action->set_checked(media.is_showing_statistics);
+        menu->add_action(move(statistics_action));
+    }
     menu->add_separator();
     if (media.is_picture_in_picture)
         menu->add_action(Action::create("Exit Picture in Picture"sv, ActionID::ExitPictureInPicture, send(ContextMenuMediaAction::TogglePictureInPicture)));

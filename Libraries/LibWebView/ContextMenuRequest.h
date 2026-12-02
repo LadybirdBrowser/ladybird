@@ -53,6 +53,7 @@ enum class ContextMenuMediaAction : u8 {
     ToggleMute,
     ToggleControls,
     ToggleLoop,
+    ToggleStatistics,
     TogglePictureInPicture,
     ToggleFullscreen,
 };
