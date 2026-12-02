@@ -624,7 +624,7 @@ fn emit_saved_registers(out: &mut String, abi: X86_64Abi, space_above: i64) {
 fn emit_restored_registers(out: &mut String, fmt: ObjectFormat, abi: X86_64Abi) {
     let mut restore = |register| {
         w!(out, "    pop {register}");
-        if fmt == ObjectFormat::Elf {
+        if fmt != ObjectFormat::Coff {
             w!(out, "    .cfi_restore {register}");
         }
     };
@@ -695,11 +695,9 @@ pub(crate) fn generate(program: &Program, options: &CompileOptions) -> String {
 }
 
 fn generate_exit_point(out: &mut String, fmt: ObjectFormat, abi: X86_64Abi) {
-    // Shared exit path: restore callee-saved registers and return.
-    // Keep this at the end of the proc so its CFI state does not affect
-    // later handler PCs. Mach-O's assembler rejects epilogue CFI directives,
-    // and x86_64 Windows unwinders recognize epilogues by instruction pattern,
-    // so only emit explicit epilogue annotations for ELF.
+    // Shared exit path: restore callee-saved registers and return. Keep this at the end of the proc so its CFI state
+    // does not affect later handler PCs. x86_64 Windows unwinders recognize epilogues by instruction pattern, so COFF
+    // has no explicit epilogue annotations.
     w!(out, ".Lexit:");
     if abi.is_win64() {
         w!(out, "    add rsp, {WIN64_STACK_ALLOCATION}");
@@ -708,7 +706,7 @@ fn generate_exit_point(out: &mut String, fmt: ObjectFormat, abi: X86_64Abi) {
     }
     emit_restored_registers(out, fmt, abi);
     w!(out, "    pop rbp");
-    if matches!(fmt, ObjectFormat::Elf) {
+    if fmt != ObjectFormat::Coff {
         w!(out, "    .cfi_restore rbp");
         w!(out, "    .cfi_def_cfa rsp, 8");
     }
@@ -788,14 +786,12 @@ fn generate_wasm_exit_point(out: &mut String, program: &Program, fmt: ObjectForm
     w!(out, "    lea rsp, [rbp - {}]", frame_links_size + saved_registers_size);
     emit_restored_registers(out, fmt, X86_64Abi::SysV);
     if frame_links_size != 0 {
-        if matches!(fmt, ObjectFormat::Elf) {
-            // The frame gives up its links here, so its address comes from `fp`, which handlers have restored to it.
-            w!(out, "    .cfi_def_cfa rbp, 16");
-        }
+        // The frame gives up its links here, so its address comes from `fp`, which handlers have restored to it.
+        w!(out, "    .cfi_def_cfa rbp, 16");
         w!(out, "    mov rsp, rbp");
     }
     w!(out, "    pop rbp");
-    if matches!(fmt, ObjectFormat::Elf) {
+    if fmt != ObjectFormat::Coff {
         w!(out, "    .cfi_restore rbp");
         w!(out, "    .cfi_def_cfa rsp, 8");
     }

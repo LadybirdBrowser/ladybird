@@ -345,6 +345,13 @@ impl MachineProgram {
             self.global_symbol(&format!("{prefix}_{suffix}"))
         }
     }
+
+    /// A Mach-O linker divides code at every label that has a symbol and is not an alternate entry, and gives each
+    /// part an entry of its own in the unwind table, which leaves the handlers without the interpreter's unwind
+    /// information.
+    pub(crate) fn has_alternate_entries(&self) -> bool {
+        self.target.object_format == crate::ObjectFormat::MachO
+    }
 }
 
 impl MachineProgram {
