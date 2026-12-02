@@ -24,6 +24,7 @@
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
+#include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -592,4 +593,23 @@ TEST_CASE(a_body_records_its_sizes_in_its_response_before_its_end_reaches_the_ag
         return;
     EXPECT_EQ(recorded->sizes[0].encoded_size, 3u);
     EXPECT_EQ(recorded->sizes[0].decoded_size, 4u);
+}
+
+TEST_CASE(cancelling_an_incremental_read_from_outside_any_script_closes_the_stream)
+{
+    Core::EventLoop event_loop;
+    install_font_plugin();
+    auto& realm = create_test_document()->relevant_settings_object().realm();
+    GC::Ptr<Web::Streams::ReadableStream> stream;
+    GC::Ptr<Web::Streams::ReadableStreamDefaultReader> reader;
+    {
+        Web::HTML::TemporaryExecutionContext execution_context { realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        auto channel = FetchByteChannel::create({ .low = 16, .high = 64 }, adopt_ref(*new IgnoringProducerSink));
+        auto body = Web::Fetch::Fetching::create_body_from_channel(realm, nullptr, *channel);
+        stream = body->stream();
+        reader = MUST(stream->get_a_reader());
+    }
+
+    Web::Fetch::Infrastructure::cancel_incremental_read(*reader);
+    EXPECT(stream->is_closed());
 }

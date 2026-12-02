@@ -199,6 +199,9 @@ GC::Ref<Body> byte_sequence_as_body(JS::Realm& realm, ReadonlyBytes bytes)
 
 void cancel_incremental_read(Streams::ReadableStreamDefaultReader& reader)
 {
+    // Closing the stream resolves the reader's promises, which needs an execution context, and the user cancels a
+    // download from outside any script.
+    HTML::TemporaryExecutionContext const execution_context { reader.closed_promise_realm(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     reader.cancel({});
 }
 
