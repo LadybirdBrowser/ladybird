@@ -27,7 +27,8 @@ use super::constants::{
 };
 use super::gl_string::{utf8_bytes, utf16_string_from_gl_string};
 use super::state::{
-    Binding, ContextState, RenderingContext, Version, VertexAttribValueType, WebGLVersion, drawing_buffer_dimension,
+    Binding, ContextState, RenderingContext, Version, VertexAttribPointerKind, VertexAttribValueType, WebGLVersion,
+    drawing_buffer_dimension,
 };
 use super::types::Float32List;
 use super::web_gl_active_info::WebGLActiveInfo;
@@ -1441,8 +1442,11 @@ impl<V: Version> RenderingContext<V> {
             program_handle = handle;
         }
 
+        // NB: GL refuses to change the program while transform feedback is active and not paused.
+        if !self.transform_feedback_activity(|activity| activity.is_active_and_unpaused()) {
+            self.current_program.set(program);
+        }
         self.proxy.use_program(program_handle);
-        self.current_program.set(program);
         Ok(())
     }
 
@@ -1540,7 +1544,9 @@ impl<V: Version> RenderingContext<V> {
             return Ok(());
         }
 
-        self.note_attribute_buffer_binding(cx.vm(), index);
+        if self.gl_accepts_vertex_attrib_pointer(size, r#type, stride, offset, VertexAttribPointerKind::Float) {
+            self.note_attribute_buffer_binding(cx.vm(), index);
+        }
         self.proxy
             .vertex_attrib_pointer(index, size, r#type, normalized, stride, offset);
         Ok(())
