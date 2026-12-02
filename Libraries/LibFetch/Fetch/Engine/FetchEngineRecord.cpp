@@ -565,8 +565,7 @@ void FetchEngineRecords::control_network_transport(Command::TransportControl con
 
     control.operation.visit(
         [&](Command::TransportControl::StopTransport) { handle->stop(); },
-        [&](Command::TransportControl::ReleaseNavigationHold) { delivery_gate->release_hold(); },
-        [&](Command::TransportControl::ReleaseNavigationHoldUpTo const& release) { delivery_gate->release_hold_up_to(release.byte_count); });
+        [&](Command::TransportControl::ReleaseNavigationHold) { delivery_gate->release_hold(); });
 }
 
 void FetchEngineRecords::remove(Badge<FetchEngineRecord>, FetchId fetch_id)

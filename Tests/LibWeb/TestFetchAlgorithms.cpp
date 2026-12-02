@@ -1085,16 +1085,14 @@ TEST_CASE(an_adopted_navigation_body_posts_its_controls_to_the_executor_that_ado
     // Change the agent's current executor after adoption, before the queued adoption command runs.
     auto replacement_commands = harness.record_commands();
     adopted.response->resume_body_delivery();
-    adopted.response->release_navigation_hold_up_to(512);
     EXPECT(Web::HTML::stop_body_delivery(NonnullRefPtr { adopted.handle() }));
     EXPECT_EQ(adopted.settled->steps, (Vector<ByteString> { "Transferred navigation response was stopped" }));
 
     harness.run_queued_invocations();
     EXPECT(replacement_commands->steps.is_empty());
     auto release = adopted.describe(TransportControl::ReleaseNavigationHold {});
-    auto release_up_to = adopted.describe(TransportControl::ReleaseNavigationHoldUpTo { .byte_count = 512 });
     auto stop = adopted.describe(TransportControl::StopTransport {});
-    EXPECT_EQ(adopted.commands->steps, (Vector<ByteString> { "navigation body adopted", release, release_up_to, stop }));
+    EXPECT_EQ(adopted.commands->steps, (Vector<ByteString> { "navigation body adopted", release, stop }));
 }
 
 static Requests::RequestTimingInfo finished_timing_info(i64 microseconds)

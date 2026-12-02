@@ -43,7 +43,7 @@ TEST_CASE(commands_round_trip_their_payloads)
     modified_request.cookie = "a=b";
     modified_request.body = MUST(ByteBuffer::copy("modified"sv.bytes()));
     commands.append(Command::ResolveNetworkInterception { .fetch_id = FetchId(10), .continuation_id = ContinuationId(11), .decision = move(modified_request) });
-    commands.append(Command::TransportControl { .transport_id = TransportId(8), .operation = Command::TransportControl::ReleaseNavigationHoldUpTo { .byte_count = 4096 } });
+    commands.append(Command::TransportControl { .transport_id = TransportId(8), .operation = Command::TransportControl::ReleaseNavigationHold {} });
 
     Vector<u64> seen_ids;
     for (auto& command : commands) {
@@ -73,7 +73,7 @@ TEST_CASE(commands_round_trip_their_payloads)
                 seen_ids.append(resolve.fetch_id.value());
             },
             [&](Command::TransportControl const& control) {
-                EXPECT_EQ(control.operation.get<Command::TransportControl::ReleaseNavigationHoldUpTo>().byte_count, 4096u);
+                EXPECT(control.operation.has<Command::TransportControl::ReleaseNavigationHold>());
                 seen_ids.append(control.transport_id.value());
             },
             [&](Command::NavigationBodyAdopted const&) { FAIL("no navigation body was adopted"); },

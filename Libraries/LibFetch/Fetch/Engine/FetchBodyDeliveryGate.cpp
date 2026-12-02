@@ -86,14 +86,6 @@ FetchBodyDeliveryGate::DeliveryResult FetchBodyDeliveryGate::did_deliver(u64 byt
     return DeliveryResult::Accepted;
 }
 
-void FetchBodyDeliveryGate::release_hold_up_to(u64 byte_count)
-{
-    if (m_hold_allowance == unbounded)
-        return;
-    m_hold_allowance = max(m_hold_allowance, m_delivered_byte_count + byte_count);
-    apply_to_transport();
-}
-
 void FetchBodyDeliveryGate::release_hold()
 {
     m_hold_allowance = unbounded;
@@ -117,13 +109,6 @@ void FetchBodyDeliveryGate::detach_transport()
 {
     m_terminated = true;
     m_transport = nullptr;
-}
-
-void FetchBodyDeliveryGate::release_transport()
-{
-    if (auto transport = exchange(m_transport, nullptr))
-        transport->pause_body_delivery();
-    m_terminated = true;
 }
 
 void FetchBodyDeliveryGate::apply_to_transport()

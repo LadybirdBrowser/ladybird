@@ -33,8 +33,6 @@ public:
     [[nodiscard]] Optional<Requests::RequestTransferLeaseKey> const& transfer_lease() const { return m_request->transfer_lease(); }
     [[nodiscard]] ByteString const& http_version() const { return m_request->http_version(); }
 
-    [[nodiscard]] bool has_file_backed_response_body() const;
-
     virtual void resume_body_delivery_up_to(u64 byte_count) override;
     virtual void pause_body_delivery() override;
     virtual void stop() override;
@@ -48,7 +46,6 @@ public:
     void post_stop();
     [[nodiscard]] bool is_stop_requested() const { return m_stop_requested; }
     void post_release_navigation_hold();
-    void post_release_navigation_hold_up_to(u64 byte_count);
 
     // Runs in the first post_stop(), unless it was taken before.
     void set_on_stop_requested(Function<void()>);

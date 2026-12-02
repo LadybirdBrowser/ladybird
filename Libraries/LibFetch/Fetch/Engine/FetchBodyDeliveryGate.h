@@ -53,17 +53,12 @@ public:
     // Delivery consumes both allowances; a delivery past them is reported to the transport and rejected.
     [[nodiscard]] DeliveryResult did_deliver(u64 byte_count);
 
-    // Permits this many further bytes from the current delivery point.
-    void release_hold_up_to(u64 byte_count);
     void release_hold();
 
     void consumer_cancelled();
 
     // A detached transport is never touched again.
     void detach_transport();
-
-    // Pauses the transport and detaches it.
-    void release_transport();
 
     void grant_credit(u64 byte_count);
 

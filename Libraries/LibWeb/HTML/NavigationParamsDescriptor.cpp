@@ -58,17 +58,17 @@ static RefPtr<Fetch::Infrastructure::Request> create_navigation_request_from_des
     return request;
 }
 
-// Reports the WebDriver BiDi event that ends an adopted navigation response, unless a download has taken it over.
-static GC::Ref<GC::Function<void(Optional<StringView>)>> network_navigation_response_observer(LocalNavigable& navigable, Fetch::Infrastructure::Response& response, RefPtr<Fetch::Infrastructure::FetchTimingInfo> timing_info, Optional<JsonObject> network_response, RefPtr<NavigationResponseNetworkEventState> network_response_state)
+// Reports the WebDriver BiDi event that ends an adopted navigation response, once.
+static GC::Ref<GC::Function<void(Optional<StringView>)>> network_navigation_response_observer(LocalNavigable& navigable, Fetch::Infrastructure::Response& response, RefPtr<Fetch::Infrastructure::FetchTimingInfo> timing_info, Optional<JsonObject> network_response)
 {
     auto observed_navigable = network_response.has_value() ? GC::Weak<LocalNavigable> { navigable } : GC::Weak<LocalNavigable> {};
 
     // NB: Observing its navigable must not keep the navigable alive.
-    return GC::create_function(GC::Heap::the(), GC::captures(NonnullRefPtr { response }, move(observed_navigable), move(timing_info), move(network_response), move(network_response_state)), [](auto& response, auto& observed_navigable, auto& timing_info, auto& network_response, auto& network_response_state, Optional<StringView> error) {
-        if (!network_response.has_value() || !observed_navigable || network_response_state->owner != NavigationResponseNetworkEventState::Owner::Renderer)
+    return GC::create_function(GC::Heap::the(), GC::captures(NonnullRefPtr { response }, move(observed_navigable), move(timing_info), move(network_response)), [](auto& response, auto& observed_navigable, auto& timing_info, auto& network_response, Optional<StringView> error) {
+        if (!network_response.has_value() || !observed_navigable)
             return;
-        network_response_state->owner = NavigationResponseNetworkEventState::Owner::Completed;
-        WebDriver::BiDi::network_navigation_response_finished(*observed_navigable, *network_response, *response, timing_info, error);
+        auto finished_network_response = network_response.release_value();
+        WebDriver::BiDi::network_navigation_response_finished(*observed_navigable, finished_network_response, *response, timing_info, error);
     });
 }
 
@@ -85,7 +85,7 @@ static GC::Ptr<GC::Function<void(Fetch::Engine::Event::TransportActivity::Activi
     });
 }
 
-static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_response_from_descriptor(JS::Realm& realm, LocalNavigable& navigable, NavigationResponseDescriptor descriptor, RefPtr<Fetch::Infrastructure::FetchTimingInfo> timing_info, RefPtr<NavigationResponseNetworkEventState> network_response_state)
+static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_response_from_descriptor(JS::Realm& realm, LocalNavigable& navigable, NavigationResponseDescriptor descriptor, RefPtr<Fetch::Infrastructure::FetchTimingInfo> timing_info)
 {
     auto response = Fetch::Infrastructure::Response::create();
     response->set_url_list(move(descriptor.url_list));
@@ -101,7 +101,7 @@ static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_r
         auto const& handle = descriptor.body.get<NavigationResponseBodyHandle>();
         Requests::RequestTransferLeaseKey transfer_lease { handle.request_server_client_id, handle.request_server_request_id };
         auto network_response = descriptor.webdriver_bidi_network_response.is_object() ? Optional<JsonObject>(descriptor.webdriver_bidi_network_response.as_object()) : Optional<JsonObject> {};
-        auto on_network_settled = network_navigation_response_observer(navigable, response, timing_info, move(network_response), move(network_response_state));
+        auto on_network_settled = network_navigation_response_observer(navigable, response, timing_info, move(network_response));
         auto report_network_activity = devtools_navigation_response_reporter(navigable, handle.devtools_request_id);
         auto body_view = Fetch::Fetching::adopt_navigation_response_body(realm, response, handle.request_server_top_level_site, transfer_lease, timing_info, on_network_settled, report_network_activity);
         if (!body_view) {
@@ -146,11 +146,7 @@ ErrorOr<NavigationParamsVariant> create_navigation_params_from_descriptor(JS::Re
     RefPtr<Fetch::Infrastructure::FetchTimingInfo> fetch_timing_info;
     if (params.fetch_timing_info.has_value())
         fetch_timing_info = create_navigation_fetch_timing_info_from_descriptor(*params.fetch_timing_info);
-    auto network_response = params.response.webdriver_bidi_network_response;
-    RefPtr<NavigationResponseNetworkEventState> network_response_state;
-    if (network_response.is_object())
-        network_response_state = adopt_ref(*new NavigationResponseNetworkEventState);
-    auto response = TRY(create_navigation_response_from_descriptor(realm, navigable, move(params.response), fetch_timing_info, network_response_state));
+    auto response = TRY(create_navigation_response_from_descriptor(realm, navigable, move(params.response), fetch_timing_info));
     GC::Ptr<Environment> reserved_environment;
     if (params.reserved_environment.has_value()) {
         reserved_environment = Environment::create(
@@ -179,8 +175,6 @@ ErrorOr<NavigationParamsVariant> create_navigation_params_from_descriptor(JS::Re
         params.user_involvement);
     navigation_params->fetch_timing_info = fetch_timing_info;
     navigation_params->environment_id = move(params.environment_id);
-    navigation_params->webdriver_bidi_network_response = move(network_response);
-    navigation_params->webdriver_bidi_network_response_state = move(network_response_state);
     navigation_params->agent_cluster_id = params.agent_cluster_id;
     navigation_params->agent_cluster_is_origin_keyed = params.agent_cluster_is_origin_keyed;
     navigation_params->agent_cluster_cross_origin_isolation_mode = params.agent_cluster_cross_origin_isolation_mode;
