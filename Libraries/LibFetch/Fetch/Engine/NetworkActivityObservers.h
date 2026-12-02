@@ -13,7 +13,7 @@
 #include <AK/RefPtr.h>
 #include <AK/Span.h>
 #include <LibFetch/Fetch/Engine/NetworkConfiguration.h>
-#include <LibFetch/Fetch/Engine/NetworkInterception.h>
+#include <LibWebCommon/Fetch/Engine/NetworkInterception.h>
 
 namespace Web::Fetch::Engine {
 

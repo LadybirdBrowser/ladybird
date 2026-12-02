@@ -11,9 +11,6 @@
 #include <AK/WeakPtr.h>
 #include <LibFetch/Fetch/Engine/FetchByteChannel.h>
 #include <LibFetch/Fetch/Engine/FetchExecutor.h>
-#include <LibFetch/Fetch/Engine/Ids.h>
-#include <LibFetch/Fetch/Engine/NetworkActivity.h>
-#include <LibFetch/Fetch/Engine/NetworkInterception.h>
 #include <LibFetch/Fetch/Infrastructure/FetchControlBlock.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/Fetch/Infrastructure/NetworkObservation.h>
@@ -28,6 +25,9 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
 #include <LibWeb/HTML/StructuredSerializeTypes.h>
+#include <LibWebCommon/Fetch/Engine/Ids.h>
+#include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
+#include <LibWebCommon/Fetch/Engine/NetworkInterception.h>
 
 namespace Web::Fetch::Infrastructure {
 

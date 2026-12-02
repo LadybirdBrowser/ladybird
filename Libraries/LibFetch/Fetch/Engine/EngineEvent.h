@@ -11,11 +11,11 @@
 #include <AK/Variant.h>
 #include <LibFetch/ContentSecurityPolicy/RequestViolation.h>
 #include <LibFetch/Fetch/Engine/BodyPresentation.h>
-#include <LibFetch/Fetch/Engine/FetchTimingSeed.h>
-#include <LibFetch/Fetch/Engine/Ids.h>
-#include <LibFetch/Fetch/Engine/NetworkActivity.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibWebCommon/Fetch/Engine/FetchTimingSeed.h>
+#include <LibWebCommon/Fetch/Engine/Ids.h>
+#include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
 #include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::Fetch::Engine::Event {

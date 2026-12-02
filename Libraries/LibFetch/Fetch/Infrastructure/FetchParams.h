@@ -11,13 +11,13 @@
 #include <AK/Weakable.h>
 #include <LibFetch/Export.h>
 #include <LibFetch/Fetch/Engine/FetchBodyDeliveryGate.h>
-#include <LibFetch/Fetch/Engine/Ids.h>
 #include <LibFetch/Fetch/Infrastructure/FetchControlBlock.h>
-#include <LibFetch/Fetch/Infrastructure/FetchControllerToken.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibGC/HoldsNoCellEdges.h>
+#include <LibWebCommon/Fetch/Engine/Ids.h>
+#include <LibWebCommon/Fetch/Infrastructure/FetchControllerToken.h>
 #include <LibWebCommon/FileAPI/SerializedBlobURLEntry.h>
 #include <LibWebCommon/Loader/LoaderConfigSnapshot.h>
 #include <LibWebCommon/Page/PageId.h>

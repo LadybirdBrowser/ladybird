@@ -11,9 +11,9 @@
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <LibFetch/Fetch/Engine/BodyIntent.h>
-#include <LibFetch/Fetch/Engine/FetchTimingSeed.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibGC/HoldsNoCellEdges.h>
+#include <LibWebCommon/Fetch/Engine/FetchTimingSeed.h>
 
 namespace Web::Fetch::Infrastructure {
 

@@ -14,7 +14,6 @@
 #include <AK/Utf16String.h>
 #include <LibCore/EventReceiver.h>
 #include <LibCore/ImmutableBytes.h>
-#include <LibFetch/Fetch/Engine/Ids.h>
 #include <LibFetch/Fetch/Engine/NetworkLoadRequest.h>
 #include <LibFetch/Fetch/Engine/NetworkLoader.h>
 #include <LibGC/Function.h>
@@ -28,6 +27,7 @@
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Fetch/Engine/Ids.h>
 #include <LibWebCommon/Loader/NavigatorCompatibilityMode.h>
 
 namespace Web {

@@ -14,12 +14,12 @@
 #include <LibFetch/ContentSecurityPolicy/FetchIntegration.h>
 #include <LibFetch/Export.h>
 #include <LibFetch/Fetch/Engine/FetchEngineRecord.h>
-#include <LibFetch/Fetch/Engine/Ids.h>
 #include <LibFetch/Fetch/Infrastructure/NetworkPartitionKey.h>
 #include <LibHTTP/Cookie/IncludeCredentials.h>
 #include <LibHTTP/Forward.h>
 #include <LibRequests/RequestTransferLease.h>
 #include <LibURL/Forward.h>
+#include <LibWebCommon/Fetch/Engine/Ids.h>
 
 namespace Web::Fetch::Engine {
 

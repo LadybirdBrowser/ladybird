@@ -31,7 +31,6 @@
 #include <LibCore/Promise.h>
 #include <LibCore/SharedVersion.h>
 #include <LibDevTools/DevToolsDelegate.h>
-#include <LibFetch/Fetch/Engine/NetworkActivity.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Cursor.h>
 #include <LibGfx/Forward.h>
@@ -43,6 +42,7 @@
 #include <LibRequests/NetworkError.h>
 #include <LibURL/Origin.h>
 #include <LibWebCommon/Bindings/Navigation.h>
+#include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestPriority.h>
 #include <LibWebCommon/Forward.h>
 #include <LibWebCommon/HTML/ActivateTab.h>

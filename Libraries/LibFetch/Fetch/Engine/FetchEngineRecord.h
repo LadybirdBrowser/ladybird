@@ -25,11 +25,11 @@
 #include <LibFetch/Fetch/Engine/EngineEventSink.h>
 #include <LibFetch/Fetch/Engine/FetchBodyDeliveryGate.h>
 #include <LibFetch/Fetch/Engine/FetchByteChannel.h>
-#include <LibFetch/Fetch/Engine/Ids.h>
-#include <LibFetch/Fetch/Engine/NetworkActivity.h>
 #include <LibFetch/Fetch/Engine/NetworkActivityObservers.h>
 #include <LibFetch/Fetch/Engine/NetworkLoader.h>
 #include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
+#include <LibWebCommon/Fetch/Engine/Ids.h>
+#include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
 
 namespace Web::Fetch::Infrastructure {
 

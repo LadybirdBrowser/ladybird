@@ -11,8 +11,8 @@
 #include <AK/String.h>
 #include <AK/Vector.h>
 #include <LibFetch/Export.h>
-#include <LibFetch/Fetch/Engine/FetchTimingSeed.h>
 #include <LibRequests/Forward.h>
+#include <LibWebCommon/Fetch/Engine/FetchTimingSeed.h>
 #include <LibWebCommon/Fetch/Infrastructure/ConnectionTimingInfo.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
 #include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>

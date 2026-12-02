@@ -15,7 +15,7 @@
 #include <AK/Vector.h>
 #include <LibCore/ImmutableBytes.h>
 #include <LibFetch/Export.h>
-#include <LibFetch/Fetch/Engine/Ids.h>
+#include <LibWebCommon/Fetch/Engine/Ids.h>
 
 namespace Web::Fetch::Engine {
 

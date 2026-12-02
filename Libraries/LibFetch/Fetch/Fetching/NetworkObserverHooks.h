@@ -9,9 +9,9 @@
 #include <AK/Function.h>
 #include <AK/RefPtr.h>
 #include <LibFetch/Export.h>
-#include <LibFetch/Fetch/Engine/NetworkActivity.h>
-#include <LibFetch/Fetch/Engine/NetworkInterception.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
+#include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
+#include <LibWebCommon/Fetch/Engine/NetworkInterception.h>
 
 namespace Web::Fetch::Fetching {
 
