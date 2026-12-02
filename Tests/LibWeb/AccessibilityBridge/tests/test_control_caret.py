@@ -56,6 +56,15 @@ class ControlCaretTests(AccessibilityBridgeTestCase):
         result = Atspi.Text.get_string_at_offset(field, 1, Atspi.TextGranularity.LINE)
         self.assertEqual((result.start_offset, result.end_offset), (0, 6))
 
+    def test_textarea_line_offsets(self):
+        field = self._named("text", "Lines")
+        current = Atspi.Text.get_string_at_offset(field, 1, Atspi.TextGranularity.LINE)
+        self.assertEqual((current.content, current.start_offset, current.end_offset), ("A" + chr(0x1F642) + "\n", 0, 3))
+        after = Atspi.Text.get_text_after_offset(field, 0, Atspi.TextBoundaryType.LINE_START)
+        self.assertEqual((after.content, after.start_offset, after.end_offset), ("two", 3, 6))
+        before = Atspi.Text.get_text_before_offset(field, 4, Atspi.TextBoundaryType.LINE_START)
+        self.assertEqual((before.content, before.start_offset, before.end_offset), ("A" + chr(0x1F642) + "\n", 0, 3))
+
     def test_readonly_caret(self):
         self._check_move("Read-only tag", "Move read-only caret", 2)
         field = self._named("text", "Read-only tag")
