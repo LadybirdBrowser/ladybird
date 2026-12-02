@@ -104,6 +104,30 @@ def run_test(webdriver_binary):
                     && document.querySelector('#dns-server').value === 'unfinished.example';
             """), "An unrelated update replaced an unfinished edit"
 
+            assert script("""
+                return [...document.querySelectorAll('#horizontal-tab-min-width-preset option')].map(option => option.label);
+            """) == ["Small", "Medium", "Large"], "Unexpected minimum tab width presets"
+            assert script("return document.querySelector('#horizontal-tab-min-width-preset').value;") == "small"
+            for preset in ("medium", "large", "small"):
+                saved_preset = script(
+                    """
+                    const saved = new Promise(resolve => {
+                        document.addEventListener('WebUIMessage', function onSettings({ detail }) {
+                            if (detail.name !== 'loadSettings' || !detail.data.tabs) return;
+                            document.removeEventListener('WebUIMessage', onSettings);
+                            resolve(detail.data.tabs.horizontalTabSize);
+                        });
+                    });
+                    const select = document.querySelector('#horizontal-tab-min-width-preset');
+                    select.value = arguments[0];
+                    select.dispatchEvent(new Event('change'));
+                    return saved;
+                """,
+                    preset,
+                )
+                assert saved_preset == preset
+                assert json.loads((config / "Settings.json").read_text())["tabs"]["horizontalTabSize"] == preset
+
             # No enabled lists means no download starts, and no loadSettings message is needed.
             assert command(
                 "execute/async",
