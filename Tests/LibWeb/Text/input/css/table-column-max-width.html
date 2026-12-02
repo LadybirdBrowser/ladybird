@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { font: 16px/20px sans-serif; }
+    table { border-collapse: collapse; }
+    td { padding: 0; }
+</style>
+<table id="a" style="width: 600px; table-layout: fixed"><colgroup style="max-width: 100%"><col style="width: 50%"><col><col></colgroup>
+<tr><td>a</td><td>b</td><td>c</td></tr></table>
+<table id="b" style="width: 600px; table-layout: fixed"><colgroup><col style="width: 50%"><col><col></colgroup>
+<tr><td>a</td><td>b</td><td>c</td></tr></table>
+<table id="c" style="width: 600px; table-layout: fixed"><colgroup style="max-width: 50px"><col style="width: 50%"><col><col></colgroup>
+<tr><td>a</td><td>b</td><td>c</td></tr></table>
+<table id="d" style="width: 600px"><colgroup style="max-width: 100%"><col style="width: 50%"><col><col></colgroup>
+<tr><td>a</td><td>b</td><td>c</td></tr></table>
+<table id="e" style="width: 600px"><colgroup><col style="width: 50%"><col style="max-width: 10%"><col></colgroup>
+<tr><td>a</td><td>b</td><td>c</td></tr></table>
+<table id="f" style="width: 600px"><colgroup><col style="width: 50%"><col style="max-width: 50px"><col></colgroup>
+<tr><td>a</td><td>b</td><td>c</td></tr></table>
+<table id="g" style="width: 600px; table-layout: fixed"><colgroup><col style="width: 50%"><col style="max-width: 50px"><col></colgroup>
+<tr><td>a</td><td>b</td><td>c</td></tr></table>
+<table id="h" style="width: 600px"><colgroup><col style="width: 50%; max-width: 10%"><col><col></colgroup>
+<tr><td>a</td><td>b</td><td>c</td></tr></table>
+<table id="i"><colgroup><col style="width: 200px; max-width: 50px"><col><col></colgroup>
+<tr><td>a</td><td>b</td><td>c</td></tr></table>
+<table id="j" style="width: 600px"><colgroup style="width: 200px; max-width: 50px"><col><col></colgroup>
+<tr><td>a</td><td>b</td><td>c</td></tr></table>
+<table id="k" style="width: 200px; table-layout: fixed"><colgroup><col style="width: 0%"><col></colgroup>
+<tr><td></td><td></td></tr></table>
+<table id="l" style="width: 200px; table-layout: fixed"><colgroup style="max-width: 0%"><col><col></colgroup>
+<tr><td></td><td></td></tr></table>
+<script>
+    test(() => {
+        for (const table of document.querySelectorAll("table")) {
+            const cells = [...table.rows[0].cells].map(cell => Math.round(cell.getBoundingClientRect().width)).join(" ");
+            println(`${table.id}: table ${Math.round(table.getBoundingClientRect().width)}, cells ${cells}`);
+        }
+    });
+</script>

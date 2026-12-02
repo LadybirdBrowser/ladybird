@@ -1,0 +1,12 @@
+a: table 600, cells 300 150 150
+b: table 600, cells 300 150 150
+c: table 600, cells 300 150 150
+d: table 600, cells 300 155 145
+e: table 600, cells 300 155 145
+f: table 600, cells 300 155 145
+g: table 600, cells 300 150 150
+h: table 600, cells 60 279 262
+i: table 218, cells 200 9 9
+j: table 600, cells 200 200 200
+k: table 200, cells 0 200
+l: table 200, cells 100 100
