@@ -9,6 +9,7 @@ set(TEST_SOURCES
     TestAudioBlockTimingRing.cpp
     TestAudioDiscardIntervals.cpp
     TestAudioMixer.cpp
+    TestAudioSinks.cpp
     TestBitReader.cpp
     TestBufferedRanges.cpp
     TestCICP.cpp
