@@ -222,350 +222,39 @@ WebIDL::ExceptionOr<void> HTMLElement::set_outer_text(Utf16View const& value)
     return DOM::throw_if_not_valid(validity);
 }
 
-struct RequiredLineBreakCount {
-    int count { 0 };
-};
-
-// NB: The text of a CSS text box produced by a Text node, before the CSS 'white-space' processing rules have been
-//     applied to it. These rules collapse whitespace across the boundaries of inline boxes, so they are applied once
-//     the text of a whole inline formatting context has been collected.
-struct UnprocessedText {
-    Utf16String text;
-    CSS::WhiteSpaceCollapse white_space_collapse;
-};
-
-// NB: These mark the start and the end of the items of a box that establishes an independent formatting context
-//     without being block-level, such as an inline-block. The text of such a box has the CSS 'white-space'
-//     processing rules applied as its own block, and to the text around it, the box is content that whitespace does
-//     not collapse across.
-struct AtomicInlineStart { };
-struct AtomicInlineEnd { };
-
-using RenderedTextItem = Variant<Utf16String, RequiredLineBreakCount, UnprocessedText, AtomicInlineStart, AtomicInlineEnd>;
-
-enum class StartsAndEndsLine : u8 {
-    No,
-    Yes,
-};
-
-// https://drafts.csswg.org/css-text/#white-space-processing
-// NB: This applies the rules to the unprocessed text in items, as modified by the rendered text collection steps:
-//     collapsible spaces at the end of lines are always collapsed, but they are only removed if the line is the last
-//     line of the block, or it ends with a br element. Only forced line breaks and the start and end of blocks end
-//     lines here, so collapsible spaces at soft wrap opportunities are never removed.
-static void apply_white_space_processing_rules(Vector<RenderedTextItem>& items, StartsAndEndsLine starts_and_ends_line)
-{
-    enum class Kind : u8 {
-        Other,
-        CollapsibleSpace,
-        CollapsibleSegmentBreak,
-        PreservedSegmentBreak,
-        Removed,
-    };
-
-    struct Character {
-        size_t item_index { 0 };
-        char16_t code_unit { 0 };
-        Kind kind { Kind::Other };
-    };
-
-    // NB: An entry of the inline formatting context that is not a character of unprocessed text.
-    enum class Boundary : u8 {
-        LineBreak,
-        AtomicInline,
-    };
-
-    Vector<Variant<Character, Boundary>> entries;
-    if (starts_and_ends_line == StartsAndEndsLine::Yes)
-        entries.append(Boundary::LineBreak);
-
-    for (size_t index = 0; index < items.size(); ++index) {
-        auto const& item = items[index];
-        if (auto const* run = item.get_pointer<UnprocessedText>()) {
-            auto mode = run->white_space_collapse;
-            auto spaces_are_collapsible = first_is_one_of(mode, CSS::WhiteSpaceCollapse::Collapse, CSS::WhiteSpaceCollapse::PreserveBreaks);
-            auto segment_breaks_are_collapsible = mode == CSS::WhiteSpaceCollapse::Collapse;
-            auto text = run->text.utf16_view();
-            for (size_t offset = 0; offset < text.length_in_code_units(); ++offset) {
-                auto code_unit = text.code_unit_at(offset);
-                Character character { index, code_unit, Kind::Other };
-                // NB: Carriage returns are treated identically to spaces in all respects.
-                if (code_unit == ' ' || code_unit == '\t' || code_unit == '\r') {
-                    if (spaces_are_collapsible)
-                        character.kind = Kind::CollapsibleSpace;
-                } else if (code_unit == '\n') {
-                    if (segment_breaks_are_collapsible)
-                        character.kind = Kind::CollapsibleSegmentBreak;
-                    else if (mode == CSS::WhiteSpaceCollapse::PreserveSpaces)
-                        character.code_unit = ' ';
-                    else
-                        character.kind = Kind::PreservedSegmentBreak;
-                }
-
-                if (character.kind == Kind::PreservedSegmentBreak) {
-                    entries.append(Boundary::LineBreak);
-                    entries.append(character);
-                    entries.append(Boundary::LineBreak);
-                } else {
-                    entries.append(character);
-                }
-            }
-        } else if (auto const* string = item.get_pointer<Utf16String>()) {
-            if (*string == u"\n"sv)
-                entries.append(Boundary::LineBreak);
-        } else if (item.has<RequiredLineBreakCount>()) {
-            entries.append(Boundary::LineBreak);
-        } else if (item.has<AtomicInlineStart>()) {
-            // NB: The items of the box have already been processed, so skip over them.
-            size_t depth = 1;
-            while (depth > 0 && ++index < items.size()) {
-                if (items[index].has<AtomicInlineStart>())
-                    ++depth;
-                else if (items[index].has<AtomicInlineEnd>())
-                    --depth;
-            }
-            entries.append(Boundary::AtomicInline);
-        }
-    }
-
-    if (starts_and_ends_line == StartsAndEndsLine::Yes)
-        entries.append(Boundary::LineBreak);
-
-    // Phase I: Collapsing and Transformation
-    // 1. Any sequence of collapsible spaces and tabs immediately preceding or following a segment break is removed.
-    for (size_t index = 0; index < entries.size(); ++index) {
-        auto const* segment_break = entries[index].get_pointer<Character>();
-        if (!segment_break || !first_is_one_of(segment_break->kind, Kind::CollapsibleSegmentBreak, Kind::PreservedSegmentBreak))
-            continue;
-        // NB: Returns whether the walk away from the segment break continues past the entry at other_index.
-        auto remove_collapsible_space = [&](size_t other_index) {
-            auto& entry = entries[other_index];
-            if (auto const* boundary = entry.get_pointer<Boundary>())
-                return *boundary == Boundary::LineBreak;
-            auto& character = entry.get<Character>();
-            if (character.kind == Kind::CollapsibleSpace)
-                character.kind = Kind::Removed;
-            return character.kind == Kind::Removed;
-        };
-        for (size_t other_index = index; other_index > 0 && remove_collapsible_space(other_index - 1); --other_index) { }
-        for (size_t other_index = index + 1; other_index < entries.size() && remove_collapsible_space(other_index); ++other_index) { }
-    }
-
-    // 2. Collapsible segment breaks are transformed for rendering according to the segment break transformation
-    //    rules.
-    // 3. Every collapsible tab is converted to a collapsible space (U+0020).
-    // NB: Any collapsible segment break that is not removed is converted to a space. A collapsible segment break that
-    //     follows another one becomes a space that the next step collapses.
-    for (auto& entry : entries) {
-        if (auto* character = entry.get_pointer<Character>()) {
-            if (character->kind == Kind::CollapsibleSegmentBreak)
-                character->kind = Kind::CollapsibleSpace;
-            if (character->kind == Kind::CollapsibleSpace)
-                character->code_unit = ' ';
-        }
-    }
-
-    // 4. Any collapsible space immediately following another collapsible space, even one outside the boundary of the
-    //    inline containing that space, provided both spaces are within the same inline formatting context, is
-    //    collapsed to have zero advance width.
-    bool previous_is_collapsible_space = false;
-    for (auto& entry : entries) {
-        if (auto* character = entry.get_pointer<Character>()) {
-            if (character->kind == Kind::Removed)
-                continue;
-            if (character->kind == Kind::CollapsibleSpace) {
-                if (previous_is_collapsible_space)
-                    character->kind = Kind::Removed;
-                previous_is_collapsible_space = true;
-                continue;
-            }
-        }
-        previous_is_collapsible_space = false;
-    }
-
-    // Phase II: Trimming and Positioning
-    // 1. A sequence of collapsible spaces at the beginning of a line is removed.
-    // 3. A sequence of collapsible spaces at the end of a line is removed.
-    auto remove_collapsible_spaces_at_line_edge = [&](Vector<size_t> const& indices) {
-        bool at_line_edge = false;
-        for (auto index : indices) {
-            auto& entry = entries[index];
-            if (auto* boundary = entry.get_pointer<Boundary>()) {
-                at_line_edge = *boundary == Boundary::LineBreak;
-                continue;
-            }
-            auto& character = entry.get<Character>();
-            if (character.kind == Kind::Removed)
-                continue;
-            if (character.kind == Kind::CollapsibleSpace && at_line_edge) {
-                character.kind = Kind::Removed;
-                continue;
-            }
-            at_line_edge = false;
-        }
-    };
-    Vector<size_t> indices;
-    indices.ensure_capacity(entries.size());
-    for (size_t index = 0; index < entries.size(); ++index)
-        indices.append(index);
-    remove_collapsible_spaces_at_line_edge(indices);
-    indices.reverse();
-    remove_collapsible_spaces_at_line_edge(indices);
-
-    // NB: Replace the unprocessed text with the characters that remain.
-    Vector<Vector<char16_t>> remaining_code_units;
-    remaining_code_units.resize(items.size());
-    for (auto const& entry : entries) {
-        if (auto const* character = entry.get_pointer<Character>(); character && character->kind != Kind::Removed)
-            remaining_code_units[character->item_index].append(character->code_unit);
-    }
-    for (size_t index = 0; index < items.size(); ++index) {
-        if (items[index].has<UnprocessedText>()) {
-            auto const& code_units = remaining_code_units[index];
-            items[index] = code_units.is_empty() ? Utf16String {} : Utf16String::from_utf16(Utf16View { code_units.data(), code_units.size() });
-        }
-    }
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#rendered-text-collection-steps
-static void collect_select_rendered_text(DOM::Node const& node, Vector<RenderedTextItem>& items, bool inside_optgroup = false)
+// NB: libweb_rust runs the steps, and reads what they need from the layout node of each node here.
+void HTMLElement::rust_rendered_text_box(void const* read, DOM::Node* node, DOM::RustFFI::RenderedTextBox* rendered_box)
 {
-    // A select's light-DOM children have no layout nodes: Its shadow tree renders the control's labels instead.
-    // Collect the option text separately, retaining the required line breaks for empty options and groups.
-    node.for_each_child([&](auto const& child) {
-        if (auto const* option = as_if<HTMLOptionElement>(child)) {
-            items.append(RequiredLineBreakCount { 1 });
-            // AD-HOC: The spec calls for normal block boxes in options. Use their normalized text here, since the
-            //         control renders labels rather than those boxes, and the label attribute isn't part of innerText.
-            items.append(HTML::option_text(*option));
-            items.append(RequiredLineBreakCount { 1 });
-        } else if (is<HTMLOptGroupElement>(child)) {
-            if (!inside_optgroup) {
-                items.append(RequiredLineBreakCount { 1 });
-                collect_select_rendered_text(child, items, true);
-                items.append(RequiredLineBreakCount { 1 });
-            }
-        } else {
-            collect_select_rendered_text(child, items, inside_optgroup);
-        }
-        return IterationDecision::Continue;
-    });
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#rendered-text-collection-steps
-static Vector<RenderedTextItem> rendered_text_collection_steps(Layout::BegunRead const& read, DOM::Node const& node)
-{
-    auto* layout_node = node.layout_node(read);
-    if (auto const* select = as_if<HTMLSelectElement>(node); select && layout_node) {
-        Vector<RenderedTextItem> items;
-        auto const& style_node = as<Layout::NodeWithStyle>(*layout_node);
-        if (style_node.visibility() == CSS::Visibility::Visible && style_node.content_visibility() != CSS::ContentVisibility::Hidden) {
-            if (layout_node->is_atomic_inline())
-                items.append(AtomicInlineStart {});
-            collect_select_rendered_text(*select, items);
-            if (layout_node->is_atomic_inline())
-                items.append(AtomicInlineEnd {});
-        }
-        return items;
-    }
-
-    // 1. Let items be the result of running the rendered text collection steps with each child node of node in tree
-    //    order, and then concatenating the results to a single list.
-    Vector<RenderedTextItem> items;
-    node.for_each_child([&](auto const& child) {
-        auto child_items = rendered_text_collection_steps(read, child);
-        items.extend(move(child_items));
-        return IterationDecision::Continue;
-    });
-
-    // NOTE: Steps are re-ordered here a bit.
-
-    // 3. If node is not being rendered, then return items.
-    //    For the purpose of this step, the following elements must act as described
-    //    if the computed value of the 'display' property is not 'none':
-    //    - select elements have an associated non-replaced inline CSS box whose child boxes include only those of
-    //      optgroup and option element descendant nodes;
-    //    - optgroup elements have an associated non-replaced block-level CSS box whose child boxes include only those
-    //      of option element descendant nodes; and
-    //    - option elements have an associated non-replaced block-level CSS box whose child boxes are as normal for
-    //      non-replaced block-level CSS boxes.
+    auto const* layout_node = node->layout_node(*static_cast<Layout::BegunRead const*>(read));
     if (!layout_node)
-        return items;
+        return;
+    rendered_box->flags = DOM::RustFFI::RENDERED_TEXT_BOX_HAS_LAYOUT_NODE;
     if (!layout_node->has_style_or_parent_with_style())
-        return items;
+        return;
+    rendered_box->flags |= DOM::RustFFI::RENDERED_TEXT_BOX_HAS_STYLE;
 
     auto const* layout_node_with_style = as_if<Layout::NodeWithStyle>(*layout_node);
     auto const& style_node = layout_node_with_style ? *layout_node_with_style : *layout_node->parent();
-
-    // 2. If node's computed value of 'visibility' is not 'visible', then return items.
-    if (style_node.visibility() != CSS::Visibility::Visible)
-        return items;
-
-    // AD-HOC: If node's computed value of 'content-visibility' is 'hidden', then return items.
-    if (style_node.content_visibility() == CSS::ContentVisibility::Hidden)
-        return items;
-
-    if (auto const* option = as_if<HTMLOptionElement>(node)) {
-        items.clear();
-        items.append(RequiredLineBreakCount { 1 });
-        items.append(HTML::option_text(*option));
-        items.append(RequiredLineBreakCount { 1 });
-        return items;
-    }
-
-    // 4. If node is a Text node, then for each CSS text box produced by node, in content order, compute the text of the
-    //    box after application of the CSS 'white-space' processing rules and 'text-transform' rules, set items to the
-    //    list of the resulting strings, and return items. The CSS 'white-space' processing rules are slightly modified:
-    //    collapsible spaces at the end of lines are always collapsed, but they are only removed if the line is the last
-    //    line of the block, or it ends with a br element. Soft hyphens should be preserved. [CSSTEXT]
-    // NB: The 'white-space' processing rules are applied by apply_white_space_processing_rules() once the text of the
-    //     whole inline formatting context has been collected.
+    auto set_flag = [&](u16 flag, bool value) {
+        if (value)
+            rendered_box->flags |= flag;
+    };
+    set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_VISIBLE, style_node.visibility() == CSS::Visibility::Visible);
+    set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_CONTENT_VISIBILITY_HIDDEN, style_node.content_visibility() == CSS::ContentVisibility::Hidden);
+    set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_ATOMIC_INLINE, layout_node->is_atomic_inline());
     if (auto const* layout_text_node = as_if<Layout::TextNode>(layout_node)) {
-        items.append(UnprocessedText {
-            layout_text_node->rendered_text_for_dom(),
-            CSS::white_space_collapse_from_inherited_bits(style_node.inherited_set_values().bits),
-        });
-        return items;
+        rendered_box->flags |= DOM::RustFFI::RENDERED_TEXT_BOX_TEXT;
+        if (style_node.visibility() == CSS::Visibility::Visible && style_node.content_visibility() != CSS::ContentVisibility::Hidden) {
+            rendered_box->text = layout_text_node->rendered_text_for_dom().into_raw();
+            rendered_box->white_space_collapse = to_underlying(CSS::white_space_collapse_from_inherited_bits(style_node.inherited_set_values().bits));
+        }
+        return;
     }
-
-    // 5. If node is a br element, then append a string containing a single U+000A LF code point to items.
-    if (is<HTML::HTMLBRElement>(node)) {
-        items.append("\n"_utf16);
-        return items;
-    }
-
     auto display = style_node.display();
-
-    // NB: A box that establishes an independent formatting context without being block-level has its text processed
-    //     as its own block. To the text around it, the box is content that whitespace does not collapse across.
-    if (layout_node->is_atomic_inline() || display.is_table_cell()) {
-        apply_white_space_processing_rules(items, StartsAndEndsLine::Yes);
-        items.prepend(AtomicInlineStart {});
-        items.append(AtomicInlineEnd {});
-    }
-
-    // 6. If node's computed value of 'display' is 'table-cell', and node's CSS box is not the last 'table-cell' box of its enclosing 'table-row' box, then append a string containing a single U+0009 TAB code point to items.
-    if (display.is_table_cell() && node.next_sibling())
-        items.append("\t"_utf16);
-
-    // 7. If node's computed value of 'display' is 'table-row', and node's CSS box is not the last 'table-row' box of the nearest ancestor 'table' box, then append a string containing a single U+000A LF code point to items.
-    if (display.is_table_row() && node.next_sibling())
-        items.append("\n"_utf16);
-
-    // 8. If node is a p element, then append 2 (a required line break count) at the beginning and end of items.
-    if (is<HTML::HTMLParagraphElement>(node)) {
-        items.prepend(RequiredLineBreakCount { 2 });
-        items.append(RequiredLineBreakCount { 2 });
-    }
-
-    // 9. If node's used value of 'display' is block-level or 'table-caption', then append 1 (a required line break count) at the beginning and end of items. [CSSDISPLAY]
-    if (display.is_block_outside() || display.is_table_caption()) {
-        items.prepend(RequiredLineBreakCount { 1 });
-        items.append(RequiredLineBreakCount { 1 });
-    }
-
-    // 10. Return items.
-    return items;
+    set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_TABLE_CELL, display.is_table_cell());
+    set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_TABLE_ROW, display.is_table_row());
+    set_flag(DOM::RustFFI::RENDERED_TEXT_BOX_BLOCK_LEVEL_OR_TABLE_CAPTION, display.is_block_outside() || display.is_table_caption());
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#get-the-text-steps
@@ -577,75 +266,13 @@ Utf16String HTMLElement::get_the_text_steps()
     if (!has_layout_box())
         return descendant_text_content();
 
-    if (layout_node(read)->content_visibility() == CSS::ContentVisibility::Hidden)
+    auto const* layout_node = this->layout_node(read);
+    if (layout_node->content_visibility() == CSS::ContentVisibility::Hidden)
         return {};
 
-    if (auto const* option = as_if<HTMLOptionElement>(*this))
-        return HTML::option_text(*option);
-
-    // 2. Let results be a new empty list.
-    Vector<RenderedTextItem> results;
-
-    if (is<HTMLSelectElement>(*this)) {
-        collect_select_rendered_text(*this, results);
-    } else {
-        // 3. For each child node node of element:
-        for_each_child([&](Node const& node) {
-            // 1. Let current be the list resulting in running the rendered text collection steps with node.
-            //    Each item in results will either be a string or a positive integer (a required line break count).
-            auto current = rendered_text_collection_steps(read, node);
-
-            // 2. For each item item in current, append item to results.
-            results.extend(move(current));
-            return IterationDecision::Continue;
-        });
-    }
-
-    // NB: Apply the CSS 'white-space' processing rules to the text that remains unprocessed. The start and the end of
-    //     the element only start and end lines if the element is not inline-level.
-    auto const* layout_node = this->layout_node(read);
-    auto element_is_inline = layout_node && layout_node->is_inline_node();
-    apply_white_space_processing_rules(results, element_is_inline ? StartsAndEndsLine::No : StartsAndEndsLine::Yes);
-    results.remove_all_matching([](auto const& item) {
-        return item.template has<AtomicInlineStart>() || item.template has<AtomicInlineEnd>();
-    });
-
-    // 4. Remove any items from results that are the empty string.
-    results.remove_all_matching([](auto const& item) {
-        auto const* string = item.template get_pointer<Utf16String>();
-        return string && string->is_empty();
-    });
-
-    // 5. Remove any runs of consecutive required line break count items at the start or end of results.
-    while (!results.is_empty() && results.first().has<RequiredLineBreakCount>())
-        results.take_first();
-    while (!results.is_empty() && results.last().has<RequiredLineBreakCount>())
-        results.take_last();
-
-    // 6. Replace each remaining run of consecutive required line break count items with a string consisting of as many
-    //    U+000A LF code points as the maximum of the values in the required line break count items.
-    Utf16StringBuilder builder;
-    for (size_t i = 0; i < results.size(); ++i) {
-        if (auto const* string = results[i].get_pointer<Utf16String>()) {
-            builder.append(*string);
-            continue;
-        }
-
-        int max_line_breaks = results[i].get<RequiredLineBreakCount>().count;
-        size_t j = i + 1;
-        while (j < results.size() && results[j].has<RequiredLineBreakCount>()) {
-            max_line_breaks = max(max_line_breaks, results[j].get<RequiredLineBreakCount>().count);
-            ++j;
-        }
-
-        // Skip over the run of required line break counts.
-        i = j - 1;
-
-        builder.append_repeated_ascii('\n', max_line_breaks);
-    }
-
-    // 7. Return the concatenation of the string items in results.
-    return builder.to_string();
+    // NB: libweb_rust runs the remaining steps, see Rust/src/html/inner_text.rs.
+    Layout::BegunRead const* begun_read = read;
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_get_the_text_steps(this, begun_read, layout_node->is_inline_node()));
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#dom-innertext

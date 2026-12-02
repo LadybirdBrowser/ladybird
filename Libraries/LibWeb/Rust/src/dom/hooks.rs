@@ -663,6 +663,9 @@ pub struct ElementStepHooks {
     /// See [`queue_image_continuation`].
     pub queue_image_continuation:
         unsafe extern "C" fn(img: RawNodeRef, continuation: ImageContinuation, state: &ImageContinuationState),
+    /// See [`rendered_text_box`].
+    pub rendered_text_box:
+        unsafe extern "C" fn(read: *const c_void, node: RawNodeRef, rendered_box: &mut RenderedTextBox),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -3672,4 +3675,46 @@ pub(crate) fn append_presentational_hints(
 pub(crate) fn box_kind(main_thread: &mut MainThread<'_>, element: NodeRef) -> u8 {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).box_kind)(element) }
+}
+
+// What the rendered text collection steps read from the box of a node, see [`RenderedTextBox`].
+pub const RENDERED_TEXT_BOX_HAS_LAYOUT_NODE: u16 = 1 << 0;
+pub const RENDERED_TEXT_BOX_HAS_STYLE: u16 = 1 << 1;
+pub const RENDERED_TEXT_BOX_VISIBLE: u16 = 1 << 2;
+pub const RENDERED_TEXT_BOX_CONTENT_VISIBILITY_HIDDEN: u16 = 1 << 3;
+pub const RENDERED_TEXT_BOX_TEXT: u16 = 1 << 4;
+pub const RENDERED_TEXT_BOX_ATOMIC_INLINE: u16 = 1 << 5;
+pub const RENDERED_TEXT_BOX_TABLE_CELL: u16 = 1 << 6;
+pub const RENDERED_TEXT_BOX_TABLE_ROW: u16 = 1 << 7;
+pub const RENDERED_TEXT_BOX_BLOCK_LEVEL_OR_TABLE_CAPTION: u16 = 1 << 8;
+
+/// What the rendered text collection steps read from the layout node of a node, which C++ fills in.
+/// https://html.spec.whatwg.org/multipage/dom.html#rendered-text-collection-steps
+#[repr(C)]
+#[derive(Default)]
+pub struct RenderedTextBox {
+    /// The RENDERED_TEXT_BOX_* flags. HAS_STYLE says whether the layout node or one of its ancestors has style, and only
+    /// then are the others set, from the layout node with style that is the node's or its parent: VISIBLE for a
+    /// 'visibility' of 'visible', CONTENT_VISIBILITY_HIDDEN for a 'content-visibility' of 'hidden', and the 'display'
+    /// flags. TEXT says the layout node is a text node.
+    pub flags: u16,
+    /// The 'white-space-collapse' of a text node, as css_enums::white_space_collapse has it.
+    pub white_space_collapse: u8,
+    /// The raw word of the rendered text of a text node, owned, before the 'white-space' processing rules apply to it,
+    /// or 0. C++ only computes it for a visible text node whose 'content-visibility' is not 'hidden'.
+    pub text: usize,
+}
+
+/// Fills `rendered_box` in with what the rendered text collection steps read from the layout node of `node`, where
+/// `read` is the C++ Layout::BegunRead that the caller holds. Runs no script.
+#[inline]
+pub(crate) fn rendered_text_box(
+    main_thread: &mut MainThread<'_>,
+    read: *const c_void,
+    node: NodeRef,
+) -> RenderedTextBox {
+    let mut rendered_box = RenderedTextBox::default();
+    // SAFETY: The callback is called on the main thread with a live node and the read that the caller holds.
+    unsafe { (hooks(main_thread).element_steps.rendered_text_box)(read, node, &mut rendered_box) };
+    rendered_box
 }
