@@ -72,8 +72,8 @@ interface HTMLMediaElement : HTMLElement {
     [FIXME, CEReactions] attribute DOMString loading;
 
     // tracks
-    [SameObject, DirectGetter] readonly attribute AudioTrackList audioTracks;
-    [SameObject, DirectGetter] readonly attribute VideoTrackList videoTracks;
+    [SameObject] readonly attribute AudioTrackList audioTracks;
+    [SameObject] readonly attribute VideoTrackList videoTracks;
     [SameObject] readonly attribute TextTrackList textTracks;
     TextTrack addTextTrack(TextTrackKind kind, optional DOMString label = "", optional DOMString language = "");
 };

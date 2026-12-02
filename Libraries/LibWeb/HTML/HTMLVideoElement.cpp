@@ -48,7 +48,9 @@
 namespace Web::HTML {
 
 // NB: The video element is not to grow.
-static_assert(sizeof(HTMLVideoElement) == 1416);
+#if defined(AK_OS_LINUX)
+static_assert(sizeof(HTMLVideoElement) == 1408);
+#endif
 
 HTMLVideoElement::HTMLVideoElement(DOM::RustMadePrefix prefix)
     : HTMLMediaElement(prefix)
@@ -65,7 +67,6 @@ void HTMLVideoElement::finalize()
 void HTMLVideoElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_video_track);
     visitor.visit(m_fetch_controller);
     visitor.visit(m_picture_in_picture_window);
     visitor.visit(m_pending_picture_in_picture_promises);

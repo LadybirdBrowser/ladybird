@@ -85,9 +85,6 @@ public:
     void child_moved_out(DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling);
     void child_moved_in();
 
-    static constexpr size_t audio_tracks_offset() { return offsetof(HTMLMediaElement, m_audio_tracks); }
-    static constexpr size_t video_tracks_offset() { return offsetof(HTMLMediaElement, m_video_tracks); }
-
     virtual ~HTMLMediaElement() override;
 
     virtual bool is_focusable() const override
@@ -194,9 +191,9 @@ public:
 
     void text_track_cue_or_text_track_removed();
 
-    void set_audio_track_enabled(Badge<AudioTrack>, GC::Ptr<HTML::AudioTrack> audio_track, bool);
+    void set_audio_track_enabled(AudioTrack&, bool);
 
-    void set_selected_video_track(Badge<VideoTrack>, GC::Ptr<HTML::VideoTrack> video_track);
+    void set_selected_video_track(GC::Ptr<HTML::VideoTrack> video_track);
 
     // Playback follows the state of the tracks in the element's lists. Callers fire the lists' events.
     void add_audio_track(AudioTrack&);

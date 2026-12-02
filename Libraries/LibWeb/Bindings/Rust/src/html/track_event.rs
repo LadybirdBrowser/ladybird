@@ -14,15 +14,14 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
-use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::EventInit;
+use crate::html::audio_track::AudioTrack;
 use crate::html::text_track::TextTrack;
+use crate::html::video_track::VideoTrack;
 
 /// The dictionary TrackEventInit of HTML/TrackEvent.idl.
 pub(crate) struct TrackEventInit {
@@ -32,24 +31,18 @@ pub(crate) struct TrackEventInit {
 
 /// The union (VideoTrack or AudioTrack or TextTrack) of HTML/TrackEvent.idl.
 #[allow(clippy::enum_variant_names, reason = "the variants have the interfaces’ names")]
+#[derive(Clone, Copy, Trace)]
 pub(crate) enum VideoTrackOrAudioTrackOrTextTrack {
-    VideoTrack(CppInterface),
-    AudioTrack(CppInterface),
+    VideoTrack(Ref<VideoTrack>),
+    AudioTrack(Ref<AudioTrack>),
     TextTrack(Ref<TextTrack>),
-}
-
-/// The track of a TrackEvent, of an interface implemented in C++ or a TextTrack.
-#[derive(Trace)]
-enum Track {
-    Cpp(CppCell),
-    Text(Ref<TextTrack>),
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#trackevent
 #[derive(Trace)]
 pub(crate) struct TrackEvent {
     event: CppEvent,
-    track: Option<Track>,
+    track: Option<VideoTrackOrAudioTrackOrTextTrack>,
 }
 
 impl Wrappable for TrackEvent {
@@ -64,7 +57,7 @@ impl TrackEvent {
         realm: Gc<Realm>,
         event_name: &Utf16String,
         event_init: &EventInit,
-        track: Option<Track>,
+        track: Option<VideoTrackOrAudioTrackOrTextTrack>,
     ) -> Ref<TrackEvent> {
         let event = CppEvent::create_for_owner(
             realm,
@@ -83,17 +76,12 @@ impl TrackEvent {
         r#type: Utf16String,
         event_init_dict: TrackEventInit,
     ) -> WebIdlResult<Ref<TrackEvent>> {
-        let track = event_init_dict.track.map(|track| match track {
-            VideoTrackOrAudioTrackOrTextTrack::VideoTrack(track)
-            | VideoTrackOrAudioTrackOrTextTrack::AudioTrack(track) => Track::Cpp(track.cell()),
-            VideoTrackOrAudioTrackOrTextTrack::TextTrack(track) => Track::Text(track),
-        });
         Ok(Self::create(
             cx.vm(),
             cx.realm(),
             &r#type,
             &event_init_dict.parent,
-            track,
+            event_init_dict.track,
         ))
     }
 
@@ -102,24 +90,19 @@ impl TrackEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-trackevent-track
-    pub(crate) fn track(&self, cx: &mut CallContext) -> WebIdlResult<Option<VideoTrackOrAudioTrackOrTextTrack>> {
-        // NB: The variant of a track implemented in C++ does not matter to the conversion of the union to JS.
-        Ok(self.track.as_ref().map(|track| match track {
-            Track::Cpp(track) => VideoTrackOrAudioTrackOrTextTrack::VideoTrack(wrap_cpp_cell(cx, track)),
-            Track::Text(track) => VideoTrackOrAudioTrackOrTextTrack::TextTrack(*track),
-        }))
+    pub(crate) fn track(&self, _: &mut CallContext) -> WebIdlResult<Option<VideoTrackOrAudioTrackOrTextTrack>> {
+        Ok(self.track)
     }
 }
 
 /// The Event of a new trusted TrackEvent in the realm, for the implementation to fire. The track is a VideoTrack, an
-/// AudioTrack or, where `is_text_track` is true, a TextTrack.
+/// AudioTrack or a TextTrack.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_track_event_create(
     vm: &Vm,
     realm: Gc<Realm>,
     r#type: LentUtf16FlyString<'_>,
-    track: &LentCppCell<cpp_class::Cell>,
-    is_text_track: bool,
+    track: &InterfaceCell,
 ) -> *mut c_void {
     let event_init = EventInit {
         bubbles: false,
@@ -127,12 +110,12 @@ pub extern "C" fn web_rust_track_event_create(
         composed: false,
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let track = if is_text_track {
-        // SAFETY: C++ passes the cell of a TextTrack, which is an InterfaceCell.
-        let track = unsafe { InterfaceCell::from_raw(core::ptr::from_ref(track).cast_mut().cast()) };
-        Track::Text(track.object::<TextTrack>())
+    let track = if let Some(track) = track.object_if::<VideoTrack>() {
+        VideoTrackOrAudioTrackOrTextTrack::VideoTrack(track)
+    } else if let Some(track) = track.object_if::<AudioTrack>() {
+        VideoTrackOrAudioTrackOrTextTrack::AudioTrack(track)
     } else {
-        Track::Cpp(CppCell::from_lent(track))
+        VideoTrackOrAudioTrackOrTextTrack::TextTrack(track.object::<TextTrack>())
     };
     let event = TrackEvent::create(vm, realm, &r#type, &event_init, Some(track));
     event.event().as_ptr()

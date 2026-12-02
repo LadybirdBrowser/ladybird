@@ -897,7 +897,7 @@ void SourceBuffer::on_first_initialization_segment_processed(Vector<Media::Track
                 //       addtrack using TrackEvent with the track attribute initialized to new audio track, at the
                 //       AudioTrackList object referenced by the audioTracks attribute on this SourceBuffer object.
                 m_media_source->queue_a_media_source_task(GC::create_function(heap(), GC::captures(m_media_source, m_audio_tracks, new_audio_track), [](auto& media_source, auto& audio_tracks, auto& new_audio_track) {
-                    dispatch_addtrack_event(media_source->relevant_global_object(), audio_tracks, new_audio_track);
+                    dispatch_addtrack_event(media_source->relevant_global_object(), audio_tracks->event_target(), new_audio_track);
                 }));
 
                 //        6. Let media element be the media element that this SourceBuffer object's parent media source
@@ -910,7 +910,7 @@ void SourceBuffer::on_first_initialization_segment_processed(Vector<Media::Track
                 //       addtrack using TrackEvent with the track attribute initialized to new audio track, at the
                 //       AudioTrackList object referenced by the audioTracks attribute on media element.
                 media_element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(new_audio_track), [](auto& new_audio_track, HTML::HTMLMediaElement& media_element) {
-                    dispatch_addtrack_event(HTML::relevant_global_object(media_element), media_element.audio_tracks(), new_audio_track);
+                    dispatch_addtrack_event(HTML::relevant_global_object(media_element), media_element.audio_tracks()->event_target(), new_audio_track);
                 }));
             }
 
@@ -983,7 +983,7 @@ void SourceBuffer::on_first_initialization_segment_processed(Vector<Media::Track
                 //       using TrackEvent with the track attribute initialized to new video track, at the VideoTrackList
                 //       object referenced by the videoTracks attribute on this SourceBuffer object.
                 m_media_source->queue_a_media_source_task(GC::create_function(heap(), GC::captures(m_media_source, m_video_tracks, new_video_track), [](auto& media_source, auto& video_tracks, auto& new_video_track) {
-                    dispatch_addtrack_event(media_source->relevant_global_object(), video_tracks, new_video_track);
+                    dispatch_addtrack_event(media_source->relevant_global_object(), video_tracks->event_target(), new_video_track);
                 }));
 
                 //        6. Let media element be the media element that this SourceBuffer object's parent media source
@@ -996,7 +996,7 @@ void SourceBuffer::on_first_initialization_segment_processed(Vector<Media::Track
                 //       using TrackEvent with the track attribute initialized to new video track, at the VideoTrackList
                 //       object referenced by the videoTracks attribute on media element.
                 media_element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(new_video_track), [](auto& new_video_track, HTML::HTMLMediaElement& media_element) {
-                    dispatch_addtrack_event(HTML::relevant_global_object(media_element), media_element.video_tracks(), new_video_track);
+                    dispatch_addtrack_event(HTML::relevant_global_object(media_element), media_element.video_tracks()->event_target(), new_video_track);
                 }));
             }
 

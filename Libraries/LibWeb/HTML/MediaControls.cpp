@@ -244,11 +244,11 @@ void MediaControls::set_up_event_listeners()
         self.update_volume_and_mute_indicator();
         return true;
     });
-    add_event_listener(media_realm, *media_element.audio_tracks(), HTML::EventNames::addtrack, [](MediaControls& self) {
+    add_event_listener(media_realm, *media_element.audio_tracks()->event_target(), HTML::EventNames::addtrack, [](MediaControls& self) {
         self.update_volume_and_mute_indicator();
         return true;
     });
-    add_event_listener(media_realm, *media_element.audio_tracks(), HTML::EventNames::removetrack, [](MediaControls& self) {
+    add_event_listener(media_realm, *media_element.audio_tracks()->event_target(), HTML::EventNames::removetrack, [](MediaControls& self) {
         self.update_volume_and_mute_indicator();
         return true;
     });

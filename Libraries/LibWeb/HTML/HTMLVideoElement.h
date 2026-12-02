@@ -99,7 +99,6 @@ private:
     WebIDL::ExceptionOr<void> determine_element_poster_frame(Optional<Utf16String> const& poster);
     void run_disable_picture_in_picture_steps();
 
-    GC::Ptr<HTML::VideoTrack> m_video_track;
     VideoFrame m_current_frame;
     Optional<Gfx::DecodedImageFrame> m_poster_frame;
 

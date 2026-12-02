@@ -25,6 +25,8 @@ namespace Media {
 
 class Track {
 public:
+    AK_ALLOC_WITH_KMALLOC;
+
     struct VideoData {
         u64 pixel_width { 0 };
         u64 pixel_height { 0 };
