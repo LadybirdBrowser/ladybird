@@ -1,0 +1,9 @@
+Ladybird rejects a space on either side of the equals sign in a
+codec parameter. Chrome 158.0.8127.38, Firefox 151.0, and WebKit
+26.5 each threw InvalidModificationError for the same VP9 parameter.
+
+Blink parses parameters in RTCRtpTransceiver::setCodecPreferences().
+WebKit passes them through toRtpCodecCapability() in its libwebrtc
+backend. Gecko compares the SDP format line in its entirety inside
+RTCRtpTransceiver::SetCodecPreferences(). Ladybird compares the map
+of parameter names and values, so their order can differ.
