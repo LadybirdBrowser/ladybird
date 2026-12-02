@@ -304,7 +304,8 @@ impl PlacementTables {
 
     /// The clips that rasters of `context` in `space` leave to be applied as they are composited, in the order its
     /// clip chain names them, or none where the context cannot be rastered in the space: it does not move with the
-    /// space, an effect of it does not, or a clip that does not cannot be applied as a rect of whole device pixels.
+    /// space, an effect of it does not, or a clip that does not cannot be applied as a rect of whole device pixels, or
+    /// is in a space that the space isn't inside, where no compositing of the space happens.
     pub fn composite_clips_in(
         &self,
         tree: &VisualContextTree,
@@ -340,6 +341,11 @@ impl PlacementTables {
                 continue;
             }
             let composite_clip = composite_form?;
+            if composite_clip.raster_space_index == space
+                || !space_is_ancestor_or_self(self.spaces(), composite_clip.raster_space_index, space)
+            {
+                return None;
+            }
             if composite_clips.contains(&composite_clip) {
                 continue;
             }

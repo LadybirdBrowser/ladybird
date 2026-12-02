@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<style>
+    @keyframes spin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    body {
+        height: 3000px;
+    }
+
+    #clipped {
+        position: absolute;
+        width: 200px;
+        height: 200px;
+        clip: rect(0, 150px, 150px, 0);
+    }
+
+    #fixed {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100px;
+        height: 100px;
+        background: green;
+        animation: spin 2s linear infinite;
+    }
+</style>
+<div id="clipped"><div id="fixed"></div></div>
+<script>
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("test-wait")));
+</script>
