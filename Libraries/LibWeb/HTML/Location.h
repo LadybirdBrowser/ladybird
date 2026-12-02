@@ -15,6 +15,12 @@
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
 
+namespace Web::DOM::RustFFI {
+
+enum class LocationMember : u8;
+
+}
+
 namespace Web::HTML {
 
 class Location final : public Bindings::GCAllocatedWrappable {
@@ -67,6 +73,8 @@ private:
     GC::Ptr<DOM::Document> relevant_document() const;
     bool has_relevant_document() const;
     URL::URL url() const;
+    WebIDL::ExceptionOr<Utf16String> member(DOM::RustFFI::LocationMember) const;
+    WebIDL::ExceptionOr<void> set_member(DOM::RustFFI::LocationMember, Utf16String const&);
     WebIDL::ExceptionOr<void> navigate(URL::URL, NavigationHistoryBehavior = NavigationHistoryBehavior::Auto);
 
     Variant<GC::Ref<Window>, GC::Ref<RemoteWindow>> m_window;
