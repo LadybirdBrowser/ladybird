@@ -180,6 +180,8 @@ endif()
 
 if ((APPLE AND NOT IOS) OR LINUX)
     target_sources(LibCore PRIVATE CrashHandler.cpp CrashHandlerPOSIX.cpp)
+elseif (WIN32)
+    target_sources(LibCore PRIVATE CrashHandler.cpp CrashHandlerWindows.cpp CrashReportDataWindows.cpp)
 else()
     target_sources(LibCore PRIVATE CrashHandlerUnimplemented.cpp)
 endif()
