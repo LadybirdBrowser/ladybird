@@ -28,6 +28,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_FALSE;
+use crate::dom::prefix::CONTENT_EDITABLE_STATE_INHERIT;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_TRUE;
 use crate::dom::strings::BorrowedString;
@@ -629,6 +630,37 @@ pub(crate) fn content_editable(this: NodeRef) -> &'static str {
         CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY => "plaintext-only",
         CONTENT_EDITABLE_STATE_FALSE => "false",
         _ => "inherit",
+    }
+}
+
+/// The state of the contenteditable attribute whose value is the string whose raw word is `value`, or 0 for an absent
+/// attribute, as HTML::ContentEditableState numbers it.
+/// https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
+///
+/// # Safety
+///
+/// `value` must be 0 or the raw word of a live string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_content_editable_state(value: usize) -> u8 {
+    // No value maps to the "inherit" state.
+    if value == 0 {
+        return CONTENT_EDITABLE_STATE_INHERIT;
+    }
+    // SAFETY: Guaranteed by the caller.
+    let value = unsafe { BorrowedString::from_raw(value) };
+    let units = value.units();
+    if equals_ignoring_case(units, "") || equals_ignoring_case(units, "true") {
+        // "true", an empty string or a missing value map to the "true" state.
+        CONTENT_EDITABLE_STATE_TRUE
+    } else if equals_ignoring_case(units, "false") {
+        // "false" maps to the "false" state.
+        CONTENT_EDITABLE_STATE_FALSE
+    } else if equals_ignoring_case(units, "plaintext-only") {
+        // "plaintext-only" maps to the "plaintext-only" state.
+        CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY
+    } else {
+        // Having an invalid value maps to the "inherit" state.
+        CONTENT_EDITABLE_STATE_INHERIT
     }
 }
 

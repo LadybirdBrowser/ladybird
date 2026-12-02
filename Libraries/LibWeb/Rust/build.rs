@@ -3354,6 +3354,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/popover.rs"),
             manifest_dir.join("src/html/image.rs"),
             manifest_dir.join("src/html/link.rs"),
+            manifest_dir.join("src/html/offset_parent.rs"),
             manifest_dir.join("src/html/radio_button_group.rs"),
             manifest_dir.join("src/html/select.rs"),
             manifest_dir.join("src/html/selected_content.rs"),

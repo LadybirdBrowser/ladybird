@@ -40,6 +40,7 @@ pub(crate) mod map;
 pub(crate) mod media;
 pub(crate) mod meta;
 pub(crate) mod microsyntaxes;
+pub(crate) mod offset_parent;
 pub(crate) mod option;
 pub(crate) mod options_collection;
 pub(crate) mod output;

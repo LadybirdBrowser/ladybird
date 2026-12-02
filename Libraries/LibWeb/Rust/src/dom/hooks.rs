@@ -668,6 +668,9 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(read: *const c_void, node: RawNodeRef, rendered_box: &mut RenderedTextBox),
     /// See [`aria_step`].
     pub aria_step: unsafe extern "C" fn(element: RawNodeRef, step: AriaStep) -> u8,
+    /// See [`offset_parent_step`].
+    pub offset_parent_step:
+        unsafe extern "C" fn(read: *const c_void, element: RawNodeRef, step: OffsetParentStep) -> bool,
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -3752,4 +3755,39 @@ pub enum AriaStep {
 pub(crate) fn aria_step(main_thread: &mut MainThread<'_>, element: NodeRef, step: AriaStep) -> u8 {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.aria_step)(element, step) }
+}
+
+/// What finding the offsetParent of an element asks C++ about an element, see [`offset_parent_step`]. A step that
+/// reads the layout node is false for an element without one.
+/// https://drafts.csswg.org/cssom-view-1/#dom-htmlelement-offsetparent
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OffsetParentStep {
+    /// Whether the element has a layout node.
+    HasLayoutNode,
+    /// Whether the layout node of the element is fixed-positioned.
+    LayoutNodeIsFixedPosition,
+    /// Whether no ancestor of the layout node of the element, which it has, establishes a fixed position containing
+    /// block.
+    NoAncestorEstablishesAFixedPositionContainingBlock,
+    /// Whether the computed value of the position property of the element, which has style, is fixed.
+    StylePositionIsFixed,
+    /// Whether the computed value of the position property of the element, which has style, is static.
+    StylePositionIsStatic,
+    /// Whether the layout node of the element establishes a fixed positioning containing block.
+    EstablishesAFixedPositioningContainingBlock,
+    /// Whether the layout node of the element is positioned or establishes an absolute positioning containing block.
+    IsPositionedOrEstablishesAnAbsolutePositioningContainingBlock,
+}
+
+/// Asks C++ `step` about `element`, where `read` is the C++ Layout::BegunRead that the caller holds. Runs no script.
+#[inline]
+pub(crate) fn offset_parent_step(
+    main_thread: &mut MainThread<'_>,
+    read: *const c_void,
+    element: NodeRef,
+    step: OffsetParentStep,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with a live element and the read that the caller holds.
+    unsafe { (hooks(main_thread).element_steps.offset_parent_step)(read, element, step) }
 }
