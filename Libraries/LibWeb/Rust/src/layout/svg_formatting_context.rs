@@ -1234,7 +1234,7 @@ impl<'pass> formatting_context::FormattingContextAlgorithm<'pass> for SvgFormatt
         input: formatting_context::AlgorithmInput<'_>,
     ) -> formatting_context::AlgorithmOutput {
         let root = Cell::new(input.root_cells);
-        self.lay_out_contents(run, input.body_input, &root);
+        self.lay_out_contents(run, input.body_input, &root, None);
         formatting_context::AlgorithmOutput::of_root(formatting_context::ChildLayoutResult::default(), root.get())
             .with_root_payload(self.root_payload.take())
     }
@@ -3572,6 +3572,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         run: &FormattingContextRun<'pass>,
         input: LayoutInput,
         cells: &Cell<used_values::RootInputCells>,
+        explicit_content_percentage_basis: Option<FfiCssPixelSize>,
     ) {
         // NOTE: SVG doesn't have a "formatting context" in the spec, but this is the most
         //       obvious way to drive SVG layout in our engine at the moment.
@@ -3636,12 +3637,14 @@ impl<'pass> SvgFormattingContext<'pass> {
             self.set_svg_viewport_transform(self.run.box_, viewport_transform);
         }
 
-        self.viewport_width = active_view_box.map_or(cells.content_inline_size(), |view_box| {
-            CssPixels::nearest_value_for(view_box.width)
-        });
-        self.viewport_height = active_view_box.map_or(cells.content_block_size(), |view_box| {
-            CssPixels::nearest_value_for(view_box.height)
-        });
+        (self.viewport_width, self.viewport_height) = match (explicit_content_percentage_basis, active_view_box) {
+            (Some(FfiCssPixelSize { width, height }), _) => (width, height),
+            (None, Some(view_box)) => (
+                CssPixels::nearest_value_for(view_box.width),
+                CssPixels::nearest_value_for(view_box.height),
+            ),
+            (None, None) => (cells.content_inline_size(), cells.content_block_size()),
+        };
         let viewport_user_rect = FloatRect::new(
             active_view_box.map_or(0.0, |view_box| view_box.min_x as f32),
             active_view_box.map_or(0.0, |view_box| view_box.min_y as f32),
@@ -3794,7 +3797,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             viewport,
             self.percentage_block_insets_of_run_root_children_have_definite_basis,
         );
-        nested_context.lay_out_contents(run, self.nested_layout_input(), &viewport_cells);
+        nested_context.lay_out_contents(run, self.nested_layout_input(), &viewport_cells, None);
         let viewport_rect = SvgCssPixelRect {
             x: nested_viewport_x,
             y: nested_viewport_y,
@@ -4166,7 +4169,18 @@ impl<'pass> SvgFormattingContext<'pass> {
             resource,
             self.percentage_block_insets_of_run_root_children_have_definite_basis,
         );
-        nested_context.lay_out_contents(run, self.nested_layout_input(), &resource_cells);
+        // https://svgwg.org/svg2-draft/coords.html#EstablishingANewSVGViewport
+        // For historical reasons, the ‘pattern’ and ‘marker’ elements do not create a new viewport, despite accepting
+        // a ‘viewBox’ attribute. Neither do the ‘clipPath’ or ‘mask’ elements. Percentage lengths within the content
+        // of these elements are not proportional to the dimensions of the graphical effect region.
+        //
+        // NB: By default, lay_out_contents resolves percentages as if its root box establishes an SVG viewport. Pass
+        //     the referencing viewport's percentage basis explicitly for resource content.
+        let percentage_basis = FfiCssPixelSize {
+            width: self.viewport_width,
+            height: self.viewport_height,
+        };
+        nested_context.lay_out_contents(run, self.nested_layout_input(), &resource_cells, Some(percentage_basis));
         let resource_rect = FloatRect::new(0.0, 0.0, width.to_float(), height.to_float());
         self.place_child(
             resource,
