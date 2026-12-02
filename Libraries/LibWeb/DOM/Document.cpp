@@ -3817,9 +3817,7 @@ GC::Ref<HTML::HTMLAllCollection> Document::all()
 {
     if (!m_all) {
         // The all attribute must return an HTMLAllCollection rooted at the Document node, whose filter matches all elements.
-        m_all = HTML::HTMLAllCollection::create(*this, HTML::HTMLAllCollection::Scope::Descendants, [](Element const&) {
-            return true;
-        });
+        m_all = HTML::HTMLAllCollection::create(*this);
     }
     return *m_all;
 }
