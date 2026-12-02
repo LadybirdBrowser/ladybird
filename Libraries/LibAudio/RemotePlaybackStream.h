@@ -28,6 +28,7 @@ public:
     virtual ~RemotePlaybackStream() override;
 
     virtual SampleSpecification sample_specification() const override { return m_sample_specification; }
+    virtual StringView name() const override { return "Remote"sv; }
     virtual NonnullRefPtr<Core::ThreadedPromise<void>> resume() override;
     virtual NonnullRefPtr<Core::ThreadedPromise<void>> drain_buffer_and_suspend() override;
     virtual NonnullRefPtr<Core::ThreadedPromise<void>> discard_buffer_and_suspend() override;

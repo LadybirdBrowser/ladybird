@@ -25,6 +25,7 @@ public:
     }
 
     Audio::SampleSpecification sample_specification() const override { return { SAMPLE_RATE, Audio::ChannelMap::stereo() }; }
+    StringView name() const override { return "Fake device"sv; }
 
     NonnullRefPtr<Core::ThreadedPromise<void>> resume() override
     {

@@ -21,6 +21,7 @@ public:
     static NonnullRefPtr<CreatePromise> create(OutputState, u32 target_latency_ms, AudioDataRequestCallback&&);
 
     virtual SampleSpecification sample_specification() const override;
+    virtual StringView name() const override { return "PulseAudio"sv; }
 
     virtual NonnullRefPtr<Core::ThreadedPromise<void>> resume() override;
     virtual NonnullRefPtr<Core::ThreadedPromise<void>> drain_buffer_and_suspend() override;
