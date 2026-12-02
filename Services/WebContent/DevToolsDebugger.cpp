@@ -201,7 +201,9 @@ Vector<WebView::DebuggerEnvironment> DevToolsDebugger::environments_for_frame(Pa
     auto append_declarative_environment = [&](JS::DeclarativeEnvironment& environment, WebView::DebuggerEnvironmentType type, Optional<Utf16String> function_name = {}) {
         Vector<WebView::DebuggerBinding> bindings;
         for (auto const& name : environment.bindings()) {
-            auto value = environment.get_binding_value(Web::Bindings::main_thread_vm(), name, false);
+            // A module environment asserts that only strict code reads its bindings, and how a declarative environment
+            // reads a binding doesn't otherwise depend on strictness.
+            auto value = environment.get_binding_value(Web::Bindings::main_thread_vm(), name, true);
             auto writable = environment.binding_is_mutable_by_name(name);
             WebView::DebuggerValue debugger_value;
             if (!value.is_error())
