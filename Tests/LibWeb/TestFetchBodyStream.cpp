@@ -369,6 +369,7 @@ TEST_CASE(sniffing_a_body_that_errors_fails)
     wait_for_wake(heap, waiter);
     EXPECT_EQ(waiter->wake_count, 1u);
     EXPECT(waiter->outcome == Body::SniffOutcome::Failed);
+    EXPECT_EQ(waiter->bytes.bytes(), "partial"sv.bytes());
 }
 
 TEST_CASE(sniffing_keeps_a_complete_header_through_a_later_error)

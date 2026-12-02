@@ -41,7 +41,8 @@ public:
     using ProcessEndOfBodyCallback = GC::Ref<GC::Function<void()>>;
 
     // https://mimesniff.spec.whatwg.org/#reading-the-resource-header
-    // The resource header is the first 1445 bytes, or all of a shorter body; a body that errored first is Failed.
+    // The resource header is the first 1445 bytes, or all of a shorter body; a body that errored first is Failed,
+    // with the bytes that arrived.
     enum class SniffOutcome : u8 {
         Complete,
         Failed,

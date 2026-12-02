@@ -438,18 +438,27 @@ TEST_CASE(a_prefix_waiter_keeps_every_byte_of_a_short_close)
     EXPECT(kept->state.has<Closed>());
 }
 
-TEST_CASE(a_prefix_waiter_keeps_no_bytes_of_an_early_error)
+TEST_CASE(a_prefix_waiter_keeps_the_bytes_of_an_early_error)
 {
-    ChannelHarness harness;
+    for (bool arm_before_the_error : { true, false }) {
+        ChannelHarness harness;
 
-    auto ticket = harness.channel->arm_waiter(FetchByteChannel::PrefixOf { 16 });
-    EXPECT_EQ(harness.channel->write(bytes_of("partial"sv)), WriteResult::Accepted);
-    EXPECT_EQ(harness.channel->error({ .message = MUST(ByteBuffer::copy("failed"sv.bytes())) }), TerminateResult::Terminated);
+        Optional<WakeTicket> ticket;
+        if (arm_before_the_error)
+            ticket = harness.channel->arm_waiter(FetchByteChannel::PrefixOf { 16 });
+        EXPECT_EQ(harness.channel->write(bytes_of("partial"sv)), WriteResult::Accepted);
+        EXPECT_EQ(harness.channel->error({ .message = MUST(ByteBuffer::copy("failed"sv.bytes())) }), TerminateResult::Terminated);
+        if (!arm_before_the_error)
+            ticket = harness.channel->arm_waiter(FetchByteChannel::PrefixOf { 16 });
 
-    auto kept = harness.channel->take_prefix(ticket);
-    EXPECT(kept.has_value());
-    EXPECT(kept->taken.is_empty());
-    EXPECT(kept->state.has<Errored>());
+        auto kept = harness.channel->take_prefix(*ticket);
+        EXPECT(kept.has_value());
+        EXPECT_EQ(flatten(*kept), "partial"sv);
+        EXPECT(kept->state.has<Errored>());
+
+        EXPECT(harness.channel->peek_up_to(16).taken.is_empty());
+        EXPECT(harness.channel->take_all().taken.is_empty());
+    }
 }
 
 TEST_CASE(a_prefix_waiter_armed_with_its_bytes_buffered_keeps_them_at_once)

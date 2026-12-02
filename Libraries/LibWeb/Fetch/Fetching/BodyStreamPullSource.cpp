@@ -174,7 +174,7 @@ void BodyStreamPullSource::on_resource_header_wake(Engine::WakeTicket ticket)
     }
 
     Core::ImmutableBytes resource_header;
-    if (outcome == Infrastructure::Body::SniffOutcome::Complete && !kept->taken.is_empty())
+    if (kept.has_value() && !kept->taken.is_empty())
         resource_header = kept->taken.first();
     auto on_resource_header = exchange(m_on_resource_header, nullptr);
     on_resource_header->function()(move(resource_header), outcome);
