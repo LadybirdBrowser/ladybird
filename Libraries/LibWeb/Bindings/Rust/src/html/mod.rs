@@ -272,4 +272,6 @@ pub(crate) mod window;
 #[cfg(not(test))]
 pub(crate) mod window_or_worker_global_scope;
 #[cfg(not(test))]
+pub(crate) mod worker_location;
+#[cfg(not(test))]
 pub(crate) mod xml_serializer;

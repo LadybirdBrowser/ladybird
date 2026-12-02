@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/workers.html#workerlocation
-[Exposed=Worker]
+[Exposed=Worker, ImplementedIn=Rust]
 interface WorkerLocation {
     stringifier readonly attribute USVString href;
     readonly attribute USVString origin;
