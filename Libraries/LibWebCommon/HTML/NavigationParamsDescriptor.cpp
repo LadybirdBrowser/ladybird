@@ -195,35 +195,6 @@ ErrorOr<Web::HTML::NavigationFetchTimingInfoDescriptor> decode(Decoder& decoder)
 }
 
 template<>
-ErrorOr<void> encode(Encoder& encoder, Web::HTML::NonFetchSchemeNavigationParamsDescriptor const& params)
-{
-    TRY(encoder.encode(params.id));
-    TRY(encoder.encode(params.navigable_id));
-    TRY(encoder.encode(params.url));
-    TRY(encoder.encode(params.target_snapshot_sandboxing_flags));
-    TRY(encoder.encode(params.source_snapshot_has_transient_activation));
-    TRY(encoder.encode(params.initiator_origin));
-    TRY(encoder.encode(params.navigation_timing_type));
-    TRY(encoder.encode(params.user_involvement));
-    return {};
-}
-
-template<>
-ErrorOr<Web::HTML::NonFetchSchemeNavigationParamsDescriptor> decode(Decoder& decoder)
-{
-    return Web::HTML::NonFetchSchemeNavigationParamsDescriptor {
-        .id = TRY(decoder.decode<Optional<Utf16String>>()),
-        .navigable_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
-        .url = TRY(decoder.decode<URL::URL>()),
-        .target_snapshot_sandboxing_flags = TRY(decoder.decode<Web::HTML::SandboxingFlagSet>()),
-        .source_snapshot_has_transient_activation = TRY(decoder.decode<bool>()),
-        .initiator_origin = TRY(decoder.decode<URL::Origin>()),
-        .navigation_timing_type = TRY(decoder.decode<Web::Bindings::NavigationTimingType>()),
-        .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
-    };
-}
-
-template<>
 ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationParamsDescriptor const& params)
 {
     TRY(encoder.encode(params.id));

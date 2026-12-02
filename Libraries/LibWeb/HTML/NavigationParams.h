@@ -152,60 +152,7 @@ protected:
     }
 };
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#non-fetch-scheme-navigation-params
-struct NonFetchSchemeNavigationParams : JS::Cell {
-    GC_CELL(NonFetchSchemeNavigationParams, JS::Cell);
-    GC_DECLARE_ALLOCATOR(NonFetchSchemeNavigationParams);
-
-    // null or a navigation ID
-    Optional<Utf16String> id;
-
-    // the navigable to be navigated
-    GC::Ptr<LocalNavigable> navigable;
-
-    // a URL
-    URL::URL url;
-
-    // the target snapshot params's sandboxing flags present during navigation
-    SandboxingFlagSet target_snapshot_sandboxing_flags = {};
-
-    // a copy of the source snapshot params's has transient activation boolean present during activation
-    bool source_snapshot_has_transient_activation = { false };
-
-    // an origin possibly for use in a user-facing prompt to confirm the invocation of an external software package
-    URL::Origin initiator_origin;
-
-    // a NavigationTimingType used for creating the navigation timing entry for the new Document
-    Bindings::NavigationTimingType navigation_timing_type { Bindings::NavigationTimingType::Navigate };
-
-    // a user navigation involvement used when obtaining a browsing context for the new Document (if one is created)
-    UserNavigationInvolvement user_involvement;
-
-protected:
-    NonFetchSchemeNavigationParams(
-        Optional<Utf16String> id,
-        GC::Ptr<LocalNavigable> navigable,
-        URL::URL url,
-        SandboxingFlagSet target_snapshot_sandboxing_flags,
-        bool source_snapshot_has_transient_activation,
-        URL::Origin initiator_origin,
-        Bindings::NavigationTimingType navigation_timing_type,
-        UserNavigationInvolvement user_involvement)
-        : id(move(id))
-        , navigable(navigable)
-        , url(move(url))
-        , target_snapshot_sandboxing_flags(target_snapshot_sandboxing_flags)
-        , source_snapshot_has_transient_activation(source_snapshot_has_transient_activation)
-        , initiator_origin(move(initiator_origin))
-        , navigation_timing_type(navigation_timing_type)
-        , user_involvement(user_involvement)
-    {
-    }
-
-    void visit_edges(Visitor& visitor) override;
-};
-
-using NavigationParamsVariant = Variant<NavigationParamsNullOrError, GC::Ref<NavigationParams>, GC::Ref<NonFetchSchemeNavigationParams>>;
+using NavigationParamsVariant = Variant<NavigationParamsNullOrError, GC::Ref<NavigationParams>>;
 
 // Returns whether a network transport was stopped.
 WEB_API bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const&);

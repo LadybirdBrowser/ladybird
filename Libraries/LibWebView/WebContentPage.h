@@ -118,6 +118,7 @@ public:
     // steps get false if the page closes first.
     void take_text_directive_user_activation(Web::HTML::CrossProcessId navigable_id, Function<void(bool)> steps);
     void handle_navigation_response_as_a_download(NavigationLoader&);
+    void handle_external_url_from_navigation(URL::URL const&, URL::Origin const& initiator_origin, bool has_transient_activation);
     // Starts creating the navigation params of a navigation of the navigable, from the source document that the request's
     // fetch client names. Returns null if the request names one and the source is not given.
     RefPtr<NavigationParamsCreation> start_creating_navigation_params(CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, Optional<SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, Function<void(Web::HTML::NavigationPopulationResult)> completion_steps);
@@ -266,7 +267,6 @@ private:
     virtual void did_unhover_link() override;
     virtual void did_click_link(Web::HTML::PreparedNavigationDescriptor navigation, ByteString target, unsigned modifiers) override;
     virtual void did_middle_click_link(Web::HTML::PreparedNavigationDescriptor navigation, ByteString, unsigned) override;
-    virtual void did_request_external_url(URL::URL url, URL::Origin initiator_origin, bool has_transient_activation) override;
     virtual void did_inspect_storage(u64 request_id, String storage_items) override;
     virtual void did_inspect_grid_layouts(String grid_layouts) override;
     virtual void did_inspect_current_grid(String grid_layout) override;

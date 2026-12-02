@@ -1105,10 +1105,10 @@ void WebContentPage::did_middle_click_link(Web::HTML::PreparedNavigationDescript
     view().open_navigation_in_new_tab(verified_navigation.release_value(), Web::HTML::ActivateTab::No);
 }
 
-void WebContentPage::did_request_external_url(URL::URL url, URL::Origin initiator_origin, bool has_transient_activation)
+void WebContentPage::handle_external_url_from_navigation(URL::URL const& url, URL::Origin const& initiator_origin, bool has_transient_activation)
 {
-    // NB: The page's own claim of activation counts only along with input the UI process delivered to it.
-    view().handle_external_url({}, move(url), move(initiator_origin), has_transient_activation && has_transient_user_activation());
+    if (auto* view = view_if_exists())
+        view->handle_external_url({}, url, initiator_origin, has_transient_activation);
 }
 
 void WebContentPage::did_inspect_storage(u64 request_id, String storage_items)
@@ -3361,7 +3361,7 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
         [weak_navigable = navigable->make_weak_ptr(), navigation_id, weak_loader = loader->make_weak_ptr()](RefPtr<WebContentPage> host) {
             if (!weak_navigable)
                 return;
-            if (!host || weak_loader->handled_response_as_a_download()) {
+            if (!host || weak_loader->handled_response_as_a_download() || weak_loader->handled_non_fetch_scheme()) {
                 weak_navigable->did_cancel_navigation(navigation_id);
                 return;
             }

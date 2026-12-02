@@ -126,20 +126,6 @@ ErrorOr<NavigationParamsVariant> create_navigation_params_from_descriptor(JS::Re
     if (descriptor.has<NavigationParamsNullOrError>())
         return descriptor.get<NavigationParamsNullOrError>();
 
-    if (descriptor.has<NonFetchSchemeNavigationParamsDescriptor>()) {
-        auto params = descriptor.get<NonFetchSchemeNavigationParamsDescriptor>();
-        VERIFY(params.navigable_id == navigable.id());
-        return realm.heap().allocate<NonFetchSchemeNavigationParams>(
-            move(params.id),
-            &navigable,
-            move(params.url),
-            params.target_snapshot_sandboxing_flags,
-            params.source_snapshot_has_transient_activation,
-            move(params.initiator_origin),
-            params.navigation_timing_type,
-            params.user_involvement);
-    }
-
     auto params = descriptor.get<NavigationParamsDescriptor>();
     VERIFY(params.navigable_id == navigable.id());
     auto request = create_navigation_request_from_descriptor(navigable, params.request);

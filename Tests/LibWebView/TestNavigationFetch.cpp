@@ -926,12 +926,32 @@ TEST_CASE(a_navigation_to_a_non_fetch_scheme_gets_non_fetch_scheme_navigation_pa
     auto fetch = fetch_navigation_params(traversable, "mailto:someone@a.test"sv, clients, results, Web::HTML::SandboxingFlagSet::SandboxedNavigation);
     spin_until([&] { return results.size() == 1; });
 
-    auto const* params = results[0].navigation_params.get_pointer<Web::HTML::NonFetchSchemeNavigationParamsDescriptor>();
-    VERIFY(params);
+    auto const& params = fetch->non_fetch_scheme_navigation_params();
+    VERIFY(params.has_value());
     EXPECT_EQ(params->url.serialize(), "mailto:someone@a.test"sv);
-    EXPECT_EQ(params->navigable_id, traversable.id());
-    EXPECT(params->target_snapshot_sandboxing_flags == Web::HTML::SandboxingFlagSet::SandboxedNavigation);
+    EXPECT(results[0].navigation_params.has<Web::HTML::NavigationParamsNullOrError>());
     EXPECT(clients.sites.is_empty());
+}
+
+TEST_CASE(a_redirect_to_a_non_fetch_scheme_uses_the_redirecting_responses_origin)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsRedirectToNonFetchScheme"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, origin_of("http://a.test/"sv));
+
+    Clients clients;
+    Vector<Web::HTML::NavigationPopulationResult> results;
+    auto fetch = fetch_navigation_params(traversable, "http://b.test/"sv, clients, results);
+    redirect(clients.wait_for_request_server(0), "mailto:someone@b.test"sv);
+    spin_until([&] { return results.size() == 1; });
+
+    auto const& params = fetch->non_fetch_scheme_navigation_params();
+    VERIFY(params.has_value());
+    EXPECT_EQ(params->url.serialize(), "mailto:someone@b.test"sv);
+    EXPECT(params->initiator_origin.is_same_origin(origin_of("http://b.test/"sv)));
+    EXPECT(results[0].navigation_params.has<Web::HTML::NavigationParamsNullOrError>());
 }
 
 TEST_CASE(a_child_navigation_under_an_opaque_top_level_origin_has_no_network_partition_key)

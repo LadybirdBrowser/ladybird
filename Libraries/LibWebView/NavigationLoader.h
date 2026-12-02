@@ -91,6 +91,7 @@ public:
     RefPtr<WebContentPage> const& page_to_populate() const { return m_page_to_populate; }
     RefPtr<CanonicalDocument> take_populated_document();
     bool handled_response_as_a_download() const { return m_handled_response_as_a_download; }
+    bool handled_non_fetch_scheme() const { return m_result->response_handling.has<Web::HTML::NavigationHandedOffToExternalSoftware>(); }
     void cancel();
     // The origin of the document that started the navigation, if any.
     Optional<URL::Origin> const& source_origin() const { return m_source_origin; }
@@ -149,6 +150,7 @@ private:
     void release_response_body();
     void report_webdriver_bidi_response_end(StringView error);
     void did_create_navigation_params(Web::HTML::NavigationPopulationResult);
+    void attempt_to_create_a_non_fetch_scheme_document(URL::URL const&, URL::Origin const& initiator_origin);
     void queue_population_task();
     void complete_population(RefPtr<WebContentPage>);
     void abandon_populated_document();
@@ -171,6 +173,7 @@ private:
     WeakPtr<CanonicalNavigable> m_navigable;
     RefPtr<CanonicalSessionHistoryEntry> m_entry;
     RefPtr<WebContentPage> m_population_page;
+    RefPtr<WebContentPage> m_source_page;
     Optional<URL::Origin> m_source_origin;
     RedirectsUpdateEntry m_redirects_update_entry { RedirectsUpdateEntry::Yes };
     RefPtr<CanonicalDocumentState> m_document_state;

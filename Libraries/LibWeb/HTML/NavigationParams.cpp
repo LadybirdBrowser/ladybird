@@ -17,7 +17,6 @@
 namespace Web::HTML {
 
 GC_DEFINE_ALLOCATOR(NavigationParams);
-GC_DEFINE_ALLOCATOR(NonFetchSchemeNavigationParams);
 
 void NavigationParams::visit_edges(Visitor& visitor)
 {
@@ -42,12 +41,6 @@ bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const& net
         return false;
     network_transport->post_stop();
     return true;
-}
-
-void NonFetchSchemeNavigationParams::visit_edges(Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(navigable);
 }
 
 }

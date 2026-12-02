@@ -266,6 +266,18 @@ ErrorOr<Web::HTML::NavigationResponseHandledAsADownload> decode(Decoder&)
 }
 
 template<>
+ErrorOr<void> encode(Encoder&, Web::HTML::NavigationHandedOffToExternalSoftware const&)
+{
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::NavigationHandedOffToExternalSoftware> decode(Decoder&)
+{
+    return Web::HTML::NavigationHandedOffToExternalSoftware {};
+}
+
+template<>
 ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseCreatesAnHTTPErrorPage const&)
 {
     return {};
