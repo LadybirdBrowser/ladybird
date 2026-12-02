@@ -15,6 +15,7 @@ use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, AdoptNodeError, CollectionFilter, CreateCDATASectionError, CreateProcessingInstructionError,
+    SetBodyError,
 };
 use libweb_rust::web_animations::TimelineRecordRef;
 
@@ -28,7 +29,9 @@ use crate::animations::document_or_shadow_root;
 use crate::animations::document_timeline::DocumentTimeline;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
-use crate::bindings::dom_node::{DomNode, dom_exception, kept_collection, validate_and_extract_exception};
+use crate::bindings::dom_node::{
+    DomNode, check_validity, dom_exception, kept_collection, validate_and_extract_exception,
+};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::navigable::CppNavigable;
@@ -305,6 +308,40 @@ pub(crate) fn set_dir(this: &DomNode, _: &mut CallContext, value: Utf16String) -
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     unsafe { dom_bindings::set_document_dir(this.cell(), value) };
     Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#document.title
+pub(crate) fn title(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::document_title(this.cell()) })
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#document.title
+pub(crate) fn set_title(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    check_validity(unsafe { dom_bindings::set_document_title(this.cell(), &value) })
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-body
+pub(crate) fn body(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::document_body(this.cell()) }.map(node_of))
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-body
+pub(crate) fn set_body(this: &DomNode, _: &mut CallContext, value: Option<DomNode>) -> WebIdlResult<()> {
+    // SAFETY: The nodes are live, and the bindings run on the main thread.
+    match unsafe { dom_bindings::set_document_body(this.cell(), value.as_ref().map(DomNode::cell)) } {
+        Ok(()) => Ok(()),
+        Err(SetBodyError::NotABodyOrFrameset) => Err(dom_exception(
+            "HierarchyRequestError",
+            "Invalid document body element, must be 'body' or 'frameset'",
+        )),
+        Err(SetBodyError::MissingDocumentElement) => {
+            Err(dom_exception("HierarchyRequestError", "Missing document element"))
+        }
+        Err(SetBodyError::Insertion(validity)) => check_validity(validity),
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-images

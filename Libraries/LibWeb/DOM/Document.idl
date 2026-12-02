@@ -72,9 +72,9 @@ partial interface Document {
 
     // DOM tree accessors
     getter object (DOMString name);
-    [CEReactions] attribute DOMString title;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString title;
     [CEReactions, ImplementedIn=Rust] attribute DOMString dir;
-    [CEReactions] attribute HTMLElement? body;
+    [CEReactions, ImplementedIn=Rust] attribute HTMLElement? body;
     readonly attribute HTMLHeadElement? head;
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection images;
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection embeds;
