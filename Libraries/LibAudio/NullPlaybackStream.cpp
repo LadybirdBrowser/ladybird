@@ -16,16 +16,17 @@ namespace Audio {
 
 static constexpr u32 NULL_OUTPUT_SAMPLE_RATE = 44100;
 static constexpr u32 PERIOD_MS = 10;
-static constexpr i64 PERIOD_FRAMES = NULL_OUTPUT_SAMPLE_RATE * PERIOD_MS / 1000;
 
 // The played position is derived from the wall clock on demand, advancing from an anchor while the stream is playing
 // or draining, and never passing the frames that have been written. Data is requested one period at a time to keep a
 // target amount written ahead of the played position, like a device buffer.
 class NullPlaybackStream::State final : public AtomicRefCounted<State> {
 public:
-    State(OutputState initial_output_state, u32 target_latency_ms, AudioDataRequestCallback data_request_callback)
-        : m_data_request_callback(move(data_request_callback))
-        , m_target_lookahead_frames(max(PERIOD_FRAMES, static_cast<i64>(NULL_OUTPUT_SAMPLE_RATE) * target_latency_ms / 1000))
+    State(SampleSpecification sample_specification, OutputState initial_output_state, u32 target_latency_ms, AudioDataRequestCallback data_request_callback)
+        : m_sample_specification(move(sample_specification))
+        , m_period_frames(max<i64>(1, static_cast<i64>(m_sample_specification.sample_rate()) * PERIOD_MS / 1000))
+        , m_data_request_callback(move(data_request_callback))
+        , m_target_lookahead_frames(max(m_period_frames, static_cast<i64>(m_sample_specification.sample_rate()) * target_latency_ms / 1000))
         , m_state(initial_output_state == OutputState::Playing ? StreamState::Playing : StreamState::Suspended)
     {
     }
@@ -46,7 +47,7 @@ public:
 
     SampleSpecification sample_specification() const
     {
-        return { NULL_OUTPUT_SAMPLE_RATE, ChannelMap::stereo() };
+        return m_sample_specification;
     }
 
     NonnullRefPtr<Core::ThreadedPromise<void>> resume()
@@ -169,7 +170,7 @@ private:
     i64 elapsed_frames_since_anchor_while_locked(MonotonicTime now) const
     {
         auto elapsed_nanoseconds = max<i64>(0, (now - m_anchor_time).to_nanoseconds());
-        return elapsed_nanoseconds * NULL_OUTPUT_SAMPLE_RATE / 1'000'000'000;
+        return elapsed_nanoseconds * m_sample_specification.sample_rate() / 1'000'000'000;
     }
 
     i64 frames_played_while_locked(MonotonicTime now) const
@@ -188,7 +189,7 @@ private:
         auto elapsed_frames = elapsed_frames_since_anchor_while_locked(now);
         if (m_anchor_frames_played + elapsed_frames < m_frames_written) {
             // Advance by whole frames, keeping the remainder in the anchor time so that reanchoring doesn't drift.
-            m_anchor_time = m_anchor_time + AK::Duration::from_time_units(elapsed_frames, 1, NULL_OUTPUT_SAMPLE_RATE);
+            m_anchor_time = m_anchor_time + AK::Duration::from_time_units(elapsed_frames, 1, m_sample_specification.sample_rate());
             m_anchor_frames_played += elapsed_frames;
             return;
         }
@@ -236,12 +237,12 @@ private:
                             set_state_while_locked(StreamState::Underrun);
                         else
                             wake_at_played_frame = m_frames_written;
-                    } else if (m_frames_written - frames_played <= m_target_lookahead_frames - PERIOD_FRAMES) {
+                    } else if (m_frames_written - frames_played <= m_target_lookahead_frames - m_period_frames) {
                         auto queued_frames = m_frames_written - frames_played;
-                        data_request = DataRequest { m_target_lookahead_frames - queued_frames, now + AK::Duration::from_time_units(queued_frames, 1, NULL_OUTPUT_SAMPLE_RATE) };
+                        data_request = DataRequest { m_target_lookahead_frames - queued_frames, now + AK::Duration::from_time_units(queued_frames, 1, m_sample_specification.sample_rate()) };
                         m_data_notified = false;
                     } else {
-                        wake_at_played_frame = m_frames_written - m_target_lookahead_frames + PERIOD_FRAMES;
+                        wake_at_played_frame = m_frames_written - m_target_lookahead_frames + m_period_frames;
                     }
                     break;
                 case StreamState::Draining:
@@ -290,13 +291,15 @@ private:
                 // If this wakes before the frame is reached, the next iteration waits for the remainder.
                 auto frames_until_wake = *wake_at_played_frame - frames_played_while_locked(MonotonicTime::now());
                 if (frames_until_wake > 0)
-                    m_wake_condition.wait_for(AK::Duration::from_time_units(frames_until_wake, 1, NULL_OUTPUT_SAMPLE_RATE));
+                    m_wake_condition.wait_for(AK::Duration::from_time_units(frames_until_wake, 1, m_sample_specification.sample_rate()));
             } else if (m_state == StreamState::Suspended || m_state == StreamState::Underrun) {
                 m_wake_condition.wait();
             }
         }
     }
 
+    SampleSpecification const m_sample_specification;
+    i64 const m_period_frames { 0 };
     AudioDataRequestCallback m_data_request_callback;
     i64 m_target_lookahead_frames { 0 };
 
@@ -319,7 +322,12 @@ private:
 
 NonnullRefPtr<PlaybackStream> NullPlaybackStream::create(OutputState initial_output_state, u32 target_latency_ms, AudioDataRequestCallback data_request_callback)
 {
-    auto state = make_ref_counted<State>(initial_output_state, target_latency_ms, move(data_request_callback));
+    return create({ NULL_OUTPUT_SAMPLE_RATE, ChannelMap::stereo() }, initial_output_state, target_latency_ms, move(data_request_callback));
+}
+
+NonnullRefPtr<PlaybackStream> NullPlaybackStream::create(SampleSpecification sample_specification, OutputState initial_output_state, u32 target_latency_ms, AudioDataRequestCallback data_request_callback)
+{
+    auto state = make_ref_counted<State>(move(sample_specification), initial_output_state, target_latency_ms, move(data_request_callback));
     state->start();
     return adopt_ref(*new NullPlaybackStream(move(state)));
 }
