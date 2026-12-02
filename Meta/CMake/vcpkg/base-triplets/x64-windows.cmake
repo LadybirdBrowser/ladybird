@@ -2,3 +2,8 @@ set(VCPKG_TARGET_ARCHITECTURE x64)
 set(VCPKG_CRT_LINKAGE dynamic)
 
 include(${CMAKE_CURRENT_LIST_DIR}/base.cmake)
+
+if (PORT STREQUAL "openssl")
+    string(APPEND VCPKG_LINKER_FLAGS " /DELAYLOAD:user32.dll delayimp.lib")
+    list(APPEND VCPKG_HASH_ADDITIONAL_FILES "${CMAKE_CURRENT_LIST_FILE}")
+endif()
