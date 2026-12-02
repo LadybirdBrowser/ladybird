@@ -17,13 +17,13 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/track_event.rs.
-DOM::Event* web_rust_track_event_create(JSVM*, void* realm, FlatPtr type, void* track, bool is_text_track);
+DOM::Event* web_rust_track_event_create(JSVM*, void* realm, FlatPtr type, void* track);
 }
 
 GC::Ref<DOM::Event> create_track_event(JS::Realm& realm, Utf16FlyString const& type, TrackType const& track)
 {
     auto* track_cell = track.visit([](auto const& track) -> void* { return track.ptr(); });
-    return *web_rust_track_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, type.raw_identity(), track_cell, track.has<GC::Ref<TextTrack>>());
+    return *web_rust_track_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, type.raw_identity(), track_cell);
 }
 
 }

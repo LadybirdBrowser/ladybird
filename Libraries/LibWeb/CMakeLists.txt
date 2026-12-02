@@ -291,8 +291,6 @@ set(SOURCES
     HTML/BitmapDecodedImageData.cpp
     HTML/AnimationFrameCallbackDriver.cpp
     HTML/AttributeNames.cpp
-    HTML/AudioTrack.cpp
-    HTML/AudioTrackList.cpp
     HTML/AutocompleteElement.cpp
     HTML/AutoplaySettings.cpp
     HTML/BarProp.cpp
@@ -483,8 +481,6 @@ set(SOURCES
     HTML/UniversalGlobalScope.cpp
     HTML/ValidityState.cpp
     HTML/VideoPlaybackQuality.cpp
-    HTML/VideoTrack.cpp
-    HTML/VideoTrackList.cpp
     HTML/VisibilityStateEntry.cpp
     HTML/WebViewHints.cpp
     HTML/Window.cpp

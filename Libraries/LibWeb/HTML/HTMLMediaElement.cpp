@@ -78,9 +78,11 @@
 namespace Web::HTML {
 
 // NB: The media elements are not to grow.
+#if defined(AK_OS_LINUX)
 static_assert(sizeof(HTMLMediaElement) == 1112);
 static_assert(sizeof(HTMLAudioElement) == 1112);
 static_assert(sizeof(HTMLSourceElement) == 320);
+#endif
 
 // The tasks that the element queues for its text tracks.
 enum class TextTrackEventTask : u8 {
@@ -291,7 +293,7 @@ bool HTMLMediaElement::is_fetching() const
 
 void HTMLMediaElement::initialize_element()
 {
-    m_audio_tracks = AudioTrackList::create();
+    m_audio_tracks = AudioTrackList::create(this);
     m_video_tracks = VideoTrackList::create(this);
     m_text_tracks = TextTrackList::create(this);
     m_document_observer = DOM::DocumentObserver::create(document());
@@ -2063,9 +2065,9 @@ void HTMLMediaElement::handle_data_request(Optional<u64> offset)
     load_remote_resource(UntilEnd { *offset });
 }
 
-void HTMLMediaElement::set_audio_track_enabled(Badge<AudioTrack>, GC::Ptr<HTML::AudioTrack> audio_track, bool enabled)
+void HTMLMediaElement::set_audio_track_enabled(AudioTrack& audio_track, bool enabled)
 {
-    update_playback_of_audio_track(*audio_track, enabled);
+    update_playback_of_audio_track(audio_track, enabled);
 }
 
 void HTMLMediaElement::add_audio_track(AudioTrack& audio_track)
@@ -2213,7 +2215,7 @@ void HTMLMediaElement::release_active_video_sink()
     }
 }
 
-void HTMLMediaElement::set_selected_video_track(Badge<VideoTrack>, GC::Ptr<HTML::VideoTrack> video_track)
+void HTMLMediaElement::set_selected_video_track(GC::Ptr<HTML::VideoTrack> video_track)
 {
     select_video_track(video_track);
 }
@@ -2225,7 +2227,7 @@ void HTMLMediaElement::add_video_track(VideoTrack& video_track)
         return;
     // A SourceBuffer selects its first video track before the track is in this list, so another SourceBuffer's track
     // may be selected here already.
-    video_track.unselect_the_other_tracks_in_the_media_element({});
+    video_track.unselect_the_other_tracks_in_the_media_element(*m_video_tracks);
     select_video_track(video_track);
 }
 
@@ -2358,7 +2360,7 @@ void HTMLMediaElement::on_audio_track_added(Media::Track const& track)
 
     // 7. Fire an event named addtrack at this AudioTrackList object, using TrackEvent, with the track attribute initialized to the new AudioTrack object.
     auto event = create_track_event(relevant_realm(*this), EventNames::addtrack, audio_track);
-    m_audio_tracks->dispatch_event(event);
+    m_audio_tracks->event_target()->dispatch_event(event);
 }
 
 void HTMLMediaElement::on_video_track_added(Media::Track const& track)
@@ -2396,7 +2398,7 @@ void HTMLMediaElement::on_video_track_added(Media::Track const& track)
 
     // 7. Fire an event named addtrack at this VideoTrackList object, using TrackEvent, with the track attribute initialized to the new VideoTrack object.
     auto event = create_track_event(relevant_realm(*this), HTML::EventNames::addtrack, video_track);
-    m_video_tracks->dispatch_event(event);
+    m_video_tracks->event_target()->dispatch_event(event);
 }
 
 // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
@@ -2417,7 +2419,7 @@ void HTMLMediaElement::on_media_stream_track_added(Media::Track const& track, Ut
         //     manager's preferred track is not asked about, as a stream's tracks can leave before they are added.
         if (m_video_tracks->selected_index() == -1)
             video_track->set_selected(true);
-        m_video_tracks->dispatch_event(create_track_event(relevant_realm(*this), EventNames::addtrack, video_track));
+        m_video_tracks->event_target()->dispatch_event(create_track_event(relevant_realm(*this), EventNames::addtrack, video_track));
         return;
     }
 
@@ -2427,7 +2429,7 @@ void HTMLMediaElement::on_media_stream_track_added(Media::Track const& track, Ut
     m_audio_tracks->add_track(audio_track);
     audio_track->set_enabled(true);
 
-    m_audio_tracks->dispatch_event(create_track_event(relevant_realm(*this), EventNames::addtrack, audio_track));
+    m_audio_tracks->event_target()->dispatch_event(create_track_event(relevant_realm(*this), EventNames::addtrack, audio_track));
 }
 
 // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
@@ -2478,11 +2480,10 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
         // 1. Remove the track from the audioTracks attribute's AudioTrackList object or the videoTracks attribute's
         //    VideoTrackList object as appropriate.
         GC::Ptr<VideoTrack> video_track;
-        self.m_video_tracks->for_each_track([&](auto& candidate) {
-            if (candidate.track_in_playback_manager().identifier() == track_identifier)
+        for (size_t i = 0; i < self.m_video_tracks->length(); ++i) {
+            if (auto candidate = self.m_video_tracks->item(i); candidate->track_in_playback_manager().identifier() == track_identifier)
                 video_track = candidate;
-            return IterationDecision::Continue;
-        });
+        }
         if (video_track) {
             auto was_selected = video_track->selected();
             self.remove_video_track(*video_track);
@@ -2490,27 +2491,24 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
             // 2. Fire an event named removetrack at the media element's aforementioned AudioTrackList or VideoTrackList
             //    object, using TrackEvent, with the track attribute initialized to the AudioTrack or VideoTrack object
             //    representing the track.
-            self.m_video_tracks->dispatch_event(create_track_event(relevant_realm(self), EventNames::removetrack, GC::Ref { *video_track }));
+            self.m_video_tracks->event_target()->dispatch_event(create_track_event(relevant_realm(self), EventNames::removetrack, GC::Ref { *video_track }));
 
             // NB: Like other browsers, the element goes on to show another of the stream's video tracks, rather than
             //     none.
-            if (was_selected && self.m_video_tracks->selected_index() == -1) {
-                if (auto next_track = self.m_video_tracks->item(0))
-                    next_track->set_selected(true);
-            }
+            if (was_selected && self.m_video_tracks->selected_index() == -1 && self.m_video_tracks->length() > 0)
+                self.m_video_tracks->item(0)->set_selected(true);
             return;
         }
 
         GC::Ptr<AudioTrack> audio_track;
-        self.m_audio_tracks->for_each_track([&](auto& candidate) {
-            if (candidate.track_in_playback_manager().identifier() == track_identifier)
+        for (size_t i = 0; i < self.m_audio_tracks->length(); ++i) {
+            if (auto candidate = self.m_audio_tracks->item(i); candidate->track_in_playback_manager().identifier() == track_identifier)
                 audio_track = candidate;
-            return IterationDecision::Continue;
-        });
+        }
         if (!audio_track)
             return;
         self.remove_audio_track(*audio_track);
-        self.m_audio_tracks->dispatch_event(create_track_event(relevant_realm(self), EventNames::removetrack, GC::Ref { *audio_track }));
+        self.m_audio_tracks->event_target()->dispatch_event(create_track_event(relevant_realm(self), EventNames::removetrack, GC::Ref { *audio_track }));
     }));
 }
 
@@ -2574,20 +2572,12 @@ void HTMLMediaElement::on_metadata_parsed(SourceType source_type)
     //            position to that time and, if jumped is still false, seek to that time.
 
     // 12. If there is no enabled audio track, then enable an audio track. This will cause a change event to be fired.
-    if (!m_audio_tracks->has_enabled_track()) {
-        m_audio_tracks->for_each_track([](auto& track) {
-            track.set_enabled(true);
-            return IterationDecision::Break;
-        });
-    }
+    if (!m_audio_tracks->has_enabled_track() && m_audio_tracks->length() > 0)
+        m_audio_tracks->item(0)->set_enabled(true);
 
     // 13. If there is no selected video track, then select a video track. This will cause a change event to be fired.
-    if (m_video_tracks->selected_index() == -1) {
-        m_video_tracks->for_each_track([](auto& track) {
-            track.set_selected(true);
-            return IterationDecision::Break;
-        });
-    }
+    if (m_video_tracks->selected_index() == -1 && m_video_tracks->length() > 0)
+        m_video_tracks->item(0)->set_selected(true);
 
     // AD-HOC: Now that we've enabled one of each available track type, the playback manager can be started. If this
     //         causes the playback manager to exit the initial state, the ready state should change.

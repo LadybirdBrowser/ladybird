@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/media.html#videotrack
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface VideoTrack {
     readonly attribute DOMString id;
     readonly attribute DOMString kind;

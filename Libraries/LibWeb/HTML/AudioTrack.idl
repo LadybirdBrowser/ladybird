@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/media.html#audiotrack
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface AudioTrack {
     readonly attribute DOMString id;
     readonly attribute DOMString kind;

@@ -229,7 +229,7 @@ Utf16String MediaSource::next_track_id()
 }
 
 // https://w3c.github.io/media-source/#active-source-buffer-changes
-void MediaSource::selected_video_track_changed(Badge<HTML::VideoTrack>, GC::Ptr<SourceBuffer> previously_selected_track_source_buffer, GC::Ptr<SourceBuffer> newly_selected_track_source_buffer)
+void MediaSource::selected_video_track_changed(GC::Ptr<SourceBuffer> previously_selected_track_source_buffer, GC::Ptr<SourceBuffer> newly_selected_track_source_buffer)
 {
     // If the selected video track changes, then run the following steps:
     // 1. If the SourceBuffer associated with the previously selected video track is not associated with any other
@@ -263,7 +263,7 @@ void MediaSource::selected_video_track_changed(Badge<HTML::VideoTrack>, GC::Ptr<
 }
 
 // https://w3c.github.io/media-source/#active-source-buffer-changes
-void MediaSource::audio_track_enabled_changed(Badge<HTML::AudioTrack>, SourceBuffer& source_buffer, bool enabled)
+void MediaSource::audio_track_enabled_changed(SourceBuffer& source_buffer, bool enabled)
 {
     // If an audio track becomes disabled and the SourceBuffer associated with this track is not associated with any
     // other enabled or selected track, then run the following steps:
@@ -407,7 +407,7 @@ WebIDL::ExceptionOr<void> MediaSource::remove_source_buffer(GC::Ref<SourceBuffer
 
     //        4. For each audio track in the SourceBuffer audioTracks list, run the following steps:
     while (source_buffer_audio_tracks->length() > 0) {
-        GC::Ref audio_track = *source_buffer_audio_tracks->item(0);
+        GC::Ref audio_track = source_buffer_audio_tracks->item(0);
         auto audio_track_was_enabled = audio_track->enabled();
 
         // 1. Set the sourceBuffer attribute on audio track to null.
@@ -420,7 +420,7 @@ WebIDL::ExceptionOr<void> MediaSource::remove_source_buffer(GC::Ref<SourceBuffer
         //       list. If the enabled attribute on audio track was true at the beginning of this removal step, then
         //       this should also trigger AudioTrackList [HTML] logic to queue a task to fire an event named change at
         //       the SourceBuffer audioTracks list.
-        queue_track_removal_events_at_source_buffer_list(*this, source_buffer_audio_tracks, audio_track, audio_track_was_enabled);
+        queue_track_removal_events_at_source_buffer_list(*this, source_buffer_audio_tracks->event_target(), audio_track, audio_track_was_enabled);
 
         // 3. Remove audio track from the HTMLMediaElement audioTracks list.
         media_element.remove_audio_track(audio_track);
@@ -429,7 +429,7 @@ WebIDL::ExceptionOr<void> MediaSource::remove_source_buffer(GC::Ref<SourceBuffer
         //       audioTracks list. If the enabled attribute on audio track was true at the beginning of this removal
         //       step, then this should also trigger AudioTrackList [HTML] logic to queue a task to fire an event
         //       named change at the HTMLMediaElement audioTracks list.
-        queue_track_removal_events_at_media_element_list(media_element, media_element_audio_tracks, audio_track, audio_track_was_enabled);
+        queue_track_removal_events_at_media_element_list(media_element, media_element_audio_tracks->event_target(), audio_track, audio_track_was_enabled);
     }
 
     // 4. Run the appropriate steps from the following list:
@@ -448,7 +448,7 @@ WebIDL::ExceptionOr<void> MediaSource::remove_source_buffer(GC::Ref<SourceBuffer
 
     //        4. For each video track in the SourceBuffer videoTracks list, run the following steps:
     while (source_buffer_video_tracks->length() > 0) {
-        GC::Ref video_track = *source_buffer_video_tracks->item(0);
+        GC::Ref video_track = source_buffer_video_tracks->item(0);
         auto video_track_was_selected = video_track->selected();
 
         // 1. Set the sourceBuffer attribute on video track to null.
@@ -461,7 +461,7 @@ WebIDL::ExceptionOr<void> MediaSource::remove_source_buffer(GC::Ref<SourceBuffer
         //       list. If the selected attribute on video track was true at the beginning of this removal step, then
         //       this should also trigger VideoTrackList [HTML] logic to queue a task to fire an event named change at
         //       the SourceBuffer videoTracks list.
-        queue_track_removal_events_at_source_buffer_list(*this, source_buffer_video_tracks, video_track, video_track_was_selected);
+        queue_track_removal_events_at_source_buffer_list(*this, source_buffer_video_tracks->event_target(), video_track, video_track_was_selected);
 
         // 3. Remove video track from the HTMLMediaElement videoTracks list.
         media_element.remove_video_track(video_track);
@@ -470,7 +470,7 @@ WebIDL::ExceptionOr<void> MediaSource::remove_source_buffer(GC::Ref<SourceBuffer
         //       videoTracks list. If the selected attribute on video track was true at the beginning of this removal
         //       step, then this should also trigger VideoTrackList [HTML] logic to queue a task to fire an event
         //       named change at the HTMLMediaElement videoTracks list.
-        queue_track_removal_events_at_media_element_list(media_element, media_element_video_tracks, video_track, video_track_was_selected);
+        queue_track_removal_events_at_media_element_list(media_element, media_element_video_tracks->event_target(), video_track, video_track_was_selected);
     }
 
     // 5. Run the appropriate steps from the following list:

@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/media.html#audiotracklist
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface AudioTrackList : EventTarget {
     readonly attribute unsigned long length;
     getter AudioTrack (unsigned long index);

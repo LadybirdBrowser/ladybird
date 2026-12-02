@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/media.html#videotracklist
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface VideoTrackList : EventTarget {
     readonly attribute unsigned long length;
     getter VideoTrack (unsigned long index);
