@@ -140,7 +140,7 @@ PRESERVED: ::after change display block flow on -webkit-inline-box in inline lis
 PRESERVED: ::after change display block flow on -webkit-inline-box in inline list-item | target descendant
 PRESERVED: ::after change display block flow on -webkit-inline-box in inline list-item | following sibling
 PRESERVED: ::after change display block flow on -webkit-inline-box in inline list-item | following sibling descendant
-STATS: ::after change display block flow on -webkit-inline-box in inline list-item | no layout tree build
+STATS: ::after change display block flow on -webkit-inline-box in inline list-item | rebuilt [Box<DIV>#scope-pseudo-target]
 PASS: ::after change display block flow on -webkit-inline-box in inline list-item | incremental tree matches full rebuild
 PRESERVED: ::before remove none on table-header-group in table-footer-group | fixture ancestor
 PRESERVED: ::before remove none on table-header-group in table-footer-group | distant sibling

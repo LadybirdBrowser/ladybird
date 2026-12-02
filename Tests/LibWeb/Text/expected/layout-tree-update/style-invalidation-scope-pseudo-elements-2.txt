@@ -140,7 +140,7 @@ PRESERVED: ::after create table-header-group on -webkit-box in inline flow list-
 PRESERVED: ::after create table-header-group on -webkit-box in inline flow list-item | target descendant
 PRESERVED: ::after create table-header-group on -webkit-box in inline flow list-item | following sibling
 PRESERVED: ::after create table-header-group on -webkit-box in inline flow list-item | following sibling descendant
-STATS: ::after create table-header-group on -webkit-box in inline flow list-item | rebuilt [BlockContainer(anonymous)]
+STATS: ::after create table-header-group on -webkit-box in inline flow list-item | rebuilt [Box(anonymous)]
 PASS: ::after create table-header-group on -webkit-box in inline flow list-item | incremental tree matches full rebuild
 PRESERVED: ::before remove inline flex on table-row-group in table | fixture ancestor
 PRESERVED: ::before remove inline flex on table-row-group in table | distant sibling

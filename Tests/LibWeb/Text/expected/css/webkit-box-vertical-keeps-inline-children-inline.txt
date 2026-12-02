@@ -1,0 +1,3 @@
+a: box height 24, spans inline 40x16@4, inline 43x16@4
+b: box height 24, spans inline 40x16@4, inline 43x16@4
+c: box height 24, spans inline 40x16@4, inline 43x16@4

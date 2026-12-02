@@ -284,7 +284,11 @@ pub(super) fn required_box_type_transformation(input: &FfiBoxTypeTransformationI
     // A parent with a grid or flex display value blockifies the box's display type. [CSS-GRID-1] [CSS-FLEXBOX-1]
     // NB: The C++ side supplies the first ancestor that is not `display: contents`; for a
     //     pseudo-element that climb starts at the originating element itself.
-    if input.has_parent_display && (input.parent_display.is_grid_inside() || input.parent_display.is_flex_inside()) {
+    // NB: A legacy -webkit-box keeps its inline children inline, so they share lines as in a block container.
+    if input.has_parent_display
+        && (input.parent_display.is_grid_inside()
+            || (input.parent_display.is_flex_inside() && !input.parent_display.is_webkit_box_inside()))
+    {
         return BoxTypeTransformation::Blockify;
     }
 

@@ -209,7 +209,7 @@ PRESERVED: display table-column-group -> inline flow-root in -webkit-box | DOM p
 PRESERVED: display table-column-group -> inline flow-root in -webkit-box | preceding sibling
 PRESERVED: display table-column-group -> inline flow-root in -webkit-box | preceding sibling descendant
 RECREATED: display table-column-group -> inline flow-root in -webkit-box | target
-RECREATED: display table-column-group -> inline flow-root in -webkit-box | target descendant
+CREATED: display table-column-group -> inline flow-root in -webkit-box | target descendant
 PRESERVED: display table-column-group -> inline flow-root in -webkit-box | following sibling
 PRESERVED: display table-column-group -> inline flow-root in -webkit-box | following sibling descendant
 STATS: display table-column-group -> inline flow-root in -webkit-box | rebuilt [Box<SECTION>#DOM-parent]
@@ -257,7 +257,7 @@ PRESERVED: display inline flow-root -> table-column-group in -webkit-box | DOM p
 PRESERVED: display inline flow-root -> table-column-group in -webkit-box | preceding sibling
 PRESERVED: display inline flow-root -> table-column-group in -webkit-box | preceding sibling descendant
 RECREATED: display inline flow-root -> table-column-group in -webkit-box | target
-RECREATED: display inline flow-root -> table-column-group in -webkit-box | target descendant
+REMOVED: display inline flow-root -> table-column-group in -webkit-box | target descendant
 PRESERVED: display inline flow-root -> table-column-group in -webkit-box | following sibling
 PRESERVED: display inline flow-root -> table-column-group in -webkit-box | following sibling descendant
 STATS: display inline flow-root -> table-column-group in -webkit-box | rebuilt [Box<SECTION>#DOM-parent]
