@@ -4178,9 +4178,6 @@ public:
     static bool source_step(Node* element, RustFFI::SourceStep step, Node* source)
     {
         switch (step) {
-        case RustFFI::SourceStep::InvokeResourceSelectionAlgorithm:
-            as<HTML::HTMLMediaElement>(*element).select_resource();
-            return false;
         case RustFFI::SourceStep::CountRelevantMutationForImage:
             as<HTML::HTMLImageElement>(*element).update_the_image_data(true);
             return false;

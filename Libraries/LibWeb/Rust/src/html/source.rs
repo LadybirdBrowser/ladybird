@@ -8,8 +8,8 @@
 //! The source element, https://html.spec.whatwg.org/multipage/embedded-content.html#the-source-element
 //!
 //! The steps of a source element that concern its parent: the media element whose resource selection algorithm it
-//! feeds, and the picture element whose img elements it gives image sources and dimensions to. The media element and the
-//! img elements keep their state in C++, which the steps reach through hooks::source_step().
+//! feeds, and the picture element whose img elements it gives image sources and dimensions to. The img elements keep
+//! their state in C++, which the steps reach through hooks::source_step().
 
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
@@ -19,6 +19,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
+use crate::html::media;
 use crate::html::media::NETWORK_EMPTY;
 use crate::html::media::media_core;
 use crate::html::presentational_hints::has_attribute;
@@ -26,7 +27,7 @@ use crate::stage::MainThread;
 
 /// Invokes the resource selection algorithm of `parent` where it is a media element that has no src attribute and whose
 /// networkState has the value NETWORK_EMPTY.
-fn invoke_resource_selection_of_parent(main_thread: &mut MainThread<'_>, parent: Option<NodeRef>, source: NodeRef) {
+fn invoke_resource_selection_of_parent(main_thread: &mut MainThread<'_>, parent: Option<NodeRef>) {
     let Some(media_element) = parent.filter(|parent| parent.class_id().is_a(NodeClassId::HTMLMediaElement)) else {
         return;
     };
@@ -38,12 +39,7 @@ fn invoke_resource_selection_of_parent(main_thread: &mut MainThread<'_>, parent:
         has_attribute(element, "src")
     };
     if !has_src && media_core(&media_element).network_state.get() == NETWORK_EMPTY {
-        hooks::source_step(
-            main_thread,
-            media_element,
-            SourceStep::InvokeResourceSelectionAlgorithm,
-            source,
-        );
+        media::select_resource(main_thread, media_element);
     }
 }
 
@@ -70,7 +66,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 
     // 2. If parent is a media element that has no src attribute and whose networkState has the value NETWORK_EMPTY,
     //    then invoke that media element's resource selection algorithm.
-    invoke_resource_selection_of_parent(main_thread, parent, inserted_node);
+    invoke_resource_selection_of_parent(main_thread, parent);
 
     // 3. If parent is a picture element, then for each child of parent's children, if child is an img element, then
     //    count this as a relevant mutation for child.
@@ -87,7 +83,7 @@ pub(crate) fn moving_steps(
 ) {
     // 1. If movedNode's parent is a media element that has no src attribute and whose networkState has the value
     //    NETWORK_EMPTY, then invoke that media element's resource selection algorithm.
-    invoke_resource_selection_of_parent(main_thread, moved_node.parent(), moved_node);
+    invoke_resource_selection_of_parent(main_thread, moved_node.parent());
 
     // 2. If isSubtreeRoot is true and oldAncestor is a picture element, then for each child of oldAncestor's
     //    children: if child is an img element, then count this as a relevant mutation for child.

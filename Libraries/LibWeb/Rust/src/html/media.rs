@@ -25,8 +25,10 @@ use crate::dom::hooks::MediaStep;
 use crate::dom::hooks::MediaTask;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::StringField;
+use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
 
@@ -53,6 +55,19 @@ pub struct MediaCore {
     pub volume: Cell<f64>,
     /// The MEDIA_* flags of the element.
     pub flags: Cell<u32>,
+    /// How many times the resource selection algorithm of the element reached its waiting step, or started over, which
+    /// tells one wait from the next. NB: Only compared for equality, with a wait whose task is still queued.
+    pub source_selection_wait_count: Cell<u32>,
+    /// The candidate of the resource selection algorithm of the element in its children mode, a source element child
+    /// of the element, or null.
+    /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+    pub source_candidate: NodeMember,
+    /// The node before the pointer of the resource selection algorithm of the element in its children mode, or null
+    /// where the pointer is at the start of the children of the element.
+    pub node_before_pointer: NodeMember,
+    /// Which run of the resource selection algorithm of the element in its children mode is the one that goes on,
+    /// where MEDIA_HAS_SOURCE_SELECTION says that one does.
+    pub source_selection: Cell<u32>,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-networkstate
     pub network_state: Cell<u8>,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-readystate
@@ -110,6 +125,12 @@ pub const MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK: u32 = 1 << 18;
 pub const MEDIA_HAS_MEDIA_STREAM_PROVIDER: u32 = 1 << 19;
 /// Whether the element plays a MediaStream.
 pub const MEDIA_PLAYS_MEDIA_STREAM: u32 = 1 << 20;
+/// Whether a run of the resource selection algorithm in its children mode goes on for the element, which
+/// MediaCore::source_selection names.
+pub const MEDIA_HAS_SOURCE_SELECTION: u32 = 1 << 21;
+/// Whether the resource selection algorithm of the element in its children mode waits until the node after its pointer
+/// is a node other than the end of the list.
+pub const MEDIA_SOURCE_SELECTION_IS_WAITING: u32 = 1 << 22;
 
 /// The flags of a media element as it is created.
 pub const MEDIA_INITIAL_FLAGS: u32 = MEDIA_SHOW_POSTER | MEDIA_PAUSED | MEDIA_CAN_AUTOPLAY;
@@ -138,6 +159,8 @@ const _: () = {
         MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK,
         MEDIA_HAS_MEDIA_STREAM_PROVIDER,
         MEDIA_PLAYS_MEDIA_STREAM,
+        MEDIA_HAS_SOURCE_SELECTION,
+        MEDIA_SOURCE_SELECTION_IS_WAITING,
     ];
     let mut seen = 0;
     let mut index = 0;
@@ -156,6 +179,7 @@ pub const MEDIA_ERROR_NONE: u8 = 0;
 pub const NETWORK_EMPTY: u8 = 0;
 pub const NETWORK_IDLE: u8 = 1;
 pub const NETWORK_LOADING: u8 = 2;
+pub const NETWORK_NO_SOURCE: u8 = 3;
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-readystate
 pub const HAVE_NOTHING: u8 = 0;
@@ -268,7 +292,12 @@ fn step(main_thread: &mut MainThread<'_>, element: NodeRef, step: MediaStep) -> 
 
 #[inline(always)]
 fn queue_task(main_thread: &mut MainThread<'_>, element: NodeRef, task: MediaTask) {
-    hooks::queue_media_element_task(main_thread, element, task);
+    hooks::queue_media_element_task(main_thread, element, task, 0);
+}
+
+fn set_network_state(main_thread: &mut MainThread<'_>, element: NodeRef, network_state: u8) {
+    media_core(&element).network_state.set(network_state);
+    step(main_thread, element, MediaStep::UpdatePendingActivity);
 }
 
 fn set_can_autoplay(main_thread: &mut MainThread<'_>, element: NodeRef, can_autoplay: bool) {
@@ -664,7 +693,7 @@ fn play_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // 1. If the media element's networkState attribute has the value NETWORK_EMPTY, invoke the media element's
     //    resource selection algorithm.
     if media_core(&element).network_state.get() == NETWORK_EMPTY {
-        step(main_thread, element, MediaStep::SelectResource);
+        select_resource(main_thread, element);
     }
 
     if media_core(&element).has(MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT) {
@@ -1220,7 +1249,7 @@ fn load_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> MediaExce
     set_can_autoplay(main_thread, element, true);
 
     // 10. Invoke the media element's resource selection algorithm.
-    step(main_thread, element, MediaStep::SelectResource);
+    select_resource(main_thread, element);
 
     // 11. NOTE: Playback of any previously playing media resource for this element stops.
     MediaException::None
@@ -1257,6 +1286,437 @@ fn notify_about_text_track_change(main_thread: &mut MainThread<'_>, element: Nod
 
     // 2. Fire an event named change at the media element's textTracks attribute's TextTrackList object.
     step(main_thread, element, MediaStep::FireChangeAtTextTracks);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+pub(crate) fn select_resource(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    media_core(&element).set(MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT, false);
+
+    // 1. Set the element's networkState attribute to the NETWORK_NO_SOURCE value.
+    set_network_state(main_thread, element, NETWORK_NO_SOURCE);
+
+    // 2. Set the element's show poster flag to true.
+    set_show_poster(main_thread, element, true);
+
+    // 3. Set the media element's delaying-the-load-event flag to true (this delays the load event).
+    set_delaying_the_load_event(main_thread, element, true);
+
+    // 4. Await a stable state, allowing the task that invoked this algorithm to continue. The synchronous section
+    //    consists of all the remaining steps of this algorithm until the algorithm says the synchronous section has
+    //    ended. (Steps in synchronous sections are marked with ⌛.)
+    queue_task(main_thread, element, MediaTask::SelectResourceInStableState);
+}
+
+/// The steps of the resource selection algorithm of `element` that run in its first synchronous section.
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+fn select_resource_in_stable_state(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // FIXME: 5. ⌛ If the media element's blocked-on-parser flag is false, then populate the list of pending text
+    //           tracks.
+
+    enum Mode {
+        Object,
+        Attribute,
+        Children(NodeRef),
+    }
+
+    // 6. ⌛ If the media element has an assigned media provider object, then let mode be object.
+    let mode = if step(main_thread, element, MediaStep::HasAssignedMediaProviderObject) {
+        Mode::Object
+    }
+    // ⌛ Otherwise, if the media element has no assigned media provider object but has a src attribute, then let mode
+    // be attribute.
+    else if has_content_attribute(main_thread, element, "src") {
+        Mode::Attribute
+    }
+    // ⌛ Otherwise, if the media element does not have an assigned media provider object and does not have a src
+    // attribute, but does have a source element child, then let mode be children and let candidate be the first such
+    // source element child in tree order.
+    else if let Some(source_element) = first_source_element_child(element) {
+        Mode::Children(source_element)
+    }
+    // ⌛ Otherwise the media element has no assigned media provider object and has neither a src attribute nor a
+    // source element child:
+    else {
+        // 1. ⌛ Set the networkState to NETWORK_EMPTY.
+        set_network_state(main_thread, element, NETWORK_EMPTY);
+
+        // 2. ⌛ Set the element's delaying-the-load-event flag to false. This stops delaying the load event.
+        set_delaying_the_load_event(main_thread, element, false);
+
+        // 3. End the synchronous section and return.
+        return;
+    };
+
+    // 7. ⌛ Set the media element's networkState to NETWORK_LOADING.
+    set_network_state(main_thread, element, NETWORK_LOADING);
+
+    // 8. ⌛ Queue a media element task given the media element to fire an event named loadstart at the media element.
+    queue_task(main_thread, element, MediaTask::FireLoadstart);
+
+    // 9. Run the appropriate steps from the following list:
+    match mode {
+        // -> If mode is object
+        // -> If mode is attribute
+        // NB: C++ runs these steps, which fetch the resource the element names, and fail with the media provider or
+        //     with the attribute where that fails.
+        Mode::Object => {
+            step(main_thread, element, MediaStep::LoadAssignedMediaProviderObject);
+        }
+        Mode::Attribute => {
+            step(main_thread, element, MediaStep::LoadSrcAttribute);
+        }
+        // -> Otherwise (mode is children)
+        Mode::Children(candidate) => {
+            // 1. ⌛ Let pointer be a position defined by two adjacent nodes in the media element's child list, treating
+            //    the start of the list (before the first child in the list, if any) and end of the list (after the
+            //    last child in the list, if any) as nodes in their own right. One node is the node before pointer, and
+            //    the other node is the node after pointer. Initially, let pointer be the position between the
+            //    candidate node and the next node, if there are any, or the end of the list, if it is the last node.
+            //
+            //    As nodes are inserted and removed into the media element, pointer must be updated as follows:
+            //
+            //    If a new node is inserted between the two nodes that define pointer
+            //        Let pointer be the point between the node before pointer and the new node. In other words,
+            //        insertions at pointer go after pointer.
+            //    If the node before pointer is removed
+            //        Let pointer be the point between the node after pointer and the node before the node after
+            //        pointer. In other words, pointer doesn't move relative to the remaining nodes.
+            //    If the node after pointer is removed
+            //        Let pointer be the point between the node before pointer and the node after the node before
+            //        pointer. Just as with the previous case, pointer doesn't move relative to the remaining nodes.
+            //    Other changes don't affect pointer.
+            // NB: The pointer is kept as the node before it, whose next sibling is the node after it, so that
+            //     insertions and removals of the node after pointer need nothing more. Removals of the node before
+            //     pointer are reported to source_element_child_removed().
+            let core = media_core(&element);
+            let selection = core.source_selection.get().wrapping_add(1);
+            core.source_selection.set(selection);
+            core.set(MEDIA_HAS_SOURCE_SELECTION, true);
+            core.set(MEDIA_SOURCE_SELECTION_IS_WAITING, false);
+            // NB: So that no wait of an earlier run of the algorithm is taken for one of this run.
+            core.source_selection_wait_count
+                .set(core.source_selection_wait_count.get().wrapping_add(1));
+            core.source_candidate.set(Some(candidate.pointer()));
+            core.node_before_pointer.set(Some(candidate.pointer()));
+            process_candidate(main_thread, element);
+        }
+    }
+}
+
+/// The first child of `element` that is a source element.
+fn first_source_element_child(element: NodeRef) -> Option<NodeRef> {
+    let mut child = element.first_child();
+    while let Some(node) = child {
+        if node.class_id().is_a(NodeClassId::HTMLSourceElement) {
+            return Some(node);
+        }
+        child = node.next_sibling();
+    }
+    None
+}
+
+/// The candidate of the resource selection algorithm of `element`, where it has one.
+fn source_candidate(element: &NodeRef) -> Option<NodeRef> {
+    // SAFETY: The element keeps its candidate alive, which C++ visits.
+    unsafe { NodeRef::from_member(&media_core(element).source_candidate) }
+}
+
+/// The node after the pointer of the resource selection algorithm of `element`, where that is not the end of the list.
+fn node_after_pointer(element: NodeRef) -> Option<NodeRef> {
+    // SAFETY: The element keeps the node before its pointer alive, which C++ visits.
+    match unsafe { NodeRef::from_member(&media_core(&element).node_before_pointer) } {
+        Some(node_before_pointer) => node_before_pointer.next_sibling(),
+        None => element.first_child(),
+    }
+}
+
+/// Whether `selection` names the run of the resource selection algorithm of `element` in its children mode that goes
+/// on, which a later run of the media element load algorithm replaces.
+fn is_current_source_selection(element: &NodeRef, selection: u64) -> bool {
+    let core = media_core(element);
+    core.has(MEDIA_HAS_SOURCE_SELECTION) && u64::from(core.source_selection.get()) == selection
+}
+
+/// The process candidate step of the resource selection algorithm of `element`, and the steps that follow it up to the
+/// resource fetch algorithm.
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+fn process_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let candidate = source_candidate(&element).expect("the resource selection algorithm processes a candidate");
+
+    // 2. ⌛ Process candidate: If candidate does not have a src attribute, or if its src attribute's value is the empty
+    //    string, then end the synchronous section, and jump down to the failed with elements step below.
+    let has_src = {
+        let candidate = candidate
+            .read(main_thread)
+            .as_element()
+            .expect("a source element is an element");
+        attribute(candidate, "src").is_some_and(|src| !src.is_empty())
+    };
+    if !has_src {
+        failed_with_elements(main_thread, element);
+        return;
+    }
+
+    // FIXME: 3: ⌛ If candidate has a media attribute whose value does not match the environment,
+    //           then end the synchronous section, and jump down to the failed with elements step below.
+
+    // 4. ⌛ Let urlRecord be the result of encoding-parsing a URL given candidate's src attribute's value, relative to
+    //    candidate's node document when the src attribute was last changed.
+    // 5. ⌛ If urlRecord is failure, then end the synchronous section, and jump down to the failed with elements step
+    //    below.
+    // 6. ⌛ If candidate has a type attribute whose value, when parsed as a MIME type (including any codecs described
+    //    by the codecs parameter, for types that define that parameter), represents a type that the user agent knows
+    //    it cannot render, then end the synchronous section, and jump down to the failed with elements step below.
+    // 7. ⌛ Set the currentSrc attribute to the result of applying the URL serializer to urlRecord.
+    // 8. End the synchronous section, continuing the remaining steps in parallel.
+    // 9. Run the resource fetch algorithm with urlRecord. If that algorithm returns without aborting this one, then
+    //    the load failed.
+    // NB: C++ runs these steps, and has the fetch report its failure to rust_html_media_source_candidate_failed(),
+    //     with the run of the algorithm that MediaCore::source_selection names.
+    if !step(main_thread, element, MediaStep::FetchSourceCandidate) {
+        failed_with_elements(main_thread, element);
+    }
+}
+
+/// The failed with elements step of the resource selection algorithm of `element`.
+/// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+fn failed_with_elements(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 9. Failed with elements: If candidate is not null, then queue a media element task given the media element to
+    //    fire an event named error at candidate.
+    // NB: The steps after this one run in that same task (see the FIXME in continue_after_failure()), so it's queued
+    //     even when candidate is null, and checks candidate when it runs.
+    let selection = u64::from(media_core(&element).source_selection.get());
+    hooks::queue_media_element_task(main_thread, element, MediaTask::FailedWithElements, selection);
+}
+
+/// The steps of the task that the failed with elements step of the resource selection algorithm of `element` queues,
+/// for the run of the algorithm that `selection` names.
+fn failed_with_elements_task(main_thread: &mut MainThread<'_>, element: NodeRef, selection: u64) {
+    // A later load replaced this run of the algorithm, and that run decides what loads now.
+    if !is_current_source_selection(&element, selection) {
+        return;
+    }
+
+    if media_core(&element).source_candidate.get().is_some() {
+        // NB: This runs script, which can change anything about the element.
+        step(main_thread, element, MediaStep::FireErrorAtSourceCandidate);
+    }
+
+    // NB: An error listener that invoked the load algorithm (by setting src, e.g.) aborted this selection.
+    if !is_current_source_selection(&element, selection) {
+        return;
+    }
+
+    // NB: An error listener can also adopt the element into a document that isn't fully active, where nothing can
+    //     be fetched. So go on from a media element task instead, which waits until the element is back in a fully
+    //     active document.
+    if !step(main_thread, element, MediaStep::NodeDocumentIsFullyActive) {
+        hooks::queue_media_element_task(main_thread, element, MediaTask::ContinueAfterFailure, selection);
+        return;
+    }
+
+    continue_after_failure(main_thread, element);
+}
+
+fn continue_after_failure(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 10. Await a stable state. The synchronous section consists of all the remaining steps of this algorithm until
+    //     the algorithm says the synchronous section has ended. (Steps in synchronous sections are marked with ⌛.)
+    // FIXME: Also run the next steps within this task, instead of waiting for a stable state.
+    //        This seems to match the intent in https://github.com/whatwg/html/issues/2882#issuecomment-1108531815.
+    //        Update this if the spec is clarified in regard to this step.
+
+    // 11. ⌛ Forget the media element's media-resource-specific tracks.
+    step(main_thread, element, MediaStep::ForgetMediaResourceSpecificTracks);
+
+    find_next_candidate(main_thread, element);
+}
+
+fn find_next_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 12. ⌛ Find next candidate: Let candidate be null.
+    let mut candidate = None;
+
+    while candidate.is_none() {
+        // 13. ⌛ Search loop: If the node after pointer is the end of the list, then jump to the waiting step below.
+        let Some(node_after_pointer) = node_after_pointer(element) else {
+            waiting(main_thread, element);
+            return;
+        };
+
+        // 14. ⌛ If the node after pointer is a source element, let candidate be that element.
+        candidate = Some(node_after_pointer).filter(|node| node.class_id().is_a(NodeClassId::HTMLSourceElement));
+
+        // 15. ⌛ Advance pointer so that the node before pointer is now the node that was after pointer, and the node
+        //     after pointer is the node after the node that used to be after pointer, if any.
+        media_core(&element)
+            .node_before_pointer
+            .set(Some(node_after_pointer.pointer()));
+
+        // 16. ⌛ If candidate is null, jump back to the search loop step. Otherwise, jump back to the process candidate
+        //     step.
+    }
+
+    media_core(&element)
+        .source_candidate
+        .set(candidate.map(NodeRef::pointer));
+    process_candidate(main_thread, element);
+}
+
+fn waiting(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 17. ⌛ Waiting: Set the element's networkState attribute to the NETWORK_NO_SOURCE value.
+    set_network_state(main_thread, element, NETWORK_NO_SOURCE);
+
+    // 18. ⌛ Set the element's show poster flag to true.
+    set_show_poster(main_thread, element, true);
+
+    // 19. ⌛ Queue a media element task given the media element to set the element's delaying-the-load-event flag
+    //     to false. This stops delaying the load event.
+    // NB: Only if this same wait still goes on when the task runs: Once it ends, the fetch it went on to start
+    //     delays the load event, and a later wait queues a task of its own.
+    let core = media_core(&element);
+    let wait = core.source_selection_wait_count.get().wrapping_add(1);
+    core.source_selection_wait_count.set(wait);
+    hooks::queue_media_element_task(
+        main_thread,
+        element,
+        MediaTask::StopDelayingTheLoadEventForWait,
+        u64::from(wait),
+    );
+
+    // 20. End the synchronous section, continuing the remaining steps in parallel.
+
+    // 21. Wait until the node after pointer is a node other than the end of the list. (This step might wait forever.)
+    wait_for_next_candidate(main_thread, element);
+}
+
+fn wait_for_next_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // NOTE: If there isn't another candidate to check, we implement the "waiting" step by returning until the media
+    //       element's children have changed.
+    if node_after_pointer(element).is_none() {
+        media_core(&element).set(MEDIA_SOURCE_SELECTION_IS_WAITING, true);
+        return;
+    }
+
+    media_core(&element).set(MEDIA_SOURCE_SELECTION_IS_WAITING, false);
+
+    // FIXME: 22. Await a stable state. The synchronous section consists of all the remaining steps of this algorithm
+    //            until the algorithm says the synchronous section has ended. (Steps in synchronous sections are marked
+    //            with ⌛.)
+
+    // 23. ⌛ Set the element's delaying-the-load-event flag back to true (this delays the load event again, in case
+    //     it hasn't been fired yet).
+    set_delaying_the_load_event(main_thread, element, true);
+
+    // 24. ⌛ Set the networkState back to NETWORK_LOADING.
+    set_network_state(main_thread, element, NETWORK_LOADING);
+
+    // 25. ⌛ Jump back to the find next candidate step above.
+    find_next_candidate(main_thread, element);
+}
+
+/// Resumes the resource selection algorithm of `element` where it waits, as its children changed.
+fn process_next_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if !media_core(&element).has(MEDIA_SOURCE_SELECTION_IS_WAITING) {
+        return;
+    }
+
+    // NB: Resume from a media element task, which runs only while the document is fully active: A selection resumed
+    //     synchronously would fetch a candidate for a document that isn't (one whose iframe was removed, e.g.). The
+    //     pointer itself is still kept in place synchronously, by source_element_child_removed(). Each change queues
+    //     a task of its own, and once one task has resumed the selection, the rest find it no longer waiting.
+    let selection = u64::from(media_core(&element).source_selection.get());
+    hooks::queue_media_element_task(main_thread, element, MediaTask::ResumeWaitingSourceSelection, selection);
+}
+
+/// Keeps the pointer of the resource selection algorithm of `element` in place as `child` is removed from it, or moved
+/// out of it, or within it, where `old_previous_sibling` was its previous sibling.
+fn source_element_child_removed(element: NodeRef, child: NodeRef, old_previous_sibling: Option<NodeRef>) {
+    let core = media_core(&element);
+    // If the node before pointer is removed: Let pointer be the point between the node after pointer and the node
+    // before the node after pointer. In other words, pointer doesn't move relative to the remaining nodes.
+    if core.node_before_pointer.get() == Some(child.pointer()) {
+        core.node_before_pointer.set(old_previous_sibling.map(NodeRef::pointer));
+    }
+}
+
+/// Sets the candidate of the resource selection algorithm of `element` to null where it is `child`, which was removed
+/// from the element, or moved out of it.
+fn source_element_child_left(element: NodeRef, child: NodeRef) {
+    // If candidate is removed from the media element, or moved out of it, then set candidate to null.
+    let core = media_core(&element);
+    if core.source_candidate.get() == Some(child.pointer()) {
+        core.source_candidate.set(None);
+    }
+}
+
+/// Reports a change of the children of `element`, a media element whose resource selection algorithm runs in its
+/// children mode: the removal of `child`, whose previous sibling was `old_previous_sibling`, where `child` is not null,
+/// the removal of all its children where `all_children_removed` says so, and an insertion otherwise.
+///
+/// # Safety
+///
+/// As for [`media_element`], and the other nodes must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_source_selection_children_changed(
+    element: &NodeCell,
+    child: Option<&NodeCell>,
+    old_previous_sibling: Option<&NodeCell>,
+    all_children_removed: bool,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    if let Some(child) = child {
+        // SAFETY: The nodes are live.
+        let child = unsafe { NodeRef::from_cell(child, &main_thread) };
+        // SAFETY: The nodes are live.
+        let old_previous_sibling = old_previous_sibling.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+        source_element_child_removed(element, child, old_previous_sibling);
+        source_element_child_left(element, child);
+    } else if all_children_removed {
+        let core = media_core(&element);
+        core.node_before_pointer.set(None);
+        core.source_candidate.set(None);
+    }
+    process_next_candidate(&mut main_thread, element);
+}
+
+/// Reports to the resource selection algorithm of `element`, which runs in its children mode, that `child`, whose
+/// previous sibling was `old_previous_sibling`, moved out of it, or within it.
+///
+/// # Safety
+///
+/// As for [`media_element`], and the other nodes must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_source_selection_child_moved_out(
+    element: &NodeCell,
+    child: &NodeCell,
+    old_previous_sibling: Option<&NodeCell>,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    // SAFETY: The nodes are live.
+    let child = unsafe { NodeRef::from_cell(child, &main_thread) };
+    // SAFETY: The nodes are live.
+    let old_previous_sibling = old_previous_sibling.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+    source_element_child_removed(element, child, old_previous_sibling);
+    // NB: A child moved within this element is still in it, so it stays the candidate.
+    if child.parent() != Some(element) {
+        source_element_child_left(element, child);
+    }
+    process_next_candidate(&mut main_thread, element);
+}
+
+/// Reports the failure of the resource fetch algorithm that the resource selection algorithm of `element` ran for a
+/// candidate, in the run of the algorithm that `selection` names.
+///
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_source_candidate_failed(element: &NodeCell, selection: u64) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    // NB: The failure of a run that a later one replaced queues a task that finds it so.
+    hooks::queue_media_element_task(&mut main_thread, element, MediaTask::FailedWithElements, selection);
 }
 
 /// # Safety
@@ -1314,7 +1774,7 @@ pub unsafe extern "C" fn rust_html_media_pause(element: &NodeCell) {
     // 1. If the media element's networkState attribute has the value NETWORK_EMPTY, invoke the media element's
     //    resource selection algorithm.
     if media_core(&element).network_state.get() == NETWORK_EMPTY {
-        step(&mut main_thread, element, MediaStep::SelectResource);
+        select_resource(&mut main_thread, element);
     }
 
     // 2. Run the internal pause steps for the media element.
@@ -1557,10 +2017,34 @@ pub unsafe extern "C" fn rust_html_media_text_track_mode_changed(element: &NodeC
 ///
 /// As for [`media_element`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_element_task_ran(element: &NodeCell, task: MediaTask) {
+pub unsafe extern "C" fn rust_html_media_element_task_ran(element: &NodeCell, task: MediaTask, argument: u64) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { media_element(element) };
     match task {
+        MediaTask::SelectResourceInStableState => select_resource_in_stable_state(&mut main_thread, element),
+        MediaTask::FailedWithElements => failed_with_elements_task(&mut main_thread, element, argument),
+        MediaTask::ContinueAfterFailure => {
+            if is_current_source_selection(&element, argument) {
+                continue_after_failure(&mut main_thread, element);
+            }
+        }
+        MediaTask::StopDelayingTheLoadEventForWait => {
+            let core = media_core(&element);
+            if core.has(MEDIA_HAS_SOURCE_SELECTION)
+                && core.has(MEDIA_SOURCE_SELECTION_IS_WAITING)
+                && u64::from(core.source_selection_wait_count.get()) == argument
+            {
+                set_delaying_the_load_event(&mut main_thread, element, false);
+            }
+        }
+        MediaTask::ResumeWaitingSourceSelection => {
+            // A later load replaced this selection, and that selection decides what loads now.
+            if is_current_source_selection(&element, argument)
+                && media_core(&element).has(MEDIA_SOURCE_SELECTION_IS_WAITING)
+            {
+                wait_for_next_candidate(&mut main_thread, element);
+            }
+        }
         MediaTask::FinishSeeking => finish_seeking_element(&mut main_thread, element),
         MediaTask::PauseIfEndedPlayback => pause_if_ended_playback(&mut main_thread, element),
         MediaTask::NotifyAboutTextTrackChange => notify_about_text_track_change(&mut main_thread, element),

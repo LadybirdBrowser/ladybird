@@ -394,7 +394,8 @@ void HTMLMediaElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_text_tracks);
     visitor.visit(m_list_of_newly_introduced_cues);
     visitor.visit(m_document_observer);
-    visitor.visit(m_source_element_selector);
+    visitor.visit(m_media_core.source_candidate);
+    visitor.visit(m_media_core.node_before_pointer);
     for (auto const& pending_task : m_pending_media_element_tasks)
         visitor.visit(pending_task.steps);
     visitor.visit(m_pending_play_promises);
@@ -664,9 +665,23 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::ContinueFetchingTheResourceAfterAnImplementationDefinedEvent:
         self.continue_fetching_the_resource_after_an_implementation_defined_event();
         return false;
-    case Step::SelectResource:
-        self.select_resource();
+    case Step::HasAssignedMediaProviderObject:
+        return !self.m_assigned_media_provider_object.has<Empty>();
+    case Step::LoadAssignedMediaProviderObject:
+        self.load_assigned_media_provider_object();
         return false;
+    case Step::LoadSrcAttribute:
+        self.load_src_attribute();
+        return false;
+    case Step::NodeDocumentIsFullyActive:
+        return self.document().is_fully_active();
+    case Step::FetchSourceCandidate:
+        return self.fetch_source_candidate();
+    case Step::FireErrorAtSourceCandidate: {
+        auto& candidate = *self.m_media_core.source_candidate;
+        candidate.dispatch_event(DOM::Event::create(HTML::relevant_global_object(candidate), HTML::EventNames::error));
+        return false;
+    }
     case Step::TimeMarchesOn:
         self.time_marches_on();
         return false;
@@ -703,8 +718,9 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         // NB: The total and dropped video frame counts are "reset to 0 when the media element load algorithm is invoked".
         self.m_video_frame_counts_at_last_load = self.video_frame_counts();
 
-        // NB: A source element selector also resumes from changes to the element's children, so drop it too.
-        self.m_source_element_selector = nullptr;
+        // NB: The resource selection algorithm in its children mode also resumes from changes to the element's
+        //     children, so end it too.
+        self.end_source_selection();
 
         main_thread_event_loop().task_queue().remove_tasks_matching([&](auto& task) {
             return task.source() == self.media_element_event_task_source();
@@ -776,6 +792,8 @@ static Utf16FlyString const& event_name_of_media_task(DOM::RustFFI::MediaTask ta
         return HTML::EventNames::loadeddata;
     case Task::FireLoadedmetadata:
         return HTML::EventNames::loadedmetadata;
+    case Task::FireLoadstart:
+        return HTML::EventNames::loadstart;
     case Task::FirePlay:
         return HTML::EventNames::play;
     case Task::FireRatechange:
@@ -793,7 +811,7 @@ static Utf16FlyString const& event_name_of_media_task(DOM::RustFFI::MediaTask ta
     }
 }
 
-void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustFFI::MediaTask task)
+void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustFFI::MediaTask task, u64 argument)
 {
     using Task = DOM::RustFFI::MediaTask;
     auto& self = as<HTMLMediaElement>(*node);
@@ -840,8 +858,13 @@ void HTMLMediaElement::rust_queue_media_element_task(DOM::Node* node, DOM::RustF
     case Task::FinishSeeking:
     case Task::PauseIfEndedPlayback:
     case Task::NotifyAboutTextTrackChange:
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task), [](auto task, HTMLMediaElement& self) {
-            DOM::RustFFI::rust_html_media_element_task_ran(&self, task);
+    case Task::SelectResourceInStableState:
+    case Task::FailedWithElements:
+    case Task::ContinueAfterFailure:
+    case Task::StopDelayingTheLoadEventForWait:
+    case Task::ResumeWaitingSourceSelection:
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, argument), [](auto task, auto argument, HTMLMediaElement& self) {
+            DOM::RustFFI::rust_html_media_element_task_ran(&self, task, argument);
         }));
         return;
     default:
@@ -1177,475 +1200,163 @@ WebIDL::ExceptionOr<void> HTMLMediaElement::load_element()
     return media_exception_to_exception_or(DOM::RustFFI::rust_html_media_load_element(this, false));
 }
 
-enum class SelectMode : u8 {
-    Object,
-    Attribute,
-    Children,
-};
-
-class SourceElementSelector final : public JS::Cell {
-    GC_CELL(SourceElementSelector, JS::Cell);
-    GC_DECLARE_ALLOCATOR(SourceElementSelector);
-
-public:
-    static GC::Ref<SourceElementSelector> create(GC::Ref<HTMLMediaElement> media_element, GC::Ref<HTMLSourceElement> candidate)
-    {
-        return GC::Heap::the().allocate<SourceElementSelector>(media_element, candidate);
-    }
-
-    SourceElementSelector(GC::Ref<HTMLMediaElement> media_element, GC::Ref<HTMLSourceElement> candidate)
-        : m_media_element(media_element)
-        , m_candidate(candidate)
-        , m_node_before_pointer(candidate)
-    {
-    }
-
-    virtual void visit_edges(Cell::Visitor& visitor) override
-    {
-        Base::visit_edges(visitor);
-        visitor.visit(m_media_element);
-        visitor.visit(m_candidate);
-        visitor.visit(m_node_before_pointer);
-    }
-
-    void process_candidate()
-    {
-        // 2. ⌛ Process candidate: If candidate does not have a src attribute, or if its src attribute's value is the
-        //    empty string, then end the synchronous section, and jump down to the failed with elements step below.
-        auto& candidate = *m_candidate;
-        Utf16String candidate_src;
-        if (auto maybe_src = candidate.get_attribute(HTML::AttributeNames::src); maybe_src.has_value())
-            candidate_src = maybe_src.release_value();
-
-        if (candidate_src.is_empty()) {
-            failed_with_elements();
-            return;
-        }
-
-        // FIXME: 3: ⌛ If candidate has a media attribute whose value does not match the environment,
-        //           then end the synchronous section, and jump down to the failed with elements step below.
-
-        // 4. ⌛ Let urlRecord be the result of encoding-parsing a URL given candidate's src attribute's value, relative to candidate's node document when the src attribute was last changed.
-        auto url_record = candidate.document().encoding_parse_url(candidate_src);
-
-        // 5. ⌛ If urlRecord is failure, then end the synchronous section, and jump down to the failed with elements step below.
-        if (!url_record.has_value()) {
-            failed_with_elements();
-            return;
-        }
-
-        // 6. ⌛ If candidate has a type attribute whose value, when parsed as a MIME type (including any codecs described by
-        //    the codecs parameter, for types that define that parameter), represents a type that the user agent knows it
-        //    cannot render, then end the synchronous section, and jump down to the failed with elements step below.
-        // NB: An empty type attribute names no type, so unlike an unparseable one, it doesn't rule the source out.
-        if (auto type = candidate.get_attribute(HTML::AttributeNames::type); type.has_value() && !type->is_empty()) {
-            if (m_media_element->can_play_type(*type) == Bindings::CanPlayTypeResult::Empty) {
-                failed_with_elements();
-                return;
-            }
-        }
-
-        // 7. ⌛ Set the currentSrc attribute to the result of applying the URL serializer to urlRecord.
-        m_media_element->m_media_core.current_src = utf16_string_from_url_ascii(url_record->serialize());
-
-        // 8. End the synchronous section, continuing the remaining steps in parallel.
-
-        // 9. Run the resource fetch algorithm with urlRecord. If that algorithm returns without aborting this one, then
-        //    the load failed.
-        // NB: The callback holds the selector weakly — so a fetch that outlives the selection doesn't keep the element
-        // and its whole document alive. The element itself holds the selector until on_metadata_parsed(), and that's as
-        // long as the callback can run: Once readyState is past HAVE_NOTHING, every failure takes the media data
-        // processing steps instead (MEDIA_ERR_NETWORK or MEDIA_ERR_DECODE). Gecko/WebKit/Blink do so too.
-        m_media_element->load_url_resource(*url_record, GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *this }), [](auto& weak_selector, Utf16String) {
-            if (weak_selector)
-                weak_selector->failed_with_elements();
-        }));
-    }
-
-    void process_next_candidate()
-    {
-        if (!m_waiting)
-            return;
-
-        // NB: Resume from a media element task, which runs only while the document is fully active: A selection
-        //     resumed synchronously would fetch a candidate for a document that isn't (one whose iframe was removed,
-        //     e.g.). The pointer itself is still kept in place synchronously, by node_removed(). Each change queues a
-        //     task of its own, and once one task has resumed the selection, the rest find it no longer waiting.
-        m_media_element->queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& selector, HTMLMediaElement&) {
-            // A later load replaced this selector, and that selection decides what loads now.
-            if (!selector.is_current() || !selector.m_waiting)
-                return;
-            selector.wait_for_next_candidate();
-        }));
-    }
-
-    // If the node before pointer is removed: Let pointer be the point between the node after pointer and the node
-    // before the node after pointer. In other words, pointer doesn't move relative to the remaining nodes.
-    void node_removed(DOM::Node const& node, GC::Ptr<DOM::Node> old_previous_sibling)
-    {
-        if (m_node_before_pointer.ptr() == &node)
-            m_node_before_pointer = old_previous_sibling;
-    }
-
-    void all_children_removed()
-    {
-        m_node_before_pointer = nullptr;
-        m_candidate = nullptr;
-    }
-
-    // If candidate is removed from the media element, or moved out of it, then set candidate to null.
-    void node_left(DOM::Node const& node)
-    {
-        if (m_candidate.ptr() == &node)
-            m_candidate = nullptr;
-    }
-
-private:
-    bool is_current() const { return m_media_element->m_source_element_selector.ptr() == this; }
-
-    void failed_with_elements()
-    {
-        // 9. Failed with elements: If candidate is not null, then queue a media element task given the media element to
-        //    fire an event named error at candidate.
-        // NB: The steps after this one run in that same task (see the FIXME below), so it's queued even when candidate
-        //     is null, and checks candidate when it runs.
-        m_media_element->queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& selector, HTMLMediaElement&) {
-            // A later load replaced this selector, and that selection decides what loads now.
-            if (!selector.is_current())
-                return;
-
-            if (selector.m_candidate)
-                selector.m_candidate->dispatch_event(DOM::Event::create(HTML::relevant_global_object(*selector.m_candidate), HTML::EventNames::error));
-
-            // NB: An error listener that invoked the load algorithm (by setting src, e.g.) aborted this selection.
-            if (!selector.is_current())
-                return;
-
-            // NB: An error listener can also adopt the element into a document that isn't fully active, where nothing can
-            //     be fetched. So go on from a media element task instead, which waits until the element is back in a
-            //     fully active document.
-            if (!selector.m_media_element->document().is_fully_active()) {
-                selector.m_media_element->queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(selector), [](auto& selector, HTMLMediaElement&) {
-                    if (selector.is_current())
-                        selector.continue_after_failure();
-                }));
-                return;
-            }
-
-            selector.continue_after_failure();
-        }));
-    }
-
-    void continue_after_failure()
-    {
-        // 10. Await a stable state. The synchronous section consists of all the remaining steps of this algorithm until
-        //     the algorithm says the synchronous section has ended. (Steps in synchronous sections are marked with ⌛.)
-        // FIXME: Also run the next steps within this task, instead of waiting for a stable state.
-        //        This seems to match the intent in https://github.com/whatwg/html/issues/2882#issuecomment-1108531815.
-        //        Update this if the spec is clarified in regard to this step.
-
-        // 11. ⌛ Forget the media element's media-resource-specific tracks.
-        m_media_element->forget_media_resource_specific_tracks();
-
-        find_next_candidate();
-    }
-
-    GC::Ptr<DOM::Node> node_after(GC::Ptr<DOM::Node> node_before_pointer) const
-    {
-        return node_before_pointer ? node_before_pointer->next_sibling() : m_media_element->first_child();
-    }
-
-    void find_next_candidate()
-    {
-        // 12. ⌛ Find next candidate: Let candidate be null.
-        GC::Ptr<HTMLSourceElement> candidate;
-
-        while (!candidate) {
-            // 13. ⌛ Search loop: If the node after pointer is the end of the list, then jump to the waiting step below.
-            auto node_after_pointer = node_after(m_node_before_pointer);
-            if (!node_after_pointer) {
-                waiting();
-                return;
-            }
-
-            // 14. ⌛ If the node after pointer is a source element, let candidate be that element.
-            candidate = as_if<HTMLSourceElement>(*node_after_pointer);
-
-            // 15. ⌛ Advance pointer so that the node before pointer is now the node that was after pointer, and the node
-            //     after pointer is the node after the node that used to be after pointer, if any.
-            m_node_before_pointer = node_after_pointer;
-
-            // 16. ⌛ If candidate is null, jump back to the search loop step. Otherwise, jump back to the process candidate step.
-        }
-
-        m_candidate = *candidate;
-        process_candidate();
-    }
-
-    void waiting()
-    {
-        // 17. ⌛ Waiting: Set the element's networkState attribute to the NETWORK_NO_SOURCE value.
-        m_media_element->set_network_state(HTMLMediaElement::NetworkState::NoSource);
-
-        // 18. ⌛ Set the element's show poster flag to true.
-        m_media_element->set_show_poster(true);
-
-        // 19. ⌛ Queue a media element task given the media element to set the element's delaying-the-load-event flag
-        //     to false. This stops delaying the load event.
-        // NB: Only if this same wait still goes on when the task runs: Once it ends, the fetch it went on to start
-        //     delays the load event, and a later wait queues a task of its own.
-        auto wait = ++m_wait_count;
-        m_media_element->queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(*this, wait), [](auto& selector, auto wait, HTMLMediaElement&) {
-            if (selector.is_current() && selector.m_waiting && selector.m_wait_count == wait)
-                selector.m_media_element->set_delaying_the_load_event(false);
-        }));
-
-        // 20. End the synchronous section, continuing the remaining steps in parallel.
-
-        // 21. Wait until the node after pointer is a node other than the end of the list. (This step might wait forever.)
-        wait_for_next_candidate();
-    }
-
-    void wait_for_next_candidate()
-    {
-        // NOTE: If there isn't another candidate to check, we implement the "waiting" step by returning until the media
-        //       element's children have changed.
-        if (!node_after(m_node_before_pointer)) {
-            m_waiting = true;
-            return;
-        }
-
-        m_waiting = false;
-
-        // FIXME: 22. Await a stable state. The synchronous section consists of all the remaining steps of this algorithm until
-        //            the algorithm says the synchronous section has ended. (Steps in synchronous sections are marked with ⌛.)
-
-        // 23. ⌛ Set the element's delaying-the-load-event flag back to true (this delays the load event again, in case
-        //     it hasn't been fired yet).
-        m_media_element->set_delaying_the_load_event(true);
-
-        // 24. ⌛ Set the networkState back to NETWORK_LOADING.
-        m_media_element->set_network_state(HTMLMediaElement::NetworkState::Loading);
-
-        // 25. ⌛ Jump back to the find next candidate step above.
-        find_next_candidate();
-    }
-
-    GC::Ref<HTMLMediaElement> m_media_element;
-    GC::Ptr<HTMLSourceElement> m_candidate;
-    bool m_waiting { false };
-    u64 m_wait_count { 0 };
-    GC::Ptr<DOM::Node> m_node_before_pointer;
-};
-
-GC_DEFINE_ALLOCATOR(SourceElementSelector);
-
 void HTMLMediaElement::children_changed(ChildrenChangedMetadata const& metadata)
 {
     Base::children_changed(metadata);
 
-    if (m_source_element_selector) {
+    if (has_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION)) {
+        DOM::Node const* removed_child = nullptr;
+        DOM::Node const* old_previous_sibling = nullptr;
         if (metadata.type == ChildrenChangedMetadata::Type::Removal) {
-            m_source_element_selector->node_removed(*metadata.node, metadata.old_previous_sibling);
-            m_source_element_selector->node_left(*metadata.node);
-        } else if (metadata.type == ChildrenChangedMetadata::Type::AllChildrenRemoved)
-            m_source_element_selector->all_children_removed();
-        m_source_element_selector->process_next_candidate();
+            removed_child = metadata.node.ptr();
+            old_previous_sibling = metadata.old_previous_sibling.ptr();
+        }
+        DOM::RustFFI::rust_html_media_source_selection_children_changed(this, removed_child, old_previous_sibling, metadata.type == ChildrenChangedMetadata::Type::AllChildrenRemoved);
     }
 }
 
 void HTMLMediaElement::child_moved_out(DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling)
 {
-    if (!m_source_element_selector)
+    if (!has_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION))
         return;
-    m_source_element_selector->node_removed(child, old_previous_sibling);
-    // NB: A child moved within this element is still in it, so it stays the candidate.
-    if (child.parent() != this)
-        m_source_element_selector->node_left(child);
-    m_source_element_selector->process_next_candidate();
+    DOM::RustFFI::rust_html_media_source_selection_child_moved_out(this, &child, old_previous_sibling.ptr());
 }
 
 void HTMLMediaElement::child_moved_in()
 {
-    if (m_source_element_selector)
-        m_source_element_selector->process_next_candidate();
+    if (has_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION))
+        DOM::RustFFI::rust_html_media_source_selection_children_changed(this, nullptr, nullptr, false);
+}
+
+void HTMLMediaElement::end_source_selection()
+{
+    set_media_flag(DOM::RustFFI::MEDIA_HAS_SOURCE_SELECTION, false);
+    m_media_core.source_candidate = nullptr;
+    m_media_core.node_before_pointer = nullptr;
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
-void HTMLMediaElement::select_resource()
+void HTMLMediaElement::load_assigned_media_provider_object()
 {
-    set_media_flag(DOM::RustFFI::MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT, false);
-    select_resource_for_current_load();
-}
-
-void HTMLMediaElement::select_resource_for_current_load()
-{
-    // 1. Set the element's networkState attribute to the NETWORK_NO_SOURCE value.
-    set_network_state(NetworkState::NoSource);
-
-    // 2. Set the element's show poster flag to true.
-    set_show_poster(true);
-
-    // 3. Set the media element's delaying-the-load-event flag to true (this delays the load event).
-    set_delaying_the_load_event(true);
-
-    // 4. Await a stable state, allowing the task that invoked this algorithm to continue. The synchronous section consists of all the remaining
-    // steps of this algorithm until the algorithm says the synchronous section has ended. (Steps in synchronous sections are marked with ⌛.)
-
-    queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-        // FIXME: 5. ⌛ If the media element's blocked-on-parser flag is false, then populate the list of pending text tracks.
-
-        Optional<SelectMode> mode;
-        GC::Ptr<HTMLSourceElement> candidate;
-
-        // 6. ⌛ If the media element has an assigned media provider object, then let mode be object.
-        if (!self.m_assigned_media_provider_object.has<Empty>()) {
-            mode = SelectMode::Object;
-        }
-        // ⌛ Otherwise, if the media element has no assigned media provider object but has a src attribute, then let mode be attribute.
-        else if (self.has_attribute(HTML::AttributeNames::src)) {
-            mode = SelectMode::Attribute;
-        }
-        // ⌛ Otherwise, if the media element does not have an assigned media provider object and does not have a src attribute, but does have
-        // a source element child, then let mode be children and let candidate be the first such source element child in tree order.
-        else if (auto* source_element = self.first_child_of_type<HTMLSourceElement>()) {
-            mode = SelectMode::Children;
-            candidate = source_element;
-        }
-        // ⌛ Otherwise the media element has no assigned media provider object and has neither a src attribute nor a source element child:
-        else {
-            // 1. ⌛ Set the networkState to NETWORK_EMPTY.
-            self.set_network_state(NetworkState::Empty);
-
-            // 2. ⌛ Set the element's delaying-the-load-event flag to false. This stops delaying the load event.
-            self.set_delaying_the_load_event(false);
-
-            // 3. End the synchronous section and return.
+    // -> If mode is object
+    auto failed_with_media_provider = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *this }), [](auto& weak_self, Utf16String error_message) {
+        if (!weak_self)
             return;
-        }
+        auto& self = *weak_self;
 
-        // 7. ⌛ Set the media element's networkState to NETWORK_LOADING.
-        self.set_network_state(NetworkState::Loading);
-
-        // 8. ⌛ Queue a media element task given the media element to fire an event named loadstart at the media element.
-        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::loadstart));
+        // 4. Failed with media provider: Reaching this step indicates that the media resource failed to load. Take pending play promises and queue
+        //    a media element task given the media element to run the dedicated media source failure steps with the result.
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(error_message)), [](auto& error_message, HTMLMediaElement& self) {
+            auto promises = self.take_pending_play_promises();
+            self.handle_media_source_failure(promises, move(error_message));
         }));
 
-        // 9. Run the appropriate steps from the following list:
-        switch (*mode) {
-        // -> If mode is object
-        case SelectMode::Object: {
-            auto failed_with_media_provider = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { self }), [](auto& weak_self, Utf16String error_message) {
-                if (!weak_self)
-                    return;
-                auto& self = *weak_self;
+        // 5. Wait for the task queued by the previous step to have executed.
+        // AD-HOC: All calls to the failure steps immediately return, so we do not actually need to wait here.
+    });
 
-                // 4. Failed with media provider: Reaching this step indicates that the media resource failed to load. Take pending play promises and queue
-                //    a media element task given the media element to run the dedicated media source failure steps with the result.
-                self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(error_message)), [](auto& error_message, HTMLMediaElement& self) {
-                    auto promises = self.take_pending_play_promises();
-                    self.handle_media_source_failure(promises, move(error_message));
-                }));
+    // 1. ⌛ Set the currentSrc attribute to the empty string.
+    m_media_core.current_src = {};
 
-                // 5. Wait for the task queued by the previous step to have executed.
-                // AD-HOC: All calls to the failure steps immediately return, so we do not actually need to wait here.
-            });
+    // 2. End the synchronous section, continuing the remaining steps in parallel.
 
-            // 1. ⌛ Set the currentSrc attribute to the empty string.
-            self.m_media_core.current_src = {};
+    // 3. Run the resource fetch algorithm with the assigned media provider object. If that algorithm returns without aborting this one,
+    //    then the load failed.
+    VERIFY(!m_assigned_media_provider_object.has<Empty>());
+    queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(failed_with_media_provider), [](auto& failed_with_media_provider, HTMLMediaElement& self) {
+        self.load_local_resource(self.m_assigned_media_provider_object, failed_with_media_provider);
+    }));
 
-            // 2. End the synchronous section, continuing the remaining steps in parallel.
+    // 6. Return. The element won't attempt to load another resource until this algorithm is triggered again.
+}
 
-            // 3. Run the resource fetch algorithm with the assigned media provider object. If that algorithm returns without aborting this one,
-            //    then the load failed.
-            VERIFY(!self.m_assigned_media_provider_object.has<Empty>());
-            self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(failed_with_media_provider), [](auto& failed_with_media_provider, HTMLMediaElement& self) {
-                self.load_local_resource(self.m_assigned_media_provider_object, failed_with_media_provider);
-            }));
-
-            // 6. Return. The element won't attempt to load another resource until this algorithm is triggered again.
+// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+void HTMLMediaElement::load_src_attribute()
+{
+    // -> If mode is attribute
+    auto failed_with_attribute = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *this }), [](auto& weak_self, Utf16String error_message) {
+        if (!weak_self)
             return;
-        }
+        auto& self = *weak_self;
 
-        // -> If mode is attribute
-        case SelectMode::Attribute: {
-            auto failed_with_attribute = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { self }), [](auto& weak_self, Utf16String error_message) {
-                if (!weak_self)
-                    return;
-                auto& self = *weak_self;
+        // 6. Failed with attribute: Reaching this step indicates that the media resource failed to load or that the given URL could not be parsed. Take
+        //    pending play promises and queue a media element task given the media element to run the dedicated media source failure steps with the result.
+        self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(error_message)), [](auto& error_message, HTMLMediaElement& self) {
+            auto promises = self.take_pending_play_promises();
+            self.handle_media_source_failure(promises, move(error_message));
+        }));
 
-                // 6. Failed with attribute: Reaching this step indicates that the media resource failed to load or that the given URL could not be parsed. Take
-                //    pending play promises and queue a media element task given the media element to run the dedicated media source failure steps with the result.
-                self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(error_message)), [](auto& error_message, HTMLMediaElement& self) {
-                    auto promises = self.take_pending_play_promises();
-                    self.handle_media_source_failure(promises, move(error_message));
-                }));
+        // 7. Wait for the task queued by the previous step to have executed.
+        // AD-HOC: All calls to the failure steps immediately return, so we do not actually need to wait here.
+    });
 
-                // 7. Wait for the task queued by the previous step to have executed.
-                // AD-HOC: All calls to the failure steps immediately return, so we do not actually need to wait here.
-            });
+    // 1. ⌛ If the src attribute's value is the empty string, then end the synchronous section, and jump down to the failed with attribute step below.
+    auto source = attribute(HTML::AttributeNames::src).value_or({});
+    if (source.is_empty()) {
+        failed_with_attribute->function()("The 'src' attribute is empty"_utf16);
+        return;
+    }
 
-            // 1. ⌛ If the src attribute's value is the empty string, then end the synchronous section, and jump down to the failed with attribute step below.
-            auto source = self.attribute(HTML::AttributeNames::src).value_or({});
-            if (source.is_empty()) {
-                failed_with_attribute->function()("The 'src' attribute is empty"_utf16);
-                return;
-            }
+    // 2. ⌛ Let urlRecord be the result of encoding-parsing a URL given the src attribute's value,
+    //    relative to the media element's node document when the src attribute was last changed.
+    auto url_record = document().encoding_parse_url(source);
 
-            // 2. ⌛ Let urlRecord be the result of encoding-parsing a URL given the src attribute's value,
-            //    relative to the media element's node document when the src attribute was last changed.
-            auto url_record = self.document().encoding_parse_url(source);
+    // 3. ⌛ If urlRecord is not failure, then set the currentSrc attribute to the result of applying the URL serializer to urlRecord.
+    if (url_record.has_value())
+        m_media_core.current_src = utf16_string_from_url_ascii(url_record->serialize());
 
-            // 3. ⌛ If urlRecord is not failure, then set the currentSrc attribute to the result of applying the URL serializer to urlRecord.
-            if (url_record.has_value())
-                self.m_media_core.current_src = utf16_string_from_url_ascii(url_record->serialize());
+    // 4. End the synchronous section, continuing the remaining steps in parallel.
 
-            // 4. End the synchronous section, continuing the remaining steps in parallel.
-
-            // 5. If urlRecord was obtained successfully, run the resource fetch algorithm with urlRecord. If that algorithm returns without aborting this one,
-            //    then the load failed.
-            self.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(url_record), failed_with_attribute), [](auto& url_record, auto& failed_with_attribute, HTMLMediaElement& self) {
-                if (url_record.has_value()) {
-                    self.load_url_resource(*url_record, failed_with_attribute);
-                    return;
-                }
-            }));
-
-            // 8. Return. The element won't attempt to load another resource until this algorithm is triggered again.
+    // 5. If urlRecord was obtained successfully, run the resource fetch algorithm with urlRecord. If that algorithm returns without aborting this one,
+    //    then the load failed.
+    queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(move(url_record), failed_with_attribute), [](auto& url_record, auto& failed_with_attribute, HTMLMediaElement& self) {
+        if (url_record.has_value()) {
+            self.load_url_resource(*url_record, failed_with_attribute);
             return;
-        }
-
-        // -> Otherwise (mode is children)
-        case SelectMode::Children:
-            VERIFY(candidate);
-
-            // 1. ⌛ Let pointer be a position defined by two adjacent nodes in the media element's child list, treating the start of the list (before the
-            //    first child in the list, if any) and end of the list (after the last child in the list, if any) as nodes in their own right. One node is
-            //    the node before pointer, and the other node is the node after pointer. Initially, let pointer be the position between the candidate node
-            //    and the next node, if there are any, or the end of the list, if it is the last node.
-            //
-            //    As nodes are inserted and removed into the media element, pointer must be updated as follows:
-            //
-            //    If a new node is inserted between the two nodes that define pointer
-            //        Let pointer be the point between the node before pointer and the new node. In other words, insertions at pointer go after pointer.
-            //    If the node before pointer is removed
-            //        Let pointer be the point between the node after pointer and the node before the node after pointer. In other words, pointer doesn't
-            //        move relative to the remaining nodes.
-            //    If the node after pointer is removed
-            //        Let pointer be the point between the node before pointer and the node after the node before pointer. Just as with the previous case,
-            //        pointer doesn't move relative to the remaining nodes.
-            //    Other changes don't affect pointer.
-
-            // NOTE: We do not bother with maintaining this pointer. We inspect the DOM tree on the fly, rather than dealing
-            //       with the headache of auto-updating this pointer as the DOM changes.
-
-            self.m_source_element_selector = GC::Heap::the().allocate<SourceElementSelector>(self, *candidate);
-            self.m_source_element_selector->process_candidate();
-
-            break;
         }
     }));
+
+    // 8. Return. The element won't attempt to load another resource until this algorithm is triggered again.
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+bool HTMLMediaElement::fetch_source_candidate()
+{
+    auto& candidate = as<HTMLSourceElement>(*m_media_core.source_candidate);
+    auto candidate_src = candidate.get_attribute(HTML::AttributeNames::src).value_or({});
+
+    // 4. ⌛ Let urlRecord be the result of encoding-parsing a URL given candidate's src attribute's value, relative to candidate's node document when the src attribute was last changed.
+    auto url_record = candidate.document().encoding_parse_url(candidate_src);
+
+    // 5. ⌛ If urlRecord is failure, then end the synchronous section, and jump down to the failed with elements step below.
+    if (!url_record.has_value())
+        return false;
+
+    // 6. ⌛ If candidate has a type attribute whose value, when parsed as a MIME type (including any codecs described by
+    //    the codecs parameter, for types that define that parameter), represents a type that the user agent knows it
+    //    cannot render, then end the synchronous section, and jump down to the failed with elements step below.
+    // NB: An empty type attribute names no type, so unlike an unparseable one, it doesn't rule the source out.
+    if (auto type = candidate.get_attribute(HTML::AttributeNames::type); type.has_value() && !type->is_empty()) {
+        if (can_play_type(*type) == Bindings::CanPlayTypeResult::Empty)
+            return false;
+    }
+
+    // 7. ⌛ Set the currentSrc attribute to the result of applying the URL serializer to urlRecord.
+    m_media_core.current_src = utf16_string_from_url_ascii(url_record->serialize());
+
+    // 8. End the synchronous section, continuing the remaining steps in parallel.
+
+    // 9. Run the resource fetch algorithm with urlRecord. If that algorithm returns without aborting this one, then
+    //    the load failed.
+    // NB: The callback holds the element weakly, so a fetch that outlives the selection doesn't keep the element and
+    //     its whole document alive. The element goes on with the selection until on_metadata_parsed(), and that's as
+    //     long as the callback can run: Once readyState is past HAVE_NOTHING, every failure takes the media data
+    //     processing steps instead (MEDIA_ERR_NETWORK or MEDIA_ERR_DECODE). Gecko/WebKit/Blink do so too.
+    load_url_resource(*url_record, GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *this }, m_media_core.source_selection), [](auto& weak_self, auto selection, Utf16String) {
+        if (weak_self)
+            DOM::RustFFI::rust_html_media_source_candidate_failed(&*weak_self, selection);
+    }));
+    return true;
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
@@ -2813,8 +2524,8 @@ void HTMLMediaElement::on_metadata_parsed(SourceType source_type)
     // FIXME: Move this to setup_playback_manager()
     update_volume();
 
-    // AD-HOC: After selecting a track, we do not need the source element selector anymore.
-    m_source_element_selector = nullptr;
+    // AD-HOC: After selecting a track, the resource selection algorithm in its children mode needs to go on no more.
+    end_source_selection();
 
     // FIXME: 1. Establish the media timeline for the purposes of the current playback position and the earliest possible position, based on the media data.
     // 2. Update the timeline offset to the date and time that corresponds to the zero time in the media timeline established in the previous step,
