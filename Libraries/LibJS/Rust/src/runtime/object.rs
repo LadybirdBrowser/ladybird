@@ -2277,25 +2277,40 @@ impl Object {
     // 10.1.7 [[HasProperty]] ( P ), https://tc39.es/ecma262/#sec-ordinary-object-internal-methods-and-internal-slots-hasproperty-p
     // 10.1.7.1 OrdinaryHasProperty ( O, P ), https://tc39.es/ecma262/#sec-ordinaryhasproperty
     pub fn ordinary_has_property(&self, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<bool> {
-        // 1. Let hasOwn be ? O.[[GetOwnProperty]](P).
-        let has_own = self.internal_get_own_property(vm, property_key)?;
+        let mut object = self.as_gc();
+        loop {
+            // 1. Let hasOwn be ? O.[[GetOwnProperty]](P).
+            let has_own = object.internal_get_own_property(vm, property_key)?;
 
-        // 2. If hasOwn is not undefined, return true.
-        if has_own.is_some() {
-            return Ok(true);
-        }
+            // 2. If hasOwn is not undefined, return true.
+            if has_own.is_some() {
+                return Ok(true);
+            }
 
-        // 3. Let parent be ? O.[[GetPrototypeOf]]().
-        let parent = self.internal_get_prototype_of(vm)?;
+            // 3. Let parent be ? O.[[GetPrototypeOf]]().
+            let parent = object.internal_get_prototype_of(vm)?;
 
-        // 4. If parent is not null, then
-        if let Some(parent) = parent {
+            // 4. If parent is not null, then
+            let Some(parent) = parent else {
+                // 5. Return false.
+                return Ok(false);
+            };
+
             // a. Return ? parent.[[HasProperty]](P).
+            // NB: A parent whose [[HasProperty]] is this one is checked in the same loop, so that a deep prototype
+            //     chain doesn't overflow the native stack.
+            // NB: An array's [[HasProperty]] answers for its packed indices before running this one, which answers the
+            //     same for them, so arrays are walked here too.
+            if is_ordinary_method!(parent.methods(), internal_has_property) {
+                object = parent;
+                continue;
+            }
+            // AD-HOC: Avoid a native stack overflow when walking a pathologically-deep prototype chain.
+            if vm.did_reach_stack_space_limit() {
+                return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            }
             return parent.internal_has_property(vm, property_key);
         }
-
-        // 5. Return false.
-        Ok(false)
     }
 
     // 10.1.8 [[Get]] ( P, Receiver ), https://tc39.es/ecma262/#sec-ordinary-object-internal-methods-and-internal-slots-get-p-receiver
@@ -2562,6 +2577,10 @@ impl Object {
                 // b. If parent is not null, then
                 if let Some(parent) = parent {
                     // i. Return ? parent.[[Set]](P, V, Receiver).
+                    // AD-HOC: Avoid a native stack overflow when walking a pathologically-deep prototype chain.
+                    if vm.did_reach_stack_space_limit() {
+                        return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+                    }
                     return parent.internal_set(
                         vm,
                         property_key,
