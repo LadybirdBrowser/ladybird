@@ -127,6 +127,23 @@ seeking.
 The media time is derived from the audio sink when audio is used, otherwise `GenericTimeProvider`
 calculates time from the monotonic clock.
 
+## Live Playback
+
+A `PlaybackManager` in `PlaybackMode::Live` plays media as it is captured, such as a MediaStream. Its
+aim is to present what is happening now, a short fixed delay behind capture, rather than to present
+every piece of media that was captured.
+
+- Each source is a `LiveDemuxer`, which places media on the timeline by when it was captured. Audio
+  and video from different sources line up with each other, and media that arrives too late for the
+  current time is dropped.
+- The playback never waits for data. Its time follows the monotonic clock at a fixed rate, and
+  `LiveAudioSink` plays whatever audio is due when its output plays, with silence where none has
+  arrived. Video holds its last frame until the next one is due.
+- Resuming after a pause goes on from what is being captured at that moment.
+- Media that can't be decoded doesn't stop playback. The track goes on from its next keyframe.
+- Playback ends once every source has ended and their media has played out. Paused playback ends as soon as
+  every source has ended, as resuming would go on from after all of their media.
+
 ## Audio Pipeline
 
 The usual audio path is:
