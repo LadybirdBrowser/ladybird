@@ -138,6 +138,16 @@ pub(crate) fn wrap_node(cx: &CallContext, node: DomNode) -> Gc<Object> {
     unsafe { wrap_wrappable(cx, NonNull::from(node.cell()).cast()) }
 }
 
+/// The wrapper of the node in the wrapper world of `realm`, as Web::Bindings::wrap() finds or creates it there.
+pub(crate) fn wrap_node_in_realm(realm: Gc<Realm>, node: &NodeCell) -> Gc<Object> {
+    // SAFETY: The realm is live, and a node is a live Bindings::GCAllocatedWrappable.
+    let wrapper =
+        unsafe { web_bindings_wrap_wrappable(realm.as_ptr().cast(), core::ptr::from_ref(node).cast_mut().cast()) };
+    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns the wrapper of the wrappable");
+    // SAFETY: LibWeb returns a live wrapper.
+    unsafe { Gc::from_non_null(wrapper) }
+}
+
 /// The HTMLCollection rooted at `this` with the filter `filter`, which `this` keeps, and so returns each time, as the
 /// attributes of the HTML elements that return a collection with the [SameObject] extended attribute do.
 #[inline(always)]

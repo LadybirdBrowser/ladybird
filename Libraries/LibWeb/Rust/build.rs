@@ -3198,8 +3198,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "EventHooks".to_string(),
         "InsertionKind".to_string(),
         "RangeCore".to_string(),
-        "NodeIteratorCore".to_string(),
-        "TreeWalkerCore".to_string(),
         "CollectionCore".to_string(),
         "CollectionNames".to_string(),
         "RootedNodeListCore".to_string(),
@@ -3266,10 +3264,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         // NB: Rust hands the registry back to C++, which alone names it.
         ("FallbackRegistry", "Web::HTML::CustomElementRegistry*"),
         ("RangeCell", "Web::DOM::AbstractRange"),
-        ("NodeIteratorCell", "Web::DOM::NodeIterator"),
-        ("TreeWalkerCell", "Web::DOM::TreeWalker"),
-        // NB: A struct C++ gets by value holds no GC::Ptr, and the GC plugin rejects a raw cell pointer field.
-        ("TraversedNode", "void*"),
         // NB: HTMLCollection and LiveNodeList share this base, whose start is theirs.
         ("CollectionCell", "Web::Bindings::GCAllocatedWrappable"),
         // NB: The visitor LibGC hands visit_edges(), which C++ passes as the GCVisitor of LibGC/CAPI.h.
@@ -3291,7 +3285,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     //     the table above.
     dom_config.export.exclude.push("ladybird_input_type_facts".to_string());
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
-        "\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class NodeIterator; class ShadowRoot; class TreeWalker; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; }",
+        "\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; }",
     );
     generate_ffi_header_strict(
         dom_config,
@@ -3340,7 +3334,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/id_map.rs"),
             manifest_dir.join("src/dom/adopt.rs"),
             manifest_dir.join("src/dom/collection.rs"),
-            manifest_dir.join("src/dom/traversal.rs"),
             manifest_dir.join("src/dom/trace.rs"),
             manifest_dir.join("src/dom/tree_version.rs"),
             manifest_dir.join("src/dom/weak_cells.rs"),

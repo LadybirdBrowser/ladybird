@@ -1,15 +1,14 @@
 // https://dom.spec.whatwg.org/#interface-nodeiterator
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface NodeIterator {
-    [DirectGetter, SameObject] readonly attribute Node root;
+    [SameObject] readonly attribute Node root;
     readonly attribute Node referenceNode;
     readonly attribute boolean pointerBeforeReferenceNode;
     readonly attribute unsigned long whatToShow;
+    readonly attribute NodeFilter? filter;
 
-    [ImplementedInBindings, ReturnsJSValue] readonly attribute NodeFilter? filter;
-
-    [ImplementedInBindings] Node? nextNode();
-    [ImplementedInBindings] Node? previousNode();
+    Node? nextNode();
+    Node? previousNode();
 
     undefined detach();
 };

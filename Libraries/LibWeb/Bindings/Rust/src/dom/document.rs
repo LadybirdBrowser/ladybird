@@ -23,6 +23,8 @@ use super::node::node_of;
 pub(crate) use super::node::{
     append, child_element_count, first_element_child, get_element_by_id, last_element_child, prepend, replace_children,
 };
+use super::node_iterator::NodeIterator;
+use super::tree_walker::TreeWalker;
 use crate::animations::animation::AnyAnimation;
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::animations::document_or_shadow_root;
@@ -563,6 +565,38 @@ pub(crate) fn evaluate(
     let resolver = x_path_ns_resolver(cx, resolver)?;
     let expression = x_path::compile(cx.vm(), &expression, resolver.as_ref())?;
     x_path::evaluate(cx, &expression, context_node.cell(), r#type, result)
+}
+
+/// The callback interface value of a NodeFilter, with the incumbent realm as its callback context.
+fn node_filter(cx: &CallContext, filter: Option<CallbackInterfaceObject>) -> WebIdlResult<Option<CallbackInterface>> {
+    filter
+        .map(|filter| CallbackInterface::from_js(cx.vm(), Value::from_object(filter.object())))
+        .transpose()
+        .map_err(Into::into)
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createnodeiterator
+pub(crate) fn create_node_iterator(
+    _: &DomNode,
+    cx: &mut CallContext,
+    root: DomNode,
+    what_to_show: u32,
+    filter: Option<CallbackInterfaceObject>,
+) -> WebIdlResult<Ref<NodeIterator>> {
+    let filter = node_filter(cx, filter)?;
+    Ok(NodeIterator::create(cx, root, what_to_show, filter))
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createtreewalker
+pub(crate) fn create_tree_walker(
+    _: &DomNode,
+    cx: &mut CallContext,
+    root: DomNode,
+    what_to_show: u32,
+    filter: Option<CallbackInterfaceObject>,
+) -> WebIdlResult<Ref<TreeWalker>> {
+    let filter = node_filter(cx, filter)?;
+    Ok(TreeWalker::create(cx, root, what_to_show, filter))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createprocessinginstruction

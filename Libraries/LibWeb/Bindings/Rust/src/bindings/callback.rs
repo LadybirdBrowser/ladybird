@@ -245,6 +245,17 @@ impl CallbackInterface {
         .into_completion()
     }
 
+    /// The object of the callback interface value.
+    pub(crate) fn callback_object(&self) -> Gc<Object> {
+        // SAFETY: The slot keeps the callback alive, and LibWeb returns its live object.
+        unsafe {
+            Gc::from_non_null(
+                NonNull::new(web_bindings_callback_function_callback(self.0.0.as_ptr()).cast())
+                    .expect("a callback has an object"),
+            )
+        }
+    }
+
     /// https://webidl.spec.whatwg.org/#dfn-associated-realm
     pub(crate) fn associated_realm(&self) -> Gc<Realm> {
         // SAFETY: The slot keeps the callback alive, and LibWeb returns its live associated realm.

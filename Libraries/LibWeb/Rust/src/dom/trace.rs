@@ -25,7 +25,6 @@ use super::node::heap_region_base;
 use super::node_class::NodeClassId;
 use super::prefix::EventTargetPrefix;
 use super::range::RangeCore;
-use super::traversal::{NodeIteratorCore, TreeWalkerCore};
 
 /// The start of the cell a GC::Member names, or none for null.
 #[inline(always)]
@@ -163,28 +162,6 @@ pub unsafe extern "C" fn rust_dom_trace_event_core(core: &EventCore, visitor: *m
 /// See trace_core().
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_trace_range_core(core: &RangeCore, visitor: *mut GCVisitor) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { trace_core(core, visitor) };
-}
-
-/// Traces the fields of a NodeIteratorCore, see the module.
-///
-/// # Safety
-///
-/// See trace_core().
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_trace_node_iterator_core(core: &NodeIteratorCore, visitor: *mut GCVisitor) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { trace_core(core, visitor) };
-}
-
-/// Traces the fields of a TreeWalkerCore, see the module.
-///
-/// # Safety
-///
-/// See trace_core().
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_trace_tree_walker_core(core: &TreeWalkerCore, visitor: *mut GCVisitor) {
     // SAFETY: Guaranteed by the caller.
     unsafe { trace_core(core, visitor) };
 }
