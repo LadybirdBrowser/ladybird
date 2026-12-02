@@ -9,6 +9,7 @@
 pub(crate) mod aria_role;
 pub(crate) mod attr_associated;
 pub(crate) mod attribute_change_steps;
+pub(crate) mod autocomplete;
 pub(crate) mod base;
 pub(crate) mod body;
 pub(crate) mod box_kinds;
