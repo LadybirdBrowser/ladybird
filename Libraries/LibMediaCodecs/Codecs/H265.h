@@ -74,6 +74,7 @@ public:
     };
 
     struct SequenceParameterSet {
+        Parameters parameters;
         u8 sps_seq_parameter_set_id;
         u8 sps_video_parameter_set_id;
         u8 sps_max_sub_layers_minus1;

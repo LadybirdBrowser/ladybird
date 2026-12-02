@@ -1504,7 +1504,7 @@ TEST_CASE(parses_vp_codec_configuration_box)
     EXPECT_EQ(entry.parsed_codec->codec_id(), Media::CodecID::VP9);
     auto const& parameters = entry.parsed_codec->vp9_parameters().value();
     EXPECT_EQ(parameters.profile, 2);
-    EXPECT_EQ(parameters.level, 31);
+    EXPECT_EQ(parameters.level, Optional<u8> { 31 });
     EXPECT_EQ(parameters.bit_depth, 10);
 
     // Without a colour information box, the configuration record supplies the color.

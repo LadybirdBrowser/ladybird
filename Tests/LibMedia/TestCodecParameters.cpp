@@ -10,6 +10,8 @@
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMediaCodecs/CodecParameters.h>
+#include <LibMediaCodecs/Codecs/NALUnit.h>
+#include <LibMediaCodecs/Codecs/StreamFormatTracker.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibTest/TestCase.h>
 
@@ -445,4 +447,99 @@ TEST_CASE(optional_codec_parameters_are_left_out_when_they_are_their_defaults)
     auto h265 = Media::parse_codec_parameters_string("hvc1.1.40000000.L60.80.0.0.0.0.0"sv);
     VERIFY(h265.has_value());
     EXPECT_EQ(Media::codec_parameters_string(*h265), "hvc1.1.40000000.L60.80"sv);
+}
+
+static Media::CodedFrame first_video_frame_of(StringView path)
+{
+    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
+    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
+    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video)).release_value();
+    MUST(demuxer->create_context_for_track(track));
+    return MUST(demuxer->get_next_sample_for_track(track));
+}
+
+TEST_CASE(an_in_band_sequence_header_describes_the_codec_like_the_configuration_record)
+{
+    auto frame = first_video_frame_of("./av1_in_webm.webm"sv);
+    auto configured_codec = Media::parse_configuration_record(frame.codec_id(), frame.new_codec_configuration().value());
+    VERIFY(configured_codec.has_value());
+
+    auto tracker = MUST(Media::Codecs::StreamFormatTracker::create(Media::ParsedCodec { frame.codec_id() }, {}));
+    EXPECT(!tracker->parsed_codec().has_parameters());
+    auto frame_without_configuration = Media::CodedFrame { frame.codec_id(), frame.presentation_timestamp(), frame.decode_timestamp(), frame.duration(), frame.flags(), MUST(FixedArray<u8>::create(frame.data())) };
+    EXPECT(MUST(tracker->apply_coded_frame(frame_without_configuration)));
+    EXPECT_EQ(Media::codec_parameters_string(tracker->parsed_codec()), Media::codec_parameters_string(*configured_codec));
+    EXPECT(!MUST(tracker->apply_coded_frame(frame_without_configuration)));
+}
+
+// A stream may repeat its parameter sets in band, so a frame is given the configuration record's own ahead of its slices.
+template<typename Codec>
+static void check_in_band_sequence_parameter_set(StringView path)
+{
+    auto frame = first_video_frame_of(path);
+    auto configuration = frame.new_codec_configuration().value();
+    auto configured_codec = Media::parse_configuration_record(frame.codec_id(), configuration);
+    VERIFY(configured_codec.has_value());
+    auto parameter_sets = Codec::parse_parameter_sets_from_configuration_record(configuration);
+    VERIFY(parameter_sets.has_value() && !parameter_sets->sequence.is_empty());
+
+    // Without a configuration, the tracker reads NAL units with four-byte lengths.
+    ByteBuffer data;
+    auto append_nal_unit = [&](ReadonlyBytes nal_unit) {
+        for (auto shift = 24; shift >= 0; shift -= 8)
+            data.append(static_cast<u8>(nal_unit.size() >> shift));
+        data.append(nal_unit);
+    };
+    auto append_frame_nal_units = [&] {
+        Media::Codecs::NALUnitIterator iterator { frame.data(), parameter_sets->nal_unit_length_size };
+        for (auto nal_unit = iterator.next(); nal_unit.has_value(); nal_unit = iterator.next())
+            append_nal_unit(*nal_unit);
+        VERIFY(!iterator.has_error());
+    };
+    auto frame_of = [&](ByteBuffer const& data) {
+        return Media::CodedFrame { frame.codec_id(), frame.presentation_timestamp(), frame.decode_timestamp(), frame.duration(), frame.flags(), MUST(FixedArray<u8>::create(data.bytes())) };
+    };
+
+    auto tracker = MUST(Media::Codecs::StreamFormatTracker::create(Media::ParsedCodec { frame.codec_id() }, {}));
+    append_frame_nal_units();
+    EXPECT(!MUST(tracker->apply_coded_frame(frame_of(data))));
+    EXPECT(!tracker->parsed_codec().has_parameters());
+
+    data.clear();
+    append_nal_unit(parameter_sets->sequence.first());
+    append_frame_nal_units();
+    EXPECT(MUST(tracker->apply_coded_frame(frame_of(data))));
+    EXPECT_EQ(Media::codec_parameters_string(tracker->parsed_codec()), Media::codec_parameters_string(*configured_codec));
+
+    auto configured_tracker = MUST(Media::Codecs::StreamFormatTracker::create(Media::ParsedCodec { frame.codec_id() }, configuration));
+    EXPECT_EQ(Media::codec_parameters_string(configured_tracker->parsed_codec()), Media::codec_parameters_string(*configured_codec));
+}
+
+TEST_CASE(an_in_band_sequence_parameter_set_describes_the_codec_like_the_configuration_record)
+{
+    check_in_band_sequence_parameter_set<Media::Codecs::H264>("./avc.mp4"sv);
+    check_in_band_sequence_parameter_set<Media::Codecs::H265>("./hevc_10bit.mp4"sv);
+    check_in_band_sequence_parameter_set<Media::Codecs::H265>("./hevc_open_gop.mp4"sv);
+}
+
+TEST_CASE(vp9_frame_headers_keep_the_configured_values_they_cannot_carry)
+{
+    auto frame = first_video_frame_of("./vp9_in_webm.webm"sv);
+    auto configured_codec = Media::ParsedCodec { Media::Codecs::VP9::Parameters {
+        .profile = 2,
+        .level = 31,
+        .bit_depth = 10,
+        .color_parameters = { .subsampling = Media::Subsampling::yuv420(), .cicp = { Media::ColorPrimaries::BT2020, Media::TransferCharacteristics::SMPTE2084, Media::MatrixCoefficients::BT2020NonConstantLuminance, Media::VideoFullRangeFlag::Full } },
+    } };
+    auto tracker = MUST(Media::Codecs::StreamFormatTracker::create(configured_codec, {}));
+    EXPECT(MUST(tracker->apply_coded_frame(frame)));
+
+    auto const& parameters = tracker->parsed_codec().vp9_parameters().value();
+    EXPECT_EQ(parameters.profile, 0);
+    EXPECT_EQ(parameters.bit_depth, 8);
+    EXPECT_EQ(parameters.level.value(), 31);
+    EXPECT_EQ(parameters.color_parameters.cicp.color_primaries(), Media::ColorPrimaries::BT2020);
+    EXPECT_EQ(parameters.color_parameters.cicp.transfer_characteristics(), Media::TransferCharacteristics::SMPTE2084);
+    EXPECT_EQ(parameters.color_parameters.cicp.video_full_range_flag(), Media::VideoFullRangeFlag::Studio);
 }

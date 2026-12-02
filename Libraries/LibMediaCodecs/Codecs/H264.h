@@ -66,6 +66,8 @@ public:
         u8 seq_parameter_set_id;
         u8 max_num_reorder_frames;
         u8 profile_idc { 0 };
+        u8 constraint_set_flags { 0 };
+        u8 level_idc { 0 };
         u8 chroma_format_idc { 1 };
         u8 bit_depth_luma { 8 };
         CodingIndependentCodePoints cicp;

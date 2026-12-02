@@ -147,7 +147,7 @@ String codec_parameters_string(ParsedCodec const& codec)
     switch (codec.codec_id()) {
     case CodecID::VP9: {
         auto const& parameters = codec.vp9_parameters().value();
-        builder.appendff("vp09.{:02}.{:02}.{:02}", parameters.profile, parameters.level, parameters.bit_depth);
+        builder.appendff("vp09.{:02}.{:02}.{:02}", parameters.profile, parameters.level.value_or(0), parameters.bit_depth);
         // The color fields are left out together when they are all their defaults.
         auto const& color = parameters.color_parameters;
         if (color == Codecs::VP9::ColorParameters {})
@@ -240,17 +240,55 @@ static Optional<ParsedCodec> parse_codec_config_from_frame_data(CodecID codec_id
         auto header = Codecs::VP9::parse_frame_header(coded_data);
         if (!header.has_value())
             return {};
-        // A frame header says nothing about the level, which bounds only what a decoder must keep up with rather than
-        // what it must understand, and so is not what a decoder is chosen on.
-        return ParsedCodec { Codecs::VP9::Parameters {
-            .profile = header->profile,
-            .level = 0,
-            .bit_depth = header->bit_depth,
-            .color_parameters = header->color_parameters,
-        } };
+        return ParsedCodec { header->parameters() };
     }
     default:
         return {};
+    }
+}
+
+void ParsedCodec::adopt_specified_values(ParsedCodec const& other)
+{
+    if (other.m_codec_id != m_codec_id || !m_parameters.has_value()) {
+        *this = other;
+        return;
+    }
+    if (!other.m_parameters.has_value())
+        return;
+
+    auto drop_identity_matrix_of_subsampled_layout = [](CodingIndependentCodePoints& cicp, Subsampling subsampling) {
+        if (cicp.matrix_coefficients() == MatrixCoefficients::Identity && subsampling != Subsampling::yuv444())
+            cicp.set_matrix_coefficients(MatrixCoefficients::Unspecified);
+    };
+
+    switch (m_codec_id) {
+    case CodecID::VP9: {
+        auto& parameters = m_parameters->vp9;
+        auto const& other_parameters = other.m_parameters->vp9;
+        parameters.profile = other_parameters.profile;
+        if (other_parameters.level.has_value())
+            parameters.level = other_parameters.level;
+        parameters.bit_depth = other_parameters.bit_depth;
+        parameters.color_parameters.subsampling = other_parameters.color_parameters.subsampling;
+        parameters.color_parameters.cicp.adopt_specified_values(other_parameters.color_parameters.cicp);
+        drop_identity_matrix_of_subsampled_layout(parameters.color_parameters.cicp, parameters.color_parameters.subsampling);
+        return;
+    }
+    case CodecID::AV1: {
+        auto& parameters = m_parameters->av1;
+        auto const& other_parameters = other.m_parameters->av1;
+        auto cicp = parameters.optional_fields.cicp;
+        cicp.adopt_specified_values(other_parameters.optional_fields.cicp);
+        parameters = other_parameters;
+        drop_identity_matrix_of_subsampled_layout(cicp, parameters.optional_fields.subsampling);
+        if (cicp.matrix_coefficients() == MatrixCoefficients::Identity && cicp.video_full_range_flag() != VideoFullRangeFlag::Full)
+            cicp.set_matrix_coefficients(MatrixCoefficients::Unspecified);
+        parameters.optional_fields.cicp = cicp;
+        return;
+    }
+    default:
+        *this = other;
+        return;
     }
 }
 
@@ -276,8 +314,8 @@ ParsedCodec normalize_parsed_codec_for_support_keying(ParsedCodec const& codec)
 {
     switch (codec.codec_id()) {
     case CodecID::VP9: {
-        auto parameters = codec.vp9_parameters().value_or({ .profile = 0, .level = 0, .bit_depth = 8, .color_parameters = {} });
-        parameters.level = 0;
+        auto parameters = codec.vp9_parameters().value_or({ .profile = 0, .level = {}, .bit_depth = 8, .color_parameters = {} });
+        parameters.level = {};
         parameters.color_parameters.cicp = {};
         return ParsedCodec { parameters };
     }
@@ -426,7 +464,7 @@ ErrorOr<Media::ParsedCodec> decode(Decoder& decoder)
     case Media::CodecID::VP9: {
         Media::Codecs::VP9::Parameters parameters;
         parameters.profile = TRY(decoder.decode<u8>());
-        parameters.level = TRY(decoder.decode<u8>());
+        parameters.level = TRY(decoder.decode<Optional<u8>>());
         parameters.bit_depth = TRY(decoder.decode<u8>());
         auto subsampling_x = TRY(decoder.decode<bool>());
         auto subsampling_y = TRY(decoder.decode<bool>());

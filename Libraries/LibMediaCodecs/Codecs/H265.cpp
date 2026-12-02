@@ -103,6 +103,21 @@ static u32 reverse_profile_compatibility_flag_bits(u32 flags)
     return reversed;
 }
 
+// ITU-T H.265 (07/2024), 7.3.3: the general part of profile_tier_level(), which a configuration record stores the same way.
+template<typename Reader>
+static H265::Parameters read_general_profile_tier_level(Reader& reader)
+{
+    H265::Parameters parameters {};
+    parameters.profile_space = reader.template read_bits<u8>(2);
+    parameters.tier_flag = reader.read_bit();
+    parameters.profile_idc = reader.template read_bits<u8>(5);
+    parameters.profile_compatibility_flags = reverse_profile_compatibility_flag_bits(reader.template read_bits<u32>(32));
+    for (auto& constraint_indicator_flag : parameters.constraint_indicator_flags)
+        constraint_indicator_flag = reader.template read_bits<u8>(8);
+    parameters.level_idc = reader.template read_bits<u8>(8);
+    return parameters;
+}
+
 Optional<H265::Parameters> H265::parse_configuration_record(ReadonlyBytes record)
 {
     BitReader reader { record };
@@ -111,14 +126,7 @@ Optional<H265::Parameters> H265::parse_configuration_record(ReadonlyBytes record
     if (version != 1)
         return {};
 
-    Parameters parameters {};
-    parameters.profile_space = reader.read_bits<u8>(2);
-    parameters.tier_flag = reader.read_bit();
-    parameters.profile_idc = reader.read_bits<u8>(5);
-    parameters.profile_compatibility_flags = reverse_profile_compatibility_flag_bits(reader.read_bits<u32>(32));
-    for (auto& constraint_indicator_flag : parameters.constraint_indicator_flags)
-        constraint_indicator_flag = reader.read_bits<u8>(8);
-    parameters.level_idc = reader.read_bits<u8>(8);
+    auto parameters = read_general_profile_tier_level(reader);
 
     if (reader.has_overrun())
         return {};
@@ -222,14 +230,12 @@ ColorMetadata H265::high_dynamic_range_metadata_of_nal_unit(ReadonlyBytes nal_un
 }
 
 // ITU-T H.265 (07/2024), 7.3.3: the spec notes that the constraint flag branches do not affect the structure's
-// width, so reaching what follows only takes counting bits.
-static void skip_profile_tier_level(RBSPBitReader& reader, u8 max_sub_layers_minus1)
+// width, so reaching what follows the general part only takes counting bits.
+static void skip_sub_layer_profile_tier_levels(RBSPBitReader& reader, u8 max_sub_layers_minus1)
 {
-    static constexpr size_t GENERAL_PROFILE_TIER_LEVEL_BIT_COUNT = 96;
     static constexpr size_t SUB_LAYER_PROFILE_BIT_COUNT = 88;
     static constexpr size_t SUB_LAYER_LEVEL_BIT_COUNT = 8;
 
-    reader.skip_bits(GENERAL_PROFILE_TIER_LEVEL_BIT_COUNT);
     if (max_sub_layers_minus1 == 0)
         return;
 
@@ -472,7 +478,8 @@ Optional<H265::SequenceParameterSet> H265::parse_sequence_parameter_set(Readonly
     if (reader.has_overrun() || sps_max_sub_layers_minus1 > 6)
         return {};
 
-    skip_profile_tier_level(reader, sps_max_sub_layers_minus1);
+    auto parameters = read_general_profile_tier_level(reader);
+    skip_sub_layer_profile_tier_levels(reader, sps_max_sub_layers_minus1);
 
     auto sps_seq_parameter_set_id = reader.read_unsigned_exp_golomb();
     auto chroma_format_idc = reader.read_unsigned_exp_golomb();
@@ -510,6 +517,7 @@ Optional<H265::SequenceParameterSet> H265::parse_sequence_parameter_set(Readonly
     auto cicp = parse_sequence_parameter_set_colour_description(reader, log2_max_pic_order_cnt_lsb_minus4).value_or({});
 
     return SequenceParameterSet {
+        .parameters = parameters,
         .sps_seq_parameter_set_id = static_cast<u8>(sps_seq_parameter_set_id),
         .sps_video_parameter_set_id = sps_video_parameter_set_id,
         .sps_max_sub_layers_minus1 = sps_max_sub_layers_minus1,
