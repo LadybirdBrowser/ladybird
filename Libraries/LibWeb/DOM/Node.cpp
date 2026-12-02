@@ -2401,505 +2401,28 @@ static Optional<GC::RootVector<GC::Ref<Element>>> elements_referenced_for_name_o
     return {};
 }
 
-ErrorOr<Utf16String> Node::name_or_description(Layout::BegunRead const& read, NameOrDescription target, Document const& document, HashTable<UniqueNodeID>& visited_nodes, IsDescendant is_descendant, ShouldComputeRole should_compute_role, bool* used_title) const
-{
-    // The text alternative for a given element is computed as follows:
-    // 1. Set the root node to the given element, the current node to the root node, and the total accumulated text to the
-    //    empty string (""). If the root node's role prohibits naming, return the empty string ("").
-    auto const* root_node = this;
-    auto const* current_node = root_node;
-    Utf16StringBuilder total_accumulated_text;
-    visited_nodes.set(unique_id());
-
-    if (is_element()) {
-        auto const* element = static_cast<DOM::Element const*>(this);
-        Optional<ARIA::Role> role = OptionalNone {};
-        // Per https://w3c.github.io/aria/#document-handling_author-errors_roles, determining whether to ignore certain
-        // specified landmark roles requires first determining, in the ARIAMixin code, whether the element for which the
-        // role is specified has an accessible name — that is, calling into this name_or_description code. But if we
-        // then try to retrieve a role for such elements here, that’d then end up calling right back into this
-        // name_or_description code — which would cause the calls to loop infinitely. So to avoid that, the caller
-        // in the ARIAMixin code can pass the shouldComputeRole parameter to indicate we must skip the role lookup.
-        if (should_compute_role == ShouldComputeRole::Yes)
-            role = element->role_from_role_attribute_value();
-        // Per https://w3c.github.io/html-aam/#el-aside and https://w3c.github.io/html-aam/#el-section, computing a
-        // default role for an aside element or section element requires first computing its accessible name — that is,
-        // calling into this name_or_description code. But if we then try to determine a default role for the aside
-        // element or section element here, that’d then end up calling right back into this name_or_description code —
-        // which would cause the calls to loop infinitely. So to avoid that, we only compute a default role here if this
-        // isn’t an aside element or section element.
-        // https://github.com/w3c/aria/issues/2391
-        if (!role.has_value() && element->local_name() != HTML::TagNames::aside && element->local_name() != HTML::TagNames::section)
-            role = element->default_role();
-
-        // 2. Compute the text alternative for the current node:
-
-        // A. Hidden Not Referenced: If the current node is hidden and is:
-        // i. Not part of an aria-labelledby or aria-describedby traversal, where the node directly referenced by that
-        //    relation was hidden.
-        // ii. Nor part of a native host language text alternative element (e.g. label in HTML) or attribute traversal,
-        //     where the root of that traversal was hidden.
-        // Return the empty string.
-        //
-        // NOTE: Nodes with CSS properties display:none, visibility:hidden, visibility:collapse or content-visibility:hidden:
-        //       They are considered hidden, as they match the guidelines "not perceivable" and "explicitly hidden".
-        //
-        // AD-HOC: We don’t implement this step here — because strictly implementing this would cause us to return early
-        // whenever encountering a node (element, actually) that “is hidden and is not directly referenced by
-        // aria-labelledby or aria-describedby”, without traversing down through that element’s subtree to see if it has
-        // (1) any descendant elements that are directly referenced and/or (2) any un-hidden nodes. So we instead (in
-        // substep G below) traverse upward through ancestor nodes of every text node, and check in that way to do the
-        // equivalent of what this step seems to have been intended to do.
-        // https://github.com/w3c/aria/issues/2387
-
-        // B. Otherwise:
-        // - if computing a name, and the current node has an aria-labelledby attribute that contains at least one valid
-        //   IDREF, and the current node is not already part of an aria-labelledby traversal, process its IDREFs in the
-        //   order they occur:
-        // - or, if computing a description, and the current node has an aria-describedby attribute that contains at least
-        //   one valid IDREF, and the current node is not already part of an aria-describedby traversal, process its IDREFs
-        //   in the order they occur:
-        // NB: We take the elements an IDREF refers to as the attr-associated elements of the attribute, so that the
-        //     elements set through ariaLabelledByElements, ariaDescribedByElements and ElementInternals count too.
-        auto referenced_elements = target == NameOrDescription::Name
-            ? elements_referenced_for_name_or_description(*element, ARIA::AttributeNames::aria_labelled_by, element->aria_labelled_by_elements())
-            : elements_referenced_for_name_or_description(*element, ARIA::AttributeNames::aria_described_by, element->aria_described_by_elements());
-
-        if (referenced_elements.has_value() && !referenced_elements->is_empty()) {
-
-            // i. Set the accumulated text to the empty string.
-            total_accumulated_text.clear();
-
-            // ii. For each IDREF:
-            for (auto node : *referenced_elements) {
-                // AD-HOC: The “For each IDREF” substep in the spec doesn’t seem to explicitly require the following
-                // check for an aria-label value; but the “div group explicitly labelledby self and heading” subtest at
-                // https://wpt.fyi/results/accname/name/comp_labelledby.html won’t pass unless we do this check.
-                // https://github.com/w3c/aria/issues/2388
-                if (target == NameOrDescription::Name && node->aria_label_or_default_semantics().has_value() && !node->aria_label_or_default_semantics()->is_empty() && !node->aria_label_or_default_semantics()->is_ascii_whitespace()) {
-                    total_accumulated_text.append_ascii(' ');
-                    total_accumulated_text.append(node->aria_label_or_default_semantics().value());
-                }
-                if (visited_nodes.contains(node->unique_id()))
-                    continue;
-
-                // a. Set the current node to the node referenced by the IDREF.
-                current_node = node.ptr();
-                // b. Compute the text alternative of the current node beginning with step 2. Set the result to that text alternative.
-                // NB: IsDescendant::Yes is what lets step F below take the referenced node's content whatever its role
-                // is, as Gecko (nsTextEquivUtils::GetTextEquivFromIDRefs appends every referenced node's content thru
-                // AppendTextEquivFromContent) and Blink (AXNodeObject::ShouldIncludeContentInTextAlternative takes any
-                // aria_label_or_description_root) do. Step F itself never looks for references — so a referenced node
-                // computing its own name gets its content only if its role allows name from content.
-                auto result = TRY(node->name_or_description(read, target, document, visited_nodes, IsDescendant::Yes));
-                // c. Append the result, with a space, to the accumulated text.
-                total_accumulated_text.append_ascii(' ');
-                total_accumulated_text.append(result);
-            }
-
-            // iii. Return the accumulated text.
-            // AD-HOC: This substep in the spec doesn’t seem to explicitly require the following check for an aria-label
-            // value; but the “button's hidden referenced name (visibility:hidden) with hidden aria-labelledby traversal
-            // falls back to aria-label” subtest at https://wpt.fyi/results/accname/name/comp_labelledby.html won’t pass
-            // unless we do this check.
-            // https://github.com/w3c/aria/issues/2388
-            if (total_accumulated_text.view().is_ascii_whitespace() && target == NameOrDescription::Name && element->aria_label_or_default_semantics().has_value() && !element->aria_label_or_default_semantics()->is_empty() && !element->aria_label_or_default_semantics()->is_ascii_whitespace())
-                return element->aria_label_or_default_semantics().release_value();
-            return total_accumulated_text.to_string();
-        }
-
-        // D. AriaLabel: Otherwise, if the current node has an aria-label attribute whose value is not undefined, not
-        //    the empty string, nor, when trimmed of whitespace, is not the empty string:
-        //
-        // AD-HOC: We’ve reordered substeps C and D from https://w3c.github.io/accname/#step2 — because
-        // the more-specific per-HTML-element requirements at https://w3c.github.io/html-aam/#accname-computation
-        // necessitate doing so, and the “input with label for association is superceded by aria-label” subtest at
-        // https://wpt.fyi/results/accname/name/comp_label.html won’t pass unless we do this reordering.
-        // Spec PR: https://github.com/w3c/aria/pull/2377
-        if (target == NameOrDescription::Name && element->aria_label_or_default_semantics().has_value() && !element->aria_label_or_default_semantics()->is_empty() && !element->aria_label_or_default_semantics()->is_ascii_whitespace()) {
-            // TODO: - If traversal of the current node is due to recursion and the current node is an embedded control as defined in step 2E, ignore aria-label and skip to rule 2E.
-            // https://github.com/w3c/aria/pull/2385 and https://github.com/w3c/accname/issues/173
-            if (!element->is_html_slot_element())
-                return element->aria_label_or_default_semantics().value();
-        }
-
-        // C. Embedded Control: Otherwise, if the current node is a control embedded within the label (e.g. any element
-        //    directly referenced by aria-labelledby) for another widget, where the user can adjust the embedded control's
-        //    value, then return the embedded control as part of the text alternative in the following manner:
-        GC::Ptr<DOM::NodeList> labels;
-        if (is<HTML::HTMLElement>(this))
-            labels = (const_cast<HTML::HTMLElement&>(static_cast<HTML::HTMLElement const&>(*current_node))).labels();
-        if (labels != nullptr && labels->length() > 0) {
-            Utf16StringBuilder builder;
-            for (u32 i = 0; i < labels->length(); i++) {
-                if (!builder.is_empty())
-                    builder.append_ascii(" "sv);
-                auto nodes = labels->item(i)->children_as_vector();
-                for (auto const& node : nodes) {
-                    // AD-HOC: https://wpt.fyi/results/accname/name/comp_host_language_label.html has “encapsulation”
-                    // tests, from which can be induced a requirement that when computing the accessible name for a
-                    // <label>-ed form control (“embedded control”), then any content (text content or attribute values)
-                    // from the control itself that would otherwise be included in the accessible-name computation for
-                    // it ancestor <label> must instead be skipped and not included. The HTML-AAM spec seems to maybe
-                    // be trying to achieve that result by expressing specific steps for each particular type of form
-                    // control. But what all that reduces/optimizes/simplifies down to is just, “skip over self”.
-                    // https://github.com/w3c/aria/issues/2389
-                    if (node.ptr() == this)
-                        continue;
-
-                    if (node->is_element()) {
-                        auto const& element = static_cast<DOM::Element const&>(*node);
-                        auto role = element.role_or_default();
-
-                        if (role == ARIA::Role::textbox) {
-                            // i. Textbox: If the embedded control has role textbox, return its value.
-                            if (is<HTML::HTMLInputElement>(*node)) {
-                                auto const& element = static_cast<HTML::HTMLInputElement const&>(*node);
-                                if (element.has_attribute(HTML::AttributeNames::value))
-                                    builder.append(element.value());
-                            } else
-                                builder.append(node->text_content().value());
-                        } else if (role == ARIA::Role::combobox) {
-                            // ii. Combobox/Listbox: If the embedded control has role combobox or listbox, return the text
-                            //     alternative of the chosen option.
-                            if (is<HTML::HTMLInputElement>(*node)) {
-                                auto const& element = static_cast<HTML::HTMLInputElement const&>(*node);
-                                if (element.has_attribute(HTML::AttributeNames::value))
-                                    builder.append(element.value());
-                            } else if (is<HTML::HTMLSelectElement>(*node)) {
-                                auto const& element = static_cast<HTML::HTMLSelectElement const&>(*node);
-                                builder.append(element.form_value());
-                            } else
-                                builder.append(node->text_content().value());
-                        } else if (role == ARIA::Role::listbox) {
-                            // ii. Combobox/Listbox: If the embedded control has role combobox or listbox, return the text
-                            //     alternative of the chosen option.
-                            if (is<HTML::HTMLSelectElement>(*node)) {
-                                auto const& element = static_cast<HTML::HTMLSelectElement const&>(*node);
-                                builder.append(element.form_value());
-                            }
-                            auto children = node->children_as_vector();
-                            for (auto& child : children) {
-                                if (child->is_element()) {
-                                    auto const& element = static_cast<DOM::Element const&>(*child);
-                                    auto role = element.role_or_default();
-                                    auto aria_selected = element.aria_selected_or_default_semantics();
-                                    if (role == ARIA::Role::option && aria_selected.has_value() && aria_selected->utf16_view() == u"true"sv)
-                                        builder.append(element.text_content().value());
-                                }
-                            }
-                        } else if (role == ARIA::Role::spinbutton || role == ARIA::Role::slider) {
-                            auto aria_valuenow = element.aria_value_now_or_default_semantics();
-                            auto aria_valuetext = element.aria_value_text_or_default_semantics();
-
-                            // iii. Range: If the embedded control has role range (e.g., a spinbutton or slider):
-                            // a. If the aria-valuetext property is present, return its value,
-                            if (aria_valuetext.has_value())
-                                builder.append(aria_valuetext.value());
-                            // b. Otherwise, if the aria-valuenow property is present, return its value
-                            else if (aria_valuenow.has_value())
-                                builder.append(aria_valuenow.value());
-                            // c. Otherwise, use the value as specified by a host language attribute.
-                            else if (is<HTML::HTMLInputElement>(*node)) {
-                                auto const& element = static_cast<HTML::HTMLInputElement const&>(*node);
-                                if (element.has_attribute(HTML::AttributeNames::value))
-                                    builder.append(element.value());
-                            }
-                        }
-                    } else if (node->is_text()) {
-                        auto const& text_node = static_cast<DOM::Text const&>(*node);
-                        builder.append(text_node.data());
-                    }
-                }
-            }
-            return builder.to_string();
-        }
-
-        // E. Host Language Label: Otherwise, if the current node's native markup provides an attribute (e.g. alt) or
-        //    element (e.g. HTML label or SVG title) that defines a text alternative, return that alternative in the form
-        //    of a flat string as defined by the host language.
-        // TODO: Confirm (through existing WPT test cases) whether HTMLLabelElement is already handled (by the code for
-        // step C. “Embedded Control” above) in conformance with the spec requirements — and if not, then add handling.
-        //
-        // https://w3c.github.io/html-aam/#img-element-accessible-name-computation
-        // use alt attribute, even if its value is the empty string.
-        // See also https://wpt.fyi/results/accname/name/comp_tooltip.tentative.html.
-        if (is<HTML::HTMLImageElement>(*element) && element->has_attribute(HTML::AttributeNames::alt))
-            return element->get_attribute(HTML::AttributeNames::alt).value();
-
-        // https://w3c.github.io/svg-aam/#mapping_additional_nd
-        Optional<Utf16String> title_element_text;
-        if (element->is_svg_element()) {
-            // If the current node has at least one direct child title element, select the appropriate title based on
-            // the language rules for the SVG specification, and return the title text alternative as a flat string.
-            element->for_each_child_of_type<SVG::SVGTitleElement>([&](SVG::SVGTitleElement const& title) mutable {
-                title_element_text = title.text_content();
-                return IterationDecision::Break;
-            });
-            if (title_element_text.has_value())
-                return title_element_text.release_value();
-
-            // If the current node is a link, and there was no child title element, but it has an xlink:title attribute,
-            // return the value of that attribute.
-            if (auto title_attribute = element->get_attribute_ns(Namespace::XLink, XLink::AttributeNames::title); title_attribute.has_value())
-                return title_attribute.release_value();
-        }
-
-        // https://w3c.github.io/html-aam/#table-element-accessible-name-computation
-        // 2. If the accessible name is still empty, then: if the table element has a child that is a caption element,
-        //    then use the subtree of the first such element.
-        if (is<HTML::HTMLTableElement>(*element)) {
-            if (auto const* caption = element->first_child_of_type<HTML::HTMLTableCaptionElement>())
-                return caption->text_content().value();
-        }
-
-        // https://w3c.github.io/html-aam/#fieldset-element-accessible-name-computation
-        // 2. If the accessible name is still empty, then: if the fieldset element has a child that is a legend element,
-        //    then use the subtree of the first such element.
-        if (is<HTML::HTMLFieldSetElement>(*element)) {
-            Optional<Utf16String> legend;
-            auto& fieldset = (const_cast<HTML::HTMLFieldSetElement&>(static_cast<HTML::HTMLFieldSetElement const&>(*element)));
-            fieldset.for_each_child_of_type<HTML::HTMLLegendElement>([&](HTML::HTMLLegendElement const& element) mutable {
-                legend = element.text_content().value();
-                return IterationDecision::Break;
-            });
-            if (legend.has_value())
-                return legend.release_value();
-        }
-
-        if (is<HTML::HTMLInputElement>(*element)) {
-            auto& input = (const_cast<HTML::HTMLInputElement&>(static_cast<HTML::HTMLInputElement const&>(*element)));
-            // https://w3c.github.io/html-aam/#input-type-button-input-type-submit-and-input-type-reset-accessible-name-computation
-            // 3. Otherwise use the value attribute.
-            if (input.type_state() == HTML::HTMLInputElement::TypeAttributeState::Button
-                || input.type_state() == HTML::HTMLInputElement::TypeAttributeState::SubmitButton
-                || input.type_state() == HTML::HTMLInputElement::TypeAttributeState::ResetButton)
-                if (auto value = input.get_attribute(HTML::AttributeNames::value); value.has_value())
-                    return value.release_value();
-
-            // https://w3c.github.io/html-aam/#input-type-image-accessible-name-computation
-            // 3. Otherwise use alt attribute if present and its value is not the empty string.
-            if (input.type_state() == HTML::HTMLInputElement::TypeAttributeState::ImageButton)
-                if (auto alt = element->get_attribute(HTML::AttributeNames::alt); alt.has_value())
-                    return alt.release_value();
-        }
-
-        // F. Name From Content: Otherwise, if the current node's role allows name from content, or if the current node
-        //    is referenced by aria-labelledby, aria-describedby, or is a native host language text alternative element
-        //    (e.g. label in HTML), or is a descendant of a native host language text alternative element:
-        // NB: "Is referenced by aria-labelledby, aria-describedby" holds only inside such a traversal, and step B's
-        // IDREF loop passes IsDescendant::Yes to say so. A document-wide scan for references (Element::is_referenced())
-        // here would name the referenced node itself as well: A paragraph an aria-describedby points at would carry its
-        // text as its own name, which a screen reader then announces on top of the text. Gecko, WebKit and Blink all
-        // give such a node no name of its own: nsTextEquivUtils::GetNameFromSubtree needs an eNameFromSubtreeRule role,
-        // AccessibilityObject::dependsOnTextUnderElement() is a switch over the roles that name from content, and
-        // AXNodeObject::ShouldIncludeContentInTextAlternative needs SupportsNameFromContents() when there's no
-        // aria_label_or_description_root.
-        if ((role.has_value() && ARIA::allows_name_from_content(role.value())) || is_descendant == IsDescendant::Yes) {
-            // i. Set the accumulated text to the empty string.
-            total_accumulated_text.clear();
-
-            // ii. Name From Generated Content: Check for CSS generated textual content associated with the current node
-            //     and include it in the accumulated text. The CSS ::before and ::after pseudo elements [CSS2] can provide
-            //     textual content for elements that have a content model.
-            // a. For ::before pseudo elements, User agents MUST prepend CSS textual content, without a space, to the textual
-            //    content of the current node.
-            // b. For ::after pseudo elements, User agents MUST append CSS textual content, without a space, to the textual
-            //    content of the current node. NOTE: The code for handling the ::after pseudo elements case is further below,
-            //    following the “iii. For each child node of the current node” code.
-
-            // FIXME: Do we need to update layout before checking this? If so we can avoid using the unsafe layout node
-            //        getter here.
-            if (element->pseudo_element_unsafe_layout_node(read, CSS::PseudoElement::Before)) {
-                // NB: The build that registers this box also resolves its content — and it stays put until the box is
-                //     rebuilt. So, a registered box in an up-to-date layout tree always has one.
-                total_accumulated_text.append(generated_content_accessible_text(*element, CSS::PseudoElement::Before));
-            }
-
-            // iii. Determine Child Nodes: Determine the rendered child nodes of the current node:
-            // c. [Otherwise,] set the rendered child nodes to be the child nodes of the current node.
-            auto child_nodes = current_node->children_as_vector();
-
-            // a. If the current node has an attached shadow root, set the rendered child nodes to be the child nodes of
-            //    the shadow root.
-            if (element->is_shadow_host() && element->shadow_root() && element->shadow_root()->is_connected())
-                child_nodes = element->shadow_root()->children_as_vector();
-
-            // b. Otherwise, if the current node is a slot with assigned nodes, set the rendered child nodes to be the
-            //    assigned nodes of the current node.
-            if (auto const* slot_element = as_if<HTML::HTMLSlotElement>(element)) {
-                HTML::assign_slottables_if_needed(*slot_element);
-                auto const& assigned_nodes = HTML::assigned_nodes_internal(*slot_element);
-                if (!assigned_nodes.is_empty()) {
-                    child_nodes.clear();
-                    for (auto const& assigned_node : assigned_nodes)
-                        child_nodes.append(*assigned_node);
-                }
-            }
-
-            // iv. Name From Each Child: For each rendered child node of the current node
-            for (auto& child_node : child_nodes) {
-                if (!child_node->is_element() && !child_node->is_text())
-                    continue;
-                bool should_add_space = true;
-                const_cast<DOM::Document&>(document).update_layout(DOM::UpdateLayoutReason::NodeNameOrDescription);
-                auto const* layout_node = child_node->layout_node(read);
-                if (layout_node) {
-                    auto const* layout_node_with_style = as_if<Layout::NodeWithStyle>(*layout_node);
-                    if (!layout_node_with_style || (layout_node_with_style->display().is_inline_outside() && layout_node_with_style->display().is_flow_inside())) {
-                        should_add_space = false;
-                    }
-                }
-                if (visited_nodes.contains(child_node->unique_id()))
-                    continue;
-
-                // a. Set the current node to the child node.
-                current_node = child_node.ptr();
-
-                // b. Compute the text alternative of the current node beginning with step 2. Set the result to that text alternative.
-                auto result = MUST(current_node->name_or_description(read, target, document, visited_nodes, IsDescendant::Yes, should_compute_role));
-
-                // J. Append a space character and the result of each step above to the total accumulated text.
-                // AD-HOC: Doing the space-adding here is in a different order from what the spec states.
-                if (should_add_space)
-                    total_accumulated_text.append_ascii(' ');
-
-                // c. Append the result to the accumulated text.
-                total_accumulated_text.append(result);
-            }
-
-            // NOTE: See step ii.b above.
-            // FIXME: Do we need to update layout before checking this? If so we can avoid using the unsafe layout node
-            //        getter here.
-            if (element->pseudo_element_unsafe_layout_node(read, CSS::PseudoElement::After)) {
-                // NB: See the ::before case above.
-                total_accumulated_text.append(generated_content_accessible_text(*element, CSS::PseudoElement::After));
-            }
-
-            // v. Return the accumulated text if it is not the empty string ("").
-            if (!total_accumulated_text.is_empty())
-                return total_accumulated_text.to_string();
-
-            // Important: Each node in the subtree is consulted only once. If text has been collected from a descendant,
-            // but is referenced by another IDREF in some descendant node, then that second, or subsequent, reference is
-            // not followed. This is done to avoid infinite loops.
-        }
-    }
-
-    // G. Text Node: Otherwise, if the current node is a Text Node, return its textual contents.
-    //
-    // AD-HOC: The spec doesn’t require ascending through the parent node and ancestor nodes of every text node we
-    // reach — the way we’re doing there. But we implement it this way because the spec algorithm as written doesn’t
-    // appear to achieve what it seems to be intended to achieve. Specifically, the spec algorithm as written doesn’t
-    // cause traversal through element subtrees in way that’s necessary to check for descendants that are referenced by
-    // aria-labelledby or aria-describedby and/or un-hidden. See the comment for substep A above.
-    if (is_text() && (!parent_element() || (parent_element()->is_referenced() || !parent_element()->is_hidden(read) || !parent_element()->has_hidden_ancestor(read) || parent_element()->has_referenced_and_hidden_ancestor(read)))) {
-        if (auto const* text_node = as_if<Layout::TextNode>(layout_node(read))) {
-            auto text = text_node->rendered_text_for_dom();
-            if (!text.is_empty())
-                return text;
-        }
-        return text_content().value();
-    }
-
-    // H. Otherwise, if the current node is a descendant of an element whose Accessible Name or Accessible Description
-    //    is being computed, and contains descendants, proceed to 2F.i.
-    //
-    // AD-HOC: We don’t implement this step here — because is essentially unreachable code in the spec algorithm.
-    // We could never get here without descending through every subtree of an element whose Accessible Name or
-    // Accessible Description is being computed. And in our implementation of substep F about, we’re anyway already
-    // recursively descending through all the child nodes of every element whose Accessible Name or Accessible
-    // Description is being computed, in a way that never leads to this substep H every being hit.
-
-    // I. Otherwise, if the current node has a Tooltip attribute, return its value.
-    //
-    // https://www.w3.org/TR/accname-1.2/#dfn-tooltip-attribute
-    // Any host language attribute that would result in a user agent generating a tooltip such as in response to a mouse
-    // hover in desktop user agents.
-    // FIXME: Support SVG tooltips and CSS tooltips
-    if (is<HTML::HTMLElement>(this)) {
-        auto const* element = static_cast<HTML::HTMLElement const*>(this);
-        auto tooltip = element->title();
-        if (tooltip.has_value() && !tooltip->is_empty()) {
-            if (used_title)
-                *used_title = true;
-            return tooltip.release_value();
-        }
-    }
-
-    // 3. After all steps are completed, the total accumulated text is used as the accessible name or accessible description
-    //    of the element that initiated the computation.
-    return total_accumulated_text.to_string();
-}
-
-// The result of the name and description computation is a flat string: "A string of characters where all carriage
-// returns, newlines, tabs, and form-feeds are replaced with a single space, and multiple spaces are reduced to a single
-// space." The accumulated text isn't one yet — it keeps every space and line break between the pieces that name an
-// element, since a text node with no layout node contributes its raw data.
-// https://www.w3.org/TR/accname-1.2/#terminology
-//
-// AD-HOC: The definition doesn't strip the ends, but Gecko/WebKit/Blink all trim before they collapse: Gecko
-// LocalAccessible::DirectName, WebKit AccessibilityNodeObject::textUnderElement, Blink AXObject::SimplifyName.
-static Utf16String to_flat_string(Utf16String const& text)
-{
-    return Infra::strip_and_collapse_whitespace(text);
-}
+// NB: What the hooks of the accessible name and description computation read, see accessible_name_step().
+struct AccessibleNameContext {
+    Layout::BegunRead const& read;
+    GC::Ref<Document const> document;
+};
 
 // https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
+// NB: libweb_rust runs the computation, see Rust/src/html/accessible_name.rs.
 ErrorOr<Utf16String> Node::accessible_name(Document const& document, ShouldComputeRole should_compute_role, bool* used_title) const
 {
-    if (used_title)
-        *used_title = false;
     Layout::ForcedReadScope read { document };
-    HashTable<UniqueNodeID> visited_nodes;
-    // User agents MUST compute an accessible name using the rules outlined below in the section titled Accessible Name and Description Computation.
-    auto name = TRY(name_or_description(read, NameOrDescription::Name, document, visited_nodes, IsDescendant::No, should_compute_role, used_title));
-    return to_flat_string(name);
+    AccessibleNameContext context { read, document };
+    return Utf16String::adopt_raw(RustFFI::rust_html_accessible_name(this, &context, should_compute_role == ShouldComputeRole::Yes, used_title));
 }
 
 // https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_description
+// NB: libweb_rust runs the computation, see Rust/src/html/accessible_name.rs.
 ErrorOr<Utf16String> Node::accessible_description(Document const& document, bool name_used_title) const
 {
     Layout::ForcedReadScope read { document };
-    // If aria-describedby is present, user agents MUST compute the accessible description by concatenating the text alternatives for elements referenced by an aria-describedby attribute on the current element.
-    // The text alternatives for the referenced elements are computed using a number of methods, outlined below in the section titled Accessible Name and Description Computation.
-    if (!is_element())
-        return Utf16String {};
-
-    auto const* element = static_cast<Element const*>(this);
-    auto described_by_elements = elements_referenced_for_name_or_description(*element, ARIA::AttributeNames::aria_described_by, element->aria_described_by_elements());
-    if (!described_by_elements.has_value() || described_by_elements->is_empty()) {
-        if (auto description = element->aria_description_or_default_semantics(); description.has_value())
-            return to_flat_string(*description);
-        // https://www.w3.org/TR/html-aam-1.0/#accdesc-computation
-        // 3. Otherwise, use the flat string of the title attribute if it was not used as the accessible name for the element.
-        if (!name_used_title && is<HTML::HTMLButtonElement>(*element)) {
-            if (auto title = element->get_attribute(HTML::AttributeNames::title); title.has_value())
-                return to_flat_string(*title);
-        }
-        return Utf16String {};
-    }
-
-    HashTable<UniqueNodeID> visited_nodes;
-    Utf16StringBuilder builder;
-    for (auto description_element : *described_by_elements) {
-        // Compute the text alternative (name) of the referenced element — not its description. The spec says to use
-        // the "text alternative computation" for referenced elements. IsDescendant::Yes marks this as an
-        // aria-describedby traversal, so step 2F takes the referenced element's content whatever its role — see the
-        // notes at step 2B and step 2F in name_or_description().
-        auto description = TRY(
-            description_element->name_or_description(read, NameOrDescription::Name, document,
-                visited_nodes, IsDescendant::Yes));
-        if (!description.is_empty()) {
-            if (builder.is_empty()) {
-                builder.append(description);
-            } else {
-                builder.append_ascii(" "sv);
-                builder.append(description);
-            }
-        }
-    }
-    return to_flat_string(builder.to_string());
+    AccessibleNameContext context { read, document };
+    return Utf16String::adopt_raw(RustFFI::rust_html_accessible_description(this, &context, name_used_title));
 }
 
 Optional<Utf16View> Node::first_valid_id(Utf16View value, Document const& document)
@@ -3622,6 +3145,93 @@ public:
         // NB: A process hosting a child navigable reads its container's node document's policy container from the
         //     container's state.
         node_document.report_container_state_of_child_navigables();
+    }
+
+    static bool accessible_name_step(void const* raw_context, Node* node, RustFFI::AccessibleNameStep step, size_t* string)
+    {
+        auto const& context = *static_cast<AccessibleNameContext const*>(raw_context);
+        auto give = [&](Optional<Utf16String> value) {
+            if (!value.has_value())
+                return false;
+            *string = move(*value).into_raw();
+            return true;
+        };
+        auto generated_content = [&](CSS::PseudoElement pseudo_element) {
+            auto const& element = as<Element>(*node);
+            // FIXME: Do we need to update layout before checking this? If so we can avoid using the unsafe layout node
+            //        getter here.
+            if (!element.pseudo_element_unsafe_layout_node(context.read, pseudo_element))
+                return false;
+            // NB: The build that registers this box also resolves its content — and it stays put until the box is
+            //     rebuilt. So, a registered box in an up-to-date layout tree always has one.
+            return give(generated_content_accessible_text(element, pseudo_element));
+        };
+        switch (step) {
+        case RustFFI::AccessibleNameStep::AriaLabel:
+            return give(as<Element>(*node).aria_label_or_default_semantics());
+        case RustFFI::AccessibleNameStep::AriaDescription:
+            return give(as<Element>(*node).aria_description_or_default_semantics());
+        case RustFFI::AccessibleNameStep::AriaSelected:
+            return give(as<Element>(*node).aria_selected_or_default_semantics());
+        case RustFFI::AccessibleNameStep::AriaValueNow:
+            return give(as<Element>(*node).aria_value_now_or_default_semantics());
+        case RustFFI::AccessibleNameStep::AriaValueText:
+            return give(as<Element>(*node).aria_value_text_or_default_semantics());
+        case RustFFI::AccessibleNameStep::InputValue:
+            return give(as<HTML::HTMLInputElement>(*node).value());
+        case RustFFI::AccessibleNameStep::SelectFormValue:
+            return give(as<HTML::HTMLSelectElement>(*node).form_value());
+        case RustFFI::AccessibleNameStep::GeneratedContentBefore:
+            return generated_content(CSS::PseudoElement::Before);
+        case RustFFI::AccessibleNameStep::GeneratedContentAfter:
+            return generated_content(CSS::PseudoElement::After);
+        case RustFFI::AccessibleNameStep::ChildTakesSpace: {
+            const_cast<Document&>(*context.document).update_layout(UpdateLayoutReason::NodeNameOrDescription);
+            auto const* layout_node = node->layout_node(context.read);
+            if (!layout_node)
+                return true;
+            auto const* layout_node_with_style = as_if<Layout::NodeWithStyle>(*layout_node);
+            return layout_node_with_style && !(layout_node_with_style->display().is_inline_outside() && layout_node_with_style->display().is_flow_inside());
+        }
+        case RustFFI::AccessibleNameStep::TextAlternative: {
+            auto parent = node->parent_element();
+            if (parent && !(parent->is_referenced() || !parent->is_hidden(context.read) || !parent->has_hidden_ancestor(context.read) || parent->has_referenced_and_hidden_ancestor(context.read)))
+                return false;
+            if (auto const* text_node = as_if<Layout::TextNode>(node->layout_node(context.read))) {
+                auto text = text_node->rendered_text_for_dom();
+                if (!text.is_empty())
+                    return give(move(text));
+            }
+            return give(node->text_content().value());
+        }
+        }
+        VERIFY_NOT_REACHED();
+    }
+
+    static void accessible_name_elements(Node* node, RustFFI::AccessibleNameElements elements, void* list, void (*append)(void*, Node*))
+    {
+        auto& element = as<Element>(*node);
+        auto append_all = [&](Optional<GC::RootVector<GC::Ref<Element>>> const& referenced_elements) {
+            if (!referenced_elements.has_value())
+                return;
+            for (auto referenced_element : *referenced_elements)
+                append(list, referenced_element.ptr());
+        };
+        switch (elements) {
+        case RustFFI::AccessibleNameElements::LabelledBy:
+            append_all(elements_referenced_for_name_or_description(element, ARIA::AttributeNames::aria_labelled_by, element.aria_labelled_by_elements()));
+            return;
+        case RustFFI::AccessibleNameElements::DescribedBy:
+            append_all(elements_referenced_for_name_or_description(element, ARIA::AttributeNames::aria_described_by, element.aria_described_by_elements()));
+            return;
+        case RustFFI::AccessibleNameElements::Labels:
+            if (auto labels = as<HTML::HTMLElement>(element).labels()) {
+                for (u32 i = 0; i < labels->length(); ++i)
+                    append(list, const_cast<Node*>(labels->item(i)));
+            }
+            return;
+        }
+        VERIFY_NOT_REACHED();
     }
 
     static bool html_serialization_step(Node* node, RustFFI::HtmlSerializationStep step, size_t* string)
@@ -4717,6 +4327,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .aria_step = HTML::HTMLElement::rust_aria_step,
         .offset_parent_step = HTML::HTMLElement::rust_offset_parent_step,
         .html_serialization_step = RustDOMHooks::html_serialization_step,
+        .accessible_name_step = RustDOMHooks::accessible_name_step,
+        .accessible_name_elements = RustDOMHooks::accessible_name_elements,
     },
 };
 

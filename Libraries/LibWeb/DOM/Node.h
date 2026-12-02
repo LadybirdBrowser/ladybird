@@ -58,16 +58,6 @@ struct SetHTMLOptions;
 
 namespace Web::DOM {
 
-enum class NameOrDescription {
-    Name,
-    Description
-};
-
-enum class IsDescendant {
-    No,
-    Yes,
-};
-
 enum class ShouldComputeRole {
     No,
     Yes,
@@ -695,7 +685,6 @@ protected:
 
     void build_accessibility_tree(AccessibilityTreeNode& parent);
 
-    ErrorOr<Utf16String> name_or_description(Layout::BegunRead const& read, NameOrDescription, Document const&, HashTable<UniqueNodeID>&, IsDescendant = IsDescendant::No, ShouldComputeRole = ShouldComputeRole::Yes, bool* used_title = nullptr) const;
     // The first ID token of an aria-labelledby or aria-describedby value that names an element in the document.
     static Optional<Utf16View> first_valid_id(Utf16View, Document const&);
 

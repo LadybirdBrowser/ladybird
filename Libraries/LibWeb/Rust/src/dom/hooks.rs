@@ -36,6 +36,7 @@ use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::range::RangeCell;
+use super::rooted_nodes::RootedNodes;
 use super::steps::children_changed_steps_do_nothing;
 use super::steps::element_has_list_owner;
 use super::traversal::NodeFilterCall;
@@ -674,6 +675,20 @@ pub struct ElementStepHooks {
     /// See [`html_serialization_step`].
     pub html_serialization_step:
         unsafe extern "C" fn(node: RawNodeRef, step: HtmlSerializationStep, string: &mut usize) -> bool,
+    /// See [`accessible_name_step`].
+    pub accessible_name_step: unsafe extern "C" fn(
+        context: *const c_void,
+        node: RawNodeRef,
+        step: AccessibleNameStep,
+        string: &mut usize,
+    ) -> bool,
+    /// See [`accessible_name_elements`].
+    pub accessible_name_elements: unsafe extern "C" fn(
+        element: RawNodeRef,
+        elements: AccessibleNameElements,
+        list: *mut c_void,
+        append: unsafe extern "C" fn(list: *mut c_void, node: RawNodeRef),
+    ),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -3751,6 +3766,11 @@ pub enum AriaStep {
     DefaultSemanticsRole,
     /// Whether the hyperlink href of the element, an a or area element, is the empty string, as 1 or 0.
     HyperlinkHrefIsEmpty,
+    /// The role that the role attribute of the element gives, an ARIA::Role, or ARIA_ROLE_NONE.
+    /// https://w3c.github.io/aria/#document-handling_author-errors_roles
+    RoleFromRoleAttribute,
+    /// The default role of the element, an ARIA::Role, or ARIA_ROLE_NONE.
+    DefaultRole,
 }
 
 /// Asks C++ `step` about `element`. Runs no script.
@@ -3838,4 +3858,104 @@ pub(crate) fn html_serialization_is_value(
     };
     // SAFETY: C++ lends the raw word of the element's is value, which stays alive for the call.
     has_is_value.then(|| unsafe { ak::Utf16FlyString::from_raw_borrowed(raw) })
+}
+
+/// What the accessible name and description computation asks C++ about a node, see [`accessible_name_step`]. A step
+/// that gives a string answers whether there is one.
+/// https://w3c.github.io/accname/#computation-steps
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessibleNameStep {
+    /// The aria-label of the element, or its default ARIA state and property semantics for it.
+    AriaLabel,
+    /// The aria-description of the element, or its default ARIA state and property semantics for it.
+    AriaDescription,
+    /// The aria-selected of the element, or its default ARIA state and property semantics for it.
+    AriaSelected,
+    /// The aria-valuenow of the element, or its default ARIA state and property semantics for it.
+    AriaValueNow,
+    /// The aria-valuetext of the element, or its default ARIA state and property semantics for it.
+    AriaValueText,
+    /// The value of the element, an input element.
+    /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
+    InputValue,
+    /// The form value of the element, a select element.
+    SelectFormValue,
+    /// The CSS generated content of the ::before pseudo-element of the element, where it has a box.
+    GeneratedContentBefore,
+    /// The CSS generated content of the ::after pseudo-element of the element, where it has a box.
+    GeneratedContentAfter,
+    /// Whether the text alternative of the node, a child of the element whose content is the text alternative, takes
+    /// a space before it, which it does unless its box is an inline-level box of flow layout. Updates the layout.
+    ChildTakesSpace,
+    /// The text alternative of the node, a Text node, where it has one: its rendered text, or otherwise its data.
+    TextAlternative,
+}
+
+/// Asks C++ `step` about `node`, with the context of the computation that C++ began. Runs no script.
+#[inline]
+pub(crate) fn accessible_name_step(
+    main_thread: &mut MainThread<'_>,
+    context: *const c_void,
+    node: NodeRef,
+    step: AccessibleNameStep,
+) -> Option<ak::Utf16String> {
+    let mut raw = 0;
+    // SAFETY: The callback is called on the main thread with a live node and the context that the caller holds.
+    let has_string = unsafe { (hooks(main_thread).element_steps.accessible_name_step)(context, node, step, &mut raw) };
+    // SAFETY: C++ hands over a reference to the string.
+    has_string.then(|| unsafe { ak::Utf16String::from_raw_owned(raw) })
+}
+
+/// Asks C++ whether `step` holds for `node`, with the context of the computation that C++ began. Runs no script.
+#[inline]
+pub(crate) fn accessible_name_condition(
+    main_thread: &mut MainThread<'_>,
+    context: *const c_void,
+    node: NodeRef,
+    step: AccessibleNameStep,
+) -> bool {
+    let mut unused = 0;
+    // SAFETY: The callback is called on the main thread with a live node and the context that the caller holds.
+    unsafe { (hooks(main_thread).element_steps.accessible_name_step)(context, node, step, &mut unused) }
+}
+
+/// Elements that the accessible name and description computation reads, see [`accessible_name_elements`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessibleNameElements {
+    /// The attr-associated elements of the aria-labelledby attribute of the element where it has the attribute, and
+    /// otherwise those of its default ARIA state and property semantics, if any. None at all and none that exists are
+    /// alike to the computation.
+    LabelledBy,
+    /// As for LabelledBy, of aria-describedby.
+    DescribedBy,
+    /// The labels of the element, an HTML element, if it is labelable.
+    /// https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels
+    Labels,
+}
+
+unsafe extern "C" fn append_to_rooted_nodes(list: *mut c_void, node: RawNodeRef) {
+    // SAFETY: The list is the one that accessible_name_elements() lends.
+    let list = unsafe { &mut *list.cast::<RootedNodes<'_>>() };
+    list.push(node);
+}
+
+/// Appends the `elements` of `element` to `list`. Runs no script.
+#[inline]
+pub(crate) fn accessible_name_elements(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    elements: AccessibleNameElements,
+    list: &mut RootedNodes<'_>,
+) {
+    // SAFETY: The callback is called on the main thread with a live element, and appends live nodes to the list.
+    unsafe {
+        (hooks(main_thread).element_steps.accessible_name_elements)(
+            element,
+            elements,
+            core::ptr::from_mut(list).cast(),
+            append_to_rooted_nodes,
+        );
+    }
 }

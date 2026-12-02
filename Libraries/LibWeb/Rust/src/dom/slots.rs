@@ -638,7 +638,7 @@ fn settle_slot(main_thread: &mut MainThread<'_>, slot: NodeRef, shadow_root: Nod
 
 /// AD-HOC: Brings the assigned nodes of every slot of the shadow tree of `shadow_root` that needs assignment up to
 ///         date, see the module documentation.
-fn assign_slottables_if_needed(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
+pub(crate) fn assign_slottables_if_needed(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
     let core = shadow_root_core(&shadow_root);
     if core.flags.get() & SHADOW_ROOT_HAS_SLOTS_NEEDING_ASSIGNMENT == 0 {
         return;

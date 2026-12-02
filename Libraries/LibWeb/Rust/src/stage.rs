@@ -199,6 +199,7 @@ ffi_entry!(crate::html::form_owner::MainThreadFfiEntry);
 ffi_entry!(crate::html::frameset::MainThreadFfiEntry);
 ffi_entry!(crate::html::gauges::MainThreadFfiEntry);
 ffi_entry!(crate::html::hyperlink::MainThreadFfiEntry);
+ffi_entry!(crate::html::accessible_name::MainThreadFfiEntry);
 ffi_entry!(crate::html::aria_role::MainThreadFfiEntry);
 ffi_entry!(crate::html::autocomplete::MainThreadFfiEntry);
 ffi_entry!(crate::html::image::MainThreadFfiEntry);

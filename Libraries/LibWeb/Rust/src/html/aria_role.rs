@@ -316,7 +316,7 @@ fn role_or_default(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option
     role_from_raw(hooks::aria_step(main_thread, element, AriaStep::RoleOrDefault))
 }
 
-fn role_from_raw(role: u8) -> Option<AriaRole> {
+pub(crate) fn role_from_raw(role: u8) -> Option<AriaRole> {
     // SAFETY: C++ hands over an ARIA::Role, whose values AriaRole has, or ARIA_ROLE_NONE.
     (role != ARIA_ROLE_NONE).then(|| unsafe { core::mem::transmute::<u8, AriaRole>(role) })
 }
