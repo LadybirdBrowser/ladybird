@@ -526,24 +526,36 @@ impl BucketEntry {
 ///
 /// NB: The buckets of a sheet segment never change once it is built, and take the smaller shape.
 #[derive(Clone)]
-pub(super) enum Buckets {
+enum BucketsStorage {
     Growing(ExtentMap<DispatchKey, u32>),
     Frozen(FrozenExtentMap<DispatchKey, u32>),
 }
 
-impl Default for Buckets {
+impl Default for BucketsStorage {
     fn default() -> Self {
         Self::Growing(ExtentMap::default())
     }
 }
 
+#[derive(Clone, Default)]
+pub(super) struct Buckets {
+    storage: BucketsStorage,
+    key_bits: u64,
+}
+
 impl Buckets {
+    /// The dispatch bloom bits of the keys held in these buckets.
+    #[inline(always)]
+    pub(super) fn key_bits(&self) -> u64 {
+        self.key_bits
+    }
+
     /// The slots of `key`, where it has any.
     #[inline]
     pub(super) fn get(&self, key: &DispatchKey) -> Option<BucketSlots<'_>> {
-        let words = match self {
-            Self::Growing(map) => map.get(key),
-            Self::Frozen(map) => map.get(key),
+        let words = match &self.storage {
+            BucketsStorage::Growing(map) => map.get(key),
+            BucketsStorage::Frozen(map) => map.get(key),
         };
         words.map(|words| BucketSlots { words })
     }
@@ -557,58 +569,55 @@ impl Buckets {
     /// The slots of `key`, whose hash is `hash`, where it has any.
     #[inline]
     pub(super) fn get_hashed(&self, key: &DispatchKey, hash: KeyHash) -> Option<BucketSlots<'_>> {
-        let words = match self {
-            Self::Growing(map) => map.get(key),
-            Self::Frozen(map) => map.get_hashed(key, hash),
+        let words = match &self.storage {
+            BucketsStorage::Growing(map) => map.get(key),
+            BucketsStorage::Frozen(map) => map.get_hashed(key, hash),
         };
         words.map(|words| BucketSlots { words })
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        match self {
-            Self::Growing(map) => map.is_empty(),
-            Self::Frozen(map) => map.is_empty(),
-        }
-    }
-
+    #[cfg(test)]
     pub(super) fn keys(&self) -> Box<dyn Iterator<Item = &DispatchKey> + '_> {
-        match self {
-            Self::Growing(map) => Box::new(map.keys()),
-            Self::Frozen(map) => Box::new(map.keys()),
+        match &self.storage {
+            BucketsStorage::Growing(map) => Box::new(map.keys()),
+            BucketsStorage::Frozen(map) => Box::new(map.keys()),
         }
     }
 
     fn heap_size(&self) -> usize {
-        match self {
-            Self::Growing(map) => map.heap_size(),
-            Self::Frozen(map) => map.heap_size(),
+        match &self.storage {
+            BucketsStorage::Growing(map) => map.heap_size(),
+            BucketsStorage::Frozen(map) => map.heap_size(),
         }
     }
 
     fn shrink_to_fit(&mut self) {
-        if let Self::Growing(map) = self {
+        if let BucketsStorage::Growing(map) = &mut self.storage {
             map.shrink_to_fit();
         }
     }
 
     fn freeze(&mut self) {
-        if let Self::Growing(map) = self {
-            *self = Self::Frozen(FrozenExtentMap::of(std::mem::take(map)));
+        if let BucketsStorage::Growing(map) = &mut self.storage {
+            let taken = std::mem::take(map);
+            self.key_bits = taken.keys().fold(0, |bits, key| bits | dispatch_bloom_bit(*key));
+            self.storage = BucketsStorage::Frozen(FrozenExtentMap::of(taken));
         }
     }
 
     fn has_slack(&self) -> bool {
-        matches!(self, Self::Growing(map) if map.has_slack())
+        matches!(&self.storage, BucketsStorage::Growing(map) if map.has_slack())
     }
 
     fn growing(&mut self) -> &mut ExtentMap<DispatchKey, u32> {
-        match self {
-            Self::Growing(map) => map,
-            Self::Frozen(_) => unreachable!("the buckets of a segment do not change"),
+        match &mut self.storage {
+            BucketsStorage::Growing(map) => map,
+            BucketsStorage::Frozen(_) => unreachable!("the buckets of a segment do not change"),
         }
     }
 
     fn push(&mut self, key: DispatchKey, slot: &BucketEntry) {
+        self.key_bits |= dispatch_bloom_bit(key);
         let words = self.growing();
         if slot.entry & BucketEntry::COVERED != 0 {
             words.push(key, slot.entry);
@@ -1060,6 +1069,7 @@ impl IndexEntries {
     }
 
     /// Where the entry `view` decides.
+    #[inline]
     pub(super) fn placement_of(&self, view: EntryView<'_>) -> &EntryPlacement {
         match view {
             EntryView::Held {
@@ -1085,16 +1095,19 @@ impl IndexEntries {
     }
 
     /// The entry numbered `id`.
+    #[inline]
     pub(super) fn entry(&self, id: usize) -> IndexedEntry {
         self.get(id).expect("an entry has its number")
     }
 
     /// The entry numbered `id`, read in place.
+    #[inline]
     pub(super) fn view(&self, id: usize) -> EntryView<'_> {
         self.try_view(id).expect("an entry has its number")
     }
 
     /// The segment holding the entry `entry`, by its place among the index's.
+    #[inline]
     fn segment_holding(&self, entry: u32) -> Option<usize> {
         let own = entry.checked_sub(self.first)? as usize;
         let place = *self.segment_of_page.get(own / super::shared_pages::VALUES_PER_PAGE)?;
@@ -1167,27 +1180,31 @@ impl IndexEntries {
     }
 
     /// The entry numbered `id`, read in place where it is held, if any has the number.
+    #[inline]
     pub(super) fn try_view(&self, id: usize) -> Option<EntryView<'_>> {
         match id.checked_sub(self.first as usize) {
             Some(own) => {
+                if !self.segments.is_empty() {
+                    let page = own / super::shared_pages::VALUES_PER_PAGE;
+                    if let Some(&place) = self.segment_of_page.get(page)
+                        && place != NO_SEGMENT
+                    {
+                        let id = u32::try_from(id).expect("rule entry space exhausted");
+                        let bound = &self.segments[place as usize];
+                        if bound.holds(id) {
+                            return Some(EntryView::Bound {
+                                bound,
+                                entry: &bound.segment.entries[(id - bound.first) as usize],
+                                dead: bound.is_dead(id),
+                            });
+                        }
+                    }
+                }
                 let entry = self.own.get(own)?;
-                let held = EntryView::Held {
+                Some(EntryView::Held {
                     entry,
                     user_agent: false,
-                };
-                if !entry.flags().has(EntryFlags::BOUND) {
-                    return Some(held);
-                }
-                // NB: The padding after a segment's entries is of its last page, and is no entry.
-                let id = u32::try_from(id).expect("rule entry space exhausted");
-                Some(self.segment_holding(id).map_or(held, |place| {
-                    let bound = &self.segments[place];
-                    EntryView::Bound {
-                        bound,
-                        entry: &bound.segment.entries[(id - bound.first) as usize],
-                        dead: bound.is_dead(id),
-                    }
-                }))
+                })
             }
             None => self
                 .user_agent
@@ -2297,10 +2314,7 @@ impl RuleIndex {
     /// is matched by among them: its own, and those of the other trees reaching it.
     pub(super) fn bucket_key_bits(&self) -> u64 {
         let of_scope = |scope: &ScopeIndex| {
-            [&scope.own, &scope.host, &scope.slotted, &scope.part]
-                .into_iter()
-                .flat_map(|buckets| buckets.keys())
-                .fold(0, |bits, key| bits | dispatch_bloom_bit(*key))
+            scope.own.key_bits() | scope.host.key_bits() | scope.slotted.key_bits() | scope.part.key_bits()
         };
         self.groups
             .values()
@@ -2321,16 +2335,34 @@ impl RuleIndex {
 
     /// The selector entry `entry` matches by, inside the `@scope` levels of its rule.
     pub(super) fn entry_selector(&self, entry: u32) -> super::super::component_matching::EntrySelector<'_> {
-        let indexed = self.entries.view(entry as usize);
+        self.entry_selector_of_view(entry, self.entries.view(entry as usize))
+    }
+
+    /// The selector of `indexed` (entry `entry`), avoiding a repeated [`IndexEntries::view`] lookup.
+    pub(super) fn entry_selector_of_view<'a>(
+        &'a self,
+        entry: u32,
+        indexed: EntryView<'a>,
+    ) -> super::super::component_matching::EntrySelector<'a> {
         // NB: Only the entries of rules inside `@scope` have levels to look up.
         let scope = match indexed.scoped() {
             true => self.entry_scopes.get(&entry).map(|scope| &**scope),
             false => None,
         };
-        super::super::component_matching::EntrySelector::new(
-            self.space_of_entry(entry).resolve(indexed.selector()),
-            scope,
-        )
+        let space = match indexed {
+            EntryView::Bound { bound, .. } => &bound.segment.selector_space,
+            EntryView::Held { user_agent: true, .. } => {
+                &self
+                    .entries
+                    .user_agent
+                    .as_ref()
+                    .expect("a user agent entry lives in a user agent index")
+                    .index
+                    .selectors
+            }
+            EntryView::Held { user_agent: false, .. } => &self.selectors,
+        };
+        super::super::component_matching::EntrySelector::new(space.resolve(indexed.selector()), scope)
     }
 
     /// The space the selector of entry `entry`, which no segment the index binds holds, is in: the user agent

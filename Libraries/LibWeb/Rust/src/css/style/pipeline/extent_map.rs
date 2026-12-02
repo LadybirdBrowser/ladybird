@@ -67,11 +67,6 @@ impl<K: Copy + Eq + std::hash::Hash, V: Copy> ExtentMap<K, V> {
         self.extents.contains_key(key)
     }
 
-    /// Whether the map has no list, not even an empty one.
-    pub(super) fn is_empty(&self) -> bool {
-        self.extents.is_empty()
-    }
-
     pub(super) fn keys(&self) -> impl Iterator<Item = &K> {
         self.extents.keys()
     }
@@ -301,11 +296,6 @@ impl<K: Copy + Eq + std::hash::Hash, V: Copy> FrozenExtentMap<K, V> {
 
     pub(super) fn contains_key(&self, key: &K) -> bool {
         self.get(key).is_some()
-    }
-
-    /// Whether the map has no list, not even an empty one.
-    pub(super) fn is_empty(&self) -> bool {
-        self.records.is_empty()
     }
 
     pub(super) fn keys(&self) -> impl Iterator<Item = &K> {
