@@ -21,6 +21,7 @@
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/NavigationType.h>
 #include <LibWebCommon/ContentSecurityPolicy/RemoteViolationDirective.h>
+#include <LibWebCommon/Fetch/Engine/NetworkActivityCodecs.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestPriority.h>
 #include <LibWebCommon/FileAPI/SerializedBlobURLEntry.h>
 #include <LibWebCommon/FileSystem/FileSystemRequest.h>
@@ -234,6 +235,11 @@ endpoint WebContentClient routed by Web::PageId page_id
     webdriver_command_complete(Web::PageId page_id, u64 command_id, Web::WebDriver::Response response) =|
     webdriver_bidi_event(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, String name, JsonValue params) =|
     webdriver_bidi_navigation_event(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, String name, Optional<Utf16String> navigation_id, URL::URL url) =|
+    did_observe_webdriver_bidi_network_activity(Web::Fetch::Infrastructure::FetchControllerToken controller, Optional<u64> request, Web::Fetch::Engine::Event::FetchNetworkActivity activity, double end_time) =|
+    did_stop_webdriver_bidi_observed_fetch(Web::Fetch::Infrastructure::FetchControllerToken controller, Optional<u64> request_id, Optional<Web::Fetch::Engine::Event::ObservedRequest> request, bool request_is_done, String error_text, double end_time) =|
+    did_forget_webdriver_bidi_observed_fetch(Web::Fetch::Infrastructure::FetchControllerToken controller) =|
+    did_forget_webdriver_bidi_network_request(u64 request) =|
+    did_answer_webdriver_bidi_network_interception(u64 answer_id, bool was_taken) =|
     did_request_restore_window(Web::PageId page_id) =|
     did_request_reposition_window(Web::PageId page_id, Gfx::IntPoint position, u64 completion_id) =|
     did_request_resize_window(Web::PageId page_id, Gfx::IntSize size, u64 completion_id) =|

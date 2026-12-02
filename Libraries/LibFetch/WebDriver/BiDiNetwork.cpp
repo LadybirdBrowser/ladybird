@@ -79,6 +79,19 @@ NonnullRefPtr<Fetch::Infrastructure::FetchTimingInfo> timing_info_of(Fetch::Engi
     return timing_info;
 }
 
+double end_time_of(Fetch::Infrastructure::FetchControlBlock& control_block, Fetch::Engine::Event::FetchNetworkActivity const& activity)
+{
+    auto is_completion = activity.activity.has<Fetch::Engine::Event::FetchNetworkActivity::ResponseCompleted>();
+    // NB: The control block holds the end time of the fetch's own request.
+    if (activity.cors_preflight_id.has_value())
+        return is_completion ? HighResolutionTime::unsafe_shared_current_time() : 0;
+
+    // NB: A response's completion sets the end time of a fetch that has none yet.
+    if (is_completion && control_block.end_time() == 0)
+        control_block.set_end_time(HighResolutionTime::unsafe_shared_current_time());
+    return control_block.end_time();
+}
+
 // https://w3c.github.io/webdriver-bidi/#get-the-network-intercepts
 JsonArray get_the_network_intercepts(BiDiSessionState const& state, StringView phase, String const& top_level_navigable_id, URL::URL const& url)
 {
@@ -167,9 +180,7 @@ JsonObject get_the_fetch_timings(Fetch::Infrastructure::FetchTimingInfo const& t
 
 JsonObject get_the_fetch_timings(Fetch::Engine::Event::ObservedRequest const& request, Fetch::Infrastructure::FetchTimingInfo const& timings, double end_time)
 {
-    if (!request.time_origin.has_value())
-        return get_the_fetch_timings(timings, end_time, {}, 0);
-    return get_the_fetch_timings(timings, end_time, request.time_origin, *request.time_origin - HighResolutionTime::estimated_monotonic_time_of_the_unix_epoch());
+    return get_the_fetch_timings(timings, end_time, request.time_origin, request.time_origin_timestamp.value_or(0));
 }
 
 // https://w3c.github.io/webdriver-bidi/#get-the-request-data
@@ -178,7 +189,7 @@ JsonObject get_the_request_data(String const& request_id, Fetch::Engine::Event::
     JsonObject result;
     result.set("request"sv, request_id);
     result.set("url"sv, request.url.serialize());
-    result.set("method"sv, MUST(String::from_utf8(request.method.view())));
+    result.set("method"sv, String::from_utf8_with_replacement_character(request.method));
     // NB: RequestServer sends one field per name, combining repeated values in order.
     auto request_headers = HTTP::HeaderList::create(request.headers);
     auto headers = HTTP::HeaderList::create();
@@ -262,7 +273,7 @@ JsonObject get_the_response_data(Fetch::Engine::Event::ObservedResponse const& r
         protocol = "h2"sv;
     else if (protocol == "http/3"sv)
         protocol = "h3"sv;
-    result.set("protocol"sv, MUST(String::from_utf8(protocol.view())));
+    result.set("protocol"sv, String::from_utf8_with_replacement_character(protocol));
     result.set("status"sv, response.status);
     // INTEROP: Data URL responses have an "OK" status text in Chromium and Firefox.
     auto status_text = response.status_message;

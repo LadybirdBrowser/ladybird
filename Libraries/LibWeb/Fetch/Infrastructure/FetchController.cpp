@@ -66,6 +66,7 @@ void FetchController::finalize()
 {
     // A discarded response can leave an ongoing controller without a stop or end-of-body task.
     end_rendering_pending_operation(this);
+    WebDriver::BiDi::network_fetch_finalized(*this);
     Base::finalize();
     if (m_registry)
         m_registry->remove({}, m_token);
@@ -89,11 +90,6 @@ void FetchController::retarget(TaskDestination task_destination, Engine::BodyInt
 {
     m_task_destination = move(task_destination);
     m_control_block->set_body_intent(body_intent);
-}
-
-NonnullRefPtr<NetworkObservation> FetchController::cors_preflight_network_observation(Engine::CorsPreflightId cors_preflight_id)
-{
-    return m_cors_preflight_network_observations.ensure(cors_preflight_id, [] { return NetworkObservation::create(); });
 }
 
 NonnullRefPtr<Request> FetchController::request() const

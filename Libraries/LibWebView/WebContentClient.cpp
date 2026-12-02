@@ -254,6 +254,7 @@ WebContentClient::~WebContentClient()
     StorageAreaRegistry::the().remove_listener(*this);
     WorkerAgentManager::the().remove_web_content_owner(*this);
     GamepadManager::the().client_disconnected(*this);
+    forget_webdriver_bidi_observed_fetches();
     clients().remove(this);
 }
 
@@ -702,6 +703,7 @@ void WebContentClient::did_lose_process()
 {
     // Removing pages can release the last reference to this client.
     RefPtr self = this;
+    forget_webdriver_bidi_observed_fetches();
     // A close request the client made before the loss; one its lost pages' release makes now is not one.
     auto requested_close = m_requested_close;
 
@@ -1059,6 +1061,149 @@ void WebContentClient::did_close_browsing_context(Web::PageId page_id)
     page->set_detached_close_pending(false);
     release_unneeded_representing_pages();
     close_server_if_unused();
+}
+
+bool WebContentClient::hosts_or_populates_navigable(Web::HTML::CrossProcessId navigable_id) const
+{
+    for (auto const& [page_id, page] : m_pages) {
+        if (page->is_open() && page->has_traversable() && page->hosted_or_populating_navigable(navigable_id).has_value())
+            return true;
+    }
+    return false;
+}
+
+WebContentClient::WebDriverBiDiObservedFetch& WebContentClient::ensure_webdriver_bidi_observed_fetch(Web::Fetch::Infrastructure::FetchControllerToken controller, Optional<u64> request, Web::HTML::CrossProcessId navigable_id)
+{
+    auto& entry = m_webdriver_bidi_observed_fetches.ensure(controller.serial(), [&] {
+        auto fetch = BiDiObservedFetch::create({
+            .resolve_network_interception = [weak_this = make_weak_ptr<WebContentClient>(), controller](auto interception, auto decision, auto on_answered) {
+                if (weak_this)
+                    weak_this->resolve_webdriver_bidi_network_interception(controller, interception, move(decision), move(on_answered));
+                else if (on_answered)
+                    on_answered(false); },
+        });
+        return WebDriverBiDiObservedFetch { .fetch = move(fetch), .navigable_id = navigable_id };
+    });
+
+    // NB: The fetches of a request share its state, for a request of the same navigable.
+    if (!entry.fetch->bidi_request && request.has_value()) {
+        if (auto shared = m_webdriver_bidi_network_requests.get(*request); shared.has_value() && (*shared)->navigable_id == navigable_id)
+            entry.fetch->bidi_request = *shared;
+    }
+    return entry;
+}
+
+// A fetch's requests belong to the navigable of its first report.
+bool WebContentClient::reports_webdriver_bidi_network_navigable(Web::Fetch::Infrastructure::FetchControllerToken controller, Web::HTML::CrossProcessId navigable_id) const
+{
+    if (!hosts_or_populates_navigable(navigable_id))
+        return false;
+    auto entry = m_webdriver_bidi_observed_fetches.get(controller.serial());
+    return !entry.has_value() || entry->navigable_id == navigable_id;
+}
+
+static Optional<Web::Fetch::Engine::ContinuationId> interception_of(Web::Fetch::Engine::Event::FetchNetworkActivity const& activity)
+{
+    return activity.activity.visit(
+        [](OneOf<Web::Fetch::Engine::Event::FetchNetworkActivity::BeforeRequestSent, Web::Fetch::Engine::Event::FetchNetworkActivity::ResponseStarted, Web::Fetch::Engine::Event::FetchNetworkActivity::AuthRequired> auto const& phase) { return phase.interception; },
+        [](auto const&) -> Optional<Web::Fetch::Engine::ContinuationId> { return {}; });
+}
+
+void WebContentClient::did_observe_webdriver_bidi_network_activity(Web::Fetch::Infrastructure::FetchControllerToken controller, Optional<u64> request, Web::Fetch::Engine::Event::FetchNetworkActivity activity, double end_time)
+{
+    // NB: Only the requests of a navigable this process hosts or populates count, and never with a navigation.
+    auto* bidi = WebDriverBiDi::the();
+    auto navigable_id = activity.request.navigable_id;
+    if (!bidi || !navigable_id.has_value() || !reports_webdriver_bidi_network_navigable(controller, *navigable_id)) {
+        if (auto interception = interception_of(activity); interception.has_value())
+            resolve_webdriver_bidi_network_interception(controller, *interception, Web::Fetch::Engine::ContinueFetch {}, {});
+        return;
+    }
+    activity.request.navigation_id = {};
+
+    auto fetch = ensure_webdriver_bidi_observed_fetch(controller, request, *navigable_id).fetch;
+    bidi->receive_network_activity(*fetch, activity, end_time);
+    share_webdriver_bidi_network_request(request, *fetch);
+}
+
+void WebContentClient::share_webdriver_bidi_network_request(Optional<u64> request, BiDiObservedFetch const& fetch)
+{
+    if (request.has_value() && fetch.bidi_request && !m_webdriver_bidi_network_requests.contains(*request))
+        m_webdriver_bidi_network_requests.set(*request, *fetch.bidi_request);
+}
+
+void WebContentClient::did_stop_webdriver_bidi_observed_fetch(Web::Fetch::Infrastructure::FetchControllerToken controller, Optional<u64> request_id, Optional<Web::Fetch::Engine::Event::ObservedRequest> request, bool request_is_done, String error_text, double end_time)
+{
+    auto* bidi = WebDriverBiDi::the();
+    if (!bidi)
+        return;
+    if (request.has_value()) {
+        if (!request->navigable_id.has_value() || !reports_webdriver_bidi_network_navigable(controller, *request->navigable_id))
+            request = {};
+        else
+            request->navigation_id = {};
+    }
+
+    auto existing = m_webdriver_bidi_observed_fetches.find(controller.serial());
+    if (existing == m_webdriver_bidi_observed_fetches.end() && !request.has_value())
+        return;
+    auto& entry = existing != m_webdriver_bidi_observed_fetches.end() ? existing->value : ensure_webdriver_bidi_observed_fetch(controller, request_id, *request->navigable_id);
+    auto fetch = entry.fetch;
+    bidi->network_fetch_stopped(*fetch, request, request_is_done, error_text, end_time);
+    share_webdriver_bidi_network_request(request_id, *fetch);
+}
+
+void WebContentClient::did_forget_webdriver_bidi_observed_fetch(Web::Fetch::Infrastructure::FetchControllerToken controller)
+{
+    auto entry = m_webdriver_bidi_observed_fetches.take(controller.serial());
+    if (!entry.has_value())
+        return;
+    if (auto* bidi = WebDriverBiDi::the())
+        bidi->network_fetch_forgotten(*entry->fetch);
+}
+
+void WebContentClient::did_forget_webdriver_bidi_network_request(u64 request)
+{
+    m_webdriver_bidi_network_requests.remove(request);
+}
+
+void WebContentClient::resolve_webdriver_bidi_network_interception(Web::Fetch::Infrastructure::FetchControllerToken controller, Web::Fetch::Engine::ContinuationId interception, Web::Fetch::Engine::NetworkDecision decision, Function<void(bool was_taken)> on_answered)
+{
+    if (!on_answered) {
+        async_resolve_webdriver_bidi_network_interception(controller, interception, move(decision), {});
+        return;
+    }
+    if (!is_open()) {
+        on_answered(false);
+        return;
+    }
+    auto answer_id = m_next_webdriver_bidi_network_interception_answer_id++;
+    m_unacknowledged_webdriver_bidi_network_interception_answers.set(answer_id, move(on_answered));
+    async_resolve_webdriver_bidi_network_interception(controller, interception, move(decision), answer_id);
+}
+
+void WebContentClient::did_answer_webdriver_bidi_network_interception(u64 answer_id, bool was_taken)
+{
+    auto on_answered = m_unacknowledged_webdriver_bidi_network_interception_answers.take(answer_id);
+    if (!on_answered.has_value()) {
+        did_misbehave("did_answer_webdriver_bidi_network_interception"sv, "unknown answer"sv);
+        return;
+    }
+    (*on_answered)(was_taken);
+}
+
+void WebContentClient::forget_webdriver_bidi_observed_fetches()
+{
+    if (auto* bidi = WebDriverBiDi::the()) {
+        for (auto const& [serial, observed] : m_webdriver_bidi_observed_fetches)
+            bidi->network_fetch_forgotten(*observed.fetch);
+    }
+    m_webdriver_bidi_observed_fetches.clear();
+    m_webdriver_bidi_network_requests.clear();
+
+    auto unacknowledged_answers = move(m_unacknowledged_webdriver_bidi_network_interception_answers);
+    for (auto& [answer_id, on_answered] : unacknowledged_answers)
+        on_answered(false);
 }
 
 void WebContentClient::did_update_cookie(HTTP::Cookie::Cookie cookie)

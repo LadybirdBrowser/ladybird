@@ -129,7 +129,7 @@ private:
     NavigationFetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams>, Callbacks);
 
     void handle_event(Web::Fetch::Engine::EngineEvent);
-    void resolve_network_interception(Web::Fetch::Engine::ContinuationId, Web::Fetch::Engine::NetworkDecision);
+    void resolve_network_interception(Web::Fetch::Engine::ContinuationId, Web::Fetch::Engine::NetworkDecision, Function<void(bool was_taken)> on_answered);
     Web::ContentSecurityPolicy::ViolationReporter violation_reporter(Web::Fetch::Infrastructure::Request const&) const;
     void resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Resolution);
 

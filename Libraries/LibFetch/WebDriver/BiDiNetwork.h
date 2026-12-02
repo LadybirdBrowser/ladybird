@@ -13,6 +13,7 @@
 #include <AK/String.h>
 #include <LibFetch/Export.h>
 #include <LibFetch/Fetch/Engine/NetworkActivityObservers.h>
+#include <LibFetch/Fetch/Infrastructure/FetchControlBlock.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
@@ -29,6 +30,9 @@ FETCH_API bool network_events_enabled(BiDiSessionState const&);
 FETCH_API void update_network_activity_observers(Fetch::Engine::NetworkActivityObservers&, BiDiSessionState const&);
 
 FETCH_API NonnullRefPtr<Fetch::Infrastructure::FetchTimingInfo> timing_info_of(Fetch::Engine::Event::ObservedRequest const&);
+
+// The end time of the request the activity reports, or 0 while it has none.
+FETCH_API double end_time_of(Fetch::Infrastructure::FetchControlBlock&, Fetch::Engine::Event::FetchNetworkActivity const&);
 
 // https://w3c.github.io/webdriver-bidi/#get-the-network-intercepts
 FETCH_API JsonArray get_the_network_intercepts(BiDiSessionState const&, StringView phase, String const& top_level_navigable_id, URL::URL const&);

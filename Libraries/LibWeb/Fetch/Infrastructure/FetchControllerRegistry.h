@@ -31,6 +31,8 @@ class WEB_API FetchControllerRegistry : public Weakable<FetchControllerRegistry>
 public:
     FetchControllerRegistry();
 
+    [[nodiscard]] u64 id() const { return m_id; }
+
     [[nodiscard]] FetchControllerToken add(Badge<FetchController>, FetchController&);
     void remove(Badge<FetchController>, FetchControllerToken);
 

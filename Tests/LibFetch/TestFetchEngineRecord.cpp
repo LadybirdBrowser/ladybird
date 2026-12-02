@@ -1016,6 +1016,7 @@ static Event::FetchNetworkActivity network_phase_activity(NetworkPhase phase)
         .navigable_id = {},
         .navigation_id = {},
         .time_origin = {},
+        .time_origin_timestamp = {},
         .timing_seed = {},
         .network_phases = {},
     };

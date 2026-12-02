@@ -9,7 +9,6 @@
 #include <AK/Random.h>
 #include <LibFetch/Fetch/Engine/NetworkConfiguration.h>
 #include <LibFetch/WebDriver/BiDiNetwork.h>
-#include <LibWebCommon/HighResolutionTime/Clocks.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/WebDriverBiDi.h>
@@ -123,14 +122,8 @@ JsonObject WebDriverBiDi::process_a_network_event(CanonicalNavigable const& navi
     return params;
 }
 
-// The end time the fetch's owner set last, which the events of a CORS preflight report as 0 until it completes.
-static double end_time_of(BiDiObservedFetch const& fetch, Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id)
-{
-    return cors_preflight_id.has_value() ? 0 : fetch.owner().end_time();
-}
-
 // https://w3c.github.io/webdriver-bidi/#webdriver-bidi-before-request-sent
-void WebDriverBiDi::network_before_request_sent(BiDiObservedFetch& fetch, Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id, Web::Fetch::Engine::Event::ObservedRequest const& request, Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info, JsonArray const& intercepts)
+void WebDriverBiDi::network_before_request_sent(BiDiObservedFetch& fetch, Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id, Web::Fetch::Engine::Event::ObservedRequest const& request, Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info, double end_time, JsonArray const& intercepts)
 {
     auto state = ensure_network_request(fetch, cors_preflight_id, request);
     if (!state || state->before_request_sent.contains(request.redirect_count))
@@ -141,7 +134,6 @@ void WebDriverBiDi::network_before_request_sent(BiDiObservedFetch& fetch, Option
 
     // 4. Let redirect count be request's redirect count.
     // 5. Add redirect count to before request sent map[request].
-    auto end_time = end_time_of(fetch, cors_preflight_id);
     state->before_request_sent.set(request.redirect_count);
     state->request_data.set(request.redirect_count, Web::WebDriver::BiDi::get_the_request_data(state->id, request, timing_info, end_time));
     if (is_event_enabled("network.beforeRequestSent"sv))
@@ -149,9 +141,9 @@ void WebDriverBiDi::network_before_request_sent(BiDiObservedFetch& fetch, Option
 }
 
 // https://w3c.github.io/webdriver-bidi/#event-network-responseStarted
-void WebDriverBiDi::network_response_started(BiDiObservedFetch& fetch, Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id, Web::Fetch::Engine::Event::ObservedRequest const& request, Web::Fetch::Engine::Event::ObservedResponse const& response, Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info, JsonArray const& intercepts)
+void WebDriverBiDi::network_response_started(BiDiObservedFetch& fetch, Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id, Web::Fetch::Engine::Event::ObservedRequest const& request, Web::Fetch::Engine::Event::ObservedResponse const& response, Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info, double end_time, JsonArray const& intercepts)
 {
-    network_before_request_sent(fetch, cors_preflight_id, request, timing_info);
+    network_before_request_sent(fetch, cors_preflight_id, request, timing_info, end_time);
     auto state = network_request_of(fetch, cors_preflight_id);
     if (!state || state->response_started.contains(request.redirect_count))
         return;
@@ -163,14 +155,14 @@ void WebDriverBiDi::network_response_started(BiDiObservedFetch& fetch, Optional<
     // 5. Let sessions be the set of sessions for which an event is enabled given "network.responseStarted" and related
     //    navigables.
     if (is_event_enabled("network.responseStarted"sv)) {
-        auto params = process_a_network_event(*navigable, *state, request, timing_info, end_time_of(fetch, cors_preflight_id), intercepts);
+        auto params = process_a_network_event(*navigable, *state, request, timing_info, end_time, intercepts);
         params.set("response"sv, Web::WebDriver::BiDi::get_the_response_data(response, timing_info));
         emit_event_for_navigable("network.responseStarted"sv, move(params), *navigable);
     }
 }
 
 // https://w3c.github.io/webdriver-bidi/#event-network-authRequired
-void WebDriverBiDi::network_auth_required(BiDiObservedFetch& fetch, Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id, Web::Fetch::Engine::Event::ObservedRequest const& request, Web::Fetch::Engine::Event::ObservedResponse const& response, Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info, JsonArray const& intercepts)
+void WebDriverBiDi::network_auth_required(BiDiObservedFetch& fetch, Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id, Web::Fetch::Engine::Event::ObservedRequest const& request, Web::Fetch::Engine::Event::ObservedResponse const& response, Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info, double end_time, JsonArray const& intercepts)
 {
     auto state = network_request_of(fetch, cors_preflight_id);
     if (!state || !is_event_enabled("network.authRequired"sv))
@@ -178,13 +170,13 @@ void WebDriverBiDi::network_auth_required(BiDiObservedFetch& fetch, Optional<Web
     auto navigable = navigable_with_id(state->navigable_id);
     if (!navigable.has_value())
         return;
-    auto params = process_a_network_event(*navigable, *state, request, timing_info, end_time_of(fetch, cors_preflight_id), intercepts);
+    auto params = process_a_network_event(*navigable, *state, request, timing_info, end_time, intercepts);
     params.set("response"sv, Web::WebDriver::BiDi::get_the_response_data(response, timing_info));
     emit_event_for_navigable("network.authRequired"sv, move(params), *navigable);
 }
 
 // https://w3c.github.io/webdriver-bidi/#event-network-responseCompleted
-void WebDriverBiDi::network_response_completed(BiDiObservedFetch& fetch, Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id, Web::Fetch::Engine::Event::ObservedRequest const& request, Web::Fetch::Engine::Event::ObservedResponse const& response, Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info)
+void WebDriverBiDi::network_response_completed(BiDiObservedFetch& fetch, Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id, Web::Fetch::Engine::Event::ObservedRequest const& request, Web::Fetch::Engine::Event::ObservedResponse const& response, Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info, double end_time)
 {
     auto state = network_request_of(fetch, cors_preflight_id);
     if (!state || state->completed.contains(request.redirect_count) || state->transferred.contains(request.redirect_count))
@@ -193,16 +185,6 @@ void WebDriverBiDi::network_response_completed(BiDiObservedFetch& fetch, Optiona
     if (!navigable.has_value())
         return;
     state->completed.set(request.redirect_count);
-
-    // NB: A response's completion sets the end time of a fetch that has none yet.
-    double end_time = 0;
-    if (cors_preflight_id.has_value()) {
-        end_time = Web::HighResolutionTime::unsafe_shared_current_time();
-    } else {
-        if (!fetch.owner().end_time())
-            fetch.owner().set_end_time(Web::HighResolutionTime::unsafe_shared_current_time());
-        end_time = fetch.owner().end_time();
-    }
 
     // 5. Let sessions be the set of sessions for which an event is enabled given "network.responseCompleted" and
     //    related navigables.
@@ -214,11 +196,11 @@ void WebDriverBiDi::network_response_completed(BiDiObservedFetch& fetch, Optiona
 }
 
 // https://w3c.github.io/webdriver-bidi/#event-network-fetchError
-void WebDriverBiDi::network_fetch_error(BiDiObservedFetch& fetch, Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id, Web::Fetch::Engine::Event::ObservedRequest const& request, Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info, StringView error_text)
+void WebDriverBiDi::network_fetch_error(BiDiObservedFetch& fetch, Optional<Web::Fetch::Engine::CorsPreflightId> cors_preflight_id, Web::Fetch::Engine::Event::ObservedRequest const& request, Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info, double end_time, StringView error_text)
 {
     // 1. If before request sent map[request] does not contain request's redirect count, then run the WebDriver BiDi
     //    before request sent steps with request.
-    network_before_request_sent(fetch, cors_preflight_id, request, timing_info);
+    network_before_request_sent(fetch, cors_preflight_id, request, timing_info, end_time);
     auto state = network_request_of(fetch, cors_preflight_id);
     bool is_first_terminal = state && !state->completed.contains(request.redirect_count) && !state->transferred.contains(request.redirect_count);
     if (is_first_terminal)
@@ -226,10 +208,10 @@ void WebDriverBiDi::network_fetch_error(BiDiObservedFetch& fetch, Optional<Web::
 
     // NB: An error fails the fetch if the session blocks it.
     if (state) {
-        if (auto blocked = m_blocked_network_requests.get(state->id); blocked.has_value() && blocked->held_fetch.has_value() && blocked->held_fetch->fetch.ptr() == &fetch && blocked->held_fetch->cors_preflight_id == cors_preflight_id) {
-            auto interception = blocked->held_fetch->interception;
+        if (auto blocked = m_blocked_network_requests.get(state->id); blocked.has_value() && blocked->fetch.ptr() == &fetch && blocked->cors_preflight_id == cors_preflight_id) {
+            auto interception = blocked->interception;
             m_blocked_network_requests.remove(state->id);
-            fetch.owner().resolve_network_interception(interception, Web::Fetch::Engine::FailFetch {});
+            fetch.owner().resolve_network_interception(interception, Web::Fetch::Engine::FailFetch {}, {});
         }
     }
     if (!is_first_terminal)
@@ -244,7 +226,7 @@ void WebDriverBiDi::network_fetch_error(BiDiObservedFetch& fetch, Optional<Web::
         return;
 
     // 1. Let params be the result of process a network event with session "network.fetchError", and request.
-    auto params = process_a_network_event(*navigable, *state, request, timing_info, end_time_of(fetch, cors_preflight_id));
+    auto params = process_a_network_event(*navigable, *state, request, timing_info, end_time);
 
     // 2. Set the errorText field of params to an implementation-defined string describing the error which caused the
     //    request to be aborted.
@@ -261,22 +243,22 @@ JsonArray WebDriverBiDi::block_network_request_if_intercepted(BiDiObservedFetch&
     auto state = network_request_of(fetch, cors_preflight_id);
     // NB: A request has one block at a time, so a fetch whose request another fetch holds blocked goes on.
     if (intercepts.is_empty() || !state || m_blocked_network_requests.contains(state->id)) {
-        fetch.owner().resolve_network_interception(interception, Web::Fetch::Engine::ContinueFetch {});
+        fetch.owner().resolve_network_interception(interception, Web::Fetch::Engine::ContinueFetch {}, {});
         return {};
     }
 
     // NB: The session holds the continuation before it publishes the event, so a command can resume the request at once.
     m_blocked_network_requests.set(state->id, BlockedNetworkRequest {
-                                                  .page = nullptr,
                                                   .navigable_id = state->navigable_id,
-                                                  .generation = m_next_network_interception_generation++,
-                                                  .interception = {},
-                                                  .held_fetch = BlockedNetworkRequest::HeldFetch { fetch.make_weak_ptr(), cors_preflight_id, interception, phase },
+                                                  .fetch = fetch.make_weak_ptr(),
+                                                  .cors_preflight_id = cors_preflight_id,
+                                                  .interception = interception,
+                                                  .phase = phase,
                                               });
     return intercepts;
 }
 
-void WebDriverBiDi::receive_network_activity(BiDiObservedFetch& fetch, Web::Fetch::Engine::Event::FetchNetworkActivity const& activity)
+void WebDriverBiDi::receive_network_activity(BiDiObservedFetch& fetch, Web::Fetch::Engine::Event::FetchNetworkActivity const& activity, double end_time)
 {
     auto cors_preflight_id = activity.cors_preflight_id;
     auto const& request = activity.request;
@@ -288,45 +270,50 @@ void WebDriverBiDi::receive_network_activity(BiDiObservedFetch& fetch, Web::Fetc
             if (reached.interception.has_value())
                 intercepts = block_network_request_if_intercepted(fetch, cors_preflight_id, request, Web::Fetch::Engine::NetworkPhase::BeforeRequestSent, *reached.interception);
             if (enabled)
-                network_before_request_sent(fetch, cors_preflight_id, request, timing_info, intercepts);
+                network_before_request_sent(fetch, cors_preflight_id, request, timing_info, end_time, intercepts);
         },
         [&](Web::Fetch::Engine::Event::FetchNetworkActivity::ResponseStarted const& reached) {
             JsonArray intercepts;
             if (reached.interception.has_value())
                 intercepts = block_network_request_if_intercepted(fetch, cors_preflight_id, request, Web::Fetch::Engine::NetworkPhase::ResponseStarted, *reached.interception);
             if (enabled)
-                network_response_started(fetch, cors_preflight_id, request, reached.response, timing_info, intercepts);
+                network_response_started(fetch, cors_preflight_id, request, reached.response, timing_info, end_time, intercepts);
         },
         [&](Web::Fetch::Engine::Event::FetchNetworkActivity::AuthRequired const& reached) {
             JsonArray intercepts;
             if (reached.interception.has_value())
                 intercepts = block_network_request_if_intercepted(fetch, cors_preflight_id, request, Web::Fetch::Engine::NetworkPhase::AuthRequired, *reached.interception);
             if (enabled)
-                network_auth_required(fetch, cors_preflight_id, request, reached.response, timing_info, intercepts);
+                network_auth_required(fetch, cors_preflight_id, request, reached.response, timing_info, end_time, intercepts);
         },
         [&](Web::Fetch::Engine::Event::FetchNetworkActivity::RequestUpdated const&) {
             if (auto state = network_request_of(fetch, cors_preflight_id))
-                state->request_data.set(request.redirect_count, Web::WebDriver::BiDi::get_the_request_data(state->id, request, timing_info, end_time_of(fetch, cors_preflight_id)));
+                state->request_data.set(request.redirect_count, Web::WebDriver::BiDi::get_the_request_data(state->id, request, timing_info, end_time));
         },
         [&](Web::Fetch::Engine::Event::FetchNetworkActivity::ResponseCompleted const& completed) {
             if (enabled)
-                network_response_completed(fetch, cors_preflight_id, request, completed.response, timing_info);
+                network_response_completed(fetch, cors_preflight_id, request, completed.response, timing_info, end_time);
         },
         [&](Web::Fetch::Engine::Event::FetchNetworkActivity::Failed const& failed) {
             if (enabled)
-                network_fetch_error(fetch, cors_preflight_id, request, timing_info, failed.reason);
+                network_fetch_error(fetch, cors_preflight_id, request, timing_info, end_time, failed.reason);
         });
 }
 
-void WebDriverBiDi::network_fetch_stopped(BiDiObservedFetch& fetch, Optional<Web::Fetch::Engine::Event::ObservedRequest> const& request, bool request_is_done, StringView error_text)
+void WebDriverBiDi::network_fetch_stopped(BiDiObservedFetch& fetch, Optional<Web::Fetch::Engine::Event::ObservedRequest> const& request, bool request_is_done, StringView error_text, double end_time)
 {
     // A stopped fetch releases its interceptions even if its request is already done.
-    m_blocked_network_requests.remove_all_matching([&](auto const&, auto const& blocked) {
-        return blocked.held_fetch.has_value() && blocked.held_fetch->fetch.ptr() == &fetch;
-    });
+    network_fetch_forgotten(fetch);
     if (!network_events_enabled() || !request.has_value() || request_is_done)
         return;
-    network_fetch_error(fetch, {}, *request, Web::WebDriver::BiDi::timing_info_of(*request), error_text);
+    network_fetch_error(fetch, {}, *request, Web::WebDriver::BiDi::timing_info_of(*request), end_time, error_text);
+}
+
+void WebDriverBiDi::network_fetch_forgotten(BiDiObservedFetch& fetch)
+{
+    m_blocked_network_requests.remove_all_matching([&](auto const&, auto const& blocked) {
+        return blocked.fetch.ptr() == &fetch;
+    });
 }
 
 Optional<JsonObject> WebDriverBiDi::network_response_for_navigation(BiDiObservedFetch& fetch, Web::Fetch::Engine::Event::ObservedRequest const& request, Web::Fetch::Engine::Event::ObservedResponse const& response, Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info, Optional<double> time_origin)
