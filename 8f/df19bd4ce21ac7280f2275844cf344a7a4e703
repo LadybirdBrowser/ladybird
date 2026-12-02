@@ -1,0 +1,10 @@
+Ladybird exposes an explicit newline in a textarea as part of the
+preceding line. Chromium 149.0.7827.0 returned the same text and offsets
+via its ATK GetStringAtOffset. Firefox 151.0 returned both lines
+together with an extra zero-width character. Gecko implements line
+boundaries in its hypertext code, reached from getTextAtOffsetCB.
+
+WebKit routes line queries through
+AccessibilityObjectAtspi::textAtOffset. The WebKitGTK 2.53.3 probe
+exposed only MiniBrowser controls, so the comparison with WebKit comes
+from source inspection.
