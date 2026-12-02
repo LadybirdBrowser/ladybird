@@ -72,6 +72,12 @@ void RemoteLiveSource::end()
         m_client->async_end_live_source(m_session_id, m_id);
 }
 
+void RemoteLiveSource::set_enabled(bool enabled, Optional<Gfx::IntSize> picture_size)
+{
+    if (can_send())
+        m_client->async_set_live_source_enabled(m_session_id, m_id, enabled, picture_size);
+}
+
 void RemoteLiveSource::connection_lost(Badge<RemotePlaybackManager>)
 {
     m_client = nullptr;

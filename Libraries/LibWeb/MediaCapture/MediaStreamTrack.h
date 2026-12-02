@@ -106,9 +106,6 @@ struct EncodedVideoFrame {
     ReadonlyBytes data;
 };
 
-// Returns the video size for key frames of supported codecs.
-Optional<Gfx::IntSize> key_frame_size(EncodedVideoFrame const&);
-
 // Receives a track's video on the main thread, starting from a key frame and without gaps that would keep the frames
 // from being decoded.
 struct VideoFrameSink final : public RefCounted<VideoFrameSink> {
@@ -118,7 +115,8 @@ struct VideoFrameSink final : public RefCounted<VideoFrameSink> {
     // The codec the sink takes frames in, from a track that encodes for its sinks; any, if there is none. Set before
     // the sink is added to a track. A track that carries frames as its source encoded them gives every sink those.
     Optional<Media::CodecID> codec;
-    // Called when the track's output is enabled or disabled, or it is muted, unmuted or ended.
+    // Called when the track's output is enabled or disabled, or it is muted, unmuted or ended, and while the track is
+    // disabled, when the size of its source's pictures changes.
     Function<void()> on_output_change;
 };
 
@@ -173,6 +171,13 @@ public:
     MediaTrackSettings const& get_settings() const;
     GC::Ref<WebIDL::Promise> apply_constraints(JS::Object const& relevant_global_object, Optional<MediaTrackConstraints> constraints);
     void set_settings(MediaTrackSettings settings);
+    // The size of the latest picture from a source that gives pictures, which it does whether or not it is enabled.
+    Optional<Gfx::IntSize> video_picture_size() const
+    {
+        if (!m_last_video_picture)
+            return {};
+        return Gfx::IntSize { static_cast<int>(m_last_video_picture->width()), static_cast<int>(m_last_video_picture->height()) };
+    }
 
     Optional<Utf16String> device_id() const;
     u32 sample_rate_hz() const;
@@ -243,22 +248,19 @@ private:
 
     void video_enabled_state_changed();
     void notify_video_sinks_of_output_change();
-    void start_black_video_for_encoded_source();
     // A picture that the source has just given is stamped with when it was captured, and one given again with now.
     void encode_last_video_picture(Optional<MonotonicTime> captured_at = {});
     void deliver_encoded_video_picture(EncodedVideoFrame const&);
+    // Each sink takes frames from a key frame on. Returns whether a sink is waiting for one.
+    bool give_video_frame_to_sinks(EncodedVideoFrame const&, bool is_rendering, Optional<Media::CodecID> codec_of_sinks);
     void stop_unwanted_video_encoders();
     void remove_detached_video_sinks();
     void stop_video_encoders();
 
     RefPtr<VideoPictureSource> m_video_picture_source;
     RefPtr<EncodedVideoSource> m_encoded_video_source;
-    // Kept so that a sink that needs a key frame gets one though the source has nothing new to show. For a source that
-    // encodes its own frames, it is the black picture that the track gives while it is disabled.
+    // Kept so that a sink that needs a key frame gets one though the source has nothing new to show.
     RefPtr<Media::I420Picture> m_last_video_picture;
-    RefPtr<Media::I420Picture> m_black_video_picture;
-    // The size of the pictures that a source which encodes its own frames last gave.
-    Optional<Gfx::IntSize> m_encoded_video_size;
     MonotonicTime m_last_video_encode_time { MonotonicTime::now() };
     RefPtr<Core::Timer> m_video_refresh_timer;
     // One for each codec that the track's sinks take its pictures in.

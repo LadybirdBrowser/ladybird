@@ -17,6 +17,7 @@
 #include <LibMedia/PlaybackManager.h>
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibMediaCodecs/DecoderCapabilities.h>
+#include <LibMediaCodecs/Limits.h>
 #include <LibThreading/Thread.h>
 #include <LibThreading/ThreadPool.h>
 #include <MediaServer/ConnectionFromClient.h>
@@ -519,6 +520,19 @@ void ConnectionFromClient::end_live_source(u64 session_id, u64 source_id)
 {
     if (auto* session = find_playback_session(session_id))
         session->end_live_source(source_id);
+}
+
+void ConnectionFromClient::set_live_source_enabled(u64 session_id, u64 source_id, bool enabled, Optional<Gfx::IntSize> picture_size)
+{
+    if (picture_size.has_value()) {
+        auto size = picture_size.value();
+        if (size.is_empty() || Media::video_frame_exceeds_limits(size.width(), size.height())) {
+            did_misbehave("Invalid live source picture size");
+            return;
+        }
+    }
+    if (auto* session = find_playback_session(session_id))
+        session->set_live_source_enabled(source_id, enabled, picture_size);
 }
 
 void ConnectionFromClient::remove_live_source(u64 session_id, u64 seek_request_id, u64 source_id)

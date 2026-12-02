@@ -127,8 +127,10 @@ MediaStreamPlayback::~MediaStreamPlayback()
             subscription.audio_sink->deactivate();
         if (subscription.audio_input)
             subscription.audio_input->on_samples = nullptr;
-        if (subscription.video_sink)
+        if (subscription.video_sink) {
             subscription.video_sink->on_frame = nullptr;
+            subscription.video_sink->on_output_change = nullptr;
+        }
     }
 }
 
@@ -287,6 +289,13 @@ void MediaStreamPlayback::subscribe(MediaCapture::MediaStreamTrack& track)
     sink->on_frame = [live_source](MediaCapture::EncodedVideoFrame const& frame) {
         live_source->push_video_frame(frame.codec_id, frame.is_key_frame, frame.captured_at, frame.data);
     };
+    // A disabled track is shown as black by its source in playback, from the frames that its track still gives.
+    sink->on_output_change = [live_source, track = GC::Weak { track }] {
+        if (track)
+            live_source->set_enabled(track->enabled(), track->video_picture_size());
+    };
+    if (!track.enabled())
+        live_source->set_enabled(false, track.video_picture_size());
     subscription.video_sink = sink;
     m_subscriptions.append(move(subscription));
     watch_addition_of_live_source(live_source, track.id());
@@ -315,6 +324,7 @@ void MediaStreamPlayback::detach_sinks_from_track(Subscription& subscription)
         input->on_samples = nullptr;
     if (auto sink = move(subscription.video_sink)) {
         sink->on_frame = nullptr;
+        sink->on_output_change = nullptr;
         if (track)
             track->remove_video_sink(*sink);
     }

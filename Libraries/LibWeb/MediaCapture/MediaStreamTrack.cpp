@@ -11,8 +11,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/Weak.h>
 #include <LibJS/Runtime/Value.h>
-#include <LibMediaCodecs/Codecs/H264.h>
-#include <LibMediaCodecs/Codecs/VP9.h>
 #include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -33,57 +31,6 @@ GC_DEFINE_ALLOCATOR(MediaStreamTrack);
 Atomic<u64> MediaStreamTrack::s_next_provider_id { 1 };
 
 static constexpr auto VIDEO_REFRESH_INTERVAL = AK::Duration::from_seconds(1);
-
-// ITU-T H.264 (08/2024), B.2: A byte stream carries each NAL unit after a start code of 0x000001.
-static Optional<Gfx::IntSize> h264_byte_stream_size(ReadonlyBytes data)
-{
-    auto find_start_code = [&](size_t from) -> Optional<size_t> {
-        for (auto index = from; index + 3 <= data.size(); ++index) {
-            if (data[index] == 0 && data[index + 1] == 0 && data[index + 2] == 1)
-                return index;
-        }
-        return {};
-    };
-    auto start_code = find_start_code(0);
-    while (start_code.has_value()) {
-        auto nal_unit_start = *start_code + 3;
-        auto next_start_code = find_start_code(nal_unit_start);
-        // NB: A NAL unit followed by a four-byte start code keeps its leading zero, which reads as trailing bits.
-        auto nal_unit = data.slice(nal_unit_start, next_start_code.value_or(data.size()) - nal_unit_start);
-        if (auto parameter_set = Media::Codecs::H264::parse_sequence_parameter_set(nal_unit); parameter_set.has_value() && parameter_set->width > 0)
-            return Gfx::IntSize { parameter_set->width, parameter_set->height };
-        start_code = next_start_code;
-    }
-    return {};
-}
-
-Optional<Gfx::IntSize> key_frame_size(EncodedVideoFrame const& frame)
-{
-    if (!frame.is_key_frame)
-        return {};
-    auto data = frame.data;
-    switch (frame.codec_id) {
-    case Media::CodecID::VP8: {
-        // RFC 6386, 9.1: A key frame's 3-byte frame tag, whose lowest bit is 0, is followed by the start code
-        // 0x9d 0x01 0x2a and by the width and the height, each the lower 14 bits of a 16-bit little-endian field.
-        if (data.size() < 10 || (data[0] & 1) != 0 || data[3] != 0x9d || data[4] != 0x01 || data[5] != 0x2a)
-            return {};
-        auto width = (data[6] | (data[7] << 8)) & 0x3fff;
-        auto height = (data[8] | (data[9] << 8)) & 0x3fff;
-        if (width == 0 || height == 0)
-            return {};
-        return Gfx::IntSize { width, height };
-    }
-    case Media::CodecID::VP9:
-        if (auto header = Media::Codecs::VP9::parse_frame_header(data); header.has_value() && !header->size.is_empty())
-            return header->size;
-        return {};
-    case Media::CodecID::H264:
-        return h264_byte_stream_size(data);
-    default:
-        return {};
-    }
-}
 
 // A single make-up gain point for audio delivered by this track's source.
 // FIXME: This is where the autoGainControl constraint belongs once constraint processing can
@@ -240,38 +187,13 @@ void MediaStreamTrack::video_enabled_state_changed()
     if (m_state != MediaStreamTrackState::Live)
         return;
 
-    // The sinks change over at once, rather than whenever the source next has a picture. What the encoders were given
-    // before is let go of, as a picture from before the track was disabled must not be sent after; new ones start with
-    // a key frame, which their sinks take up from.
+    // NB: While the track is disabled, its sinks make their own black frames. A source of pictures isn't encoded until
+    //     the track is enabled again, which starts its sinks over from a key frame. A source of encoded frames goes on
+    //     giving them, which tells the sinks the size of its pictures.
     if (m_video_picture_source) {
         stop_video_encoders();
         encode_last_video_picture();
-        return;
     }
-
-    // A source that encodes its own frames can't give black ones, so the track makes them while it is disabled.
-    if (!m_enabled) {
-        start_black_video_for_encoded_source();
-        return;
-    }
-    stop_video_encoders();
-    m_last_video_picture = nullptr;
-    for (auto const& sink : m_video_sinks)
-        sink->needs_key_frame = true;
-    request_video_key_frame();
-}
-
-void MediaStreamTrack::start_black_video_for_encoded_source()
-{
-    // NB: A track that hasn't had a key frame yet has shown nothing, and has no size for its black frames.
-    if (m_last_video_picture || !m_encoded_video_size.has_value())
-        return;
-    auto picture = Media::I420Picture::create_black(static_cast<u32>(m_encoded_video_size->width()), static_cast<u32>(m_encoded_video_size->height()));
-    if (picture.is_error())
-        return;
-    m_black_video_picture = picture.value();
-    m_last_video_picture = picture.release_value();
-    encode_last_video_picture();
 }
 
 // https://w3c.github.io/mediacapture-main/#dom-mediastreamtrack-stop
@@ -390,7 +312,6 @@ GC::Ref<MediaStreamTrack> MediaStreamTrack::clone() const
     //     sinks ask for as they are added.
     if (track_clone->m_state == MediaStreamTrackState::Live && m_encoded_video_source) {
         track_clone->set_encoded_video_source(*m_encoded_video_source);
-        track_clone->m_encoded_video_size = m_encoded_video_size;
     }
 
     // 9. Return trackClone.
@@ -495,25 +416,27 @@ void MediaStreamTrack::remove_detached_video_sinks()
         stop_unwanted_video_encoders();
 }
 
+static Media::CodecID codec_for(VideoFrameSink const& sink)
+{
+    return sink.codec.value_or(VideoTrackEncoder::supported_codecs().first());
+}
+
 void MediaStreamTrack::deliver_video_frame(EncodedVideoFrame const& frame)
 {
     remove_detached_video_sinks();
-    // NB: This sizes the black frames that stand in for the source's while the track is disabled.
-    if (auto size = key_frame_size(frame); size.has_value())
-        m_encoded_video_size = size;
-
-    if (!m_enabled) {
-        if (m_state == MediaStreamTrackState::Live)
-            start_black_video_for_encoded_source();
-        return;
-    }
-
     auto is_rendering = !m_muted && m_state == MediaStreamTrackState::Live;
+    if (give_video_frame_to_sinks(frame, is_rendering, {}))
+        request_video_key_frame();
+}
 
+bool MediaStreamTrack::give_video_frame_to_sinks(EncodedVideoFrame const& frame, bool is_rendering, Optional<Media::CodecID> codec_of_sinks)
+{
     auto key_frame_is_needed = false;
     // A sink may remove itself, or add another, while it is given the frame.
     auto sinks = m_video_sinks;
     for (auto const& sink : sinks) {
+        if (codec_of_sinks.has_value() && codec_for(sink) != codec_of_sinks.value())
+            continue;
         if (!is_rendering) {
             sink->needs_key_frame = true;
             continue;
@@ -526,13 +449,11 @@ void MediaStreamTrack::deliver_video_frame(EncodedVideoFrame const& frame)
         if (sink->on_frame)
             sink->on_frame(frame);
     }
-    if (key_frame_is_needed)
-        request_video_key_frame();
+    return key_frame_is_needed;
 }
 
 void MediaStreamTrack::request_video_key_frame()
 {
-    // NB: A disabled track whose source encodes its own frames encodes the black ones it gives.
     if (m_video_picture_source || m_last_video_picture) {
         for (auto& [_, encoder] : m_video_encoders)
             encoder->request_key_frame();
@@ -568,13 +489,12 @@ void MediaStreamTrack::deliver_video_picture(NonnullRefPtr<Media::I420Picture> p
 {
     if (m_state != MediaStreamTrackState::Live)
         return;
+    auto size_changed = !m_last_video_picture || m_last_video_picture->width() != picture->width() || m_last_video_picture->height() != picture->height();
     m_last_video_picture = move(picture);
+    // The sinks of a disabled track are given no pictures, so they hear of their size this way.
+    if (!m_enabled && size_changed)
+        notify_video_sinks_of_output_change();
     encode_last_video_picture(captured_at);
-}
-
-static Media::CodecID codec_for(VideoFrameSink const& sink)
-{
-    return sink.codec.value_or(VideoTrackEncoder::supported_codecs().first());
 }
 
 // Everything that takes a track's video takes it encoded: an element plays it through a pipeline in another process,
@@ -585,21 +505,11 @@ void MediaStreamTrack::encode_last_video_picture(Optional<MonotonicTime> capture
     remove_detached_video_sinks();
     if (!m_last_video_picture || m_video_sinks.is_empty())
         return;
-    // A muted track that is enabled has nothing new to give, so its sinks keep the last picture they were given.
-    if (m_enabled && m_muted)
+    // The sinks of a disabled track make their own black frames. A muted track has nothing new to give, so its sinks
+    // keep the last picture they were given.
+    if (!m_enabled || m_muted)
         return;
-
-    // A disabled track gives black frames, of the size of the pictures it would otherwise give.
     auto picture = NonnullRefPtr { *m_last_video_picture };
-    if (!m_enabled) {
-        if (!m_black_video_picture || m_black_video_picture->width() != picture->width() || m_black_video_picture->height() != picture->height()) {
-            auto black_picture = Media::I420Picture::create_black(picture->width(), picture->height());
-            if (black_picture.is_error())
-                return;
-            m_black_video_picture = black_picture.release_value();
-        }
-        picture = *m_black_video_picture;
-    }
 
     auto now = MonotonicTime::now();
     m_last_video_encode_time = now;
@@ -629,27 +539,8 @@ void MediaStreamTrack::encode_last_video_picture(Optional<MonotonicTime> capture
 
 void MediaStreamTrack::deliver_encoded_video_picture(EncodedVideoFrame const& frame)
 {
-    // NB: What a disabled track encodes is already black.
     auto is_rendering = m_state == MediaStreamTrackState::Live;
-    auto key_frame_is_needed = false;
-    // A sink may remove itself, or add another, while it is given the frame.
-    auto sinks = m_video_sinks;
-    for (auto const& sink : sinks) {
-        if (codec_for(sink) != frame.codec_id)
-            continue;
-        if (!is_rendering) {
-            sink->needs_key_frame = true;
-            continue;
-        }
-        if (sink->needs_key_frame && !frame.is_key_frame) {
-            key_frame_is_needed = true;
-            continue;
-        }
-        sink->needs_key_frame = false;
-        if (sink->on_frame)
-            sink->on_frame(frame);
-    }
-    if (!key_frame_is_needed)
+    if (!give_video_frame_to_sinks(frame, is_rendering, frame.codec_id))
         return;
     // NB: The encoder has the picture this frame was made from, so it isn't given another to make the key frame from
     //     unless the source has stopped giving them; the refresh sees to that.

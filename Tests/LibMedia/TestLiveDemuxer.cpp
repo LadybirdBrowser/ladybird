@@ -14,6 +14,7 @@
 #include <LibMedia/MediaTime.h>
 #include <LibMediaCodecs/Codecs/H264.h>
 #include <LibMediaCodecs/Codecs/NALUnit.h>
+#include <LibMediaCodecs/Codecs/RawYUV.h>
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 
@@ -402,6 +403,85 @@ TEST_CASE(a_video_track_that_ends_without_a_keyframe_is_reported_without_a_size)
     EXPECT_EQ(end.error().category(), Media::DecoderErrorCategory::EndOfStream);
 }
 
+static Optional<Gfx::IntSize> raw_frame_size(Media::CodedFrame const& frame)
+{
+    if (frame.codec_id() != Media::CodecID::RawYUV || !frame.new_codec_configuration().has_value())
+        return {};
+    auto format = Media::Codecs::RawYUVFormat::from_configuration(frame.new_codec_configuration().value());
+    if (format.is_error())
+        return {};
+    return format.value().size;
+}
+
+TEST_CASE(a_disabled_video_track_shows_a_black_frame_at_the_size_of_its_keyframes)
+{
+    Core::EventLoop loop;
+    auto clock = advancing_clock_at(AK::Duration::from_seconds(1));
+    auto demuxer = create_video_demuxer(clock);
+    auto const& track = demuxer->track();
+    auto keyframe_requests = 0;
+    demuxer->on_keyframe_needed = [&] { keyframe_requests++; };
+
+    push_vp8_keyframe_of_size(*demuxer, 640, 360, clock.anchor);
+    EXPECT_EQ(TRY_OR_FAIL(demuxer->get_next_sample_for_track(track)).codec_id(), Media::CodecID::VP8);
+
+    demuxer->set_enabled(false);
+    auto black = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
+    EXPECT(black.is_keyframe());
+    EXPECT_EQ(raw_frame_size(black), Gfx::IntSize(640, 360));
+
+    // What the track gives meanwhile isn't shown, but a keyframe of a new size changes the black frame's.
+    push_video_frame(*demuxer, false, clock.anchor + milliseconds(10));
+    push_vp8_keyframe_of_size(*demuxer, 640, 360, clock.anchor + milliseconds(20));
+    push_vp8_keyframe_of_size(*demuxer, 1280, 720, clock.anchor + milliseconds(30));
+    auto resized_black = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
+    EXPECT_EQ(raw_frame_size(resized_black), Gfx::IntSize(1280, 720));
+
+    // Once enabled, the track goes on from its next keyframe, which is asked for.
+    demuxer->set_enabled(true);
+    loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT_EQ(keyframe_requests, 1);
+    push_video_frame(*demuxer, false, clock.anchor + milliseconds(40));
+    push_vp8_keyframe_of_size(*demuxer, 1280, 720, clock.anchor + milliseconds(50));
+    demuxer->end();
+    auto keyframe = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
+    EXPECT_EQ(keyframe.codec_id(), Media::CodecID::VP8);
+    EXPECT(keyframe.new_codec_configuration().has_value());
+    EXPECT(keyframe.is_keyframe());
+}
+
+// A track whose source gives no frames while it is disabled says the size of its pictures instead.
+TEST_CASE(a_video_track_disabled_from_the_start_is_reported_at_its_picture_size)
+{
+    Core::EventLoop loop;
+    auto clock = advancing_clock_at(AK::Duration::from_seconds(1));
+    auto demuxer = create_video_demuxer(clock);
+    demuxer->set_enabled(false, Gfx::IntSize { 64, 36 });
+    auto tracks = TRY_OR_FAIL(demuxer->get_tracks_for_type(Media::TrackType::Video));
+    EXPECT_EQ(tracks.size(), 1u);
+    EXPECT_EQ(tracks[0].video_data().pixel_width, 64u);
+    EXPECT_EQ(raw_frame_size(TRY_OR_FAIL(demuxer->get_next_sample_for_track(demuxer->track()))), Gfx::IntSize(64, 36));
+
+    demuxer->set_enabled(false, Gfx::IntSize { 128, 72 });
+    EXPECT_EQ(raw_frame_size(TRY_OR_FAIL(demuxer->get_next_sample_for_track(demuxer->track()))), Gfx::IntSize(128, 72));
+}
+
+// A black frame lasts until a frame replaces it, so that a reader seeking past where it was placed, or a display that
+// has fallen behind it, still shows it. The track's end doesn't wait for it.
+TEST_CASE(a_black_frame_lasts_until_another_frame_replaces_it)
+{
+    Core::EventLoop loop;
+    auto clock = stopped_clock_at(AK::Duration::from_seconds(1));
+    auto demuxer = create_video_demuxer(clock);
+    demuxer->set_enabled(false, Gfx::IntSize { 64, 36 });
+    auto black = TRY_OR_FAIL(demuxer->get_next_sample_for_track(demuxer->track()));
+    EXPECT(black.presentation_timestamp() + black.duration() > AK::Duration::from_seconds(60));
+
+    demuxer->end();
+    auto const& given_media = demuxer->scan_state().track_buffered_ranges[0].time_ranges;
+    EXPECT(given_media.highest_end_time() < AK::Duration::from_seconds(2));
+}
+
 TEST_CASE(video_timestamps_always_increase)
 {
     Core::EventLoop loop;
@@ -509,4 +589,18 @@ TEST_CASE(a_reader_that_starts_over_starts_from_the_keyframe_before_the_live_pos
     EXPECT(!TRY_OR_FAIL(demuxer->get_next_sample_for_track(track)).is_keyframe());
     EXPECT(!TRY_OR_FAIL(demuxer->get_next_sample_for_track(track)).is_keyframe());
     EXPECT(TRY_OR_FAIL(demuxer->get_next_sample_for_track(track)).is_keyframe());
+}
+
+TEST_CASE(a_disabled_video_track_gives_its_black_frame_again_to_a_reader_that_starts_over)
+{
+    Core::EventLoop loop;
+    auto clock = advancing_clock_at(AK::Duration::from_seconds(1));
+    auto demuxer = create_video_demuxer(clock);
+    auto const& track = demuxer->track();
+    demuxer->set_enabled(false, Gfx::IntSize { 64, 36 });
+    EXPECT_EQ(raw_frame_size(TRY_OR_FAIL(demuxer->get_next_sample_for_track(track))), Gfx::IntSize(64, 36));
+    demuxer->end();
+
+    TRY_OR_FAIL(demuxer->seek_to_most_recent_keyframe(track, AK::Duration::zero(), Media::DemuxerSeekOptions::Force));
+    EXPECT_EQ(raw_frame_size(TRY_OR_FAIL(demuxer->get_next_sample_for_track(track))), Gfx::IntSize(64, 36));
 }

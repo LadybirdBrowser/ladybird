@@ -55,6 +55,7 @@ public:
     void add_to_live_audio_source(u64 source_id, MonotonicTime captured_at, ReadonlyBytes interleaved_samples);
     void add_to_live_video_source(u64 source_id, Media::CodecID, bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes data);
     void end_live_source(u64 source_id);
+    void set_live_source_enabled(u64 source_id, bool enabled, Optional<Gfx::IntSize> picture_size);
     void remove_live_source(u64 seek_request_id, u64 source_id);
 
     void create_source_buffer(u64 source_buffer_id);

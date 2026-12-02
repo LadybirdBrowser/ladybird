@@ -85,6 +85,7 @@ private:
     virtual void add_to_live_audio_source(u64 session_id, u64 source_id, MonotonicTime captured_at, ByteBuffer interleaved_samples) override;
     virtual void add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_keyframe, MonotonicTime captured_at, ByteBuffer data) override;
     virtual void end_live_source(u64 session_id, u64 source_id) override;
+    virtual void set_live_source_enabled(u64 session_id, u64 source_id, bool enabled, Optional<Gfx::IntSize> picture_size) override;
     virtual void remove_live_source(u64 session_id, u64 seek_request_id, u64 source_id) override;
 
     virtual void create_source_buffer(u64 session_id, u64 source_buffer_id) override;
