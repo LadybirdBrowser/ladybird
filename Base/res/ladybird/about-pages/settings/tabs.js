@@ -1,5 +1,6 @@
 const tabLayoutGroup = document.querySelector("#tab-layout-group");
 const tabLayoutInputs = tabLayoutGroup.querySelectorAll('input[name="tab-layout"]');
+const horizontalTabMinWidthPreset = document.querySelector("#horizontal-tab-min-width-preset");
 const verticalTabsExpandOnHover = document.querySelector("#vertical-tabs-expand-on-hover");
 const verticalTabsPosition = document.querySelector("#vertical-tabs-position");
 const showSidebarButtonGroup = document.querySelector("#show-sidebar-button-group");
@@ -11,6 +12,7 @@ let TAB_SETTINGS = {};
 
 const updateVerticalTabsDependentSettings = () => {
     const verticalTabsEnabled = !!TAB_SETTINGS.verticalTabsEnabled && !tabLayoutGroup.classList.contains("hidden");
+    horizontalTabMinWidthPreset.parentElement.classList.toggle("hidden", verticalTabsEnabled);
     verticalTabsExpandOnHover.parentElement.classList.toggle("hidden", !verticalTabsEnabled);
     showSidebarButtonGroup.classList.toggle("hidden", !verticalTabsEnabled);
     // With everything in the sidebar, the sidebar is always on the left.
@@ -44,6 +46,7 @@ const loadSettings = settings => {
 
     const layout = tabLayout();
     for (const input of tabLayoutInputs) input.checked = input.value === layout;
+    horizontalTabMinWidthPreset.value = TAB_SETTINGS.horizontalTabSize || "small";
     verticalTabsExpandOnHover.checked = !!TAB_SETTINGS.verticalTabsExpandOnHover;
     verticalTabsPosition.value = TAB_SETTINGS.verticalTabsPosition || "left";
     const discardMinutes = String(TAB_SETTINGS.discardHiddenTabsAfterMinutes ?? 120);
@@ -69,6 +72,11 @@ for (const input of tabLayoutInputs) {
         saveTabSettings();
     });
 }
+
+horizontalTabMinWidthPreset.addEventListener("change", () => {
+    TAB_SETTINGS.horizontalTabSize = horizontalTabMinWidthPreset.value;
+    saveTabSettings();
+});
 
 verticalTabsExpandOnHover.addEventListener("change", () => {
     TAB_SETTINGS.verticalTabsExpandOnHover = verticalTabsExpandOnHover.checked;

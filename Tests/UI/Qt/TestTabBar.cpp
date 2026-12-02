@@ -54,3 +54,22 @@ TEST_CASE(horizontal_tabs_can_scroll_back_with_the_last_tab_selected)
     EXPECT_EQ(tab_at_position(bar, near_left_edge), "0"_string);
     EXPECT_EQ(bar.currentIndex(), last_tab_index);
 }
+
+TEST_CASE(minimum_width_preset_determines_whether_horizontal_tabs_fit_in_the_strip)
+{
+    Ladybird::TabBar bar(nullptr);
+    populate_tab_bar(bar, 6);
+    EXPECT(bar.tabRect(5).right() < bar.width());
+
+    bar.set_horizontal_tab_min_width_preset(WebView::HorizontalTabMinWidthPreset::Medium);
+    EXPECT_EQ(bar.tabRect(1).width(), 112);
+    EXPECT(bar.tabRect(5).right() >= bar.width());
+
+    bar.set_horizontal_tab_min_width_preset(WebView::HorizontalTabMinWidthPreset::Large);
+    EXPECT_EQ(bar.tabRect(1).width(), 232);
+
+    bar.setCurrentIndex(5);
+    bar.set_horizontal_tab_min_width_preset(WebView::HorizontalTabMinWidthPreset::Small);
+    EXPECT(bar.tabRect(5).right() < bar.width());
+    EXPECT_EQ(tab_at_position(bar, { bar.width() - 20, bar.height() / 2 }), "5"_string);
+}
