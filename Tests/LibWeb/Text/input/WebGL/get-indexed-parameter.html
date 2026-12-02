@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const gl = document.createElement("canvas").getContext("webgl2");
+        if (typeof gl.getIndexedParameter !== "function") {
+            println("getIndexedParameter() is missing");
+            return;
+        }
+        const names = {
+            [gl.NO_ERROR]: "NO_ERROR",
+            [gl.INVALID_ENUM]: "INVALID_ENUM",
+            [gl.INVALID_VALUE]: "INVALID_VALUE",
+        };
+        function check(label, call) {
+            gl.getError();
+            const value = call();
+            println(`${label}: ${value} ${names[gl.getError()]}`);
+        }
+
+        const alignment = gl.getParameter(gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT);
+        const uniforms = gl.createBuffer();
+        gl.bindBuffer(gl.UNIFORM_BUFFER, uniforms);
+        gl.bufferData(gl.UNIFORM_BUFFER, alignment * 4, gl.DYNAMIC_DRAW);
+        gl.bindBufferRange(gl.UNIFORM_BUFFER, 1, uniforms, alignment, 64);
+        gl.bindBuffer(gl.UNIFORM_BUFFER, null);
+
+        println(`UNIFORM_BUFFER_BINDING 1 is the buffer: ${gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, 1) === uniforms}`);
+        println(`UNIFORM_BUFFER_START 1 is the alignment: ${gl.getIndexedParameter(gl.UNIFORM_BUFFER_START, 1) === alignment}`);
+        check("UNIFORM_BUFFER_SIZE 1", () => gl.getIndexedParameter(gl.UNIFORM_BUFFER_SIZE, 1));
+        check("UNIFORM_BUFFER_BINDING 0", () => gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, 0));
+
+        const feedback = gl.createBuffer();
+        gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, feedback);
+        println(
+            `TRANSFORM_FEEDBACK_BUFFER_BINDING 0 is the buffer: ${gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_BINDING, 0) === feedback}`
+        );
+        check("TRANSFORM_FEEDBACK_BUFFER_SIZE 0", () => gl.getIndexedParameter(gl.TRANSFORM_FEEDBACK_BUFFER_SIZE, 0));
+
+        const count = gl.getParameter(gl.MAX_UNIFORM_BUFFER_BINDINGS);
+        check("UNIFORM_BUFFER_BINDING past the last index", () => gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, count));
+        check("an invalid target", () => gl.getIndexedParameter(gl.ARRAY_BUFFER_BINDING, 0));
+    });
+</script>
