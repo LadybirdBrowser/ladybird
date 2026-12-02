@@ -8,6 +8,7 @@
 
 #include <AK/AllOf.h>
 #include <AK/AnyOf.h>
+#include <AK/NeverDestroyed.h>
 #include <AK/QuickSort.h>
 #include <LibCore/Timer.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
@@ -17,6 +18,7 @@
 #include <LibJS/Runtime/Date.h>
 #include <LibJS/Runtime/Promise.h>
 #include <LibMedia/MediaSupport.h>
+#include <LibMedia/PlaybackDebugInfo.h>
 #include <LibMedia/Sinks/AudioOutputFactory.h>
 #include <LibMedia/Track.h>
 #include <LibMediaClient/Client.h>
@@ -1808,6 +1810,7 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
             // NB: The stream's tracks play through the playback manager like any other media, so that it keeps them in
             //     sync and the element's controls apply to them.
             m_playback_manager = document().page().client().create_media_playback_manager();
+            install_playback_debug_info_reporter();
             m_playback_manager->set_is_live();
             set_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
             set_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
@@ -2446,6 +2449,7 @@ void HTMLMediaElement::on_metadata_parsed(SourceType source_type)
 void HTMLMediaElement::set_up_playback_manager_for_remote()
 {
     m_playback_manager = document().page().client().create_media_playback_manager();
+    install_playback_debug_info_reporter();
 
     m_playback_manager->set_playback_rate(static_cast<float>(m_media_core.playback_rate));
 
@@ -2568,6 +2572,7 @@ void HTMLMediaElement::handle_playback_manager_error(Media::DecoderError&& error
 void HTMLMediaElement::set_up_playback_manager_for_local(GC::Ref<GC::Function<void(Utf16String)>> failure_callback)
 {
     m_playback_manager = document().page().client().create_media_playback_manager();
+    install_playback_debug_info_reporter();
 
     m_playback_manager->set_playback_rate(static_cast<float>(m_media_core.playback_rate));
 
@@ -3085,8 +3090,9 @@ bool HTMLMediaElement::should_expose_user_interface() const
 
 void HTMLMediaElement::update_controls()
 {
-    // The controls also show the Picture-in-Picture placeholder, so they exist while either is shown.
-    if (!should_expose_user_interface() && !is_picture_in_picture_element()) {
+    // The controls also show the Picture-in-Picture placeholder and the statistics overlay, so they exist while any of
+    // them is shown.
+    if (!should_expose_user_interface() && !is_picture_in_picture_element() && !m_is_showing_statistics) {
         m_controls.clear();
         return;
     }
@@ -3103,6 +3109,71 @@ void HTMLMediaElement::media_element_for_controls_changed()
         return;
     m_controls.clear();
     update_controls();
+}
+
+void HTMLMediaElement::set_showing_statistics(bool showing)
+{
+    if (m_is_showing_statistics == showing)
+        return;
+    m_is_showing_statistics = showing;
+    update_controls();
+}
+
+// Only the few controls that show statistics listen, so they are kept here rather than on every media element.
+struct PlaybackDebugInfoListener {
+    GC::Weak<HTMLMediaElement> element;
+    WeakPtr<MediaControls> controls;
+};
+
+static Vector<PlaybackDebugInfoListener>& playback_debug_info_listeners()
+{
+    static NeverDestroyed<Vector<PlaybackDebugInfoListener>> listeners;
+    return *listeners;
+}
+
+bool HTMLMediaElement::has_playback_debug_info_listener() const
+{
+    return any_of(playback_debug_info_listeners(), [&](auto const& listener) { return listener.element.ptr().ptr() == this && listener.controls; });
+}
+
+void HTMLMediaElement::add_playback_debug_info_listener(MediaControls& controls)
+{
+    auto& listeners = playback_debug_info_listeners();
+    listeners.remove_all_matching([](auto const& listener) { return !listener.element || !listener.controls; });
+    if (any_of(listeners, [&](auto const& listener) { return listener.controls.ptr() == &controls; }))
+        return;
+    auto was_reporting = has_playback_debug_info_listener();
+    listeners.append({ *this, controls.make_weak_ptr() });
+    if (!was_reporting)
+        install_playback_debug_info_reporter();
+}
+
+void HTMLMediaElement::remove_playback_debug_info_listener(MediaControls& controls)
+{
+    if (!playback_debug_info_listeners().remove_first_matching([&](auto const& listener) { return listener.controls.ptr() == &controls; }))
+        return;
+    if (!has_playback_debug_info_listener())
+        install_playback_debug_info_reporter();
+}
+
+void HTMLMediaElement::install_playback_debug_info_reporter()
+{
+    if (!m_playback_manager)
+        return;
+    if (!has_playback_debug_info_listener()) {
+        m_playback_manager->set_debug_info_reporter(nullptr);
+        return;
+    }
+    m_playback_manager->set_debug_info_reporter([weak_element = GC::Weak { *this }](Media::PlaybackDebugInfo info) {
+        if (!weak_element)
+            return;
+        // A listener may stop listening in response.
+        auto listeners = playback_debug_info_listeners();
+        for (auto const& listener : listeners) {
+            if (listener.element.ptr() == weak_element.ptr() && listener.controls)
+                listener.controls->playback_debug_info_reported(info);
+        }
+    });
 }
 
 void HTMLMediaElement::set_picture_in_picture_window_controls_in_use(bool in_use)

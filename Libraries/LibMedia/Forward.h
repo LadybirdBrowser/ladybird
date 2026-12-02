@@ -35,6 +35,8 @@ class VideoProducer;
 class VideoPresentationServerConnection;
 class VideoSink;
 
+struct PlaybackDebugInfo;
+
 }
 
 namespace Media::FFmpeg {

@@ -350,6 +350,7 @@ set(SOURCES
     HTML/HTMLLinkElement.cpp
     HTML/HTMLMediaElement.cpp
     HTML/MediaControls.cpp
+    HTML/MediaStatistics.cpp
     HTML/HTMLObjectElement.cpp
     HTML/HTMLOptionsCollection.cpp
     HTML/HTMLOrSVGOrMathMLElement.cpp

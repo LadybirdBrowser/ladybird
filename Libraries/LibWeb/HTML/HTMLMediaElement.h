@@ -230,6 +230,14 @@ public:
     void media_element_for_controls_changed();
     void set_picture_in_picture_window_controls_in_use(bool);
 
+    // The statistics overlay describes how the media is decoded and played, for people diagnosing playback.
+    bool is_showing_statistics() const { return m_is_showing_statistics; }
+    void set_showing_statistics(bool);
+    // The playback describes itself at an interval to the controls that listen, for their statistics. These may be a
+    // Picture-in-Picture player's controls rather than this element's own.
+    void add_playback_debug_info_listener(MediaControls&);
+    void remove_playback_debug_info_listener(MediaControls&);
+
     CORSSettingAttribute crossorigin() const { return m_crossorigin; }
 
     Optional<Media::VideoSinkHandle> video_sink_handle() const;
@@ -274,6 +282,9 @@ protected:
     virtual void children_changed(ChildrenChangedMetadata const& metadata) override;
 
 private:
+    bool has_playback_debug_info_listener() const;
+    void install_playback_debug_info_reporter();
+
     bool has_media_flag(u32 flag) const { return m_media_core.flags & flag; }
     void set_media_flag(u32 flag, bool value) const
     {
@@ -455,6 +466,8 @@ private:
     OwnPtr<RemoteFetchData> m_remote_fetch_data;
     u32 m_current_fetch_generation { 0 };
     mutable bool m_video_frame_was_recently_captured { false };
+
+    bool m_is_showing_statistics { false };
 
     OwnPtr<MediaClient::RemotePlaybackManager> m_playback_manager;
     OwnPtr<MediaStreamPlayback> m_media_stream_playback;

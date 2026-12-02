@@ -14,8 +14,10 @@
 #include <LibCore/Timer.h>
 #include <LibGC/Cell.h>
 #include <LibGC/Weak.h>
+#include <LibMedia/PlaybackDebugInfo.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/MediaControlsDOM.h>
+#include <LibWeb/HTML/MediaStatistics.h>
 
 namespace Web::HTML {
 
@@ -32,6 +34,8 @@ public:
 
     void update_visibility();
     void set_picture_in_picture_window_controls_in_use(bool);
+    void playback_debug_info_reported(Media::PlaybackDebugInfo const&);
+
     // No event announces a change of the seekable ranges alone, so whoever changes them says so.
     void seekable_ranges_changed() { update_timeline(); }
 
@@ -92,6 +96,13 @@ private:
     bool is_picture_in_picture_player() const;
     void control_bar_visibility_did_change();
 
+    void update_statistics_visibility();
+    void show_statistics(Vector<MediaStatisticsSection>);
+    void refresh_statistics();
+    void copy_statistics();
+    bool is_in_statistics(GC::Ptr<DOM::Node const>) const;
+    bool statistics_text_is_selected() const;
+
     // The controls live in the shadow tree of their host, and play the media of their media element. The two are one
     // element unless the host shows another element's media.
     GC::Weak<HTMLMediaElement> m_host;
@@ -117,12 +128,11 @@ private:
     Scrubbing m_scrubbing_timeline { Scrubbing::No };
     Optional<double> m_pending_scrub_seek_time;
     RefPtr<Core::Timer> m_scrub_seek_preemption_timer;
+    RefPtr<Core::Timer> m_hover_timer;
     bool m_scrubbing_volume { false };
     bool m_hovering_controls { false };
     bool m_picture_in_picture_window_controls_in_use { false };
     bool m_control_bar_is_shown { false };
-
-    RefPtr<Core::Timer> m_hover_timer;
 
     bool m_had_audio { true };
     bool m_was_muted { false };
@@ -136,6 +146,10 @@ private:
     double m_last_timeline_progress { 0.0 };
     i64 m_last_timestamp_time { -1 };
     Optional<i64> m_last_timestamp_duration;
+
+    Vector<MediaStatisticsSection> m_statistics_sections;
+    Media::PlaybackDebugInfo m_playback_debug_info;
+    bool m_statistics_refresh_is_held_for_selection { false };
 
     struct BufferedRange {
         GC::Weak<DOM::Element> element;

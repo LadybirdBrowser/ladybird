@@ -10,6 +10,7 @@
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
 #include <LibJS/Runtime/NativeFunction.h>
+#include <LibMedia/PlaybackDebugInfo.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/DOM/BindingsGlue.h>
@@ -29,9 +30,12 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
+#include <LibWeb/Platform/EventLoopPlugin.h>
+#include <LibWeb/Selection/Selection.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/KeyboardEvent.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
+#include <LibWebCommon/Clipboard/SystemClipboard.h>
 
 namespace Web::HTML {
 
@@ -45,6 +49,8 @@ MediaControls::MediaControls(HTMLMediaElement& host, HTMLMediaElement& media_ele
 
 MediaControls::~MediaControls()
 {
+    if (m_media_element)
+        m_media_element->remove_playback_debug_info_listener(*this);
     remove_event_listeners();
     if (m_host)
         m_host->set_shadow_root(nullptr);
@@ -62,6 +68,7 @@ void MediaControls::update_visibility()
     m_dom->container->class_list()->toggle("controls-hidden"_utf16, !host.should_expose_user_interface());
     m_dom->container->class_list()->toggle("picture-in-picture"_utf16, host.is_picture_in_picture_element());
     update_placeholder_visibility();
+    update_statistics_visibility();
 
     update_timeline();
     update_timestamp();
@@ -254,8 +261,36 @@ void MediaControls::set_up_event_listeners()
         self.update_timeline();
         self.update_timestamp();
         self.update_volume_and_mute_indicator();
+        self.m_playback_debug_info = {};
+        self.refresh_statistics();
         return true;
     });
+    for (auto const& event_name : { HTML::EventNames::loadstart, HTML::EventNames::suspend, HTML::EventNames::abort, HTML::EventNames::error, HTML::EventNames::ratechange }) {
+        add_event_listener(media_realm, media_element, event_name, [](MediaControls& self) {
+            self.refresh_statistics();
+            return true;
+        });
+    }
+
+    if (m_dom->statistics_panel) {
+        add_event_listener(realm, *m_dom->statistics_copy_button, UIEvents::EventNames::click, [](MediaControls& self) {
+            self.copy_statistics();
+            return true;
+        });
+        add_event_listener(realm, *m_dom->statistics_close_button, UIEvents::EventNames::click, [](MediaControls& self) {
+            // Hiding the statistics can destroy these controls, so it waits until this event has been dispatched.
+            auto& host = *self.m_host;
+            Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(host.heap(), GC::captures(GC::Ref { host }), [](auto& host) {
+                host->set_showing_statistics(false);
+            }));
+            return true;
+        });
+        add_event_listener(realm, host.document(), HTML::EventNames::selectionchange, [](MediaControls& self) {
+            if (self.m_statistics_refresh_is_held_for_selection && !self.statistics_text_is_selected())
+                self.refresh_statistics();
+            return false;
+        });
+    }
 
     if (m_dom->fullscreen_button) {
         add_event_listener(realm, host.document(), HTML::EventNames::fullscreenchange, [](MediaControls& self) {
@@ -469,6 +504,8 @@ void MediaControls::set_up_event_listeners()
         VERIFY(self.m_media_element);
 
         if (!self.m_host->should_expose_user_interface())
+            return false;
+        if (self.is_in_statistics(self.m_host->document().focused_area()))
             return false;
 
         constexpr double arrow_time_step = 5.0;
@@ -915,6 +952,111 @@ void MediaControls::control_bar_visibility_did_change()
 {
     if (is_picture_in_picture_player())
         m_host->document().page().client().page_did_change_picture_in_picture_player_controls_visibility(m_control_bar_is_shown);
+}
+
+void MediaControls::update_statistics_visibility()
+{
+    auto is_showing_statistics = m_host->is_showing_statistics();
+    m_dom->container->class_list()->toggle("statistics-shown"_utf16, is_showing_statistics);
+    if (is_showing_statistics) {
+        if (m_statistics_sections.is_empty())
+            refresh_statistics();
+    } else {
+        m_statistics_sections.clear();
+        m_playback_debug_info = {};
+        if (auto content = m_dom->statistics_content)
+            content->remove_all_children();
+    }
+    if (!m_media_element)
+        return;
+    if (is_showing_statistics)
+        m_media_element->add_playback_debug_info_listener(*this);
+    else
+        m_media_element->remove_playback_debug_info_listener(*this);
+}
+
+void MediaControls::playback_debug_info_reported(Media::PlaybackDebugInfo const& info)
+{
+    if (!m_dom->statistics_panel || !m_host->is_showing_statistics() || !m_media_element)
+        return;
+    m_playback_debug_info = info;
+    refresh_statistics();
+}
+
+void MediaControls::refresh_statistics()
+{
+    if (!m_dom->statistics_panel || !m_host->is_showing_statistics() || !m_media_element)
+        return;
+    show_statistics(describe_media_statistics(*m_media_element, m_playback_debug_info));
+}
+
+bool MediaControls::is_in_statistics(GC::Ptr<DOM::Node const> node) const
+{
+    return node && m_dom->statistics_panel && node->is_shadow_including_inclusive_descendant_of(*m_dom->statistics_panel);
+}
+
+bool MediaControls::statistics_text_is_selected() const
+{
+    auto selection = m_host->document().get_selection();
+    if (!selection || selection->is_collapsed())
+        return false;
+    return is_in_statistics(selection->anchor_node()) || is_in_statistics(selection->focus_node());
+}
+
+void MediaControls::show_statistics(Vector<MediaStatisticsSection> statistics)
+{
+    if (!m_dom->statistics_content || statistics == m_statistics_sections)
+        return;
+    // Rebuilding the statistics would lose a selection within them, so they are left as they are while one is made.
+    m_statistics_refresh_is_held_for_selection = statistics_text_is_selected();
+    if (m_statistics_refresh_is_held_for_selection)
+        return;
+    m_statistics_sections = move(statistics);
+
+    auto& document = m_host->document();
+    auto create_element_with_class = [&](Utf16FlyString const& class_name) {
+        auto element = MUST(DOM::create_element(document, HTML::TagNames::div, Namespace::HTML));
+        element->class_list()->toggle(class_name, true);
+        return element;
+    };
+    auto create_text_element = [&](Utf16FlyString const& class_name, String const& text) {
+        auto element = create_element_with_class(class_name);
+        MUST(element->set_text_content(Utf16String::from_utf8(text)));
+        return element;
+    };
+    auto append_rows = [&](DOM::Element& parent, ReadonlySpan<MediaStatisticsRow> rows) {
+        for (auto const& row : rows) {
+            auto row_element = create_element_with_class("statistics-row"_utf16);
+            MUST(row_element->append_child(create_text_element("statistics-label"_utf16, row.label)));
+            MUST(row_element->append_child(create_text_element("statistics-value"_utf16, row.value)));
+            MUST(parent.append_child(row_element));
+        }
+    };
+
+    auto& content = *m_dom->statistics_content;
+    content.remove_all_children();
+    for (auto const& section : m_statistics_sections) {
+        auto section_element = create_element_with_class("statistics-section"_utf16);
+        MUST(section_element->append_child(create_text_element("statistics-title"_utf16, section.title)));
+        append_rows(section_element, section.rows);
+        for (auto const& group : section.groups) {
+            auto group_element = create_element_with_class("statistics-group"_utf16);
+            MUST(group_element->append_child(create_text_element("statistics-group-title"_utf16, group.title)));
+            append_rows(group_element, group.rows);
+            MUST(section_element->append_child(group_element));
+        }
+        MUST(content.append_child(section_element));
+    }
+}
+
+void MediaControls::copy_statistics()
+{
+    auto text = media_statistics_as_text(m_statistics_sections);
+    auto& document = m_host->document();
+    Vector<Clipboard::SystemClipboardRepresentation> representations;
+    representations.empend("text/plain"_string, text.to_byte_string());
+    // The statistics are not the page's to read back, so the copy is not attributed to it.
+    document.page().client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, {});
 }
 
 void MediaControls::set_picture_in_picture_window_controls_in_use(bool in_use)
