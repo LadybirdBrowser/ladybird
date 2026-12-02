@@ -46,8 +46,8 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/XML/XMLDocumentBuilder.h>
+#include <LibWebCommon/HTML/DocumentLoading.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
-#include <LibWebCommon/MimeSniff/Resource.h>
 #include <LibXML/Parser/Parser.h>
 
 namespace Web {
@@ -547,79 +547,60 @@ GC::Ptr<HTML::DocumentToCreate> load_document(GC::Ref<HTML::NavigationParams> na
     // and origin initiatorOrigin, perform the following steps. They return a Document or null.
 
     // 1. Let type be the computed type of navigationParams's response.
-    auto supplied_type = Fetch::Infrastructure::extract_mime_type(navigation_params->response->header_list());
-    auto type = MimeSniff::Resource::sniff(
-        sniff_bytes,
-        MimeSniff::SniffingConfiguration {
-            .sniffing_context = MimeSniff::SniffingContext::Browsing,
-            .supplied_type = move(supplied_type) });
+    auto type = HTML::computed_type_of_a_navigation_response(navigation_params->response->header_list(), sniff_bytes).release_value();
 
     VERIFY(navigation_params->response->body());
 
     // 2. If the user agent has been configured to process resources of the given type using some mechanism other than
     //    rendering the content in a navigable, then skip this step.
     //    Otherwise, if the type is one of the following types:
+    if (auto algorithm = HTML::document_loading_algorithm_for_type(type); algorithm.has_value()) {
+        switch (*algorithm) {
+        // -> an HTML MIME type
+        case HTML::DocumentLoadingAlgorithm::HTML:
+            // Return the result of loading an HTML document, given navigationParams.
+            return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), [](HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
+                return load_html_document(navigation_params).release_value_but_fixme_should_propagate_errors();
+            }));
 
-    // -> an HTML MIME type
-    if (type.is_html()) {
-        // Return the result of loading an HTML document, given navigationParams.
-        return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), [](HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
-            return load_html_document(navigation_params).release_value_but_fixme_should_propagate_errors();
-        }));
-    }
+        // -> an XML MIME type that is not an explicitly supported XML MIME type
+        case HTML::DocumentLoadingAlgorithm::XML:
+            // Return the result of loading an XML document given navigationParams and type.
+            return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
+                return load_xml_document(navigation_params, type).release_value_but_fixme_should_propagate_errors();
+            }));
 
-    // -> an XML MIME type that is not an explicitly supported XML MIME type
-    //    FIXME: that is not an explicitly supported XML MIME type
-    if (type.is_xml()) {
-        // Return the result of loading an XML document given navigationParams and type.
-        return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
-            return load_xml_document(navigation_params, type).release_value_but_fixme_should_propagate_errors();
-        }));
-    }
+        // -> a JavaScript MIME type
+        // -> a JSON MIME type that is not an explicitly supported JSON MIME type
+        // -> "text/css"
+        // -> "text/plain"
+        // -> "text/vtt"
+        case HTML::DocumentLoadingAlgorithm::Text:
+            // Return the result of loading a text document given navigationParams and type.
+            return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
+                return load_text_document(navigation_params, type).release_value_but_fixme_should_propagate_errors();
+            }));
 
-    // -> a JavaScript MIME type
-    // -> a JSON MIME type that is not an explicitly supported JSON MIME type
-    // -> "text/css"
-    // -> "text/plain"
-    // -> "text/vtt"
-    if (type.is_javascript()
-        || type.is_json()
-        || type.essence() == "text/css"_string
-        || type.essence() == "text/plain"_string
-        || type.essence() == "text/vtt"_string) {
-        // Return the result of loading a text document given navigationParams and type.
-        return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
-            return load_text_document(navigation_params, type).release_value_but_fixme_should_propagate_errors();
-        }));
-    }
+        // -> a supported image, video, or audio type
+        case HTML::DocumentLoadingAlgorithm::Media:
+            // Return the result of loading a media document given navigationParams and type.
+            return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
+                return load_media_document(navigation_params, type).release_value_but_fixme_should_propagate_errors();
+            }));
 
-    // -> "multipart/x-mixed-replace"
-    if (type.essence() == "multipart/x-mixed-replace"_string) {
-        // FIXME: Return the result of loading a multipart/x-mixed-replace document, given navigationParams,
-        //        sourceSnapshotParams, and initiatorOrigin.
-    }
-
-    // -> a supported image, video, or audio type
-    if (type.is_image()
-        || type.is_audio_or_video()) {
-        // Return the result of loading a media document given navigationParams and type.
-        return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
-            return load_media_document(navigation_params, type).release_value_but_fixme_should_propagate_errors();
-        }));
-    }
-
-    // -> "application/pdf"
-    // -> "text/pdf"
-    // AD-HOC: The PDF viewer runs with an opaque origin of its own, which the UI process gives it. That keeps the
-    //         viewers of different PDFs apart, and gives them no storage.
-    if ((type.essence() == "application/pdf"_string
-            || type.essence() == "text/pdf"_string)
-        && pdf_viewer_origin.has_value()) {
-        return HTML::DocumentToCreate::create(
-            navigation_params, GC::create_function(GC::Heap::the(), [](HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
-                return load_pdf_document(navigation_params);
-            }),
-            pdf_viewer_origin.release_value());
+        // -> "application/pdf"
+        // -> "text/pdf"
+        // AD-HOC: The PDF viewer runs with an opaque origin of its own, which the UI process gives it. That keeps the
+        //         viewers of different PDFs apart, and gives them no storage.
+        case HTML::DocumentLoadingAlgorithm::PDF:
+            if (!pdf_viewer_origin.has_value())
+                break;
+            return HTML::DocumentToCreate::create(
+                navigation_params, GC::create_function(GC::Heap::the(), [](HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
+                    return load_pdf_document(navigation_params);
+                }),
+                pdf_viewer_origin.release_value());
+        }
     }
 
     // Otherwise, proceed onward.
