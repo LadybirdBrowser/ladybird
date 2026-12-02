@@ -413,7 +413,7 @@ pub fn units_hash(units: &Utf16StringUnits<'_>) -> u32 {
 
 /// The number of code units of a string, and the code units.
 #[inline(always)]
-fn code_units(units: Utf16StringUnits<'_>) -> (usize, impl Iterator<Item = u16> + '_) {
+pub(super) fn code_units(units: Utf16StringUnits<'_>) -> (usize, impl Iterator<Item = u16> + '_) {
     let (narrow, wide): (&[u8], &[u16]) = match units {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => (units, &[]),
         Utf16StringUnits::Utf16(units) => (&[], units),

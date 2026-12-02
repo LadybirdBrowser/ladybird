@@ -494,7 +494,6 @@ set(SOURCES
     HTML/WorkerNavigator.cpp
     HTML/Worklet.cpp
     HTML/WorkletGlobalScope.cpp
-    HTML/XMLSerializer.cpp
     IndexedDB/IDBFactory.cpp
     IndexedDB/Inspection.cpp
     IndexedDB/RustIntegration.cpp

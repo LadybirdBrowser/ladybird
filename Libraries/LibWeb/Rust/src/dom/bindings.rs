@@ -133,6 +133,8 @@ use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
+pub use super::xml_serialization::XmlSerializationException;
+use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
 use crate::html::attr_associated;
 pub use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::button;
@@ -2630,6 +2632,22 @@ pub unsafe fn node_name(this: &NodeCell) -> ak::Utf16String {
         NodeType::DOCUMENT_FRAGMENT_NODE => constant_node_name(&main_thread, ConstantNodeName::DocumentFragment),
         _ => unreachable!("a node has one of the types of the interfaces that inherit from Node"),
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-xmlserializer-serializetostring
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn xml_serializer_serialize_to_string(
+    root: &NodeCell,
+) -> Result<ak::Utf16String, XmlSerializationException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let root = unsafe { NodeRef::from_cell(root, &main_thread) };
+    xml_serialization_serialize_to_string(&mut main_thread, root)
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-textcontent

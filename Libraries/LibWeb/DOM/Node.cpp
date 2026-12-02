@@ -1909,17 +1909,48 @@ WebIDL::ExceptionOr<Utf16String> Node::serialize_fragment(HTML::RequireWellForme
         return HTML::HTMLParser::serialize_html_fragment(*this, HTML::HTMLParser::SerializableShadowRoots::No, {}, fragment_serialization_mode);
 
     // 3. Return the XML serialization of node given require well-formed.
-    // AD-HOC: XML serialization algorithm returns the "outer" XML serialization of the node.
-    //         For inner, concatenate the serialization of all children.
-    if (fragment_serialization_mode == FragmentSerializationMode::Inner) {
-        Utf16StringBuilder markup;
-        for (auto* child = first_child(); child; child = child->next_sibling()) {
-            auto child_markup = TRY(HTML::serialize_node_to_xml_string(*child, require_well_formed));
-            markup.append(child_markup.utf16_view());
-        }
-        return markup.to_string();
+    // NB: libweb_rust runs the algorithm, see Rust/src/dom/xml_serialization.rs, which serializes each child for inner.
+    auto exception = RustFFI::XmlSerializationException::None;
+    auto markup = RustFFI::rust_dom_xml_serialization(this, require_well_formed == HTML::RequireWellFormed::Yes, fragment_serialization_mode == FragmentSerializationMode::Inner, &exception);
+    switch (exception) {
+    case RustFFI::XmlSerializationException::None:
+        return Utf16String::adopt_raw(markup);
+    case RustFFI::XmlSerializationException::NotANodeOrAttribute:
+        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Can only serialize Nodes or Attributes."_utf16 };
+    case RustFFI::XmlSerializationException::ElementLocalNameContainsColon:
+        return WebIDL::InvalidStateError::create("Element's local name contains a colon"_utf16);
+    case RustFFI::XmlSerializationException::DuplicateAttribute:
+        return WebIDL::InvalidStateError::create("Element contains two attributes with identical namespaces and local names"_utf16);
+    case RustFFI::XmlSerializationException::XmlnsNamespaceDeclared:
+        return WebIDL::InvalidStateError::create("The XMLNS namespace cannot be used as an element's namespace"_utf16);
+    case RustFFI::XmlSerializationException::EmptyNamespacePrefixDeclaration:
+        return WebIDL::InvalidStateError::create("Attribute's value is empty"_utf16);
+    case RustFFI::XmlSerializationException::AttributeLocalNameContainsColon:
+        return WebIDL::InvalidStateError::create("Attribute's local name contains a colon"_utf16);
+    case RustFFI::XmlSerializationException::XmlnsAttributeWithoutNamespace:
+        return WebIDL::InvalidStateError::create("Attribute's local name is 'xmlns' and the attribute has no namespace"_utf16);
+    case RustFFI::XmlSerializationException::ElementPrefixIsXmlns:
+        return WebIDL::InvalidStateError::create("Elements prefix is 'xmlns'"_utf16);
+    case RustFFI::XmlSerializationException::DocumentWithoutDocumentElement:
+        return WebIDL::InvalidStateError::create("Document has no document element"_utf16);
+    case RustFFI::XmlSerializationException::CommentContainsDoubleHyphen:
+        return WebIDL::InvalidStateError::create("Comment data contains two adjacent hyphens"_utf16);
+    case RustFFI::XmlSerializationException::CommentEndsWithHyphen:
+        return WebIDL::InvalidStateError::create("Comment data ends with a hyphen"_utf16);
+    case RustFFI::XmlSerializationException::TextContainsInvalidCharacter:
+        return WebIDL::InvalidStateError::create("Text contains characters not allowed in XML"_utf16);
+    case RustFFI::XmlSerializationException::DoctypeSystemIdContainsBothQuotes:
+        return WebIDL::InvalidStateError::create("Document type system ID contains both a quotation mark and an apostrophe"_utf16);
+    case RustFFI::XmlSerializationException::ProcessingInstructionTargetContainsColon:
+        return WebIDL::InvalidStateError::create("Processing instruction target contains a colon"_utf16);
+    case RustFFI::XmlSerializationException::ProcessingInstructionTargetIsXml:
+        return WebIDL::InvalidStateError::create("Processing instruction target is equal to 'xml'"_utf16);
+    case RustFFI::XmlSerializationException::ProcessingInstructionDataContainsTerminator:
+        return WebIDL::InvalidStateError::create("Processing instruction data contains a terminator"_utf16);
+    case RustFFI::XmlSerializationException::CDATASectionDataContainsEndDelimiter:
+        return WebIDL::InvalidStateError::create("CDATA section data contains a CDATA section end delimiter"_utf16);
     }
-    return HTML::serialize_node_to_xml_string(*this, require_well_formed);
+    VERIFY_NOT_REACHED();
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-beforehtml

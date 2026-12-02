@@ -528,7 +528,7 @@ impl ExtractedName {
 /// https://infra.spec.whatwg.org/#xml-namespace
 pub(super) const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 /// https://infra.spec.whatwg.org/#xmlns-namespace
-const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
+pub(super) const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 
 /// The interned string of the code units at `range` of `units`.
 fn interned_substring(units: &Utf16StringUnits<'_>, range: core::ops::Range<usize>) -> ak::Utf16FlyString {

@@ -253,3 +253,5 @@ pub(crate) mod visibility_state_entry;
 pub(crate) mod window;
 #[cfg(not(test))]
 pub(crate) mod window_or_worker_global_scope;
+#[cfg(not(test))]
+pub(crate) mod xml_serializer;

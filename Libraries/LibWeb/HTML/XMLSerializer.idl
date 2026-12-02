@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#xmlserializer
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface XMLSerializer {
     constructor();
     DOMString serializeToString(Node root);

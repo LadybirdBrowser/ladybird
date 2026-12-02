@@ -817,7 +817,6 @@ class WorkletEnvironmentSettingsObject;
 class WorkletGlobalScope;
 class WorkerLocation;
 class WorkerNavigator;
-class XMLSerializer;
 
 using CanvasColorType = Bindings::CanvasColorType;
 using CanvasDirection = Bindings::CanvasDirection;
