@@ -15,6 +15,10 @@ set(TEST_SOURCES
 
 list(APPEND TEST_SOURCES TestBitmapSequence.cpp TestShareableBitmap.cpp)
 
+if (USE_VULKAN_DMABUF_IMAGES)
+    list(APPEND TEST_SOURCES TestLinuxDmaBufFormat.cpp)
+endif()
+
 # Imports images through IOSurfaces, which only macOS has.
 if (APPLE)
     list(APPEND TEST_SOURCES TestSharedImageBuffer.cpp)

@@ -4,9 +4,84 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AllOf.h>
+#include <AK/CharacterTypes.h>
+#include <AK/StringBuilder.h>
 #include <LibGfx/LinuxDmaBufHandle.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+#    include <libdrm/drm_fourcc.h>
+#endif
+
+namespace AK {
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+static Optional<StringView> modifier_vendor_name(u64 modifier)
+{
+    switch (fourcc_mod_get_vendor(modifier)) {
+    case DRM_FORMAT_MOD_VENDOR_INTEL:
+        return "Intel"sv;
+    case DRM_FORMAT_MOD_VENDOR_AMD:
+        return "AMD"sv;
+    case DRM_FORMAT_MOD_VENDOR_NVIDIA:
+        return "NVIDIA"sv;
+    case DRM_FORMAT_MOD_VENDOR_SAMSUNG:
+        return "Samsung"sv;
+    case DRM_FORMAT_MOD_VENDOR_QCOM:
+        return "Qualcomm"sv;
+    case DRM_FORMAT_MOD_VENDOR_VIVANTE:
+        return "Vivante"sv;
+    case DRM_FORMAT_MOD_VENDOR_BROADCOM:
+        return "Broadcom"sv;
+    case DRM_FORMAT_MOD_VENDOR_ARM:
+        return "Arm"sv;
+    case DRM_FORMAT_MOD_VENDOR_ALLWINNER:
+        return "Allwinner"sv;
+    case DRM_FORMAT_MOD_VENDOR_AMLOGIC:
+        return "Amlogic"sv;
+#    ifdef DRM_FORMAT_MOD_VENDOR_MTK
+    case DRM_FORMAT_MOD_VENDOR_MTK:
+        return "MediaTek"sv;
+#    endif
+#    ifdef DRM_FORMAT_MOD_VENDOR_APPLE
+    case DRM_FORMAT_MOD_VENDOR_APPLE:
+        return "Apple"sv;
+#    endif
+    default:
+        return {};
+    }
+}
+#endif
+
+ErrorOr<void> Formatter<Gfx::LinuxDmaBufFormat>::format(FormatBuilder& builder, Gfx::LinuxDmaBufFormat format)
+{
+    char fourcc[] = {
+        static_cast<char>(format.drm_format & 0xff),
+        static_cast<char>((format.drm_format >> 8) & 0xff),
+        static_cast<char>((format.drm_format >> 16) & 0xff),
+        static_cast<char>((format.drm_format >> 24) & 0xff),
+    };
+    auto fourcc_is_printable = all_of(ReadonlySpan<char> { fourcc }, [](char character) { return is_ascii_printable(character); });
+    if (fourcc_is_printable)
+        TRY(builder.builder().try_append(StringView { fourcc, sizeof(fourcc) }.trim_whitespace(TrimMode::Right)));
+    else
+        TRY(builder.builder().try_appendff("{:#08x}", format.drm_format));
+    TRY(builder.builder().try_append(", "sv));
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+    if (format.modifier == DRM_FORMAT_MOD_LINEAR)
+        return builder.builder().try_append("linear"sv);
+    if (format.modifier == DRM_FORMAT_MOD_INVALID)
+        return builder.builder().try_append("invalid modifier"sv);
+    if (auto vendor = modifier_vendor_name(format.modifier); vendor.has_value())
+        return builder.builder().try_appendff("{} {:#x}", *vendor, format.modifier & 0x00ff'ffff'ffff'ffffULL);
+#endif
+    return builder.builder().try_appendff("{:#016x}", format.modifier);
+}
+
+}
 
 namespace IPC {
 
