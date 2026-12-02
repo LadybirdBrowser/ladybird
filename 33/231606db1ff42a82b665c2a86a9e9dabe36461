@@ -1,0 +1,20 @@
+Ladybird commits a slider drag on primary-button release when the thumb
+ends at a different value. A page can stop mouseup propagation or let
+the pointer leave the slider without preventing the commit.
+
+Blink ends the drag in SliderThumbElement::StopDragging. Its call to
+TextControlElement::DispatchFormControlChangeEvent compares the value
+with the one before the first user edit. WebKit compares the current
+and last committed values in HTMLTextFormControlElement, when its
+SliderThumbElement handles mouseup. Gecko finishes the gesture in
+HTMLInputElement::FinishRangeThumbDrag. Its FireChangeEventIfNeeded
+checks the focused value and whether the user changed it.
+
+Chrome 158.0.8127.89, Firefox 151.0, and WebKit 26.5 fired one change
+when a drag ended outside the control. None fired change for a click
+on the thumb or a drag that returned to its starting value.
+
+Ladybird sets user validity before firing change. In the same runs a
+custom-invalid slider matched :user-invalid in the change listener in
+Firefox for both pointer and keyboard commits. WebKit matched it for
+keyboard commits, and Chrome matched it for neither kind of commit.
