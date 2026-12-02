@@ -3315,6 +3315,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/prefix.rs"),
             manifest_dir.join("src/dom/range.rs"),
             manifest_dir.join("src/dom/range_contents.rs"),
+            manifest_dir.join("src/dom/xml_serialization.rs"),
             manifest_dir.join("src/dom/rare_extras.rs"),
             manifest_dir.join("src/dom/remove.rs"),
             manifest_dir.join("src/dom/replace.rs"),
