@@ -3334,6 +3334,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/weak_cells.rs"),
             manifest_dir.join("src/html/accessible_name.rs"),
             manifest_dir.join("src/html/aria_role.rs"),
+            manifest_dir.join("src/html/directionality.rs"),
             manifest_dir.join("src/html/attr_associated.rs"),
             manifest_dir.join("src/html/button.rs"),
             manifest_dir.join("src/html/close_watcher.rs"),

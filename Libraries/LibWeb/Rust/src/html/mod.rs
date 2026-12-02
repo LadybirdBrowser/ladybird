@@ -21,6 +21,7 @@ pub(crate) mod data_list;
 pub(crate) mod dates;
 pub(crate) mod details;
 pub(crate) mod dialog;
+pub(crate) mod directionality;
 pub(crate) mod field_set;
 pub(crate) mod focus;
 pub(crate) mod form;
