@@ -2259,6 +2259,7 @@ dependencies = [
  "libipc_rust",
  "liburl_rust",
  "libweb_html_tokenizer",
+ "libxml_rust",
  "rayon",
  "rustc-demangle",
  "serde_json",

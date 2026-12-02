@@ -64,3 +64,4 @@ mod tree;
 pub mod tree_version;
 pub mod weak_cells;
 pub mod xml_serialization;
+pub mod xpath;

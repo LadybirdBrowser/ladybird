@@ -804,11 +804,6 @@ set(SOURCES
     XLink/AttributeNames.cpp
     XML/XMLDocumentBuilder.cpp
     XML/XMLFragmentParser.cpp
-    XPath/XPath.cpp
-    XPath/XPathEvaluator.cpp
-    XPath/XPathExpression.cpp
-    XPath/XPathNSResolver.cpp
-    XPath/XPathResult.cpp
 )
 
 

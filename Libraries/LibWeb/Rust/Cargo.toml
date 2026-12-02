@@ -25,6 +25,7 @@ libgc_api = { path = "../../LibGC/RustAPI" }
 libgfx_rust = { path = "../../LibGfx/Rust", default-features = false }
 libipc_rust = { path = "../../LibIPC/Rust" }
 liburl_rust = { path = "../../LibURL/Rust", default-features = false }
+libxml_rust = { path = "../../LibXML/Rust" }
 libweb_html_tokenizer = { path = "../HTML/Parser/Rust" }
 rayon = "1.12"
 rustc-demangle = "0.1"

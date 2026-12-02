@@ -104,6 +104,8 @@ void* web_bindings_create_callback_function(JSObject* callable, bool returns_pro
 JSCompletion web_bindings_invoke_callback_function(void* callback, bool has_this_value, JSValue this_value, ReadonlySpan<JSValue> arguments);
 void web_bindings_invoke_callback_function_and_report(void* callback, ReadonlySpan<JSValue> arguments);
 JSObject* web_bindings_callback_function_callback(void* callback);
+JSCompletion web_bindings_call_user_object_operation(void* callback, u8 const* operation_name, size_t operation_name_length, ReadonlySpan<JSValue> arguments);
+JS::Realm* web_bindings_callback_associated_realm(void* callback);
 void* web_bindings_invoke_promise_callback_function(void* callback, bool has_this_value, JSValue this_value, ReadonlySpan<JSValue> arguments);
 HTML::CustomElementReactionsStack* web_bindings_push_element_queue();
 void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack*);
@@ -111,6 +113,7 @@ bool web_bindings_realm_is_window(void* realm);
 bool web_bindings_realm_is_secure_context(void* realm);
 bool web_bindings_realm_exposes_experimental_member(void* realm, ReadonlyBytes name);
 void web_bindings_report_an_exception(void* realm, JSValue exception);
+void web_bindings_report_an_exception_to_global_object(void* realm, JSValue exception);
 HTML::Window* web_bindings_window_from_global_object(JSObject* global_object);
 void web_bindings_for_each_active_window(void* ctx, void (*on_window)(void*, HTML::Window*));
 DOM::Document* web_bindings_window_associated_document(HTML::Window*);
@@ -280,6 +283,11 @@ bool web_bindings_realm_exposes_experimental_member(void* realm, ReadonlyBytes n
 void web_bindings_report_an_exception(void* realm, JSValue exception)
 {
     HTML::report_exception(JS::throw_completion(JS::HostABI::value_from_abi(exception)), *static_cast<JS::Realm*>(realm));
+}
+
+void web_bindings_report_an_exception_to_global_object(void* realm, JSValue exception)
+{
+    HTML::report_an_exception(static_cast<JS::Realm*>(realm)->global_object(), JS::HostABI::value_from_abi(exception));
 }
 
 HTML::CustomElementReactionsStack* web_bindings_push_element_queue()
@@ -817,6 +825,20 @@ void web_bindings_invoke_callback_function_and_report(void* callback, ReadonlySp
 JSObject* web_bindings_callback_function_callback(void* callback)
 {
     return JS::HostABI::object_to_abi(static_cast<WebIDL::CallbackType*>(callback)->callback.ptr());
+}
+
+JSCompletion web_bindings_call_user_object_operation(void* callback, u8 const* operation_name, size_t operation_name_length, ReadonlySpan<JSValue> arguments)
+{
+    auto name = Utf16FlyString::from_ascii_without_validation(StringView { reinterpret_cast<char const*>(operation_name), operation_name_length });
+    auto completion = WebIDL::call_user_object_operation(*static_cast<WebIDL::CallbackType*>(callback), name, {}, callback_arguments(arguments));
+    if (completion.is_error())
+        return JS::HostABI::throw_completion_to_abi(completion.value());
+    return JS::HostABI::normal_completion_to_abi(JS::HostABI::value_to_abi(completion.value()));
+}
+
+JS::Realm* web_bindings_callback_associated_realm(void* callback)
+{
+    return &static_cast<WebIDL::CallbackType*>(callback)->associated_realm();
 }
 
 void* web_bindings_invoke_promise_callback_function(void* callback, bool has_this_value, JSValue this_value, ReadonlySpan<JSValue> arguments)

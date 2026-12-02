@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{MarkedVec, Trace, Vm};
+use libjs_rust::api::{MarkedVec, Trace, Value, Vm};
 use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
 use libweb_rust::dom::bindings::{
@@ -27,6 +27,7 @@ use crate::animations::animation::AnyAnimation;
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::animations::document_or_shadow_root;
 use crate::animations::document_timeline::DocumentTimeline;
+use crate::bindings::callback::{CallbackInterface, CallbackInterfaceObject};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::dom_node::{
@@ -38,6 +39,9 @@ use crate::html::navigable::CppNavigable;
 use crate::html::visibility_state::VisibilityState;
 use crate::navigation_timing::performance_navigation_timing::PerformanceNavigationTiming;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
+use crate::x_path;
+use crate::x_path::x_path_expression::XPathExpression;
+use crate::x_path::x_path_result::XPathResult;
 
 unsafe extern "C" {
     fn web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(
@@ -516,6 +520,49 @@ pub(crate) fn create_cdata_section(this: &DomNode, _: &mut CallContext, data: Ut
 pub(crate) fn create_comment(this: &DomNode, _: &mut CallContext, data: Utf16String) -> WebIdlResult<DomNode> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
     Ok(node_of(unsafe { dom_bindings::create_comment(this.cell(), data) }))
+}
+
+/// The callback interface value of the object, with the incumbent realm as its callback context.
+fn x_path_ns_resolver(
+    cx: &CallContext,
+    resolver: Option<CallbackInterfaceObject>,
+) -> WebIdlResult<Option<CallbackInterface>> {
+    resolver
+        .map(|resolver| CallbackInterface::from_js(cx.vm(), Value::from_object(resolver.object())))
+        .transpose()
+        .map_err(Into::into)
+}
+
+/// https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-createexpression
+pub(crate) fn create_expression(
+    _: &DomNode,
+    cx: &mut CallContext,
+    expression: Utf16String,
+    resolver: Option<CallbackInterfaceObject>,
+) -> WebIdlResult<Ref<XPathExpression>> {
+    let resolver = x_path_ns_resolver(cx, resolver)?;
+    let expression = x_path::compile(cx.vm(), &expression, resolver.as_ref())?;
+    Ok(XPathExpression::create(cx.vm(), expression))
+}
+
+/// https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-creatensresolver
+pub(crate) fn create_ns_resolver(_: &DomNode, _: &mut CallContext, node_resolver: DomNode) -> WebIdlResult<DomNode> {
+    Ok(node_resolver)
+}
+
+/// https://dom.spec.whatwg.org/#dom-xpathevaluatorbase-evaluate
+pub(crate) fn evaluate(
+    _: &DomNode,
+    cx: &mut CallContext,
+    expression: Utf16String,
+    context_node: DomNode,
+    resolver: Option<CallbackInterfaceObject>,
+    r#type: u16,
+    result: Option<Ref<XPathResult>>,
+) -> WebIdlResult<Ref<XPathResult>> {
+    let resolver = x_path_ns_resolver(cx, resolver)?;
+    let expression = x_path::compile(cx.vm(), &expression, resolver.as_ref())?;
+    x_path::evaluate(cx, &expression, context_node.cell(), r#type, result)
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createprocessinginstruction

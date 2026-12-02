@@ -353,8 +353,35 @@ def merge_interface(
         mixin = mixins.get(included_mixin.mixin_name)
         if mixin is None:
             raise RuntimeError(f"Included mixin '{included_mixin.mixin_name}' does not exist")
+        if merged_interface.extended_attributes.get("ImplementedIn") == "Rust":
+            mixin = without_implemented_in_rust(mixin)
         merge_interface_members(merged_interface, mixin)
     return merged_interface
+
+
+def without_implemented_in_rust(mixin: Interface) -> Interface:
+    """A mixin whose members say nothing of being implemented in Rust. A member of a mixin that an interface
+    implemented in C++ includes says it is implemented in Rust, which an interface implemented in Rust as a whole
+    says of every member it includes."""
+
+    def strip(members):
+        return [
+            replace(
+                member,
+                extended_attributes={
+                    name: value for name, value in member.extended_attributes.items() if name != "ImplementedIn"
+                },
+            )
+            if member.extended_attributes.get("ImplementedIn") == "Rust"
+            else member
+            for member in members
+        ]
+
+    return replace(
+        mixin,
+        regular_attributes=strip(mixin.regular_attributes),
+        regular_operations=strip(mixin.regular_operations),
+    )
 
 
 def merge_mixin(mixin: Interface, partial_mixins: list[Interface]) -> Interface:

@@ -37,6 +37,18 @@ unsafe extern "C" {
     /// The callback function object of the WebIDL::CallbackType.
     fn web_bindings_callback_function_callback(callback: *mut c_void) -> *mut c_void;
 
+    /// WebIDL::call_user_object_operation() of the WebIDL::CallbackType, a callback interface value, with the operation
+    /// named by the `operation_name_length` ASCII bytes at `operation_name`, no this value and the arguments.
+    fn web_bindings_call_user_object_operation(
+        callback: *mut c_void,
+        operation_name: *const u8,
+        operation_name_length: usize,
+        arguments: ak::Span<'_, Value>,
+    ) -> RawNativeFunctionResult;
+
+    /// The associated realm of the WebIDL::CallbackType, https://webidl.spec.whatwg.org/#dfn-associated-realm
+    fn web_bindings_callback_associated_realm(callback: *mut c_void) -> *mut c_void;
+
     /// WebIDL::invoke_promise_callback() of the WebIDL::CallbackType, whose return type is a promise type, with the this
     /// value, if `has_this_value`, and the arguments.
     fn web_bindings_invoke_promise_callback_function(
@@ -164,6 +176,36 @@ impl CallbackInterface {
     /// The WebIDL::CallbackType, which this keeps alive.
     pub(crate) fn as_ptr(&self) -> *mut c_void {
         self.0.0.as_ptr()
+    }
+
+    /// Calls the user object's operation `operation_name`, an ASCII string, with the arguments,
+    /// https://webidl.spec.whatwg.org/#call-a-user-objects-operation
+    pub(crate) fn call_user_object_operation(
+        &self,
+        operation_name: &str,
+        arguments: &[Value],
+    ) -> ThrowCompletionOr<Value> {
+        // SAFETY: The slot keeps the callback alive, and the name and the values are live for the call.
+        unsafe {
+            web_bindings_call_user_object_operation(
+                self.0.0.as_ptr(),
+                operation_name.as_ptr(),
+                operation_name.len(),
+                ak::Span::new(arguments),
+            )
+        }
+        .into_completion()
+    }
+
+    /// https://webidl.spec.whatwg.org/#dfn-associated-realm
+    pub(crate) fn associated_realm(&self) -> Gc<Realm> {
+        // SAFETY: The slot keeps the callback alive, and LibWeb returns its live associated realm.
+        unsafe {
+            Gc::from_non_null(
+                NonNull::new(web_bindings_callback_associated_realm(self.0.0.as_ptr()).cast())
+                    .expect("a callback has an associated realm"),
+            )
+        }
     }
 }
 
