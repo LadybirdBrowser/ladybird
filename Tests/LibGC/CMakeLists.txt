@@ -20,9 +20,14 @@ set(TEST_SOURCES
 )
 
 # The graph dump only lists the frames of the stack in a build with cpptrace, and it finds them by their frame
-# pointers, which Windows does not keep.
+# pointers, which Windows does not keep. Its test runs WebAssembly code where the tests can, so it is an executable of
+# its own, apart from the Rust library that TestLibGC links.
 if (NOT WIN32 AND cpptrace_FOUND AND LADYBIRD_ENABLE_CPPTRACE)
-    list(APPEND TEST_SOURCES TestGCGraphDump.cpp)
+    ladybird_test(TestGCGraphDump.cpp LibGC LIBS LibGC)
+    if (TARGET wasm_callback_test)
+        target_link_libraries(TestGCGraphDump PRIVATE wasm_callback_test)
+        target_compile_definitions(TestGCGraphDump PRIVATE TEST_RUNS_WEBASSEMBLY=1)
+    endif()
 endif()
 
 # Rust code that allocates from a heap, which only runs in a process that links LibGC as the C++ build does.

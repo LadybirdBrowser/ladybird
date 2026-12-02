@@ -256,6 +256,13 @@ if (LINUX AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     target_link_libraries(TestLibWebView PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
+if (TARGET wasm_callback_test)
+    ladybird_test(TestCrashReportGeneratedCode.cpp LibWebView LIBS LibGC LibJS LibWebView wasm_callback_test)
+    # The reports name this executable's frames from its dynamic symbol table.
+    set_target_properties(TestCrashReportGeneratedCode PROPERTIES ENABLE_EXPORTS ON)
+    set_tests_properties(TestCrashReportGeneratedCode PROPERTIES TIMEOUT 120)
+endif()
+
 if (APPLE OR LINUX)
     foreach(panic_strategy abort unwind)
         set(rust_test_library "${CMAKE_CURRENT_BINARY_DIR}/librust_crash_report_${panic_strategy}.a")

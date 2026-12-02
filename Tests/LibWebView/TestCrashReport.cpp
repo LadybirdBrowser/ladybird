@@ -308,6 +308,40 @@ TEST_CASE(main_thread_stack_overflow)
     EXPECT(text.contains("#0 "sv));
 }
 
+// Where the platform's code keeps its frame record at the frame pointer.
+#if ARCH(AARCH64) || ARCH(X86_64)
+static void* volatile s_frame_of_crash;
+
+[[gnu::noinline]] static size_t crash()
+{
+    // Taking the address of its frame gives the function a frame record.
+    s_frame_of_crash = __builtin_frame_address(0);
+    __builtin_trap();
+}
+
+// Crashes in a callee after making its own frame record lead to the outermost caller, which has no frame pointer. It
+// adds to what its callee returns, so that the call is no tail call.
+[[gnu::noinline]] static size_t crash_below_the_outermost_caller()
+{
+    auto* frame_record = static_cast<FlatPtr volatile*>(__builtin_frame_address(0));
+    frame_record[0] = 0;
+    frame_record[1] = reinterpret_cast<FlatPtr>(&crash) + 4;
+    return crash() + 1;
+}
+
+TEST_CASE(reports_leave_out_the_outermost_caller)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+    auto status = crash_child_running(*report, [] { crash_below_the_outermost_caller(); });
+    EXPECT(WIFSIGNALED(status));
+
+    // With two frames, the handler of Linux does not search the stack for more.
+    Core::CrashReportData::ReportHeader header;
+    EXPECT_EQ(pread(report->fd(), &header, sizeof(header), 0), static_cast<ssize_t>(sizeof(header)));
+    EXPECT_EQ(header.frame_count, 2u);
+}
+#endif
+
 TEST_CASE(helper_process_names)
 {
     cleanup();

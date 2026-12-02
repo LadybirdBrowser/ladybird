@@ -727,6 +727,9 @@ fn generate_exit_point(out: &mut String, fmt: ObjectFormat, abi: X86_64Abi) {
 /// and the saved registers, and the unwind information follows them from `fp`
 /// (see frame_links.rs).
 ///
+/// The interpreter's body, which runs with this frame set up, links included,
+/// starts where the entry point ends.
+///
 /// The interpreter and the runtime functions its handlers call use the System V
 /// calling convention on Windows too, so that calls need no shadow space below
 /// the spill area.
@@ -771,6 +774,7 @@ fn generate_wasm_entry_point(out: &mut String, program: &Program, object_format:
         w!(out, "    .seh_stackalloc {}", 8 + spill_area);
         w!(out, "    .seh_endprologue");
     }
+    w!(out, ".Lbody:");
     w!(out, "    mov r13, rdi                  # ip");
     w!(out, "    mov rbx, rsi                  # vsp = argument");
     w!(out, "    lea r12, [rip + asm_dispatch_table]");

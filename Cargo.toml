@@ -46,6 +46,7 @@ members = [
     "Services/WebRTCClient",
     "Tests/LibGC/RustAPI",
     "Tests/LibJS/Rust",
+    "Tests/LibWasm/Callback",
     "Tests/LibWasm/Rust",
     "Tests/LibIPC/RustEchoServer",
     "Utilities/wasm",

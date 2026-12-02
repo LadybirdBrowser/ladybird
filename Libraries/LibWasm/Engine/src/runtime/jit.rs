@@ -426,6 +426,23 @@ pub unsafe fn redirect_fault(_context: *mut libc::c_void) -> bool {
     false
 }
 
+/// Whether the code at `address` runs in a frame with a compiled function's header, as compiled functions and the stubs
+/// do. Async-signal-safe.
+#[cfg(wasm_interpreter)]
+pub fn runs_in_compiled_frame(address: usize) -> bool {
+    if !CODE_RANGES.contains(address) {
+        return false;
+    }
+    // The entry trampoline keeps the frame record where native code does (see `stubs_aarch64.rs`).
+    #[cfg(target_arch = "aarch64")]
+    if let Some(stubs) = native::STUBS.get().and_then(Option::as_ref)
+        && (stubs.entry..stubs.entry_end).contains(&(address as u64))
+    {
+        return false;
+    }
+    true
+}
+
 /// Appends a line for code at `address` to the process's perf map.
 #[cfg(wasm_interpreter)]
 fn write_perf_map_entry(address: u64, size: usize, name: &str) {
@@ -688,6 +705,8 @@ mod native {
     pub struct Stubs {
         pub trap_exit: u64,
         pub entry: u64,
+        #[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+        pub entry_end: u64,
         /// Where the entry trampoline's call of compiled code returns to.
         pub entry_return: u64,
         pub adapter: u64,
@@ -772,6 +791,7 @@ mod native {
         Some(Stubs {
             trap_exit,
             entry,
+            entry_end: entry + trampoline.len() as u64,
             entry_return: entry + return_offset as u64,
             adapter,
             runtime,

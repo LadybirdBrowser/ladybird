@@ -246,7 +246,7 @@ fn links_the_entry_frame_and_follows_the_links_to_it_on_aarch64() {
                  .cfi_escape 0x0f, 0x2a, 0x8d, 0x00, ";
     let (_, after_links) = entry.split_once(links).unwrap_or_else(|| panic!("{entry}"));
     assert!(after_links.starts_with("0x2f, "), "{entry}");
-    assert!(after_links.contains(", 0x23, 0x70\n    mov x21, x0"), "{entry}");
+    assert!(after_links.contains(", 0x23, 0x70\n"), "{entry}");
     assert!(
         assembly.contains(".Lexit:\n    .cfi_def_cfa x29, 112\n    mov sp, x29\n"),
         "{assembly}"
@@ -259,7 +259,8 @@ fn links_the_entry_frame_and_follows_the_links_to_it_on_aarch64() {
     // A runtime whose frames have no links keeps `fp` at the entry frame, which the frame's address then comes from.
     let assembly = compile_aarch64(PROGRAM).unwrap();
     let entry = code_at(&assembly, "CSYM(wasm_interpreter):\n");
-    assert!(entry.contains("    .cfi_offset d8, -16\n    mov x21, x0"), "{entry}");
+    assert!(!entry.contains("    stur "), "{entry}");
+    assert!(!entry.contains(".cfi_escape"), "{entry}");
 }
 
 #[test]
@@ -323,6 +324,47 @@ fn does_not_link_the_entry_frame_on_windows() {
 }
 
 #[test]
+fn tells_where_the_code_that_runs_with_the_entry_frame_set_up_starts_and_ends() {
+    for (architecture, object_format, links, end_of_entry_point, start_of_body) in [
+        (
+            Architecture::Aarch64,
+            ObjectFormat::Elf,
+            "    stur xzr, [x29, #-8]\n    .cfi_escape ",
+            ", 0x23, 0x70\n",
+            "    mov x21, x0",
+        ),
+        (
+            Architecture::X86_64,
+            ObjectFormat::Elf,
+            "    mov QWORD PTR [rbp - 8], 0\n    .cfi_escape ",
+            "    .cfi_offset r15, -72\n    sub rsp, 8\n",
+            "    mov r13, rdi",
+        ),
+        (
+            Architecture::X86_64,
+            ObjectFormat::Coff,
+            "    .seh_setframe rbp, 0\n",
+            "    .seh_endprologue\n",
+            "    mov r13, rdi",
+        ),
+    ] {
+        let target = Target {
+            architecture,
+            object_format,
+        };
+        let assembly = compile_for_with_constants(target, PROGRAM, FRAME_LINKS).unwrap();
+        let code = code_at(&assembly, "CSYM(wasm_interpreter):\n");
+        let (entry_point, body) = code.split_once(".Lbody:\n").unwrap_or_else(|| panic!("{code}"));
+        assert!(entry_point.contains(links), "{entry_point}");
+        assert!(entry_point.ends_with(end_of_entry_point), "{entry_point}");
+        assert!(body.starts_with(start_of_body), "{body}");
+        // The body ends where the exit starts.
+        let table = "CSYM(wasm_interpreter_body):\n    .quad .Lbody\n    .quad .Lexit\n";
+        assert!(assembly.contains(table), "{assembly}");
+    }
+}
+
+#[test]
 fn makes_the_labels_inside_the_interpreter_alternate_entries_in_mach_o() {
     for architecture in [Architecture::Aarch64, Architecture::X86_64] {
         let target = |object_format| Target {
@@ -340,7 +382,7 @@ fn makes_the_labels_inside_the_interpreter_alternate_entries_in_mach_o() {
                 labels.push(label);
             }
         }
-        for label in ["asm_handler_Nop", "asm_handler_Nop_cold", ".Lexit"] {
+        for label in [".Lbody", "asm_handler_Nop", "asm_handler_Nop_cold", ".Lexit"] {
             assert!(labels.contains(&label), "{label} in {labels:?}");
         }
         // The symbol at the end of the interpreter is not part of it.
