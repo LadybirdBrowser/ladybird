@@ -2,7 +2,7 @@
 enum ScrollRestoration { "auto", "manual" };
 
 // https://html.spec.whatwg.org/multipage/history.html#the-history-interface
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface History {
     readonly attribute unsigned long length;
     [ImplementedAs=scroll_restoration] attribute ScrollRestoration scrollRestoration;

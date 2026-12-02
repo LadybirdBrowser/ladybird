@@ -322,6 +322,27 @@ pub(crate) fn can_have_its_url_rewritten(document: &CppDocument, target_url: &Ur
     unsafe { web_html_navigation_can_have_its_url_rewritten(document.as_ptr(), &raw const target_url) }
 }
 
+/// The URL and history update steps given the document and the URL, with the serialized data, if any, and the history
+/// handling of a push or a replace, https://html.spec.whatwg.org/multipage/browsing-the-web.html#url-and-history-update-steps
+pub(crate) fn perform_url_and_history_update_steps(
+    document: &CppDocument,
+    new_url: &Url,
+    serialized_data: Option<&[u8]>,
+    is_push: bool,
+) {
+    let new_url = RustUrl::from_url(new_url);
+    // SAFETY: The Document is live, and the URL and the serialized data are lent for the call.
+    unsafe {
+        web_html_navigation_perform_url_and_history_update_steps(
+            document.as_ptr(),
+            &raw const new_url,
+            serialized_data.is_some(),
+            ak::Span::new(serialized_data.unwrap_or_default()),
+            is_push,
+        );
+    }
+}
+
 /// StructuredSerializeForStorage of the state of a session history entry.
 pub(crate) fn structured_serialize_session_history_state(cx: &CallContext, value: Value) -> WebIdlResult<Vec<u8>> {
     // AD-HOC: The spec puts no limit on the state a session history entry holds. But a navigable's same-origin entries
@@ -1787,19 +1808,12 @@ impl Navigation {
                     //   destination's URL, with serializedData set to event's classic history API state and historyHandling set to
                     //   event's navigationType.
                     NavigationType::Push | NavigationType::Replace => {
-                        let destination_url = event.destination_object().raw_url();
-                        let destination_url = RustUrl::from_url(&destination_url);
-                        let classic_history_api_state = event.classic_history_api_state();
-                        // SAFETY: The Document is live, and the URL and the state are lent for the call.
-                        unsafe {
-                            web_html_navigation_perform_url_and_history_update_steps(
-                                document.as_ptr(),
-                                &raw const destination_url,
-                                classic_history_api_state.is_some(),
-                                ak::Span::new(classic_history_api_state.unwrap_or_default()),
-                                navigation_type == NavigationType::Push,
-                            );
-                        }
+                        perform_url_and_history_update_steps(
+                            &document,
+                            &event.destination_object().raw_url(),
+                            event.classic_history_api_state(),
+                            navigation_type == NavigationType::Push,
+                        );
                     }
 
                     // - "reload":
@@ -1915,7 +1929,7 @@ impl Navigation {
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#fire-a-push/replace/reload-navigate-event
     #[allow(clippy::too_many_arguments, reason = "these are the parameters of the algorithm")]
-    fn fire_a_push_replace_reload_navigate_event(
+    pub(crate) fn fire_a_push_replace_reload_navigate_event(
         &self,
         vm: &Vm,
         navigation_type: NavigationType,

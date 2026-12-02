@@ -886,10 +886,10 @@ void LocalNavigable::update_nonchanging_navigable_history_step_state(HistoryObje
         }
 
         // 2. Set document's history object's index to scriptHistoryIndex.
-        document->history()->m_index = script_history_index;
+        document->history()->set_index(script_history_index);
 
         // 3. Set document's history object's length to scriptHistoryLength.
-        document->history()->m_length = script_history_length;
+        document->history()->set_length(script_history_length);
 
         // 4. Increment completedNonchangingJobs.
         on_complete->function()();
@@ -2711,10 +2711,10 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
     auto history = active_document()->history();
 
     // 10. Let scriptHistoryIndex be history's index.
-    auto script_history_index = history->m_index;
+    auto script_history_index = history->index();
 
     // 11. Let scriptHistoryLength be history's length.
-    auto script_history_length = history->m_length;
+    auto script_history_length = history->length();
 
     // 12. If historyHandling is "push", then:
     if (history_handling == HistoryHandlingBehavior::Push) {
@@ -3251,10 +3251,10 @@ void perform_url_and_history_update_steps(DOM::Document& document, URL::URL new_
     // 7. If historyHandling is "push", then:
     if (history_handling == HistoryHandlingBehavior::Push) {
         // 1. Increment document's history object's index.
-        document.history()->m_index++;
+        document.history()->set_index(document.history()->index() + 1);
 
         // 2. Set document's history object's length to its index + 1.
-        document.history()->m_length = document.history()->m_index + 1;
+        document.history()->set_length(document.history()->index() + 1);
     }
 
     // 8. If serializedData is not null, then restore the history object state given document and newEntry.

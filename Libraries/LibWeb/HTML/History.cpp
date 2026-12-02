@@ -1,217 +1,116 @@
 /*
  * Copyright (c) 2021, Luke Wilde <lukew@serenityos.org>
  * Copyright (c) 2025, Sam Atkins <sam@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
-#include <LibWeb/HTML/LocalTraversableNavigable.h>
-#include <LibWeb/HTML/Navigation.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
-#include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWebCommon/HTML/URLRewriting.h>
+#include <LibWeb/Page/Page.h>
 
 namespace Web::HTML {
 
-GC_DEFINE_ALLOCATOR(History);
+extern "C" {
+// Defined in Bindings/Rust/src/html/history.rs.
+void* web_rust_history_create(JSVM*, DOM::Document*);
+u64 web_rust_history_index(void* history);
+void web_rust_history_set_index(void* history, u64);
+u64 web_rust_history_length(void* history);
+void web_rust_history_set_length(void* history, u64);
+JSValue web_rust_history_state(void* history);
+void web_rust_history_set_state(void* history, JSValue);
+
+// Called by Bindings/Rust/src/html/history.rs.
+Window* web_html_history_document_window(DOM::Document*);
+bool web_html_history_navigation_or_history_update_is_blocked(DOM::Document*);
+void web_html_history_reload(DOM::Document*);
+void web_html_history_traverse_the_history_by_delta(DOM::Document*, i32 delta);
+bool web_html_history_scroll_restoration_is_auto(DOM::Document*);
+void web_html_history_set_scroll_restoration(DOM::Document*, bool is_auto);
+}
+
+static void* to_abi(History const* history)
+{
+    return const_cast<History*>(history);
+}
 
 GC::Ref<History> History::create(DOM::Document& document)
 {
-    return GC::Heap::the().allocate<History>(document);
+    return *static_cast<History*>(web_rust_history_create(JS::HostABI::vm_to_abi(JS::VM::the()), &document));
 }
 
-History::History(DOM::Document& document)
-    : m_document(document)
+u64 History::index() const
 {
+    return web_rust_history_index(to_abi(this));
 }
 
-History::~History() = default;
-
-void History::visit_edges(GC::Cell::Visitor& visitor)
+void History::set_index(u64 index)
 {
-    Base::visit_edges(visitor);
-    visitor.visit(m_document);
-    visitor.visit(m_state);
+    web_rust_history_set_index(to_abi(this), index);
 }
 
-// https://html.spec.whatwg.org/multipage/history.html#dom-history-pushstate
-// The pushState(data, unused, url) method steps are to run the shared history push/replace state steps given this, data, url, and "push".
-WebIDL::ExceptionOr<void> History::push_state(JS::Realm& realm, JS::Value data, Utf16View, Optional<Utf16String> const& url)
+u64 History::length() const
 {
-    return shared_history_push_replace_state(realm, data, url, HistoryHandlingBehavior::Push);
+    return web_rust_history_length(to_abi(this));
 }
 
-// https://html.spec.whatwg.org/multipage/history.html#dom-history-replacestate
-// The replaceState(data, unused, url) method steps are to run the shared history push/replace state steps given this, data, url, and "replace".
-WebIDL::ExceptionOr<void> History::replace_state(JS::Realm& realm, JS::Value data, Utf16View, Optional<Utf16String> const& url)
+void History::set_length(u64 length)
 {
-    return shared_history_push_replace_state(realm, data, url, HistoryHandlingBehavior::Replace);
+    web_rust_history_set_length(to_abi(this), length);
 }
 
-// https://html.spec.whatwg.org/multipage/history.html#dom-history-length
-WebIDL::ExceptionOr<u64> History::length() const
+JS::Value History::state() const
 {
-    // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
-    if (!m_document->is_fully_active())
-        return WebIDL::SecurityError::create("Cannot perform length on a document that isn't fully active."_utf16);
-
-    // 2. Return this's length.
-    return m_length;
+    return JS::HostABI::value_from_abi(web_rust_history_state(to_abi(this)));
 }
 
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history-state
-WebIDL::ExceptionOr<JS::Value> History::state() const
+void History::set_state(JS::Value state)
 {
-    // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
-    if (!m_document->is_fully_active())
-        return WebIDL::SecurityError::create("Cannot perform state on a document that isn't fully active."_utf16);
-
-    // 2. Return this's state.
-    return m_state;
+    web_rust_history_set_state(to_abi(this), JS::HostABI::value_to_abi(state));
 }
 
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#delta-traverse
-WebIDL::ExceptionOr<void> History::delta_traverse(WebIDL::Long delta)
+Window* web_html_history_document_window(DOM::Document* document)
 {
-    // 1. Let document be history's relevant global object's associated Document.
-    auto& document = *m_document;
-
-    // 2. If document is not fully active, then throw a "SecurityError" DOMException.
-    if (!document.is_fully_active())
-        return WebIDL::SecurityError::create("Cannot perform go on a document that isn't fully active."_utf16);
-
-    // 3. If history's relevant global object's navigable's allowed to perform a navigation or history update returns
-    //    blocked, then return.
-    if (auto navigable = document.navigable(); navigable && navigable->allowed_to_perform_a_navigation_or_history_update() == LocalNavigable::NavigationOrHistoryUpdatePermission::Blocked)
-        return {};
-
-    // 4. If delta is 0, then reload document's node navigable, and return.
-    if (delta == 0) {
-        VERIFY(document.navigable());
-        document.navigable()->reload();
-        return {};
-    }
-
-    // 5. Traverse the history by a delta given document's node navigable's traversable navigable, delta, and with
-    //    sourceDocument set to document.
-    // NB: The UI process queues the operation on the traversable that hosts this page.
-    document.page().history_executor().traverse_the_history_by_delta(delta, document);
-
-    return {};
+    return document->window().ptr();
 }
 
-// https://html.spec.whatwg.org/multipage/history.html#dom-history-go
-WebIDL::ExceptionOr<void> History::go(WebIDL::Long delta = 0)
+bool web_html_history_navigation_or_history_update_is_blocked(DOM::Document* document)
 {
-    // The go(delta) method steps are to delta traverse this given delta.
-    return delta_traverse(delta);
+    auto navigable = document->navigable();
+    return navigable && navigable->allowed_to_perform_a_navigation_or_history_update() == LocalNavigable::NavigationOrHistoryUpdatePermission::Blocked;
 }
 
-// https://html.spec.whatwg.org/multipage/history.html#dom-history-back
-WebIDL::ExceptionOr<void> History::back()
+void web_html_history_reload(DOM::Document* document)
 {
-    // The back() method steps are to delta traverse this given −1.
-    return delta_traverse(-1);
+    VERIFY(document->navigable());
+    document->navigable()->reload();
 }
 
-// https://html.spec.whatwg.org/multipage/history.html#dom-history-forward
-WebIDL::ExceptionOr<void> History::forward()
+void web_html_history_traverse_the_history_by_delta(DOM::Document* document, i32 delta)
 {
-    // The forward() method steps are to delta traverse this given +1.
-    return delta_traverse(1);
+    document->page().history_executor().traverse_the_history_by_delta(delta, *document);
 }
 
-// https://html.spec.whatwg.org/multipage/history.html#shared-history-push/replace-state-steps
-WebIDL::ExceptionOr<void> History::shared_history_push_replace_state(JS::Realm& realm, JS::Value data, Optional<Utf16String> const& url, HistoryHandlingBehavior history_handling)
+bool web_html_history_scroll_restoration_is_auto(DOM::Document* document)
 {
-    // 1. Let document be history's relevant global object's associated Document.
-    auto& document = *m_document;
-
-    // 2. If document is not fully active, then throw a "SecurityError" DOMException.
-    if (!document.is_fully_active())
-        return WebIDL::SecurityError::create("Cannot perform pushState or replaceState on a document that isn't fully active."_utf16);
-
-    // 3. Let serializedData be StructuredSerializeForStorage(data). Rethrow any exceptions.
-    auto serialized_data = TRY(structured_serialize_session_history_state(realm.vm(), data));
-
-    // 4. Let newURL be document's URL.
-    auto new_url = document.url();
-
-    // 5. If url is not null or the empty string:
-    if (url.has_value() && !url->is_empty()) {
-        // 1. Set newURL to the result of encoding-parsing a URL given url, relative to the relevant settings object of
-        //    history.
-        auto parsed_url = document.relevant_settings_object().encoding_parse_url(url->utf16_view());
-
-        // 2. If newURL is failure, then throw a "SecurityError" DOMException.
-        if (!parsed_url.has_value())
-            return WebIDL::SecurityError::create("Cannot pushState or replaceState to incompatible URL"_utf16);
-        new_url = parsed_url.release_value();
-
-        // 3. If document cannot have its URL rewritten to newURL, then throw a "SecurityError" DOMException.
-        if (!can_have_its_url_rewritten(document.url(), new_url))
-            return WebIDL::SecurityError::create("Cannot pushState or replaceState to incompatible URL"_utf16);
-    }
-
-    // 6. If history's relevant global object's navigable's allowed to perform a navigation or history update returns
-    //    blocked, then return.
-    if (auto navigable = document.navigable(); navigable && navigable->allowed_to_perform_a_navigation_or_history_update() == LocalNavigable::NavigationOrHistoryUpdatePermission::Blocked)
-        return {};
-
-    // 7. Let navigation be history's relevant global object's navigation API.
-    auto navigation = document.window()->navigation();
-
-    // 8. Let continue be the result of firing a push/replace/reload navigate event at navigation
-    //    with navigationType set to historyHandling, isSameDocument set to true, destinationURL set to newURL,
-    //    and classicHistoryAPIState set to serializedData.
-    auto navigation_type = history_handling == HistoryHandlingBehavior::Push ? NavigationType::Push : NavigationType::Replace;
-    auto continue_ = navigation->fire_a_push_replace_reload_navigate_event(navigation_type, new_url, true, UserNavigationInvolvement::None, {}, {}, {}, serialized_data);
-    // 9. If continue is false, then return.
-    if (!continue_)
-        return {};
-
-    // 10. Run the URL and history update steps given document and newURL, with serializedData set to
-    //     serializedData and historyHandling set to historyHandling.
-    perform_url_and_history_update_steps(document, new_url, serialized_data, history_handling);
-
-    return {};
+    return document->navigable()->active_session_history_entry()->scroll_restoration_mode() == ScrollRestorationMode::Auto;
 }
 
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history-scroll-restoration
-WebIDL::ExceptionOr<Bindings::ScrollRestoration> History::scroll_restoration() const
+void web_html_history_set_scroll_restoration(DOM::Document* document, bool is_auto)
 {
-    // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
-    if (!m_document->is_fully_active())
-        return WebIDL::SecurityError::create("Cannot obtain scroll restoration mode for a document that isn't fully active."_utf16);
-
-    // 2. Return this's relevant global object's navigable's active session history entry's scroll restoration mode.
-    return m_document->navigable()->active_session_history_entry()->scroll_restoration_mode() == ScrollRestorationMode::Auto
-        ? Bindings::ScrollRestoration::Auto
-        : Bindings::ScrollRestoration::Manual;
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history-scroll-restoration
-WebIDL::ExceptionOr<void> History::set_scroll_restoration(Bindings::ScrollRestoration scroll_restoration)
-{
-    // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
-    if (!m_document->is_fully_active())
-        return WebIDL::SecurityError::create("Cannot set scroll restoration mode for a document that isn't fully active."_utf16);
-
-    // 2. Set this's relevant global object's navigable's active session history entry's scroll restoration mode to the given value.
-    auto navigable = m_document->navigable();
+    auto navigable = document->navigable();
     auto active_session_history_entry = navigable->active_session_history_entry();
-    active_session_history_entry->set_scroll_restoration_mode(scroll_restoration == Bindings::ScrollRestoration::Auto ? ScrollRestorationMode::Auto : ScrollRestorationMode::Manual);
+    active_session_history_entry->set_scroll_restoration_mode(is_auto ? ScrollRestorationMode::Auto : ScrollRestorationMode::Manual);
 
     navigable->page().client().page_did_update_session_history_entry_scroll_restoration_mode(navigable->id(), session_history_entry_identity(*active_session_history_entry), active_session_history_entry->scroll_restoration_mode());
-
-    return {};
 }
 
 }

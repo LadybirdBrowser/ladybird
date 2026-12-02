@@ -1,56 +1,40 @@
 /*
  * Copyright (c) 2021, Luke Wilde <lukew@serenityos.org>
  * Copyright (c) 2022, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
 #pragma once
 
+#include <LibGC/Ptr.h>
+#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/History.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/HTML/SessionHistoryEntry.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
-#include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
-#include <LibWebCommon/WebIDL/Types.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::HTML {
 
-class History final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(History, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(History);
+// https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-history-interface
+// The state of History and its algorithms are in Bindings/Rust/src/html/history.rs.
+class History final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(History, history)
 
 public:
     [[nodiscard]] static GC::Ref<History> create(DOM::Document&);
 
-    virtual ~History() override;
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-index
+    u64 index() const;
+    void set_index(u64);
 
-    WebIDL::ExceptionOr<void> push_state(JS::Realm&, JS::Value data, Utf16View unused, Optional<Utf16String> const& url = {});
-    WebIDL::ExceptionOr<void> replace_state(JS::Realm&, JS::Value data, Utf16View unused, Optional<Utf16String> const& url = {});
-    WebIDL::ExceptionOr<void> go(WebIDL::Long delta);
-    WebIDL::ExceptionOr<void> back();
-    WebIDL::ExceptionOr<void> forward();
-    WebIDL::ExceptionOr<u64> length() const;
-    WebIDL::ExceptionOr<Bindings::ScrollRestoration> scroll_restoration() const;
-    WebIDL::ExceptionOr<void> set_scroll_restoration(Bindings::ScrollRestoration);
-    WebIDL::ExceptionOr<JS::Value> state() const;
-    JS::Value const& state_value() const { return m_state; }
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-length
+    u64 length() const;
+    void set_length(u64);
 
-    u64 m_index { 0 };
-    u64 m_length { 0 };
-
-    void set_state(JS::Value s) { m_state = s; }
-
-private:
-    explicit History(DOM::Document&);
-
-    virtual void visit_edges(GC::Cell::Visitor&) override;
-    WebIDL::ExceptionOr<void> delta_traverse(WebIDL::Long delta);
-
-    WebIDL::ExceptionOr<void> shared_history_push_replace_state(JS::Realm&, JS::Value data, Optional<Utf16String> const& url, HistoryHandlingBehavior);
-
-    GC::Ref<DOM::Document> m_document;
-    JS::Value m_state { JS::js_null() };
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-state
+    JS::Value state() const;
+    void set_state(JS::Value);
 };
 
 }
