@@ -5,24 +5,55 @@
  */
 
 #include <AK/CharacterTypes.h>
+#include <AK/Optional.h>
 #include <AK/StringView.h>
 #include <LibCore/CrashReportData.h>
 
 namespace Core::CrashReportData {
 
+static bool is_path_separator(char ch)
+{
+    return ch == '/' || ch == '\\';
+}
+
+static bool path_starts_with(StringView path, StringView prefix)
+{
+    if (path.length() < prefix.length())
+        return false;
+    for (size_t i = 0; i < prefix.length(); ++i) {
+        if (path[i] != prefix[i] && !(is_path_separator(path[i]) && is_path_separator(prefix[i])))
+            return false;
+    }
+    return true;
+}
+
+static Optional<size_t> find_in_path(StringView path, StringView part)
+{
+    for (size_t i = 0; i + part.length() <= path.length(); ++i) {
+        if (path_starts_with(path.substring_view(i), part))
+            return i;
+    }
+    return {};
+}
+
 static StringView sanitize_source_location(StringView location)
 {
     constexpr StringView implementation_path { __FILE__, sizeof(__FILE__) - 1 };
     constexpr auto implementation_suffix = "Libraries/LibCore/CrashReportData.cpp"sv;
-    auto source_root = implementation_path.ends_with(implementation_suffix) ? implementation_path.substring_view(0, implementation_path.length() - implementation_suffix.length()) : StringView {};
+    StringView source_root;
+    if (implementation_path.length() >= implementation_suffix.length()) {
+        auto source_root_length = implementation_path.length() - implementation_suffix.length();
+        if (path_starts_with(implementation_path.substring_view(source_root_length), implementation_suffix))
+            source_root = implementation_path.substring_view(0, source_root_length);
+    }
     bool repository_location = false;
-    if (!source_root.is_empty() && location.starts_with(source_root)) {
+    if (!source_root.is_empty() && path_starts_with(location, source_root)) {
         location = location.substring_view(source_root.length());
         repository_location = true;
     }
     if (!repository_location) {
         for (auto prefix : { "AK/"sv, "Libraries/"sv, "Services/"sv, "Tests/"sv, "UI/"sv }) {
-            if (auto prefix_offset = location.find(prefix); prefix_offset.has_value()) {
+            if (auto prefix_offset = find_in_path(location, prefix); prefix_offset.has_value()) {
                 location = location.substring_view(*prefix_offset);
                 repository_location = true;
                 break;
@@ -53,12 +84,14 @@ Assertion sanitize_assertion(AK::AssertionFailureKind kind, char const* message)
         assertion.kind = 3;
         break;
     }
-    auto append = [&](StringView text) {
+    auto append = [&](StringView text, bool is_location = false) {
         for (auto ch : text) {
             if (assertion.length == assertion.message.size()) {
                 assertion.truncated = 1;
                 break;
             }
+            if (is_location && ch == '\\')
+                ch = '/';
             assertion.message[assertion.length++] = is_ascii_printable(ch) ? ch : '?';
         }
     };
@@ -78,7 +111,7 @@ Assertion sanitize_assertion(AK::AssertionFailureKind kind, char const* message)
         } else {
             auto location = text.substring_view(*location_separator + 4);
             location = sanitize_source_location(location);
-            append(location);
+            append(location, true);
         }
     }
     if (text.length() == maximum_message_length)
@@ -117,10 +150,12 @@ StringView sanitize_backtrace_symbol(StringView symbol)
 
 void describe_backtrace_frame(ReportFrame& frame, AK::AssertionBacktraceFrame const& resolved)
 {
-    auto append = [&](StringView text) {
+    auto append = [&](StringView text, bool is_location = false) {
         for (auto ch : text) {
             if (frame.description_length == frame.description.size())
                 break;
+            if (is_location && ch == '\\')
+                ch = '/';
             frame.description[frame.description_length++] = is_ascii_printable(ch) ? ch : '?';
         }
     };
@@ -138,7 +173,7 @@ void describe_backtrace_frame(ReportFrame& frame, AK::AssertionBacktraceFrame co
     append(sanitize_backtrace_symbol(resolved.symbol));
     if (!resolved.filename.is_empty() && resolved.filename.length() <= 8192) {
         append(" at "sv);
-        append(sanitize_source_location(resolved.filename));
+        append(sanitize_source_location(resolved.filename), true);
         if (resolved.line) {
             append(":"sv);
             append_number(resolved.line);
