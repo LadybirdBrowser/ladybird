@@ -30,6 +30,10 @@ impl AbortController {
         allocate(vm, |_| Self { signal })
     }
 
+    pub(crate) fn signal(&self) -> Ref<AbortSignal> {
+        self.signal
+    }
+
     pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<Ref<Self>> {
         Ok(Self::create(cx.vm()))
     }

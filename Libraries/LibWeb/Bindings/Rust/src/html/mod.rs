@@ -178,7 +178,21 @@ pub(crate) mod mime_type_array;
 #[cfg(not(test))]
 pub(crate) mod navigable;
 #[cfg(not(test))]
+pub(crate) mod navigate_event;
+#[cfg(not(test))]
+pub(crate) mod navigation;
+#[cfg(not(test))]
+pub(crate) mod navigation_activation;
+#[cfg(not(test))]
 pub(crate) mod navigation_current_entry_change_event;
+#[cfg(not(test))]
+pub(crate) mod navigation_destination;
+#[cfg(not(test))]
+pub(crate) mod navigation_history_entry;
+#[cfg(not(test))]
+pub(crate) mod navigation_precommit_controller;
+#[cfg(not(test))]
+pub(crate) mod navigation_transition;
 #[cfg(not(test))]
 pub(crate) mod navigation_type;
 #[cfg(not(test))]
@@ -211,6 +225,8 @@ pub(crate) mod promise_rejection_event;
 pub(crate) mod sanitizer;
 #[cfg(not(test))]
 pub(crate) mod sanitizer_configuration;
+#[cfg(not(test))]
+pub(crate) mod session_history_entry;
 #[cfg(not(test))]
 pub(crate) mod storage;
 #[cfg(not(test))]

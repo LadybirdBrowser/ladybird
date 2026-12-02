@@ -76,6 +76,7 @@ unsafe extern "C" {
         event: *mut c_void,
     ) -> bool;
     fn web_bindings_event_canceled(event: *mut c_void) -> bool;
+    fn web_bindings_event_set_canceled(event: *mut c_void);
     fn web_bindings_event_dispatched(event: *mut c_void) -> bool;
     fn web_bindings_event_type(event: *mut c_void) -> usize;
     fn web_bindings_event_is_trusted(event: *mut c_void) -> bool;
@@ -329,6 +330,12 @@ impl CppEvent {
     pub(crate) fn canceled(&self) -> bool {
         // SAFETY: The event is live.
         unsafe { web_bindings_event_canceled(self.as_ptr()) }
+    }
+
+    /// Sets the canceled flag, https://dom.spec.whatwg.org/#canceled-flag
+    pub(crate) fn set_canceled(&self) {
+        // SAFETY: The event is live.
+        unsafe { web_bindings_event_set_canceled(self.as_ptr()) };
     }
 
     /// https://dom.spec.whatwg.org/#dispatch-flag

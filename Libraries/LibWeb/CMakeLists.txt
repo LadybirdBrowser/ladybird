@@ -385,18 +385,11 @@ set(SOURCES
     HTML/Navigable.cpp
     HTML/NavigableContainer.cpp
     HTML/NavigateParams.cpp
-    HTML/NavigateEvent.cpp
     HTML/Navigation.cpp
-    HTML/NavigationActivation.cpp
-    HTML/NavigationCurrentEntryChangeEvent.cpp
-    HTML/NavigationDestination.cpp
-    HTML/NavigationHistoryEntry.cpp
     HTML/NavigationSourceSnapshot.cpp
     HTML/NavigationObserver.cpp
     HTML/NavigationParams.cpp
     HTML/NavigationParamsDescriptor.cpp
-    HTML/NavigationPrecommitController.cpp
-    HTML/NavigationTransition.cpp
     HTML/Navigator.cpp
     HTML/NavigatorBeacon.cpp
     HTML/NavigatorConcurrentHardware.cpp

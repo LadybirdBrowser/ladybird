@@ -1,0 +1,74 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! NavigationActivation, https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigationactivation
+
+use core::cell::Cell;
+
+use libjs_rust::api::{Trace, Vm};
+
+use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::{CallContext, WebIdlResult};
+use crate::html::navigation_history_entry::NavigationHistoryEntry;
+use crate::html::navigation_type::NavigationType;
+
+// https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigationactivation
+#[derive(Trace)]
+pub(crate) struct NavigationActivation {
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#nav-activation-old-entry
+    from: Cell<Option<Ref<NavigationHistoryEntry>>>,
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#nav-activation-new-entry
+    entry: Cell<Ref<NavigationHistoryEntry>>,
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#nav-activation-navigation-type
+    #[gc(untraced = "an enum holds no cells")]
+    navigation_type: Cell<NavigationType>,
+}
+
+impl Wrappable for NavigationActivation {}
+
+impl NavigationActivation {
+    pub(crate) fn create(
+        vm: &Vm,
+        from: Option<Ref<NavigationHistoryEntry>>,
+        entry: Ref<NavigationHistoryEntry>,
+        navigation_type: NavigationType,
+    ) -> Ref<Self> {
+        allocate(vm, |_| Self {
+            from: Cell::new(from),
+            entry: Cell::new(entry),
+            navigation_type: Cell::new(navigation_type),
+        })
+    }
+
+    pub(crate) fn set(
+        &self,
+        from: Option<Ref<NavigationHistoryEntry>>,
+        entry: Ref<NavigationHistoryEntry>,
+        navigation_type: NavigationType,
+    ) {
+        self.from.set(from);
+        self.entry.set(entry);
+        self.navigation_type.set(navigation_type);
+    }
+
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationactivation-from
+    pub(crate) fn from(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<NavigationHistoryEntry>>> {
+        // The from getter steps are to return this's old entry.
+        Ok(self.from.get())
+    }
+
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationactivation-entry
+    pub(crate) fn entry(&self, _: &mut CallContext) -> WebIdlResult<Ref<NavigationHistoryEntry>> {
+        // The entry getter steps are to return this's new entry.
+        Ok(self.entry.get())
+    }
+
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationactivation-navigationtype
+    pub(crate) fn navigation_type(&self, _: &mut CallContext) -> WebIdlResult<NavigationType> {
+        // The navigationType getter steps are to return this's navigation type.
+        Ok(self.navigation_type.get())
+    }
+}

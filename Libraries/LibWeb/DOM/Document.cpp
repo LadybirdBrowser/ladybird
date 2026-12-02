@@ -190,8 +190,6 @@
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Navigation.h>
-#include <LibWeb/HTML/NavigationActivation.h>
-#include <LibWeb/HTML/NavigationHistoryEntry.h>
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/Navigator.h>
 #include <LibWeb/HTML/Numbers.h>
@@ -1691,7 +1689,7 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
     // AD-HOC: Record that this document was an initial about:blank before document.open() cleared the flag, so the
     //         Navigation API can keep entries and events disabled.
     if (is_initial_about_blank())
-        HTML::relevant_window(*this).navigation()->set_was_initial_about_blank_opened(true);
+        HTML::relevant_window(*this).navigation()->set_was_initial_about_blank_opened();
 
     // 13. Set document's is initial about:blank to false.
     set_is_initial_about_blank(false);
@@ -7946,39 +7944,8 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
     //         NavigationActivation's entry attribute is not nullable. This matches Chrome and Safari.
     if (previous_entry_for_activation && navigation_type.has_value() && !navigation->has_entries_and_events_disabled()
         && (*navigation_type == HTML::NavigationType::Reload || previous_entry_for_activation->document_state()->document_id() != unique_id())) {
-        // 2. Let previousEntryIndex be the result of getting the navigation API entry index of previousEntryForActivation within navigation.
-        auto previous_entry_index = navigation->get_the_navigation_api_entry_index(*previous_entry_for_activation);
-
-        // 3. If previousEntryIndex is non-negative, then set activation's old entry to navigation's entry list[previousEntryIndex].
-        GC::Ptr<HTML::NavigationHistoryEntry> old_entry;
-        if (previous_entry_index >= 0) {
-            old_entry = navigation->entry_list()[previous_entry_index];
-        }
-        // 4. Otherwise, if all the following are true:
-        //    - navigationType is "replace";
-        //    - previousEntryForActivation's document state's origin is same origin with document's origin; and
-        //    - previousEntryForActivation's document's initial about:blank is false,
-        //    then set activation's old entry to a new NavigationHistoryEntry in navigation's relevant realm, whose
-        //    session history entry is previousEntryForActivation.
-        else if (auto previous_origin = previous_entry_for_activation->document_state()->origin();
-            *navigation_type == HTML::NavigationType::Replace
-            && previous_origin.has_value() && previous_origin->is_same_origin(origin())
-            && !previous_entry_for_activation_document_is_initial_about_blank) {
-            old_entry = HTML::NavigationHistoryEntry::create(HTML::relevant_window(*this), *previous_entry_for_activation);
-        }
-
-        // 1. If navigation's activation is null, then set navigation's activation to a new NavigationActivation object in navigation's relevant realm.
-        // 5. Set activation's new entry to navigation's current entry.
-        // 6. Set activation's navigation type to navigationType.
-        // NB: A NavigationActivation is created with its entries and navigation type, so the old entry is computed first.
-        auto current_entry = navigation->current_entry();
-        if (auto activation = navigation->activation()) {
-            activation->set_from(old_entry);
-            activation->set_entry(*current_entry);
-            activation->set_navigation_type(*navigation_type);
-        } else {
-            navigation->set_activation(HTML::NavigationActivation::create(old_entry, *current_entry, *navigation_type));
-        }
+        // NB: The navigation API runs the rest of these steps.
+        navigation->update_the_activation(*previous_entry_for_activation, *navigation_type, previous_entry_for_activation_document_is_initial_about_blank);
     }
 
     // 9. If documentIsNew is true, then:

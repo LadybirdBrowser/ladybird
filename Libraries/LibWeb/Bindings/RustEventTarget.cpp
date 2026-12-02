@@ -182,6 +182,7 @@ void web_bindings_event_set_is_trusted(DOM::Event*, bool is_trusted);
 bool web_bindings_dispatch_event(DOM::EventTarget*, DOM::Event*);
 bool web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(DOM::EventTarget*, DOM::Event*);
 bool web_bindings_event_canceled(DOM::Event*);
+void web_bindings_event_set_canceled(DOM::Event*);
 bool web_bindings_event_dispatched(DOM::Event*);
 FlatPtr web_bindings_event_type(DOM::Event const*);
 bool web_bindings_event_is_trusted(DOM::Event const*);
@@ -299,6 +300,11 @@ bool web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(DOM
 bool web_bindings_event_canceled(DOM::Event* event)
 {
     return event->cancelled();
+}
+
+void web_bindings_event_set_canceled(DOM::Event* event)
+{
+    event->set_cancelled(true);
 }
 
 bool web_bindings_event_dispatched(DOM::Event* event)

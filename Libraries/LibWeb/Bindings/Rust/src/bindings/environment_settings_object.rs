@@ -50,6 +50,12 @@ unsafe extern "C" {
         url: *mut c_void,
         on_url: unsafe extern "C" fn(*mut c_void, *const RustUrl),
     );
+    fn web_bindings_environment_settings_object_parse_url(
+        settings_object: *mut c_void,
+        url: usize,
+        parsed_url: *mut c_void,
+        on_url: unsafe extern "C" fn(*mut c_void, *const RustUrl),
+    );
     fn web_bindings_environment_settings_object_encoding_parse_url(
         settings_object: *mut c_void,
         url: usize,
@@ -188,6 +194,21 @@ impl CppEnvironmentSettingsObject {
     pub(crate) fn current_wall_time(&self) -> f64 {
         // SAFETY: The settings object is live.
         unsafe { web_bindings_environment_settings_object_current_wall_time(self.as_ptr()) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#parse-a-url
+    pub(crate) fn parse_url(&self, url: &Utf16String) -> Option<Url> {
+        let mut parsed_url = None;
+        // SAFETY: The settings object is live, the URL is lent for the call, and the parsed URL outlives it.
+        unsafe {
+            web_bindings_environment_settings_object_parse_url(
+                self.as_ptr(),
+                url.raw_identity(),
+                (&raw mut parsed_url).cast(),
+                on_url,
+            );
+        }
+        parsed_url
     }
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url
