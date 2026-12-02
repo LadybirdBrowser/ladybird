@@ -26,6 +26,7 @@ unsafe extern "C" {
     fn web_bindings_window_realm(window: *mut c_void) -> *mut c_void;
     fn web_bindings_window_page_id(window: *mut c_void) -> u64;
     fn web_bindings_window_pdf_viewer_supported(window: *mut c_void) -> bool;
+    fn web_bindings_window_has_sticky_activation(window: *mut c_void) -> bool;
     fn web_bindings_window_has_transient_activation(window: *mut c_void) -> bool;
     fn web_bindings_window_consume_user_activation(window: *mut c_void);
     fn web_bindings_window_give_transient_activation(window: *mut c_void);
@@ -168,6 +169,12 @@ impl CppWindow {
     pub(crate) fn pdf_viewer_supported(&self) -> bool {
         // SAFETY: The Window is live.
         unsafe { web_bindings_window_pdf_viewer_supported(self.0.as_ptr()) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
+    pub(crate) fn has_sticky_activation(&self) -> bool {
+        // SAFETY: The Window is live.
+        unsafe { web_bindings_window_has_sticky_activation(self.0.as_ptr()) }
     }
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation

@@ -123,6 +123,7 @@ DOM::Document* web_bindings_window_associated_document(HTML::Window*);
 JS::Realm* web_bindings_window_realm(HTML::Window*);
 u64 web_bindings_window_page_id(HTML::Window*);
 bool web_bindings_window_pdf_viewer_supported(HTML::Window*);
+bool web_bindings_window_has_sticky_activation(HTML::Window*);
 bool web_bindings_window_has_transient_activation(HTML::Window*);
 void web_bindings_window_consume_user_activation(HTML::Window*);
 void web_bindings_window_give_transient_activation(HTML::Window*);
@@ -354,6 +355,11 @@ u64 web_bindings_window_page_id(HTML::Window* window)
 bool web_bindings_window_pdf_viewer_supported(HTML::Window* window)
 {
     return window->page().pdf_viewer_supported();
+}
+
+bool web_bindings_window_has_sticky_activation(HTML::Window* window)
+{
+    return window->has_sticky_activation();
 }
 
 bool web_bindings_window_has_transient_activation(HTML::Window* window)

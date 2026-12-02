@@ -262,6 +262,8 @@ pub(crate) mod toggle_event;
 #[cfg(not(test))]
 pub(crate) mod track_event;
 #[cfg(not(test))]
+pub(crate) mod user_activation;
+#[cfg(not(test))]
 pub(crate) mod validity_state;
 #[cfg(not(test))]
 pub(crate) mod video_playback_quality;
