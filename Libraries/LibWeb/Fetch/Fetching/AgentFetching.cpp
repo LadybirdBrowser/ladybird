@@ -867,13 +867,13 @@ GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(JS::Realm& realm, I
     if (!request_client)
         return {};
 
-    auto request = request_client->adopt_request(transfer_lease.source_client_id, transfer_lease.source_request_id, Requests::RequestClient::TransferLease::Yes);
+    auto request = request_client->adopt_request(transfer_lease.source_client_id, transfer_lease.source_request_id, Requests::RequestClient::TransferLease::No);
     if (!request)
         return {};
 
     HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
-    // Only the bytes the navigation sniffs are delivered until it decides what the response becomes.
+    // No bytes are delivered until the document is created.
     auto body_pump = NetworkBodyPump::create(nullptr, Engine::FetchBodyDeliveryGate::NavigationHold::Held);
     body_pump->set_response(response);
 

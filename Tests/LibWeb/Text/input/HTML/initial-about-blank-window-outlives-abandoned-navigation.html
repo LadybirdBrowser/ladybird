@@ -16,23 +16,26 @@
             return url.href;
         };
 
-        // The child's body stalls after its first chunk, so the document the browser process creates for it on the
-        // response's headers waits to be made active until this page abandons it for a navigation that creates none.
         const child = await sameOrigin("child", {
             status: 200,
             headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
-            body: "<!DOCTYPE html>" + "<!-- " + "x".repeat(1000) + " -->",
+            body: "<!DOCTYPE html>",
+            wait_for_unblock: id,
         });
-        const stalledChild = `${child}?chunks=16&chunk_delay_ms=3000`;
         const noContent = await sameOrigin("no-content", { status: 204, headers: { "Cache-Control": "no-store" } });
 
-        // The poster is cross-site, so it runs in another process, and posts a BroadcastChannel message on request.
+        // The poster is cross-site, so it runs in another process, and posts a BroadcastChannel message or lets
+        // the server answer the child's request when told to.
         const posterURL = new URL(
             await server.createEcho("GET", "/poster", {
                 status: 200,
                 headers: { "Content-Type": "text/html" },
                 body: `<!DOCTYPE html><script>
-                    addEventListener("message", () => {
+                    addEventListener("message", event => {
+                        if (event.data === "unblock") {
+                            fetch("${server.baseURL}/unblock/${id}");
+                            return;
+                        }
                         new BroadcastChannel("channel-${id}").postMessage("hello");
                         parent.postMessage("posted", "*");
                     });
@@ -57,8 +60,12 @@
         const waitUntil = async condition => {
             while (!condition()) await new Promise(resolve => setTimeout(resolve, 10));
         };
-        frame.src = stalledChild;
-        await waitUntil(() => internals.hasPopulatedDocument(frame));
+        frame.src = child;
+        await server.waitForRequest(child);
+        poster.contentWindow.postMessage("unblock", "*");
+        // This page's thread stays busy, so the document the browser process creates for the child waits to be made
+        // active until this page abandons it for a navigation that creates none.
+        while (!internals.hasPopulatedDocument(frame)) {}
         frame.src = noContent;
         await waitUntil(() => !internals.hasPopulatedDocument(frame));
         println(`frame is still on its initial about:blank: ${frame.contentWindow.location.href}`);

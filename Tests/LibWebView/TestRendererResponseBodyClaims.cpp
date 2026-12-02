@@ -218,21 +218,6 @@ void load_page(WebView::HeadlessWebView& view, URL::URL const& url)
     view.on_load_finish = nullptr;
 }
 
-void expect_rejected(WebView::HeadlessWebView& view, StringView what, Function<void()> const& send)
-{
-    IGNORE_USE_IN_ESCAPING_LAMBDA Optional<WebView::ViewImplementation::WebContentCrashReason> crash_reason;
-    view.on_web_content_crashed = [&](auto reason) { crash_reason = reason; };
-
-    send();
-    Core::EventLoop::current().spin_until([&] { return crash_reason.has_value(); });
-    view.on_web_content_crashed = nullptr;
-
-    if (crash_reason != WebView::ViewImplementation::WebContentCrashReason::RejectedIPC) {
-        warnln("FAIL: {} was not rejected", what);
-        VERIFY_NOT_REACHED();
-    }
-}
-
 // A navigation of the view in which the test acts for the processes running it.
 class TestPopulation {
 public:
@@ -262,7 +247,6 @@ public:
         m_view.traversable().did_cancel_navigation(m_navigation_id);
         m_loader = nullptr;
     }
-    bool is_in_flight() const { return m_view.traversable().navigation_with_id(m_navigation_id) != nullptr; }
     Optional<Requests::Request::TeardownReason> fetch_teardown() const { return m_fetch_teardown; }
     Requests::RequestTransferLeaseKey transfer_lease() const { return m_loader->response_body_transfer_lease().value(); }
 
@@ -312,13 +296,6 @@ public:
         (void)m_loader->take_result();
     }
 
-    Optional<u64> report_download()
-    {
-        auto& stub = static_cast<WebContentClientStub&>(m_view.page().client());
-        auto lease = transfer_lease();
-        return stub.did_start_download(m_view.page().id(), m_view.traversable().id(), m_navigation_id, m_url, "response.bin"sv, s_response_body.length(), lease.source_client_id, lease.source_request_id, {}, {}).take_download_id();
-    }
-
 private:
     WebView::HeadlessWebView& m_view;
     URL::URL m_url;
@@ -338,7 +315,7 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     TestAdoption(Requests::RequestClient& client, Requests::RequestTransferLeaseKey lease)
-        : m_request(client.adopt_request(lease.source_client_id, lease.source_request_id, Requests::RequestClient::TransferLease::Yes).release_nonnull())
+        : m_request(client.adopt_request(lease.source_client_id, lease.source_request_id, Requests::RequestClient::TransferLease::No).release_nonnull())
     {
         m_request->set_body_delivery_paused(true);
         m_request->set_unbuffered_request_callbacks(
@@ -381,7 +358,6 @@ TEST_CASE(host_adopts_response_body_through_its_client_of_the_site)
     population.fetch_response_through(*fetching_client, top_level_site);
 
     population.hand_response_body_to(*view);
-    EXPECT_EQ(population.loader().response_body_adopter_client_id(), host_client->request_server_client_id());
 
     TestAdoption adoption { *host_client, population.transfer_lease() };
     EXPECT(adoption.succeeded());
@@ -412,7 +388,6 @@ TEST_CASE(host_without_a_client_of_the_site_adopts_response_body_through_its_cli
     population.move_response_body_to(*host_view);
 
     population.hand_response_body_to(*host_view);
-    EXPECT_EQ(population.loader().response_body_adopter_client_id(), host_client->request_server_client_id());
 
     TestAdoption adoption { *host_client, population.transfer_lease() };
     EXPECT(adoption.succeeded());
@@ -429,6 +404,7 @@ TEST_CASE(document_is_placed_with_the_headers_of_the_fetched_response)
     EXPECT(population.try_fetch_response_through(*fetching_client, {}, [](Web::HTML::NavigationPopulationResult& result) {
         auto& response = result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response;
         response.headers.append({ "Origin-Agent-Cluster"sv, "?1"sv });
+        result.response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string };
     }));
 
     auto document = population.loader().response_document();
@@ -479,56 +455,6 @@ TEST_CASE(response_body_taken_back_before_its_host_adopts_it_is_stopped)
     EXPECT(population.fetch_teardown() == Requests::Request::TeardownReason::Stopped);
 }
 
-// A process that reports a download of a response body handed to another process is terminated.
-TEST_CASE(download_of_response_body_handed_to_another_process_is_rejected)
-{
-    TestFixture fixture;
-    TestResponseServer server;
-    auto view = fixture.create_view();
-    auto host_view = fixture.create_view();
-
-    auto fetching_client = connect_navigation_client();
-    TestPopulation population { *view, server.unique_url() };
-    population.fetch_response_through(*fetching_client);
-    population.hand_response_body_to(*host_view);
-
-    expect_rejected(*view, "a download of a response body handed to another process"sv, [&] {
-        (void)population.report_download();
-    });
-}
-
-// A process reporting a download of a response body no client of it may adopt is refused, which ends the navigation, as
-// the process ends its side of it. The process is not at fault while the response body has no other recipient.
-TEST_CASE(download_of_response_body_with_no_client_recorded_is_refused)
-{
-    TestFixture fixture;
-    TestResponseServer server;
-    auto view = fixture.create_view();
-    auto fetching_client = connect_navigation_client();
-
-    auto expect_refused = [&](TestPopulation& population) {
-        EXPECT(!population.report_download().has_value());
-        EXPECT(!population.is_in_flight());
-        EXPECT(view->page().client().is_open());
-    };
-
-    // The UI process has handed the response body to no process.
-    TestPopulation population_before_handing_over { *view, server.unique_url() };
-    population_before_handing_over.fetch_response_through(*fetching_client);
-    population_before_handing_over.loader().choose_page_to_populate(view->page());
-    expect_refused(population_before_handing_over);
-
-    // The host has no client that may adopt the response body.
-    TestPopulation population_without_adopter { *view, server.unique_url() };
-    population_without_adopter.fetch_response_through(*fetching_client, "https://site-without-a-client.example"_utf16);
-    population_without_adopter.hand_response_body_to(*view);
-    EXPECT(!population_without_adopter.loader().response_body_adopter_client_id().has_value());
-    expect_refused(population_without_adopter);
-
-    // The navigation has ended.
-    expect_refused(population_without_adopter);
-}
-
 TEST_CASE(ui_process_downloads_an_attachment_from_the_fetching_clients_lease)
 {
     TestFixture fixture;
@@ -543,7 +469,7 @@ TEST_CASE(ui_process_downloads_an_attachment_from_the_fetching_clients_lease)
     }));
 
     FinishedDownloadRecorder recorder;
-    EXPECT(view->page().handle_navigation_response_as_a_download(population.loader()));
+    view->page().handle_navigation_response_as_a_download(population.loader());
     server.send_rest_of_last_response();
     Core::EventLoop::current().spin_until([&] { return recorder.finished().has_value(); });
     EXPECT_EQ(recorder.finished()->status, WebView::FileDownloader::DownloadStatus::Completed);
@@ -570,7 +496,7 @@ TEST_CASE(download_of_an_attachment_outlives_its_navigation)
     }));
 
     FinishedDownloadRecorder recorder;
-    EXPECT(view->page().handle_navigation_response_as_a_download(population.loader()));
+    view->page().handle_navigation_response_as_a_download(population.loader());
     population.drop_loader();
     IGNORE_USE_IN_ESCAPING_LAMBDA bool waited = false;
     auto timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(100), [&] { waited = true; });
@@ -601,7 +527,7 @@ TEST_CASE(response_body_of_a_download_that_fails_to_start_is_stopped)
         response.headers.append({ "Content-Disposition"sv, "attachment; filename=\"attachment.bin\""sv });
     }));
 
-    EXPECT(view->page().handle_navigation_response_as_a_download(population.loader()));
+    view->page().handle_navigation_response_as_a_download(population.loader());
     population.drop_loader();
     Core::EventLoop::current().spin_until([&] { return population.fetch_teardown().has_value(); });
     EXPECT(population.fetch_teardown() == Requests::Request::TeardownReason::Stopped);
@@ -621,49 +547,8 @@ TEST_CASE(sandboxed_navigable_does_not_download_an_attachment)
         navigation_params.final_sandboxing_flag_set = Web::HTML::SandboxingFlagSet::SandboxedDownloads;
     }));
 
-    EXPECT(view->page().handle_navigation_response_as_a_download(population.loader()));
+    view->page().handle_navigation_response_as_a_download(population.loader());
     population.drop_loader();
     Core::EventLoop::current().spin_until([&] { return population.fetch_teardown().has_value(); });
     EXPECT(population.fetch_teardown() == Requests::Request::TeardownReason::Stopped);
-}
-
-// A renderer whose connection to RequestServer was replaced keeps the earlier connection until it closes it. The UI
-// process takes a download from that connection, whether or not it has adopted the response body.
-TEST_CASE(download_from_a_replaced_connection_that_is_still_open)
-{
-    TestFixture fixture;
-    MUST(Core::Environment::set("XDG_DOWNLOAD_DIR"sv, fixture.directory(), Core::Environment::Overwrite::Yes));
-
-    for (bool host_adopted : { true, false }) {
-        TestResponseServer server;
-        auto view = fixture.create_view();
-
-        auto host_client = connect_client(*view);
-        TestPopulation population { *view, server.unique_url() };
-        population.fetch_response_through(*connect_navigation_client());
-        population.hand_response_body_to(*view);
-        EXPECT_EQ(population.loader().response_body_adopter_client_id(), host_client->request_server_client_id());
-
-        OwnPtr<TestAdoption> adoption;
-        if (host_adopted) {
-            adoption = make<TestAdoption>(*host_client, population.transfer_lease());
-            EXPECT(adoption->succeeded());
-        }
-
-        auto later_client = connect_client(*view);
-
-        FinishedDownloadRecorder recorder;
-        auto download_id = population.report_download();
-        VERIFY(download_id.has_value());
-        EXPECT(!population.is_in_flight());
-
-        server.send_rest_of_last_response();
-        Core::EventLoop::current().spin_until([&] { return recorder.finished().has_value(); });
-        EXPECT_EQ(recorder.finished()->status, WebView::FileDownloader::DownloadStatus::Completed);
-
-        auto file = MUST(Core::File::open(recorder.finished()->destination.string(), Core::File::OpenMode::Read));
-        auto contents = MUST(file->read_until_eof());
-        EXPECT_EQ(StringView { contents }, s_response_body);
-        EXPECT(host_client->is_open());
-    }
 }

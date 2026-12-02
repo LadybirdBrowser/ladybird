@@ -237,6 +237,47 @@ ErrorOr<Web::HTML::NavigationPopulationRequest> decode(Decoder& decoder)
 }
 
 template<>
+ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationResponseLoadsADocument const& handling)
+{
+    TRY(encoder.encode(handling.algorithm));
+    TRY(encoder.encode(handling.type));
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::NavigationResponseLoadsADocument> decode(Decoder& decoder)
+{
+    return Web::HTML::NavigationResponseLoadsADocument {
+        .algorithm = TRY(decoder.decode<Web::HTML::DocumentLoadingAlgorithm>()),
+        .type = TRY(decoder.decode<String>()),
+    };
+}
+
+template<>
+ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseHandledAsADownload const&)
+{
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::NavigationResponseHandledAsADownload> decode(Decoder&)
+{
+    return Web::HTML::NavigationResponseHandledAsADownload {};
+}
+
+template<>
+ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseCreatesAnHTTPErrorPage const&)
+{
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::NavigationResponseCreatesAnHTTPErrorPage> decode(Decoder&)
+{
+    return Web::HTML::NavigationResponseCreatesAnHTTPErrorPage {};
+}
+
+template<>
 ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationPopulationResult const& result)
 {
     TRY(encoder.encode(result.navigation_params));
@@ -249,7 +290,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationPopulationResult con
     TRY(encoder.encode(result.inline_content_origin));
     TRY(encoder.encode(result.pdf_viewer_origin));
     TRY(encoder.encode(result.document_id));
-    TRY(encoder.encode(result.response_handled_as_a_download));
+    TRY(encoder.encode(result.response_handling));
     return {};
 }
 
@@ -267,7 +308,7 @@ ErrorOr<Web::HTML::NavigationPopulationResult> decode(Decoder& decoder)
         .inline_content_origin = TRY(decoder.decode<Optional<URL::Origin>>()),
         .pdf_viewer_origin = TRY(decoder.decode<Optional<URL::Origin>>()),
         .document_id = TRY(decoder.decode<Optional<Web::HTML::CrossProcessId>>()),
-        .response_handled_as_a_download = TRY(decoder.decode<bool>()),
+        .response_handling = TRY(decoder.decode<Web::HTML::NavigationResponseHandling>()),
     };
 }
 

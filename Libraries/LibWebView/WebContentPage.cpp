@@ -3545,12 +3545,13 @@ Messages::WebContentClient::DidStartDownloadWithoutRequestResponse WebContentPag
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
-bool WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& loader)
+void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& loader)
 {
-    if (!loader.response_is_handled_as_a_download())
-        return false;
     auto const& navigation_params = loader.result().navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
     auto const& response = navigation_params.response;
+    // NB: Handling a response with a null body as a download downloads nothing.
+    if (response.body.has<Empty>())
+        return;
     auto header_list = HTTP::HeaderList::create(response.headers);
 
     auto response_url = response.url_list.is_empty() ? loader.request().history_entry.url : response.url_list.last();
@@ -3578,7 +3579,7 @@ bool WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
     //       5. If sourceAllowsDownloading, targetAllowsDownloading, and uaAllowsDownloading are true, then:
     if (!source_allows_downloading || !target_allows_downloading) {
         report_download_finished(0, nullptr, "Navigation download was rejected"sv);
-        return true;
+        return;
     }
 
     //          1. Handle as a download navigationParams's response with navigable and navigationId.
@@ -3586,14 +3587,14 @@ bool WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
     auto destination = choose_download_destination_or_report_error(response_url, suggested_filename);
     if (!destination.has_value()) {
         report_download_finished(0, nullptr, "Download destination was not selected"sv);
-        return true;
+        return;
     }
     auto& file_downloader = Application::the().file_downloader();
     if (auto const* body = response.body.get_pointer<ByteBuffer>()) {
         auto download_id = file_downloader.start_download(client().is_private(), response_url, destination.release_value(), body->size());
         if (!is_download_in_progress(file_downloader, download_id)) {
             report_download_finished(0, nullptr, "Navigation download failed"sv);
-            return true;
+            return;
         }
         file_downloader.append_download_data(download_id, body->bytes());
         file_downloader.finish_download(download_id);
@@ -3603,90 +3604,19 @@ bool WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
             return;
         }
         report_download_finished(body->size(), nullptr, {});
-        return true;
+        return;
     }
     auto body = loader.response_body_for_a_download();
     if (!body.has_value()) {
         report_download_finished(0, nullptr, "Navigation response is no longer available for download"sv);
-        return true;
+        return;
     }
-    auto download_id = file_downloader.adopt_download(client().is_private(), response_url, destination.release_value(), Web::response_content_length(*header_list), body->same_site_context, body->transfer_lease.source_client_id, body->transfer_lease.source_request_id, body->owner_client_id, {}, move(report_download_finished));
+    auto download_id = file_downloader.adopt_download(client().is_private(), response_url, destination.release_value(), Web::response_content_length(*header_list), body->same_site_context, body->transfer_lease.source_client_id, body->transfer_lease.source_request_id, body->owner_client_id, move(report_download_finished));
     // NB: A download that failed before adopting the response body leaves the loader to stop it.
     if (is_download_in_progress(file_downloader, download_id))
         loader.did_hand_response_body_to_a_download();
 
     //       6. Set saveExtraDocumentState to false.
-    return true;
-}
-
-Messages::WebContentClient::DidStartDownloadResponse WebContentPage::did_start_download(Web::HTML::CrossProcessId navigable_id, Optional<Utf16String> navigation_id, URL::URL url, ByteString suggested_filename, Optional<u64> total_size, int request_server_client_id, u64 request_server_request_id, ByteBuffer initial_data, JsonValue network_response)
-{
-    // A download taking over an in-flight population's response body ends that navigation without a document;
-    // the reporting process ends its side when its population output says the download was handled. The body
-    // identifiers preserve the original RequestServer transfer lease, so only the process and navigation that
-    // received that response may claim it, and only while its population is in flight.
-    FileDownloader::ResponseFinished on_response_finished;
-    Optional<int> owner_client_id;
-    HTTP::Cookie::SameSiteContext same_site_context;
-    if (auto navigable = traversable().top_level_traversable().find(navigable_id); navigable.has_value()) {
-        auto ongoing_navigation = navigation_id.has_value() ? navigable->navigation_with_id(*navigation_id) : nullptr;
-        bool names_in_flight_response_body = ongoing_navigation
-            && ongoing_navigation->state.has<CanonicalNavigation::Populating>()
-            && ongoing_navigation->loader()->response_body_matches(request_server_client_id, request_server_request_id);
-        if (names_in_flight_response_body && ongoing_navigation->loader()->response_body_was_handed_to_another_process(client())) {
-            client().did_misbehave("did_start_download"sv, "response body handed to another process"sv);
-            return { Optional<u64> {} };
-        }
-
-        bool owns_navigation = ongoing_navigation
-            && ongoing_navigation->state.has<CanonicalNavigation::Populating>()
-            && ongoing_navigation->host() == this;
-        // The active host can report a response after navigation is canceled, so BiDi still needs its terminal error.
-        if (!owns_navigation && !traversable().hosts(*navigable, *this))
-            return { Optional<u64> {} };
-
-        if (auto* bidi = WebDriverBiDi::the();
-            bidi && network_response.is_object()) {
-            on_response_finished = [weak_bidi = bidi->make_weak_ptr(),
-                                       context = WebDriverBiDi::navigable_id(*navigable),
-                                       metadata = network_response.as_object()](
-                                       u64 decoded_size,
-                                       Requests::RequestTimingInfo const* timing,
-                                       Optional<StringView> error) {
-                if (weak_bidi)
-                    weak_bidi->navigation_response_finished(context, metadata, decoded_size,
-                        timing, error);
-            };
-        }
-        if (owns_navigation && names_in_flight_response_body) {
-            owner_client_id = ongoing_navigation->loader()->response_body_adopter_client_id();
-            same_site_context = ongoing_navigation->loader()->same_site_context();
-            navigable->did_cancel_navigation(*navigation_id);
-        }
-    }
-    if (!owner_client_id.has_value()) {
-        if (on_response_finished)
-            on_response_finished(
-                0, nullptr,
-                "Navigation response is no longer available for download"sv);
-        return { Optional<u64> {} };
-    }
-
-    auto destination = choose_download_destination_or_report_error(url, suggested_filename);
-    if (!destination.has_value()) {
-        if (on_response_finished)
-            on_response_finished(0, nullptr,
-                "Download destination was not selected"sv);
-        return { Optional<u64> {} };
-    }
-
-    auto& file_downloader = Application::the().file_downloader();
-    auto download_id = file_downloader.adopt_download(client().is_private(), url, destination.release_value(), total_size, same_site_context, request_server_client_id, request_server_request_id, *owner_client_id, initial_data.bytes(),
-        move(on_response_finished));
-    if (!is_download_in_progress(file_downloader, download_id))
-        return { Optional<u64> {} };
-
-    return { download_id };
 }
 
 void WebContentPage::did_receive_download_data(u64 download_id, ByteBuffer data)
