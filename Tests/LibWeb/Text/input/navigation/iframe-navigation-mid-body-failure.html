@@ -1,9 +1,7 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    // A navigation response that dies mid-body must not satisfy the MIME-sniff wait with its
-    // partial bytes: no document may be created from the truncated body, and the navigation
-    // settles without one.
+    // A document created before its response's body arrives still loads the bytes that arrived when the body dies.
 
     // Runs on a hostname of its own, in a process apart from the test page.
     async function checkFailedNavigationSettles(urls) {
@@ -39,8 +37,7 @@
         const initial = countBodyCells();
 
         const frame = document.createElement("iframe");
-        let loaded = false;
-        frame.addEventListener("load", () => (loaded = true));
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
         frame.src = urls.failing;
         document.body.append(frame);
 
@@ -55,10 +52,21 @@
         }
         await fetch(urls.unblock);
 
+        // The parser is waiting for the script when the body has died.
+        const parseDeadline = performance.now() + 10000;
+        while (frame.contentDocument?.querySelector("script") == null) {
+            if (performance.now() > parseDeadline) {
+                println("partial body was never parsed");
+                return output;
+            }
+            await sleep(10);
+        }
+        await fetch(urls.unblockScript);
+        await loaded;
+
         println(`body of the failed navigation: ${await waitForRelease(initial)}`);
-        println(`iframe produced a document from the partial body: ${loaded}`);
-        const stayed = frame.contentDocument !== null && frame.contentDocument.querySelector("#partial") === null;
-        println(`iframe stayed on its initial document: ${stayed}`);
+        println(`iframe loaded the partial body: ${frame.contentDocument.querySelector("#partial") !== null}`);
+        println(`script of the partial body ran: ${frame.contentWindow.scriptRan === true}`);
         return output;
     }
 
@@ -67,6 +75,14 @@
         const server = httpTestServer();
 
         const token = `mid-body-failure-${crypto.randomUUID()}`;
+        const scriptToken = `mid-body-failure-script-${crypto.randomUUID()}`;
+        const script = new URL(await server.createEcho("GET", `/mid-body-failure-script-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/javascript" },
+            body: "window.scriptRan = true;",
+            wait_for_unblock: scriptToken,
+        }));
+        const partialBody = `<!DOCTYPE html><span id='partial'>partial</span><script src='${script.pathname}'><\/script>`;
         const failing = new URL(await server.createEcho("GET", `/mid-body-navigation-failure-${crypto.randomUUID()}`, {
             status: 200,
             headers: {
@@ -74,13 +90,15 @@
                 "Content-Length": "100000",
                 "Content-Type": "text/html",
             },
-            body: "<!DOCTYPE html><span id='partial'>partial</span>" + "x".repeat(967),
+            body: partialBody.padEnd(1015, "x"),
         }));
         failing.hostname = hostname;
         failing.search = `?chunks=512,503&chunk_unblock_tokens=${token}`;
         const unblock = new URL(`/unblock/${token}`, failing);
 
-        const urls = { failing: failing.href, unblock: unblock.href };
+        const unblockScript = new URL(`/unblock/${scriptToken}`, failing);
+
+        const urls = { failing: failing.href, unblock: unblock.href, unblockScript: unblockScript.href };
         const checker = new URL(await server.createEcho("GET", `/mid-body-failure-checker-${crypto.randomUUID()}`, {
             status: 200,
             headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },

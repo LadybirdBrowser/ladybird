@@ -9,11 +9,13 @@
 #include <AK/Optional.h>
 #include <AK/String.h>
 #include <AK/Utf16String.h>
+#include <AK/Variant.h>
 #include <LibGC/Forward.h>
 #include <LibIPC/Forward.h>
 #include <LibWebCommon/Bindings/Navigation.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/NavigationType.h>
 #include <LibWebCommon/Export.h>
+#include <LibWebCommon/HTML/DocumentLoading.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HTML/NavigationSourceSnapshot.h>
 #include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
@@ -62,6 +64,17 @@ struct NavigationPopulationRequest {
     Bindings::NavigationTimingType navigation_timing_type;
 };
 
+struct NavigationResponseLoadsADocument {
+    DocumentLoadingAlgorithm algorithm;
+    String type;
+};
+
+struct NavigationResponseHandledAsADownload { };
+
+struct NavigationResponseCreatesAnHTTPErrorPage { };
+
+using NavigationResponseHandling = Variant<Empty, NavigationResponseLoadsADocument, NavigationResponseHandledAsADownload, NavigationResponseCreatesAnHTTPErrorPage>;
+
 // The result of running population through step 4. The UI process applies the redirect
 // mutations to its pending entry before selecting the process that will run step 5.
 struct NavigationPopulationResult {
@@ -77,7 +90,7 @@ struct NavigationPopulationResult {
     // The origin the UI process gives the PDF viewer, if the process creating the document shows the response in it.
     Optional<URL::Origin> pdf_viewer_origin {};
     Optional<CrossProcessId> document_id {};
-    bool response_handled_as_a_download { false };
+    NavigationResponseHandling response_handling {};
 };
 
 struct HistoryNavigationPopulation {
@@ -105,6 +118,24 @@ template<>
 WEBCOMMON_API ErrorOr<Web::HTML::NavigationPopulationRequest> decode(Decoder&);
 
 template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseLoadsADocument const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::HTML::NavigationResponseLoadsADocument> decode(Decoder&);
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseHandledAsADownload const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::HTML::NavigationResponseHandledAsADownload> decode(Decoder&);
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseCreatesAnHTTPErrorPage const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::HTML::NavigationResponseCreatesAnHTTPErrorPage> decode(Decoder&);
+
+template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationPopulationResult const&);
 
 template<>
@@ -119,3 +150,4 @@ WEBCOMMON_API ErrorOr<Web::HTML::HistoryNavigationPopulation> decode(Decoder&);
 }
 
 GC_UNTRACED_CAPTURE(Web::HTML::NavigationPopulationRequest);
+GC_UNTRACED_CAPTURE(Web::HTML::NavigationResponseHandling);

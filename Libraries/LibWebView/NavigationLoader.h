@@ -80,7 +80,6 @@ public:
         bool requests_oac { false };
     };
     Optional<ResponseDocument> response_document() const;
-    bool response_is_handled_as_a_download() const;
     void set_document(CanonicalDocument const&, CanonicalNavigable const&);
 
     using PopulationCompletionSteps = Function<void(RefPtr<WebContentPage>)>;
@@ -109,7 +108,6 @@ public:
         HTTP::Cookie::SameSiteContext same_site_context;
     };
     Optional<ResponseBodyForDownload> response_body_for_a_download() const;
-    HTTP::Cookie::SameSiteContext same_site_context() const { return m_same_site_context; }
     // The end of the response's WebDriver BiDi events, which the caller takes over reporting.
     struct WebDriverBiDiResponseEnd {
         String context;
@@ -124,14 +122,10 @@ public:
     void check_whether_the_response_creates_its_document(CanonicalNavigable const&, NavigationResponseViolationReporter const&);
     // Moves the response to the document host's RequestServer for its top-level site, if different.
     void move_response_body_to(RequestServerSiteBindings const& host_bindings, Function<void(bool)> completion_steps);
-    bool response_body_matches(int request_server_client_id, u64 request_server_request_id) const;
     Optional<Requests::RequestTransferLeaseKey> const& response_body_transfer_lease() const { return m_response_body_transfer_lease; }
     // The host may adopt the response body once. The steps run once RequestServer has answered, or at once if there is
     // nothing to designate, and get false if RequestServer refused the host.
     void let_host_adopt_response_body(WebContentPage const& host, Function<void(bool)> steps);
-    bool response_body_was_handed_to_another_process(WebContentClient const&) const;
-    // The host's client that RequestServer was told may adopt the response body.
-    Optional<int> response_body_adopter_client_id() const { return m_response_body_adopter_client_id; }
     Web::HTML::NavigationPopulationRequest const& request() const { return m_request; }
     Web::HTML::NavigationPopulationResult const& result() const;
     Web::HTML::NavigationPopulationResult take_result();
@@ -140,6 +134,14 @@ public:
 private:
     explicit NavigationLoader(Web::HTML::NavigationPopulationRequest);
 
+    struct ResponseBodyBytesToRead {
+        u32 byte_count { 0 };
+    };
+    Variant<Web::HTML::NavigationResponseHandling, ResponseBodyBytesToRead> determine_response_handling(Optional<ReadonlyBytes> resource_header) const;
+    void decide_response_handling();
+    bool is_no_longer_the_ongoing_navigation() const;
+    void end_population_before_deciding_response_handling();
+    void did_decide_response_handling(Web::HTML::NavigationResponseHandling);
     bool response_may_be_shown_in_the_pdf_viewer() const;
     void did_acquire(bool succeeded);
     void set_response_body_callbacks(Requests::Request&);
@@ -162,8 +164,6 @@ private:
     // The top-level site of the document the response creates.
     Optional<Utf16String> m_top_level_site;
     bool m_response_body_was_handed_off { false };
-    WeakPtr<WebContentClient> m_response_body_host;
-    Optional<int> m_response_body_adopter_client_id;
     Function<void(bool)> m_completion_steps;
     Function<void(bool)> m_steps_after_adopter_designation;
     RefPtr<NavigationParamsCreation> m_navigation_params_creation;

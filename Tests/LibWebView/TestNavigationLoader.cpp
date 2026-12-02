@@ -38,6 +38,7 @@ TEST_CASE(response_document_uses_history_entry_url_when_response_url_list_is_emp
         .redirected_url = {},
         .classic_history_api_state = {},
         .replacement_document_state = {},
+        .response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string },
     };
     loader->did_finish_navigation_params_creation(move(population_result), {});
 
@@ -61,6 +62,7 @@ TEST_CASE(response_document_uses_last_response_url_after_redirects)
         .redirected_url = {},
         .classic_history_api_state = {},
         .replacement_document_state = {},
+        .response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string },
     };
     loader->did_finish_navigation_params_creation(move(population_result), {});
 
@@ -86,6 +88,7 @@ TEST_CASE(response_document_keeps_the_opaque_origin_its_navigation_params_were_c
         .redirected_url = {},
         .classic_history_api_state = {},
         .replacement_document_state = {},
+        .response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string },
     };
     loader->did_finish_navigation_params_creation(move(population_result), {});
 

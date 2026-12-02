@@ -494,6 +494,7 @@ TEST_CASE(the_window_of_a_fetched_document_takes_the_navigations_reserved_enviro
     auto reserved_environment_id = params->reserved_environment->id;
 
     auto loader = WebView::NavigationLoader::create(population_request(traversable, "http://a.test/"sv));
+    results[0].response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string };
     loader->did_finish_navigation_params_creation(move(results[0]), {});
     auto response_document = loader->response_document();
     VERIFY(response_document.has_value());
@@ -703,6 +704,7 @@ TEST_CASE(a_srcdoc_documents_window_id_is_given_without_a_reserved_environment)
     spin_until([&] { return results.size() == 1; });
 
     auto loader = WebView::NavigationLoader::create(request);
+    results[0].response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string };
     loader->did_finish_navigation_params_creation(move(results[0]), {});
     auto response_document = loader->response_document();
     VERIFY(response_document.has_value());

@@ -286,8 +286,7 @@ void FileDownloader::follow_download_redirect(u64 download_id, HTTP::HeaderList 
     start_download_request(download_id, redirect_url.release_value());
 }
 
-u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, ReadonlyBytes initial_data,
-    ResponseFinished on_response_finished)
+u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, ResponseFinished on_response_finished)
 {
     ScopeGuard report_failure = [&] {
         if (on_response_finished)
@@ -302,13 +301,6 @@ u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, Le
     active->effective_url = url;
     active->can_issue_own_requests = true;
     active->same_site_context = same_site_context;
-
-    if (!initial_data.is_empty()) {
-        append_download_data(download_id, initial_data);
-        auto download = this->download(download_id);
-        if (!download.has_value() || download->status != DownloadStatus::InProgress)
-            return download_id;
-    }
 
     // The response lives in the RequestServer of its owner.
     RefPtr<Requests::Request> request;
