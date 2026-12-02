@@ -6,9 +6,12 @@
 
 #include <LibTest/TestCase.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/TabBar.h>
 
+#include <QAbstractAnimation>
 #include <QCoreApplication>
+#include <QMouseEvent>
 #include <QWheelEvent>
 
 static void populate_tab_bar(Ladybird::TabBar& bar, int tab_count)
@@ -72,4 +75,65 @@ TEST_CASE(minimum_width_preset_determines_whether_horizontal_tabs_fit_in_the_str
     bar.set_horizontal_tab_min_width_preset(WebView::HorizontalTabMinWidthPreset::Small);
     EXPECT(bar.tabRect(5).right() < bar.width());
     EXPECT_EQ(tab_at_position(bar, { bar.width() - 20, bar.height() / 2 }), "5"_string);
+}
+
+TEST_CASE(horizontal_wheel_ticks_retarget_the_pending_destination)
+{
+    if (Ladybird::SystemAppearance::prefers_reduced_motion())
+        return;
+
+    Ladybird::TabBar bar(nullptr);
+    populate_tab_bar(bar, 6);
+    bar.set_horizontal_tab_min_width_preset(WebView::HorizontalTabMinWidthPreset::Medium);
+
+    auto position = bar.tabRect(0).center();
+    for (int angle_delta : { -120, -120, 120 }) {
+        QWheelEvent wheel_event(position, bar.mapToGlobal(position), {}, { 0, angle_delta }, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(&bar, &wheel_event);
+        EXPECT(wheel_event.isAccepted());
+    }
+    EXPECT_EQ(tab_at_position(bar, position), "0"_string);
+
+    auto advance_animations_to = [&](int milliseconds) {
+        for (auto* animation : bar.findChildren<QAbstractAnimation*>()) {
+            if (animation->state() == QAbstractAnimation::Running)
+                animation->setCurrentTime(milliseconds);
+        }
+    };
+    advance_animations_to(100);
+    EXPECT_EQ(tab_at_position(bar, { bar.tabRect(0).right(), position.y() }), "1"_string);
+    EXPECT_EQ(tab_at_position(bar, position), "0"_string);
+    advance_animations_to(400);
+    EXPECT_EQ(tab_at_position(bar, position), "1"_string);
+    EXPECT_EQ(bar.currentIndex(), 0);
+}
+
+TEST_CASE(pressing_a_tab_close_button_stops_wheel_scrolling)
+{
+    if (Ladybird::SystemAppearance::prefers_reduced_motion())
+        return;
+
+    Ladybird::TabBar bar(nullptr);
+    populate_tab_bar(bar, 6);
+
+    auto* close_button = new Ladybird::TabBarButton({}, Ladybird::TabBarButton::Role::Close);
+    bar.set_tab_close_button(2, close_button);
+    bar.set_horizontal_tab_min_width_preset(WebView::HorizontalTabMinWidthPreset::Medium);
+    EXPECT(close_button->isVisible());
+
+    auto button_position = close_button->rect().center();
+    auto global_position = close_button->mapToGlobal(button_position);
+    QWheelEvent wheel_event(bar.mapFromGlobal(global_position), global_position, {}, { 0, -120 }, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(&bar, &wheel_event);
+    EXPECT(wheel_event.isAccepted());
+
+    QMouseEvent press(QEvent::MouseButtonPress, button_position, global_position, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(close_button, &press);
+    EXPECT(close_button->isDown());
+    for (auto* animation : bar.findChildren<QAbstractAnimation*>()) {
+        if (animation->state() == QAbstractAnimation::Running)
+            animation->setCurrentTime(400);
+    }
+
+    EXPECT(close_button->mapToGlobal(button_position) == global_position);
 }
