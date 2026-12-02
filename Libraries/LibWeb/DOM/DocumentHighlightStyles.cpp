@@ -298,13 +298,16 @@ void Document::update_highlight_style_observability(CSS::PseudoElement pseudo_el
     if (!state.needs_update)
         return;
 
+    bool was_observable = state.observable;
     if (pseudo_element == CSS::PseudoElement::Highlight) {
         Vector<CSS::StyleNodeID> style_nodes;
         Vector<CSS::StyleAtomID> names;
         m_custom_highlight_observers_read_static_ranges = collect_custom_highlight_observing_elements(*this, style_nodes, names);
         m_custom_highlight_observers_character_data_version = character_data_version();
-        state = { .observable = !style_nodes.is_empty(), .needs_update = false };
-        style_computer().style_engine().set_custom_highlight_observing_elements(style_nodes, names);
+        bool observable = !style_nodes.is_empty();
+        state = { .observable = observable, .needs_update = false };
+        if (was_observable || observable)
+            style_computer().style_engine().set_custom_highlight_observing_elements(style_nodes, names);
         return;
     }
 
@@ -320,6 +323,8 @@ void Document::update_highlight_style_observability(CSS::PseudoElement pseudo_el
     }();
     bool observable = !inputs.is_empty();
     state = { .observable = observable, .needs_update = false };
+    if (!was_observable && !observable)
+        return;
     // NB: The style engine restyles the elements that start or stop showing the highlight, which
     //     are the only ones whose highlight styles a style update keeps.
     Vector<CSS::StyleNodeID> style_nodes;
