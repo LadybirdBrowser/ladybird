@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body {
+        margin: 0;
+        font: 20px/1 SerenitySans, sans-serif;
+    }
+
+    .layer {
+        position: relative;
+        width: 600px;
+        height: 130px;
+        margin-bottom: 10px;
+    }
+
+    .layer > span {
+        position: absolute;
+        left: 10px;
+        z-index: 1;
+        white-space: pre;
+    }
+
+    .overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+    }
+
+    .flow {
+        width: 600px;
+        margin-bottom: 10px;
+    }
+</style>
+<div class="layer" id="none-overlay-after-text"><span style="top: 10px">alpha beta gamma</span><br><span style="top: 50px">delta epsilon</span><br><span style="top: 90px">zeta eta theta</span><div class="overlay" style="user-select: none"></div></div>
+<div class="layer" id="none-overlay-with-text"><span style="top: 10px">alpha beta gamma</span><br><span style="top: 50px">delta epsilon</span><br><span style="top: 90px">zeta eta theta</span><div class="overlay" style="user-select: none"><span style="position: absolute; left: 400px; top: 110px; font-size: 10px">x</span></div></div>
+<div class="layer" id="none-overlay-before-text"><div class="overlay" style="user-select: none"></div><span style="top: 10px">alpha beta gamma</span><br><span style="top: 50px">delta epsilon</span><br><span style="top: 90px">zeta eta theta</span></div>
+<div class="layer" id="selectable-overlay"><span style="top: 10px">alpha beta gamma</span><br><span style="top: 50px">delta epsilon</span><br><span style="top: 90px">zeta eta theta</span><div class="overlay"></div></div>
+<div class="flow" id="none-block-in-flow"><div>alpha beta gamma</div><div style="user-select: none; height: 40px"></div><div>delta epsilon</div><div>zeta eta theta</div></div>
+<div class="layer" style="height: 50px" id="textarea-beside-none-overlay"><textarea style="position: absolute; left: 10px; top: 10px; width: 300px; height: 30px; font: inherit; resize: none">alpha beta gamma</textarea><div class="overlay" style="user-select: none; left: 330px"></div></div>
+<script>
+    function textBox(container, text) {
+        return [...container.querySelectorAll("span, div")].find(element => element.textContent === text).getBoundingClientRect();
+    }
+
+    function moveInSteps(from, to) {
+        for (let step = 1; step <= 4; ++step)
+            internals.mouseMove(from.x + (to.x - from.x) * step / 4, from.y + (to.y - from.y) * step / 4, 0, 1);
+    }
+
+    // Drags from inside "alpha", over "delta", and on to an empty point right of "delta epsilon" (or, in the in-flow
+    // case, into the empty user-select: none block).
+    function drag(id) {
+        const container = document.getElementById(id);
+        const first = textBox(container, "alpha beta gamma");
+        const second = textBox(container, "delta epsilon");
+        const start = { x: first.x + 3, y: first.y + first.height / 2 };
+        const middle = { x: second.x + 30, y: second.y + second.height / 2 };
+        const end = id === "none-block-in-flow"
+            ? { x: container.getBoundingClientRect().x + 400, y: first.bottom + 20 }
+            : { x: container.getBoundingClientRect().x + 450, y: second.y + second.height / 2 };
+
+        getSelection().removeAllRanges();
+        internals.mouseDown(start.x, start.y);
+        moveInSteps(start, middle);
+        moveInSteps(middle, end);
+        internals.mouseUp(end.x, end.y);
+        return JSON.stringify(getSelection().toString());
+    }
+
+    // Drags from inside the textarea's "alpha", then in one move out over the overlay beside it.
+    function dragOutOfTextarea(id) {
+        const textarea = document.querySelector(`#${id} textarea`);
+        textarea.scrollIntoView();
+        const box = textarea.getBoundingClientRect();
+        const start = { x: box.x + 8, y: box.y + box.height / 2 };
+        const middle = { x: box.x + 30, y: start.y };
+        const end = { x: document.getElementById(id).getBoundingClientRect().x + 450, y: start.y };
+
+        internals.mouseDown(start.x, start.y);
+        moveInSteps(start, middle);
+        internals.mouseMove(end.x, end.y, 0, 1);
+        internals.mouseUp(end.x, end.y);
+        return JSON.stringify(textarea.value.substring(textarea.selectionStart, textarea.selectionEnd));
+    }
+
+    test(() => {
+        for (const id of ["none-overlay-after-text", "none-overlay-with-text", "none-overlay-before-text", "selectable-overlay", "none-block-in-flow"])
+            println(`${id}: ${drag(id)}`);
+        println(`textarea-beside-none-overlay: ${dragOutOfTextarea("textarea-beside-none-overlay")}`);
+    });
+</script>
