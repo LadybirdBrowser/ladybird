@@ -1,1 +1,13 @@
-isQuery() is missing
+isQuery(null): false
+isQuery() before beginQuery(): false
+isQuery() after beginQuery(): true
+isQuery() after deleteQuery(): false
+isSampler(null): false
+isSampler(): true
+isSampler() after deleteSampler(): false
+isTransformFeedback(null): false
+isTransformFeedback() before bindTransformFeedback(): false
+isTransformFeedback() after bindTransformFeedback(): true
+isTransformFeedback() after deleteTransformFeedback(): false
+isSampler() of a sampler of another context: false
+INVALID_OPERATION for it: true

@@ -1137,6 +1137,16 @@ impl RenderingContext<WebGL2> {
         Ok(WebGLQuery::create(cx.vm(), self, handle[0]))
     }
 
+    pub(crate) fn is_query(&self, _: &mut CallContext, query: Option<Ref<WebGLQuery>>) -> WebIdlResult<bool> {
+        let Some(query) = query else {
+            return Ok(false);
+        };
+        let Some(handle) = self.handle_for_query_of(query) else {
+            return Ok(false);
+        };
+        Ok(self.proxy.is_query(handle))
+    }
+
     pub(crate) fn delete_query(&self, _: &mut CallContext, query: Option<Ref<WebGLQuery>>) -> WebIdlResult<()> {
         let Some(query) = query else {
             return Ok(());
@@ -1217,6 +1227,16 @@ impl RenderingContext<WebGL2> {
         let mut handle = [0];
         self.proxy.gen_samplers(&mut handle);
         Ok(WebGLSampler::create(cx.vm(), self, handle[0]))
+    }
+
+    pub(crate) fn is_sampler(&self, _: &mut CallContext, sampler: Option<Ref<WebGLSampler>>) -> WebIdlResult<bool> {
+        let Some(sampler) = sampler else {
+            return Ok(false);
+        };
+        let Some(handle) = self.handle_for_query_of(sampler) else {
+            return Ok(false);
+        };
+        Ok(self.proxy.is_sampler(handle))
     }
 
     pub(crate) fn delete_sampler(&self, cx: &mut CallContext, sampler: Option<Ref<WebGLSampler>>) -> WebIdlResult<()> {
@@ -1382,6 +1402,20 @@ impl RenderingContext<WebGL2> {
         let mut handle = [0];
         self.proxy.gen_transform_feedbacks(&mut handle);
         Ok(WebGLTransformFeedback::create(cx.vm(), self, handle[0]))
+    }
+
+    pub(crate) fn is_transform_feedback(
+        &self,
+        _: &mut CallContext,
+        tf: Option<Ref<WebGLTransformFeedback>>,
+    ) -> WebIdlResult<bool> {
+        let Some(tf) = tf else {
+            return Ok(false);
+        };
+        let Some(handle) = self.handle_for_query_of(tf) else {
+            return Ok(false);
+        };
+        Ok(self.proxy.is_transform_feedback(handle))
     }
 
     pub(crate) fn delete_transform_feedback(
