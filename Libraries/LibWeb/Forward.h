@@ -108,10 +108,7 @@ class TimelineView;
 
 namespace Web::ARIA {
 
-class AriaData;
 class ARIAMixin;
-
-enum class StateAndProperties;
 
 }
 

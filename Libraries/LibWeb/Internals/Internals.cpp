@@ -45,8 +45,6 @@
 #include <LibMediaClient/Client.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibURL/Parser.h>
-#include <LibWeb/ARIA/AriaData.h>
-#include <LibWeb/ARIA/StateAndProperties.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/Internals.h>
 #include <LibWeb/Bindings/Intrinsics.h>
@@ -1988,8 +1986,13 @@ Utf16String Internals::get_computed_label(DOM::Element& element)
 
 Utf16String Internals::get_computed_aria_level(DOM::Element& element)
 {
-    auto aria_data = MUST(ARIA::AriaData::build_data(element));
-    return MUST(ARIA::state_or_property_to_string_value(ARIA::StateAndProperties::AriaLevel, *aria_data));
+    // NB: This is how the aria-level state serializes: its integer value, or the empty string when it has none.
+    auto aria_level = element.aria_level_or_default_semantics();
+    if (!aria_level.has_value())
+        return {};
+    if (auto level = aria_level->to_number<i32>(); level.has_value())
+        return Utf16String::number(*level);
+    return {};
 }
 
 void Internals::set_accessibility_focus_target(DOM::Element& element)

@@ -5,11 +5,9 @@ set(SOURCES
     Animations/AnimationEffect.cpp
     Animations/NamedTimelines.cpp
     Animations/RecordHandles.cpp
-    ARIA/AriaData.cpp
     ARIA/ARIAMixin.cpp
     ARIA/AttributeNames.cpp
     ARIA/Roles.cpp
-    ARIA/StateAndProperties.cpp
     Bindings/AudioConstructor.cpp
     Bindings/HostDefined.cpp
     Bindings/ImageConstructor.cpp
