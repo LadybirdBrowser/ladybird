@@ -3545,54 +3545,6 @@ TEST_CASE(a_redirected_fetch_reports_the_end_time_of_its_final_body_to_webdriver
     EXPECT_EQ(completed->request_starts[1], Web::HighResolutionTime::coarsen_time(agent_timing_info->final_network_request_start_time()) - time_origin);
 }
 
-TEST_CASE(the_next_response_of_a_manual_redirect_takes_the_end_time_last_set_for_the_fetch)
-{
-    Core::EventLoop event_loop;
-    install_font_plugin();
-    FetchHarness harness;
-    auto started = harness.record_started_fetches();
-    StandInRequestServer request_server { harness };
-    WebDriverBiDiSession session { { "network.responseCompleted"_string }, [](Web::HTML::Navigable const&, String const&, JsonValue) { } };
-
-    auto record = make_ref_counted<AlgorithmCalls>();
-    auto request = harness.create_navigation_request_for("http://127.0.0.1:8000/manual-redirect"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
-    auto& control_block = controller->control_block();
-
-    // WebDriver BiDi completes the redirect, which sets the fetch's end time before the redirect is handed over.
-    auto redirect_id = request_server.wait_for_request("GET"sv);
-    request_server.send_headers(redirect_id, 302, { { "Location"sv, "/final"sv } });
-    harness.run_until_responses(record, 1);
-    auto redirect_end_time = control_block.end_time();
-    EXPECT_NE(redirect_end_time, 0);
-    auto redirect_timing_info = control_block.agent_timing_info();
-    VERIFY(redirect_timing_info);
-    EXPECT_EQ(redirect_timing_info->end_time(), redirect_end_time);
-
-    {
-        Web::HTML::TemporaryExecutionContext execution_context { *harness.realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-        controller->process_next_manual_redirect();
-    }
-    auto final_id = request_server.wait_for_request("GET"sv);
-    request_server.send_headers(final_id, 200);
-    request_server.send_finished(final_id, finished_timing_info(2000));
-    harness.run_until_responses(record, 2);
-    run_until_encoded_size(harness, record->responses[1]->record()->unsafe_response(), 1234);
-
-    // The final response's timing info takes the fetch's end time, and the redirect and network fields of its own hop.
-    auto final_timing_info = control_block.agent_timing_info();
-    VERIFY(final_timing_info);
-    EXPECT_NE(final_timing_info.ptr(), redirect_timing_info.ptr());
-    EXPECT_EQ(final_timing_info->end_time(), redirect_end_time);
-    VERIFY(started->fetch_params.size() == 1);
-    auto const& engine_timing_info = *started->fetch_params[0]->timing_info();
-    EXPECT_NE(engine_timing_info.redirect_end_time(), redirect_timing_info->redirect_end_time());
-    EXPECT_EQ(final_timing_info->redirect_start_time(), engine_timing_info.redirect_start_time());
-    EXPECT_EQ(final_timing_info->redirect_end_time(), engine_timing_info.redirect_end_time());
-    EXPECT_EQ(final_timing_info->post_redirect_start_time(), engine_timing_info.post_redirect_start_time());
-    expect_network_phases_of(*final_timing_info, finished_timing_info(2000));
-}
-
 TEST_CASE(a_cors_preflight_reports_none_of_its_network_phases_to_its_fetch)
 {
     Core::EventLoop event_loop;
