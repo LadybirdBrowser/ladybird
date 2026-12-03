@@ -5,11 +5,9 @@
 
 from typing import TextIO
 
-from Generators.libweb_bindings.arguments import write_operation_parameter_conversions
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import add_header_includes_for_idl_type
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
-from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.cpp_types import is_string_type
 from Generators.libweb_bindings.cpp_types import libweb_include_path
 from Generators.libweb_bindings.glue_headers import bindings_glue_header_for_interface
@@ -25,10 +23,6 @@ from Utils.webidl_parser import Interface
 
 def iterator_implementation_header_for_interface(interface: Interface) -> str:
     return libweb_include_path(interface.path.with_name(f"{interface.implemented_name}Iterator.h"))
-
-
-def async_iterator_implementation_header_for_interface(interface: Interface) -> str:
-    return libweb_include_path(interface.path.with_name(f"{interface.implemented_name}AsyncIterator.h"))
 
 
 def write_iterator_prototype_declaration(out: TextIO, interface: Interface) -> None:
@@ -309,104 +303,6 @@ JS_DEFINE_NATIVE_FUNCTION({interface.name}IteratorPrototype::next)
     return TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return impl->next(this_object_realm); }}));
 }}
 
-""")
-
-
-def write_async_iterable_declaration_functions(
-    out: TextIO,
-    context: GenerationContext,
-    includes: GeneratedIncludes,
-    interface: Interface,
-) -> None:
-    if interface.async_iterable is None:
-        return
-    if interface.async_iterable.key_type is not None:
-        raise RuntimeError(f"Unsupported pair async iterable declaration on '{interface.name}'")
-
-    includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
-    includes.add(async_iterator_implementation_header_for_interface(interface))
-
-    add_header_includes_for_idl_type(interface.async_iterable.value_type, includes, context)
-    if "ImplementedInBindings" in interface.async_iterable.extended_attributes:
-        includes.add(bindings_glue_header_for_interface(interface))
-
-    out.write(
-        f"""JS_DEFINE_NATIVE_FUNCTION({interface.prototype_class}::values)
-{{
-    [[maybe_unused]] auto& realm = *vm.current_realm();
-    auto this_value = vm.this_value();
-    if (this_value.is_nullish())
-        this_value = &realm.global_object();
-    auto* impl = TRY(impl_from(vm, this_value, u"values"sv, HTML::SecurityCheckType::Method));
-    [[maybe_unused]] auto& this_object_realm = this_value.as_object().shape().realm();
-
-"""
-    )
-    write_operation_parameter_conversions(out, interface.async_iterable.parameters, includes, context)
-
-    arguments = ", ".join(idl_identifier_cpp_name(parameter) for parameter in interface.async_iterable.parameters)
-    if arguments:
-        arguments = f", {arguments}"
-
-    create_iterator = f"{fully_qualified_name_for_interface(interface)}AsyncIterator::create(this_object_realm, JS::Object::PropertyKind::Value, *impl"
-    if "ImplementedInBindings" in interface.async_iterable.extended_attributes:
-        create_iterator = "Web::Bindings::values(this_object_realm, *impl"
-
-    out.write(
-        f"""    return TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {create_iterator}{arguments}); }}));
-}}
-
-"""
-    )
-
-
-def write_async_iterator_prototype_implementation(
-    out: TextIO,
-    includes: GeneratedIncludes,
-    interface: Interface,
-) -> None:
-    if interface.async_iterable is None:
-        return
-
-    includes.add("AK/StringView.h")
-    includes.add("LibJS/Runtime/PrimitiveString.h")
-    includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
-    includes.add("LibWeb/WebIDL/AsyncIterator.h")
-    includes.add(async_iterator_implementation_header_for_interface(interface))
-
-    out.write(
-        f"""void {interface.name}AsyncIteratorPrototype::initialize(JS::Realm& realm, JS::Object& object)
-{{
-    auto& vm = realm.vm();
-    object.define_direct_property(vm.well_known_symbol_to_string_tag(), JS::PrimitiveString::create(vm, "{interface.name} AsyncIterator"_utf16), JS::Attribute::Configurable);
-
-    object.define_native_function(realm, vm.names.next, next, 0, JS::default_attributes);
-    {"object.define_native_function(realm, vm.names.return_, return_, 1, JS::default_attributes);" if "DefinesAsyncIteratorReturn" in interface.extended_attributes else ""}
-}}
-
-JS_DEFINE_NATIVE_FUNCTION({interface.name}AsyncIteratorPrototype::next)
-{{
-    auto& realm = *vm.current_realm();
-
-    return TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{
-        return WebIDL::AsyncIterator::next<{fully_qualified_name_for_interface(interface)}AsyncIterator>(realm, "{interface.name}AsyncIterator"sv);
-    }}));
-}}
-"""
-    )
-
-    if "DefinesAsyncIteratorReturn" in interface.extended_attributes:
-        out.write(f"""
-JS_DEFINE_NATIVE_FUNCTION({interface.name}AsyncIteratorPrototype::return_)
-{{
-    auto& realm = *vm.current_realm();
-
-    auto value = vm.argument(0);
-
-    return TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{
-        return WebIDL::AsyncIterator::return_<{fully_qualified_name_for_interface(interface)}AsyncIterator>(realm, "{interface.name}AsyncIterator"sv, value);
-    }}));
-}}
 """)
 
 
