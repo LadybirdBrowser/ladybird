@@ -1,0 +1,9 @@
+Ladybird now answers [[HasProperty]] on a prototype chain of ordinary
+objects and arrays of any depth in a loop, and throws a catchable
+InternalError where a [[Set]] with another receiver would overflow the
+stack. On a 200,000-deep chain, Chrome 158, Firefox 151 and WebKit 26.5
+(run with engine-compare) and Node 26 return false for Reflect.has()
+and the in operator, and true for Reflect.set() with another receiver.
+SpiderMonkey’s NativeHasProperty() loops over native prototypes and
+recurses only into a non-native one, as Ladybird now does, and JSC’s
+JSObject::getPropertySlot() walks the chain in a loop.
