@@ -16,7 +16,6 @@
 
 #if !defined(AK_OS_LINUX) && !defined(AK_OS_MACOS)
 #    include <LibSandbox/Sandbox.h>
-#    include <RequestServer/ResourceSubstitutionMap.h>
 #endif
 
 namespace RequestServer {
@@ -24,11 +23,10 @@ namespace RequestServer {
 #if defined(AK_OS_LINUX) || defined(AK_OS_MACOS)
 // Linux and macOS have a process confine itself, and each has the RequestServer reach things of its own.
 // The disk cache directory is the only place on disk this process may write to, and it has none without a disk cache.
-[[nodiscard]] ErrorOr<void> apply_sandbox(StringView mach_server_name, Vector<ByteString> const& certificates, Optional<StringView> disk_cache_directory);
+[[nodiscard]] ErrorOr<void> apply_sandbox(StringView mach_server_name, Vector<ByteString> const& certificates, Vector<ByteString> const& substituted_files, Optional<StringView> disk_cache_directory);
 #else
-[[nodiscard]] inline ErrorOr<void> apply_sandbox(StringView, Vector<ByteString> const& certificates, Optional<StringView> disk_cache_directory)
+[[nodiscard]] inline ErrorOr<void> apply_sandbox(StringView, Vector<ByteString> const& certificates, Vector<ByteString> const& substituted_files, Optional<StringView> disk_cache_directory)
 {
-    auto substituted_files = g_resource_substitution_map ? g_resource_substitution_map->file_paths() : Vector<ByteString> {};
     return Sandbox::enter(sandbox_policy(certificates, substituted_files, disk_cache_directory));
 }
 #endif

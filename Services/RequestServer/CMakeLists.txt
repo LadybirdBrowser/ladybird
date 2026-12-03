@@ -36,12 +36,23 @@ set(GENERATED_SOURCES
 add_library(requestserverservice STATIC ${SOURCES} ${GENERATED_SOURCES})
 ladybird_generated_sources(requestserverservice)
 
+import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME requestserver_service FEATURES allocator
+    ENVIRONMENT "PYTHON=${Python3_EXECUTABLE}")
+# The crate calls into the C++ that the URL parser of liburl_rust leans on.
+target_link_libraries(requestserver_service INTERFACE LibURL LibUnicode LibRegex CURL::libcurl)
+
 add_executable(RequestServer main.cpp)
+if (LINUX)
+    target_sources(RequestServer PRIVATE SandboxLinux.cpp)
+elseif (APPLE)
+    target_sources(RequestServer PRIVATE SandboxMacOS.cpp)
+endif()
+target_include_directories(RequestServer PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
 
 target_include_directories(requestserverservice PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/../..)
 target_include_directories(requestserverservice PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
 
-target_link_libraries(RequestServer PRIVATE requestserverservice LibFileSystem)
+target_link_libraries(RequestServer PRIVATE LibCore LibMain LibSandbox requestserver_service CURL::libcurl OpenSSL::Crypto OpenSSL::SSL)
 target_link_libraries(requestserverservice PUBLIC LibCore LibDNS LibHTTP LibIPC LibMain LibPlatformFeatures LibRequests LibSandbox LibWebSocket LibURL LibTextCodec CURL::libcurl)
 if (APPLE)
     target_link_libraries(requestserverservice PRIVATE "-framework CoreFoundation" "-framework Security")

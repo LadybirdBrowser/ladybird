@@ -11,37 +11,73 @@
 #include <AK/Vector.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/CrashHandler.h>
-#include <LibCore/EventLoop.h>
 #include <LibCore/InheritedHandles.h>
 #include <LibCore/Platform/TaskRole.h>
 #include <LibCore/Platform/ThreadQoS.h>
 #include <LibCore/Process.h>
-#include <LibCore/StatsLog.h>
 #include <LibCore/System.h>
-#include <LibFileSystem/FileSystem.h>
-#include <LibHTTP/Cache/DiskCache.h>
-#include <LibIPC/SingleServer.h>
 #include <LibMain/Main.h>
-#include <RequestServer/CURL.h>
-#include <RequestServer/ConnectionFromClient.h>
-#include <RequestServer/ControlConnectionFromClient.h>
-#include <RequestServer/Resolver.h>
-#include <RequestServer/ResourceSubstitutionMap.h>
 #include <RequestServer/Sandbox.h>
 
-namespace RequestServer {
+struct RequestServerBytes {
+    u8 const* data { nullptr };
+    size_t length { 0 };
+};
 
-OwnPtr<ResourceSubstitutionMap> g_resource_substitution_map;
+// What the service is started with. The Rust side declares the same structure.
+struct RequestServerOptions {
+    RequestServerBytes certificate_path;
+    RequestServerBytes mach_server_name;
+    RequestServerBytes http_disk_cache_mode;
+    RequestServerBytes resource_map_path;
+    RequestServerBytes cache_path;
+    RequestServerBytes stats_log_directory;
+    bool is_test_mode { false };
 
-}
+    // Confines the process, once the service knows which files it answers requests from and where its disk cache is.
+    // The service calls this before it starts any thread. Returns whether the process is confined.
+    bool (*apply_sandbox)(void* context, RequestServerBytes const* substituted_files, size_t substituted_file_count, RequestServerBytes const* disk_cache_directory) { nullptr };
+    void* sandbox_context { nullptr };
+};
 
-#ifndef AK_OS_WINDOWS
-static void handle_signal(int signal)
+extern "C" int request_server_run(RequestServerOptions const*);
+
+static RequestServerBytes to_ffi(StringView string)
 {
-    VERIFY(signal == SIGINT || signal == SIGTERM);
-    Core::EventLoop::current().quit(0);
+    return { reinterpret_cast<u8 const*>(string.characters_without_null_termination()), string.length() };
 }
-#endif
+
+namespace {
+
+struct SandboxContext {
+    StringView mach_server_name;
+    Vector<ByteString> const& certificates;
+    bool is_disabled { false };
+};
+
+}
+
+static bool apply_sandbox(void* context, RequestServerBytes const* substituted_files, size_t substituted_file_count, RequestServerBytes const* disk_cache_directory)
+{
+    auto const& sandbox = *static_cast<SandboxContext const*>(context);
+    if (sandbox.is_disabled)
+        return true;
+
+    Vector<ByteString> files;
+    files.ensure_capacity(substituted_file_count);
+    for (size_t i = 0; i < substituted_file_count; ++i)
+        files.unchecked_append(ByteString { ReadonlyBytes { substituted_files[i].data, substituted_files[i].length } });
+
+    Optional<StringView> directory;
+    if (disk_cache_directory)
+        directory = StringView { disk_cache_directory->data, disk_cache_directory->length };
+
+    if (auto result = RequestServer::apply_sandbox(sandbox.mach_server_name, sandbox.certificates, files, directory); result.is_error()) {
+        warnln("Could not apply the sandbox: {}", result.error());
+        return false;
+    }
+    return true;
+}
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
@@ -75,8 +111,6 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     args_parser.add_option(enable_test_mode, "Enable test mode", "test-mode");
     args_parser.parse(arguments);
 
-    auto stats_log = TRY(Core::StatsLog::create(stats_log_directory, "ladybird-net"sv));
-
 #if defined(AK_OS_WINDOWS)
     if (auto crash_report = Core::take_inherited_handle("crash-report"sv); !crash_report.is_error()) {
         if (auto result = Core::CrashHandler::initialize(crash_report.value()); result.is_error())
@@ -98,74 +132,19 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (auto result = Core::Platform::set_current_thread_qos(Core::Platform::ThreadQoS::UserInitiated); result.is_error())
         warnln("Could not set main thread QoS: {}", result.error());
 
-    if (enable_test_mode)
-        RequestServer::DNSInfo::the().loopback_domains.append("test"sv);
+    SandboxContext sandbox_context { mach_server_name, certificates, disable_sandbox };
 
     // FIXME: Update RequestServer to support multiple custom root certificates.
-    if (!certificates.is_empty())
-        RequestServer::set_default_certificate_path(certificates.first());
-
-    if (!resource_map_path.is_empty()) {
-        auto map = RequestServer::ResourceSubstitutionMap::load_from_file(resource_map_path);
-        if (map.is_error())
-            warnln("Unable to load resource substitution map from '{}': {}", resource_map_path, map.error());
-        else
-            RequestServer::g_resource_substitution_map = map.release_value();
-    }
-
-    auto& event_loop = Core::EventLoop::initialize_for_current_thread();
-    // FIXME: Have another way to signal the event loop to gracefully quit on windows.
-#ifndef AK_OS_WINDOWS
-    Core::EventLoop::register_signal(SIGINT, handle_signal);
-    Core::EventLoop::register_signal(SIGTERM, handle_signal);
-#endif
-
-    Optional<HTTP::DiskCache> disk_cache;
-
-    if (http_disk_cache_mode != "disabled"sv) {
-        auto mode = TRY([&]() -> ErrorOr<HTTP::DiskCache::Mode> {
-            if (http_disk_cache_mode == "enabled"sv)
-                return HTTP::DiskCache::Mode::Normal;
-            if (http_disk_cache_mode == "testing"sv)
-                return HTTP::DiskCache::Mode::Testing;
-            return Error::from_string_literal("Unrecognized disk cache mode");
-        }());
-
-        if (auto cache = HTTP::DiskCache::create(mode, LexicalPath { cache_path }); cache.is_error())
-            warnln("Unable to create disk cache: {}", cache.error());
-        else
-            disk_cache = cache.release_value();
-    }
-
-    // Alternative services are no longer persisted, so this only holds history.
-    if (!cache_path.is_empty())
-        (void)FileSystem::remove(LexicalPath::join(cache_path, "alt-svc-cache.txt"sv).string(), FileSystem::RecursionMode::Disallowed);
-
-    TRY(RequestServer::initialize_libcurl());
-
-    if (!disable_sandbox) {
-        Optional<StringView> disk_cache_directory;
-        if (disk_cache.has_value())
-            disk_cache_directory = disk_cache->cache_directory().string();
-        TRY(RequestServer::apply_sandbox(mach_server_name, certificates, disk_cache_directory));
-    }
-
-    // Connections are stored on the stack to ensure they are destroyed before static destruction begins. This prevents
-    // crashes from notifiers trying to unregister from already-destroyed thread data during process exit.
-    RequestServer::ConnectionFromClient::ConnectionMap connections;
-    RequestServer::ConnectionFromClient::RequestTransferLeaseMap request_transfer_leases;
-
-    auto client = TRY(IPC::take_over_accepted_client_from_system_server<RequestServer::ControlConnectionFromClient>(
-        mach_server_name,
-        connections,
-        request_transfer_leases,
-        disk_cache));
-
-    if (stats_log)
-        stats_log->start_sampling([&](JsonObject& values) {
-            values.set("requests.clients"sv, connections.size());
-            values.set("requests.transfer_leases"sv, request_transfer_leases.size());
-        });
-
-    return event_loop.exec();
+    RequestServerOptions options {
+        .certificate_path = certificates.is_empty() ? RequestServerBytes {} : to_ffi(certificates.first()),
+        .mach_server_name = to_ffi(mach_server_name),
+        .http_disk_cache_mode = to_ffi(http_disk_cache_mode),
+        .resource_map_path = to_ffi(resource_map_path),
+        .cache_path = to_ffi(cache_path),
+        .stats_log_directory = to_ffi(stats_log_directory),
+        .is_test_mode = enable_test_mode,
+        .apply_sandbox = apply_sandbox,
+        .sandbox_context = &sandbox_context,
+    };
+    return request_server_run(&options);
 }
