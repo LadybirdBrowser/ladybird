@@ -59,6 +59,8 @@ interface Internals {
     XMLHttpRequest createXMLHttpRequestForDocument(Document document);
     [ImplementedAs=hit_test_result] object hitTest(double x, double y);
     object? takeContextMenuRequest();
+    // Selects the word at the point for a dictionary lookup, as a long press or a Look Up tap does on macOS.
+    boolean selectWordForDictionaryLookup(double x, double y);
     // Enters or exits Picture-in-Picture for the media context menu's video, as the menu's item does.
     undefined toggleMediaContextMenuPictureInPicture();
 

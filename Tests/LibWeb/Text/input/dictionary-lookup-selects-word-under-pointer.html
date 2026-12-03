@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body {
+        font: 20px SerenitySans, sans-serif;
+        line-height: 32px;
+    }
+</style>
+<h1 id="heading">A truly open web</h1>
+<div id="last">ends here</div>
+<script>
+    function characterRect(node, offset) {
+        const range = document.createRange();
+        range.setStart(node, offset);
+        range.setEnd(node, offset + 1);
+        return range.getBoundingClientRect();
+    }
+
+    function lookUpAt(node, offset, fraction) {
+        getSelection().removeAllRanges();
+        const rect = characterRect(node, offset);
+        const selected = internals.selectWordForDictionaryLookup(rect.left + rect.width * fraction, rect.top + rect.height / 2);
+        return `${selected} ${JSON.stringify(getSelection().toString())}`;
+    }
+
+    test(() => {
+        const text = heading.firstChild;
+        const truly = text.data.indexOf("truly");
+        println(`first character, left half: ${lookUpAt(text, truly, 0.25)}`);
+        println(`last character, left half: ${lookUpAt(text, truly + 4, 0.25)}`);
+        println(`last character, right half: ${lookUpAt(text, truly + 4, 0.75)}`);
+        println(`space after the word: ${lookUpAt(text, truly + 5, 0.5)}`);
+
+        const lastText = last.firstChild;
+        println(`last character of the text, right half: ${lookUpAt(lastText, lastText.length - 1, 0.75)}`);
+    });
+</script>

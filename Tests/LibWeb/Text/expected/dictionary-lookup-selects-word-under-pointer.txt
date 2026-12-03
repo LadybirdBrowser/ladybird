@@ -1,0 +1,5 @@
+first character, left half: true "truly"
+last character, left half: true "truly"
+last character, right half: true " "
+space after the word: true " "
+last character of the text, right half: true ""
