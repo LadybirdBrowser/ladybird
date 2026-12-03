@@ -1,15 +1,18 @@
 # Crash reports
 
-On macOS and Linux, Ladybird saves local text reports when the browser or a
-helper process crashes: WebContent, RequestServer, ImageDecoder, Compositor,
+On macOS, Linux and Windows, Ladybird saves local text reports when the browser
+or a helper process crashes: WebContent, RequestServer, ImageDecoder, Compositor,
 MediaServer, AudioServer, CameraServer and VideoDecoderServer. A worker runs on a thread of a
 WebContent process, so its crash is a WebContent crash and is reported as one.
 Reports are stored in
 `~/Library/Application Support/Ladybird/CrashReports/` on macOS and
 `~/.local/share/Ladybird/CrashReports/` on Linux, or under
-`$XDG_DATA_HOME/Ladybird/CrashReports/` if that variable is set.
+`$XDG_DATA_HOME/Ladybird/CrashReports/` if that variable is set. On Windows,
+they are stored in `%LOCALAPPDATA%\Ladybird\Profiles\<profile>\CrashReports\`.
 The directory is private to the current user, and report files are read-only,
-with mode `0400`.
+with mode `0400`. On Windows, the directory must be owned by the current user
+and must not be a junction or other link, it takes its permissions from the
+profile directory, and report files have the read-only attribute.
 Reports awaiting review are always kept; of the reports that have already been
 offered, the newest 20 are kept. Filenames start with a UTC date and time,
 for example
@@ -135,9 +138,15 @@ information, and records addresses relative to where the binary was loaded.
 Once the record is written, the process ends with the exception code, or with
 exit code 3 after `abort()`. A `__fastfail`, which Control Flow Guard and stack
 cookie failures and Rust aborts end in, skips every handler in the process, so
-a fatal Rust panic is recorded by its panic hook before it gets there. Windows
-does not give helpers or the browser a record yet, so it produces no reports so
-far.
+a fatal Rust panic is recorded by its panic hook before it gets there.
+
+A helper's record on Windows is a temporary file that is deleted once the last
+handle to it closes, and the child inherits its handle. Windows has no signals,
+so a report names the exception that ended the process, and the exception the
+handler captured, with their codes. Exit codes 0 and 1 do not produce reports,
+because Ladybird and Task Manager both end a process with exit code 1, and
+neither does an exit by Ctrl+C. Frames carry binary IDs and addresses only,
+without symbol names.
 
 ## Limitations and symbolication
 
