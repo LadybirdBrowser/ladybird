@@ -175,6 +175,7 @@ set(SOURCES
     DOM/DOMTokenList.cpp
     DOM/EditingHostManager.cpp
     DOM/Element.cpp
+    DOM/ElementBindingsExports.cpp
     DOM/ElementFactory.cpp
     DOM/ElementObjects.cpp
     DOM/Event.cpp

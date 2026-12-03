@@ -129,7 +129,11 @@ fn rendered_text_fragment_of<T: Copy + Into<u16>>(
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#set-the-inner-text-steps
-fn set_the_inner_text_steps(main_thread: &mut MainThread<'_>, element: NodeRef, value: Utf16StringUnits<'_>) {
+pub(crate) fn set_the_inner_text_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    value: Utf16StringUnits<'_>,
+) {
     // 1. Let fragment be the rendered text fragment for value given element's node document.
     let fragment = rendered_text_fragment(main_thread, value, element.document());
 
@@ -163,7 +167,7 @@ fn merge_with_the_next_text_node(main_thread: &mut MainThread<'_>, node: NodeRef
 }
 
 /// Why setting the outerText IDL attribute throws.
-enum OuterTextException {
+pub enum OuterTextException {
     /// A "NoModificationAllowedError" DOMException: the element has no parent.
     ParentIsNull,
     /// The exception that replacing the element with the fragment throws.
@@ -171,7 +175,7 @@ enum OuterTextException {
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute:dom-outertext-2
-fn set_outer_text(
+pub(crate) fn set_outer_text(
     main_thread: &mut MainThread<'_>,
     this: NodeRef,
     value: Utf16StringUnits<'_>,
@@ -248,39 +252,6 @@ pub unsafe extern "C" fn rust_html_set_the_inner_text_steps(
     // SAFETY: The code units are live for the call.
     let value = unsafe { units_of_view(latin1, utf16, length) };
     set_the_inner_text_steps(&mut main_thread, element, value);
-}
-
-/// Sets the outerText IDL attribute of `element`, an HTML element, to the value whose code units C++ passes as a view
-/// of `length` Latin-1 code units at `latin1`, where it is not null, or UTF-16 code units at `utf16`. Answers false
-/// where it throws a "NoModificationAllowedError" DOMException; otherwise sets `validity` to which DOMException to throw
-/// where replacing the element throws one.
-///
-/// # Safety
-///
-/// The element must be live, the code units live for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_set_outer_text(
-    element: &NodeCell,
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-    validity: &mut PreInsertValidity,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    // SAFETY: The code units are live for the call.
-    let value = unsafe { units_of_view(latin1, utf16, length) };
-    *validity = PreInsertValidity::Valid;
-    match set_outer_text(&mut main_thread, element, value) {
-        Ok(()) => true,
-        Err(OuterTextException::ParentIsNull) => false,
-        Err(OuterTextException::Replace(replace_validity)) => {
-            *validity = replace_validity;
-            true
-        }
-    }
 }
 
 /// An item of the list that the rendered text collection steps produce.

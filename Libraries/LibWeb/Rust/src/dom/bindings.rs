@@ -173,6 +173,8 @@ pub use crate::html::html_element::Hidden;
 pub use crate::html::html_element::HiddenValue;
 pub use crate::html::html_element::InvalidContentEditableValue;
 use crate::html::hyperlink;
+use crate::html::inner_text;
+pub use crate::html::inner_text::OuterTextException;
 use crate::html::input;
 pub use crate::html::input::InputException;
 use crate::html::input_state;
@@ -1544,6 +1546,34 @@ pub unsafe fn set_html_element_popover(this: &NodeCell, value: Option<ak::Utf16S
     // SAFETY: The node is live.
     let element = unsafe { NodeRef::from_cell(this, &main_thread) };
     popover::set_popover(&mut main_thread, element, value);
+}
+
+/// Runs the set the inner text steps for `this`, an HTML element, with `value`, as the innerText setter does.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_set_inner_text(this: &NodeCell, value: &ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    inner_text::set_the_inner_text_steps(&mut main_thread, element, value.as_units());
+}
+
+/// Runs the outerText setter steps for `this`, an HTML element, with `value`.
+///
+/// # Safety
+///
+/// The node must be a live HTML element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_element_set_outer_text(this: &NodeCell, value: &ak::Utf16String) -> Result<(), OuterTextException> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    inner_text::set_outer_text(&mut main_thread, element, value.as_units())
 }
 
 /// Runs the showPopover() method steps for `this`, an HTML element, with `source` as options["source"].
