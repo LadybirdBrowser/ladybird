@@ -23,7 +23,9 @@ CORE_API ErrorOr<void> initialize(int fd);
 // Call after loading libraries late, such as drivers and dlopen'd codecs, so that their frames are attributed to them.
 CORE_API void refresh_loaded_images();
 
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+constexpr int abort_exit_code = 3;
+#else
 [[noreturn]] CORE_API void handle_fatal_signal(int signal, siginfo_t*, void* context);
 // For a SIGSYS from the sandbox: The report carries the sandbox's description of the refused call, as the reason.
 [[noreturn]] CORE_API void handle_sandbox_violation(siginfo_t*, void* context, char const* description);

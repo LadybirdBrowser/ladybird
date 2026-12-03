@@ -24,7 +24,13 @@
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/ProcessManager.h>
 
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Utf16View.h>
+
+#    include <AK/Windows.h>
+
+#    include <aclapi.h>
+#else
 #    include <fcntl.h>
 #    include <stdlib.h>
 #    include <sys/file.h>
@@ -84,8 +90,6 @@ bool CrashReportStore::is_reportable_crash_time(UnixDateTime time)
     return time >= UnixDateTime::epoch() && time < UnixDateTime::from_unix_time_parts(3000, 1, 1, 0, 0, 0, 0);
 }
 
-#if !defined(AK_OS_WINDOWS)
-
 static constexpr auto seen_directory_name = "Seen"sv;
 static constexpr auto pending_prefix = "Browser-"sv;
 static constexpr auto pending_suffix = ".pending"sv;
@@ -101,6 +105,195 @@ struct ReportFileStatus {
     UnixDateTime modified;
     u64 size { 0 };
 };
+
+#if defined(AK_OS_WINDOWS)
+
+static constexpr i64 windows_epoch_offset_in_100_nanoseconds = 116'444'736'000'000'000;
+static constexpr i64 windows_epoch_offset_in_seconds = 11'644'473'600;
+
+static Error error_from_file_operation()
+{
+    auto error = GetLastError();
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+        return Error::from_errno(ENOENT);
+    return Error::from_windows_error(error);
+}
+
+static ErrorOr<Vector<wchar_t>> wide_path_in(Core::Directory const& directory, StringView name)
+{
+    return to_wide_string(LexicalPath::join(directory.path().string(), name).string());
+}
+
+static bool token_identifies(HANDLE token, TOKEN_INFORMATION_CLASS information_class, PSID owner)
+{
+    DWORD size = 0;
+    GetTokenInformation(token, information_class, nullptr, 0, &size);
+    auto buffer = ByteBuffer::create_uninitialized(size);
+    if (buffer.is_error() || !GetTokenInformation(token, information_class, buffer.value().data(), size, &size))
+        return false;
+    auto* sid = information_class == TokenUser
+        ? reinterpret_cast<TOKEN_USER*>(buffer.value().data())->User.Sid
+        : reinterpret_cast<TOKEN_OWNER*>(buffer.value().data())->Owner;
+    return EqualSid(owner, sid);
+}
+
+static bool token_is_among(HANDLE token, WELL_KNOWN_SID_TYPE group, PSID owner)
+{
+    Array<u8, SECURITY_MAX_SID_SIZE> group_sid;
+    DWORD group_sid_size = group_sid.size();
+    if (!CreateWellKnownSid(group, nullptr, group_sid.data(), &group_sid_size) || !EqualSid(owner, group_sid.data()))
+        return false;
+
+    DWORD size = 0;
+    GetTokenInformation(token, TokenGroups, nullptr, 0, &size);
+    auto buffer = ByteBuffer::create_uninitialized(size);
+    if (buffer.is_error() || !GetTokenInformation(token, TokenGroups, buffer.value().data(), size, &size))
+        return false;
+    auto const& groups = *reinterpret_cast<TOKEN_GROUPS const*>(buffer.value().data());
+    SID_AND_ATTRIBUTES const* entries = groups.Groups;
+    for (DWORD i = 0; i < groups.GroupCount; ++i) {
+        if (EqualSid(entries[i].Sid, group_sid.data()))
+            return true;
+    }
+    return false;
+}
+
+static ErrorOr<void> ensure_owned_by_current_user(HANDLE handle)
+{
+    PSID owner = nullptr;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (auto error = GetSecurityInfo(handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr, nullptr, &descriptor); error != ERROR_SUCCESS)
+        return Error::from_windows_error(error);
+    ScopeGuard free_descriptor = [&] { LocalFree(descriptor); };
+
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        return Error::from_windows_error();
+    ScopeGuard close_token = [&] { CloseHandle(token); };
+    if (token_identifies(token, TokenUser, owner) || token_identifies(token, TokenOwner, owner)
+        || token_is_among(token, WinBuiltinAdministratorsSid, owner))
+        return {};
+    return Error::from_string_literal("Crash report directory is not owned by the current user");
+}
+
+static ErrorOr<Core::Directory> open_report_directory(ByteString const& path,
+    Core::Directory::CreateDirectories create_directories = Core::Directory::CreateDirectories::Yes)
+{
+    if (create_directories == Core::Directory::CreateDirectories::Yes)
+        (void)TRY(Core::Directory::create(path, create_directories));
+    auto file = TRY(Core::File::open(path, Core::File::OpenMode::Read | Core::File::OpenMode::NoFollow));
+    auto status = TRY(file->stat());
+    if (!(status.st_mode & S_IFDIR))
+        return Error::from_errno(ENOTDIR);
+    TRY(ensure_owned_by_current_user(to_handle(file->fd())));
+    return Core::Directory::adopt_fd(file->leak_fd(), LexicalPath { path });
+}
+
+static Optional<ReportFileStatus> regular_file_status(DWORD attributes, FILETIME modified, DWORD size_high, DWORD size_low)
+{
+    if (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))
+        return {};
+    auto ticks = (static_cast<u64>(modified.dwHighDateTime) << 32) | modified.dwLowDateTime;
+    auto seconds = static_cast<i64>(ticks / 10'000'000) - windows_epoch_offset_in_seconds;
+    auto modified_time = UnixDateTime::from_seconds_since_epoch(seconds) + AK::Duration::from_nanoseconds(static_cast<i64>(ticks % 10'000'000) * 100);
+    return ReportFileStatus { modified_time, (static_cast<u64>(size_high) << 32) | size_low };
+}
+
+static Optional<ReportFileStatus> owned_regular_file_at(Core::Directory const& directory, StringView name)
+{
+    auto path = wide_path_in(directory, name);
+    WIN32_FILE_ATTRIBUTE_DATA data {};
+    if (path.is_error() || !GetFileAttributesExW(path.value().data(), GetFileExInfoStandard, &data))
+        return {};
+    return regular_file_status(data.dwFileAttributes, data.ftLastWriteTime, data.nFileSizeHigh, data.nFileSizeLow);
+}
+
+static Optional<ReportFileStatus> owned_regular_file(Core::File const& file)
+{
+    BY_HANDLE_FILE_INFORMATION information {};
+    if (!GetFileInformationByHandle(to_handle(file.fd()), &information))
+        return {};
+    return regular_file_status(information.dwFileAttributes, information.ftLastWriteTime, information.nFileSizeHigh, information.nFileSizeLow);
+}
+
+static ErrorOr<void> remove_file_at(Core::Directory const& directory, StringView name)
+{
+    auto path = TRY(wide_path_in(directory, name));
+    auto attributes = GetFileAttributesW(path.data());
+    if (attributes == INVALID_FILE_ATTRIBUTES)
+        return error_from_file_operation();
+    auto is_read_only = (attributes & FILE_ATTRIBUTE_READONLY) && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+    if (is_read_only)
+        SetFileAttributesW(path.data(), attributes & ~FILE_ATTRIBUTE_READONLY);
+    if (!DeleteFileW(path.data())) {
+        auto error = error_from_file_operation();
+        if (is_read_only)
+            SetFileAttributesW(path.data(), attributes);
+        return error;
+    }
+    return {};
+}
+
+static ErrorOr<void> sync_directory(Core::Directory const&)
+{
+    return {};
+}
+
+static ErrorOr<void> move_file(Core::Directory const& from, Core::Directory const& to, StringView name)
+{
+    auto from_path = TRY(wide_path_in(from, name));
+    auto to_path = TRY(wide_path_in(to, name));
+    if (!MoveFileExW(from_path.data(), to_path.data(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        return error_from_file_operation();
+    return {};
+}
+
+static ErrorOr<void> finish_report_file(Core::File& file, UnixDateTime crashed_at)
+{
+    FILE_BASIC_INFO information {};
+    information.LastWriteTime.QuadPart = crashed_at.nanoseconds_since_epoch() / 100 + windows_epoch_offset_in_100_nanoseconds;
+    information.FileAttributes = FILE_ATTRIBUTE_READONLY;
+    if (!SetFileInformationByHandle(to_handle(file.fd()), FileBasicInfo, &information, sizeof(information)))
+        return Error::from_windows_error();
+    if (!FlushFileBuffers(to_handle(file.fd())))
+        return Error::from_windows_error();
+    return {};
+}
+
+static ErrorOr<bool> try_lock_for_lifetime(Core::File& file)
+{
+    OVERLAPPED overlapped {};
+    overlapped.OffsetHigh = 0x80000000;
+    if (LockFileEx(to_handle(file.fd()), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped))
+        return true;
+    if (GetLastError() == ERROR_LOCK_VIOLATION)
+        return false;
+    return Error::from_windows_error();
+}
+
+static void remove_path(ByteString const& path)
+{
+    if (auto wide_path = to_wide_string(path); !wide_path.is_error())
+        DeleteFileW(wide_path.value().data());
+}
+
+static ErrorOr<void> open_with_system_handler(ByteString const& path)
+{
+    Array<wchar_t, MAX_PATH + 1> windows_directory;
+    auto length = GetSystemWindowsDirectoryW(windows_directory.data(), windows_directory.size());
+    if (length == 0 || length >= windows_directory.size())
+        return Error::from_windows_error();
+    auto directory = TRY(Utf16View { reinterpret_cast<char16_t const*>(windows_directory.data()), length }.to_utf8());
+
+    Vector<ByteString> arguments { path.replace("/"sv, "\\"sv, ReplaceMode::All) };
+    TRY(Core::Process::spawn({
+        .executable = ByteString::formatted("{}\\explorer.exe", directory),
+        .arguments = arguments,
+    }));
+    return {};
+}
+
+#else
 
 static ErrorOr<Core::Directory> open_report_directory(ByteString const& path,
     Core::Directory::CreateDirectories create_directories = Core::Directory::CreateDirectories::Yes)
@@ -206,8 +399,11 @@ static ErrorOr<void> open_with_system_handler(ByteString const& path)
     return {};
 }
 
-// Creates a file that did not exist yet, named with random characters between the prefix and suffix. It is created
-// relative to the directory's descriptor, so it lands in the directory that was checked whatever happens to the path.
+#endif
+
+// Creates a file that did not exist yet, named with random characters between the prefix and suffix. Where the system
+// allows it, the file is created relative to the directory's descriptor, so it lands in the directory that was checked
+// whatever happens to the path. Windows opens it by its path.
 static ErrorOr<NonnullOwnPtr<Core::File>> create_unique_file(Core::Directory const& directory, StringView prefix,
     StringView suffix, ByteString& name)
 {
@@ -594,40 +790,5 @@ ErrorOr<void> CrashReportStore::show_directory() const
     TRY(open_report_directory(m_directory));
     return open_with_system_handler(m_directory);
 }
-
-#else
-
-ErrorOr<CrashReportStore::SavedReport> CrashReportStore::saved_report(ByteString const&) const
-{
-    return Error::from_string_literal("Crash reports are not supported on this platform yet");
-}
-
-ErrorOr<Vector<ByteString>> CrashReportStore::pending_report_names(UnixDateTime) const { return Vector<ByteString> {}; }
-ErrorOr<void> CrashReportStore::mark_seen(ByteString const&) const { return {}; }
-ErrorOr<void> CrashReportStore::remove_report(ByteString const&) const { return {}; }
-ErrorOr<void> CrashReportStore::remove_all_reports() const { return {}; }
-ErrorOr<void> CrashReportStore::save_website(ByteString const&, StringView) const { return {}; }
-Optional<String> CrashReportStore::website(ByteString const&) const { return {}; }
-ErrorOr<void> CrashReportStore::remove_websites_saved_since(UnixDateTime) const { return {}; }
-
-ErrorOr<ByteString> CrashReportStore::store_report(ProcessType, StringView, UnixDateTime) const
-{
-    return Error::from_string_literal("Crash reports are not supported on this platform yet");
-}
-
-ErrorOr<void> CrashReportStore::remove_expired_reports(UnixDateTime) const { return {}; }
-ErrorOr<size_t> CrashReportStore::recover_pending_reports() const { return 0; }
-
-ErrorOr<void> CrashReportStore::initialize_browser_crash_handler()
-{
-    return Error::from_string_literal("Crash reports are not supported on this platform yet");
-}
-
-ErrorOr<void> CrashReportStore::show_directory() const
-{
-    return Error::from_string_literal("Crash reports are not supported on this platform yet");
-}
-
-#endif
 
 }

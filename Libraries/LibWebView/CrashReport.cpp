@@ -16,7 +16,13 @@
 #include <LibWebView/ProcessManager.h>
 #include <LibWebView/SystemDescription.h>
 
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Random.h>
+#    include <LibCore/CrashHandler.h>
+#    include <signal.h>
+
+#    include <AK/Windows.h>
+#else
 #    include <fcntl.h>
 #    include <signal.h>
 #    include <sys/wait.h>
@@ -34,12 +40,140 @@ void CrashReport::set_sandbox_is_disabled(DisableSandbox disable_sandbox)
     s_disable_sandbox = disable_sandbox;
 }
 
-#if !defined(AK_OS_WINDOWS)
-
 // A record keeps a description of the build that wrote it after its last frame, where the crash handler never writes,
 // as its length followed by its text.
 static constexpr u64 build_description_offset = sizeof(ReportHeader) + maximum_frames * sizeof(ReportFrame);
 static constexpr size_t maximum_build_description_length = 16 * KiB;
+
+#if defined(AK_OS_WINDOWS)
+
+ErrorOr<NonnullOwnPtr<CrashReport>> CrashReport::create(ProcessType process_type)
+{
+    static constexpr auto characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"sv;
+    auto directory = Core::StandardPaths::tempfile_directory();
+    for (size_t attempt = 0; attempt < 100; ++attempt) {
+        StringBuilder builder;
+        builder.appendff("{}/ladybird-crash-", directory);
+        for (size_t i = 0; i < 6; ++i)
+            builder.append(characters[get_random_uniform(characters.length())]);
+        auto path = TRY(to_wide_string(builder.string_view()));
+        auto* handle = CreateFileW(path.data(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+            FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        if (handle == INVALID_HANDLE_VALUE) {
+            if (GetLastError() == ERROR_FILE_EXISTS)
+                continue;
+            return Error::from_windows_error();
+        }
+        auto file = TRY(Core::File::adopt_fd(to_fd(handle), Core::File::OpenMode::ReadWrite));
+        return make<CrashReport>(move(file), process_type);
+    }
+    return Error::from_errno(EEXIST);
+}
+
+static StringView exception_name(u32 code)
+{
+    switch (code) {
+    case static_cast<u32>(EXCEPTION_ACCESS_VIOLATION):
+        return "EXCEPTION_ACCESS_VIOLATION"sv;
+    case static_cast<u32>(EXCEPTION_ARRAY_BOUNDS_EXCEEDED):
+        return "EXCEPTION_ARRAY_BOUNDS_EXCEEDED"sv;
+    case static_cast<u32>(EXCEPTION_BREAKPOINT):
+        return "EXCEPTION_BREAKPOINT"sv;
+    case static_cast<u32>(EXCEPTION_DATATYPE_MISALIGNMENT):
+        return "EXCEPTION_DATATYPE_MISALIGNMENT"sv;
+    case static_cast<u32>(EXCEPTION_FLT_DENORMAL_OPERAND):
+        return "EXCEPTION_FLT_DENORMAL_OPERAND"sv;
+    case static_cast<u32>(EXCEPTION_FLT_DIVIDE_BY_ZERO):
+        return "EXCEPTION_FLT_DIVIDE_BY_ZERO"sv;
+    case static_cast<u32>(EXCEPTION_FLT_INEXACT_RESULT):
+        return "EXCEPTION_FLT_INEXACT_RESULT"sv;
+    case static_cast<u32>(EXCEPTION_FLT_INVALID_OPERATION):
+        return "EXCEPTION_FLT_INVALID_OPERATION"sv;
+    case static_cast<u32>(EXCEPTION_FLT_OVERFLOW):
+        return "EXCEPTION_FLT_OVERFLOW"sv;
+    case static_cast<u32>(EXCEPTION_FLT_STACK_CHECK):
+        return "EXCEPTION_FLT_STACK_CHECK"sv;
+    case static_cast<u32>(EXCEPTION_FLT_UNDERFLOW):
+        return "EXCEPTION_FLT_UNDERFLOW"sv;
+    case static_cast<u32>(EXCEPTION_ILLEGAL_INSTRUCTION):
+        return "EXCEPTION_ILLEGAL_INSTRUCTION"sv;
+    case static_cast<u32>(EXCEPTION_IN_PAGE_ERROR):
+        return "EXCEPTION_IN_PAGE_ERROR"sv;
+    case static_cast<u32>(EXCEPTION_INT_DIVIDE_BY_ZERO):
+        return "EXCEPTION_INT_DIVIDE_BY_ZERO"sv;
+    case static_cast<u32>(EXCEPTION_INT_OVERFLOW):
+        return "EXCEPTION_INT_OVERFLOW"sv;
+    case static_cast<u32>(EXCEPTION_INVALID_DISPOSITION):
+        return "EXCEPTION_INVALID_DISPOSITION"sv;
+    case static_cast<u32>(EXCEPTION_INVALID_HANDLE):
+        return "EXCEPTION_INVALID_HANDLE"sv;
+    case static_cast<u32>(EXCEPTION_NONCONTINUABLE_EXCEPTION):
+        return "EXCEPTION_NONCONTINUABLE_EXCEPTION"sv;
+    case static_cast<u32>(EXCEPTION_PRIV_INSTRUCTION):
+        return "EXCEPTION_PRIV_INSTRUCTION"sv;
+    case static_cast<u32>(EXCEPTION_SINGLE_STEP):
+        return "EXCEPTION_SINGLE_STEP"sv;
+    case static_cast<u32>(EXCEPTION_STACK_OVERFLOW):
+        return "EXCEPTION_STACK_OVERFLOW"sv;
+    case static_cast<u32>(STATUS_FATAL_APP_EXIT):
+        return "STATUS_FATAL_APP_EXIT"sv;
+    case static_cast<u32>(STATUS_HEAP_CORRUPTION):
+        return "STATUS_HEAP_CORRUPTION"sv;
+    case static_cast<u32>(STATUS_STACK_BUFFER_OVERRUN):
+        return "STATUS_STACK_BUFFER_OVERRUN"sv;
+    default:
+        return "unknown"sv;
+    }
+}
+
+static bool is_crash(int exit_status)
+{
+    return exit_status != 0 && exit_status != 1 && static_cast<u32>(exit_status) != static_cast<u32>(STATUS_CONTROL_C_EXIT);
+}
+
+static void append_termination(StringBuilder& builder, int exit_status)
+{
+    auto code = static_cast<u32>(exit_status);
+    if (code >= 0x80000000)
+        builder.appendff("Termination exception: {}\nTermination exception code: {:#x}\n", exception_name(code), code);
+    else
+        builder.appendff("Exit code: {}\n", exit_status);
+}
+
+static void append_captured_reason(StringBuilder& builder, ReportHeader const& header)
+{
+    if (header.signal == SIGABRT) {
+        builder.appendff("Captured signal: SIGABRT\nCaptured signal number: {}\n", SIGABRT);
+        return;
+    }
+    if (!header.signal)
+        return;
+    auto code = static_cast<u32>(header.signal);
+    builder.appendff("Captured exception: {}\nCaptured exception code: {:#x}\n", exception_name(code), code);
+    if (code == static_cast<u32>(EXCEPTION_ACCESS_VIOLATION) || code == static_cast<u32>(EXCEPTION_IN_PAGE_ERROR)) {
+        auto operation = "unknown"sv;
+        if (header.code == 0)
+            operation = "read"sv;
+        else if (header.code == 1)
+            operation = "write"sv;
+        else if (header.code == 8)
+            operation = "execute"sv;
+        builder.appendff("Exception operation: {}\n", operation);
+    }
+}
+
+Optional<int> CrashReport::exit_status_of_recorded_crash(ReportHeader const& header)
+{
+    if (header.signal == SIGABRT)
+        return Core::CrashHandler::abort_exit_code;
+    if (header.signal)
+        return header.signal;
+    if (header.assertion.kind == 3)
+        return static_cast<int>(STATUS_STACK_BUFFER_OVERRUN);
+    return {};
+}
+
+#else
 
 ErrorOr<NonnullOwnPtr<CrashReport>> CrashReport::create(ProcessType process_type)
 {
@@ -118,6 +252,8 @@ Optional<int> CrashReport::exit_status_of_recorded_crash(ReportHeader const& hea
     return header.signal;
 }
 
+#endif
+
 static void append_system_description(StringBuilder& builder)
 {
     append_system_for_report(builder, describe_system_for_report());
@@ -178,6 +314,8 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
         return {};
 
     auto crashed_time = crashed_at.value_or(UnixDateTime::now());
+    if (!CrashReportStore::is_reportable_crash_time(crashed_time))
+        crashed_time = UnixDateTime::now();
 
     StringBuilder builder;
     builder.appendff("Ladybird crash report, format 1\nProcess: {}\n", process_name_from_type(m_process_type));
@@ -253,22 +391,7 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
     return {};
 }
 
-#else
-
-ErrorOr<NonnullOwnPtr<CrashReport>> CrashReport::create(ProcessType)
-{
-    return Error::from_string_literal("Crash reports are not supported on Windows yet");
-}
-
-ErrorOr<void> CrashReport::save(int, ByteString const&, Optional<UnixDateTime>) { return {}; }
-
-ByteString CrashReport::describe_current_build(ProcessType) { return {}; }
-
-ErrorOr<void> CrashReport::record_build_description(StringView) { return {}; }
-
-#endif
-
-#if !defined(AK_OS_MACOS) && !defined(AK_OS_LINUX)
+#if !defined(AK_OS_MACOS) && !defined(AK_OS_LINUX) && !defined(AK_OS_WINDOWS)
 void CrashReport::symbolicate_frame(ReportFrame&)
 {
 }
