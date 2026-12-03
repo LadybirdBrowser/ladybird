@@ -513,13 +513,13 @@ void EventLoopManagerQt::unregister_signal(int handler_id)
 
 #if defined(AK_OS_WINDOWS)
 
-void EventLoopManagerQt::register_process(pid_t pid, ESCAPING Function<void(pid_t)> exit_handler)
+void EventLoopManagerQt::register_process(pid_t pid, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
 {
     s_processes.with_locked([&](auto& processes) {
         if (processes.contains(pid))
             return;
 
-        HANDLE process_handle = OpenProcess(SYNCHRONIZE, FALSE, pid);
+        HANDLE process_handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
         VERIFY(process_handle);
 
         auto* process = new QWinEventNotifier(process_handle);
@@ -533,10 +533,13 @@ void EventLoopManagerQt::register_process(pid_t pid, ESCAPING Function<void(pid_
                     VERIFY(maybe_process.value() == process);
             });
 
+            Optional<int> exit_code;
+            if (DWORD code = 0; GetExitCodeProcess(process_handle, &code))
+                exit_code = static_cast<int>(code);
             process->setEnabled(false);
             CloseHandle(process_handle);
             process->deleteLater();
-            exit_handler(process_id);
+            exit_handler(process_id, exit_code);
         });
 
         processes.set(pid, process);
