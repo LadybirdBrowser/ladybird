@@ -24,6 +24,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/EventLoopImplementationWindows.h>
 #include <LibCore/Notifier.h>
+#include <LibCore/Process.h>
 #include <LibCore/System.h>
 #include <LibCore/ThreadEventQueue.h>
 #include <LibCore/TimeoutSet.h>
@@ -978,7 +979,7 @@ void EventLoopManagerWindows::unregister_signal(int handler_id)
     }
 }
 
-void EventLoopManagerWindows::register_process(pid_t pid, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
+static void watch_process(pid_t pid, OwnHandle process_handle, Function<void(pid_t, Optional<int> exit_code)> exit_handler)
 {
     auto* thread_data = ThreadData::the();
     VERIFY(thread_data);
@@ -987,14 +988,8 @@ void EventLoopManagerWindows::register_process(pid_t pid, ESCAPING Function<void
         if (processes.contains(pid))
             return;
 
-        // NB: Waiting for a process and reading its exit code take no more than the rights to do so. A job would tell of
-        //     its exit as well, but a process can only be put in a second job if neither job limits what it may do with
-        //     windows, and the sandbox of a helper is a job that does.
-        HANDLE process_handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-        VERIFY(process_handle);
-
         auto process_data = make<EventLoopProcess>();
-        process_data->process.handle = process_handle;
+        process_data->process = move(process_handle);
         process_data->pid = pid;
         process_data->completion_key = allocate_process_completion_key();
         process_data->exit_handler = move(exit_handler);
@@ -1003,11 +998,30 @@ void EventLoopManagerWindows::register_process(pid_t pid, ESCAPING Function<void
         VERIFY(NT_SUCCESS(status));
         // A process is signaled once it has exited, and stays so, which queues the packet at once for one that already
         // has.
-        status = g_system.NtAssociateWaitCompletionPacket(process_data->wait_packet.handle, thread_data->iocp.handle, process_handle, reinterpret_cast<PVOID>(process_data->completion_key), reinterpret_cast<PVOID>(static_cast<intptr_t>(pid)), 0, 0, NULL);
+        status = g_system.NtAssociateWaitCompletionPacket(process_data->wait_packet.handle, thread_data->iocp.handle, process_data->process.handle, reinterpret_cast<PVOID>(process_data->completion_key), reinterpret_cast<PVOID>(static_cast<intptr_t>(pid)), 0, 0, NULL);
         VERIFY(NT_SUCCESS(status));
 
         processes.set(pid, move(process_data));
     });
+}
+
+void EventLoopManagerWindows::register_process(pid_t pid, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
+{
+    HANDLE process_handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    VERIFY(process_handle);
+    watch_process(pid, OwnHandle { process_handle }, move(exit_handler));
+}
+
+ErrorOr<void> EventLoopManagerWindows::register_process(Process const& process, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
+{
+    // NB: Waiting for a process and reading its exit code take no more than the rights to do so. A job would tell of its
+    //     exit as well, but a process can only be put in a second job if neither job limits what it may do with windows,
+    //     and the sandbox of a helper is a job that does.
+    HANDLE process_handle = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), process.handle().native(), GetCurrentProcess(), &process_handle, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 0))
+        return Error::from_windows_error();
+    watch_process(process.pid(), OwnHandle { process_handle }, move(exit_handler));
+    return {};
 }
 
 void EventLoopManagerWindows::unregister_process(pid_t pid)

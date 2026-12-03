@@ -33,6 +33,7 @@
 #include <QTimer>
 #if defined(AK_OS_WINDOWS)
 #    include <AK/Windows.h>
+#    include <LibCore/Process.h>
 #    include <QPointer>
 #    include <QWinEventNotifier>
 #endif
@@ -520,14 +521,13 @@ void EventLoopManagerQt::unregister_signal(int handler_id)
 
 #if defined(AK_OS_WINDOWS)
 
-void EventLoopManagerQt::register_process(pid_t pid, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
+static void watch_process(pid_t pid, HANDLE process_handle, Function<void(pid_t, Optional<int> exit_code)> exit_handler)
 {
     s_processes.with_locked([&](auto& processes) {
-        if (processes.contains(pid))
+        if (processes.contains(pid)) {
+            CloseHandle(process_handle);
             return;
-
-        HANDLE process_handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-        VERIFY(process_handle);
+        }
 
         auto* process = new QWinEventNotifier(process_handle);
         QObject::connect(process, &QWinEventNotifier::activated, process, [process, process_id = pid, exit_handler = move(exit_handler), process_handle = process_handle](HANDLE terminated_process_handle) {
@@ -551,6 +551,22 @@ void EventLoopManagerQt::register_process(pid_t pid, ESCAPING Function<void(pid_
 
         processes.set(pid, process);
     });
+}
+
+void EventLoopManagerQt::register_process(pid_t pid, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
+{
+    HANDLE process_handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    VERIFY(process_handle);
+    watch_process(pid, process_handle, move(exit_handler));
+}
+
+ErrorOr<void> EventLoopManagerQt::register_process(Core::Process const& process, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
+{
+    HANDLE process_handle = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), process.handle().native(), GetCurrentProcess(), &process_handle, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 0))
+        return Error::from_windows_error();
+    watch_process(process.pid(), process_handle, move(exit_handler));
+    return {};
 }
 
 void EventLoopManagerQt::unregister_process(pid_t pid)

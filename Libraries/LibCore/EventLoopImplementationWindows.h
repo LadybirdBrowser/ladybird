@@ -35,6 +35,7 @@ public:
     virtual void unregister_signal(int handler_id) override;
 
     virtual void register_process(pid_t pid, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler) override;
+    virtual ErrorOr<void> register_process(Process const&, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler) override;
     virtual void unregister_process(pid_t pid) override;
 };
 
