@@ -699,14 +699,12 @@ set(SOURCES
     UIEvents/InputTypes.cpp
     UIEvents/KeyboardEvent.cpp
     UIEvents/MouseEvent.cpp
-    UIEvents/PointerEvent.cpp
     UIEvents/PointerTypes.cpp
     UIEvents/TextEvent.cpp
     UIEvents/Touch.cpp
     UIEvents/TouchEvent.cpp
     UIEvents/TouchList.cpp
     UIEvents/UIEvent.cpp
-    UIEvents/WheelEvent.cpp
     ViewTransition/ViewTransition.cpp
     WebLocks/AbstractOperations.cpp
     WebLocks/LockManager.cpp

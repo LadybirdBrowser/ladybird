@@ -147,6 +147,7 @@
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
+#include <LibWeb/UIEvents/UIEvent.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/XLink/AttributeNames.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
@@ -3438,11 +3439,11 @@ public:
     static RustFFI::HyperlinkActivationFacts hyperlink_activation_facts(Node* element, Event* event)
     {
         RustFFI::HyperlinkActivationFacts facts {};
-        if (auto const* mouse_event = as_if<UIEvents::MouseEvent>(*event)) {
+        if (auto mouse_event = UIEvents::mouse_event_attributes(*event); mouse_event.has_value()) {
             facts.is_mouse_event = true;
             facts.platform_ctrl_key = mouse_event->platform_ctrl_key();
-            facts.offset_x = CSSPixels { mouse_event->offset_x() }.raw_value();
-            facts.offset_y = CSSPixels { mouse_event->offset_y() }.raw_value();
+            facts.offset_x = CSSPixels { mouse_event->offset_x }.raw_value();
+            facts.offset_y = CSSPixels { mouse_event->offset_y }.raw_value();
         }
         facts.is_editable_or_editing_host = as<Element>(*element).is_editable_or_editing_host();
         facts.user_involvement = static_cast<u8>(HTML::user_navigation_involvement(*event));
@@ -4104,7 +4105,9 @@ public:
     static bool click_labeled_control(Node* label, Event* event, Node* control)
     {
         auto& document = label->document();
-        auto const& mouse_event = as<UIEvents::MouseEvent>(*event);
+        auto const& mouse_event = as<UIEvents::UIEvent>(*event);
+        auto mouse_event_attributes = UIEvents::mouse_event_attributes(mouse_event);
+        VERIFY(mouse_event_attributes.has_value());
 
         // NB: If a click was fired after a drag selection was made on the label element, do not propagate the click
         //     event to the input element. This allows the user to e.g. copy the label's text.
@@ -4115,7 +4118,7 @@ public:
         }
 
         auto& control_element = as<HTML::HTMLElement>(*control);
-        auto click_event = UIEvents::MouseEvent::create_from_mouse_event(mouse_event, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*label)));
+        auto click_event = UIEvents::create_mouse_event_from_mouse_event(mouse_event, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*label)));
 
         // NB: Ensure layout is up to date before accessing the control's committed box.
         Layout::ForcedReadScope read { document };
@@ -4124,9 +4127,8 @@ public:
         // Recompute offsetX/offsetY relative to the control element, since the original values are relative to the label.
         auto const* layout_node = control_element.layout_node(read);
         if (layout_node && Painting::has_committed_box(*layout_node)) {
-            auto offset = Painting::mouse_event_offset(*layout_node, { CSSPixels::nearest_value_for(mouse_event.client_x()), CSSPixels::nearest_value_for(mouse_event.client_y()) });
-            click_event->set_offset_x(AK::round(offset.x().to_double()));
-            click_event->set_offset_y(AK::round(offset.y().to_double()));
+            auto offset = Painting::mouse_event_offset(*layout_node, { CSSPixels::nearest_value_for(mouse_event_attributes->client_x), CSSPixels::nearest_value_for(mouse_event_attributes->client_y) });
+            UIEvents::set_mouse_event_offset(click_event, AK::round(offset.x().to_double()), AK::round(offset.y().to_double()));
         }
 
         click_event->set_bubbles(true);

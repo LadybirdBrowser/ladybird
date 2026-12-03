@@ -20,7 +20,7 @@ use super::ui_event::UIEventInit;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
-use crate::bindings::event_target::CppEvent;
+use crate::bindings::event_target::{CppEvent, UIEventKind};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 
@@ -65,6 +65,7 @@ impl FocusEvent {
             ui.parent.composed,
             ui.view,
             ui.detail,
+            UIEventKind::UIEvent,
         );
         event.set_related_target(event_init_dict.related_target);
         Ok(Self::create(cx.vm(), event))

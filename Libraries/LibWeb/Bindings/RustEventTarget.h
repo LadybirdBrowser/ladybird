@@ -9,7 +9,7 @@
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
-#include <LibWeb/UIEvents/MouseEvent.h>
+#include <LibWeb/UIEvents/UIEvent.h>
 
 namespace Web::Bindings {
 
@@ -96,45 +96,39 @@ public:
     // UIEvent.
     using Which = u32 (*)(RustInterfaceCell* owner);
 
-    static GC::Ref<RustUIEvent> create(Utf16FlyString const& type, UIEvents::UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
+    // The kind of the event, which tells the events of the interfaces that inherit from MouseEvent and PointerEvent
+    // apart as cheaply as their classes did when they were implemented in C++.
+    enum class Kind : u8 {
+        UIEvent,
+        MouseEvent,
+        PointerEvent,
+    };
+
+    static GC::Ref<RustUIEvent> create(Utf16FlyString const& type, UIEvents::UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp, Kind = Kind::UIEvent);
 
     void set_owner(InterfaceName, RustInterfaceCell&, Which);
+    RustInterfaceCell* owner() const { return m_owner.cell(); }
 
     // For the init*Event() operations of its owner.
     using DOM::Event::initialize_event;
     void set_view(GC::Ptr<HTML::WindowProxy> view) { m_view = view; }
+    void set_detail(int detail) { m_detail = detail; }
 
 private:
-    RustUIEvent(Utf16FlyString const& type, UIEvents::UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
+    RustUIEvent(Utf16FlyString const& type, UIEvents::UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp, Kind);
 
     virtual u32 which() const override;
+    virtual bool is_mouse_event() const override { return m_kind != Kind::UIEvent; }
+    virtual bool is_pointer_event() const override { return m_kind == Kind::PointerEvent; }
     virtual bool is_owned_by_rust_interface_object() const override { return true; }
     virtual GC::Ref<JS::HostObject> create_wrapper(JS::Realm&) override;
     virtual void visit_edges(Visitor&) override;
     virtual RustInterfaceCell* rust_event_owner(InterfaceName) const override;
 
+    // NB: The kind comes first, so that it takes the tail padding of UIEvent.
+    Kind m_kind { Kind::UIEvent };
     RustEventOwner m_owner;
     Which m_which { nullptr };
-};
-
-class RustMouseEvent final : public UIEvents::MouseEvent {
-    WEB_NON_IDL_WRAPPABLE(RustMouseEvent, UIEvents::MouseEvent);
-    GC_DECLARE_ALLOCATOR(RustMouseEvent);
-
-public:
-    static GC::Ref<RustMouseEvent> create(Utf16FlyString const& type, UIEvents::MouseEventOptions const&, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp);
-
-    void set_owner(InterfaceName, RustInterfaceCell&);
-
-private:
-    RustMouseEvent(Utf16FlyString const& type, UIEvents::MouseEventOptions const&, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp);
-
-    virtual bool is_owned_by_rust_interface_object() const override { return true; }
-    virtual GC::Ref<JS::HostObject> create_wrapper(JS::Realm&) override;
-    virtual void visit_edges(Visitor&) override;
-    virtual RustInterfaceCell* rust_event_owner(InterfaceName) const override;
-
-    RustEventOwner m_owner;
 };
 
 }

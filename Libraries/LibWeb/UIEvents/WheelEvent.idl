@@ -1,5 +1,5 @@
 // https://w3c.github.io/pointerevents/#idl-wheelevent
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface WheelEvent : MouseEvent {
     constructor(DOMString type, optional WheelEventInit eventInitDict = {});
 

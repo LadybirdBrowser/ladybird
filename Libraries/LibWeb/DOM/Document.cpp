@@ -261,7 +261,6 @@
 #include <LibWeb/UIEvents/FocusEvent.h>
 #include <LibWeb/UIEvents/KeyboardEvent.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
-#include <LibWeb/UIEvents/PointerEvent.h>
 #include <LibWeb/UIEvents/PointerTypes.h>
 #include <LibWeb/UIEvents/TextEvent.h>
 #include <LibWeb/UIEvents/TouchEvent.h>
@@ -3463,18 +3462,14 @@ void Document::dispatch_boundary_events(GC::Ptr<Node> old_hovered_node, GC::Ptr<
         // Neither buttons nor touch/pen contact changed since last event
         options.button = -1;
         // https://w3c.github.io/pointerevents/#dom-pointerevent-pressure
-        options.pressure = options.buttons ? UIEvents::PointerEvent::ACTIVE_PRESSURE_DEFAULT_IN_ACTIVE_BUTTON_STATE : 0;
-        auto utf8_name = event_name.to_utf16_string().to_utf8();
-        return UIEvents::PointerEvent::create(
-            MUST(FlyString::from_utf8(utf8_name.bytes_as_string_view())), move(options),
+        options.pressure = options.buttons ? UIEvents::active_pressure_default_in_active_button_state : 0;
+        return UIEvents::create_pointer_event(event_name, options,
             page_offset.x().to_double(), page_offset.y().to_double(),
             offset.x().to_double(), offset.y().to_double(),
             current_event_time_stamp());
     };
     auto create_mouse_event = [&](Utf16FlyString const& event_name, UIEvents::MouseEventOptions const& options, CSSPixelPoint offset) {
-        auto utf8_name = event_name.to_utf16_string().to_utf8();
-        return UIEvents::MouseEvent::create(
-            MUST(FlyString::from_utf8(utf8_name.bytes_as_string_view())), options,
+        return UIEvents::create_mouse_event(event_name, options,
             page_offset.x().to_double(), page_offset.y().to_double(),
             offset.x().to_double(), offset.y().to_double(),
             current_event_time_stamp());
@@ -3834,7 +3829,7 @@ WebIDL::ExceptionOr<GC::Ref<Event>> Document::create_event(Utf16FlyString const&
         event = HTML::create_message_event(realm);
     } else if (interface.equals_ignoring_ascii_case("mouseevent"sv)
         || interface.equals_ignoring_ascii_case("mouseevents"sv)) {
-        event = UIEvents::MouseEvent::create(FlyString {}, UIEvents::MouseEventOptions {}, 0, 0, 0, 0, time_stamp);
+        event = UIEvents::create_mouse_event(Utf16FlyString {}, {}, 0, 0, 0, 0, time_stamp);
     } else if (interface.equals_ignoring_ascii_case("storageevent"sv)) {
         event = HTML::create_storage_event(realm);
     } else if (interface.equals_ignoring_ascii_case("svgevents"sv)) {

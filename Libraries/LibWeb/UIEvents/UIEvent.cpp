@@ -32,11 +32,6 @@ UIEvent::UIEvent(FlyString const& event_name, HighResolutionTime::DOMHighResTime
 {
 }
 
-UIEvent::UIEvent(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-    : Event(event_name, time_stamp)
-{
-}
-
 UIEvent::UIEvent(FlyString const& event_name, UIEventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
     : Event(event_name, event_init, time_stamp)
     , m_view(event_init.view)

@@ -23,7 +23,7 @@ use super::event_modifier::EventModifierInit;
 use super::ui_event::UIEventInit;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::event_target::CppEvent;
+use crate::bindings::event_target::{CppEvent, UIEventKind};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::{CallContext, WebIdlResult};
@@ -620,6 +620,7 @@ impl KeyboardEvent {
             ui.parent.composed,
             ui.view,
             ui.detail,
+            UIEventKind::UIEvent,
         );
         let code = Utf16FlyString::from_utf16_string(&event_init_dict.code);
         Ok(Self::create(cx.vm(), event, event_init_dict, code))

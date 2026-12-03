@@ -111,7 +111,7 @@ private:
 
     void create_list_box_shadow_tree(DOM::ShadowRoot&);
     void update_list_box();
-    void handle_list_box_mousedown(UIEvents::MouseEvent&);
+    void handle_list_box_mousedown(DOM::Event const&, UIEvents::MouseEventData const&);
     void choose_list_box_row(size_t index, bool extend);
 
     GC::Ptr<DOM::Element> m_list_box_element;

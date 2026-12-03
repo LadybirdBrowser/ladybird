@@ -14,6 +14,7 @@
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
+#include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
@@ -664,11 +665,10 @@ void HTMLSelectElement::create_list_box_shadow_tree(DOM::ShadowRoot& shadow_root
 
     auto mousedown_function = JS::NativeFunction::create(
         HTML::relevant_realm(*this), GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(GC::Heap::the(), GC::captures(*this), [](auto& self, JS::VM& vm) {
-            auto event = vm.argument(0).is_object()
-                ? Bindings::impl_from<UIEvents::MouseEvent>(&vm.argument(0).as_object())
-                : nullptr;
-            if (event)
-                self.handle_list_box_mousedown(*event);
+            if (auto* event = Bindings::event_from_callback_argument(vm)) {
+                if (auto mouse_event = UIEvents::mouse_event_attributes(*event); mouse_event.has_value())
+                    self.handle_list_box_mousedown(*event, *mouse_event);
+            }
             return JS::js_undefined();
         }),
         1, Utf16FlyString {}, &HTML::relevant_realm(*this));
@@ -743,9 +743,9 @@ void HTMLSelectElement::update_list_box()
     m_list_box_focus_index = index_of(focus_option);
 }
 
-void HTMLSelectElement::handle_list_box_mousedown(UIEvents::MouseEvent& event)
+void HTMLSelectElement::handle_list_box_mousedown(DOM::Event const& event, UIEvents::MouseEventData const& mouse_event)
 {
-    if (event.button() != 0 || !is_mutable())
+    if (mouse_event.button != 0 || !is_mutable())
         return;
 
     auto* node = as_if<DOM::Node>(event.target().ptr());
@@ -763,9 +763,9 @@ void HTMLSelectElement::handle_list_box_mousedown(UIEvents::MouseEvent& event)
     // NB: Pressing an option chooses it. In a multiple select, a press with Ctrl or Cmd held toggles the option, and a
     //     press with Shift held chooses the options from the last one pressed up to this one.
     bool const multiple = has_attribute(AttributeNames::multiple);
-    bool const toggle = multiple && (event.ctrl_key() || event.meta_key());
+    bool const toggle = multiple && (mouse_event.ctrl_key() || mouse_event.meta_key());
     if (!toggle) {
-        choose_list_box_row(*index, multiple && event.shift_key());
+        choose_list_box_row(*index, multiple && mouse_event.shift_key());
         return;
     }
 

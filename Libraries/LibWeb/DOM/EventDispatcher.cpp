@@ -23,7 +23,6 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
-#include <LibWeb/UIEvents/PointerEvent.h>
 #include <LibWeb/UIEvents/TouchEvent.h>
 
 namespace Web::DOM {
@@ -153,7 +152,7 @@ struct RustEventHooks {
 
     static void set_target_of_coalesced_events(Event* event)
     {
-        as<UIEvents::PointerEvent>(*event).set_target_of_coalesced_events(event->target());
+        UIEvents::set_target_of_coalesced_events(*event);
     }
 
     static void run_legacy_pre_activation_behavior(EventTarget* activation_target)
@@ -246,7 +245,7 @@ bool EventDispatcher::dispatch(GC::Ref<EventTarget> target, Event& event, bool l
     u8 flags = 0;
     // 4. Let isActivationEvent be true, if event is a MouseEvent object and event's type attribute is "click";
     //    otherwise false.
-    bool is_mouse_event = is<UIEvents::MouseEvent>(event);
+    bool is_mouse_event = event.is_mouse_event();
     if (is_mouse_event && event.type() == HTML::EventNames::click)
         flags |= RustFFI::DISPATCH_IS_ACTIVATION_EVENT;
     if (event.type() == HTML::EventNames::load)
@@ -255,7 +254,7 @@ bool EventDispatcher::dispatch(GC::Ref<EventTarget> target, Event& event, bool l
         && (event.type() == UIEvents::EventNames::mousedown || event.type() == UIEvents::EventNames::mouseup
             || event.type() == UIEvents::EventNames::click || event.type() == UIEvents::EventNames::dblclick))
         flags |= RustFFI::DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL;
-    if (event.is_trusted() && is<UIEvents::PointerEvent>(event))
+    if (event.is_trusted() && event.is_pointer_event())
         flags |= RustFFI::DISPATCH_IS_TRUSTED_POINTER_EVENT;
 
     auto const* last_target = RustFFI::rust_dom_dispatch(&event, target.ptr(), target_override.ptr(), event.touch_target_list().span(), type_bits, event.type().raw_identity(), legacy_event_type.has_value() ? legacy_event_type->raw_identity() : 0, flags, &legacy_output_did_listeners_throw);
