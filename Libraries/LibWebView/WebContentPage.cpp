@@ -3192,9 +3192,9 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
     if (source.has_value())
         start_request->source_snapshot_params.allows_downloading = source->allows_downloading;
-    // NB: Population takes the start request's URL, so it must be the URL this check and the admission record name.
-    if (start_request.has_value() && start_request->url != url) {
-        client().did_misbehave("did_request_navigation_start"sv, "start request names another URL"sv);
+    // NB: Population takes the start request's URL and navigation ID, so they must be the ones this check names.
+    if (start_request.has_value() && (start_request->url != url || start_request->navigation_id != navigation_id)) {
+        client().did_misbehave("did_request_navigation_start"sv, "start request names another URL or navigation"sv);
         return;
     }
     if (start_request.has_value() && url.scheme() == "file"sv && !may_navigate_to_a_local_file(client())) {
@@ -3213,18 +3213,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         return;
     }
 
-    auto retry = prepare_navigation_to_retry(*start_request);
-    if (source.has_value())
-        retry.source_page_id = source->page->id();
-    target_navigable->set_ongoing_navigation(CanonicalNavigation::Start {
-        .url = move(url),
-        .navigation_id = navigation_id,
-        .retry = move(retry),
-        .sequence_number = target_navigable->top_level_traversable().next_sequence_number(),
-        .state = CanonicalNavigation::CheckingIfUnloadingIsCanceled { start_request.release_value(), move(source) },
-        .page = this,
-    });
-    begin_navigation_unload_check(*target_navigable, navigation_id);
+    target_navigable->admit_navigation(start_request.release_value(), move(source), *this);
 }
 
 // Navigate, step 25.1: checking if unloading is canceled for navigable's active document's inclusive descendant

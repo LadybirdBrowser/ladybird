@@ -341,19 +341,26 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         .navigation_id = navigation_id,
         .directive_state_value = {},
     };
+    worker->async_set_ongoing_navigation(id(), navigation_id);
+    admit_navigation(move(start_request), move(source), *worker);
+}
+
+void CanonicalNavigable::admit_navigation(Web::HTML::NavigationStartRequest start_request, Optional<WebContentPage::SourceOfNavigation> source, WebContentPage& worker)
+{
     auto retry = prepare_navigation_to_retry(start_request);
     if (source.has_value())
         retry.source_page_id = source->page->id();
+    auto url = start_request.url;
+    auto navigation_id = start_request.navigation_id;
     set_ongoing_navigation({
-        .url = url,
+        .url = move(url),
         .navigation_id = navigation_id,
         .retry = move(retry),
-        .sequence_number = traversable.next_sequence_number(),
+        .sequence_number = top_level_traversable().next_sequence_number(),
         .state = CanonicalNavigation::CheckingIfUnloadingIsCanceled { move(start_request), move(source) },
         .page = worker,
     });
-    worker->async_set_ongoing_navigation(id(), navigation_id);
-    worker->begin_navigation_unload_check(*this, navigation_id);
+    worker.begin_navigation_unload_check(*this, navigation_id);
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#obtain-browsing-context-navigation
