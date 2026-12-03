@@ -119,7 +119,6 @@ private:
     bool m_is_percentage { false };
 };
 
-WEB_API Optional<i32> parse_integer(Utf16View);
 WEB_API Optional<float> parse_number(Utf16View);
 
 struct NumberOptionalNumber {

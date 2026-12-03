@@ -30,7 +30,7 @@ void SVGFESpecularLightingElement::visit_edges(Cell::Visitor& visitor)
 GC::Ref<SVGAnimatedString> SVGFESpecularLightingElement::in1()
 {
     if (!m_in1)
-        m_in1 = SVGAnimatedString::create(*this, DOM::QualifiedName { AttributeNames::in, OptionalNone {}, OptionalNone {} });
+        m_in1 = SVGAnimatedString::create(*this, AttributeNames::in);
     return *m_in1;
 }
 

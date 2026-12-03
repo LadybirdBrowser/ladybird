@@ -33,6 +33,14 @@ impl DOMRect {
         }
     }
 
+    /// Sets the x coordinate, y coordinate, width dimension and height dimension of the rectangle.
+    pub(crate) fn set(&self, x: f64, y: f64, width: f64, height: f64) {
+        self.rect.set_x_coordinate(x);
+        self.rect.set_y_coordinate(y);
+        self.rect.set_width_dimension(width);
+        self.rect.set_height_dimension(height);
+    }
+
     /// https://drafts.fxtf.org/geometry/#dom-domrect-domrect
     pub(crate) fn construct(cx: &mut CallContext, x: f64, y: f64, width: f64, height: f64) -> WebIdlResult<Self> {
         Ok(Self {

@@ -80,7 +80,7 @@ void SVGFEBlendElement::attribute_changed(Utf16FlyString const& name, Optional<U
 GC::Ref<SVGAnimatedString> SVGFEBlendElement::in1()
 {
     if (!m_in1)
-        m_in1 = SVGAnimatedString::create(*this, DOM::QualifiedName { AttributeNames::in, OptionalNone {}, OptionalNone {} });
+        m_in1 = SVGAnimatedString::create(*this, AttributeNames::in);
 
     return *m_in1;
 }
@@ -88,7 +88,7 @@ GC::Ref<SVGAnimatedString> SVGFEBlendElement::in1()
 GC::Ref<SVGAnimatedString> SVGFEBlendElement::in2()
 {
     if (!m_in2)
-        m_in2 = SVGAnimatedString::create(*this, DOM::QualifiedName { AttributeNames::in2, OptionalNone {}, OptionalNone {} });
+        m_in2 = SVGAnimatedString::create(*this, AttributeNames::in2);
 
     return *m_in2;
 }

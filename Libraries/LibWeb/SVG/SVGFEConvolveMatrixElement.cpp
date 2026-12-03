@@ -47,7 +47,7 @@ void SVGFEConvolveMatrixElement::attribute_changed(Utf16FlyString const& name, O
 GC::Ref<SVGAnimatedString> SVGFEConvolveMatrixElement::in1()
 {
     if (!m_in1)
-        m_in1 = SVGAnimatedString::create(*this, DOM::QualifiedName { AttributeNames::in, OptionalNone {}, OptionalNone {} });
+        m_in1 = SVGAnimatedString::create(*this, AttributeNames::in);
     return *m_in1;
 }
 
@@ -55,7 +55,7 @@ GC::Ref<SVGAnimatedString> SVGFEConvolveMatrixElement::in1()
 GC::Ref<SVGAnimatedInteger> SVGFEConvolveMatrixElement::order_x()
 {
     if (!m_order_x)
-        m_order_x = SVGAnimatedInteger::create(*this, DOM::QualifiedName { AttributeNames::order, OptionalNone {}, OptionalNone {} }, 3,
+        m_order_x = SVGAnimatedInteger::create(*this, AttributeNames::order, 3,
             SVGAnimatedInteger::SupportsSecondValue::Yes, SVGAnimatedInteger::ValueRepresented::First);
     return *m_order_x;
 }
@@ -64,7 +64,7 @@ GC::Ref<SVGAnimatedInteger> SVGFEConvolveMatrixElement::order_x()
 GC::Ref<SVGAnimatedInteger> SVGFEConvolveMatrixElement::order_y()
 {
     if (!m_order_y)
-        m_order_y = SVGAnimatedInteger::create(*this, DOM::QualifiedName { AttributeNames::order, OptionalNone {}, OptionalNone {} }, 3,
+        m_order_y = SVGAnimatedInteger::create(*this, AttributeNames::order, 3,
             SVGAnimatedInteger::SupportsSecondValue::Yes, SVGAnimatedInteger::ValueRepresented::Second);
     return *m_order_y;
 }
@@ -97,7 +97,7 @@ GC::Ref<SVGAnimatedNumber> SVGFEConvolveMatrixElement::bias()
 GC::Ref<SVGAnimatedInteger> SVGFEConvolveMatrixElement::target_x()
 {
     if (!m_target_x)
-        m_target_x = SVGAnimatedInteger::create(*this, DOM::QualifiedName { AttributeNames::targetX, OptionalNone {}, OptionalNone {} }, 0);
+        m_target_x = SVGAnimatedInteger::create(*this, AttributeNames::targetX, 0);
     return *m_target_x;
 }
 
@@ -105,7 +105,7 @@ GC::Ref<SVGAnimatedInteger> SVGFEConvolveMatrixElement::target_x()
 GC::Ref<SVGAnimatedInteger> SVGFEConvolveMatrixElement::target_y()
 {
     if (!m_target_y)
-        m_target_y = SVGAnimatedInteger::create(*this, DOM::QualifiedName { AttributeNames::targetY, OptionalNone {}, OptionalNone {} }, 0);
+        m_target_y = SVGAnimatedInteger::create(*this, AttributeNames::targetY, 0);
     return *m_target_y;
 }
 

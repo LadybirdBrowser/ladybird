@@ -61,7 +61,7 @@ void SVGFECompositeElement::attribute_changed(Utf16FlyString const& name, Option
 GC::Ref<SVGAnimatedString> SVGFECompositeElement::in1()
 {
     if (!m_in1)
-        m_in1 = SVGAnimatedString::create(*this, DOM::QualifiedName { AttributeNames::in, OptionalNone {}, OptionalNone {} });
+        m_in1 = SVGAnimatedString::create(*this, AttributeNames::in);
 
     return *m_in1;
 }
@@ -69,7 +69,7 @@ GC::Ref<SVGAnimatedString> SVGFECompositeElement::in1()
 GC::Ref<SVGAnimatedString> SVGFECompositeElement::in2()
 {
     if (!m_in2)
-        m_in2 = SVGAnimatedString::create(*this, DOM::QualifiedName { AttributeNames::in2, OptionalNone {}, OptionalNone {} });
+        m_in2 = SVGAnimatedString::create(*this, AttributeNames::in2);
 
     return *m_in2;
 }

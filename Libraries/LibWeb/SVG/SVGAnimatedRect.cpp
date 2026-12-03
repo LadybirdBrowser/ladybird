@@ -1,44 +1,28 @@
 /*
- * Copyright (c) 2024, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/SVG/SVGAnimatedRect.h>
 
 namespace Web::SVG {
 
-GC_DEFINE_ALLOCATOR(SVGAnimatedRect);
+extern "C" {
+// Defined in Bindings/Rust/src/svg/svg_animated_rect.rs.
+SVGAnimatedRect* web_rust_svg_animated_rect_create(JSVM*);
+void web_rust_svg_animated_rect_set(SVGAnimatedRect*, double x, double y, double width, double height);
+}
 
 GC::Ref<SVGAnimatedRect> SVGAnimatedRect::create()
 {
-    return GC::Heap::the().allocate<SVGAnimatedRect>();
+    return *web_rust_svg_animated_rect_create(JS::HostABI::vm_to_abi(JS::VM::the()));
 }
 
-SVGAnimatedRect::SVGAnimatedRect()
-    : m_base_val(Geometry::DOMRect::create({ 0, 0, 0, 0 }))
-    , m_anim_val(Geometry::DOMRect::create({ 0, 0, 0, 0 }))
+void SVGAnimatedRect::set(Gfx::DoubleRect const& rect)
 {
-}
-
-SVGAnimatedRect::~SVGAnimatedRect() = default;
-
-void SVGAnimatedRect::visit_edges(Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_base_val);
-    visitor.visit(m_anim_val);
-}
-
-void SVGAnimatedRect::set_base_val(Gfx::DoubleRect const& rect)
-{
-    m_base_val->set(rect);
-}
-
-void SVGAnimatedRect::set_anim_val(Gfx::DoubleRect const& rect)
-{
-    m_anim_val->set(rect);
+    web_rust_svg_animated_rect_set(this, rect.x(), rect.y(), rect.width(), rect.height());
 }
 
 }

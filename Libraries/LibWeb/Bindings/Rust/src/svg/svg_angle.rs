@@ -96,6 +96,11 @@ fn parse(input: &Utf16String) -> Option<AngleValue> {
     })
 }
 
+/// Whether the input is an <angle> or a <number>.
+pub(crate) fn is_angle_or_number(input: &Utf16String) -> bool {
+    parse(input).is_some()
+}
+
 // https://svgwg.org/svg2-draft/types.html#__svg__SVGAngle__valueAsString
 fn serialize(value: AngleValue) -> Utf16String {
     // 2. Let string be an empty string.

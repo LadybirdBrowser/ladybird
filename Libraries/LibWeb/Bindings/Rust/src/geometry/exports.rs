@@ -65,11 +65,7 @@ pub extern "C" fn web_dom_rect_create(vm: &Vm, x: f64, y: f64, width: f64, heigh
 /// Sets the x coordinate, y coordinate, width dimension and height dimension of the rectangle.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_rect_set(rect: &InterfaceCell, x: f64, y: f64, width: f64, height: f64) {
-    let rect = rect.implementation::<DOMRect>().parent();
-    rect.set_x_coordinate(x);
-    rect.set_y_coordinate(y);
-    rect.set_width_dimension(width);
-    rect.set_height_dimension(height);
+    rect.implementation::<DOMRect>().set(x, y, width, height);
 }
 
 /// A new DOMRectList of new DOMRects, whose x, y, width and height are the groups of four values of `rects`.

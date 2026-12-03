@@ -1,24 +1,23 @@
 /*
- * Copyright (c) 2023, MacDue <macdue@dueutil.tech>
- * Copyright (c) 2025, Jelle Raaijmakers <jelle@ladybird.org>
- * Copyright (c) 2026, Luke Wilde <luke@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
 #pragma once
 
-#include <AK/StringView.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/SVG/SVGElement.h>
+#include <AK/Utf16FlyString.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Bindings/SVGAnimatedInteger.h>
+#include <LibWeb/Forward.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::SVG {
 
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedInteger
-class SVGAnimatedInteger final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(SVGAnimatedInteger, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(SVGAnimatedInteger);
+// SVGAnimatedInteger is implemented in Bindings/Rust/src/svg/svg_animated_integer.rs.
+class SVGAnimatedInteger final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(SVGAnimatedInteger, svg_animated_integer)
 
 public:
     enum class SupportsSecondValue : u8 {
@@ -31,31 +30,13 @@ public:
     };
 
     [[nodiscard]] static GC::Ref<SVGAnimatedInteger> create(
-        GC::Ref<SVGElement>,
-        DOM::QualifiedName reflected_attribute,
+        SVGElement&,
+        Utf16FlyString const& reflected_attribute,
         WebIDL::Long initial_value,
         SupportsSecondValue = SupportsSecondValue::No,
         ValueRepresented = ValueRepresented::First);
-    virtual ~SVGAnimatedInteger() override;
 
     WebIDL::Long base_val() const;
-    void set_base_val(WebIDL::Long);
-
-    WebIDL::Long anim_val() const;
-
-private:
-    SVGAnimatedInteger(GC::Ref<SVGElement>, DOM::QualifiedName, WebIDL::Long, SupportsSecondValue, ValueRepresented);
-
-    virtual void visit_edges(GC::Cell::Visitor&) override;
-
-    WebIDL::Long parse_value_or_initial(Utf16View) const;
-    WebIDL::Long get_base_or_anim_value() const;
-
-    GC::Ref<SVGElement> m_element;
-    DOM::QualifiedName m_reflected_attribute;
-    WebIDL::Long m_initial_value;
-    SupportsSecondValue m_supports_second_value;
-    ValueRepresented m_value_represented;
 };
 
 }

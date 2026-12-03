@@ -37,8 +37,7 @@ void SVGFitToViewBox::attribute_changed(DOM::Element& element, Utf16FlyString co
             : Gfx::DoubleRect {};
 
         // 3. Set the DOMRect object's x coordinate, y coordinate, width and height to x, y, width and height, respectively.
-        m_view_box_for_bindings->set_base_val(rect);
-        m_view_box_for_bindings->set_anim_val(rect);
+        m_view_box_for_bindings->set(rect);
         element.set_needs_layout_update(DOM::SetNeedsLayoutReason::SVGViewBoxChange);
     } else if (name.equals_ignoring_ascii_case(SVG::AttributeNames::preserveAspectRatio)) {
         m_preserve_aspect_ratio = parse_preserve_aspect_ratio(value.value_or({}));

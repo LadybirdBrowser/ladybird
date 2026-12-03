@@ -23,7 +23,7 @@ void SVGFEComponentTransferElement::visit_edges(Visitor& visitor)
 GC::Ref<SVGAnimatedString> SVGFEComponentTransferElement::in1()
 {
     if (!m_in1)
-        m_in1 = SVGAnimatedString::create(*this, DOM::QualifiedName { AttributeNames::in, {}, {} });
+        m_in1 = SVGAnimatedString::create(*this, AttributeNames::in);
     return *m_in1;
 }
 
