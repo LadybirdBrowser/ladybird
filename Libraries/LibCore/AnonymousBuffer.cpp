@@ -24,10 +24,15 @@ ErrorOr<AnonymousBuffer> AnonymousBuffer::create_with_size(size_t size)
     return create_from_anon_fd(fd, size);
 }
 
+ErrorOr<AnonymousBuffer> AnonymousBuffer::create_from_handle(Handle handle, size_t size)
+{
+    auto impl = TRY(AnonymousBufferImpl::create(move(handle), size));
+    return AnonymousBuffer(move(impl));
+}
+
 ErrorOr<AnonymousBuffer> AnonymousBuffer::create_from_anon_fd(int fd, size_t size)
 {
-    auto impl = TRY(AnonymousBufferImpl::create(fd, size));
-    return AnonymousBuffer(move(impl));
+    return create_from_handle(Handle::adopt(fd), size);
 }
 
 ErrorOr<AnonymousBuffer> AnonymousBuffer::snapshot() const
@@ -133,21 +138,17 @@ void AnonymousBuffer::populate_for_reading() const
 #endif
 }
 
-ErrorOr<NonnullRefPtr<AnonymousBufferImpl>> AnonymousBufferImpl::create(int fd, size_t size)
+ErrorOr<NonnullRefPtr<AnonymousBufferImpl>> AnonymousBufferImpl::create(Handle handle, size_t size)
 {
     void* data = nullptr;
     // POSIX mmap rejects a zero length with EINVAL, so leave m_data null for zero-size buffers.
     if (size > 0) {
-        data = mmap(nullptr, round_up_to_power_of_two(size, PAGE_SIZE), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        if (data == MAP_FAILED) {
-            auto error = Error::from_errno(errno);
-            close(fd);
-            return error;
-        }
+        data = mmap(nullptr, round_up_to_power_of_two(size, PAGE_SIZE), PROT_READ | PROT_WRITE, MAP_SHARED, handle.fd(), 0);
+        if (data == MAP_FAILED)
+            return Error::from_errno(errno);
     }
-    auto impl_or_error = AK::adopt_nonnull_ref_or_enomem(new (nothrow) AnonymousBufferImpl(fd, size, data));
+    auto impl_or_error = AK::adopt_nonnull_ref_or_enomem(new (nothrow) AnonymousBufferImpl(move(handle), size, data));
     if (impl_or_error.is_error()) {
-        close(fd);
         if (data != nullptr)
             munmap(data, round_up_to_power_of_two(size, PAGE_SIZE));
     }
@@ -156,8 +157,8 @@ ErrorOr<NonnullRefPtr<AnonymousBufferImpl>> AnonymousBufferImpl::create(int fd, 
 
 AnonymousBufferImpl::~AnonymousBufferImpl()
 {
-    if (m_fd != -1) {
-        auto rc = close(m_fd);
+    if (m_handle.is_valid()) {
+        auto rc = close(m_handle.release());
         VERIFY(rc == 0);
     }
     if (m_data) {
@@ -166,8 +167,8 @@ AnonymousBufferImpl::~AnonymousBufferImpl()
     }
 }
 
-AnonymousBufferImpl::AnonymousBufferImpl(int fd, size_t size, void* data)
-    : m_fd(fd)
+AnonymousBufferImpl::AnonymousBufferImpl(Handle handle, size_t size, void* data)
+    : m_handle(move(handle))
     , m_size(size)
     , m_data(data)
 {
