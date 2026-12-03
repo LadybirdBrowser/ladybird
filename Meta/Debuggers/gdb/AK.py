@@ -40,8 +40,6 @@ def handler_class_for_type(type, re=re.compile("^([^<]+)(<.*>)?$")):
         return AKOwnPtr
     elif klass == "AK::NonnullRefPtr":
         return AKRefPtr
-    elif klass == "AK::SinglyLinkedList":
-        return AKSinglyLinkedList
     elif klass == "AK::String":
         return AKString
     elif klass == "AK::ByteString":
@@ -431,29 +429,6 @@ class AKHashMap:
         template_types = list(type.template_argument(i) for i in (0, 1))
         key, value = list(handler_class_for_type(t).prettyprint_type(t) for t in template_types)
         return f"AK::HashMap<{key}, {value}>"
-
-
-class AKSinglyLinkedList:
-    def __init__(self, val):
-        self.val = val
-
-    def to_string(self):
-        return AKSinglyLinkedList.prettyprint_type(self.val.type)
-
-    def children(self):
-        elements = []
-
-        node = self.val["m_head"]
-        while node != 0:
-            elements.append(node["value"])
-            node = node["next"]
-
-        return [(f"[{i}]", elements[i]) for i in range(len(elements))]
-
-    @classmethod
-    def prettyprint_type(cls, type):
-        template_type = type.template_argument(0)
-        return f"AK::SinglyLinkedList<{handler_class_for_type(template_type).prettyprint_type(template_type)}>"
 
 
 class LadybirdPrettyPrinterLocator(gdb.printing.PrettyPrinter):

@@ -6,7 +6,6 @@
 
 #include <AK/HashTable.h>
 #include <AK/QuickSort.h>
-#include <AK/SetUnion.h>
 #include <LibGC/RootHashTable.h>
 #include <LibGC/RootVector.h>
 #include <LibWeb/Animations/AnimationEffect.h>

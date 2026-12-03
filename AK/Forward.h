@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/SinglyLinkedListSizePolicy.h>
 #include <AK/StdLibExtras.h>
 #include <AK/Types.h>
 
@@ -33,7 +32,6 @@ class Bitmap;
 class ByteString;
 class ByteStringImpl;
 class CircularBuffer;
-class CountingStream;
 class Duration;
 class Error;
 class IPv4Address;
@@ -82,14 +80,8 @@ class Atomic;
 template<typename T>
 class AtomicRefCounted;
 
-template<typename T, typename TSizeCalculationPolicy = DefaultSizeCalculationPolicy>
-class SinglyLinkedList;
-
 template<typename T, size_t node_cache_size = 0>
 class DoublyLinkedList;
-
-template<typename T, size_t capacity>
-class CircularQueue;
 
 template<typename T>
 struct Traits;
@@ -178,8 +170,6 @@ using AK::ByteBuffer;
 using AK::Bytes;
 using AK::ByteString;
 using AK::CircularBuffer;
-using AK::CircularQueue;
-using AK::CountingStream;
 using AK::DoublyLinkedList;
 using AK::Error;
 using AK::ErrorOr;
@@ -204,7 +194,6 @@ using AK::OwnPtr;
 using AK::ReadonlyBytes;
 using AK::RefPtr;
 using AK::SeekableStream;
-using AK::SinglyLinkedList;
 using AK::Span;
 using AK::StackInfo;
 using AK::Stream;
