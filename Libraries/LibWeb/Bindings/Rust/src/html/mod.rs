@@ -174,6 +174,8 @@ pub(crate) mod image_bitmap_rendering_context;
 #[cfg(not(test))]
 pub(crate) mod image_data;
 #[cfg(not(test))]
+pub(crate) mod location;
+#[cfg(not(test))]
 pub(crate) mod media_error;
 #[cfg(not(test))]
 pub(crate) mod media_track;

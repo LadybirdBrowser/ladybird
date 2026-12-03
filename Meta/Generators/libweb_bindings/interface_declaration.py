@@ -27,7 +27,7 @@ from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_r
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_stringifier_implemented_in_rust
-from Generators.libweb_bindings.security_checks import write_window_cross_origin_function_declarations
+from Generators.libweb_bindings.security_checks import write_cross_origin_function_declarations
 from Generators.libweb_bindings.wrappers import LOCATION_WRAPPER_HOOKS
 from Generators.libweb_bindings.wrappers import create_wrapper_function_name
 from Generators.libweb_bindings.wrappers import cross_origin_property_function_declarations
@@ -76,8 +76,7 @@ GC::Ref<JS::HostObject> {create_wrapper_function_name(interface)}(JS::Realm&, GC
         )
         if interface_has_cross_origin_properties(interface):
             out.write("\n")
-            if interface.name == "Window":
-                write_window_cross_origin_function_declarations(out)
+            write_cross_origin_function_declarations(out, interface.name)
             for declaration in cross_origin_property_function_declarations(interface):
                 out.write(f"{declaration};\n")
         if interface_is_location_object(interface):

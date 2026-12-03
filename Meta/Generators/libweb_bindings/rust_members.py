@@ -83,6 +83,7 @@ SUPPORTED_OPERATION_EXTENDED_ATTRIBUTES = {
     "ImplementedAs",
     # NB: See SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES.
     "ImplementedIn",
+    "LegacyUnforgeable",
     "NavigatorCompatibilityMode",
     "NeedsCallerRealm",
     "NewObject",
@@ -92,7 +93,8 @@ SUPPORTED_OPERATION_EXTENDED_ATTRIBUTES = {
     #     member.
     "Unscopable",
 }
-SUPPORTED_STRINGIFIER_EXTENDED_ATTRIBUTES = {"Exposed"}
+# NB: A stringifier converts no arguments and returns a string, which the realm of the call does not change.
+SUPPORTED_STRINGIFIER_EXTENDED_ATTRIBUTES = {"Exposed", "LegacyUnforgeable", "NeedsCallerRealm"}
 
 # The values of [Exposed] that the Rust bindings handle on a member, without spaces, with the condition on the realm
 # under which the member is exposed.
@@ -719,6 +721,11 @@ def rust_members(interface: Interface) -> RustMembers:
             check_exposure(operation.name, operation.extended_attributes)
             if "Unscopable" in operation.extended_attributes and is_implemented_in_rust(interface):
                 fail(f"its operation {operation.name} is [Unscopable], which only a member of a C++ interface can be")
+            if "LegacyUnforgeable" in operation.extended_attributes and (static or is_implemented_in_rust(interface)):
+                fail(
+                    f"its operation {operation.name} is [LegacyUnforgeable], which only a regular operation of a C++ "
+                    "interface can be"
+                )
             if "Default" in operation.extended_attributes and (
                 static or operation.name != "toJSON" or operation.return_type.name != "object" or operation.parameters
             ):
