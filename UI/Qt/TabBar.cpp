@@ -717,6 +717,10 @@ public:
     {
         setAttribute(Qt::WA_TransparentForMouseEvents);
         resize(m_pixmap.deviceIndependentSize().toSize());
+#if defined(USE_DIRECTX)
+        // The card is dragged over the sidebar, which is in a layer.
+        new FloatingSurfaceLayer(*this, nullptr, 0);
+#endif
     }
 
 private:
@@ -3325,6 +3329,11 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_vertical_tab_bar_column->setProperty(VERTICAL_TABS_RESIZE_HANDLE_HOVERED_PROPERTY, false);
     m_vertical_tab_bar_column->setProperty(VERTICAL_TABS_RESIZE_HANDLE_ACTIVE_PROPERTY, false);
     m_vertical_tab_bar_column->installEventFilter(this);
+#if defined(USE_DIRECTX)
+    // The sidebar expands over the page on hover. The layer comes after the filter that paints the column, so that it
+    // sees the column's paints first.
+    new FloatingSurfaceLayer(*m_vertical_tab_bar_column, nullptr, 0);
+#endif
     m_bookmarks_bar->set_sidebar(*m_vertical_tab_bar_column);
     m_bookmarks_menu_button->setParent(m_vertical_tab_bar_column);
 
