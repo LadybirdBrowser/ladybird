@@ -72,7 +72,6 @@ vcpkg_host_tools = [
 vcpkg_not_linux = [
     "dirent",
     "md4c",
-    "mman",
     "pthread",
     "sparkle",
 ]
