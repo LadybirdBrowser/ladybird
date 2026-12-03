@@ -76,8 +76,14 @@ public:
     IsPrivate is_private() const { return m_is_private; }
 
     // Lets a bound client make requests for documents of frame_site under a top-level document of top_level_site. A
-    // frame site of nothing stands for documents with opaque origins.
-    void bind_to_site(Badge<ControlConnectionFromClient>, Utf16String const& top_level_site, Optional<Utf16String> const& frame_site);
+    // frame site of nothing stands for documents with opaque origins. may_be_without_cross_site_ancestor is true if one
+    // of those documents has no cross-site ancestor, and may_be_same_site if the site for cookies of one of them is
+    // that of the top-level document.
+    void bind_to_site(Badge<ControlConnectionFromClient>, Utf16String const& top_level_site, Optional<Utf16String> const& frame_site, bool may_be_without_cross_site_ancestor, bool may_be_same_site);
+
+    // Takes back the claims of a request that the bindings of the client do not grant: no cross-site ancestor under its
+    // top-level site, and a same-site request.
+    void restrict_to_the_grants_of_its_bindings(HTTP::NetworkIsolationKey&, HTTP::Cookie::SameSiteContext&) const;
 
     void start_revalidation_request(Badge<Request>, HTTP::NetworkIsolationKey, ByteString method, URL::URL, NonnullRefPtr<HTTP::HeaderList> request_headers, ByteBuffer request_body, HTTP::Cookie::IncludeCredentials, HTTP::Cookie::SameSiteContext);
     void request_complete(Badge<Request>, Request const&);
@@ -135,6 +141,8 @@ private:
     // NB: Bindings are only ever added, for the life of the client. See WebView::RequestServerSiteBindings.
     HashTable<Utf16String> m_bound_top_level_sites;
     HashTable<BoundSite, BoundSiteTraits> m_bound_sites;
+    HashTable<Utf16String> m_top_level_sites_without_cross_site_ancestor;
+    HashTable<Utf16String> m_top_level_sites_with_same_site_requests;
 
     ConnectionMap& m_connections;
     RequestTransferLeaseMap& m_request_transfer_leases;

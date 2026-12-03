@@ -47,6 +47,12 @@ ErrorOr<HTTP::NetworkIsolationKey> decode(Decoder& decoder)
     if (!is_valid_site(top_level_site) || (frame_site.has_value() && !is_valid_site(*frame_site)))
         return Error::from_string_literal("Network isolation key with an invalid site");
 
+    // NB: The top-level document is an ancestor of every other document under it, so a document of another site has a
+    //     cross-site ancestor, whatever the sender claims. Otherwise a process could use the unpartitioned cookies of
+    //     the top-level site in a frame of its own site.
+    if (frame_site.has_value() && *frame_site != top_level_site)
+        has_cross_site_ancestor = true;
+
     return HTTP::NetworkIsolationKey {
         .top_level_site = move(top_level_site),
         .frame_site = move(frame_site),
