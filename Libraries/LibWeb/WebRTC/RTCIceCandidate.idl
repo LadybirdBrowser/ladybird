@@ -1,6 +1,6 @@
 // https://w3c.github.io/webrtc-pc/#rtcicecandidate-interface
 
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface RTCIceCandidate {
     constructor(optional RTCIceCandidateInit candidateInitDict = {});
     readonly attribute DOMString candidate;

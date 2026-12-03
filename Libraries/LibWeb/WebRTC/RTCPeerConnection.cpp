@@ -1051,13 +1051,13 @@ void RTCPeerConnection::on_ice_candidate_received(Optional<String> candidate, Op
     HTML::TemporaryExecutionContext context(relevant_realm());
     RTCPeerConnectionIceEventInit init;
     if (candidate.has_value()) {
-        RTCIceCandidateInit candidate_init;
-        candidate_init.candidate = Utf16String::from_utf8(*candidate);
+        Optional<Utf16String> candidate_sdp_mid;
         if (sdp_mid.has_value())
-            candidate_init.sdp_mid = Utf16String::from_utf8(*sdp_mid);
+            candidate_sdp_mid = Utf16String::from_utf8(*sdp_mid);
+        Optional<u16> candidate_sdp_m_line_index;
         if (sdp_mline_index.has_value())
-            candidate_init.sdp_m_line_index = static_cast<u16>(*sdp_mline_index);
-        init.candidate = RTCIceCandidate::create(candidate_init);
+            candidate_sdp_m_line_index = static_cast<u16>(*sdp_mline_index);
+        init.candidate = RTCIceCandidate::create(Utf16String::from_utf8(*candidate), move(candidate_sdp_mid), candidate_sdp_m_line_index);
     }
     dispatch_event(RTCPeerConnectionIceEvent::create(HTML::EventNames::icecandidate, init, HighResolutionTime::current_high_resolution_time(relevant_global_object())));
 }
@@ -2157,7 +2157,7 @@ void RTCPeerConnection::settle_local_description(u64 request_id, bool ok, String
         return;
     }
     if (payload.has_value() && payload->is_local) {
-        auto description = RTCSessionDescription::create(RTCSessionDescriptionInit { .sdp = payload->sdp, .type = payload->type });
+        auto description = RTCSessionDescription::create(payload->type, payload->sdp);
         switch (payload->type) {
         case Bindings::RTCSdpType::Offer:
         case Bindings::RTCSdpType::Pranswer:
@@ -2195,7 +2195,7 @@ void RTCPeerConnection::on_set_remote_description_result_received(u64 request_id
         return;
     }
     if (payload.has_value() && !payload->is_local) {
-        auto description = RTCSessionDescription::create(RTCSessionDescriptionInit { .sdp = payload->sdp, .type = payload->type });
+        auto description = RTCSessionDescription::create(payload->type, payload->sdp);
         switch (payload->type) {
         case Bindings::RTCSdpType::Offer:
         case Bindings::RTCSdpType::Pranswer:

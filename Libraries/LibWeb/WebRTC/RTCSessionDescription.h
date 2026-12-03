@@ -6,34 +6,23 @@
 
 #pragma once
 
+#include <AK/Utf16String.h>
+#include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RTCSessionDescription.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::WebRTC {
 
 using Bindings::RTCLocalSessionDescriptionInit;
 using Bindings::RTCSessionDescriptionInit;
 
-class RTCSessionDescription final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(RTCSessionDescription, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(RTCSessionDescription);
+// https://w3c.github.io/webrtc-pc/#rtcsessiondescription-class
+// RTCSessionDescription is implemented in Bindings/Rust/src/web_rtc/rtc_session_description.rs.
+class RTCSessionDescription final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(RTCSessionDescription, rtc_session_description)
 
 public:
-    [[nodiscard]] static GC::Ref<RTCSessionDescription> create(RTCSessionDescriptionInit const&);
-    static WebIDL::ExceptionOr<GC::Ref<RTCSessionDescription>> construct_impl(RTCSessionDescriptionInit const&);
-
-    virtual ~RTCSessionDescription() override;
-
-    Bindings::RTCSdpType type() const { return m_type; }
-    Utf16String const& sdp() const { return m_sdp; }
-    RTCSessionDescriptionInit to_json() const { return { .sdp = m_sdp, .type = m_type }; }
-
-private:
-    RTCSessionDescription(Bindings::RTCSdpType, Utf16String);
-
-    Bindings::RTCSdpType m_type {};
-    Utf16String m_sdp;
+    [[nodiscard]] static GC::Ref<RTCSessionDescription> create(Bindings::RTCSdpType, Utf16String sdp);
 };
 
 }

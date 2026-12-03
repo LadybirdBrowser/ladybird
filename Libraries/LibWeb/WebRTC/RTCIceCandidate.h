@@ -6,35 +6,20 @@
 
 #pragma once
 
+#include <AK/Utf16String.h>
+#include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RTCIceCandidate.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::WebRTC {
 
-using Bindings::RTCIceCandidateInit;
-
-class RTCIceCandidate final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(RTCIceCandidate, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(RTCIceCandidate);
+// https://w3c.github.io/webrtc-pc/#rtcicecandidate-interface
+// RTCIceCandidate is implemented in Bindings/Rust/src/web_rtc/rtc_ice_candidate.rs.
+class RTCIceCandidate final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(RTCIceCandidate, rtc_ice_candidate)
 
 public:
-    [[nodiscard]] static GC::Ref<RTCIceCandidate> create(RTCIceCandidateInit const& = {});
-    static WebIDL::ExceptionOr<GC::Ref<RTCIceCandidate>> construct_impl(RTCIceCandidateInit const& = {});
-
-    virtual ~RTCIceCandidate() override;
-
-    Utf16String const& candidate() const { return m_init.candidate; }
-    Optional<Utf16String> sdp_mid() const { return m_init.sdp_mid; }
-    Optional<u16> sdp_m_line_index() const { return m_init.sdp_m_line_index; }
-    Optional<Utf16String> username_fragment() const { return m_init.username_fragment; }
-    RTCIceCandidateInit to_json() const { return m_init; }
-    Optional<Utf16String> foundation() const { return {}; }
-    Optional<Bindings::RTCIceServerTransportProtocol> relay_protocol() const { return {}; }
-
-private:
-    explicit RTCIceCandidate(RTCIceCandidateInit);
-    RTCIceCandidateInit m_init;
+    [[nodiscard]] static GC::Ref<RTCIceCandidate> create(Utf16String candidate, Optional<Utf16String> sdp_mid, Optional<u16> sdp_m_line_index);
 };
 
 }

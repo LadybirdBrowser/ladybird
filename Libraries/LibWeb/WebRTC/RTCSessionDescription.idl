@@ -7,7 +7,7 @@ enum RTCSdpType {
     "rollback"
 };
 
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface RTCSessionDescription {
     constructor(RTCSessionDescriptionInit descriptionInitDict);
     readonly attribute RTCSdpType type;
