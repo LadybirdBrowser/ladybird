@@ -23,14 +23,6 @@ static RustFFI::FfiUtf16View ffi_svg_input(Utf16View input)
     };
 }
 
-Optional<i32> parse_integer(Utf16View input)
-{
-    i32 value;
-    if (!RustFFI::rust_parse_svg_integer(ffi_svg_input(input), &value))
-        return {};
-    return value;
-}
-
 Optional<float> parse_number(Utf16View input)
 {
     float value;

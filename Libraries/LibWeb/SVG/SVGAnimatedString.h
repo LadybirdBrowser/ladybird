@@ -1,41 +1,35 @@
 /*
- * Copyright (c) 2023, Luke Wilde <lukew@serenityos.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
 #pragma once
 
-#include <AK/Optional.h>
-#include <AK/String.h>
-#include <AK/Utf16String.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/DOM/QualifiedName.h>
+#include <AK/Utf16FlyString.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Bindings/SVGAnimatedString.h>
 #include <LibWeb/Export.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::SVG {
 
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedString
-class WEB_API SVGAnimatedString final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(SVGAnimatedString, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(SVGAnimatedString);
+// SVGAnimatedString is implemented in Bindings/Rust/src/svg/svg_animated_string.rs.
+class WEB_API SVGAnimatedString final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(SVGAnimatedString, svg_animated_string)
 
 public:
-    [[nodiscard]] static GC::Ref<SVGAnimatedString> create(GC::Ref<SVGElement> element, DOM::QualifiedName reflected_attribute, Optional<DOM::QualifiedName> deprecated_reflected_attribute = {}, Optional<Utf16String> initial_value = {});
-    virtual ~SVGAnimatedString() override;
+    enum class ReflectsXLinkHref : u8 {
+        No,
+        Yes,
+    };
+
+    // An SVGAnimatedString of the attribute of the element with the name, which can additionally reflect the
+    // deprecated ‘xlink:href’ attribute.
+    [[nodiscard]] static GC::Ref<SVGAnimatedString> create(SVGElement&, Utf16FlyString const& reflected_attribute, ReflectsXLinkHref = ReflectsXLinkHref::No);
 
     Utf16String base_val() const;
-    void set_base_val(Utf16String const& base_val);
-
-private:
-    SVGAnimatedString(GC::Ref<SVGElement> element, DOM::QualifiedName reflected_attribute, Optional<DOM::QualifiedName> deprecated_reflected_attribute, Optional<Utf16String> initial_value);
-
-    virtual void visit_edges(GC::Cell::Visitor&) override;
-
-    GC::Ref<SVGElement> m_element;
-    DOM::QualifiedName m_reflected_attribute;
-    Optional<DOM::QualifiedName> m_deprecated_reflected_attribute;
-    Optional<Utf16String> m_initial_value;
 };
 
 }

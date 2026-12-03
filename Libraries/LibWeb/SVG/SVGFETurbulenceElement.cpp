@@ -48,7 +48,7 @@ GC::Ref<SVGAnimatedNumber> SVGFETurbulenceElement::base_frequency_y()
 GC::Ref<SVGAnimatedInteger> SVGFETurbulenceElement::num_octaves()
 {
     if (!m_num_octaves)
-        m_num_octaves = SVGAnimatedInteger::create(*this, DOM::QualifiedName { AttributeNames::numOctaves, OptionalNone {}, OptionalNone {} }, 1);
+        m_num_octaves = SVGAnimatedInteger::create(*this, AttributeNames::numOctaves, 1);
 
     return *m_num_octaves;
 }

@@ -45,7 +45,7 @@ void SVGFEMorphologyElement::attribute_changed(Utf16FlyString const& name, Optio
 GC::Ref<SVGAnimatedString> SVGFEMorphologyElement::in1()
 {
     if (!m_in1)
-        m_in1 = SVGAnimatedString::create(*this, DOM::QualifiedName { AttributeNames::in, OptionalNone {}, OptionalNone {} });
+        m_in1 = SVGAnimatedString::create(*this, AttributeNames::in);
 
     return *m_in1;
 }

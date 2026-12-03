@@ -85,6 +85,18 @@ impl CppElement {
         unsafe { attributes::element_set_attribute_value(self.cell(), name, value) };
     }
 
+    /// https://dom.spec.whatwg.org/#concept-element-attributes-set-value
+    pub(crate) fn set_attribute_value_ns(
+        &self,
+        name: &Utf16FlyString,
+        value: Utf16String,
+        prefix: &Utf16FlyString,
+        namespace: &Utf16FlyString,
+    ) {
+        // SAFETY: The element is live, and this runs on the main thread.
+        unsafe { attributes::element_set_attribute_value_ns(self.cell(), name, value, prefix, namespace) };
+    }
+
     /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
     pub(crate) fn remove_attribute(&self, name: &Utf16FlyString) {
         // SAFETY: The element is live, and this runs on the main thread.

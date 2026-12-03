@@ -7,35 +7,19 @@
 #pragma once
 
 #include <AK/Utf16FlyString.h>
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Bindings/SVGAnimatedBoolean.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::SVG {
 
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedBoolean
-class SVGAnimatedBoolean final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(SVGAnimatedBoolean, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(SVGAnimatedBoolean);
+// SVGAnimatedBoolean is implemented in Bindings/Rust/src/svg/svg_animated_boolean.rs.
+class SVGAnimatedBoolean final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(SVGAnimatedBoolean, svg_animated_boolean)
 
 public:
-    [[nodiscard]] static GC::Ref<SVGAnimatedBoolean> create(GC::Ref<SVGElement>, Utf16FlyString reflected_attribute, bool initial_value);
-    virtual ~SVGAnimatedBoolean() override;
-
-    bool base_val() const { return base_or_anim_value(); }
-    void set_base_val(bool);
-
-    bool anim_val() const { return base_or_anim_value(); }
-
-private:
-    SVGAnimatedBoolean(GC::Ref<SVGElement>, Utf16FlyString reflected_attribute, bool initial_value);
-
-    virtual void visit_edges(Cell::Visitor&) override;
-
-    bool base_or_anim_value() const;
-
-    GC::Ref<SVGElement> m_element;
-    Utf16FlyString m_reflected_attribute;
-    bool m_initial_value { false };
+    [[nodiscard]] static GC::Ref<SVGAnimatedBoolean> create(SVGElement&, Utf16FlyString const& reflected_attribute, bool initial_value);
 };
 
 }

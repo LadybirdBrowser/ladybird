@@ -385,13 +385,9 @@ fn with_input<T>(input: FfiUtf16View<'_>, parse: impl FnOnce(Input<'_>) -> T) ->
     Some(parse(super::path_parser::svg_input(input)?))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_integer(input: FfiUtf16View<'_>, value: &mut i32) -> bool {
-    let Some(parsed_value) = with_input(input, parse_integer).flatten() else {
-        return false;
-    };
-    *value = parsed_value;
-    true
+/// The value of an <integer>, as SVG parses it.
+pub fn parse_svg_integer(input: &[u16]) -> Option<i32> {
+    parse_integer(Input::Utf16(input))
 }
 
 #[unsafe(no_mangle)]

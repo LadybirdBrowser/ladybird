@@ -9,21 +9,30 @@
 #include <AK/Span.h>
 #include <AK/StringView.h>
 #include <AK/Utf16FlyString.h>
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Bindings/SVGAnimatedEnumeration.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::SVG {
 
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedEnumeration
-class SVGAnimatedEnumeration final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(SVGAnimatedEnumeration, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(SVGAnimatedEnumeration);
+// SVGAnimatedEnumeration is implemented in Bindings/Rust/src/svg/svg_animated_enumeration.rs.
+class SVGAnimatedEnumeration final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(SVGAnimatedEnumeration, svg_animated_enumeration)
 
 public:
-    // A keyword of the reflected attribute, and the numeric type value it maps to.
+    // A keyword of the reflected attribute, and the numeric type value it maps to. Rust reads the static tables of
+    // these, so the layout must match Keyword in svg_animated_enumeration.rs.
     struct Keyword {
-        StringView keyword;
+        consteval Keyword(StringView keyword, u16 value)
+            : characters(keyword.characters_without_null_termination())
+            , length(keyword.length())
+            , value(value)
+        {
+        }
+
+        char const* characters;
+        size_t length;
         u16 value;
     };
 
@@ -34,26 +43,10 @@ public:
         Yes,
     };
 
-    [[nodiscard]] static GC::Ref<SVGAnimatedEnumeration> create(GC::Ref<SVGElement>, Utf16FlyString reflected_attribute, ReadonlySpan<Keyword> keywords, u16 initial_value, ReflectsOrientType = ReflectsOrientType::No);
-    virtual ~SVGAnimatedEnumeration() override;
+    // NB: The keywords must be a static table.
+    [[nodiscard]] static GC::Ref<SVGAnimatedEnumeration> create(SVGElement&, Utf16FlyString const& reflected_attribute, ReadonlySpan<Keyword> keywords, u16 initial_value, ReflectsOrientType = ReflectsOrientType::No);
 
-    u16 base_val() const { return base_or_anim_value(); }
-    WebIDL::ExceptionOr<void> set_base_val(u16);
-
-    u16 anim_val() const { return base_or_anim_value(); }
-
-private:
-    SVGAnimatedEnumeration(GC::Ref<SVGElement>, Utf16FlyString reflected_attribute, ReadonlySpan<Keyword> keywords, u16 initial_value, ReflectsOrientType);
-
-    virtual void visit_edges(Cell::Visitor&) override;
-
-    u16 base_or_anim_value() const;
-
-    GC::Ref<SVGElement> m_element;
-    Utf16FlyString m_reflected_attribute;
-    ReadonlySpan<Keyword> m_keywords;
-    u16 m_initial_value { 0 };
-    ReflectsOrientType m_reflects_orient_type { ReflectsOrientType::No };
+    u16 base_val() const;
 };
 
 }

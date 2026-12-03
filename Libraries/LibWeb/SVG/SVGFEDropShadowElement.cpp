@@ -45,7 +45,7 @@ GC::Ref<SVGAnimatedString> SVGFEDropShadowElement::in1()
 {
     // Corresponds to attribute in on the given feDropShadow element.
     if (!m_in1)
-        m_in1 = SVGAnimatedString::create(*this, DOM::QualifiedName { AttributeNames::in, {}, {} });
+        m_in1 = SVGAnimatedString::create(*this, AttributeNames::in);
     return *m_in1;
 }
 

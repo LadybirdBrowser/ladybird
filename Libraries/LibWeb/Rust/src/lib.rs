@@ -61,7 +61,7 @@ pub fn css_property_names() -> impl Iterator<Item = &'static str> {
 pub use css::serialize::TextSink;
 pub use css::typed_om;
 pub use painting::svg_filter::build_canvas_filter;
-pub use svg::{gfx_path_from_path_data, parse_svg_preserve_aspect_ratio};
+pub use svg::{gfx_path_from_path_data, parse_svg_integer, parse_svg_preserve_aspect_ratio};
 
 /// The red, green, blue and alpha of a CSS <color> in ASCII that needs nothing to be resolved against, or None for any
 /// other value, as the color cache of the 2D canvas contexts parses it.

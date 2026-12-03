@@ -32,11 +32,8 @@ public:
         //      deprecated attribute.
         if (!m_href_animated_string) {
             auto& this_svg_element = as<SVGElement>(*this);
-            m_href_animated_string = SVGAnimatedString::create(this_svg_element,
-                DOM::QualifiedName { AttributeNames::href, OptionalNone {}, OptionalNone {} },
-                supports_xlink_href == SupportsXLinkHref::Yes
-                    ? Optional<DOM::QualifiedName> { DOM::QualifiedName { AttributeNames::href, "xlink"_utf16_fly_string, Namespace::XLink } }
-                    : OptionalNone {});
+            m_href_animated_string = SVGAnimatedString::create(this_svg_element, AttributeNames::href,
+                supports_xlink_href == SupportsXLinkHref::Yes ? SVGAnimatedString::ReflectsXLinkHref::Yes : SVGAnimatedString::ReflectsXLinkHref::No);
         }
         return *m_href_animated_string;
     }

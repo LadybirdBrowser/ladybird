@@ -76,7 +76,7 @@ bool SVGAElement::is_focusable() const
 GC::Ref<SVGAnimatedString> SVGAElement::target()
 {
     if (!m_target)
-        m_target = SVGAnimatedString::create(*this, DOM::QualifiedName { HTML::AttributeNames::target, OptionalNone {}, OptionalNone {} });
+        m_target = SVGAnimatedString::create(*this, HTML::AttributeNames::target);
     return *m_target;
 }
 
