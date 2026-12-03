@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 688 tests
 
-677 Pass
-11 Fail
+680 Pass
+8 Fail
 Pass	In <textarea>, execCommand("getHTML", false, null), a[b]c): The command should not be supported
 Pass	In <textarea>, execCommand("getHTML", false, null), a[b]c): The command should not be enabled
 Pass	In <textarea>, execCommand("bold", false, bold), a[b]c): The command should be supported
@@ -397,10 +397,10 @@ Pass	In <textarea> in contenteditable, execCommand("cut", false, null), ab[]c): 
 Pass	In <textarea> in contenteditable, execCommand("cut", false, null), a[b]c): The command should be supported
 Pass	In <textarea> in contenteditable, execCommand("cut", false, null), a[b]c): The command should be enabled
 Pass	In <textarea> in contenteditable, execCommand("cut", false, null), a[b]c): execCommand() should return true
-Fail	In <textarea> in contenteditable, execCommand("cut", false, null), a[b]c): <textarea>.value should be "a[]c"
+Pass	In <textarea> in contenteditable, execCommand("cut", false, null), a[b]c): <textarea>.value should be "a[]c"
 Pass	In <textarea> in contenteditable, execCommand("cut", false, null), a[b]c): should not fire beforeinput event
-Fail	In <textarea> in contenteditable, execCommand("cut", false, null), a[b]c): input.inputType should be deleteByCut
-Fail	In <textarea> in contenteditable, execCommand("cut", false, null), a[b]c): input.target should be [object HTMLTextAreaElement]
+Pass	In <textarea> in contenteditable, execCommand("cut", false, null), a[b]c): input.inputType should be deleteByCut
+Pass	In <textarea> in contenteditable, execCommand("cut", false, null), a[b]c): input.target should be [object HTMLTextAreaElement]
 Pass	In <textarea> in contenteditable, execCommand("copy", false, null), abc[]d): The command should be supported
 Pass	In <textarea> in contenteditable, execCommand("copy", false, null), abc[]d): The command should not be enabled
 Pass	In <textarea> in contenteditable, execCommand("copy", false, null), abc[]d): execCommand() should return false
