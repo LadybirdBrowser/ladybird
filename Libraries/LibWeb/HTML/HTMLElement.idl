@@ -22,8 +22,8 @@ interface HTMLElement : Element {
     [CEReactions, ImplementedIn=Rust] attribute DOMString autocapitalize;
     [CEReactions, ImplementedIn=Rust] attribute boolean autocorrect;
 
-    [LegacyNullToEmptyString, CEReactions] attribute DOMString innerText;
-    [LegacyNullToEmptyString, CEReactions] attribute DOMString outerText;
+    [LegacyNullToEmptyString, CEReactions, ImplementedIn=Rust] attribute DOMString innerText;
+    [LegacyNullToEmptyString, CEReactions, ImplementedIn=Rust] attribute DOMString outerText;
 
     ElementInternals attachInternals();
 
@@ -37,12 +37,12 @@ interface HTMLElement : Element {
     [CEReactions, Reflect] attribute boolean headingReset;
 
     // https://drafts.csswg.org/cssom-view/#extensions-to-the-htmlelement-interface
-    readonly attribute Element? scrollParent;
-    readonly attribute Element? offsetParent;
-    readonly attribute long offsetTop;
-    readonly attribute long offsetLeft;
-    readonly attribute long offsetWidth;
-    readonly attribute long offsetHeight;
+    [ImplementedIn=Rust] readonly attribute Element? scrollParent;
+    [ImplementedIn=Rust] readonly attribute Element? offsetParent;
+    [ImplementedIn=Rust] readonly attribute long offsetTop;
+    [ImplementedIn=Rust] readonly attribute long offsetLeft;
+    [ImplementedIn=Rust] readonly attribute long offsetWidth;
+    [ImplementedIn=Rust] readonly attribute long offsetHeight;
 
 };
 

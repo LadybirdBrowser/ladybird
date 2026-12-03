@@ -6,16 +6,21 @@
 
 //! The members of HTMLElement that are implemented in Rust, https://html.spec.whatwg.org/multipage/dom.html#htmlelement
 
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
 use ak::Utf16String;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, HTMLElementBooleanMember, HTMLElementStringMember, Hidden, HiddenValue,
-    InvalidContentEditableValue, PopoverException,
+    InvalidContentEditableValue, OuterTextException, PopoverException,
 };
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::{DomNode, check_validity, dom_exception};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::dom::element::{ElementMetric, element_long_metric};
 
 /// https://html.spec.whatwg.org/multipage/dom.html#showpopoveroptions
 pub(crate) struct ShowPopoverOptions {
@@ -264,4 +269,94 @@ pub(crate) fn click(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
     // SAFETY: The node is a live HTML element, and the bindings run on the main thread.
     unsafe { dom_bindings::html_element_click(this.cell()) };
     Ok(())
+}
+
+unsafe extern "C" {
+    fn web_html_element_layout_parent(element: *mut c_void, is_scroll_parent: bool) -> *mut NodeCell;
+    fn web_html_element_get_the_text(element: *mut c_void) -> usize;
+}
+
+/// The scroll parent or the offset parent of the element.
+fn layout_parent(this: &DomNode, is_scroll_parent: bool) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is a live HTML element, the bindings run on the main thread, and LibWeb returns a live element
+    //         or null.
+    Ok(unsafe {
+        web_html_element_layout_parent(NonNull::from(this.cell()).cast().as_ptr(), is_scroll_parent)
+            .as_ref()
+            .map(|element| DomNode::from_cell(element))
+    })
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-scrollparent
+pub(crate) fn scroll_parent(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    layout_parent(this, true)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetparent
+pub(crate) fn offset_parent(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    layout_parent(this, false)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsettop
+pub(crate) fn offset_top(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
+    element_long_metric(this, ElementMetric::OffsetTop)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetleft
+pub(crate) fn offset_left(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
+    element_long_metric(this, ElementMetric::OffsetLeft)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetwidth
+pub(crate) fn offset_width(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
+    element_long_metric(this, ElementMetric::OffsetWidth)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetheight
+pub(crate) fn offset_height(this: &DomNode, _: &mut CallContext) -> WebIdlResult<i32> {
+    element_long_metric(this, ElementMetric::OffsetHeight)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-innertext
+pub(crate) fn inner_text(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    // The innerText and outerText getter steps are to return the result of running get the text steps with this.
+    get_the_text(this)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-outertext
+pub(crate) fn outer_text(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    // The innerText and outerText getter steps are to return the result of running get the text steps with this.
+    get_the_text(this)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#get-the-text-steps
+fn get_the_text(this: &DomNode) -> WebIdlResult<Utf16String> {
+    // NB: The steps query the layout, which C++ runs.
+    // SAFETY: The node is a live HTML element, the bindings run on the main thread, and LibWeb returns an owned string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_html_element_get_the_text(
+            NonNull::from(this.cell()).cast().as_ptr(),
+        ))
+    })
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-innertext
+pub(crate) fn set_inner_text(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    // The innerText setter steps are to run set the inner text steps with this and the given value.
+    // SAFETY: The node is a live HTML element, and the bindings run on the main thread.
+    unsafe { dom_bindings::html_element_set_inner_text(this.cell(), &value) };
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute:dom-outertext-2
+pub(crate) fn set_outer_text(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    // SAFETY: The node is a live HTML element, and the bindings run on the main thread.
+    match unsafe { dom_bindings::html_element_set_outer_text(this.cell(), &value) } {
+        Ok(()) => Ok(()),
+        Err(OuterTextException::ParentIsNull) => Err(dom_exception(
+            "NoModificationAllowedError",
+            "setOuterText: parent is null",
+        )),
+        Err(OuterTextException::Replace(validity)) => check_validity(validity),
+    }
 }

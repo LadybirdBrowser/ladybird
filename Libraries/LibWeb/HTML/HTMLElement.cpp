@@ -210,19 +210,6 @@ void HTMLElement::set_inner_text(Utf16View const& text)
         DOM::RustFFI::rust_html_set_the_inner_text_steps(this, nullptr, reinterpret_cast<u16 const*>(text.utf16_span().data()), text.length_in_code_units());
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute:dom-outertext-2
-// NB: libweb_rust runs the steps, see Rust/src/html/inner_text.rs.
-WebIDL::ExceptionOr<void> HTMLElement::set_outer_text(Utf16View const& value)
-{
-    auto validity = DOM::RustFFI::PreInsertValidity::Valid;
-    bool has_parent = value.has_latin1_storage()
-        ? DOM::RustFFI::rust_html_set_outer_text(this, value.latin1_span().data(), nullptr, value.length_in_code_units(), &validity)
-        : DOM::RustFFI::rust_html_set_outer_text(this, nullptr, reinterpret_cast<u16 const*>(value.utf16_span().data()), value.length_in_code_units(), &validity);
-    if (!has_parent)
-        return WebIDL::NoModificationAllowedError::create("setOuterText: parent is null"_utf16);
-    return DOM::throw_if_not_valid(validity);
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#rendered-text-collection-steps
 // NB: libweb_rust runs the steps, and reads what they need from the layout node of each node here.
 void HTMLElement::rust_rendered_text_box(void const* read, DOM::Node* node, DOM::RustFFI::RenderedTextBox* rendered_box)
@@ -278,13 +265,6 @@ Utf16String HTMLElement::get_the_text_steps()
 
 // https://html.spec.whatwg.org/multipage/dom.html#dom-innertext
 Utf16String HTMLElement::inner_text()
-{
-    // The innerText and outerText getter steps are to return the result of running get the text steps with this.
-    return get_the_text_steps();
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#dom-outertext
-Utf16String HTMLElement::outer_text()
 {
     // The innerText and outerText getter steps are to return the result of running get the text steps with this.
     return get_the_text_steps();

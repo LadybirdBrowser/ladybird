@@ -143,15 +143,15 @@ partial interface Element {
     [CreatesPromise, ImplementedAs=scroll] Promise<undefined> scrollTo(unrestricted double x, unrestricted double y);
     [CreatesPromise] Promise<undefined> scrollBy(optional ScrollToOptions options = {});
     [CreatesPromise] Promise<undefined> scrollBy(unrestricted double x, unrestricted double y);
-    attribute unrestricted double scrollTop;
-    attribute unrestricted double scrollLeft;
-    readonly attribute long scrollWidth;
-    readonly attribute long scrollHeight;
-    readonly attribute long clientTop;
-    readonly attribute long clientLeft;
-    readonly attribute long clientWidth;
-    readonly attribute long clientHeight;
-    readonly attribute double currentCSSZoom;
+    [ImplementedIn=Rust] attribute unrestricted double scrollTop;
+    [ImplementedIn=Rust] attribute unrestricted double scrollLeft;
+    [ImplementedIn=Rust] readonly attribute long scrollWidth;
+    [ImplementedIn=Rust] readonly attribute long scrollHeight;
+    [ImplementedIn=Rust] readonly attribute long clientTop;
+    [ImplementedIn=Rust] readonly attribute long clientLeft;
+    [ImplementedIn=Rust] readonly attribute long clientWidth;
+    [ImplementedIn=Rust] readonly attribute long clientHeight;
+    [ImplementedIn=Rust] readonly attribute double currentCSSZoom;
 };
 
 // https://drafts.csswg.org/css-shadow-1/#idl

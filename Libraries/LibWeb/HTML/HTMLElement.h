@@ -53,9 +53,6 @@ public:
     Utf16String inner_text();
     void set_inner_text(Utf16View const&);
 
-    [[nodiscard]] Utf16String outer_text();
-    WebIDL::ExceptionOr<void> set_outer_text(Utf16View const&);
-
     int offset_top() const;
     int offset_left() const;
     int offset_width() const;
