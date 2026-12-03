@@ -1,0 +1,26 @@
+Ladybird now makes a table column a percent column only when its
+percentage contribution, min(percentage width, percentage max-width),
+isn’t 0%, as css-tables-3 defines a percent column. And it ignores a
+length max-width on a table-column or table-column-group, which
+css-tables-3 has cap the outer max-content width.
+
+Blink does the same: Its InlineSizesFromStyle() takes a column’s
+percentage from its width alone, and caps it with a percentage
+max-width. Then TableTypes::CreateColumn() drops a 0% percentage, and
+it never passes a length max-width on to the column. And WebKit’s
+AutoTableLayout::recalcColumn() reads only a col’s width, so it ignores
+a max-width of either kind. Gecko’s GetISizeInfo(), in BasicTable-
+LayoutStrategy.cpp, caps a percentage width with a percentage max-width
+as Blink does, but it also caps the preferred width at a length one.
+
+Run in Chrome 158.0.8127.89, Firefox 151.0 and WebKit 26.5 with
+engine-compare.mjs, on table-column-max-width.html: In all three, a
+max-width alone on a col or colgroup, of either kind, changes no widths,
+and Ladybird now matches. A col with “width: 50%; max-width: 10%” gets
+10% in Chrome, Firefox and Ladybird, and 50% in WebKit. A col with
+“width: 200px; max-width: 50px” stays 200px in Chrome, WebKit and
+Ladybird, and gets 50px in Firefox.
+
+In fixed layout, Firefox and WebKit make a col with “width: 0%” 0px
+wide, and Ladybird now does too, although css-tables-3 doesn’t make it a
+percent column. Chrome sizes that col as if it had no width at all.
