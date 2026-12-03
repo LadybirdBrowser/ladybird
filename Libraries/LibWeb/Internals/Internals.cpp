@@ -2273,7 +2273,10 @@ String Internals::dump_accessibility_node_data(GC::Ref<DOM::Node> node)
     for (size_t i = 0; i < order.size(); ++i) {
         auto const& data = nodes[order[i]];
         builder.append_repeated("  "sv, depths[i]);
-        builder.appendff("n{} {}", i, data.role.is_empty() ? "(no role)"sv : data.role.bytes_as_string_view());
+        if (data.role.is_empty())
+            builder.appendff("n{} (no role)", i);
+        else
+            builder.appendff("n{} {}", i, data.role);
         auto field = [&](StringView name, auto const& value) { builder.appendff(" {}={}", name, value); };
         if (!data.name.is_empty())
             field("name"sv, quoted(data.name));

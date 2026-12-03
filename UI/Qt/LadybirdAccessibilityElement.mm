@@ -59,7 +59,7 @@ static i32 codePointCount(StringView text)
 
 // An ARIA grid or treegrid is a table to VoiceOver, as a table element is: WebKit and Blink both give the two
 // NSAccessibilityTableRole (AXCoreObjectCocoa.mm, ax_platform_node_cocoa.mm), and count their rows the same way.
-static bool is_table_container_role(StringView role)
+static bool is_table_container_role(Utf16View role)
 {
     return role == "table"sv || role == "grid"sv || role == "treegrid"sv;
 }
@@ -67,14 +67,14 @@ static bool is_table_container_role(StringView role)
 // Whitespace-only text is nothing for VoiceOver to stop on, so it's ignored whether it renders or not — as WebKit
 // ignores every whitespace-only RenderText (AccessibilityRenderObject::computeIsIgnored()). The text markers still walk
 // it, so the space between two inline siblings stays in the text they read out.
-static bool is_ignored_role(StringView role, String const& name)
+static bool is_ignored_role(Utf16View role, String const& name)
 {
     return (role == "generic"sv && name.is_empty())
         || (role == "paragraph"sv && name.is_empty())
         || (role == "text leaf"sv && name.bytes_as_string_view().is_whitespace());
 }
 
-static bool is_navigation_leaf_role(StringView role)
+static bool is_navigation_leaf_role(Utf16View role)
 {
     return role == "link"sv || role == "button"sv
         || role == "heading"sv || role == "menuitem"sv
@@ -83,7 +83,7 @@ static bool is_navigation_leaf_role(StringView role)
         || role == "image"sv || role == "text leaf"sv;
 }
 
-static NSAccessibilityRole aria_role_to_ns_role(StringView role)
+static NSAccessibilityRole aria_role_to_ns_role(Utf16View role)
 {
     if (role == "button"sv)
         return NSAccessibilityButtonRole;
@@ -154,7 +154,7 @@ static NSAccessibilityRole aria_role_to_ns_role(StringView role)
     return NSAccessibilityGroupRole;
 }
 
-static NSAccessibilitySubrole aria_role_to_ns_subrole(StringView role)
+static NSAccessibilitySubrole aria_role_to_ns_subrole(Utf16View role)
 {
     if (role == "dialog"sv || role == "alertdialog"sv)
         return NSAccessibilityDialogSubrole;
@@ -259,7 +259,7 @@ static NSString* nsStringFromAK(String const& string)
     if (!data)
         return YES;
 
-    auto role = data->role.bytes_as_string_view();
+    auto role = data->role.view();
 
     // Generic elements (div, span, body) are transparent to assistive technology unless they have a name. Their
     // children get promoted to the parent.
@@ -341,7 +341,7 @@ static NSString* nsStringFromAK(String const& string)
     auto const* data = [self nodeData];
     if (!data)
         return baseAttributes;
-    auto role_sv = data->role.bytes_as_string_view();
+    auto role_sv = data->role.view();
     NSArray* attributes = baseAttributes;
     if (role_sv == "document"sv)
         attributes = documentAttributes;
@@ -369,7 +369,7 @@ static NSString* nsStringFromAK(String const& string)
         // (AXPlatformNodeCocoa, a protected kTextField) and Gecko (mozTextAccessible, roles::PASSWORD_TEXT) expose it.
         if (data->is_password)
             return NSAccessibilityTextFieldRole;
-        return aria_role_to_ns_role(data->role.bytes_as_string_view());
+        return aria_role_to_ns_role(data->role.view());
     }
 
     if ([attribute isEqualToString:NSAccessibilitySubroleAttribute]) {
@@ -377,14 +377,14 @@ static NSString* nsStringFromAK(String const& string)
             return nil;
         if (data->is_password)
             return NSAccessibilitySecureTextFieldSubrole;
-        return aria_role_to_ns_subrole(data->role.bytes_as_string_view());
+        return aria_role_to_ns_subrole(data->role.view());
     }
 
     if ([attribute isEqualToString:NSAccessibilityRoleDescriptionAttribute]) {
         if (!data)
             return NSAccessibilityRoleDescription(NSAccessibilityGroupRole, nil);
 
-        auto role_sv = data->role.bytes_as_string_view();
+        auto role_sv = data->role.view();
         // Landmarks need custom role descriptions because NSAccessibilityRoleDescription doesn't recognize the
         // AXLandmark* subrole strings.
         if (role_sv == "document"sv)
@@ -417,7 +417,7 @@ static NSString* nsStringFromAK(String const& string)
         if (!data)
             return nil;
         // Text leaf content is in AXValue, not AXTitle.
-        if (data->role.bytes_as_string_view() == "text leaf"sv)
+        if (data->role.view() == "text leaf"sv)
             return nil;
         return nsStringFromAK(data->name);
     }
@@ -425,7 +425,7 @@ static NSString* nsStringFromAK(String const& string)
     if ([attribute isEqualToString:NSAccessibilityDescriptionAttribute]) {
         if (!data)
             return nil;
-        if (data->role.bytes_as_string_view() == "text leaf"sv)
+        if (data->role.view() == "text leaf"sv)
             return nil;
         return nsStringFromAK(data->name);
     }
@@ -443,7 +443,7 @@ static NSString* nsStringFromAK(String const& string)
             return @(data->heading_level);
         // A tab is an AXRadioButton whose value is whether it's the selected one, as Blink's AXPlatformNodeCocoa
         // AXValue returns AXSelected for a tab.
-        if (data->role.bytes_as_string_view() == "tab"sv)
+        if (data->role.view() == "tab"sv)
             return @(data->is_selected);
         // A checkable control's value is its checked state as 0, 1 or 2: WebKit's AXCoreObject::value() hands out
         // checkboxOrRadioValue() (AccessibilityButtonState Off/On/Mixed) for every role with a checked state,
@@ -460,7 +460,7 @@ static NSString* nsStringFromAK(String const& string)
         case CheckedState::NotApplicable:
             break;
         }
-        if (data->role.bytes_as_string_view() == "text leaf"sv)
+        if (data->role.view() == "text leaf"sv)
             return nsStringFromAK(data->name);
         if (!data->details->value.is_empty())
             return nsStringFromAK(data->details->value);
@@ -478,7 +478,7 @@ static NSString* nsStringFromAK(String const& string)
             if (!parent_data)
                 return _view;
 
-            if (!is_ignored_role(parent_data->role.bytes_as_string_view(), parent_data->name))
+            if (!is_ignored_role(parent_data->role.view(), parent_data->name))
                 return [_view accessibilityElementForNodeID:parent_id];
 
             parent_id = parent_data->parent_id;
@@ -524,7 +524,7 @@ static NSString* nsStringFromAK(String const& string)
         // The document AXWebArea is focused exactly when it's the page's focused UI element: when nothing in the page
         // has the focus. VoiceOver expects the element reported as focused to say so itself — and when it doesn't,
         // VoiceOver sets AXFocused on it, and again after every tree update, announcing the web area each time.
-        if (data->role.bytes_as_string_view() == "document"sv)
+        if (data->role.view() == "document"sv)
             return [_view accessibilityFocusedUIElement] == self ? @YES : @NO;
         return data->is_focused ? @YES : @NO;
     }
@@ -533,7 +533,7 @@ static NSString* nsStringFromAK(String const& string)
         return [self accessibilityAttributeValue:NSAccessibilityChildrenAttribute];
 
     if ([attribute isEqualToString:NSAccessibilityURLAttribute]) {
-        if (data && data->role.bytes_as_string_view() == "document"sv)
+        if (data && data->role.view() == "document"sv)
             return [_view accessibilityPageURL];
         return nil;
     }
@@ -569,13 +569,13 @@ static NSString* nsStringFromAK(String const& string)
         return @0;
 
     if ([attribute isEqualToString:@"AXLoaded"]) {
-        if (data && data->role.bytes_as_string_view() == "document"sv)
+        if (data && data->role.view() == "document"sv)
             return @YES;
         return nil;
     }
 
     if ([attribute isEqualToString:@"AXLoadingProgress"]) {
-        if (data && data->role.bytes_as_string_view() == "document"sv)
+        if (data && data->role.view() == "document"sv)
             return @1.0;
         return nil;
     }
@@ -593,7 +593,7 @@ static NSString* nsStringFromAK(String const& string)
         || [attribute isEqualToString:NSAccessibilityVisibleRowsAttribute]
         || [attribute isEqualToString:NSAccessibilityVisibleColumnsAttribute]
         || [attribute isEqualToString:NSAccessibilityHeaderAttribute]) {
-        if (!data || !is_table_container_role(data->role.bytes_as_string_view()))
+        if (!data || !is_table_container_role(data->role.view()))
             return nil;
         return [self tableAttributeValue:attribute];
     }
@@ -607,7 +607,7 @@ static NSString* nsStringFromAK(String const& string)
     }
 
     if ([attribute isEqualToString:NSAccessibilityIndexAttribute]) {
-        if (!data || data->role.bytes_as_string_view() != "row"sv)
+        if (!data || data->role.view() != "row"sv)
             return nil;
         return [self rowIndex];
     }
@@ -615,7 +615,7 @@ static NSString* nsStringFromAK(String const& string)
     if ([attribute isEqualToString:@"AXRowIndexRange"] || [attribute isEqualToString:@"AXColumnIndexRange"]) {
         if (!data)
             return nil;
-        auto role_sv = data->role.bytes_as_string_view();
+        auto role_sv = data->role.view();
         if (role_sv != "cell"sv && role_sv != "gridcell"sv && role_sv != "columnheader"sv && role_sv != "rowheader"sv)
             return nil;
         return [self cellAttributeValue:attribute];
@@ -636,7 +636,7 @@ static NSString* nsStringFromAK(String const& string)
             continue;
         }
 
-        if (is_ignored_role(child_data->role.bytes_as_string_view(), child_data->name)) {
+        if (is_ignored_role(child_data->role.view(), child_data->name)) {
             // Promote this element's children directly.
             id child_element = [_view accessibilityElementForNodeID:child_id];
             if ([child_element isKindOfClass:[LadybirdAccessibilityElement class]])
@@ -665,14 +665,14 @@ static NSString* nsStringFromAK(String const& string)
         auto const* child = _manager->node(child_id);
         if (!child)
             continue;
-        auto child_role = child->role.bytes_as_string_view();
+        auto child_role = child->role.view();
         if (child_role == "row"sv) {
             [rows addObject:[_view accessibilityElementForNodeID:child_id]];
             max_columns = MAX(max_columns, static_cast<int>(child->child_ids.size()));
         } else if (child_role == "rowgroup"sv) {
             for (auto gc_id : child->child_ids) {
                 auto const* gc = _manager->node(gc_id);
-                if (gc && gc->role.bytes_as_string_view() == "row"sv) {
+                if (gc && gc->role.view() == "row"sv) {
                     [rows addObject:[_view accessibilityElementForNodeID:gc_id]];
                     max_columns = MAX(max_columns, static_cast<int>(gc->child_ids.size()));
                 }
@@ -699,15 +699,15 @@ static NSString* nsStringFromAK(String const& string)
         // Return the first rowgroup if it contains columnheaders.
         for (auto child_id : data->child_ids) {
             auto const* child = _manager->node(child_id);
-            if (!child || child->role.bytes_as_string_view() != "rowgroup"sv)
+            if (!child || child->role.view() != "rowgroup"sv)
                 continue;
             for (auto gc_id : child->child_ids) {
                 auto const* gc = _manager->node(gc_id);
-                if (!gc || gc->role.bytes_as_string_view() != "row"sv)
+                if (!gc || gc->role.view() != "row"sv)
                     continue;
                 for (auto cell_id : gc->child_ids) {
                     auto const* cell = _manager->node(cell_id);
-                    if (cell && cell->role.bytes_as_string_view() == "columnheader"sv)
+                    if (cell && cell->role.view() == "columnheader"sv)
                         return [_view accessibilityElementForNodeID:gc_id];
                 }
             }
@@ -731,7 +731,7 @@ static NSString* nsStringFromAK(String const& string)
         auto const* ancestor = _manager->node(ancestor_id);
         if (!ancestor)
             break;
-        if (is_table_container_role(ancestor->role.bytes_as_string_view())) {
+        if (is_table_container_role(ancestor->role.view())) {
             table_id = ancestor_id;
             break;
         }
@@ -750,14 +750,14 @@ static NSString* nsStringFromAK(String const& string)
         auto const* child = _manager->node(child_id);
         if (!child)
             continue;
-        if (child->role.bytes_as_string_view() == "row"sv) {
+        if (child->role.view() == "row"sv) {
             if (child->id == data->id)
                 return @(index);
             index++;
-        } else if (child->role.bytes_as_string_view() == "rowgroup"sv) {
+        } else if (child->role.view() == "rowgroup"sv) {
             for (auto gc_id : child->child_ids) {
                 auto const* gc = _manager->node(gc_id);
-                if (gc && gc->role.bytes_as_string_view() == "row"sv) {
+                if (gc && gc->role.view() == "row"sv) {
                     if (gc->id == data->id)
                         return @(index);
                     index++;
@@ -831,7 +831,7 @@ static NSString* nsStringFromAK(String const& string)
     });
 
     auto const* data = [self nodeData];
-    if (data && data->role.bytes_as_string_view() == "document"sv)
+    if (data && data->role.view() == "document"sv)
         return documentParamAttributes;
     return baseParamAttributes;
 }
@@ -875,12 +875,12 @@ static NSString* nsStringFromAK(String const& string)
             auto const* node = _manager->node(nid);
             if (!node)
                 continue;
-            bool ignored = is_ignored_role(node->role.bytes_as_string_view(), node->name);
+            bool ignored = is_ignored_role(node->role.view(), node->name);
             if (!ignored)
                 [allElements addObject:[_view accessibilityElementForNodeID:nid]];
             // Only descend into children of container elements. Leaf-like roles (links, buttons, headings) have their
             // text content in their accessible name already.
-            auto node_role = node->role.bytes_as_string_view();
+            auto node_role = node->role.view();
             if (ignored || !is_navigation_leaf_role(node_role)) {
                 for (int i = static_cast<int>(node->child_ids.size()) - 1; i >= 0; --i)
                     stack.append(node->child_ids[i]);
@@ -967,7 +967,7 @@ static NSString* nsStringFromAK(String const& string)
         if (md.node_id == -1)
             return nil;
         auto const* node = _manager->node(md.node_id);
-        if (!node || node->role.bytes_as_string_view() != "text leaf"sv)
+        if (!node || node->role.view() != "text leaf"sv)
             return nil;
 
         i32 text_len = codePointCount(node->name.bytes_as_string_view());
@@ -1144,13 +1144,13 @@ static NSString* nsStringFromAK(String const& string)
             return nil;
 
         // Walk up past ignored elements.
-        while (hit && is_ignored_role(hit->role.bytes_as_string_view(), hit->name)) {
+        while (hit && is_ignored_role(hit->role.view(), hit->name)) {
             if (hit->parent_id == -1)
                 return nil;
             hit = _manager->node(hit->parent_id);
         }
 
-        if (hit && hit->role.bytes_as_string_view() == "text leaf"sv)
+        if (hit && hit->role.view() == "text leaf"sv)
             return CFBridgingRelease(createTextMarker(hit->id, 0));
 
         // If we hit a non-text element, find its first text-leaf descendant.
@@ -1196,7 +1196,7 @@ static NSString* nsStringFromAK(String const& string)
     if (!data)
         return @[];
 
-    auto role = data->role.bytes_as_string_view();
+    auto role = data->role.view();
     if (role == "button"sv || role == "link"sv || role == "checkbox"sv
         || role == "radio"sv || role == "menuitem"sv || role == "tab"sv)
         return @[ NSAccessibilityPressAction ];
@@ -1228,7 +1228,7 @@ static NSString* nsStringFromAK(String const& string)
         return self;
 
     // Walk up past ignored elements to return a non-ignored one.
-    while (hit && is_ignored_role(hit->role.bytes_as_string_view(), hit->name)) {
+    while (hit && is_ignored_role(hit->role.view(), hit->name)) {
         if (hit->parent_id == -1)
             return self;
         hit = _manager->node(hit->parent_id);

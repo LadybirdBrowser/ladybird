@@ -254,7 +254,7 @@ extern "C" void NSAccessibilityHandleFocusChanged();
         return self;
 
     while (hit) {
-        auto role = hit->role.bytes_as_string_view();
+        auto role = hit->role.view();
         bool ignored = (role == "generic"sv && hit->name.is_empty())
             || (role == "paragraph"sv && hit->name.is_empty());
         if (!ignored)

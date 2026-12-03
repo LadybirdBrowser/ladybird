@@ -376,7 +376,7 @@ struct KeptAccessibilityNodeData {
         data.is_visited = is_visited;
     }
 
-    FlyString role;
+    Utf16FlyString role;
     String name;
     WebView::AccessibilityShared<WebView::AccessibilityNodeDetails> details;
     WebView::AccessibilityShared<WebView::AccessibilityTextStyle> text_style;
@@ -6746,7 +6746,7 @@ AccessibilityChangeTracker::Change Document::build_accessibility_tree_change(Acc
     } else {
         WebView::AccessibilityNodeData root;
         root.id = static_cast<i64>(unique_id().value());
-        root.role = "document"_string;
+        root.role = "document"_utf16_fly_string;
         if (tracker.note(root, 0, 0))
             change.nodes.append(move(root));
     }
@@ -6768,7 +6768,7 @@ Vector<WebView::AccessibilityNodeData> Document::build_accessibility_node_data()
         // Empty document: synthesize a root document node.
         WebView::AccessibilityNodeData root;
         root.id = static_cast<i64>(unique_id().value());
-        root.role = "document"_string;
+        root.role = "document"_utf16_fly_string;
         nodes.append(move(root));
     }
 

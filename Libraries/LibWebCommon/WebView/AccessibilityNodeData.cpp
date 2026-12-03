@@ -189,7 +189,7 @@ ErrorOr<void> IPC::encode(Encoder& encoder, WebView::AccessibilityNodeData const
     TRY(encoder.encode(node.id));
     TRY(encoder.encode(node.parent_id));
     TRY(encoder.encode(node.child_ids));
-    TRY(encoder.encode(node.role.to_string()));
+    TRY(encoder.encode(node.role));
     TRY(encoder.encode(node.name));
     TRY(encoder.encode(node.bounds));
     TRY(encoder.encode(node.is_focused));
@@ -224,7 +224,7 @@ ErrorOr<WebView::AccessibilityNodeData> IPC::decode(Decoder& decoder)
     node.id = TRY(decoder.decode<i64>());
     node.parent_id = TRY(decoder.decode<i64>());
     node.child_ids = TRY(decoder.decode<Vector<i64>>());
-    node.role = FlyString { TRY(decoder.decode<String>()) };
+    node.role = TRY(decoder.decode<Utf16FlyString>());
     node.name = TRY(decoder.decode<String>());
     node.bounds = TRY(decoder.decode<Gfx::IntRect>());
     node.is_focused = TRY(decoder.decode<bool>());
