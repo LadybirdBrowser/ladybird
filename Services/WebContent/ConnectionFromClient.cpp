@@ -329,7 +329,7 @@ void ConnectionFromClient::run_navigation_unload_check(Web::PageId page_id, Web:
         page->run_navigation_unload_check(navigable_id, navigation_id, unload_prompt_shown);
         return;
     }
-    async_did_fail_navigation_population(page_id, navigable_id, move(navigation_id), Web::HTML::ResponseBodyAdopted::No);
+    async_did_complete_navigation_unload_check(page_id, navigable_id, move(navigation_id), false);
 }
 
 void ConnectionFromClient::cancel_navigation_params_creation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)

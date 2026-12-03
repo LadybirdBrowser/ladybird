@@ -3227,7 +3227,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
     begin_navigation_unload_check(*target_navigable, navigation_id);
 }
 
-// Navigate, step 23.1: checking if unloading is canceled for navigable's active document's inclusive descendant
+// Navigate, step 25.1: checking if unloading is canceled for navigable's active document's inclusive descendant
 // navigables. The pages hosting the documents this page, the population worker, does not run their checks first; this
 // page's own, with the navigation's bookkeeping, comes last, told whether a prompt was shown.
 void WebContentPage::begin_navigation_unload_check(CanonicalNavigable& target_navigable, Utf16String const& navigation_id)
@@ -3238,12 +3238,20 @@ void WebContentPage::begin_navigation_unload_check(CanonicalNavigable& target_na
         return IterationDecision::Continue;
     });
     (void)target_navigable.top_level_traversable().check_if_unloading_is_canceled(move(inclusive_descendants), {}, {}, *this, Web::HTML::UnloadPromptShown::No,
-        [page = NonnullRefPtr<WebContentPage>(*this), navigable_id = target_navigable.id(), navigation_id](Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown unload_prompt_shown) {
-            if (result != Web::HTML::CheckIfUnloadingIsCanceledResult::Continue) {
-                // The navigation parked for its population is not coming; the recorded load ends as a failed one.
-                page->async_cancel_navigation_params_creation(navigable_id, navigation_id);
-                if (page->is_open())
-                    page->did_fail_navigation_population(navigable_id, navigation_id, Web::HTML::ResponseBodyAdopted::No);
+        [page = NonnullRefPtr<WebContentPage>(*this), weak_navigable = target_navigable.make_weak_ptr(), navigable_id = target_navigable.id(), navigation_id](Web::HTML::CheckIfUnloadingIsCanceledResult unload_prompt_canceled, Web::HTML::UnloadPromptShown unload_prompt_shown) {
+            // 2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
+            if (unload_prompt_canceled != Web::HTML::CheckIfUnloadingIsCanceledResult::Continue) {
+                auto navigation = weak_navigable ? weak_navigable->navigation_with_id(navigation_id) : nullptr;
+                if (!navigation || !navigation->state.has<CanonicalNavigation::CheckingIfUnloadingIsCanceled>())
+                    return;
+
+                // 1. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status
+                //    whose id is navigationId, status is "canceled", and url is url.
+                if (auto* webdriver_bidi = WebDriverBiDi::the())
+                    webdriver_bidi->navigation_failed(*weak_navigable, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = navigation->url });
+
+                // 2. Abort these steps.
+                weak_navigable->did_cancel_navigation(navigation_id);
                 return;
             }
             page->async_run_navigation_unload_check(navigable_id, navigation_id, unload_prompt_shown);
@@ -3334,7 +3342,7 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     return NavigationParamsCreation::start(session, navigable, request, move(expected_ongoing_navigation), move(source_client_context), allow_POST, move(other_process_steps), move(network_loader), move(completion_steps));
 }
 
-void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
+void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id, bool should_continue)
 {
     auto navigable = population_worker_navigable(navigable_id);
     if (!navigable.has_value())
@@ -3344,6 +3352,22 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     auto* checking = ongoing_navigation ? ongoing_navigation->state.get_pointer<CanonicalNavigation::CheckingIfUnloadingIsCanceled>() : nullptr;
     if (!checking || ongoing_navigation->worker() != this)
         return;
+
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
+    // 25.2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
+    if (!should_continue) {
+        // NB: This page has already let go of the navigation, and is not told to again.
+        ongoing_navigation->page = nullptr;
+
+        // 1. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status whose
+        //    id is navigationId, status is "canceled", and url is url.
+        if (auto* webdriver_bidi = WebDriverBiDi::the())
+            webdriver_bidi->navigation_failed(*navigable, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = ongoing_navigation->url });
+
+        // 2. Abort these steps.
+        navigable->did_cancel_navigation(move(navigation_id));
+        return;
+    }
 
     auto source = move(checking->source);
     auto population_request = Web::HTML::create_navigation_population_request(
@@ -3377,8 +3401,8 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     // A navigation that fetches with a source document the UI process found no record of ends without its navigation
     // params.
     if (!started) {
-        async_cancel_navigation_params_creation(navigable_id, navigation_id);
-        did_fail_navigation_population(navigable_id, navigation_id, Web::HTML::ResponseBodyAdopted::No);
+        m_history_recorded_url_for_current_load.clear();
+        navigable->did_cancel_navigation(move(navigation_id));
         return;
     }
     async_navigation_params_creation_started(navigable_id, navigation_id);
@@ -3438,7 +3462,7 @@ void WebContentPage::did_fail_navigation_population(Web::HTML::CrossProcessId na
         return;
 
     // The failure must name the admitted transaction, and must come from a process that owns part of its
-    // outcome: the population worker (unload check, javascript: evaluation) or the population host.
+    // outcome: the population worker (javascript: evaluation) or the population host.
     auto ongoing_navigation = navigable->navigation_with_id(navigation_id);
     if (!ongoing_navigation
         || ongoing_navigation->is_finalizing()
