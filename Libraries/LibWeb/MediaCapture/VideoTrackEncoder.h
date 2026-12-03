@@ -26,7 +26,7 @@ namespace Web::MediaCapture {
 class VideoTrackEncoder final : public AtomicRefCounted<VideoTrackEncoder> {
 public:
     // Called on the thread the encoder was created on, with each frame in turn.
-    using OnFrame = Function<void(Media::CodecID, bool is_key_frame, AK::Duration timestamp, ByteBuffer)>;
+    using OnFrame = Function<void(Media::CodecID, bool is_key_frame, MonotonicTime captured_at, ByteBuffer)>;
 
     // Supported codecs, in preference order.
     static ReadonlySpan<Media::CodecID> supported_codecs();
@@ -34,7 +34,7 @@ public:
     static NonnullRefPtr<VideoTrackEncoder> create(Media::CodecID, OnFrame);
     ~VideoTrackEncoder();
 
-    void encode(NonnullRefPtr<Media::I420Picture>, AK::Duration timestamp);
+    void encode(NonnullRefPtr<Media::I420Picture>, MonotonicTime captured_at);
     void request_key_frame();
     // Stops frame delivery. Call on the creating thread before releasing the last reference.
     void stop();
@@ -49,7 +49,7 @@ private:
     Mutex m_mutex;
     ConditionVariable m_wake { m_mutex };
     RefPtr<Media::I420Picture> m_pending_picture;
-    AK::Duration m_pending_timestamp;
+    MonotonicTime m_pending_captured_at;
     bool m_key_frame_is_wanted { true };
     bool m_is_stopping { false };
 

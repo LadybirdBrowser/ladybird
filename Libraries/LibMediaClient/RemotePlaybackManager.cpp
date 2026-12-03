@@ -200,16 +200,16 @@ RemotePlaybackManager::LiveSource RemotePlaybackManager::add_live_video_source(U
     return live_source;
 }
 
-void RemotePlaybackManager::add_to_live_audio_source(u64 source_id, ReadonlyBytes interleaved_samples)
+void RemotePlaybackManager::add_to_live_audio_source(u64 source_id, MonotonicTime captured_at, ReadonlyBytes interleaved_samples)
 {
     if (can_send())
-        m_client->async_add_to_live_audio_source(m_session_id, source_id, interleaved_samples);
+        m_client->async_add_to_live_audio_source(m_session_id, source_id, captured_at, interleaved_samples);
 }
 
-void RemotePlaybackManager::add_to_live_video_source(u64 source_id, Media::CodecID codec_id, bool is_keyframe, AK::Duration source_timestamp, ReadonlyBytes data)
+void RemotePlaybackManager::add_to_live_video_source(u64 source_id, Media::CodecID codec_id, bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes data)
 {
     if (can_send())
-        m_client->async_add_to_live_video_source(m_session_id, source_id, codec_id, is_keyframe, source_timestamp, data);
+        m_client->async_add_to_live_video_source(m_session_id, source_id, codec_id, is_keyframe, captured_at, data);
 }
 
 void RemotePlaybackManager::end_live_source(u64 source_id)

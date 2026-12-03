@@ -30,10 +30,10 @@ struct MediaStreamPlayback::AudioInput final : public AtomicRefCounted<AudioInpu
     RefPtr<Core::WeakEventLoopReference> main_event_loop;
 
     // Only touched on the main thread.
-    Function<void(ReadonlySpan<float> interleaved_samples)> on_samples;
+    Function<void(ReadonlySpan<float> interleaved_samples, MonotonicTime captured_at)> on_samples;
 };
 
-static void receive_audio(NonnullRefPtr<MediaStreamPlayback::AudioInput> const& input, float const* samples, size_t frame_count, u8 channel_count, u32 sample_rate)
+static void receive_audio(NonnullRefPtr<MediaStreamPlayback::AudioInput> const& input, float const* samples, size_t frame_count, u8 channel_count, u32 sample_rate, MonotonicTime captured_at)
 {
     if (frame_count == 0 || channel_count == 0 || sample_rate == 0)
         return;
@@ -81,10 +81,11 @@ static void receive_audio(NonnullRefPtr<MediaStreamPlayback::AudioInput> const& 
     if (!main_event_loop || input->pending_deliveries.load() >= MAXIMUM_PENDING_AUDIO_DELIVERIES)
         return;
     input->pending_deliveries.fetch_add(1);
-    main_event_loop->deferred_invoke([input, converted_samples = move(converted_samples)] {
+    // The converter holds on to a little of what it is given, so the converted audio starts slightly before this.
+    main_event_loop->deferred_invoke([input, converted_samples = move(converted_samples), captured_at] {
         input->pending_deliveries.fetch_sub(1);
         if (input->on_samples)
-            input->on_samples(converted_samples);
+            input->on_samples(converted_samples, captured_at);
     });
 }
 
@@ -233,12 +234,12 @@ void MediaStreamPlayback::subscribe(MediaCapture::MediaStreamTrack& track)
 
         auto input = adopt_ref(*new AudioInput);
         input->main_event_loop = Core::EventLoop::current_weak();
-        input->on_samples = [this, live_source_id = live_source.id](ReadonlySpan<float> interleaved_samples) {
-            m_playback_manager.add_to_live_audio_source(live_source_id, ReadonlyBytes { interleaved_samples.data(), interleaved_samples.size() * sizeof(float) });
+        input->on_samples = [this, live_source_id = live_source.id](ReadonlySpan<float> interleaved_samples, MonotonicTime captured_at) {
+            m_playback_manager.add_to_live_audio_source(live_source_id, captured_at, ReadonlyBytes { interleaved_samples.data(), interleaved_samples.size() * sizeof(float) });
         };
         auto sink = adopt_ref(*new MediaCapture::AudioFrameSink);
-        sink->on_frames = [input](float const* samples, size_t frame_count, u8 channel_count, u32 sample_rate) {
-            receive_audio(input, samples, frame_count, channel_count, sample_rate);
+        sink->on_frames = [input](float const* samples, size_t frame_count, u8 channel_count, u32 sample_rate, MonotonicTime captured_at) {
+            receive_audio(input, samples, frame_count, channel_count, sample_rate, captured_at);
         };
         subscription.audio_input = input;
         subscription.audio_sink = sink;
@@ -263,7 +264,7 @@ void MediaStreamPlayback::subscribe(MediaCapture::MediaStreamTrack& track)
             subscription.live_source_id = live_source.id;
             announce_live_source(live_source, track ? track->id() : Utf16String {});
         }
-        m_playback_manager.add_to_live_video_source(*subscription.live_source_id, frame.codec_id, frame.is_key_frame, frame.timestamp, frame.data);
+        m_playback_manager.add_to_live_video_source(*subscription.live_source_id, frame.codec_id, frame.is_key_frame, frame.captured_at, frame.data);
     };
     subscription.video_sink = sink;
     m_subscriptions.append(move(subscription));

@@ -87,18 +87,18 @@ void PlaybackSession::add_live_video_source(u64 source_id, Utf16String const& la
     add_live_source(source_id, move(live_source));
 }
 
-bool PlaybackSession::add_to_live_audio_source(u64 source_id, ReadonlyBytes interleaved_samples)
+bool PlaybackSession::add_to_live_audio_source(u64 source_id, MonotonicTime captured_at, ReadonlyBytes interleaved_samples)
 {
     auto live_source = m_live_sources.get(source_id);
     if (!live_source.has_value())
         return m_ended_live_sources.get(source_id) == Media::TrackType::Audio;
     if ((*live_source)->track().type() != Media::TrackType::Audio)
         return false;
-    (*live_source)->push_audio(interleaved_samples);
+    (*live_source)->push_audio(interleaved_samples, captured_at);
     return true;
 }
 
-bool PlaybackSession::add_to_live_video_source(u64 source_id, Media::CodecID codec_id, bool is_keyframe, AK::Duration source_timestamp, ReadonlyBytes data)
+bool PlaybackSession::add_to_live_video_source(u64 source_id, Media::CodecID codec_id, bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes data)
 {
     auto live_source = m_live_sources.get(source_id);
     if (!live_source.has_value())
@@ -108,7 +108,7 @@ bool PlaybackSession::add_to_live_video_source(u64 source_id, Media::CodecID cod
     auto frame_data = FixedArray<u8>::create(data);
     if (frame_data.is_error())
         return true;
-    m_manager->add_to_live_video_source(**live_source, codec_id, is_keyframe ? Media::FrameFlags::Keyframe : Media::FrameFlags::None, source_timestamp, frame_data.release_value());
+    (*live_source)->push_video_frame(codec_id, is_keyframe ? Media::FrameFlags::Keyframe : Media::FrameFlags::None, captured_at, frame_data.release_value());
     return true;
 }
 

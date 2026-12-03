@@ -99,7 +99,8 @@ void CanvasCaptureSource::capture()
         return;
     }
 
-    m_last_capture_time = MonotonicTime::now();
+    auto captured_at = MonotonicTime::now();
+    m_last_capture_time = captured_at;
 
     auto size = canvas->bitmap_size_for_canvas();
     if (size.is_empty())
@@ -138,7 +139,7 @@ void CanvasCaptureSource::capture()
     set_tracks_muted(*canvas, false);
     if (!has_tracks())
         return;
-    deliver(picture.release_value());
+    deliver(picture.release_value(), captured_at);
 }
 
 GC::Ref<CanvasCaptureMediaStreamTrack> CanvasCaptureMediaStreamTrack::create(HTML::HTMLCanvasElement& canvas, NonnullRefPtr<CanvasCaptureSource> source)
