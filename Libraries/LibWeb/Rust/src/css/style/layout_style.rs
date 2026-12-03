@@ -78,7 +78,7 @@ pub(crate) fn fieldset_content_display_inside(fieldset_display: FfiDisplay) -> u
         display_inside::GRID_LANES
     } else if fieldset_display.is_grid_inside() {
         display_inside::GRID
-    } else if fieldset_display.is_flex_inside() {
+    } else if fieldset_display.is_flex_inside() && !fieldset_display.is_webkit_box_inside() {
         display_inside::FLEX
     } else {
         display_inside::FLOW_ROOT

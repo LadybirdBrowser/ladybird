@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; }
+    .container { width: 300px; font-size: 0; line-height: 0; }
+    fieldset { margin: 0; border: 3px solid black; padding: 5px 20px 7px 10px; min-inline-size: 0; }
+    legend { padding: 0; width: 30px; height: 10px; }
+    .cell { display: table-cell; width: 50px; height: 20px; }
+    .wide-cell { display: table-cell; width: 100%; height: 20px; }
+    .block-a { width: 40px; height: 10px; }
+    .block-b { width: 60px; height: 15px; }
+    .spacer { display: inline-block; width: 25px; height: 12px; }
+</style>
+<div id="cases"></div>
+<script>
+    const displays = [
+        "block", "flow-root", "inline-block", "list-item",
+        "table", "inline-table", "table-cell", "table-row", "table-row-group", "table-caption",
+        "flex", "inline-flex", "grid", "inline-grid", "-webkit-box",
+    ];
+    const childSets = {
+        "table-cells": `<div class="cell"></div><div class="cell"></div>`,
+        "wide-cell": `<div class="wide-cell"></div><div class="cell"></div>`,
+        "blocks": `<div class="block-a"></div><div class="block-b"></div>`,
+        "legend-and-cells": `<legend></legend><div class="cell"></div><div class="cell"></div>`,
+    };
+    const casesElement = document.getElementById("cases");
+    const cases = [];
+    for (const display of displays) {
+        for (const direction of ["ltr", "rtl"]) {
+            for (const boxSizing of ["content-box", "border-box"]) {
+                for (const width of ["auto", "100%"]) {
+                    for (const [childSetName, children] of Object.entries(childSets)) {
+                        // NB: Engines disagree on percentage-width cells in a fieldset that shrinks to fit.
+                        if (childSetName === "wide-cell" && width === "auto")
+                            continue;
+                        const container = document.createElement("div");
+                        container.className = "container";
+                        container.innerHTML = `<span class="spacer"></span><fieldset>${children}</fieldset><span class="spacer"></span>`;
+                        const fieldset = container.querySelector("fieldset");
+                        fieldset.style.display = display;
+                        fieldset.style.direction = direction;
+                        fieldset.style.boxSizing = boxSizing;
+                        fieldset.style.width = width;
+                        casesElement.appendChild(container);
+                        cases.push({ name: `${display} ${direction} ${boxSizing} width:${width} ${childSetName}`, container });
+                    }
+                }
+            }
+        }
+    }
+
+    // A fieldset as a table cell or row inside a table.
+    for (const display of ["table-cell", "table-row", "table-row-group", "block", "table"]) {
+        for (const direction of ["ltr", "rtl"]) {
+            const container = document.createElement("div");
+            container.className = "container";
+            container.innerHTML = `<div style="display: table; width: 100%; direction: ${direction}"><div style="display: table-row"><div class="cell"></div><fieldset style="display: ${display}"><div class="cell"></div><div class="cell"></div></fieldset><div class="cell"></div></div></div>`;
+            casesElement.appendChild(container);
+            cases.push({ name: `${display} ${direction} inside a table row`, container });
+        }
+    }
+
+    // The search field of a site header: a border-box fieldset with display: table, direction: rtl and padding,
+    // holding a text field and a button as table cells.
+    for (const direction of ["ltr", "rtl"]) {
+        const container = document.createElement("div");
+        container.className = "container";
+        container.innerHTML = `<form style="width: 360px; box-sizing: border-box"><fieldset style="display: table; width: 100%; box-sizing: border-box; direction: ${direction}; border: none; padding: 0 40px 0 20px"><input type="search" style="display: table-cell; width: 100%; height: 44px; box-sizing: border-box; padding: 0; border: none; direction: ltr" placeholder="Search"><button style="display: table-cell; width: 31px; height: 44px; box-sizing: border-box; padding: 0; border: none; direction: ltr"></button></fieldset></form>`;
+        casesElement.appendChild(container);
+        cases.push({ name: `search field ${direction}`, container });
+    }
+
+    function describe(element, origin) {
+        const rect = element.getBoundingClientRect();
+        const round = value => Math.round(value);
+        return `${round(rect.x - origin.x)},${round(rect.y - origin.y)} ${round(rect.width)}x${round(rect.height)}`;
+    }
+
+    test(() => {
+        for (const { name, container } of cases) {
+            const origin = container.getBoundingClientRect();
+            const fieldset = container.querySelector("fieldset");
+            const parts = [`fieldset ${describe(fieldset, origin)}`];
+            for (const child of fieldset.children)
+                parts.push(`${child.tagName.toLowerCase()} ${describe(child, origin)}`);
+            for (const spacer of container.querySelectorAll(".spacer"))
+                parts.push(`spacer ${describe(spacer, origin)}`);
+            println(`${name}: ${parts.join(" | ")}`);
+        }
+    });
+</script>
