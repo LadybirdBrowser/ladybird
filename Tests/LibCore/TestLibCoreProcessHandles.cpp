@@ -15,6 +15,12 @@
 #include <LibTest/TestCase.h>
 #include <fcntl.h>
 
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#else
+#    include <unistd.h>
+#endif
+
 static ByteString child_path()
 {
     auto directory = LexicalPath::dirname(MUST(Core::System::current_executable_path()));
@@ -27,8 +33,11 @@ static ByteString child_path()
 
 struct ChildRun {
     Vector<ByteString> commands;
-    Vector<Core::InheritedHandle> inherited_handles {};
     Optional<Vector<ByteString>> environment {};
+    Core::StandardStream standard_input {};
+    Core::StandardStream standard_output {};
+    Core::StandardStream standard_error {};
+    Vector<Core::InheritedHandle> inherited_handles {};
 };
 
 static ByteString run_child(ChildRun run)
@@ -39,6 +48,9 @@ static ByteString run_child(ChildRun run)
         .executable = child_path(),
         .arguments = run.commands,
         .environment = move(run.environment),
+        .standard_input = run.standard_input,
+        .standard_output = run.standard_output,
+        .standard_error = run.standard_error,
         .inherited_handles = move(run.inherited_handles),
     }));
     report[1].close();
@@ -159,4 +171,81 @@ TEST_CASE(handles_with_bad_names_are_refused)
 
     Vector<Core::InheritedHandle> inherited_handles { { "same"sv, pipe[0] }, { "same"sv, pipe[1] } };
     EXPECT(Core::Process::spawn({ .executable = child_path(), .inherited_handles = inherited_handles }).is_error());
+}
+
+static ByteString read_until_end(Core::Handle read_end)
+{
+    auto file = MUST(Core::File::adopt_handle(move(read_end), Core::File::OpenMode::Read));
+    auto contents = MUST(file->read_until_eof());
+    return ByteString { contents.bytes() };
+}
+
+TEST_CASE(child_reads_its_standard_input_from_a_handle)
+{
+    auto input = MUST(Core::System::pipe2(O_CLOEXEC, Core::System::PipeReadEnd::ReadExternally));
+    auto output = MUST(Core::System::pipe2(O_CLOEXEC));
+    {
+        auto input_writer = MUST(Core::File::adopt_handle(move(input[1]), Core::File::OpenMode::Write));
+        MUST(input_writer->write_until_depleted("from the parent"sv.bytes()));
+    }
+
+    auto report = run_child({
+        .commands = { "echo-input"sv },
+        .standard_input = Core::StandardStream::handle(input[0]),
+        .standard_output = Core::StandardStream::handle(output[1]),
+    });
+    EXPECT_EQ(report, "ok"sv);
+
+    output[1].close();
+    EXPECT_EQ(read_until_end(move(output[0])), "from the parent"sv);
+}
+
+TEST_CASE(child_writes_its_standard_output_and_error_to_handles)
+{
+    auto output = MUST(Core::System::pipe2(O_CLOEXEC));
+    auto error = MUST(Core::System::pipe2(O_CLOEXEC));
+    auto report = run_child({
+        .commands = { "write-output"sv, "to output"sv, "write-error"sv, "to error"sv },
+        .standard_output = Core::StandardStream::handle(output[1]),
+        .standard_error = Core::StandardStream::handle(error[1]),
+    });
+    EXPECT_EQ(report, "ok ok"sv);
+
+    output[1].close();
+    error[1].close();
+    EXPECT_EQ(read_until_end(move(output[0])), "to output"sv);
+    EXPECT_EQ(read_until_end(move(error[0])), "to error"sv);
+}
+
+TEST_CASE(child_gets_the_null_device_as_its_standard_streams)
+{
+    auto report = run_child({
+        .commands = { "describe-standard-streams"sv, "echo-input"sv, "write-output"sv, "lost"sv, "write-error"sv, "lost"sv },
+        .standard_input = Core::StandardStream::null_device(),
+        .standard_output = Core::StandardStream::null_device(),
+        .standard_error = Core::StandardStream::null_device(),
+    });
+    EXPECT_EQ(report, "character-device character-device character-device ok ok ok"sv);
+}
+
+TEST_CASE(child_inherits_the_standard_streams_of_this_process)
+{
+    auto output = MUST(Core::System::pipe2(O_CLOEXEC));
+#if defined(AK_OS_WINDOWS)
+    auto* own_output = GetStdHandle(STD_OUTPUT_HANDLE);
+    VERIFY(SetStdHandle(STD_OUTPUT_HANDLE, output[1].native()));
+    auto report = run_child({ .commands = { "write-output"sv, "inherited"sv } });
+    VERIFY(SetStdHandle(STD_OUTPUT_HANDLE, own_output));
+#else
+    auto own_output = dup(STDOUT_FILENO);
+    VERIFY(own_output >= 0);
+    VERIFY(dup2(output[1].fd(), STDOUT_FILENO) == STDOUT_FILENO);
+    auto report = run_child({ .commands = { "write-output"sv, "inherited"sv } });
+    VERIFY(dup2(own_output, STDOUT_FILENO) == STDOUT_FILENO);
+    close(own_output);
+#endif
+    EXPECT_EQ(report, "ok"sv);
+
+    output[1].close();
+    EXPECT_EQ(read_until_end(move(output[0])), "inherited"sv);
 }
