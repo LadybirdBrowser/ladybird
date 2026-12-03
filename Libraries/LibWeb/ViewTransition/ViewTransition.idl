@@ -2,7 +2,7 @@
 callback ViewTransitionUpdateCallback = Promise<any> ();
 
 // https://drafts.csswg.org/css-view-transitions-1/#viewtransition
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface ViewTransition {
     readonly attribute Promise<undefined> updateCallbackDone;
     readonly attribute Promise<undefined> ready;

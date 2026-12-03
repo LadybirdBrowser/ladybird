@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/custom-elements.html#customelementregistry
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface CustomElementRegistry {
     [ImplementedInBindings, RealmFreeConstructor] constructor();
 
