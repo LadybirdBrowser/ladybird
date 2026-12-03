@@ -852,6 +852,27 @@ pub(crate) fn define_operation(
     );
 }
 
+/// Defines an unforgeable operation of an interface implemented in C++ on an object of the interface, which is not
+/// writable or configurable, as LibWeb's C++ bindings define it: https://webidl.spec.whatwg.org/#define-the-unforgeable-regular-operations
+pub(crate) fn define_unforgeable_operation(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    object: Gc<Object>,
+    name: &str,
+    behaviour: RawNativeFunctionPointer,
+    length: i32,
+) {
+    object.define_native_function(
+        vm,
+        realm,
+        &PropertyKey::from_utf8(name),
+        behaviour,
+        length,
+        PropertyAttributes::new(Attribute::ENUMERABLE),
+        None,
+    );
+}
+
 /// Defines the @@iterator property of the interface prototype object of an interface that supports indexed properties,
 /// which is %Array.prototype.values%, https://webidl.spec.whatwg.org/#es-iterator
 pub(crate) fn define_indexed_properties_iterator(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {
