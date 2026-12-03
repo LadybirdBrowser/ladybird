@@ -3391,6 +3391,30 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
                 return;
             }
 
+            // NB: The task step 5 of attempting to populate the history entry's document queues would leave historyEntry's
+            //     document null and run these steps.
+            if (weak_loader->creates_no_document()) {
+                auto navigation = weak_navigable->navigation_with_id(navigation_id);
+                if (!navigation)
+                    return;
+                NonnullRefPtr loader = *weak_loader;
+                navigation->state = CanonicalNavigation::Finalizing { loader };
+
+                // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
+                // 25.9.1. Append session history traversal steps to navigable's traversable navigable to finalize a
+                //         cross-document navigation given navigable, historyHandling, userInvolvement, and historyEntry.
+                auto parameters = Web::FinalizeCrossDocumentNavigationHistoryOperationParameters {
+                    .navigable_id = weak_navigable->id(),
+                    .history_entry = {},
+                    .navigation_id = navigation_id,
+                    .user_involvement = {},
+                    .environment_id = {},
+                    .document_id = {},
+                };
+                weak_navigable->top_level_traversable().enqueue_history_operation(Application::the().allocate_ui_process_cross_process_id(), move(parameters), nullptr);
+                return;
+            }
+
             // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
             // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to
             //    run these steps:

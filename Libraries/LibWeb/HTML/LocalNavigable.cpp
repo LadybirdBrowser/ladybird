@@ -2275,6 +2275,18 @@ void LocalNavigable::cancel_navigation_parked_for_population(Utf16String const& 
     stop_delaying_load_events_for_navigation(navigation_id);
 }
 
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#finalize-a-cross-document-navigation
+// NB: The UI process runs the other steps, for a navigation whose historyEntry's document it found to be null.
+void LocalNavigable::finalize_navigation_without_a_document(Utf16String const& navigation_id)
+{
+    // AD-HOC: No history step is applied for this navigation, so nothing else clears the ongoing navigation it set.
+    if (ongoing_navigation() == navigation_id)
+        set_ongoing_navigation({});
+
+    // 2. Set navigable's is delaying load events to false.
+    stop_delaying_load_events_for_navigation(navigation_id);
+}
+
 void LocalNavigable::navigation_params_creation_started(Utf16String const& navigation_id)
 {
     if (!take_navigation_parked_for_population(navigation_id).has_value())

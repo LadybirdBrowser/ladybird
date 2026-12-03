@@ -79,6 +79,8 @@ public:
     RefPtr<NavigationParamsCreation> const& navigation_params_creation() const { return m_navigation_params_creation; }
     RefPtr<WebContentPage> const& page_to_populate() const { return m_page_to_populate; }
     RefPtr<CanonicalDocument> take_populated_document();
+    // Whether the completed population left historyEntry's document null.
+    bool creates_no_document() const { return !m_document_content.has_value(); }
     void cancel();
     // The origin of the document that started the navigation, if any.
     Optional<URL::Origin> const& source_origin() const { return m_source_origin; }

@@ -171,6 +171,7 @@ public:
     void check_navigation_response(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, Optional<Utf16String> navigation_id, u64 request_id);
     void take_text_directive_user_activation(Web::HTML::CrossProcessId navigable_id, u64 request_id);
     void cancel_navigation_params_creation(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id);
+    void finalize_navigation_without_a_document(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id);
     void navigation_params_creation_started(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id);
     void clear_pending_resource_timing_start_time_of_container(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id);
     void populate_navigation(Web::HTML::NavigationPopulation);

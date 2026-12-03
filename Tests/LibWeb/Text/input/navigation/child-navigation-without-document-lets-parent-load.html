@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A frame's navigation to a 204 or 205 response, which creates no document, no longer delays its container
+    // document's load event.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        for (const status of [204, 205]) {
+            const id = uniqueID();
+            const child = await server.createEcho("GET", `/child-navigation-without-document-${status}-${id}`, {
+                status,
+                headers: { "Cache-Control": "no-store" },
+            });
+            const container = await server.createEcho("GET", `/child-navigation-without-document-container-${status}-${id}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><iframe src="${child}"></iframe><script>
+                    addEventListener("load", () => parent.postMessage(frames[0].location.href, "*"));
+                <\/script>`,
+            });
+
+            const frame = document.createElement("iframe");
+            const message = new Promise(resolve => {
+                addEventListener("message", function listener(event) {
+                    if (event.source !== frame.contentWindow)
+                        return;
+                    removeEventListener("message", listener);
+                    resolve(event.data);
+                });
+            });
+            frame.src = container;
+            document.body.append(frame);
+            println(`${status}: container loaded with child at ${await message}`);
+            frame.remove();
+        }
+    });
+</script>

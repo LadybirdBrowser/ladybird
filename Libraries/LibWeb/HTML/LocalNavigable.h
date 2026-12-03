@@ -197,6 +197,7 @@ public:
     void clear_ongoing_history_traversal();
 
     void cancel_navigation_parked_for_population(Utf16String const& navigation_id);
+    void finalize_navigation_without_a_document(Utf16String const& navigation_id);
     // The navigation keeps delaying load events while it is the ongoing navigation.
     void navigation_params_creation_started(Utf16String const& navigation_id);
     void adopt_navigation_started_in_ui_process(Utf16String navigation_id);
