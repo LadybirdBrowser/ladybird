@@ -1,0 +1,33 @@
+Ladybird now asks with a one-shot Paste popup at the pointer before
+a page reads clipboard data that its origin didn’t write, and reads
+its own origin’s data without one. Firefox 151, run headless with
+Playwright, behaves the same way: a read of another origin’s text
+waited on its popup, a read of the page’s own text resolved at
+once, a read without activation rejected, two reads from one click
+both waited, and a click outside the popup or another tab coming to
+the front rejected the read. Its source agrees, and also shows the
+rest of what Ladybird matches: ClipboardContextMenu.sys.mjs’s
+confirmUserPaste() anchors the popup at the last pointer position;
+nsBaseClipboard’s UserConfirmationRequest lets a request of the
+same principal join the pending popup and rejects any other;
+GetDataSnapshot() skips the popup for the writer’s own principal;
+and nothing is remembered once the popup settles.
+
+The Paste button’s 1-second delay, restarted by each key pressed
+meanwhile, is Firefox’s: confirmUserPaste() keeps its item disabled for
+security.dialog_enable_delay, 1000ms by default. It’s copied since it’s
+the tuned value Firefox applies to its security prompts, long enough
+that a second click or key press meant for the page can’t press Paste.
+
+Safari 26.6.2, run through safaridriver in a macOS VM, behaves the same
+way too: a read of another origin’s text showed its one-item Paste menu,
+a read of the page’s own text (readText() and read()) resolved with no
+menu, a read without activation rejected with no menu, two reads from
+one click got one menu, and a read after a dismissal showed the menu
+again. Accepting the menu couldn’t be driven there, since pressing its
+item through accessibility rejected the read. In WebKit’s source,
+WebPageProxy::requestDOMPasteAccess() asks for that menu, which shows at
+the pointer with no delay, and the skip compares the pasteboard’s origin
+identifier with the reader’s. Chrome instead asks for a clipboard-read
+permission that it keeps per-site. So on wpt.fyi, only Chrome passes the
+WPT test permissions/readText-granted.https.html, which isn’t imported.
