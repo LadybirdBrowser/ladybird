@@ -43,6 +43,9 @@ mod server;
 mod tls;
 
 #[cfg(all(unix, not(target_vendor = "apple")))]
+mod websocket;
+
+#[cfg(all(unix, not(target_vendor = "apple")))]
 mod entry {
     use core::ffi::c_void;
     use std::ffi::CString;

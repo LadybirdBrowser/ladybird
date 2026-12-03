@@ -3093,6 +3093,7 @@ dependencies = [
  "libhttp_rust",
  "libipc_rust",
  "liburl_rust",
+ "libwebsocket_rust",
  "rustc-demangle",
  "serde_json",
  "tokio",

@@ -29,7 +29,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::curl::Multi;
+use crate::curl::{self, Multi};
 use crate::curl_sys::*;
 use crate::server::Server;
 use crate::tls;
@@ -94,7 +94,7 @@ impl Stream {
                 )
             };
             if result != CURLE_OK && result != CURLE_AGAIN {
-                ak::warnln!("DNS: Sending to the DNS server failed: {}", curl_error_string(result));
+                ak::warnln!("DNS: Sending to the DNS server failed: {}", curl::error_string(result));
                 return false;
             }
             offset += sent;
@@ -153,13 +153,6 @@ pub struct Resolver {
     timer: RefCell<Option<JoinHandle<()>>>,
     /// The multi handle that the streams to the DNS server connect in. They belong to no client.
     stream_multi: RefCell<Option<Rc<Multi>>>,
-}
-
-fn curl_error_string(result: core::ffi::c_int) -> String {
-    // SAFETY: libcurl returns a string that lives as long as the process for any result.
-    unsafe { std::ffi::CStr::from_ptr(curl_easy_strerror(result)) }
-        .to_string_lossy()
-        .into_owned()
 }
 
 fn is_ipv6_globally_reachable() -> bool {
@@ -613,7 +606,7 @@ impl Resolver {
         if result != CURLE_OK {
             ak::warnln!(
                 "DNS: Connecting to the DNS server failed: {}",
-                curl_error_string(result)
+                curl::error_string(result)
             );
             return fail("Connecting to the DNS server failed");
         }
@@ -678,7 +671,10 @@ impl Resolver {
                     break;
                 }
                 if result != CURLE_OK {
-                    ak::warnln!("DNS: Reading from the DNS server failed: {}", curl_error_string(result));
+                    ak::warnln!(
+                        "DNS: Reading from the DNS server failed: {}",
+                        curl::error_string(result)
+                    );
                     return fail("Failed to read from the DNS server");
                 }
 

@@ -22,15 +22,19 @@ use crate::curl_sys::*;
 use crate::dns::Resolver;
 use crate::ipc_types::{
     HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_NetworkIsolationKey, RequestServer_SiteBinding,
+    request_client,
 };
 use crate::request::{
     Request, RequestRef, build_curl_resolve_list, can_pin_host_in_curl_resolve_list, port_or_default,
 };
 use crate::server::{Server, Transfer};
 use crate::tls;
+use crate::websocket::{OpenParameters, WebSocket};
+use libhttp_rust::header::Header;
 use libhttp_rust::proxy::Proxy;
-use liburl_rust::BasicParseOptions;
 use liburl_rust::url::ExcludeFragment;
+use liburl_rust::{BasicParseOptions, Url};
+use libwebsocket_rust::{Error as WebSocketError, ReadyState};
 
 pub fn post(transport: &Transport, message: impl EndpointMessage) {
     match message.encode_message() {
@@ -40,6 +44,15 @@ pub fn post(transport: &Transport, message: impl EndpointMessage) {
         }
         Err(error) => ak::warnln!("RequestServer: Could not encode a message: {error:?}"),
     }
+}
+
+/// A WebSocket that a client asked for, until everything that it is opened with is known.
+pub struct PendingWebSocket {
+    pub url: Url,
+    pub origin: Vec<u8>,
+    pub protocols: Vec<Vec<u8>>,
+    pub extensions: Vec<Vec<u8>>,
+    pub headers: Vec<Header>,
 }
 
 const MAX_AIA_RESPONSE_SIZE: usize = 64 * 1024;
@@ -85,11 +98,19 @@ pub struct Client {
     pub is_private: bool,
     /// The multi handle that the requests of the client run in.
     pub multi: Rc<Multi>,
+    /// The multi handle that the WebSockets of the client connect in.
+    pub websocket_multi: Rc<Multi>,
     pub resolver: Rc<Resolver>,
     this: Weak<Client>,
 
     pub requests: RefCell<HashMap<u64, RequestRef>>,
     pub pending_known_hsts_host_lookups: RefCell<HashSet<u64>>,
+
+    pub websockets: RefCell<HashMap<u64, Rc<WebSocket>>>,
+    /// The WebSockets that are not open yet: they wait for their cookies, or for a host to be looked up.
+    pub pending_websockets: RefCell<HashSet<u64>>,
+    /// What each WebSocket that waits for its cookies asked the UI process for them with, and what to open it with.
+    pub websocket_cookie_requests: RefCell<HashMap<u64, (u64, PendingWebSocket)>>,
 
     aia_fetches: RefCell<HashMap<*mut CURL, AiaFetch>>,
     /// The requests that wait for each fetch that is still looking its host up.
@@ -109,6 +130,7 @@ impl Client {
         site_binding: RequestServer_SiteBinding,
         is_private: bool,
         multi: Rc<Multi>,
+        websocket_multi: Rc<Multi>,
         resolver: Rc<Resolver>,
     ) -> Rc<Self> {
         Rc::new_cyclic(|this| Self {
@@ -117,10 +139,14 @@ impl Client {
             site_binding,
             is_private,
             multi,
+            websocket_multi,
             resolver,
             this: this.clone(),
             requests: RefCell::default(),
             pending_known_hsts_host_lookups: RefCell::default(),
+            websockets: RefCell::default(),
+            pending_websockets: RefCell::default(),
+            websocket_cookie_requests: RefCell::default(),
             aia_fetches: RefCell::default(),
             pending_aia_lookups: RefCell::default(),
             bound_top_level_sites: RefCell::default(),
@@ -166,6 +192,149 @@ impl Client {
                 is_complete.then(|| requests.remove(&request_id)).flatten()
             };
             drop(request);
+        });
+    }
+
+    pub fn websocket_count(&self) -> usize {
+        self.pending_websockets.borrow().len() + self.websockets.borrow().len()
+    }
+
+    /// Tells the client that a WebSocket of its was closed before it could be opened.
+    pub fn fail_websocket(&self, websocket_id: u64, error: WebSocketError) {
+        self.post(request_client::messages::WebsocketReadyStateChanged {
+            websocket_id,
+            ready_state: ReadyState::Closed as u32,
+        });
+        self.post(request_client::messages::WebsocketErrored {
+            websocket_id,
+            message: error as i32,
+        });
+    }
+
+    /// Takes a WebSocket out of those that are not open yet. Returns false if the client has closed it meanwhile.
+    fn take_pending_websocket(&self, websocket_id: u64) -> bool {
+        self.pending_websockets.borrow_mut().remove(&websocket_id)
+    }
+
+    fn fail_pending_websocket(&self, websocket_id: u64) {
+        if self.take_pending_websocket(websocket_id) {
+            self.fail_websocket(websocket_id, WebSocketError::CouldNotEstablishConnection);
+        }
+    }
+
+    /// Opens a WebSocket, once the hosts that it connects to are resolved.
+    pub fn connect_websocket(&self, server: &Rc<Server>, websocket_id: u64, pending: PendingWebSocket) {
+        let host = pending.url.serialized_host().unwrap_or_default().to_owned();
+        if !can_pin_host_in_curl_resolve_list(&host) {
+            return self.fail_pending_websocket(websocket_id);
+        }
+
+        let proxy = server
+            .proxy_configuration
+            .borrow()
+            .proxy_for(pending.url.scheme(), Some(&host))
+            .cloned();
+
+        let (this, server) = (self.this.clone(), server.clone());
+        tokio::task::spawn_local(async move {
+            let proxy_result = server.resolve_proxy_host(proxy.as_ref()).await;
+            let Some(client) = this.upgrade() else {
+                return;
+            };
+            if let Err(error) = proxy_result {
+                ak::warnln!("WebSocketConnect: Proxy lookup failed: {error}");
+                return client.fail_pending_websocket(websocket_id);
+            }
+
+            // Avoid leaking hostnames resolved by the proxy.
+            let mut resolve_entry = None;
+            if !proxy.as_ref().is_some_and(Proxy::resolves_hostnames) {
+                let resolver = client.resolver.clone();
+                drop(client);
+                let result = resolver.lookup(&host, server.lookup_options()).await;
+                let Some(client) = this.upgrade() else {
+                    return;
+                };
+                match result {
+                    Ok(result) if result.has_addresses() => {
+                        let addresses: Vec<String> = result.addresses().iter().map(ToString::to_string).collect();
+                        let port = port_or_default(&pending.url);
+                        resolve_entry = Some(build_curl_resolve_list(&addresses, &host, port));
+                    }
+                    Ok(_) => {
+                        ak::warnln!("WebSocketConnect: DNS lookup failed for '{host}'");
+                        return client.fail_pending_websocket(websocket_id);
+                    }
+                    Err(error) => {
+                        ak::warnln!("WebSocketConnect: DNS lookup failed: {error}");
+                        return client.fail_pending_websocket(websocket_id);
+                    }
+                }
+            }
+
+            let Some(client) = this.upgrade() else {
+                return;
+            };
+            // Don't connect the WebSocket if the client closed it before the lookups completed.
+            if !client.take_pending_websocket(websocket_id) {
+                return;
+            }
+            let websocket = WebSocket::open(
+                &server,
+                &client,
+                websocket_id,
+                OpenParameters {
+                    url: pending.url,
+                    origin: pending.origin,
+                    protocols: pending.protocols,
+                    extensions: pending.extensions,
+                    headers: pending.headers,
+                    proxy,
+                    resolve_entry,
+                },
+            );
+            client.websockets.borrow_mut().insert(websocket_id, websocket);
+        });
+    }
+
+    /// Continues to open a WebSocket with the cookies that the UI process has for it. Returns false if the UI process
+    /// answered something that it was not asked.
+    pub fn websocket_retrieved_http_cookie(
+        &self,
+        server: &Rc<Server>,
+        websocket_id: u64,
+        cookie_request_id: u64,
+        cookie: &[u8],
+    ) -> bool {
+        // The client may have closed the WebSocket while its cookies were being retrieved.
+        let mut cookie_requests = self.websocket_cookie_requests.borrow_mut();
+        let Some((expected_cookie_request_id, _)) = cookie_requests.get(&websocket_id) else {
+            return true;
+        };
+        if *expected_cookie_request_id != cookie_request_id {
+            return false;
+        }
+        let (_, mut pending) = cookie_requests
+            .remove(&websocket_id)
+            .expect("the cookie request was just found");
+        drop(cookie_requests);
+
+        // Sent as UTF-8, like the Cookie header of a fetch.
+        if !cookie.is_empty() {
+            pending.headers.push(Header::new(b"Cookie", cookie));
+        }
+        self.connect_websocket(server, websocket_id, pending);
+        true
+    }
+
+    // NB: Whoever says that a WebSocket is closed is in the middle of using the WebSocket.
+    pub fn remove_websocket_later(&self, websocket_id: u64) {
+        let this = self.this.clone();
+        tokio::task::spawn_local(async move {
+            if let Some(this) = this.upgrade() {
+                let websocket = this.websockets.borrow_mut().remove(&websocket_id);
+                drop(websocket);
+            }
         });
     }
 

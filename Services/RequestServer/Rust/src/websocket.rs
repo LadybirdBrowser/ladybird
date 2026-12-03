@@ -1,0 +1,642 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! A WebSocket of a client. libcurl connects it and completes the opening handshake, and the protocol is then spoken
+//! over the connection that libcurl keeps.
+
+use core::ffi::{c_long, c_void};
+use std::cell::{Cell, RefCell};
+use std::ffi::CString;
+use std::os::fd::{BorrowedFd, OwnedFd};
+use std::rc::{Rc, Weak};
+
+use libhttp_rust::header::Header;
+use libhttp_rust::proxy::Proxy;
+use libipc_rust::wire::{ByteString, File};
+use liburl_rust::Url;
+use libwebsocket_rust::{CLOSING_HANDSHAKE_TIMEOUT, CloseStatusCode, ConnectionInfo, Event, Message, ReadyState};
+use tokio::io::Interest;
+use tokio::io::unix::AsyncFd;
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
+
+use crate::aia::AiaCollector;
+use crate::client::Client;
+use crate::curl::{self, Multi};
+use crate::curl_sys::*;
+use crate::ipc_types::{Core_AnonymousBuffer, request_client};
+use crate::request::{port_or_default, url_without_credentials};
+use crate::server::{Server, Transfer};
+use crate::tls;
+
+const CONNECT_TIMEOUT_IN_SECONDS: c_long = 90;
+
+/// A message of at least this many bytes goes to the client through shared memory, since a single IPC message can't
+/// carry more than `libipc_rust::MAX_MESSAGE_PAYLOAD_SIZE`.
+pub const SHARED_MEMORY_THRESHOLD: usize = 16 * 1024 * 1024;
+
+/// What a WebSocket is opened with.
+pub struct OpenParameters {
+    pub url: Url,
+    pub origin: Vec<u8>,
+    pub protocols: Vec<Vec<u8>>,
+    pub extensions: Vec<Vec<u8>>,
+    pub headers: Vec<Header>,
+    pub proxy: Option<Proxy>,
+    /// What pins the host of the URL to the addresses that it resolved to, unless a proxy resolves it.
+    pub resolve_entry: Option<String>,
+}
+
+pub struct WebSocket {
+    id: u64,
+    client: Weak<Client>,
+    server: Rc<Server>,
+    multi: Rc<Multi>,
+    easy: Cell<*mut CURL>,
+    string_lists: RefCell<Vec<*mut curl_slist>>,
+    aia_collector: Rc<AiaCollector>,
+
+    protocol: RefCell<libwebsocket_rust::WebSocket>,
+    /// What the protocol wants written that libcurl has not taken yet.
+    pending_write: RefCell<Vec<u8>>,
+    /// Tells the task that reads and writes the connection that there is more to write than libcurl took.
+    has_more_to_write: Rc<Notify>,
+    io_task: RefCell<Option<JoinHandle<()>>>,
+    closing_handshake_timer: RefCell<Option<JoinHandle<()>>>,
+    this: Weak<WebSocket>,
+}
+
+fn join(values: &[Vec<u8>]) -> Vec<u8> {
+    values.join(&b","[..])
+}
+
+/// Creates shared memory that holds the bytes, as a `Core::AnonymousBuffer` goes over IPC.
+fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> {
+    use std::os::fd::FromRawFd;
+    use std::os::unix::fs::FileExt;
+
+    // NB: Whoever receives the memory seals its size, so that it cannot shrink under them.
+    // SAFETY: memfd_create() reads a NUL-terminated name, and returns a new descriptor that nothing else owns.
+    let file = unsafe {
+        let fd = libc::memfd_create(c"".as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING);
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        std::fs::File::from_raw_fd(fd)
+    };
+    file.set_len(bytes.len() as u64)?;
+    file.write_all_at(bytes, 0)?;
+    Ok(Core_AnonymousBuffer {
+        shared_memory: Some((bytes.len() as u64, File(file.into()))),
+    })
+}
+
+impl WebSocket {
+    /// Starts connecting a WebSocket for a client, which hears of everything that happens to it from then on.
+    pub fn open(server: &Rc<Server>, client: &Rc<Client>, id: u64, parameters: OpenParameters) -> Rc<Self> {
+        let OpenParameters {
+            url,
+            origin,
+            protocols,
+            extensions,
+            headers,
+            proxy,
+            resolve_entry,
+        } = parameters;
+
+        let host = url.serialized_host().unwrap_or_default().to_owned();
+        let port = port_or_default(&url);
+
+        let resource_name = match url.query() {
+            Some(query) => format!("{}?{query}", url.serialize_path()),
+            None => url.serialize_path().to_owned(),
+        };
+        let mut connection_info = ConnectionInfo::new(host.clone(), resource_name);
+        connection_info.origin.clone_from(&origin);
+        connection_info.protocols.clone_from(&protocols);
+        connection_info.extensions.clone_from(&extensions);
+        connection_info.headers.clone_from(&headers);
+
+        let websocket = Rc::new_cyclic(|this| Self {
+            id,
+            client: Rc::downgrade(client),
+            server: server.clone(),
+            multi: client.websocket_multi.clone(),
+            easy: Cell::new(std::ptr::null_mut()),
+            string_lists: RefCell::default(),
+            aia_collector: AiaCollector::new(client.is_private, host.clone(), port),
+            protocol: RefCell::new(libwebsocket_rust::WebSocket::new(connection_info)),
+            pending_write: RefCell::default(),
+            has_more_to_write: Rc::default(),
+            io_task: RefCell::default(),
+            closing_handshake_timer: RefCell::default(),
+            this: this.clone(),
+        });
+
+        // SAFETY: libcurl was initialized before the service started.
+        let easy = unsafe { curl_easy_init() };
+        if easy.is_null() {
+            websocket.fail_later();
+            return websocket;
+        }
+        websocket.easy.set(easy);
+
+        let set_long = |option, value: c_long| {
+            // SAFETY: The easy handle is alive, and the option takes a long.
+            unsafe { curl_easy_setopt(easy, option, value) };
+        };
+        let set_string = |option, value: &[u8]| {
+            let Ok(value) = CString::new(value) else {
+                return;
+            };
+            // SAFETY: The easy handle is alive, and the option takes a string, which libcurl copies.
+            unsafe { curl_easy_setopt(easy, option, value.as_ptr()) };
+        };
+        let append = |list: *mut curl_slist, string: &[u8]| {
+            let Ok(string) = CString::new(string) else {
+                return list;
+            };
+            // SAFETY: libcurl copies the string, and returns the list with it appended, or nothing if it has no memory.
+            let appended_list = unsafe { curl_slist_append(list, string.as_ptr()) };
+            if appended_list.is_null() { list } else { appended_list }
+        };
+        let set_list = |option, list: *mut curl_slist| {
+            if list.is_null() {
+                return;
+            }
+            // SAFETY: The easy handle is alive, and the option takes a list, which the WebSocket keeps alive.
+            unsafe { curl_easy_setopt(easy, option, list) };
+            websocket.string_lists.borrow_mut().push(list);
+        };
+
+        set_long(CURLOPT_WS_OPTIONS, CURLWS_RAW_MODE);
+        // Only the connection and the opening handshake, after which we speak the protocol ourselves.
+        set_long(CURLOPT_CONNECT_ONLY, 2);
+        set_long(CURLOPT_NOSIGNAL, 1);
+
+        // FIXME: Add a header function to validate the Sec-WebSocket headers that curl currently doesn't validate.
+
+        // Prevent curl from sending URL credentials in the handshake.
+        set_string(CURLOPT_URL, url_without_credentials(&url).as_bytes());
+        set_long(CURLOPT_DISALLOW_USERNAME_IN_URL, 1);
+        set_long(CURLOPT_PORT, c_long::from(port));
+        set_string(CURLOPT_PROTOCOLS_STR, b"ws,wss");
+        set_long(CURLOPT_CONNECTTIMEOUT, CONNECT_TIMEOUT_IN_SECONDS);
+
+        set_string(
+            CURLOPT_PROXY,
+            &proxy.as_ref().map(Proxy::to_curl_url).unwrap_or_default(),
+        );
+
+        if let Some(certificate_path) = &server.options.certificate_path {
+            // SAFETY: The easy handle is alive, and the option takes a string, which libcurl copies.
+            unsafe { curl_easy_setopt(easy, CURLOPT_CAINFO, certificate_path.as_ptr()) };
+        }
+        // SAFETY: The easy handle is alive, and the WebSocket keeps the collector for as long as it has the handle.
+        if unsafe { tls::configure_certificate_verification(easy, &websocket.aia_collector) } != CURLE_OK {
+            websocket.fail_later();
+            return websocket;
+        }
+
+        let mut curl_headers = append(std::ptr::null_mut(), &[b"Origin: ", origin.as_slice()].concat());
+        for header in &headers {
+            // curl will discard headers with empty values unless we pass the header name followed by a semicolon.
+            let header_string = if header.value.is_empty() {
+                [header.name.as_slice(), b";"].concat()
+            } else {
+                [header.name.as_slice(), b": ", header.value.as_slice()].concat()
+            };
+            curl_headers = append(curl_headers, &header_string);
+        }
+        if !protocols.is_empty() {
+            curl_headers = append(
+                curl_headers,
+                &[b"Sec-WebSocket-Protocol: ", join(&protocols).as_slice()].concat(),
+            );
+        }
+        if !extensions.is_empty() {
+            curl_headers = append(
+                curl_headers,
+                &[b"Sec-WebSocket-Extensions: ", join(&extensions).as_slice()].concat(),
+            );
+        }
+        set_list(CURLOPT_HTTPHEADER, curl_headers);
+
+        let mut resolve_list = std::ptr::null_mut();
+        for entry in [resolve_entry, server.curl_resolve_entry_for_proxy(proxy.as_ref())]
+            .into_iter()
+            .flatten()
+        {
+            resolve_list = append(resolve_list, entry.as_bytes());
+        }
+        set_list(CURLOPT_RESOLVE, resolve_list);
+
+        server.register_transfer(easy, Transfer::WebSocket(websocket.this.clone()));
+        websocket.multi.add(easy);
+        websocket
+    }
+
+    pub fn ready_state(&self) -> ReadyState {
+        self.protocol.borrow().ready_state()
+    }
+
+    pub fn send(&self, message: &Message) {
+        self.protocol.borrow_mut().send(message);
+        self.pump();
+    }
+
+    pub fn close(&self, code: u16, reason: &[u8]) {
+        self.protocol.borrow_mut().close(code, reason);
+        self.pump();
+    }
+
+    // NB: Whoever opens the WebSocket has not kept it yet, and the client is to hear of it after that.
+    fn fail_later(&self) {
+        let this = self.this.clone();
+        tokio::task::spawn_local(async move {
+            if let Some(this) = this.upgrade() {
+                this.protocol.borrow_mut().transport_failed();
+                this.pump();
+            }
+        });
+    }
+
+    /// libcurl is done connecting, and with the opening handshake if it got that far.
+    pub fn connect_finished(&self, result: core::ffi::c_int) {
+        let socket = (result == CURLE_OK).then(|| self.upgraded_socket()).flatten();
+        let Some(socket) = socket else {
+            self.protocol.borrow_mut().transport_failed();
+            self.pump();
+            return;
+        };
+
+        self.protocol.borrow_mut().transport_connected_and_upgraded();
+        self.pump();
+        if self.easy.get().is_null() {
+            return;
+        }
+
+        // NB: There may be data waiting for us already, such as if the server sends some right upon opening the
+        //     WebSocket, which the task reads before it first waits.
+        let io_task = tokio::task::spawn_local(Self::run(self.this.clone(), socket));
+        *self.io_task.borrow_mut() = Some(io_task);
+    }
+
+    /// The socket of the connection, if the server answered the opening handshake as it must.
+    fn upgraded_socket(&self) -> Option<OwnedFd> {
+        let easy = self.easy.get();
+
+        // NB: curl can finish the transfer successfully when the server closes the connection without sending a
+        //     response to the opening handshake. Only a 101 response completes the handshake.
+        let mut response_code: c_long = 0;
+        // SAFETY: The easy handle is alive, and the info is written as a long.
+        if unsafe { curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &raw mut response_code) } != CURLE_OK
+            || response_code != 101
+        {
+            return None;
+        }
+
+        let mut socket: curl_socket_t = CURL_SOCKET_BAD;
+        // SAFETY: The easy handle is alive, and the info is written as a socket.
+        if unsafe { curl_easy_getinfo(easy, CURLINFO_ACTIVESOCKET, &raw mut socket) } != CURLE_OK
+            || socket == CURL_SOCKET_BAD
+        {
+            return None;
+        }
+        // NB: The task that reads and writes the connection waits on a descriptor of its own for the socket.
+        // SAFETY: libcurl has the socket open for as long as the easy handle is connected.
+        unsafe { BorrowedFd::borrow_raw(socket) }.try_clone_to_owned().ok()
+    }
+
+    /// Reads what arrives on the connection, and writes what libcurl did not take at once.
+    async fn run(this: Weak<WebSocket>, socket: OwnedFd) {
+        let fail = || {
+            if let Some(this) = this.upgrade() {
+                this.protocol.borrow_mut().transport_failed();
+                this.pump();
+            }
+        };
+
+        // SAFETY: The task owns the descriptor that it registers.
+        let Ok(socket) = (unsafe { AsyncFd::register_with_interest(socket, Interest::READABLE | Interest::WRITABLE) })
+        else {
+            return fail();
+        };
+
+        loop {
+            let Some(websocket) = this.upgrade() else {
+                return;
+            };
+            if !websocket.read_from_connection() {
+                return;
+            }
+            let interest = if websocket.pending_write.borrow().is_empty() {
+                Interest::READABLE
+            } else {
+                Interest::READABLE | Interest::WRITABLE
+            };
+            // NB: The task must not keep the WebSocket alive while it waits, or nothing could let go of the WebSocket.
+            let has_more_to_write = websocket.has_more_to_write.clone();
+            drop(websocket);
+
+            tokio::select! {
+                guard = socket.ready(interest) => {
+                    let Ok(mut guard) = guard else {
+                        return fail();
+                    };
+                    let is_broken = guard.ready().is_error();
+                    guard.clear_ready();
+                    let Some(websocket) = this.upgrade() else {
+                        return;
+                    };
+                    if is_broken || !websocket.flush_pending_write() {
+                        return fail();
+                    }
+                    websocket.pump();
+                }
+                () = has_more_to_write.notified() => {}
+            }
+        }
+    }
+
+    /// Hands the protocol everything that libcurl has of the connection. Returns false once the connection is over.
+    fn read_from_connection(&self) -> bool {
+        // "Wait on the socket only if curl_easy_recv returns CURLE_AGAIN. The reason for this is libcurl or the SSL
+        // library may internally cache some data, therefore you should call curl_easy_recv until all data is read
+        // which would include any cached data."
+        let mut buffer = vec![0u8; 65536];
+        loop {
+            let easy = self.easy.get();
+            if easy.is_null() {
+                return false;
+            }
+            let mut byte_count = 0;
+            // SAFETY: The easy handle is alive, and the buffer is as long as is said.
+            let result = unsafe {
+                curl_easy_recv(
+                    easy,
+                    buffer.as_mut_ptr().cast::<c_void>(),
+                    buffer.len(),
+                    &raw mut byte_count,
+                )
+            };
+            if result == CURLE_AGAIN {
+                return true;
+            }
+            if result != CURLE_OK {
+                ak::warnln!("Failed to read from WebSocket: {}", curl::error_string(result));
+                // NB: What arrived before this has been handled already, such as the server's Close frame, which a
+                //     server may send right before it drops the connection.
+                self.protocol.borrow_mut().transport_failed();
+                self.pump();
+                return false;
+            }
+            // "Reading exactly 0 bytes indicates a closed connection." which may be part of the closing handshake.
+            if byte_count == 0 {
+                self.protocol.borrow_mut().transport_closed();
+                self.pump();
+                return false;
+            }
+
+            // FIXME: Count the bytes for the performance monitor.
+            self.protocol.borrow_mut().transport_received(&buffer[..byte_count]);
+            self.pump();
+        }
+    }
+
+    /// Writes what is waiting to be written, as far as the connection takes it. Returns false if the connection failed.
+    fn flush_pending_write(&self) -> bool {
+        let easy = self.easy.get();
+        if easy.is_null() {
+            return true;
+        }
+
+        let mut written = 0;
+        let mut is_working = true;
+        {
+            let mut pending_write = self.pending_write.borrow_mut();
+            while written < pending_write.len() {
+                let mut sent = 0;
+                // SAFETY: The easy handle is alive, and the bytes that are passed are those of the buffer.
+                let result = unsafe {
+                    curl_easy_send(
+                        easy,
+                        pending_write[written..].as_ptr().cast(),
+                        pending_write.len() - written,
+                        &raw mut sent,
+                    )
+                };
+                if result != CURLE_OK && result != CURLE_AGAIN {
+                    ak::warnln!("Failed to send to WebSocket: {}", curl::error_string(result));
+                    is_working = false;
+                    break;
+                }
+                written += sent;
+                if sent > 0 {
+                    continue;
+                }
+                if result != CURLE_AGAIN {
+                    ak::warnln!("Failed to make progress sending to WebSocket");
+                    is_working = false;
+                }
+                break;
+            }
+            pending_write.drain(..written);
+        }
+
+        // Reported once per flush, as each report becomes a message to the client.
+        if written > 0 {
+            // FIXME: Count the bytes for the performance monitor.
+            self.protocol.borrow_mut().transport_wrote(written);
+        }
+        is_working
+    }
+
+    /// Acts on what the protocol produced: writes the bytes that it wants written, and tells the client what happened.
+    fn pump(&self) {
+        loop {
+            let outgoing_bytes = self.protocol.borrow_mut().take_outgoing_bytes();
+            if !outgoing_bytes.is_empty() {
+                self.pending_write.borrow_mut().extend_from_slice(&outgoing_bytes);
+                if !self.flush_pending_write() {
+                    self.pending_write.borrow_mut().clear();
+                    self.protocol.borrow_mut().transport_failed();
+                    continue;
+                }
+                if !self.pending_write.borrow().is_empty() {
+                    self.has_more_to_write.notify_one();
+                }
+            }
+
+            let event = self.protocol.borrow_mut().poll_event();
+            let Some(event) = event else {
+                if self.protocol.borrow().has_outgoing_bytes() {
+                    continue;
+                }
+                return;
+            };
+            self.handle_event(event);
+        }
+    }
+
+    fn handle_event(&self, event: Event) {
+        use request_client::messages::{
+            WebsocketClosed, WebsocketConnected, WebsocketErrored, WebsocketReadyStateChanged, WebsocketReceived,
+            WebsocketReceivedShared, WebsocketTransmitted,
+        };
+
+        let client = self.client.upgrade();
+        let websocket_id = self.id;
+        fn post_with(client: Option<&Rc<Client>>, message: impl libipc_rust::wire::EndpointMessage) {
+            if let Some(client) = client {
+                client.post(message);
+            }
+        }
+
+        match event {
+            Event::ReadyStateChange(ready_state) => {
+                if let Some(timer) = self.closing_handshake_timer.borrow_mut().take() {
+                    timer.abort();
+                }
+                if ready_state == ReadyState::Closing {
+                    let this = self.this.clone();
+                    let timer = tokio::task::spawn_local(async move {
+                        tokio::time::sleep(CLOSING_HANDSHAKE_TIMEOUT).await;
+                        if let Some(this) = this.upgrade() {
+                            // NB: The timer is this very task, which is not to be stopped for the change of state
+                            //     that it brings about.
+                            drop(this.closing_handshake_timer.borrow_mut().take());
+                            this.protocol.borrow_mut().closing_handshake_timed_out();
+                            this.pump();
+                        }
+                    });
+                    *self.closing_handshake_timer.borrow_mut() = Some(timer);
+                }
+                post_with(
+                    client.as_ref(),
+                    WebsocketReadyStateChanged {
+                        websocket_id,
+                        ready_state: ready_state as u32,
+                    },
+                );
+            }
+            // NB: libcurl completes the opening handshake, so the protocol never sees which subprotocol was chosen.
+            Event::Subprotocol(_) => {}
+            Event::Open => post_with(client.as_ref(), WebsocketConnected { websocket_id }),
+            Event::Message(message) => {
+                // NB: Large messages can exceed the limit of an IPC message, and need shared memory.
+                if message.data.len() < SHARED_MEMORY_THRESHOLD {
+                    post_with(
+                        client.as_ref(),
+                        WebsocketReceived {
+                            websocket_id,
+                            is_text: message.is_text,
+                            data: message.data,
+                        },
+                    );
+                    return;
+                }
+                match anonymous_buffer_with(&message.data) {
+                    Ok(data) => post_with(
+                        client.as_ref(),
+                        WebsocketReceivedShared {
+                            websocket_id,
+                            is_text: message.is_text,
+                            data,
+                        },
+                    ),
+                    Err(error) => {
+                        // NB: Sending it inline may exceed the IPC limit, and WebSocket messages cannot be skipped.
+                        ak::warnln!(
+                            "WebSocket: Failed to allocate shared memory for {} bytes: {error}",
+                            message.data.len()
+                        );
+                        post_with(
+                            client.as_ref(),
+                            WebsocketErrored {
+                                websocket_id,
+                                message: libwebsocket_rust::Error::ServerClosedSocket as i32,
+                            },
+                        );
+                        self.protocol
+                            .borrow_mut()
+                            .close(CloseStatusCode::MessageTooBig as u16, b"Message too big");
+                    }
+                }
+            }
+            Event::MessageBytesTransmitted(message_byte_count) => post_with(
+                client.as_ref(),
+                WebsocketTransmitted {
+                    websocket_id,
+                    message_byte_count,
+                },
+            ),
+            Event::Error(error) => post_with(
+                client.as_ref(),
+                WebsocketErrored {
+                    websocket_id,
+                    message: error as i32,
+                },
+            ),
+            Event::Close {
+                code,
+                reason,
+                was_clean,
+            } => {
+                // The connection is over, and the transport is to be discarded once the outgoing bytes that remain
+                // have been offered to it.
+                let outgoing_bytes = self.protocol.borrow_mut().take_outgoing_bytes();
+                if !outgoing_bytes.is_empty() {
+                    self.pending_write.borrow_mut().extend_from_slice(&outgoing_bytes);
+                    self.flush_pending_write();
+                }
+                self.discard_connection();
+
+                post_with(
+                    client.as_ref(),
+                    WebsocketClosed {
+                        websocket_id,
+                        code,
+                        reason: ByteString(reason),
+                        clean: was_clean,
+                    },
+                );
+                if let Some(client) = &client {
+                    client.remove_websocket_later(websocket_id);
+                }
+            }
+        }
+    }
+
+    fn discard_connection(&self) {
+        if let Some(timer) = self.closing_handshake_timer.borrow_mut().take() {
+            timer.abort();
+        }
+        // NB: This may be the task itself, which then ends where it next waits.
+        if let Some(io_task) = self.io_task.borrow_mut().take() {
+            io_task.abort();
+        }
+
+        let easy = self.easy.replace(std::ptr::null_mut());
+        if !easy.is_null() {
+            self.server.unregister_transfer(easy);
+            self.multi.remove(easy);
+            // SAFETY: The handle is alive and in no multi handle, and nothing uses it after this.
+            unsafe { curl_easy_cleanup(easy) };
+        }
+        for list in self.string_lists.borrow_mut().drain(..) {
+            // SAFETY: The WebSocket made the list, and the handle that used it is gone.
+            unsafe { curl_slist_free_all(list) };
+        }
+        self.pending_write.borrow_mut().clear();
+    }
+}
+
+impl Drop for WebSocket {
+    fn drop(&mut self) {
+        self.discard_connection();
+    }
+}
