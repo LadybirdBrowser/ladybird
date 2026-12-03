@@ -1,7 +1,7 @@
 // https://drafts.csswg.org/filter-effects-1/#InterfaceSVGFEComponentTransferElement
 [Exposed=Window]
 interface SVGFEComponentTransferElement : SVGElement {
-    readonly attribute SVGAnimatedString in1;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedString in1;
 };
 
 SVGFEComponentTransferElement includes SVGFilterPrimitiveStandardAttributes;

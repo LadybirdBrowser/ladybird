@@ -179,6 +179,28 @@ def is_stringifier_implemented_in_rust(interface: Interface) -> bool:
     return is_member_implemented_in_rust(stringifier)
 
 
+def is_cpp_getter(attribute) -> bool:
+    """Whether an [ImplementedIn=Rust] attribute of an interface implemented in C++ is [CppGetter]: its getter returns
+    the object of an interface implemented in Rust that the C++ getter of the attribute returns, through an export
+    that the C++ bindings generate, so its Rust bindings need no Rust implementation."""
+    return "CppGetter" in attribute.extended_attributes
+
+
+def cpp_getter_export(interface: Interface) -> str:
+    """The export of the C++ bindings of an interface through which the Rust bindings of its [CppGetter] attributes
+    get their objects, by the number of the attribute among them."""
+    return f"web_bindings_{title_case_to_snake_case(interface.name)}_cpp_getter"
+
+
+def cpp_getter_attributes(interface: Interface) -> List:
+    """The [CppGetter] attributes of an interface implemented in C++, in the order that numbers them."""
+    return [
+        attribute
+        for attribute in interface.regular_attributes
+        if is_member_implemented_in_rust(attribute) and is_cpp_getter(attribute)
+    ]
+
+
 def rust_member_definition_entry_point(interface: Interface, member) -> str:
     """The entry point of the Rust bindings that defines an [ImplementedIn=Rust] member of an interface implemented in
     C++ on its interface prototype object."""

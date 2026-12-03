@@ -13,13 +13,13 @@ interface SVGMarkerElement : SVGElement {
     const unsigned short SVG_MARKER_ORIENT_ANGLE = 2;
     const unsigned short SVG_MARKER_ORIENT_AUTO_START_REVERSE = 3;
 
-    [SameObject] readonly attribute SVGAnimatedLength refX;
-    [SameObject] readonly attribute SVGAnimatedLength refY;
-    [SameObject] readonly attribute SVGAnimatedEnumeration markerUnits;
-    [SameObject] readonly attribute SVGAnimatedLength markerWidth;
-    [SameObject] readonly attribute SVGAnimatedLength markerHeight;
-    [SameObject] readonly attribute SVGAnimatedEnumeration orientType;
-    [SameObject] readonly attribute SVGAnimatedAngle orientAngle;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength refX;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength refY;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration markerUnits;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength markerWidth;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength markerHeight;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration orientType;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedAngle orientAngle;
     [Reflect] attribute DOMString orient;
 
     undefined setOrientToAuto();

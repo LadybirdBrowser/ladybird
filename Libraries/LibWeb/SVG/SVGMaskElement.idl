@@ -1,10 +1,10 @@
 // https://drafts.fxtf.org/css-masking/#InterfaceSVGMaskElement
 [Exposed=Window]
 interface SVGMaskElement : SVGElement {
-    [ImplementedAs=mask_units_for_bindings] readonly attribute SVGAnimatedEnumeration maskUnits;
-    [ImplementedAs=mask_content_units_for_bindings] readonly attribute SVGAnimatedEnumeration maskContentUnits;
-    readonly attribute SVGAnimatedLength x;
-    readonly attribute SVGAnimatedLength y;
-    readonly attribute SVGAnimatedLength width;
-    readonly attribute SVGAnimatedLength height;
+    [ImplementedAs=mask_units_for_bindings, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration maskUnits;
+    [ImplementedAs=mask_content_units_for_bindings, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration maskContentUnits;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength x;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength y;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength width;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength height;
 };

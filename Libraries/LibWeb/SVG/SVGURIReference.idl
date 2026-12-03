@@ -1,4 +1,4 @@
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGURIReference
 interface mixin SVGURIReference {
-    [SameObject] readonly attribute SVGAnimatedString href;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedString href;
 };

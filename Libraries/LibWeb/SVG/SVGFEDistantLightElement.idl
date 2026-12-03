@@ -1,6 +1,6 @@
 // https://drafts.fxtf.org/filter-effects/#InterfaceSVGFEDistantLightElement
 [Exposed=Window]
 interface SVGFEDistantLightElement : SVGElement {
-    readonly attribute SVGAnimatedNumber azimuth;
-    readonly attribute SVGAnimatedNumber elevation;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber azimuth;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber elevation;
 };
