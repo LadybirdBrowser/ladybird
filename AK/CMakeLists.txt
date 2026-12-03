@@ -8,7 +8,6 @@ set(SOURCES
     Error.cpp
     FFIHelpers.cpp
     Format.cpp
-    GenericLexer.cpp
     Hex.cpp
     JsonArray.cpp
     JsonObject.cpp

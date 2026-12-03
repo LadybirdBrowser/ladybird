@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/ByteString.h>
-#include <AK/GenericLexer.h>
 #include <AK/HashMap.h>
 #include <AK/Variant.h>
 #include <AK/Vector.h>
@@ -15,6 +14,12 @@
 #include <LibXML/FundamentalTypes.h>
 
 namespace XML {
+
+struct Position {
+    size_t offset { 0 };
+    size_t line { 0 };
+    size_t column { 0 };
+};
 
 struct Attribute {
     Name name;
@@ -38,7 +43,7 @@ struct XML_API Node {
 
     bool operator==(Node const&) const;
 
-    LineTrackingLexer::Position offset;
+    Position offset;
     Variant<Text, Comment, Element> content;
     Node* parent { nullptr };
 

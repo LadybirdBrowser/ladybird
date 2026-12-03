@@ -30,7 +30,7 @@ struct Expectation {
 };
 
 struct ParseError {
-    LineTrackingLexer::Position position {};
+    Position position {};
     Variant<ByteString, Expectation> error;
 };
 
