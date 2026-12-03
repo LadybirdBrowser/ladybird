@@ -780,10 +780,7 @@ void MediaDevices::run_device_change_notification_steps(Vector<StoredDevice> con
     if (new_exposed_devices.size() == last_exposed_devices.size()) {
         bool exposed_devices_match = true;
         for (size_t i = 0; i < new_exposed_devices.size(); ++i) {
-            if (new_exposed_devices[i]->kind() != last_exposed_devices[i]->kind()
-                || new_exposed_devices[i]->device_id() != last_exposed_devices[i]->device_id()
-                || new_exposed_devices[i]->label() != last_exposed_devices[i]->label()
-                || new_exposed_devices[i]->group_id() != last_exposed_devices[i]->group_id()) {
+            if (!new_exposed_devices[i]->matches(*last_exposed_devices[i])) {
                 exposed_devices_match = false;
                 break;
             }

@@ -4,47 +4,25 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
-#include <LibJS/Runtime/Object.h>
-#include <LibJS/Runtime/PrimitiveString.h>
-#include <LibJS/Runtime/VM.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/MediaCapture/MediaDeviceInfo.h>
-#include <LibWeb/WebIDL/AbstractOperations.h>
 
 namespace Web::MediaCapture {
 
-GC_DEFINE_ALLOCATOR(MediaDeviceInfo);
+extern "C" {
+// Defined in Bindings/Rust/src/media_capture/media_device_info.rs.
+MediaDeviceInfo* web_rust_media_device_info_create(JSVM*, FlatPtr device_id, MediaDeviceKind, FlatPtr label, FlatPtr group_id);
+bool web_rust_media_device_info_matches(MediaDeviceInfo const*, MediaDeviceInfo const*);
+}
 
-// https://w3c.github.io/mediacapture-main/#device-info
 GC::Ref<MediaDeviceInfo> MediaDeviceInfo::create(Utf16String device_id, MediaDeviceKind kind, Utf16String label, Utf16String group_id)
 {
-    auto device_info = GC::Heap::the().allocate<MediaDeviceInfo>(move(device_id), kind, move(label), move(group_id));
-
-    // AD-HOC: device, mediaDevices, exposure checks handled by the caller.
-    return device_info;
+    return *web_rust_media_device_info_create(JS::HostABI::vm_to_abi(JS::VM::the()), move(device_id).into_raw(), kind, move(label).into_raw(), move(group_id).into_raw());
 }
 
-MediaDeviceInfo::MediaDeviceInfo(Utf16String device_id, MediaDeviceKind kind, Utf16String label, Utf16String group_id)
-    : m_device_id(move(device_id))
-    , m_kind(kind)
-    , m_label(move(label))
-    , m_group_id(move(group_id))
+bool MediaDeviceInfo::matches(MediaDeviceInfo const& other) const
 {
-}
-
-MediaDeviceInfo::~MediaDeviceInfo() = default;
-
-GC::Ref<JS::Object> MediaDeviceInfo::to_json(JS::VM& vm) const
-{
-    auto& realm = *vm.current_realm();
-    auto result = JS::Object::create(realm, realm.intrinsics().object_prototype());
-
-    MUST(result->create_data_property("deviceId"_utf16_fly_string, WebIDL::primitive_string_from_string(vm, device_id())));
-    MUST(result->create_data_property("kind"_utf16_fly_string, WebIDL::primitive_string_from_string(vm, Bindings::idl_enum_to_string(kind()))));
-    MUST(result->create_data_property("label"_utf16_fly_string, WebIDL::primitive_string_from_string(vm, label())));
-    MUST(result->create_data_property("groupId"_utf16_fly_string, WebIDL::primitive_string_from_string(vm, group_id())));
-
-    return result;
+    return web_rust_media_device_info_matches(this, &other);
 }
 
 }
