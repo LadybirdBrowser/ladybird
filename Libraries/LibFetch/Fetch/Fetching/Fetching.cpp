@@ -1841,8 +1841,10 @@ NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::Fetch
         // 13. Append the Fetch metadata headers for httpRequest.
         append_fetch_metadata_headers_for_request(*http_request);
 
-        // 14. FIXME: If httpRequest’s initiator is "prefetch", then set a structured field value
+        // 14. If httpRequest’s initiator is "prefetch", then set a structured field value
         //     given (`Sec-Purpose`, the token prefetch) in httpRequest’s header list.
+        if (http_request->initiator() == Infrastructure::Request::Initiator::Prefetch)
+            http_request->header_list()->set({ "Sec-Purpose"sv, "prefetch"sv });
 
         // 15. If httpRequest’s header list does not contain `User-Agent`, then user agents should:
         if (!http_request->header_list()->contains("User-Agent"sv)) {

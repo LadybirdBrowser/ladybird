@@ -1,0 +1,34 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A prefetch says what it is for with the Sec-Purpose request header, and no other fetch does.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const create = path =>
+            server.createEcho("GET", path, {
+                status: 200,
+                headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" },
+                body: "body",
+            });
+        const secPurpose = async url => {
+            const response = await fetch(server.recordedRequestHeadersURL(url), { cache: "no-store" });
+            const headers = await response.json();
+            return Object.entries(headers).find(([name]) => name.toLowerCase() === "sec-purpose")?.[1][0] ?? null;
+        };
+
+        const prefetched = await create("/sec-purpose/prefetched");
+        await new Promise((resolve, reject) => {
+            const link = document.createElement("link");
+            link.rel = "prefetch";
+            link.onload = resolve;
+            link.onerror = reject;
+            link.href = prefetched;
+            document.head.append(link);
+        });
+        println(`prefetch: ${await secPurpose(prefetched)}`);
+
+        const fetched = await create("/sec-purpose/fetched");
+        await fetch(fetched, { mode: "no-cors", cache: "no-store" });
+        println(`fetch: ${await secPurpose(fetched)}`);
+    });
+</script>
