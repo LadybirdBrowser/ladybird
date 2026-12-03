@@ -16,7 +16,6 @@ from typing import TextIO
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from Utils.utils import camel_casify
 from Utils.utils import title_casify
 from Utils.utils import underlying_type_for_enum
 from Utils.utils import write_case_insensitive_ascii_string_to_enum_lookup
@@ -24,10 +23,6 @@ from Utils.utils import write_case_insensitive_ascii_string_to_enum_lookup
 
 def is_legacy_alias(prop: dict) -> bool:
     return "legacy-alias-for" in prop
-
-
-def is_legacy_shorthand(prop: dict) -> bool:
-    return prop.get("legacy-shorthand", False)
 
 
 def verify_alphabetical(data: dict, path: str) -> None:
@@ -194,9 +189,8 @@ ReadonlySpan<PropertyListEntry> property_list()
 """)
 
 
-def write_header_file(out: TextIO, properties: dict, logical_property_groups: dict) -> None:
+def write_header_file(out: TextIO, properties: dict) -> None:
     property_id_underlying_type = underlying_type_for_enum(len(properties))
-    logical_property_group_underlying_type = underlying_type_for_enum(len(logical_property_groups))
 
     out.write(f"""
 #pragma once
@@ -240,26 +234,19 @@ enum class PropertyID : {property_id_underlying_type} {{
 
 bool is_animatable_property(PropertyID);
 
-Optional<PropertyID> property_id_from_camel_case_string(StringView);
-Optional<PropertyID> property_id_from_camel_case_string(Utf16View);
 WEB_API Optional<PropertyID> property_id_from_string(StringView);
 WEB_API Optional<PropertyID> property_id_from_string(Utf16View);
 [[nodiscard]] WEB_API Utf16FlyString const& string_from_property_id(PropertyID);
-[[nodiscard]] Utf16FlyString const& camel_case_string_from_property_id(PropertyID);
 WEB_API bool is_inherited_property(PropertyID);
 WEB_API NonnullRefPtr<StyleValue const> property_initial_value(PropertyID);
 
-bool property_is_single_valued(PropertyID);
 bool property_is_list_valued(PropertyID);
 
 WEB_API NumericRangesByValueType property_accepted_ranges_by_value_type(PropertyID);
 
 WEB_API bool property_is_shorthand(PropertyID);
-WEB_API bool property_is_legacy_shorthand(PropertyID);
 WEB_API Vector<PropertyID> const& longhands_for_shorthand(PropertyID);
 Vector<PropertyID> const& expanded_longhands_for_shorthand(PropertyID);
-bool property_maps_to_shorthand(PropertyID);
-Vector<PropertyID> const& shorthands_for_longhand(PropertyID);
 bool property_is_positional_value_list_shorthand(PropertyID);
 
 bool property_needs_layout_for_getcomputedstyle(PropertyID);
@@ -280,20 +267,9 @@ struct LogicalAliasMappingContext {{
 }};
 WEB_API bool property_is_logical_alias(PropertyID);
 WEB_API PropertyID map_logical_alias_to_physical_property(PropertyID logical_property_id, LogicalAliasMappingContext const&);
-
-enum class LogicalPropertyGroup : {logical_property_group_underlying_type} {{
-""")
-
-    for name in logical_property_groups:
-        out.write(f"""
-    {title_casify(name)},
 """)
 
     out.write("""
-};
-
-Optional<LogicalPropertyGroup> logical_property_group_for_property(PropertyID);
-
 } // namespace Web::CSS
 
 namespace AK {
@@ -324,39 +300,6 @@ def write_implementation_file(out: TextIO, properties: dict, logical_property_gr
 #include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::CSS {
-
-static auto generate_camel_case_property_table()
-{
-    HashMap<StringView, PropertyID, CaseInsensitiveASCIIStringViewTraits> table;
-""")
-
-    for name, value in properties.items():
-        legacy_alias_for = value.get("legacy-alias-for")
-        target = title_casify(legacy_alias_for) if legacy_alias_for is not None else title_casify(name)
-        out.write(f"""
-    table.set("{camel_casify(name)}"sv, PropertyID::{target});
-""")
-
-    out.write("""
-    return table;
-}
-
-static auto const& camel_case_properties_table = *new HashMap<StringView, PropertyID, CaseInsensitiveASCIIStringViewTraits>(generate_camel_case_property_table());
-
-Optional<PropertyID> property_id_from_camel_case_string(StringView string)
-{
-    return camel_case_properties_table.get(string);
-}
-
-Optional<PropertyID> property_id_from_camel_case_string(Utf16View string)
-{
-    for (auto const& entry : camel_case_properties_table) {
-        if (string.equals_ignoring_ascii_case(entry.key))
-            return entry.value;
-    }
-    return {};
-}
-
 """)
 
     property_ids_by_name = {}
@@ -396,28 +339,6 @@ Utf16FlyString const& string_from_property_id(PropertyID property_id) {
         out.write(f"""
     case PropertyID::{title_casify(name)}: {{
         static Utf16FlyString const& name = *new Utf16FlyString("{name}"_utf16_fly_string);
-        return name;
-    }}
-""")
-
-    out.write("""
-    default: {
-        static Utf16FlyString const& invalid_property_id_string = *new Utf16FlyString("(invalid CSS::PropertyID)"_utf16_fly_string);
-        return invalid_property_id_string;
-    }
-    }
-}
-
-Utf16FlyString const& camel_case_string_from_property_id(PropertyID property_id) {
-    switch (property_id) {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        out.write(f"""
-    case PropertyID::{title_casify(name)}: {{
-        static Utf16FlyString const& name = *new Utf16FlyString("{camel_casify(name)}"_utf16_fly_string);
         return name;
     }}
 """)
@@ -531,11 +452,6 @@ NonnullRefPtr<StyleValue const> property_initial_value(PropertyID property_id)
     VERIFY_NOT_REACHED();
 }
 
-bool property_is_single_valued(PropertyID property_id)
-{
-    return !property_is_list_valued(property_id);
-}
-
 bool property_is_list_valued(PropertyID property_id)
 {
     switch (property_id) {
@@ -620,22 +536,6 @@ bool property_is_shorthand(PropertyID property_id)
             return false;
         }
 }
-
-bool property_is_legacy_shorthand(PropertyID property_id)
-{
-    switch (property_id) {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_shorthand(value):
-            out.write(f"        case PropertyID::{title_casify(name)}:\n")
-
-    out.write("""
-            return true;
-        default:
-            return false;
-        }
-}
 """)
 
     def get_longhands(property_id: str) -> list:
@@ -695,85 +595,6 @@ Vector<PropertyID> const& expanded_longhands_for_shorthand(PropertyID property_i
     default: {
         static auto const& empty_longhands = *new Vector<PropertyID>;
         return empty_longhands;
-    }
-    }
-}
-""")
-
-    # shorthands_for_longhand_map: for each longhand, which shorthand(s) contain it.
-    shorthands_for_longhand_map = {}
-    for name, value in properties.items():
-        if is_legacy_alias(value) or is_legacy_shorthand(value):
-            continue
-        if "longhands" in value:
-            for longhand_name in value["longhands"]:
-                shorthands_for_longhand_map.setdefault(longhand_name, []).append(name)
-
-    out.write("""
-bool property_maps_to_shorthand(PropertyID property_id)
-{
-    switch (property_id) {
-""")
-
-    out.writelines(f"        case PropertyID::{title_casify(longhand)}:\n" for longhand in shorthands_for_longhand_map)
-
-    out.write("""
-            return true;
-        default:
-            return false;
-        }
-}
-
-Vector<PropertyID> const& shorthands_for_longhand(PropertyID property_id)
-{
-    switch (property_id) {
-""")
-
-    def get_shorthands_for_longhand(longhand: str) -> list:
-        shorthands = []
-        for immediate in shorthands_for_longhand_map.get(longhand, []):
-            shorthands.append(immediate)
-            if immediate in shorthands_for_longhand_map:
-                shorthands.extend(get_shorthands_for_longhand(immediate))
-
-        # https://www.w3.org/TR/cssom/#concept-shorthands-preferred-order
-        # Combined sort key:
-        # 4. Number of longhand properties (greatest first)
-        # 2. Items starting with "-" last
-        # 3. Items starting with "-webkit-" before other "-" items
-        # 1. Lexicographic
-        def sort_key(shorthand):
-            num_longhands = len(get_expanded_longhands(shorthand))
-            starts_with_dash = shorthand.startswith("-")
-            starts_with_webkit = shorthand.startswith("-webkit-")
-            # We want descending on num_longhands, so negate.
-            # For dash ordering: starts_with_dash True should sort LATER (tuple sort is ascending).
-            # Among dashed: -webkit- should be first (True < False? no, False < True).
-            # Actually, if both start with dash, the one starting with -webkit- should come first.
-            # So (starts_with_dash=True, starts_with_webkit=True) < (starts_with_dash=True, starts_with_webkit=False)
-            # means starts_with_webkit=True must be smaller: use NOT starts_with_webkit.
-            return (
-                -num_longhands,
-                starts_with_dash,
-                not starts_with_webkit,
-                shorthand,
-            )
-
-        shorthands.sort(key=sort_key)
-        return shorthands
-
-    for longhand in shorthands_for_longhand_map:
-        shorthands = ", ".join(f"PropertyID::{title_casify(s)}" for s in get_shorthands_for_longhand(longhand))
-        out.write(f"""
-    case PropertyID::{title_casify(longhand)}: {{
-        static auto const& shorthands = *new Vector<PropertyID> {{ {shorthands} }};
-        return shorthands;
-    }}""")
-
-    out.write("""
-    default: {
-        static auto const& empty_shorthands = *new Vector<PropertyID>;
-        return empty_shorthands;
     }
     }
 }
@@ -1040,30 +861,6 @@ PropertyID map_logical_alias_to_physical_property(PropertyID property_id, Logica
     }
 }
 
-Optional<LogicalPropertyGroup> logical_property_group_for_property(PropertyID property_id)
-{
-    switch(property_id) {
-""")
-
-    # Build HashMap<String, Vector<String>> of all properties (physical + logical) per group
-    logical_property_group_members = {}
-    for group_name, mapping in logical_property_groups.items():
-        members = logical_property_group_members.setdefault(group_name, [])
-        for physical_property in mapping["physical"].values():
-            members.append(physical_property)
-        for logical_property in mapping["logical"].values():
-            members.append(logical_property)
-
-    for group_name, group_properties in logical_property_group_members.items():
-        out.writelines(f"    case PropertyID::{title_casify(prop_name)}:\n" for prop_name in group_properties)
-        out.write(f"        return LogicalPropertyGroup::{title_casify(group_name)};\n")
-
-    out.write("""
-    default:
-        return {};
-    }
-}
-
 } // namespace Web::CSS
 """)
 
@@ -1107,7 +904,7 @@ def main():
         return
 
     with open(args.header, "w", encoding="utf-8") as f:
-        write_header_file(f, properties, logical_property_groups)
+        write_header_file(f, properties)
 
     with open(args.implementation, "w", encoding="utf-8") as f:
         write_implementation_file(f, properties, logical_property_groups)
