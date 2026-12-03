@@ -11,19 +11,29 @@ use core::ffi::c_void;
 
 use ak::Span;
 
+use crate::cache::{
+    CacheDigest, CacheLifetimeStatus, CacheMode, cache_entry_file_name, cache_lifetime_status, calculate_age,
+    calculate_freshness_lifetime, calculate_stale_while_revalidate_lifetime, can_freshen_stored_response,
+    compute_current_time_offset_for_testing, compute_maximum_disk_cache_entry_size, compute_maximum_disk_cache_size,
+    contains_cache_control_directive, create_cache_key, create_vary_key, extract_cache_control_directive,
+    extract_cache_control_duration_directive, has_preconditions, is_cacheable_request, is_cacheable_response,
+    is_header_exempted_from_storage, normalize_request_vary_header_values, remove_connection_specific_fields,
+    request_permits_stale_responses, update_header_fields, vary_field_names,
+};
 use crate::cookie::{
     CookieToValidate, ParsedCookie, SameSite, cookie_contains_invalid_control_character, default_path, domain_matches,
     expiry_time_from_max_age_attribute, parse_cookie, parse_cookie_date, path_matches,
 };
+use crate::header::Header;
 use crate::header::{
     convert_header_names_to_a_sorted_lowercase_set, extract_header_values, get_decode_and_split_header_value,
     get_decode_and_split_link_header_value, is_forbidden_request_header, is_forbidden_response_header_name,
     parse_single_range_header_value,
 };
-use crate::header_list::{ExtractedHeaderListValues, ExtractedLength, HeaderListView};
+use crate::header_list::{ExtractedHeaderListValues, ExtractedLength, HeaderList, HeaderListView};
 use crate::http::{is_header_name, is_header_value, normalize_header_value};
 use crate::rust_panic::abort_on_panic;
-use crate::time::UnixDateTime;
+use crate::time::{Duration, UnixDateTime};
 
 /// A header whose name and value its lender keeps alive.
 #[repr(C)]
@@ -500,4 +510,390 @@ pub extern "C" fn http_cookie_default_path_length(uri_path: Span<'_, u8>) -> usi
         None | Some("/") => 0,
         Some(path) => path.len(),
     })
+}
+
+/// A span of time as its whole seconds, rounded down, and the nanoseconds past them.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FfiDuration {
+    pub seconds: i64,
+    pub nanoseconds: u32,
+}
+
+impl From<Duration> for FfiDuration {
+    fn from(duration: Duration) -> Self {
+        Self {
+            seconds: duration.to_floored_seconds(),
+            nanoseconds: duration.nanoseconds_within_second(),
+        }
+    }
+}
+
+impl From<FfiDuration> for Duration {
+    fn from(duration: FfiDuration) -> Self {
+        Duration::from_parts(duration.seconds, duration.nanoseconds)
+    }
+}
+
+impl From<FfiDuration> for UnixDateTime {
+    fn from(offset: FfiDuration) -> Self {
+        UnixDateTime::from_parts(offset.seconds, offset.nanoseconds)
+    }
+}
+
+#[repr(C)]
+pub struct FfiOptionalDuration {
+    pub has_value: bool,
+    pub duration: FfiDuration,
+}
+
+impl From<Option<Duration>> for FfiOptionalDuration {
+    fn from(duration: Option<Duration>) -> Self {
+        Self {
+            has_value: duration.is_some(),
+            duration: duration.unwrap_or(Duration::ZERO).into(),
+        }
+    }
+}
+
+impl From<FfiOptionalDuration> for Option<Duration> {
+    fn from(duration: FfiOptionalDuration) -> Self {
+        duration.has_value.then(|| duration.duration.into())
+    }
+}
+
+/// A part of a byte string that the caller lent, or nothing.
+#[repr(C)]
+pub struct FfiOptionalSubrange {
+    pub has_value: bool,
+    pub subrange: FfiSubrange,
+}
+
+#[repr(C)]
+pub struct FfiCacheDigest {
+    pub bytes: [u8; 32],
+}
+
+#[repr(u8)]
+pub enum FfiCacheLifetimeStatus {
+    Fresh,
+    Expired,
+    MustRevalidate,
+    StaleWhileRevalidate,
+}
+
+/// Calls `on_header` with each header of the list.
+///
+/// # Safety
+///
+/// `on_header` must be safe to call with `ctx`.
+unsafe fn lend_headers(headers: &HeaderList, ctx: *mut c_void, on_header: OnHeader) {
+    for header in headers.headers() {
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_header(ctx, Span::new(&header.name), Span::new(&header.value)) };
+    }
+}
+
+/// Calls `on_value` with each of the byte strings, if there are any. Returns whether there are.
+///
+/// # Safety
+///
+/// `on_value` must be safe to call with `ctx`.
+unsafe fn lend_optional_byte_strings(values: Option<&[Vec<u8>]>, ctx: *mut c_void, on_value: OnBytes) -> bool {
+    for value in values.into_iter().flatten() {
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_value(ctx, Span::new(value)) };
+    }
+    values.is_some()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_compute_maximum_disk_cache_size(free_bytes: u64, limit_maximum_disk_cache_size: u64) -> i64 {
+    abort_on_panic(|| compute_maximum_disk_cache_size(free_bytes, limit_maximum_disk_cache_size))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_compute_maximum_disk_cache_entry_size(maximum_disk_cache_size: i64) -> i64 {
+    abort_on_panic(|| compute_maximum_disk_cache_entry_size(maximum_disk_cache_size))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_create_cache_key(
+    partition: Span<'_, u16>,
+    url: Span<'_, u8>,
+    method: Span<'_, u8>,
+) -> FfiCacheDigest {
+    abort_on_panic(|| FfiCacheDigest {
+        bytes: create_cache_key(partition.as_slice(), url.as_slice(), method.as_slice()).bytes,
+    })
+}
+
+/// Calls `on_name` with each request field name that the response varies on, unless no request can be matched against
+/// the response. Returns whether one can.
+///
+/// # Safety
+///
+/// `on_name` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn http_vary_field_names(
+    response_headers: Span<'_, FfiHeader<'_>>,
+    ctx: *mut c_void,
+    on_name: OnBytes,
+) -> bool {
+    abort_on_panic(|| {
+        let field_names = vary_field_names(response_headers.as_slice());
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { lend_optional_byte_strings(field_names.as_deref(), ctx, on_name) }
+    })
+}
+
+/// Writes the key of the variant that the request selects to `vary_key`, unless the response cannot be matched.
+/// Returns whether it can.
+#[unsafe(no_mangle)]
+pub extern "C" fn http_create_vary_key(
+    request_headers: Span<'_, FfiHeader<'_>>,
+    response_headers: Span<'_, FfiHeader<'_>>,
+    vary_key: &mut FfiCacheDigest,
+) -> bool {
+    abort_on_panic(|| {
+        let Some(key) = create_vary_key(request_headers.as_slice(), response_headers.as_slice()) else {
+            return false;
+        };
+        vary_key.bytes = key.bytes;
+        true
+    })
+}
+
+/// Calls `on_name` with the name of the file that holds the cache entry of the keys.
+///
+/// # Safety
+///
+/// `on_name` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn http_cache_entry_file_name(
+    cache_key: &FfiCacheDigest,
+    vary_key: &FfiCacheDigest,
+    ctx: *mut c_void,
+    on_name: OnBytes,
+) {
+    abort_on_panic(|| {
+        let name = cache_entry_file_name(
+            &CacheDigest { bytes: cache_key.bytes },
+            &CacheDigest { bytes: vary_key.bytes },
+        );
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_name(ctx, Span::new(name.as_bytes())) };
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_is_cacheable_request(method: Span<'_, u8>, request_headers: Span<'_, FfiHeader<'_>>) -> bool {
+    abort_on_panic(|| is_cacheable_request(method.as_slice(), request_headers.as_slice()))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_has_preconditions(request_headers: Span<'_, FfiHeader<'_>>) -> bool {
+    abort_on_panic(|| has_preconditions(request_headers.as_slice()))
+}
+
+/// `cache_mode` is the value of an HTTP::CacheMode, which may have come from another process unchecked.
+#[unsafe(no_mangle)]
+pub extern "C" fn http_request_permits_stale_responses(
+    cache_mode: u8,
+    request_headers: Span<'_, FfiHeader<'_>>,
+) -> bool {
+    abort_on_panic(|| request_permits_stale_responses(CacheMode::from_u8(cache_mode), request_headers.as_slice()))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_is_cacheable_response(status_code: u32, headers: Span<'_, FfiHeader<'_>>) -> bool {
+    abort_on_panic(|| is_cacheable_response(status_code, headers.as_slice()))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_is_header_exempted_from_storage(name: Span<'_, u8>) -> bool {
+    abort_on_panic(|| is_header_exempted_from_storage(name.as_slice()))
+}
+
+/// Calls `on_header` with each header that is not specific to the connection.
+///
+/// # Safety
+///
+/// `on_header` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn http_remove_connection_specific_fields(
+    headers: Span<'_, FfiHeader<'_>>,
+    ctx: *mut c_void,
+    on_header: OnHeader,
+) {
+    abort_on_panic(|| {
+        let headers = remove_connection_specific_fields(headers.as_slice());
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { lend_headers(&headers, ctx, on_header) };
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_calculate_freshness_lifetime(
+    status_code: u32,
+    headers: Span<'_, FfiHeader<'_>>,
+    current_time_offset_for_testing: FfiDuration,
+) -> FfiDuration {
+    abort_on_panic(|| {
+        calculate_freshness_lifetime(status_code, headers.as_slice(), current_time_offset_for_testing.into()).into()
+    })
+}
+
+/// Returns the age of a response, given the offsets of the times of its request and response from the Unix epoch.
+#[unsafe(no_mangle)]
+pub extern "C" fn http_calculate_age(
+    headers: Span<'_, FfiHeader<'_>>,
+    request_time: FfiDuration,
+    response_time: FfiDuration,
+    current_time_offset_for_testing: FfiDuration,
+) -> FfiDuration {
+    abort_on_panic(|| {
+        calculate_age(
+            headers.as_slice(),
+            request_time.into(),
+            response_time.into(),
+            current_time_offset_for_testing.into(),
+        )
+        .into()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_calculate_stale_while_revalidate_lifetime(
+    headers: Span<'_, FfiHeader<'_>>,
+    freshness_lifetime: FfiDuration,
+) -> FfiDuration {
+    abort_on_panic(|| calculate_stale_while_revalidate_lifetime(headers.as_slice(), freshness_lifetime.into()).into())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_cache_lifetime_status(
+    request_headers: Span<'_, FfiHeader<'_>>,
+    response_headers: Span<'_, FfiHeader<'_>>,
+    freshness_lifetime: FfiDuration,
+    current_age: FfiDuration,
+) -> FfiCacheLifetimeStatus {
+    abort_on_panic(|| {
+        match cache_lifetime_status(
+            request_headers.as_slice(),
+            response_headers.as_slice(),
+            freshness_lifetime.into(),
+            current_age.into(),
+        ) {
+            CacheLifetimeStatus::Fresh => FfiCacheLifetimeStatus::Fresh,
+            CacheLifetimeStatus::Expired => FfiCacheLifetimeStatus::Expired,
+            CacheLifetimeStatus::MustRevalidate => FfiCacheLifetimeStatus::MustRevalidate,
+            CacheLifetimeStatus::StaleWhileRevalidate => FfiCacheLifetimeStatus::StaleWhileRevalidate,
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_can_freshen_stored_response(
+    stored_headers: Span<'_, FfiHeader<'_>>,
+    not_modified_headers: Span<'_, FfiHeader<'_>>,
+) -> bool {
+    abort_on_panic(|| can_freshen_stored_response(stored_headers.as_slice(), not_modified_headers.as_slice()))
+}
+
+/// Calls `on_header` with each header of the stored headers as the received headers update them.
+///
+/// # Safety
+///
+/// `on_header` must be safe to call with `ctx`, and must not change the headers that were lent.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn http_update_header_fields(
+    stored_headers: Span<'_, FfiHeader<'_>>,
+    received_updated_headers: Span<'_, FfiHeader<'_>>,
+    ctx: *mut c_void,
+    on_header: OnHeader,
+) {
+    abort_on_panic(|| {
+        let mut headers: HeaderList = stored_headers
+            .as_slice()
+            .header_pairs()
+            .map(|(name, value)| Header::new(name, value))
+            .collect::<Vec<_>>()
+            .into();
+        update_header_fields(&mut headers, received_updated_headers.as_slice());
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { lend_headers(&headers, ctx, on_header) };
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_contains_cache_control_directive(cache_control: Span<'_, u8>, directive: Span<'_, u8>) -> bool {
+    abort_on_panic(|| contains_cache_control_directive(cache_control.as_slice(), directive.as_slice()))
+}
+
+/// Returns the part of `cache_control` that is the argument of the directive, if it has the directive.
+#[unsafe(no_mangle)]
+pub extern "C" fn http_extract_cache_control_directive(
+    cache_control: Span<'_, u8>,
+    directive: Span<'_, u8>,
+) -> FfiOptionalSubrange {
+    abort_on_panic(|| {
+        let cache_control = cache_control.as_slice();
+        let value = extract_cache_control_directive(cache_control, directive.as_slice());
+        FfiOptionalSubrange {
+            has_value: value.is_some(),
+            subrange: match value {
+                // NB: An empty argument is no particular part of the value.
+                Some(value) if !value.is_empty() => FfiSubrange {
+                    offset: value.as_ptr().addr() - cache_control.as_ptr().addr(),
+                    length: value.len(),
+                },
+                _ => FfiSubrange { offset: 0, length: 0 },
+            },
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_extract_cache_control_duration_directive(
+    cache_control: Span<'_, u8>,
+    directive: Span<'_, u8>,
+    valueless_fallback: FfiOptionalDuration,
+) -> FfiOptionalDuration {
+    abort_on_panic(|| {
+        extract_cache_control_duration_directive(
+            cache_control.as_slice(),
+            directive.as_slice(),
+            valueless_fallback.into(),
+        )
+        .into()
+    })
+}
+
+/// Calls `on_value` with each normalized value of the request header, if the request has the header. Returns whether
+/// it does.
+///
+/// # Safety
+///
+/// `on_value` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn http_normalize_request_vary_header_values(
+    header: Span<'_, u8>,
+    request_headers: Span<'_, FfiHeader<'_>>,
+    ctx: *mut c_void,
+    on_value: OnBytes,
+) -> bool {
+    abort_on_panic(|| {
+        let values = normalize_request_vary_header_values(header.as_slice(), request_headers.as_slice());
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { lend_optional_byte_strings(values.as_deref(), ctx, on_value) }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_compute_current_time_offset_for_testing(
+    is_testing_cache: bool,
+    request_headers: Span<'_, FfiHeader<'_>>,
+) -> FfiDuration {
+    abort_on_panic(|| compute_current_time_offset_for_testing(is_testing_cache, request_headers.as_slice()).into())
 }

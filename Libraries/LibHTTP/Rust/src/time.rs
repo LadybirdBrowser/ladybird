@@ -10,41 +10,114 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const SECONDS_PER_DAY: i64 = 86_400;
 
-/// A time as its offset from the Unix epoch: whole seconds, rounded down, and the nanoseconds past them.
+const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
+
+/// A span of time with nanosecond precision, which may be negative. Arithmetic that leaves the range gives the nearest
+/// duration that can be represented.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Duration {
+    // NB: This stays within the range of an AK::Duration, which has 64 bits of whole seconds.
+    nanoseconds: i128,
+}
+
+impl Duration {
+    pub const ZERO: Self = Self { nanoseconds: 0 };
+    pub const MIN: Self = Self {
+        nanoseconds: i64::MIN as i128 * NANOSECONDS_PER_SECOND,
+    };
+    pub const MAX: Self = Self {
+        nanoseconds: i64::MAX as i128 * NANOSECONDS_PER_SECOND + NANOSECONDS_PER_SECOND - 1,
+    };
+
+    const fn from_nanoseconds(nanoseconds: i128) -> Self {
+        if nanoseconds < Self::MIN.nanoseconds {
+            Self::MIN
+        } else if nanoseconds > Self::MAX.nanoseconds {
+            Self::MAX
+        } else {
+            Self { nanoseconds }
+        }
+    }
+
+    pub const fn from_seconds(seconds: i64) -> Self {
+        Self {
+            nanoseconds: seconds as i128 * NANOSECONDS_PER_SECOND,
+        }
+    }
+
+    /// The duration of `seconds` whole seconds, rounded down, and `nanoseconds` past them, which must be less than a
+    /// second.
+    pub const fn from_parts(seconds: i64, nanoseconds: u32) -> Self {
+        assert!(nanoseconds < 1_000_000_000);
+        Self {
+            nanoseconds: seconds as i128 * NANOSECONDS_PER_SECOND + nanoseconds as i128,
+        }
+    }
+
+    /// The whole seconds of the duration, rounded towards zero.
+    pub const fn to_seconds(self) -> i64 {
+        (self.nanoseconds / NANOSECONDS_PER_SECOND) as i64
+    }
+
+    /// The whole seconds of the duration, rounded down.
+    pub const fn to_floored_seconds(self) -> i64 {
+        self.nanoseconds.div_euclid(NANOSECONDS_PER_SECOND) as i64
+    }
+
+    /// The nanoseconds past the whole seconds of the duration, rounded down.
+    pub const fn nanoseconds_within_second(self) -> u32 {
+        self.nanoseconds.rem_euclid(NANOSECONDS_PER_SECOND) as u32
+    }
+}
+
+impl std::ops::Add for Duration {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self::from_nanoseconds(self.nanoseconds + other.nanoseconds)
+    }
+}
+
+impl std::ops::Sub for Duration {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        Self::from_nanoseconds(self.nanoseconds - other.nanoseconds)
+    }
+}
+
+/// A time as its offset from the Unix epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UnixDateTime {
-    seconds: i64,
-    nanoseconds: u32,
+    offset: Duration,
 }
 
 impl UnixDateTime {
     /// The earliest time that can be represented.
-    pub const EARLIEST: Self = Self {
-        seconds: i64::MIN,
-        nanoseconds: 0,
-    };
+    pub const EARLIEST: Self = Self { offset: Duration::MIN };
 
     pub fn now() -> Self {
         match SystemTime::now().duration_since(UNIX_EPOCH) {
-            Ok(offset) => Self {
-                seconds: i64::try_from(offset.as_secs()).unwrap_or(i64::MAX),
-                nanoseconds: offset.subsec_nanos(),
-            },
+            Ok(offset) => Self::from_parts(
+                i64::try_from(offset.as_secs()).unwrap_or(i64::MAX),
+                offset.subsec_nanos(),
+            ),
             Err(_) => Self::from_seconds_since_epoch(0),
         }
     }
 
     pub const fn from_seconds_since_epoch(seconds: i64) -> Self {
         Self {
-            seconds,
-            nanoseconds: 0,
+            offset: Duration::from_seconds(seconds),
         }
     }
 
-    /// The time whose offset is `seconds` and `nanoseconds`, which must be less than a second.
+    /// The time whose offset is `seconds` whole seconds, rounded down, and `nanoseconds` past them, which must be less
+    /// than a second.
     pub const fn from_parts(seconds: i64, nanoseconds: u32) -> Self {
-        assert!(nanoseconds < 1_000_000_000);
-        Self { seconds, nanoseconds }
+        Self {
+            offset: Duration::from_parts(seconds, nanoseconds),
+        }
     }
 
     /// The time of a date of the proleptic Gregorian calendar, in UTC. The month and day count from 1.
@@ -56,27 +129,35 @@ impl UnixDateTime {
 
     /// The whole seconds since the epoch, rounded down.
     pub const fn seconds_since_epoch(self) -> i64 {
-        self.seconds
+        self.offset.to_floored_seconds()
     }
 
     pub const fn nanoseconds_within_second(self) -> u32 {
-        self.nanoseconds
+        self.offset.nanoseconds_within_second()
     }
 
     /// This time moved by a number of seconds, or the nearest time that can be represented.
     #[must_use]
-    pub const fn saturating_add_seconds(self, seconds: i64) -> Self {
-        match self.seconds.checked_add(seconds) {
-            Some(seconds) => Self {
-                seconds,
-                nanoseconds: self.nanoseconds,
-            },
-            None if seconds < 0 => Self::EARLIEST,
-            None => Self {
-                seconds: i64::MAX,
-                nanoseconds: 999_999_999,
-            },
+    pub fn saturating_add_seconds(self, seconds: i64) -> Self {
+        self + Duration::from_seconds(seconds)
+    }
+}
+
+impl std::ops::Add<Duration> for UnixDateTime {
+    type Output = Self;
+
+    fn add(self, duration: Duration) -> Self {
+        Self {
+            offset: self.offset + duration,
         }
+    }
+}
+
+impl std::ops::Sub for UnixDateTime {
+    type Output = Duration;
+
+    fn sub(self, other: Self) -> Duration {
+        self.offset - other.offset
     }
 }
 
@@ -96,7 +177,7 @@ pub const fn days_in_month(year: i64, month: u32) -> u32 {
 
 /// The number of days from the Unix epoch to a date of the proleptic Gregorian calendar. The month and day count
 /// from 1.
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+pub(crate) fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     // NB: Years are counted from March, so that the leap day is the last day of a year.
     let year = if month <= 2 { year - 1 } else { year };
     let era = year.div_euclid(400);
@@ -140,5 +221,19 @@ mod tests {
             UnixDateTime::from_parts(i64::MAX, 999_999_999)
         );
         assert!(UnixDateTime::EARLIEST < UnixDateTime::from_seconds_since_epoch(i64::MIN + 1));
+    }
+
+    #[test]
+    fn durations() {
+        assert_eq!(Duration::from_parts(-3, 200_000_000).to_seconds(), -2);
+        assert_eq!(Duration::from_parts(-3, 200_000_000).to_floored_seconds(), -3);
+        assert_eq!(Duration::from_parts(2, 800_000_000).to_seconds(), 2);
+        assert_eq!(Duration::MAX + Duration::from_seconds(1), Duration::MAX);
+        assert_eq!(Duration::MIN - Duration::from_seconds(1), Duration::MIN);
+        assert_eq!(Duration::ZERO - Duration::MIN, Duration::MAX);
+        assert_eq!(
+            UnixDateTime::from_parts(10, 5) - UnixDateTime::from_parts(12, 0),
+            Duration::from_parts(-2, 5)
+        );
     }
 }

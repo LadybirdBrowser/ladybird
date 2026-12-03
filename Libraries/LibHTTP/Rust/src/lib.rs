@@ -15,6 +15,7 @@ mod rust_demangle;
 #[path = "../../../RustPanic.rs"]
 mod rust_panic;
 
+pub mod cache;
 pub mod cookie;
 #[cfg(feature = "cpp")]
 pub mod ffi;
