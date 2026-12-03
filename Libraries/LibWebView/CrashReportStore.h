@@ -63,6 +63,7 @@ public:
     ErrorOr<void> show_directory() const;
 
     static bool is_saved_report_name(StringView);
+    static bool is_reportable_crash_time(UnixDateTime);
 
 private:
     ErrorOr<void> remove_reports(Optional<UnixDateTime> earliest_time) const;
