@@ -23,4 +23,50 @@ call fetch: SecurityError
 call scrollTo: SecurityError
 get closed: boolean
 get length: number
+get window: object
+get self: object
+get location: object
+get frames: object
+get top: object
+get opener: object
+get parent: object
+call close: undefined
+call focus: undefined
+call blur: undefined
+call postMessage: undefined
+call postMessage with options: undefined
+get document: SecurityError
+set self: SecurityError
+set frames: SecurityError
+set length: SecurityError
+set opener: SecurityError
+set parent: SecurityError
+call getComputedStyle: SecurityError
+cross-origin get window (get window, 0): object
+cross-origin get self (get self, 0): object
+cross-origin get location (get location, 0): object
+cross-origin get closed (get closed, 0): boolean
+cross-origin get frames (get frames, 0): object
+cross-origin get length (get length, 0): number
+cross-origin get top (get top, 0): object
+cross-origin get opener (get opener, 0): object
+cross-origin get parent (get parent, 0): object
+cross-origin set location: set location, 1
+cross-origin call close (close, 0): undefined
+cross-origin call focus (focus, 0): undefined
+cross-origin call blur (blur, 0): undefined
+cross-origin call postMessage (postMessage, 1): undefined
+window: get window, no setter, enumerable true, configurable false
+document: get document, no setter, enumerable true, configurable false
+location: get location, set location, enumerable true, configurable false
+top: get top, no setter, enumerable true, configurable false
+get window on a plain object: TypeError
+get document on a plain object: TypeError
+get location on a plain object: TypeError
+get closed on a plain object: TypeError
+get top on a plain object: TypeError
+get opener on a plain object: TypeError
+call close on a plain object: TypeError
+call postMessage on a plain object: TypeError
+call getComputedStyle on a plain object: TypeError
 set onmouseenter on a plain object: undefined
