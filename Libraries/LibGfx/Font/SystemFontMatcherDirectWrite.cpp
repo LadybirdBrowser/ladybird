@@ -280,7 +280,7 @@ static StringView windows_family_for_generic_family(StringView family)
     return family;
 }
 
-Optional<FlyString> resolve_generic_family(StringView family, u16 weight, u8 slope)
+Optional<Utf16FlyString> resolve_generic_family(StringView family, u16 weight, u8 slope)
 {
     auto font = match_font_for_family(windows_family_for_generic_family(family), weight, FontWidth::Normal, slope);
     if (!font)
@@ -307,7 +307,7 @@ Optional<FlyString> resolve_generic_family(StringView family, u16 weight, u8 slo
     auto resolved_family = from_wide_string(name.data(), name_length);
     if (!resolved_family.has_value())
         return {};
-    return FlyString { resolved_family.release_value() };
+    return Utf16FlyString::from_utf8(resolved_family.release_value());
 }
 
 }

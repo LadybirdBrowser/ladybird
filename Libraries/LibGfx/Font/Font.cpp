@@ -417,7 +417,7 @@ bool Font::is_emoji_font() const
         //       AFAIK there is no definitive way to know this from the font data itself.
 
         // 1. If the family name contains "emoji", it's probably an emoji font.
-        bool name_contains_emoji = family().bytes_as_string_view().contains("emoji"sv);
+        bool name_contains_emoji = family().view().contains(u"emoji"sv);
 
         // 2. Check for color font tables and absence of regular text glyphs.
         auto* hb_font = harfbuzz_font();

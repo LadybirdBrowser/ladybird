@@ -261,6 +261,11 @@ struct Traits<Utf16FlyString> : public DefaultTraits<Utf16FlyString> {
     static constexpr bool may_have_slow_equality_check() { return false; }
 };
 
+struct ASCIICaseInsensitiveUtf16FlyStringTraits : public Traits<Utf16FlyString> {
+    static unsigned hash(Utf16FlyString const& string) { return string.ascii_case_insensitive_hash(); }
+    static bool equals(Utf16FlyString const& a, Utf16FlyString const& b) { return a.equals_ignoring_ascii_case(b); }
+};
+
 template<>
 struct Formatter<Utf16FlyString> : Formatter<Utf16String> {
     ErrorOr<void> format(FormatBuilder& builder, Utf16FlyString const& string)

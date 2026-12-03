@@ -56,14 +56,8 @@ static unsigned font_width_bucket_from_percentage(double percentage)
     return best.width;
 }
 
-static FlyString font_family_name_for_platform(Utf16FlyString const& family_name)
-{
-    auto family_name_utf8 = MUST(family_name.view().to_utf8());
-    return FlyString::from_utf8_without_validation(family_name_utf8.bytes());
-}
-
 #ifdef AK_OS_MACOS
-static Optional<Gfx::SystemUIFontKind> macos_system_ui_font_kind_from_family_name(StringView family)
+static Optional<Gfx::SystemUIFontKind> macos_system_ui_font_kind_from_family_name(Utf16FlyString const& family)
 {
     if (family.is_one_of("-apple-system"sv, "-apple-system-font"sv, "-webkit-system-font"sv, "system-ui"sv, "ui-sans-serif"sv))
         return Gfx::SystemUIFontKind::System;
@@ -224,10 +218,10 @@ static RefPtr<Gfx::FontCascadeListBuilder> font_matching_algorithm(FontFaceSnaps
         }
     }
     if (matching_family_fonts.is_empty()) {
-        Gfx::FontDatabase::the().for_each_typeface_with_family_name(font_family_name_for_platform(family_name), [&](Gfx::Typeface const& typeface) {
+        Gfx::FontDatabase::the().for_each_typeface_with_family_name(family_name, [&](Gfx::Typeface const& typeface) {
             matching_family_fonts.append({
                 .key = {
-                    .family_name = Utf16FlyString::from_fly_string(typeface.family()),
+                    .family_name = typeface.family(),
                     // FIXME: Support system fonts that have a range of weights, etc.
                     .weight = { static_cast<int>(typeface.weight()), static_cast<int>(typeface.weight()) },
                     .slope = typeface.slope(),
@@ -461,8 +455,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
 
 #ifdef AK_OS_MACOS
         // Layout tests render system-ui with the test font, as every other platform does, so their dumps match.
-        auto platform_family = font_family_name_for_platform(family);
-        if (auto system_ui_font_kind = macos_system_ui_font_kind_from_family_name(platform_family.bytes_as_string_view()); system_ui_font_kind.has_value() && !Platform::FontPlugin::the().is_layout_test_mode()) {
+        if (auto system_ui_font_kind = macos_system_ui_font_kind_from_family_name(family); system_ui_font_kind.has_value() && !Platform::FontPlugin::the().is_layout_test_mode()) {
             if (auto system_font = find_macos_system_ui_font(system_ui_font_kind.value(), family))
                 return system_font;
         }
@@ -477,9 +470,9 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
     auto find_generic_font = [&](GenericFontFamily family) -> RefPtr<Gfx::FontCascadeListBuilder> {
         auto font_id = to_keyword(family);
 #ifdef AK_OS_MACOS
-        if (auto system_ui_font_kind = macos_system_ui_font_kind_from_family_name(string_from_keyword(font_id)); system_ui_font_kind.has_value() && !Platform::FontPlugin::the().is_layout_test_mode()) {
-            auto family = utf16_fly_string_from_keyword(font_id);
-            if (auto system_font = find_macos_system_ui_font(system_ui_font_kind.value(), family))
+        auto family_name = utf16_fly_string_from_keyword(font_id);
+        if (auto system_ui_font_kind = macos_system_ui_font_kind_from_family_name(family_name); system_ui_font_kind.has_value() && !Platform::FontPlugin::the().is_layout_test_mode()) {
+            if (auto system_font = find_macos_system_ui_font(system_ui_font_kind.value(), family_name))
                 return system_font;
         }
 #endif
@@ -522,7 +515,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
         }
         // A generic family names one of the platform's fonts, which a page's @font-face rule of the same family name
         // doesn't replace.
-        return find_font(Utf16FlyString::from_fly_string(Platform::FontPlugin::the().generic_font_name(generic_font)), FontFamilySource::SystemOnly);
+        return find_font(Platform::FontPlugin::the().generic_font_name(generic_font), FontFamilySource::SystemOnly);
     };
 
     auto font_list = Gfx::FontCascadeListBuilder::create();
@@ -566,7 +559,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
 
     if (Platform::FontPlugin::the().is_layout_test_mode()) {
         for (auto font_name : Platform::FontPlugin::the().symbol_font_names()) {
-            if (auto other_font_list = with_font_size_adjust([&] { return find_font(Utf16FlyString::from_fly_string(font_name)); }))
+            if (auto other_font_list = with_font_size_adjust([&] { return find_font(font_name); }))
                 font_list->extend_fallback(*other_font_list);
         }
     } else {

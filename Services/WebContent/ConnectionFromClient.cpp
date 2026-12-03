@@ -1735,7 +1735,7 @@ void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNod
         auto const& font_list = computed_values->font_list();
         for (size_t index = 0; auto const* font = font_list.font_at(index); ++index) {
             JsonObject font_object;
-            font_object.set("name"sv, font->family().to_string());
+            font_object.set("name"sv, MUST(font->family().view().to_utf8()));
             font_object.set("size"sv, font->point_size());
             font_object.set("weight"sv, font->weight());
             serialized.must_append(move(font_object));
@@ -3200,7 +3200,7 @@ static WebView::DictionaryLookupTextStyle dictionary_lookup_text_style_from_layo
 {
     auto const& font = layout_node.first_available_font();
     return {
-        .font_family = font.family().to_string(),
+        .font_family = MUST(font.family().view().to_utf8()),
         .ui_point_size = font.pixel_size() * static_cast<float>(scale),
         .optical_size = font.variation_settings().axes.get(Gfx::FourCC("opsz")),
         .weight = font.weight(),
@@ -3987,7 +3987,7 @@ void ConnectionFromClient::system_time_zone_changed()
 
 void ConnectionFromClient::set_system_font_family(String family)
 {
-    Web::Platform::FontPlugin::the().set_system_font_family(FlyString { family });
+    Web::Platform::FontPlugin::the().set_system_font_family(Utf16FlyString::from_utf8(family));
 }
 
 void ConnectionFromClient::set_gamepad_state_buffer(Web::Gamepad::GamepadStateBuffer gamepad_state_buffer)

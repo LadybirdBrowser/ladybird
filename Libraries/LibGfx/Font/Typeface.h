@@ -169,7 +169,7 @@ public:
 
     u32 glyph_count() const;
     u16 units_per_em() const;
-    FlyString const& family() const;
+    Utf16FlyString const& family() const;
     u16 weight() const;
     u16 width() const;
     u8 slope() const;

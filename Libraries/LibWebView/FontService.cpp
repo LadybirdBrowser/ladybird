@@ -85,7 +85,7 @@ ErrorOr<void> FontService::build_catalog()
     u64 next_face_id = 1;
 
     struct CollectedFace {
-        FlyString family;
+        String family;
         u64 face_id { 0 };
         u32 ttc_index { 0 };
         u16 weight { 0 };
@@ -127,7 +127,7 @@ ErrorOr<void> FontService::build_catalog()
                 m_local_font_names.set(folded_name.release_value(), face_id, AK::HashSetExistingEntryBehavior::Keep);
             }
             collected_faces.append({
-                .family = typeface->family(),
+                .family = MUST(typeface->family().view().to_utf8()),
                 .face_id = face_id,
                 .ttc_index = ttc_index,
                 .weight = typeface->weight(),
@@ -152,7 +152,7 @@ ErrorOr<void> FontService::build_catalog()
             if (face.is_symbol_font != symbol_fonts)
                 continue;
             TRY(builder->add_face({
-                .family = face.family.bytes_as_string_view(),
+                .family = face.family,
                 .face_id = face.face_id,
                 .ttc_index = face.ttc_index,
                 .weight = face.weight,
@@ -337,7 +337,7 @@ Gfx::BrokeredFont FontService::match_font_for_code_point(u32 code_point, u16 wei
     return materialize(match.release_value(), move(cache_key));
 }
 
-Optional<FlyString> FontService::resolve_generic_family(String const& family, u16 weight, u8 slope)
+Optional<Utf16FlyString> FontService::resolve_generic_family(String const& family, u16 weight, u8 slope)
 {
     MutexLocker locker(m_mutex);
     if (wait_until_ready().is_error())

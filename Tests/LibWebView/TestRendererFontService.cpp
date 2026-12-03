@@ -153,13 +153,13 @@ TEST_CASE(a_code_point_miss_from_another_thread_is_answered_on_the_connection)
 }
 
 // Any installed family will do; take the first one the catalog lists.
-static FlyString first_catalog_family(WebView::FontService& font_service)
+static Utf16FlyString first_catalog_family(WebView::FontService& font_service)
 {
     auto catalog = MUST(font_service.clone_catalog());
     auto mapping = MUST(Core::MappedFile::map_from_fd_range_and_close(catalog.file.take_fd(), "font catalog"sv, 0, catalog.size));
     auto parsed_catalog = MUST(Gfx::FontCatalog::parse(mapping->bytes(), catalog.generation));
     VERIFY(parsed_catalog->face_count() > 0);
-    return MUST(FlyString::from_utf8(parsed_catalog->face_at(0)->family));
+    return Utf16FlyString::from_utf8(parsed_catalog->face_at(0)->family);
 }
 
 // A catalog face carries a face id and no font data, so the first use of any system family has to

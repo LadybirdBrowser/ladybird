@@ -51,7 +51,7 @@ FontPlugin::FontPlugin(bool is_layout_test_mode, Gfx::SystemFontProvider* font_p
     VERIFY(m_default_fixed_width_font);
 
     if (is_layout_test_mode)
-        m_symbol_font_names = { "Noto Emoji"_fly_string };
+        m_symbol_font_names = { "Noto Emoji"_utf16_fly_string };
 }
 
 FontPlugin::~FontPlugin() = default;
@@ -62,12 +62,12 @@ RefPtr<Gfx::Font> FontPlugin::default_font(float point_size, Optional<Gfx::FontV
     return Gfx::FontDatabase::the().get(font_name, point_size, 400, Gfx::FontWidth::Normal, 0, font_variation_settings, shape_features);
 }
 
-Vector<FlyString> FontPlugin::symbol_font_names()
+Vector<Utf16FlyString> FontPlugin::symbol_font_names()
 {
     return m_symbol_font_names;
 }
 
-void FontPlugin::set_system_font_family(FlyString system_font_family)
+void FontPlugin::set_system_font_family(Utf16FlyString system_font_family)
 {
     MutexLocker locker(m_generic_font_cache_mutex);
     if (m_system_font_family == system_font_family)
@@ -86,17 +86,17 @@ void FontPlugin::update_generic_fonts()
     // Fallback fonts to look for if Gfx::Font can't load expected font.
     // The lists are basically arbitrary, taken from https://www.w3.org/Style/Examples/007/fonts.en.html
     // (We also add Android-specific font names to the list from W3 where required.)
-    Vector<FlyString> cursive_fallbacks { "Comic Sans MS"_fly_string, "Comic Sans"_fly_string, "Apple Chancery"_fly_string, "Bradley Hand"_fly_string, "Brush Script MT"_fly_string, "Snell Roundhand"_fly_string, "URW Chancery L"_fly_string, "Dancing Script"_fly_string };
-    Vector<FlyString> fantasy_fallbacks { "Impact"_fly_string, "Luminari"_fly_string, "Chalkduster"_fly_string, "Jazz LET"_fly_string, "Blippo"_fly_string, "Stencil Std"_fly_string, "Marker Felt"_fly_string, "Trattatello"_fly_string, "Coming Soon"_fly_string };
+    Vector<Utf16FlyString> cursive_fallbacks { "Comic Sans MS"_utf16_fly_string, "Comic Sans"_utf16_fly_string, "Apple Chancery"_utf16_fly_string, "Bradley Hand"_utf16_fly_string, "Brush Script MT"_utf16_fly_string, "Snell Roundhand"_utf16_fly_string, "URW Chancery L"_utf16_fly_string, "Dancing Script"_utf16_fly_string };
+    Vector<Utf16FlyString> fantasy_fallbacks { "Impact"_utf16_fly_string, "Luminari"_utf16_fly_string, "Chalkduster"_utf16_fly_string, "Jazz LET"_utf16_fly_string, "Blippo"_utf16_fly_string, "Stencil Std"_utf16_fly_string, "Marker Felt"_utf16_fly_string, "Trattatello"_utf16_fly_string, "Coming Soon"_utf16_fly_string };
     // NB: Fonts with an OpenType MATH table: the one macOS users most often have first, then the ones TeX and Linux
     //     distributions ship, then the one Windows ships. STIXGeneral, which macOS ships, has no MATH table, but was
     //     made for mathematical text.
-    Vector<FlyString> math_fallbacks { "STIX Two Math"_fly_string, "Latin Modern Math"_fly_string, "XITS Math"_fly_string, "Libertinus Math"_fly_string, "TeX Gyre Termes Math"_fly_string, "DejaVu Math TeX Gyre"_fly_string, "Cambria Math"_fly_string, "STIXGeneral"_fly_string };
-    Vector<FlyString> monospace_fallbacks { "Andale Mono"_fly_string, "Courier New"_fly_string, "Courier"_fly_string, "FreeMono"_fly_string, "OCR A Std"_fly_string, "Noto Sans Mono"_fly_string, "DejaVu Sans Mono"_fly_string, "Droid Sans Mono"_fly_string, "Liberation Mono"_fly_string };
-    Vector<FlyString> sans_serif_fallbacks { "Arial"_fly_string, "Helvetica"_fly_string, "Verdana"_fly_string, "Trebuchet MS"_fly_string, "Gill Sans"_fly_string, "Noto Sans"_fly_string, "Avantgarde"_fly_string, "Optima"_fly_string, "Arial Narrow"_fly_string, "Liberation Sans"_fly_string, "Roboto"_fly_string };
-    Vector<FlyString> serif_fallbacks { "Times"_fly_string, "Times New Roman"_fly_string, "Didot"_fly_string, "Georgia"_fly_string, "Palatino"_fly_string, "Bookman"_fly_string, "New Century Schoolbook"_fly_string, "American Typewriter"_fly_string, "Liberation Serif"_fly_string, "Roman"_fly_string, "Noto Serif"_fly_string };
+    Vector<Utf16FlyString> math_fallbacks { "STIX Two Math"_utf16_fly_string, "Latin Modern Math"_utf16_fly_string, "XITS Math"_utf16_fly_string, "Libertinus Math"_utf16_fly_string, "TeX Gyre Termes Math"_utf16_fly_string, "DejaVu Math TeX Gyre"_utf16_fly_string, "Cambria Math"_utf16_fly_string, "STIXGeneral"_utf16_fly_string };
+    Vector<Utf16FlyString> monospace_fallbacks { "Andale Mono"_utf16_fly_string, "Courier New"_utf16_fly_string, "Courier"_utf16_fly_string, "FreeMono"_utf16_fly_string, "OCR A Std"_utf16_fly_string, "Noto Sans Mono"_utf16_fly_string, "DejaVu Sans Mono"_utf16_fly_string, "Droid Sans Mono"_utf16_fly_string, "Liberation Mono"_utf16_fly_string };
+    Vector<Utf16FlyString> sans_serif_fallbacks { "Arial"_utf16_fly_string, "Helvetica"_utf16_fly_string, "Verdana"_utf16_fly_string, "Trebuchet MS"_utf16_fly_string, "Gill Sans"_utf16_fly_string, "Noto Sans"_utf16_fly_string, "Avantgarde"_utf16_fly_string, "Optima"_utf16_fly_string, "Arial Narrow"_utf16_fly_string, "Liberation Sans"_utf16_fly_string, "Roboto"_utf16_fly_string };
+    Vector<Utf16FlyString> serif_fallbacks { "Times"_utf16_fly_string, "Times New Roman"_utf16_fly_string, "Didot"_utf16_fly_string, "Georgia"_utf16_fly_string, "Palatino"_utf16_fly_string, "Bookman"_utf16_fly_string, "New Century Schoolbook"_utf16_fly_string, "American Typewriter"_utf16_fly_string, "Liberation Serif"_utf16_fly_string, "Roman"_utf16_fly_string, "Noto Serif"_utf16_fly_string };
 
-    auto fallback_set = [&](GenericFont font) -> Vector<FlyString>& {
+    auto fallback_set = [&](GenericFont font) -> Vector<Utf16FlyString>& {
         return m_generic_font_fallbacks[to_underlying(font)];
     };
 
@@ -112,10 +112,10 @@ void FontPlugin::update_generic_fonts()
     fallback_set(GenericFont::UiSerif) = fallback_set(GenericFont::Serif);
 }
 
-FlyString FontPlugin::generic_font_name(GenericFont generic_font)
+Utf16FlyString FontPlugin::generic_font_name(GenericFont generic_font)
 {
     if (m_is_layout_test_mode)
-        return "SerenitySans"_fly_string;
+        return "SerenitySans"_utf16_fly_string;
 
     MutexLocker locker(m_generic_font_cache_mutex);
     return m_generic_font_cache.ensure(generic_font, [&] {
@@ -123,7 +123,7 @@ FlyString FontPlugin::generic_font_name(GenericFont generic_font)
     });
 }
 
-FlyString FontPlugin::compute_generic_font_name(GenericFont generic_font)
+Utf16FlyString FontPlugin::compute_generic_font_name(GenericFont generic_font)
 {
     // https://drafts.csswg.org/css-fonts-4/#generic-font-families
     // User agents should provide reasonable default choices for the generic font families, that express the
@@ -173,7 +173,7 @@ FlyString FontPlugin::compute_generic_font_name(GenericFont generic_font)
     auto name = Gfx::FontDatabase::the().resolve_generic_family(generic_family_name, 400, 0);
     if (name.has_value()) {
         if (Gfx::FontDatabase::the().get(name.value(), 16, 400, Gfx::FontWidth::Normal, 0))
-            return FlyString { name.release_value() };
+            return name.release_value();
     }
 
     for (auto const& family : fallbacks) {

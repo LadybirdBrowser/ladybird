@@ -6,8 +6,8 @@
 
 #pragma once
 
-#include <AK/FlyString.h>
 #include <AK/Span.h>
+#include <AK/Utf16FlyString.h>
 #include <AK/Vector.h>
 #include <LibGfx/Font/FontVariationSettings.h>
 
@@ -38,7 +38,7 @@ class FaceDescription {
 public:
     static FaceDescription read(hb_face_t*);
 
-    FlyString const& family() const { return m_family; }
+    Utf16FlyString const& family() const { return m_family; }
     FaceStyle style() const { return m_style; }
     FaceVerticalMetrics const& vertical_metrics() const { return m_vertical_metrics; }
 
@@ -64,7 +64,7 @@ private:
         float maximum { 0 };
     };
 
-    FlyString m_family;
+    Utf16FlyString m_family;
     bool m_is_symbol_font { false };
     // The style that the OS/2 and head tables give, which the axes of a variable face can change.
     FaceStyle m_declared_style;

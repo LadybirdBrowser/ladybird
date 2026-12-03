@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <AK/FlyString.h>
+#include <AK/Utf16FlyString.h>
 #include <fontconfig/fontconfig.h>
 
 namespace AK {
@@ -47,7 +47,7 @@ public:
     static GlobalFontConfig& the();
     FcConfig* get();
 
-    FontRenderingOptions rendering_options_for_font(FlyString const& family, float pixel_size, u16 weight, u8 slope);
+    FontRenderingOptions rendering_options_for_font(Utf16FlyString const& family, float pixel_size, u16 weight, u8 slope);
     FontSubpixelOrder subpixel_order() const;
 
 private:
