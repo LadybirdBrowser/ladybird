@@ -8,7 +8,7 @@
 //! DragEvent, https://html.spec.whatwg.org/multipage/dnd.html#the-dragevent-interface
 
 use core::ffi::c_void;
-use core::ptr::{NonNull, null_mut};
+use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
@@ -16,11 +16,11 @@ use libjs_rust::api::{Trace, Vm};
 use super::data_transfer::DataTransfer;
 use super::drag_data_store::{LentDragDataStore, Mode};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::event_target::{CppEvent, UIEventKind};
+use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::ui_events::mouse_event::MouseEventInit;
+use crate::ui_events::mouse_event::{MouseEvent, MouseEventData, MouseEventInit};
 
 /// The dictionary DragEventInit of HTML/DragEvent.idl.
 pub(crate) struct DragEventInit {
@@ -28,56 +28,22 @@ pub(crate) struct DragEventInit {
     pub(crate) data_transfer: Option<Ref<DataTransfer>>,
 }
 
-#[repr(C)]
-struct MouseEventConstructorOptions {
-    view: *mut c_void,
-    related_target: *mut c_void,
-    screen_x: f64,
-    screen_y: f64,
-    client_x: f64,
-    client_y: f64,
-    movement_x: f64,
-    movement_y: f64,
-    detail: i32,
-    button: i16,
-    buttons: u16,
-    bubbles: bool,
-    cancelable: bool,
-    composed: bool,
-    ctrl_key: bool,
-    shift_key: bool,
-    alt_key: bool,
-    meta_key: bool,
-    modifier_alt_graph: bool,
-    modifier_caps_lock: bool,
-    modifier_fn: bool,
-    modifier_fn_lock: bool,
-    modifier_hyper: bool,
-    modifier_num_lock: bool,
-    modifier_scroll_lock: bool,
-    modifier_super: bool,
-    modifier_symbol: bool,
-    modifier_symbol_lock: bool,
-}
-
-unsafe extern "C" {
-    fn web_drag_event_create_mouse_event(
-        global_object: *mut c_void,
-        name: usize,
-        options: &MouseEventConstructorOptions,
-    ) -> NonNull<LentCppCell<cpp_class::Event>>;
-}
-
 #[derive(Trace)]
 pub(crate) struct DragEvent {
-    event: CppEvent,
+    mouse_event: MouseEvent,
     data_transfer: Option<Ref<DataTransfer>>,
     data_drag_store_was_changed: bool,
 }
 
+impl Inherits<MouseEvent> for DragEvent {
+    fn parent(&self) -> &MouseEvent {
+        &self.mouse_event
+    }
+}
+
 impl Wrappable for DragEvent {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.event.as_cpp_parent()
+        self.mouse_event.cpp_parent()
     }
 }
 
@@ -85,73 +51,33 @@ impl DragEvent {
     fn create(
         vm: &Vm,
         event: CppEvent,
+        mouse_data: MouseEventData,
         data_transfer: Option<Ref<DataTransfer>>,
         data_drag_store_was_changed: bool,
     ) -> Ref<Self> {
         let owner = allocate(vm, |_| Self {
-            event,
+            mouse_event: MouseEvent::new(event, mouse_data, false),
             data_transfer,
             data_drag_store_was_changed,
         });
-        // SAFETY: Both the JS constructor and the native factory provide a RustMouseEvent.
-        unsafe { owner.event.set_mouse_event_owner(owner) };
+        MouseEvent::set_owner(owner, &owner.mouse_event);
         owner
     }
 
     pub(crate) fn construct(cx: &mut CallContext, name: Utf16String, init: DragEventInit) -> WebIdlResult<Ref<Self>> {
         let mouse = &init.parent;
-        let modifiers = &mouse.parent;
-        let ui = &modifiers.parent;
-        let event = &ui.parent;
-        let options = MouseEventConstructorOptions {
-            view: ui.view.map_or(null_mut(), |view| view.wrapper().as_ptr().cast()),
-            related_target: mouse
-                .related_target
-                .map_or(null_mut(), |target| target.wrapper().as_ptr().cast()),
-            screen_x: mouse.screen_x,
-            screen_y: mouse.screen_y,
-            client_x: mouse.client_x,
-            client_y: mouse.client_y,
-            movement_x: mouse.movement_x,
-            movement_y: mouse.movement_y,
-            detail: ui.detail,
-            button: mouse.button,
-            buttons: mouse.buttons,
-            bubbles: event.bubbles,
-            cancelable: event.cancelable,
-            composed: event.composed,
-            ctrl_key: modifiers.ctrl_key,
-            shift_key: modifiers.shift_key,
-            alt_key: modifiers.alt_key,
-            meta_key: modifiers.meta_key,
-            modifier_alt_graph: modifiers.modifier_alt_graph,
-            modifier_caps_lock: modifiers.modifier_caps_lock,
-            modifier_fn: modifiers.modifier_fn,
-            modifier_fn_lock: modifiers.modifier_fn_lock,
-            modifier_hyper: modifiers.modifier_hyper,
-            modifier_num_lock: modifiers.modifier_num_lock,
-            modifier_scroll_lock: modifiers.modifier_scroll_lock,
-            modifier_super: modifiers.modifier_super,
-            modifier_symbol: modifiers.modifier_symbol,
-            modifier_symbol_lock: modifiers.modifier_symbol_lock,
-        };
-        let name = Utf16FlyString::from_utf16_string(&name);
-        // SAFETY: The global, event name and options are live and LibWeb returns the new MouseEvent.
-        let event = unsafe {
-            CppEvent::from_lent(
-                web_drag_event_create_mouse_event(
-                    cx.realm().global_object().as_ptr().cast(),
-                    name.raw_identity(),
-                    &options,
-                )
-                .as_ref(),
-            )
-        };
-        Ok(Self::create(cx.vm(), event, init.data_transfer, false))
+        let event = mouse.create_event(cx.realm(), &name, UIEventKind::MouseEvent);
+        Ok(Self::create(
+            cx.vm(),
+            event,
+            MouseEvent::data_from_init(mouse),
+            init.data_transfer,
+            false,
+        ))
     }
 
     pub(crate) fn event(&self) -> &CppEvent {
-        &self.event
+        self.mouse_event.event()
     }
 
     pub(crate) fn data_transfer(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<DataTransfer>>> {
@@ -169,6 +95,7 @@ impl DragEvent {
 pub(crate) extern "C" fn web_rust_initialize_drag_event(
     vm: &Vm,
     event: &LentCppCell<cpp_class::Event>,
+    mouse_data: &MouseEventData,
     store: Option<LentDragDataStore<'_>>,
     current_drag_operation: LentUtf16FlyString<'_>,
 ) {
@@ -235,7 +162,7 @@ pub(crate) extern "C" fn web_rust_initialize_drag_event(
         data_transfer.set_drop_effect_value(effect);
         data_transfer
     });
-    DragEvent::create(vm, event, data_transfer, data_drag_store_was_changed);
+    DragEvent::create(vm, event, *mouse_data, data_transfer, data_drag_store_was_changed);
 }
 
 #[unsafe(no_mangle)]

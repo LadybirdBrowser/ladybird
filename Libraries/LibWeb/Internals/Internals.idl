@@ -620,8 +620,23 @@ dictionary WheelTicks {
     double y;
 };
 
+// The members of a PointerEventInit that describe the pointer of an event.
+dictionary InternalPointerInit {
+    long pointerId = 0;
+    double width = 1;
+    double height = 1;
+    float pressure = 0;
+    float tangentialPressure = 0;
+    long tiltX;
+    long tiltY;
+    long twist = 0;
+    double altitudeAngle;
+    double azimuthAngle;
+    DOMString pointerType = "";
+};
+
 dictionary MouseEventThroughUIProcessOptions {
-    PointerEventInit pointer;
+    InternalPointerInit pointer;
     unsigned short button = 0;
     // The buttons held once the event has happened. By default, the button a mousedown presses, and none otherwise.
     unsigned short buttons;

@@ -144,16 +144,19 @@ GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(JS::Realm& real
     });
 }
 
-template<CallableAs<bool, MediaControls&, UIEvents::MouseEvent const&> Handler>
+template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
 GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(JS::Realm& realm, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler handler)
 {
-    return add_event_listener<UIEvents::MouseEvent>(realm, target, event_name, ListenOnce::No, handler);
+    return add_event_listener(realm, target, event_name, ListenOnce::No, handler);
 }
 
-template<CallableAs<bool, MediaControls&, UIEvents::MouseEvent const&> Handler>
-GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(JS::Realm& realm, DOM::EventTarget& target, Utf16FlyString const& event_name, ListenOnce listen_once, Handler handler)
+template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
+GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(JS::Realm& realm, DOM::EventTarget& target, Utf16FlyString const& event_name, ListenOnce listen_once, Handler)
 {
-    return add_event_listener<UIEvents::MouseEvent>(realm, target, event_name, listen_once, handler);
+    return add_event_listener<DOM::Event>(realm, target, event_name, listen_once, [](MediaControls& controls, DOM::Event& event) {
+        auto mouse_event = UIEvents::mouse_event_attributes(event);
+        return mouse_event.has_value() && Handler {}(controls, *mouse_event);
+    });
 }
 
 void MediaControls::remove_event_listeners()
@@ -276,12 +279,12 @@ void MediaControls::set_up_event_listeners()
     }
 
     // Timeline scrubbing
-    static constexpr auto compute_timeline_progress = [](UIEvents::MouseEvent const& event, DOM::Element& timeline_element) -> double {
+    static constexpr auto compute_timeline_progress = [](UIEvents::MouseEventData const& event, DOM::Element& timeline_element) -> double {
         auto rect = timeline_element.get_bounding_client_rect();
-        return clamp((event.client_x() - rect.left().to_double()) / rect.width().to_double(), 0.0, 1.0);
+        return clamp((event.client_x - rect.left().to_double()) / rect.width().to_double(), 0.0, 1.0);
     };
 
-    add_event_listener(realm, *m_dom->timeline_element, UIEvents::EventNames::mousedown, [](MediaControls& self, UIEvents::MouseEvent const& event) {
+    add_event_listener(realm, *m_dom->timeline_element, UIEvents::EventNames::mousedown, [](MediaControls& self, UIEvents::MouseEventData const& event) {
         VERIFY(self.m_media_element);
         VERIFY(self.m_dom->timeline_element);
 
@@ -306,7 +309,7 @@ void MediaControls::set_up_event_listeners()
         auto& window = relevant_window(realm.global_object());
 
         self.remove_scrubbing_mousemove_listener();
-        self.m_scrubbing_mousemove_listener = self.add_event_listener(realm, window, UIEvents::EventNames::mousemove, [](MediaControls& self, UIEvents::MouseEvent const& event) {
+        self.m_scrubbing_mousemove_listener = self.add_event_listener(realm, window, UIEvents::EventNames::mousemove, [](MediaControls& self, UIEvents::MouseEventData const& event) {
             VERIFY(self.m_media_element);
             VERIFY(self.m_dom->timeline_element);
 
@@ -322,7 +325,7 @@ void MediaControls::set_up_event_listeners()
             return true;
         });
 
-        self.add_event_listener(realm, window, UIEvents::EventNames::mouseup, ListenOnce::Yes, [](MediaControls& self, UIEvents::MouseEvent const& event) {
+        self.add_event_listener(realm, window, UIEvents::EventNames::mouseup, ListenOnce::Yes, [](MediaControls& self, UIEvents::MouseEventData const& event) {
             VERIFY(self.m_media_element);
             VERIFY(self.m_dom->timeline_element);
 
@@ -354,14 +357,14 @@ void MediaControls::set_up_event_listeners()
     });
 
     // Volume scrubbing
-    static constexpr auto compute_volume = [](UIEvents::MouseEvent const& event, DOM::Element& volume_element) -> Optional<double> {
+    static constexpr auto compute_volume = [](UIEvents::MouseEventData const& event, DOM::Element& volume_element) -> Optional<double> {
         auto rect = volume_element.get_bounding_client_rect();
         if (rect.width() <= 0)
             return {};
-        return clamp((event.client_x() - rect.left().to_double()) / rect.width().to_double(), 0.0, 1.0);
+        return clamp((event.client_x - rect.left().to_double()) / rect.width().to_double(), 0.0, 1.0);
     };
 
-    add_event_listener(realm, *m_dom->volume_area, UIEvents::EventNames::mousedown, [](MediaControls& self, UIEvents::MouseEvent const& event) {
+    add_event_listener(realm, *m_dom->volume_area, UIEvents::EventNames::mousedown, [](MediaControls& self, UIEvents::MouseEventData const& event) {
         VERIFY(self.m_media_element);
         VERIFY(self.m_dom->volume_element);
 
@@ -377,7 +380,7 @@ void MediaControls::set_up_event_listeners()
         auto& window = relevant_window(realm.global_object());
 
         self.remove_scrubbing_mousemove_listener();
-        self.m_scrubbing_mousemove_listener = self.add_event_listener(realm, window, UIEvents::EventNames::mousemove, [](MediaControls& self, UIEvents::MouseEvent const& event) {
+        self.m_scrubbing_mousemove_listener = self.add_event_listener(realm, window, UIEvents::EventNames::mousemove, [](MediaControls& self, UIEvents::MouseEventData const& event) {
             VERIFY(self.m_media_element);
             VERIFY(self.m_dom->volume_element);
 
@@ -389,7 +392,7 @@ void MediaControls::set_up_event_listeners()
             return true;
         });
 
-        self.add_event_listener(realm, window, UIEvents::EventNames::mouseup, ListenOnce::Yes, [](MediaControls& self, UIEvents::MouseEvent const& event) {
+        self.add_event_listener(realm, window, UIEvents::EventNames::mouseup, ListenOnce::Yes, [](MediaControls& self, UIEvents::MouseEventData const& event) {
             VERIFY(self.m_media_element);
             VERIFY(self.m_dom->volume_element);
 

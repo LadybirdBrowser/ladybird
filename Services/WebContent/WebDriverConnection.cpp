@@ -50,6 +50,7 @@
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
+#include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
 #include <LibWeb/HTML/HTMLFrameElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
@@ -63,6 +64,7 @@
 #include <LibWeb/HTML/NavigationObserver.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+#include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HTML/XMLSerializer.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -199,8 +201,12 @@ static Optional<Web::DOM::Element&> container_for_element(Web::DOM::Element& ele
     }
 }
 
-template<typename T>
-static bool fire_an_event(Utf16FlyString const& name, Optional<Web::DOM::Element&> target)
+enum class EventInterface : u8 {
+    Event,
+    MouseEvent,
+};
+
+static bool fire_an_event(EventInterface interface, Utf16FlyString const& name, Optional<Web::DOM::Element&> target)
 {
     // FIXME: This is supposed to call the https://dom.spec.whatwg.org/#concept-event-fire DOM algorithm,
     //        but that doesn't seem to be implemented elsewhere. So, we'll ad-hack it for now. :^)
@@ -208,12 +214,9 @@ static bool fire_an_event(Utf16FlyString const& name, Optional<Web::DOM::Element
     if (!target.has_value())
         return false;
 
-    GC::Ref<T> event = [&] {
-        if constexpr (IsSame<T, Web::UIEvents::MouseEvent>)
-            return T::create(name, {}, 0, 0, 0, 0, Web::HighResolutionTime::unsafe_shared_current_time());
-        else
-            return T::create(Web::HTML::relevant_global_object(*target), name);
-    }();
+    auto event = interface == EventInterface::MouseEvent
+        ? Web::UIEvents::create_mouse_event(name, {}, 0, 0, 0, 0, Web::HighResolutionTime::unsafe_shared_current_time())
+        : Web::DOM::Event::create(Web::HTML::relevant_global_object(*target), name);
     return target->dispatch_event(event);
 }
 
@@ -1630,13 +1633,13 @@ Web::WebDriver::Response WebDriverConnection::element_click_impl(StringView elem
         auto parent_node = element_container;
 
         // 2. Fire a mouseOver event at parent node.
-        fire_an_event<Web::UIEvents::MouseEvent>(Web::UIEvents::EventNames::mouseover, parent_node);
+        fire_an_event(EventInterface::MouseEvent, Web::UIEvents::EventNames::mouseover, parent_node);
 
         // 3. Fire a mouseMove event at parent node.
-        fire_an_event<Web::UIEvents::MouseEvent>(Web::UIEvents::EventNames::mousemove, parent_node);
+        fire_an_event(EventInterface::MouseEvent, Web::UIEvents::EventNames::mousemove, parent_node);
 
         // 4. Fire a mouseDown event at parent node.
-        fire_an_event<Web::UIEvents::MouseEvent>(Web::UIEvents::EventNames::mousedown, parent_node);
+        fire_an_event(EventInterface::MouseEvent, Web::UIEvents::EventNames::mousedown, parent_node);
 
         // 5. Run the focusing steps on parent node.
         Web::HTML::run_focusing_steps(parent_node.has_value() ? &*parent_node : nullptr);
@@ -1644,7 +1647,7 @@ Web::WebDriver::Response WebDriverConnection::element_click_impl(StringView elem
         // 6. If element is not disabled:
         if (!option_element.is_actually_disabled()) {
             // 1. Fire an input event at parent node.
-            fire_an_event<Web::DOM::Event>(Web::HTML::EventNames::input, parent_node);
+            fire_an_event(EventInterface::Event, Web::HTML::EventNames::input, parent_node);
 
             // 2. Let previous selectedness be equal to element selectedness.
             auto previous_selectedness = Web::HTML::option_selectedness(option_element);
@@ -1661,15 +1664,15 @@ Web::WebDriver::Response WebDriverConnection::element_click_impl(StringView elem
 
             // 4. If previous selectedness is false, fire a change event at parent node.
             if (!previous_selectedness) {
-                fire_an_event<Web::DOM::Event>(Web::HTML::EventNames::change, parent_node);
+                fire_an_event(EventInterface::Event, Web::HTML::EventNames::change, parent_node);
             }
         }
 
         // 7. Fire a mouseUp event at parent node.
-        fire_an_event<Web::UIEvents::MouseEvent>(Web::UIEvents::EventNames::mouseup, parent_node);
+        fire_an_event(EventInterface::MouseEvent, Web::UIEvents::EventNames::mouseup, parent_node);
 
         // 8. Fire a click event at parent node.
-        fire_an_event<Web::UIEvents::MouseEvent>(Web::UIEvents::EventNames::click, parent_node);
+        fire_an_event(EventInterface::MouseEvent, Web::UIEvents::EventNames::click, parent_node);
 
         Web::HTML::queue_a_task(Web::HTML::Task::Source::Unspecified, nullptr, nullptr, GC::create_function(GC::Heap::the(), GC::captures(on_complete), [](auto& on_complete) {
             on_complete->function()(JsonValue {});

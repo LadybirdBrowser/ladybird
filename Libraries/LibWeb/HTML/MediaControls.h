@@ -44,9 +44,9 @@ private:
     GC::Ref<DOM::IDLEventListener> add_event_listener(JS::Realm&, DOM::EventTarget&, Utf16FlyString const& event_name, ListenOnce, Handler);
     template<CallableAs<bool, MediaControls&> Handler>
     GC::Ref<DOM::IDLEventListener> add_event_listener(JS::Realm&, DOM::EventTarget&, Utf16FlyString const& event_name, Handler);
-    template<CallableAs<bool, MediaControls&, UIEvents::MouseEvent const&> Handler>
+    template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
     GC::Ref<DOM::IDLEventListener> add_event_listener(JS::Realm&, DOM::EventTarget&, Utf16FlyString const& event_name, Handler);
-    template<CallableAs<bool, MediaControls&, UIEvents::MouseEvent const&> Handler>
+    template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
     GC::Ref<DOM::IDLEventListener> add_event_listener(JS::Realm&, DOM::EventTarget&, Utf16FlyString const& event_name, ListenOnce, Handler);
 
     void remove_event_listeners();

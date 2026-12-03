@@ -20,7 +20,7 @@ use libjs_rust::api::{Trace, Vm};
 use super::ui_event::UIEventInit;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::event_target::CppEvent;
+use crate::bindings::event_target::{CppEvent, UIEventKind};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::{CallContext, WebIdlResult};
@@ -71,6 +71,7 @@ impl CompositionEvent {
             ui.parent.composed,
             ui.view,
             ui.detail,
+            UIEventKind::UIEvent,
         );
         Ok(Self::create(cx.vm(), event, event_init_dict.data))
     }

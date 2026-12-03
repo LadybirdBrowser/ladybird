@@ -69,7 +69,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn web_bindings_set_has_pending_activity(realm: *mut c_void, event_target: *mut c_void, has_pending_activity: bool);
     fn web_bindings_set_event_owner(event: *mut c_void, interface_name: u16, owner: *mut c_void);
-    fn web_bindings_set_mouse_event_owner(event: *mut c_void, interface_name: u16, owner: *mut c_void);
     fn web_bindings_create_rust_ui_event(
         realm: *mut c_void,
         r#type: usize,
@@ -78,6 +77,7 @@ unsafe extern "C" {
         composed: bool,
         view: *mut c_void,
         detail: i32,
+        kind: UIEventKind,
     ) -> *mut c_void;
     fn web_bindings_set_ui_event_owner(
         event: *mut c_void,
@@ -86,6 +86,8 @@ unsafe extern "C" {
         which: Option<unsafe extern "C" fn(owner: &InterfaceCell) -> u32>,
     );
     fn web_bindings_ui_event_set_view(event: *mut c_void, view: *mut c_void);
+    fn web_bindings_ui_event_set_view_and_detail(event: *mut c_void, view: *mut c_void, detail: i32);
+    fn web_bindings_event_set_target(event: *mut c_void, target: *mut c_void);
     fn web_bindings_event_related_target(event: *mut c_void) -> *mut c_void;
     fn web_bindings_event_set_related_target(event: *mut c_void, related_target: *mut c_void);
     fn web_bindings_event_set_is_trusted(event: *mut c_void, is_trusted: bool);
@@ -103,6 +105,16 @@ unsafe extern "C" {
     fn web_bindings_event_cancelable(event: *mut c_void) -> bool;
     fn web_bindings_initialize_event(event: *mut c_void, r#type: usize, bubbles: bool, cancelable: bool);
     fn web_bindings_event_retarget_against_current_target(event: *mut c_void, object: *mut c_void) -> *mut c_void;
+}
+
+/// The kind of a RustUIEvent, by which C++ tells mouse and pointer events apart, Bindings::RustUIEvent::Kind.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+#[allow(clippy::enum_variant_names, reason = "the variants are the names of the interfaces")]
+pub(crate) enum UIEventKind {
+    UIEvent,
+    MouseEvent,
+    PointerEvent,
 }
 
 /// The EventTarget that an object owns.
@@ -328,6 +340,7 @@ impl CppEvent {
         composed: bool,
         view: Option<CppInterface>,
         detail: i32,
+        kind: UIEventKind,
     ) -> Self {
         // SAFETY: The realm and the view are live, the type is lent for the call, and LibWeb returns a live event.
         Self(unsafe {
@@ -339,6 +352,7 @@ impl CppEvent {
                 composed,
                 view.map_or(core::ptr::null_mut(), |view| view.wrapper().as_ptr().cast()),
                 detail,
+                kind,
             ))
         })
     }
@@ -371,12 +385,30 @@ impl CppEvent {
         }
     }
 
+    /// Sets the view and the detail of the UIEvent.
+    ///
     /// # Safety
     ///
-    /// This event must be a RustMouseEvent.
-    pub(crate) unsafe fn set_mouse_event_owner<T: Interface>(&self, owner: Ref<T>) {
-        // SAFETY: The RustMouseEvent and its owner are live.
-        unsafe { web_bindings_set_mouse_event_owner(self.as_ptr(), T::INTERFACE_NAME, cell_into_abi(owner)) };
+    /// This event must be a RustUIEvent.
+    pub(crate) unsafe fn set_ui_event_view_and_detail(&self, view: Option<CppInterface>, detail: i32) {
+        // SAFETY: The RustUIEvent and the view are live.
+        unsafe {
+            web_bindings_ui_event_set_view_and_detail(
+                self.as_ptr(),
+                view.map_or(core::ptr::null_mut(), |view| view.wrapper().as_ptr().cast()),
+                detail,
+            );
+        }
+    }
+
+    /// Sets the target of the event.
+    ///
+    /// # Safety
+    ///
+    /// `target` must be a live EventTarget or null.
+    pub(crate) unsafe fn set_target(&self, target: *mut c_void) {
+        // SAFETY: The event is live, and the caller passes a live EventTarget or null.
+        unsafe { web_bindings_event_set_target(self.as_ptr(), target) };
     }
 
     pub(crate) fn as_ptr(&self) -> *mut c_void {

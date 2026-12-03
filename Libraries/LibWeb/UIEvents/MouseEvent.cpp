@@ -1,330 +1,278 @@
 /*
  * Copyright (c) 2020, the SerenityOS developers.
  * Copyright (c) 2022, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
-#include <LibWeb/Bindings/MouseEvent.h>
+#include <LibJS/HostClassBuilder.h>
+#include <LibJS/Runtime/VM.h>
+#include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/DOM/Node.h>
-#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
+#include <LibWeb/UIEvents/PointerTypes.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
 
 namespace Web::UIEvents {
 
-GC_DEFINE_ALLOCATOR(MouseEvent);
-
-// INTEROP: The legacy mouse endpoints use the current dispatch targets, reversing direction for exit events.
-GC::Ptr<DOM::Node> MouseEvent::from_element() const
-{
-    auto endpoint = type().is_one_of(EventNames::mouseout, EventNames::mouseleave) ? target() : related_target();
-    return as_if<DOM::Node>(endpoint.ptr());
-}
-
-GC::Ptr<DOM::Node> MouseEvent::to_element() const
-{
-    auto endpoint = type().is_one_of(EventNames::mouseout, EventNames::mouseleave) ? related_target() : target();
-    return as_if<DOM::Node>(endpoint.ptr());
-}
-
-MouseEvent::MouseEvent(FlyString const& event_name, MouseEventOptions const& options, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-    : UIEvent(event_name, time_stamp)
-    , m_screen_x(options.screen_x)
-    , m_screen_y(options.screen_y)
-    , m_page_x(page_x)
-    , m_page_y(page_y)
-    , m_client_x(options.client_x)
-    , m_client_y(options.client_y)
-    , m_offset_x(offset_x)
-    , m_offset_y(offset_y)
-    , m_ctrl_key(options.ctrl_key)
-    , m_shift_key(options.shift_key)
-    , m_alt_key(options.alt_key)
-    , m_meta_key(options.meta_key)
-    , m_modifier_alt_graph(options.modifier_alt_graph)
-    , m_modifier_caps_lock(options.modifier_caps_lock)
-    , m_modifier_fn(options.modifier_fn)
-    , m_modifier_fn_lock(options.modifier_fn_lock)
-    , m_modifier_hyper(options.modifier_hyper)
-    , m_modifier_num_lock(options.modifier_num_lock)
-    , m_modifier_scroll_lock(options.modifier_scroll_lock)
-    , m_modifier_super(options.modifier_super)
-    , m_modifier_symbol(options.modifier_symbol)
-    , m_modifier_symbol_lock(options.modifier_symbol_lock)
-    , m_movement_x(options.movement_x)
-    , m_movement_y(options.movement_y)
-    , m_button(options.button)
-    , m_buttons(options.buttons)
-{
-    set_bubbles(options.bubbles);
-    set_cancelable(options.cancelable);
-    set_composed(options.composed);
-    m_view = options.view;
-    m_detail = options.detail;
-    set_related_target(options.related_target);
-}
-
-MouseEvent::MouseEvent(Utf16FlyString const& event_name, MouseEventOptions const& options, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-    : UIEvent(event_name, time_stamp)
-    , m_screen_x(options.screen_x)
-    , m_screen_y(options.screen_y)
-    , m_page_x(page_x)
-    , m_page_y(page_y)
-    , m_client_x(options.client_x)
-    , m_client_y(options.client_y)
-    , m_offset_x(offset_x)
-    , m_offset_y(offset_y)
-    , m_ctrl_key(options.ctrl_key)
-    , m_shift_key(options.shift_key)
-    , m_alt_key(options.alt_key)
-    , m_meta_key(options.meta_key)
-    , m_modifier_alt_graph(options.modifier_alt_graph)
-    , m_modifier_caps_lock(options.modifier_caps_lock)
-    , m_modifier_fn(options.modifier_fn)
-    , m_modifier_fn_lock(options.modifier_fn_lock)
-    , m_modifier_hyper(options.modifier_hyper)
-    , m_modifier_num_lock(options.modifier_num_lock)
-    , m_modifier_scroll_lock(options.modifier_scroll_lock)
-    , m_modifier_super(options.modifier_super)
-    , m_modifier_symbol(options.modifier_symbol)
-    , m_modifier_symbol_lock(options.modifier_symbol_lock)
-    , m_movement_x(options.movement_x)
-    , m_movement_y(options.movement_y)
-    , m_button(options.button)
-    , m_buttons(options.buttons)
-{
-    set_bubbles(options.bubbles);
-    set_cancelable(options.cancelable);
-    set_composed(options.composed);
-    m_view = options.view;
-    m_detail = options.detail;
-    set_related_target(options.related_target);
-}
-
-MouseEvent::~MouseEvent() = default;
-
-void MouseEvent::visit_edges(GC::Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-}
-
-bool MouseEvent::get_modifier_state(Utf16FlyString const& key_arg) const
-{
-    if (key_arg == "Control"_utf16_fly_string)
-        return m_ctrl_key;
-    if (key_arg == "Shift"_utf16_fly_string)
-        return m_shift_key;
-    if (key_arg == "Alt"_utf16_fly_string)
-        return m_alt_key;
-    if (key_arg == "Meta"_utf16_fly_string)
-        return m_meta_key;
-    if (key_arg == "AltGraph"_utf16_fly_string)
-        return m_modifier_alt_graph;
-    if (key_arg == "CapsLock"_utf16_fly_string)
-        return m_modifier_caps_lock;
-    if (key_arg == "Fn"_utf16_fly_string)
-        return m_modifier_fn;
-    if (key_arg == "FnLock"_utf16_fly_string)
-        return m_modifier_fn_lock;
-    if (key_arg == "Hyper"_utf16_fly_string)
-        return m_modifier_hyper;
-    if (key_arg == "NumLock"_utf16_fly_string)
-        return m_modifier_num_lock;
-    if (key_arg == "ScrollLock"_utf16_fly_string)
-        return m_modifier_scroll_lock;
-    if (key_arg == "Super"_utf16_fly_string)
-        return m_modifier_super;
-    if (key_arg == "Symbol"_utf16_fly_string)
-        return m_modifier_symbol;
-    if (key_arg == "SymbolLock"_utf16_fly_string)
-        return m_modifier_symbol_lock;
-    return false;
-}
-
-// https://w3c.github.io/uievents/#dom-mouseevent-initmouseevent
-void MouseEvent::init_mouse_event(Utf16FlyString const& type, bool bubbles, bool cancelable, GC::Ptr<HTML::WindowProxy> view, WebIDL::Long detail, WebIDL::Long screen_x, WebIDL::Long screen_y, WebIDL::Long client_x, WebIDL::Long client_y, bool ctrl_key, bool alt_key, bool shift_key, bool meta_key, WebIDL::Short button, GC::Ptr<DOM::EventTarget> related_target)
-{
-    // Initializes attributes of a MouseEvent object. This method has the same behavior as UIEvent.initUIEvent().
-
-    // 1. If this’s dispatch flag is set, then return.
-    if (dispatched())
-        return;
-
-    // 2. Initialize this with type, bubbles, and cancelable.
-    initialize_event(type, bubbles, cancelable);
-
-    // Implementation Defined: Initialise other values.
-    m_view = view;
-    m_detail = detail;
-    m_screen_x = screen_x;
-    m_screen_y = screen_y;
-    m_client_x = client_x;
-    m_client_y = client_y;
-    m_ctrl_key = ctrl_key;
-    m_shift_key = shift_key;
-    m_alt_key = alt_key;
-    m_meta_key = meta_key;
-    m_button = button;
-    set_related_target(related_target);
-}
-
-GC::Ref<MouseEvent> MouseEvent::create(
-    FlyString const& event_name, MouseEventOptions const& options,
-    double page_x, double page_y, double offset_x, double offset_y,
-    HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    return GC::Heap::the().allocate<MouseEvent>(event_name, options, page_x, page_y, offset_x, offset_y, time_stamp);
-}
-
-GC::Ref<MouseEvent> MouseEvent::create(Utf16FlyString const& event_name, MouseEventOptions const& options, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    return GC::Heap::the().allocate<MouseEvent>(event_name, options, page_x, page_y, offset_x, offset_y, time_stamp);
-}
-
-MouseEventOptions mouse_event_options_from_bindings(Bindings::MouseEventInit const& event_init)
-{
-    MouseEventOptions options;
-    options.bubbles = event_init.bubbles;
-    options.cancelable = event_init.cancelable;
-    options.composed = event_init.composed;
-    options.view = event_init.view;
-    options.detail = event_init.detail;
-    options.ctrl_key = event_init.ctrl_key;
-    options.shift_key = event_init.shift_key;
-    options.alt_key = event_init.alt_key;
-    options.meta_key = event_init.meta_key;
-    options.modifier_alt_graph = event_init.modifier_alt_graph;
-    options.modifier_caps_lock = event_init.modifier_caps_lock;
-    options.modifier_fn = event_init.modifier_fn;
-    options.modifier_fn_lock = event_init.modifier_fn_lock;
-    options.modifier_hyper = event_init.modifier_hyper;
-    options.modifier_num_lock = event_init.modifier_num_lock;
-    options.modifier_scroll_lock = event_init.modifier_scroll_lock;
-    options.modifier_super = event_init.modifier_super;
-    options.modifier_symbol = event_init.modifier_symbol;
-    options.modifier_symbol_lock = event_init.modifier_symbol_lock;
-    options.screen_x = event_init.screen_x;
-    options.screen_y = event_init.screen_y;
-    options.client_x = event_init.client_x;
-    options.client_y = event_init.client_y;
-    options.movement_x = event_init.movement_x;
-    options.movement_y = event_init.movement_y;
-    options.button = event_init.button;
-    options.buttons = event_init.buttons;
-    options.related_target = event_init.related_target;
-    return options;
-}
-
-WebIDL::ExceptionOr<GC::Ref<MouseEvent>> MouseEvent::create_for_constructor(FlyString const& event_name, Bindings::MouseEventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    // https://drafts.csswg.org/cssom-view/#dom-mouseevent-pagex
-    // For a newly constructed event, pageX/pageY default to clientX/clientY (scrollX/scrollY are 0).
-    // https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
-    // For a newly constructed event with no target, offsetX/offsetY default to clientX/clientY.
-    return create(event_name, mouse_event_options_from_bindings(event_init), event_init.client_x, event_init.client_y, event_init.client_x, event_init.client_y, time_stamp);
-}
-
-WebIDL::ExceptionOr<GC::Ref<MouseEvent>> MouseEvent::create_for_constructor(Utf16String const& event_name, Bindings::MouseEventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    return create(Utf16FlyString::from_utf16(event_name.utf16_view()), mouse_event_options_from_bindings(event_init), event_init.client_x, event_init.client_y, event_init.client_x, event_init.client_y, time_stamp);
-}
-
-GC::Ref<MouseEvent> MouseEvent::create_from_mouse_event(MouseEvent const& mouse_event, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    MouseEventOptions options;
-    options.screen_x = mouse_event.m_screen_x;
-    options.screen_y = mouse_event.m_screen_y;
-    options.client_x = mouse_event.m_client_x;
-    options.client_y = mouse_event.m_client_y;
-    options.movement_x = mouse_event.m_movement_x;
-    options.movement_y = mouse_event.m_movement_y;
-    options.button = mouse_event.m_button;
-    options.buttons = mouse_event.m_buttons;
-    options.related_target = mouse_event.related_target();
-    options.ctrl_key = mouse_event.m_ctrl_key;
-    options.shift_key = mouse_event.m_shift_key;
-    options.alt_key = mouse_event.m_alt_key;
-    options.meta_key = mouse_event.m_meta_key;
-    options.modifier_alt_graph = mouse_event.m_modifier_alt_graph;
-    options.modifier_caps_lock = mouse_event.m_modifier_caps_lock;
-    options.modifier_fn = mouse_event.m_modifier_fn;
-    options.modifier_fn_lock = mouse_event.m_modifier_fn_lock;
-    options.modifier_hyper = mouse_event.m_modifier_hyper;
-    options.modifier_num_lock = mouse_event.m_modifier_num_lock;
-    options.modifier_scroll_lock = mouse_event.m_modifier_scroll_lock;
-    options.modifier_super = mouse_event.m_modifier_super;
-    options.modifier_symbol = mouse_event.m_modifier_symbol;
-    options.modifier_symbol_lock = mouse_event.m_modifier_symbol_lock;
-    options.view = mouse_event.view();
-    options.detail = mouse_event.detail();
-    return create(mouse_event.type(), options, mouse_event.m_page_x, mouse_event.m_page_y, mouse_event.m_offset_x, mouse_event.m_offset_y, time_stamp);
-}
-
-WebIDL::ExceptionOr<GC::Ref<MouseEvent>> MouseEvent::create_from_platform_event(JS::Object const& relevant_global_object, GC::Ptr<HTML::WindowProxy> window_proxy, FlyString const& event_name, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, Optional<CSSPixelPoint> movement, unsigned button, unsigned buttons, unsigned modifiers, int detail)
-{
-    MouseEventOptions event_options;
-    event_options.detail = detail;
-    event_options.ctrl_key = modifiers & Mod_Ctrl;
-    event_options.shift_key = modifiers & Mod_Shift;
-    event_options.alt_key = modifiers & Mod_Alt;
-    event_options.meta_key = modifiers & Mod_Super;
-    event_options.screen_x = screen.x().to_double();
-    event_options.screen_y = screen.y().to_double();
-    event_options.client_x = client.x().to_double();
-    event_options.client_y = client.y().to_double();
-    event_options.view = window_proxy;
-    if (movement.has_value()) {
-        event_options.movement_x = movement.value().x().to_double();
-        event_options.movement_y = movement.value().y().to_double();
-    }
-    event_options.button = mouse_button_to_button_code(static_cast<MouseButton>(button));
-    event_options.buttons = buttons;
-    auto event = MouseEvent::create(event_name, event_options, page.x().to_double(), page.y().to_double(), offset.x().to_double(), offset.y().to_double(), HighResolutionTime::current_high_resolution_time(relevant_global_object));
-    event->set_bubbles(true);
-    event->set_cancelable(true);
-    event->set_composed(true);
-    return event;
-}
-
-WebIDL::ExceptionOr<GC::Ref<MouseEvent>> MouseEvent::create_from_platform_event(JS::Object const& relevant_global_object, GC::Ptr<HTML::WindowProxy> window_proxy, Utf16FlyString const& event_name, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, Optional<CSSPixelPoint> movement, unsigned button, unsigned buttons, unsigned modifiers, int detail)
-{
-    MouseEventOptions event_options;
-    event_options.ctrl_key = modifiers & Mod_Ctrl;
-    event_options.shift_key = modifiers & Mod_Shift;
-    event_options.alt_key = modifiers & Mod_Alt;
-    event_options.meta_key = modifiers & Mod_Super;
-    event_options.screen_x = screen.x().to_double();
-    event_options.screen_y = screen.y().to_double();
-    event_options.client_x = client.x().to_double();
-    event_options.client_y = client.y().to_double();
-    event_options.view = window_proxy;
-    event_options.button = mouse_button_to_button_code(static_cast<MouseButton>(button));
-    event_options.buttons = buttons;
-    event_options.detail = detail;
-    if (movement.has_value()) {
-        event_options.movement_x = movement->x().to_double();
-        event_options.movement_y = movement->y().to_double();
-    }
-    auto event = MouseEvent::create(event_name, event_options, page.x().to_double(), page.y().to_double(), offset.x().to_double(), offset.y().to_double(), HighResolutionTime::current_high_resolution_time(relevant_global_object));
-    event->set_bubbles(true);
-    event->set_cancelable(true);
-    event->set_composed(true);
-    return event;
-}
+// The state of a PointerEvent other than its MouseEvent and its pointerType (Bindings/Rust/src/ui_events/pointer_event.rs).
+struct PointerEventData {
+    WebIDL::Long pointer_id;
+    double width;
+    double height;
+    float pressure;
+    float tangential_pressure;
+    WebIDL::Long tilt_x;
+    WebIDL::Long tilt_y;
+    WebIDL::Long twist;
+    double altitude_angle;
+    double azimuth_angle;
+    bool is_primary;
+    WebIDL::Long persistent_device_id;
+};
 
 extern "C" {
-MouseEvent const* web_ui_events_mouse_event_from_event(DOM::Event const*);
 
-MouseEvent const* web_ui_events_mouse_event_from_event(DOM::Event const* event)
-{
-    return as_if<MouseEvent>(event);
+// Defined in Bindings/Rust/src/ui_events/mouse_event.rs, pointer_event.rs and wheel_event.rs.
+void web_ui_events_initialize_mouse_event(JSVM*, DOM::Event*, MouseEventData const*);
+void web_ui_events_initialize_mouse_event_from_mouse_event(JSVM*, DOM::Event*, Bindings::RustInterfaceCell const* original);
+void web_ui_events_mouse_event_attributes(Bindings::RustInterfaceCell const*, MouseEventData*);
+void web_ui_events_mouse_event_set_offset(Bindings::RustInterfaceCell*, double offset_x, double offset_y);
+void web_ui_events_initialize_pointer_event(JSVM*, DOM::Event*, DOM::Event* coalesced_event, MouseEventData const*, PointerEventData const*, size_t pointer_type);
+size_t web_ui_events_pointer_event_pointer_type(Bindings::RustInterfaceCell const*);
+void web_ui_events_pointer_event_set_target_of_coalesced_events(Bindings::RustInterfaceCell const*, DOM::EventTarget*);
+void web_ui_events_initialize_wheel_event(JSVM*, DOM::Event*, MouseEventData const*, double delta_x, double delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y);
+
+// Called by Bindings/Rust/src/ui_events/mouse_event.rs and pointer_event.rs.
+DOM::Node* web_ui_events_mouse_event_legacy_endpoint(DOM::Event const*, bool to_element);
+bool web_ui_events_is_mouse_event(DOM::Event const*);
+Bindings::RustInterfaceCell* web_ui_events_pointer_event_of_event(DOM::Event const*);
 }
+
+static JSVM* vm()
+{
+    return JS::HostABI::vm_to_abi(JS::VM::the());
+}
+
+static GC::Ref<Bindings::RustUIEvent> create_event(Utf16FlyString const& type, MouseEventOptions const& options, HighResolutionTime::DOMHighResTimeStamp time_stamp, Bindings::RustUIEvent::Kind kind)
+{
+    UIEventInit event_init;
+    event_init.bubbles = options.bubbles;
+    event_init.cancelable = options.cancelable;
+    event_init.composed = options.composed;
+    event_init.view = options.view;
+    event_init.detail = options.detail;
+    auto event = Bindings::RustUIEvent::create(type, event_init, time_stamp, kind);
+    event->set_related_target(options.related_target);
+    return event;
+}
+
+GC::Ref<DOM::Event> create_event_for_mouse_event(Utf16FlyString const& type, MouseEventOptions const& options, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+{
+    return create_event(type, options, time_stamp, Bindings::RustUIEvent::Kind::MouseEvent);
+}
+
+MouseEventData mouse_event_data(MouseEventOptions const& options, double page_x, double page_y, double offset_x, double offset_y)
+{
+    u16 modifiers = 0;
+    if (options.ctrl_key)
+        modifiers |= MouseEventData::Ctrl;
+    if (options.shift_key)
+        modifiers |= MouseEventData::Shift;
+    if (options.alt_key)
+        modifiers |= MouseEventData::Alt;
+    if (options.meta_key)
+        modifiers |= MouseEventData::Meta;
+    return {
+        .screen_x = options.screen_x,
+        .screen_y = options.screen_y,
+        .page_x = page_x,
+        .page_y = page_y,
+        .client_x = options.client_x,
+        .client_y = options.client_y,
+        .offset_x = offset_x,
+        .offset_y = offset_y,
+        .movement_x = options.movement_x,
+        .movement_y = options.movement_y,
+        .button = options.button,
+        .buttons = options.buttons,
+        .modifiers = modifiers,
+    };
+}
+
+static void set_options_from_platform_event(MouseEventOptions& options, GC::Ptr<HTML::WindowProxy> window_proxy, CSSPixelPoint screen, CSSPixelPoint client, Optional<CSSPixelPoint> movement, unsigned buttons, unsigned modifiers, int detail)
+{
+    options.bubbles = true;
+    options.cancelable = true;
+    options.composed = true;
+    options.view = window_proxy;
+    options.detail = detail;
+    options.ctrl_key = modifiers & Mod_Ctrl;
+    options.shift_key = modifiers & Mod_Shift;
+    options.alt_key = modifiers & Mod_Alt;
+    options.meta_key = modifiers & Mod_Super;
+    options.screen_x = screen.x().to_double();
+    options.screen_y = screen.y().to_double();
+    options.client_x = client.x().to_double();
+    options.client_y = client.y().to_double();
+    if (movement.has_value()) {
+        options.movement_x = movement->x().to_double();
+        options.movement_y = movement->y().to_double();
+    }
+    options.buttons = buttons;
+}
+
+GC::Ref<DOM::Event> create_mouse_event(Utf16FlyString const& type, MouseEventOptions const& options, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+{
+    auto event = create_event_for_mouse_event(type, options, time_stamp);
+    auto data = mouse_event_data(options, page_x, page_y, offset_x, offset_y);
+    web_ui_events_initialize_mouse_event(vm(), event.ptr(), &data);
+    return event;
+}
+
+GC::Ref<DOM::Event> create_mouse_event_from_platform_event(JS::Object const& relevant_global_object, GC::Ptr<HTML::WindowProxy> window_proxy, Utf16FlyString const& type, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, Optional<CSSPixelPoint> movement, unsigned button, unsigned buttons, unsigned modifiers, int detail)
+{
+    MouseEventOptions options;
+    set_options_from_platform_event(options, window_proxy, screen, client, movement, buttons, modifiers, detail);
+    options.button = mouse_button_to_button_code(static_cast<MouseButton>(button));
+    return create_mouse_event(type, options, page.x().to_double(), page.y().to_double(), offset.x().to_double(), offset.y().to_double(), HighResolutionTime::current_high_resolution_time(relevant_global_object));
+}
+
+GC::Ref<DOM::Event> create_mouse_event_from_mouse_event(DOM::Event const& mouse_event, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+{
+    auto const& original = as<Bindings::RustUIEvent>(mouse_event);
+    MouseEventOptions options;
+    options.view = original.view();
+    options.detail = original.detail();
+    options.related_target = original.related_target();
+    auto event = create_event_for_mouse_event(original.type(), options, time_stamp);
+    web_ui_events_initialize_mouse_event_from_mouse_event(vm(), event.ptr(), original.owner());
+    return event;
+}
+
+Optional<MouseEventData> mouse_event_attributes(DOM::Event const& event)
+{
+    if (!event.is_mouse_event())
+        return {};
+    MouseEventData data;
+    web_ui_events_mouse_event_attributes(as<Bindings::RustUIEvent>(event).owner(), &data);
+    return data;
+}
+
+void set_mouse_event_offset(DOM::Event& event, double offset_x, double offset_y)
+{
+    web_ui_events_mouse_event_set_offset(as<Bindings::RustUIEvent>(event).owner(), offset_x, offset_y);
+}
+
+static GC::Ref<DOM::Event> create_pointer_event(Utf16FlyString const& type, PointerEventOptions const& options, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp time_stamp, bool with_coalesced_event)
+{
+    auto event = create_event(type, options, time_stamp, Bindings::RustUIEvent::Kind::PointerEvent);
+    // https://w3c.github.io/pointerevents/#coalesced-events
+    // For trusted pointermove and pointerrawupdate events, the list is a sequence of all PointerEvents that were
+    // coalesced into this event. [...] As a result, the coalesced events lists for these events always contain at
+    // least one event. For all other trusted event types, it is an empty list.
+    // NB: We do not coalesce platform events, so the only coalesced event is a copy of the dispatched event itself.
+    GC::Ptr<Bindings::RustUIEvent> coalesced_event;
+    if (with_coalesced_event && (type == EventNames::pointermove || type == EventNames::pointerrawupdate)) {
+        auto coalesced_options = options;
+        coalesced_options.bubbles = false;
+        coalesced_options.cancelable = false;
+        coalesced_event = create_event(type, coalesced_options, time_stamp, Bindings::RustUIEvent::Kind::PointerEvent);
+    }
+    auto mouse_data = mouse_event_data(options, page_x, page_y, offset_x, offset_y);
+    PointerEventData data {
+        .pointer_id = options.pointer_id,
+        .width = options.width,
+        .height = options.height,
+        .pressure = options.pressure,
+        .tangential_pressure = options.tangential_pressure,
+        .tilt_x = options.tilt_x,
+        .tilt_y = options.tilt_y,
+        .twist = options.twist,
+        .altitude_angle = options.altitude_angle,
+        .azimuth_angle = options.azimuth_angle,
+        .is_primary = options.is_primary,
+        .persistent_device_id = 0,
+    };
+    web_ui_events_initialize_pointer_event(vm(), event.ptr(), coalesced_event.ptr(), &mouse_data, &data, options.pointer_type.raw_identity());
+    return event;
+}
+
+GC::Ref<DOM::Event> create_pointer_event(Utf16FlyString const& type, PointerEventOptions const& options, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+{
+    return create_pointer_event(type, options, page_x, page_y, offset_x, offset_y, time_stamp, false);
+}
+
+GC::Ref<DOM::Event> create_pointer_event_with_coalesced_events(Utf16FlyString const& type, PointerEventOptions const& options, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+{
+    return create_pointer_event(type, options, page_x, page_y, offset_x, offset_y, time_stamp, true);
+}
+
+GC::Ref<DOM::Event> create_pointer_event_from_platform_event(JS::Object const& relevant_global_object, GC::Ptr<HTML::WindowProxy> window_proxy, Utf16FlyString const& type, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, Optional<CSSPixelPoint> movement, unsigned button, unsigned buttons, unsigned modifiers, int detail)
+{
+    PointerEventOptions options;
+    set_options_from_platform_event(options, window_proxy, screen, client, movement, buttons, modifiers, detail);
+    options.pointer_id = mouse_pointer_id;
+    options.pointer_type = PointerTypes::Mouse;
+    // https://w3c.github.io/pointerevents/#click
+    // For these events, all PointerEvent specific attributes (defined in this spec) other than pointerId and
+    // pointerType MUST have their default values.
+    if (type != EventNames::click && type != EventNames::auxclick && type != EventNames::contextmenu) {
+        options.is_primary = true;
+        options.pressure = type != EventNames::pointerup && buttons ? active_pressure_default_in_active_button_state : 0;
+    }
+    options.button = mouse_button_to_button_code(static_cast<MouseButton>(button));
+    return create_pointer_event(type, options, page.x().to_double(), page.y().to_double(), offset.x().to_double(), offset.y().to_double(), HighResolutionTime::current_high_resolution_time(relevant_global_object), true);
+}
+
+Optional<Utf16FlyString> pointer_event_pointer_type(DOM::Event const& event)
+{
+    auto* owner = event.rust_event_owner(Bindings::InterfaceName::PointerEvent);
+    if (!owner)
+        return {};
+    return Utf16FlyString::adopt_raw(web_ui_events_pointer_event_pointer_type(owner));
+}
+
+void set_target_of_coalesced_events(DOM::Event& event)
+{
+    auto* owner = event.rust_event_owner(Bindings::InterfaceName::PointerEvent);
+    VERIFY(owner);
+    web_ui_events_pointer_event_set_target_of_coalesced_events(owner, event.target().ptr());
+}
+
+GC::Ref<DOM::Event> create_wheel_event_from_platform_event(JS::Object const& relevant_global_object, GC::Ptr<HTML::WindowProxy> window_proxy, Utf16FlyString const& type, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, double delta_x, double delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y, unsigned button, unsigned buttons, unsigned modifiers, WheelEventIsCancelable is_cancelable)
+{
+    MouseEventOptions options;
+    set_options_from_platform_event(options, window_proxy, screen, client, {}, buttons, modifiers, 0);
+    options.cancelable = is_cancelable == WheelEventIsCancelable::Yes;
+    options.button = button;
+    auto event = create_event_for_mouse_event(type, options, HighResolutionTime::current_high_resolution_time(relevant_global_object));
+    auto data = mouse_event_data(options, page.x().to_double(), page.y().to_double(), offset.x().to_double(), offset.y().to_double());
+    web_ui_events_initialize_wheel_event(vm(), event.ptr(), &data, delta_x, delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y);
+    return event;
+}
+
+// INTEROP: The legacy mouse endpoints use the current dispatch targets, reversing direction for exit events.
+DOM::Node* web_ui_events_mouse_event_legacy_endpoint(DOM::Event const* event, bool to_element)
+{
+    bool is_exit_event = event->type().is_one_of(EventNames::mouseout, EventNames::mouseleave);
+    auto endpoint = is_exit_event != to_element ? event->target() : event->related_target();
+    return as_if<DOM::Node>(endpoint.ptr());
+}
+
+bool web_ui_events_is_mouse_event(DOM::Event const* event)
+{
+    return event->is_mouse_event();
+}
+
+Bindings::RustInterfaceCell* web_ui_events_pointer_event_of_event(DOM::Event const* event)
+{
+    return event->rust_event_owner(Bindings::InterfaceName::PointerEvent);
 }
 
 }

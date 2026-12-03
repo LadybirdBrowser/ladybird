@@ -50,7 +50,6 @@ public:
 
 protected:
     UIEvent(FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
-    UIEvent(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
     UIEvent(FlyString const& event_name, UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
     UIEvent(Utf16FlyString const& event_name, UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
 

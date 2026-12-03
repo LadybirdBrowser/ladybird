@@ -21,7 +21,7 @@ use crate::performance_timeline::performance_timeline::PerformanceTimeline;
 use crate::ui_events::input_event::CppInputEvent;
 use crate::ui_events::keyboard_event::KeyboardEvent;
 use crate::ui_events::mouse_event::is_mouse_event;
-use crate::ui_events::pointer_event::{CppPointerEvent, MOUSE_POINTER_ID};
+use crate::ui_events::pointer_event::{MOUSE_POINTER_ID, PointerEvent};
 
 unsafe extern "C" {
     fn web_event_timing_request_frame(window: *mut c_void);
@@ -287,8 +287,8 @@ fn compute_interaction_id(vm: &Vm, event: &CppEvent, window: &CppWindow) -> u64 
     // 1. Let pointerId be event's pointerId attribute value.
     // AD-HOC: We dispatch click and contextmenu events as MouseEvents rather than PointerEvents, so they have no
     //         pointerId. They come from the mouse, so they use the pointerId of the mouse instead.
-    let pointer_id = if let Some(pointer_event) = CppPointerEvent::from_event(event) {
-        pointer_event.pointer_id()
+    let pointer_id = if let Some(pointer_event) = PointerEvent::of_event(event) {
+        pointer_event.pointer_id_value()
     } else if is_mouse_event(event) {
         MOUSE_POINTER_ID
     } else {
@@ -430,7 +430,7 @@ fn finalize_event_timing(
     if r#type == "pointerdown" {
         // 1. Let pendingPointerDowns be relevantGlobal's pending pointer downs.
         // 2. Let pointerId be event's pointerId.
-        let pointer_id = CppPointerEvent::from_event(event).map_or(0, |pointer_event| pointer_event.pointer_id());
+        let pointer_id = PointerEvent::of_event(event).map_or(0, |pointer_event| pointer_event.pointer_id_value());
 
         // 3. If pendingPointerDowns[pointerId] exists:
         if let Some(previous_pointer_down_entry) = state.pending_pointer_down(pointer_id) {

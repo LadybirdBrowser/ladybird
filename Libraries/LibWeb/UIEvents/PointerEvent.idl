@@ -10,7 +10,7 @@ dictionary PointerEventInit : MouseEventInit {
     long twist = 0;
     double altitudeAngle;
     double azimuthAngle;
-    [FlyString] DOMString pointerType = "";
+    DOMString pointerType = "";
     boolean isPrimary = false;
     long persistentDeviceId = 0;
     sequence<PointerEvent> coalescedEvents = [];
@@ -18,7 +18,7 @@ dictionary PointerEventInit : MouseEventInit {
 };
 
 // https://w3c.github.io/pointerevents/#pointerevent-interface
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface PointerEvent : MouseEvent {
     constructor(DOMString type, optional PointerEventInit eventInitDict = {});
     readonly attribute long pointerId;

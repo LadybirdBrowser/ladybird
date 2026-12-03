@@ -8,9 +8,9 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Page/ElementResizeAction.h>
+#include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ResizeHandle.h>
 #include <LibWeb/UIEvents/EventNames.h>
-#include <LibWeb/UIEvents/PointerEvent.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
 
 namespace Web::Painting {
