@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::marker::MarkerVertex;
 use super::parser::{Input, Parser as Lexer};
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::ffi_support::{FfiUtf16View, OwnedBox};
@@ -391,7 +392,7 @@ impl ParsedPath {
     }
 
     /// The endpoints of the original SVG commands. An arc can become several curves in the graphics path.
-    pub(crate) fn vertices(&self) -> Vec<FloatPoint> {
+    pub(crate) fn vertices(&self) -> Vec<MarkerVertex> {
         // https://svgwg.org/svg2-draft/paths.html#ArcOutOfRangeParameters
         // If the endpoint (x, y) of the segment is identical to the current point (e.g., the endpoint of the
         // previous segment), then this is equivalent to omitting the elliptical arc segment entirely.
@@ -401,7 +402,7 @@ impl ParsedPath {
         vertices.extend(
             self.resolved_instructions()
                 .filter(has_vertex)
-                .map(|(_, _, end)| float_point(end)),
+                .map(|(_, _, end)| MarkerVertex::unoriented(float_point(end))),
         );
         vertices
     }

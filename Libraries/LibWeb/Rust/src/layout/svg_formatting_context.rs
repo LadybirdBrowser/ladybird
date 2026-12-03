@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::layout::used_transform;
+use crate::svg::marker::{MarkerVertex, line_direction};
 use libgfx_rust::{FloatPoint, FloatRect, FloatSize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -348,9 +349,11 @@ pub enum FfiSvgMarkerUnits {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C, u8)]
+#[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum FfiSvgMarkerOrientation {
     // The C++ bridge value-initializes marker facts to a fixed angle of zero.
     Angle { radians: f32 } = 0,
+    Auto,
 }
 
 impl Default for FfiSvgMarkerOrientation {
@@ -1750,12 +1753,19 @@ impl SvgShapeGeometry {
         attributes: &FfiSvgAttributeFacts,
         style: StyleValues<'_>,
         points: Option<&[FfiFloatPoint]>,
-    ) -> Vec<FloatPoint> {
+    ) -> Vec<MarkerVertex> {
         match attributes.geometry_kind {
             SVG_GEOMETRY_KIND_PATH => Self::svg_path_shape(style).map_or_else(Vec::new, |shape| {
                 shape.path.parsed().expect("a path() has parsed commands").vertices()
             }),
-            SVG_GEOMETRY_KIND_LINE => self.svg_line_points(attributes).into(),
+            SVG_GEOMETRY_KIND_LINE => {
+                let [start, end] = self.svg_line_points(attributes);
+                // https://svgwg.org/svg2-draft/paths.html#PathDirectionality
+                // If length of the entire path the segment belongs to is zero, then the direction at the
+                // start of the segment points in the same direction as the positive x-axis.
+                let direction = line_direction(start, end).unwrap_or(0.0);
+                [start, end].map(|point| MarkerVertex { point, direction }).into()
+            }
             SVG_GEOMETRY_KIND_POLYLINE | SVG_GEOMETRY_KIND_POLYGON => {
                 let Some(points) = points else {
                     return Vec::new();
@@ -1763,7 +1773,7 @@ impl SvgShapeGeometry {
 
                 let mut vertices: Vec<_> = points
                     .iter()
-                    .map(|point| FloatPoint { x: point.x, y: point.y })
+                    .map(|point| MarkerVertex::unoriented(FloatPoint { x: point.x, y: point.y }))
                     .collect();
 
                 if attributes.geometry_kind == SVG_GEOMETRY_KIND_POLYGON {
@@ -2151,17 +2161,19 @@ impl<'pass> SvgFormattingContext<'pass> {
         };
 
         let mut placements = Vec::new();
-        let mut place = |marker, vertex: FloatPoint| {
+        let mut place = |marker, vertex: MarkerVertex| {
             if let Some((marker, viewport_transform, orientation)) = marker {
                 // The axes of the temporary new user coordinate system are aligned according to the ‘orient’
                 // attribute on the ‘marker’ element.
-                // FIXME: Resolve 'auto' and 'auto-start-reverse' from the direction of the path at each vertex.
-                let FfiSvgMarkerOrientation::Angle { radians } = orientation;
+                let radians = match orientation {
+                    FfiSvgMarkerOrientation::Angle { radians } => radians,
+                    FfiSvgMarkerOrientation::Auto => vertex.direction as f32,
+                };
                 let rotation = libgfx_rust::rotation_matrix([0.0, 0.0, 1.0], radians).extract_2d_affine();
                 let viewport_transform = libgfx_rust::multiply_affine(rotation, viewport_transform);
                 placements.push(fragment_tree::SvgMarkerPlacement {
                     marker,
-                    viewport_to_host: libgfx_rust::translated_then_multiplied(vertex, viewport_transform),
+                    viewport_to_host: libgfx_rust::translated_then_multiplied(vertex.point, viewport_transform),
                 });
             }
         };
