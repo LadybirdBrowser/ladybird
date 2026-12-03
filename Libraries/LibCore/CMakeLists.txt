@@ -25,7 +25,6 @@ set(SOURCES
     SocketAddress.cpp
     StandardPaths.cpp
     StatsLog.cpp
-    SystemServerTakeover.cpp
     ThreadEventQueue.cpp
     Timer.cpp
     TimeZone.cpp
