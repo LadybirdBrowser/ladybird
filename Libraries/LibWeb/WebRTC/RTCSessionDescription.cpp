@@ -4,29 +4,18 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
+#include <LibJS/Runtime/VM.h>
 #include <LibWeb/WebRTC/RTCSessionDescription.h>
 
 namespace Web::WebRTC {
 
-GC_DEFINE_ALLOCATOR(RTCSessionDescription);
+// Declared in Bindings/Rust/src/web_rtc/rtc_session_description.rs.
+extern "C" RTCSessionDescription* web_rust_rtc_session_description_create(JSVM*, Bindings::RTCSdpType, FlatPtr sdp);
 
-GC::Ref<RTCSessionDescription> RTCSessionDescription::create(RTCSessionDescriptionInit const& init)
+GC::Ref<RTCSessionDescription> RTCSessionDescription::create(Bindings::RTCSdpType type, Utf16String sdp)
 {
-    return GC::Heap::the().allocate<RTCSessionDescription>(init.type, init.sdp);
+    return *web_rust_rtc_session_description_create(JS::HostABI::vm_to_abi(JS::VM::the()), type, move(sdp).into_raw());
 }
-
-WebIDL::ExceptionOr<GC::Ref<RTCSessionDescription>> RTCSessionDescription::construct_impl(RTCSessionDescriptionInit const& init)
-{
-    return create(init);
-}
-
-RTCSessionDescription::RTCSessionDescription(Bindings::RTCSdpType type, Utf16String sdp)
-    : m_type(type)
-    , m_sdp(move(sdp))
-{
-}
-
-RTCSessionDescription::~RTCSessionDescription() = default;
 
 }
