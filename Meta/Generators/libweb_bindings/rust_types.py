@@ -88,6 +88,7 @@ RUNTIME_UNION_TYPES = {"ArrayBufferView": "ArrayBufferView", "BufferSource": "Bu
 SHARED_UNNAMED_UNIONS = {
     "DOMStringOrDOMStringSequence": "crate::bindings::conversions",
     "NodeOrDOMString": "crate::bindings::dom_node",
+    "TrustedScriptURLOrUSVString": "crate::trusted_types::trusted_script_url",
 }
 
 # The shared unions whose node members the bindings always hold as DomNode handles (see dom_node_handles()). The IDL

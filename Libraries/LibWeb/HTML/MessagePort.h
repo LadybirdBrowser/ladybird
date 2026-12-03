@@ -44,10 +44,6 @@ public:
 
     void enable();
 
-    void close();
-
-    void discard_pending_messages();
-
     // https://html.spec.whatwg.org/multipage/web-messaging.html#message-ports:transfer-steps
     // For the port of a new channel, whose data holder goes through the browser process to the thread of a worker. As
     // long as nobody took up the other end, it waits in this process, under the token.

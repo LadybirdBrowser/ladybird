@@ -30,8 +30,6 @@ void* web_rust_message_port_entangled_port(void* port);
 void web_rust_message_port_set_message_event_target(void* port, DOM::EventTarget*);
 JSCompletion web_rust_message_port_post_message(JSVM*, void* realm, void* port, JSValue message, JSObject* const* transfer, size_t count);
 void web_rust_message_port_enable(JSVM*, void* port);
-void web_rust_message_port_close(void* port);
-void web_rust_message_port_discard_pending_messages(void* port);
 size_t web_rust_message_port_pending_outgoing_message_count(void* port);
 void web_rust_message_port_fail_next_transfer_for_testing(void* port);
 void web_rust_message_port_disentangle_ports_of_realm(JSVM*, void* realm);
@@ -107,16 +105,6 @@ WebIDL::ExceptionOr<void> MessagePort::post_message(JS::Realm& realm, JS::Value 
 void MessagePort::enable()
 {
     web_rust_message_port_enable(vm_abi(), this);
-}
-
-void MessagePort::close()
-{
-    web_rust_message_port_close(this);
-}
-
-void MessagePort::discard_pending_messages()
-{
-    web_rust_message_port_discard_pending_messages(this);
 }
 
 WebIDL::ExceptionOr<MessagePort::TransferredToWorker> MessagePort::transfer_to_worker(JS::Realm& realm, WorkerMayBeInOtherProcess worker_may_be_in_other_process)

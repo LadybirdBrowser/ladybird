@@ -1,11 +1,11 @@
 // https://html.spec.whatwg.org/multipage/workers.html#worker
-[Exposed=(Window,DedicatedWorker,SharedWorker)]
+[Exposed=(Window,DedicatedWorker,SharedWorker), ImplementedIn=Rust]
 interface Worker : EventTarget {
     constructor((TrustedScriptURL or USVString) scriptURL, optional WorkerOptions options = {});
 
     undefined terminate();
-    [NeedsCallerRealm] undefined postMessage(any message, sequence<object> transfer);
-    [NeedsCallerRealm] undefined postMessage(any message, optional StructuredSerializeOptions options = {});
+    [NeedsCallerRealm, ImplementedAs=post_message] undefined postMessage(any message, sequence<object> transfer);
+    [NeedsCallerRealm, ImplementedAs=post_message_with_options] undefined postMessage(any message, optional StructuredSerializeOptions options = {});
 
     attribute EventHandler onmessage;
     attribute EventHandler onmessageerror;
