@@ -38,7 +38,7 @@ void CrashReport::set_sandbox_is_disabled(DisableSandbox disable_sandbox)
 
 // A record keeps a description of the build that wrote it after its last frame, where the crash handler never writes,
 // as its length followed by its text.
-static constexpr off_t build_description_offset = sizeof(ReportHeader) + maximum_frames * sizeof(ReportFrame);
+static constexpr u64 build_description_offset = sizeof(ReportHeader) + maximum_frames * sizeof(ReportFrame);
 static constexpr size_t maximum_build_description_length = 16 * KiB;
 
 ErrorOr<NonnullOwnPtr<CrashReport>> CrashReport::create(ProcessType process_type)
@@ -89,6 +89,35 @@ static StringView signal_name(int signal)
     }
 }
 
+// A process that was interrupted, asked to stop or killed did not crash.
+static bool is_crash(int wait_status)
+{
+    if (WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0)
+        return false;
+    return !WIFSIGNALED(wait_status) || (WTERMSIG(wait_status) != SIGINT && WTERMSIG(wait_status) != SIGTERM && WTERMSIG(wait_status) != SIGKILL);
+}
+
+static void append_termination(StringBuilder& builder, int wait_status)
+{
+    if (WIFSIGNALED(wait_status))
+        builder.appendff("Termination signal: {}\nTermination signal number: {}\n", signal_name(WTERMSIG(wait_status)), WTERMSIG(wait_status));
+    else if (WIFEXITED(wait_status))
+        builder.appendff("Exit code: {}\n", WEXITSTATUS(wait_status));
+}
+
+static void append_captured_reason(StringBuilder& builder, ReportHeader const& header)
+{
+    if (header.signal)
+        builder.appendff("Captured signal: {}\nCaptured signal number: {}\nSignal code: {}\n", signal_name(header.signal), header.signal, header.code);
+}
+
+Optional<int> CrashReport::exit_status_of_recorded_crash(ReportHeader const& header)
+{
+    if (!header.signal)
+        return {};
+    return header.signal;
+}
+
 static void append_system_description(StringBuilder& builder)
 {
     append_system_for_report(builder, describe_system_for_report());
@@ -104,38 +133,35 @@ ByteString CrashReport::describe_current_build(ProcessType process_type)
     return builder.to_byte_string();
 }
 
+static bool read_record(Core::File& file, void* data, size_t size, u64 offset)
+{
+    if (file.seek(static_cast<i64>(offset), SeekMode::SetPosition).is_error())
+        return false;
+    return !file.read_until_filled({ data, size }).is_error();
+}
+
 ErrorOr<void> CrashReport::record_build_description(StringView description)
 {
     if (description.length() > maximum_build_description_length)
         return Error::from_string_literal("The build description is too long to record");
 
     u32 length = description.length();
-    auto record = TRY(ByteBuffer::create_uninitialized(sizeof(length) + description.length()));
-    ReadonlyBytes { &length, sizeof(length) }.copy_to(record.bytes());
-    description.bytes().copy_to(record.bytes().slice(sizeof(length)));
-
-    auto bytes = record.bytes();
-    for (size_t written = 0; written < bytes.size();) {
-        auto result = pwrite(fd(), bytes.data() + written, bytes.size() - written, build_description_offset + written);
-        if (result < 0 && errno == EINTR)
-            continue;
-        if (result <= 0)
-            return Error::from_errno(errno);
-        written += result;
-    }
+    TRY(m_file->seek(static_cast<i64>(build_description_offset), SeekMode::SetPosition));
+    TRY(m_file->write_until_depleted({ &length, sizeof(length) }));
+    TRY(m_file->write_until_depleted(description.bytes()));
     return {};
 }
 
 // Only text the browser itself could have recorded is trusted, as the record is a file like any other.
-static Optional<ByteString> recorded_build_description(int fd)
+static Optional<ByteString> recorded_build_description(Core::File& file)
 {
     u32 length = 0;
-    if (pread(fd, &length, sizeof(length), build_description_offset) != sizeof(length)
+    if (!read_record(file, &length, sizeof(length), build_description_offset)
         || length == 0 || length > maximum_build_description_length)
         return {};
 
     auto buffer = ByteBuffer::create_uninitialized(length);
-    if (buffer.is_error() || pread(fd, buffer.value().data(), length, build_description_offset + sizeof(length)) != static_cast<ssize_t>(length))
+    if (buffer.is_error() || !read_record(file, buffer.value().data(), length, build_description_offset + sizeof(length)))
         return {};
     for (auto byte : buffer.value().bytes()) {
         if (byte != '\n' && !is_ascii_printable(byte))
@@ -146,10 +172,9 @@ static Optional<ByteString> recorded_build_description(int fd)
 
 // A recovered browser crash passes the time it actually crashed, which can be long before the
 // launch that formats and stores it.
-ErrorOr<void> CrashReport::save(int wait_status, ByteString const& path, Optional<UnixDateTime> crashed_at)
+ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optional<UnixDateTime> crashed_at)
 {
-    // A process that was interrupted, asked to stop or killed did not crash.
-    if ((WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0) || (WIFSIGNALED(wait_status) && (WTERMSIG(wait_status) == SIGINT || WTERMSIG(wait_status) == SIGTERM || WTERMSIG(wait_status) == SIGKILL)))
+    if (!is_crash(exit_status))
         return {};
 
     auto crashed_time = crashed_at.value_or(UnixDateTime::now());
@@ -160,7 +185,7 @@ ErrorOr<void> CrashReport::save(int wait_status, ByteString const& path, Optiona
         builder.appendff("Crashed at: {}\n", time.value());
     if (m_process_type == ProcessType::Browser) {
         // A browser is formatted by a later launch, which may be another build than the one that crashed.
-        if (auto description = recorded_build_description(fd()); description.has_value())
+        if (auto description = recorded_build_description(*m_file); description.has_value())
             builder.append(*description);
         else
             builder.append("Build information: unavailable, the browser that crashed did not record it\n"sv);
@@ -174,16 +199,12 @@ ErrorOr<void> CrashReport::save(int wait_status, ByteString const& path, Optiona
         builder.append("Platform features: []\n"sv);
     else
         builder.append(m_platform_features_description);
-    if (WIFSIGNALED(wait_status))
-        builder.appendff("Termination signal: {}\nTermination signal number: {}\n", signal_name(WTERMSIG(wait_status)), WTERMSIG(wait_status));
-    else if (WIFEXITED(wait_status))
-        builder.appendff("Exit code: {}\n", WEXITSTATUS(wait_status));
+    append_termination(builder, exit_status);
 
     ReportHeader header;
-    auto has_header = pread(fd(), &header, sizeof(header), 0) == sizeof(header) && header.magic == report_magic;
+    auto has_header = read_record(*m_file, &header, sizeof(header), 0) && header.magic == report_magic;
     if (has_header) {
-        if (header.signal)
-            builder.appendff("Captured signal: {}\nCaptured signal number: {}\nSignal code: {}\n", signal_name(header.signal), header.signal, header.code);
+        append_captured_reason(builder, header);
         auto const& assertion = header.assertion;
         if (assertion.kind >= 1 && assertion.kind <= 4 && assertion.length <= assertion.message.size()) {
             static constexpr StringView prefixes[] = { "Verification failed: "sv, "Assertion failed: "sv, "Rust panic: "sv, "Sandbox violation: "sv };
@@ -204,7 +225,7 @@ ErrorOr<void> CrashReport::save(int wait_status, ByteString const& path, Optiona
     if (has_header) {
         for (; frame_count < min(header.frame_count, maximum_frames); ++frame_count) {
             ReportFrame frame;
-            if (pread(fd(), &frame, sizeof(frame), sizeof(header) + frame_count * sizeof(frame)) != sizeof(frame))
+            if (!read_record(*m_file, &frame, sizeof(frame), sizeof(header) + frame_count * sizeof(frame)))
                 break;
             if (frame.binary.size > frame.binary.bytes.size() || frame.description_length > frame.description.size()) {
                 builder.appendff("#{} unavailable\n", frame_count);
