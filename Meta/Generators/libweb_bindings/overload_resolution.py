@@ -534,7 +534,10 @@ def operation_overload_sets(
     for operation in operations:
         if "FIXME" in operation.extended_attributes:
             continue
-        if not with_rust_operations and operation.extended_attributes.get("ImplementedIn") == "Rust":
+        if not with_rust_operations and (
+            operation.extended_attributes.get("ImplementedIn") == "Rust"
+            or "RustBindings" in operation.extended_attributes
+        ):
             continue
         overload_sets.setdefault(operation.name, []).append(operation)
     return overload_sets

@@ -73,6 +73,8 @@ ALLOWED_EXTENDED_ATTRIBUTES = frozenset(
         "ReflectSetter",
         "Replaceable",
         "ReturnsJSValue",
+        # The Rust bindings check the this value and convert the arguments, and the C++ method runs the steps.
+        "RustBindings",
         "SameObject",
         "SecureContext",
         "Serializable",

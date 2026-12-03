@@ -70,6 +70,8 @@ SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES = {
     # NB: The setter of a read only [Replaceable] attribute defines an own data property on the this value.
     "Replaceable",
     "ReturnsJSValue",
+    # NB: The steps of a [RustBindings] member are its C++ method, see has_cpp_steps().
+    "RustBindings",
     "SameObject",
     "SecureContext",
     # NB: See SUPPORTED_OPERATION_EXTENDED_ATTRIBUTES.
@@ -91,6 +93,7 @@ SUPPORTED_OPERATION_EXTENDED_ATTRIBUTES = {
     "NewObject",
     # NB: The implementation returns the JS value of the result, as it does for an attribute.
     "ReturnsJSValue",
+    "RustBindings",
     "SameObject",
     "SecureContext",
     # NB: The C++ bindings define @@unscopables on the interface prototype object, whichever language implements the
@@ -495,8 +498,12 @@ def rust_members(interface: Interface) -> RustMembers:
             fail(f"the Rust bindings do not handle the extended attributes {sorted(unsupported)} of {member_name}")
 
     def method_of(member_name: str, extended_attributes: dict) -> str:
-        """The method of the implementation for a member, which the IDL can name with [ImplementedAs]."""
+        """The method of the implementation for a member, which the IDL can name with [ImplementedAs]. A member whose
+        steps are C++ names the C++ method with it, and the generated functions of its bindings are named after its
+        identifier."""
         method = extended_attributes.get("ImplementedAs")
+        if "RustBindings" in extended_attributes:
+            method = None
         if method is None:
             return rust_identifier(member_name)
         if not RUST_METHOD_NAME.fullmatch(method):
@@ -535,7 +542,7 @@ def rust_members(interface: Interface) -> RustMembers:
         """The operations of a read-write declaration that the interface does not declare itself."""
         if declaration.readonly:
             return []
-        declared = set(operation_overload_sets(interface))
+        declared = set(operation_overload_sets(interface, with_rust_operations=True))
         return [name for name in names if name not in declared]
 
     if interface.setlike is not None:
@@ -749,11 +756,14 @@ def rust_members(interface: Interface) -> RustMembers:
         sets = []
         # NB: operation_overload_sets() leaves out the operations marked [FIXME], which the prototype records as not
         #     implemented unless another overload of theirs is.
-        overload_sets = operation_overload_sets(interface, static=static)
+        overload_sets = operation_overload_sets(interface, static=static, with_rust_operations=True)
         for name, operations in overload_sets.items():
+            cpp_steps = all("RustBindings" in operation.extended_attributes for operation in operations)
             if len(operations) > 1:
-                # NB: As for constructors, the IDL names the Rust method of every overload.
-                if not all("ImplementedAs" in operation.extended_attributes for operation in operations):
+                # NB: As for constructors, the IDL names the Rust method of every overload whose steps are Rust.
+                if not cpp_steps and not all(
+                    "ImplementedAs" in operation.extended_attributes for operation in operations
+                ):
                     fail(
                         f"its operation {name} is overloaded, and not all of the overloads name their Rust method with "
                         "[ImplementedAs]"
@@ -773,6 +783,10 @@ def rust_members(interface: Interface) -> RustMembers:
             overloads = [
                 RustOperation(operation, method_of(name, operation.extended_attributes)) for operation in operations
             ]
+            if cpp_steps and len(overloads) > 1:
+                # NB: The generated functions of the overloads are named after the number of each.
+                for index, overload in enumerate(overloads):
+                    overload.method = f"{overload.method}_{index}"
             for method in {overload.method for overload in overloads}:
                 shared = [overload for overload in overloads if overload.method == method]
                 if len(shared) == 1:

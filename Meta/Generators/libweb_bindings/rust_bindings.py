@@ -35,6 +35,12 @@ from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.json_conversions import write_rust_dictionary_json_conversions
 from Generators.libweb_bindings.operations import idl_type_is_json_type
 from Generators.libweb_bindings.operations import operation_is_default_to_json
+from Generators.libweb_bindings.rust_cpp_steps import SlotValue
+from Generators.libweb_bindings.rust_cpp_steps import cpp_steps_members
+from Generators.libweb_bindings.rust_cpp_steps import key_of_member
+from Generators.libweb_bindings.rust_cpp_steps import rust_cpp_steps_call
+from Generators.libweb_bindings.rust_cpp_steps import rust_parameter_values
+from Generators.libweb_bindings.rust_cpp_steps import write_rust_cpp_steps_export_declaration
 from Generators.libweb_bindings.rust_event_handlers import write_rust_event_handler_attributes
 from Generators.libweb_bindings.rust_members import RustAttribute
 from Generators.libweb_bindings.rust_members import RustConstructor
@@ -65,22 +71,29 @@ from Generators.libweb_bindings.rust_to_js_value import write_dictionary_to_js
 from Generators.libweb_bindings.rust_to_js_value import write_enumeration_to_js
 from Generators.libweb_bindings.rust_to_js_value import write_union_to_js
 from Generators.libweb_bindings.rust_types import CPP_PARENT_INTERFACES
+from Generators.libweb_bindings.rust_types import GENERATED_DEFINITIONS_MODULE
 from Generators.libweb_bindings.rust_types import UnsupportedByRustBindings
 from Generators.libweb_bindings.rust_types import cpp_ancestor
 from Generators.libweb_bindings.rust_types import cpp_getter_attributes
 from Generators.libweb_bindings.rust_types import cpp_getter_export
 from Generators.libweb_bindings.rust_types import cpp_interface_name_constant
+from Generators.libweb_bindings.rust_types import dictionary_holds_sequence_of_cells
 from Generators.libweb_bindings.rust_types import dom_node_handles
 from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
+from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import holds_cells
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_cpp_getter
 from Generators.libweb_bindings.rust_types import is_dom_node_handle_union
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
+from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_promise_type
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import range_interface_name
+from Generators.libweb_bindings.rust_types import rust_definition_is_generated
+from Generators.libweb_bindings.rust_types import rust_dictionary_path
+from Generators.libweb_bindings.rust_types import rust_enumeration_variant
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_interface_path
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
@@ -97,6 +110,8 @@ from Generators.libweb_bindings.wrappers import wrapper_host_class_name
 from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Attribute
+from Utils.webidl_parser import Dictionary
+from Utils.webidl_parser import Enumeration
 from Utils.webidl_parser import IDLParameterizedType
 from Utils.webidl_parser import Interface
 from Utils.webidl_parser import Module
@@ -873,7 +888,7 @@ def implementation_method_signatures(
         )
     for attribute in members.attributes:
         what = f"{interface.name}.{attribute.attribute.name}"
-        if is_cpp_getter(attribute.attribute):
+        if is_cpp_getter(attribute.attribute) or has_cpp_steps(attribute.attribute):
             continue
         if attribute.event_type is not None:
             # NB: The bindings get and set an event handler on the EventTarget that the object owns, unless the IDL
@@ -902,7 +917,7 @@ def implementation_method_signatures(
     written_methods = set()
     for operation_set in members.operation_sets:
         for overload in operation_set.overloads:
-            if overload.is_default_to_json or overload.method in written_methods:
+            if overload.is_default_to_json or overload.method in written_methods or has_cpp_steps(overload.operation):
                 continue
             written_methods.add(overload.method)
             what = f"{interface.name}.{operation_set.name}()"
@@ -1391,10 +1406,18 @@ def write_rust_attributes(
             continue
         conversion = (
             "Ok(result)"
-            if attribute.returns_js_value
+            if attribute.returns_js_value or has_cpp_steps(attribute.attribute)
             else rust_to_js_value(attribute.attribute.type, "result", "&cx", context, f"{interface.name}.{name}")
         )
         call = f"Implementation::{attribute.getter_method}(&implementation, &mut cx)"
+        if has_cpp_steps(attribute.attribute):
+            call = rust_cpp_steps_call(
+                context.interfaces[interface.name],
+                context,
+                key_of_member("getter", attribute.attribute),
+                [],
+                f"{interface.name}.{name}",
+            )
         if attribute.attribute.inherit:
             call = inherited_attribute_getter_call(context, interface, attribute)
         if is_cpp_getter(attribute.attribute):
@@ -1411,7 +1434,11 @@ def write_rust_attributes(
                 return Ok(Value::from_object(create_rejected_promise(vm, realm, throw.value()).promise()));
             }}
         }}"""
-        receiver = "(implementation, cx)" if is_cpp_getter(attribute.attribute) else "(implementation, mut cx)"
+        receiver = (
+            "(implementation, cx)"
+            if is_cpp_getter(attribute.attribute) or has_cpp_steps(attribute.attribute)
+            else "(implementation, mut cx)"
+        )
         caller_realm_context = ""
         if "NeedsCallerRealm" in attribute.attribute.extended_attributes:
             receiver = "(implementation, _)"
@@ -2642,12 +2669,21 @@ def write_rust_attribute_setter(
         }};"""
     else:
         conversion = f"let idl_value = {conversion}?;"
-    receiver = "(implementation, mut cx)"
+    receiver = "(implementation, cx)" if has_cpp_steps(attribute.attribute) else "(implementation, mut cx)"
     caller_realm_context = ""
     if "NeedsCallerRealm" in attribute.attribute.extended_attributes:
         receiver = "(implementation, _)"
         caller_realm_context = CALLER_REALM_CONTEXT
     call = f"Implementation::{attribute.setter_method}(&implementation, &mut cx, idl_value)"
+    if has_cpp_steps(attribute.attribute):
+        attribute_type = attribute.attribute.type
+        call = rust_cpp_steps_call(
+            context.interfaces[interface.name],
+            context,
+            key_of_member("setter", attribute.attribute),
+            [(SlotValue(attribute_type, 1 if attribute_type.nullable else 0), "&idl_value", True)],
+            what,
+        )
     if "CEReactions" in attribute.attribute.extended_attributes:
         call = with_ce_reactions(call)
     out.write(
@@ -2763,8 +2799,9 @@ def write_rust_operation(
             f"{CALLER_REALM_CONTEXT}"
         )
     else:
+        receiver = "(implementation, cx)" if has_cpp_steps(operation) else "(implementation, mut cx)"
         steps.write(
-            f'        let (implementation, mut cx) = {this_function(interface, operation.name, "method", bool(operation.parameters))}(vm, "{operation.name}", SecurityCheckType::Method)?;\n'
+            f'        let {receiver} = {this_function(interface, operation.name, "method", bool(operation.parameters))}(vm, "{operation.name}", SecurityCheckType::Method)?;\n'
         )
     write_argument_count_check(steps, name, overload.length)
     write_parameter_conversions(steps, what, operation.parameters, context)
@@ -2777,9 +2814,19 @@ def write_rust_operation(
             if index == overload.omitted_parameter_index:
                 argument = f"Some({argument})" if parameter in operation.parameters else "None"
             arguments += f", {argument}"
-    creates_promise = "CreatesPromise" in operation.extended_attributes
+    cpp_steps = has_cpp_steps(operation)
+    # NB: The C++ steps of an operation create its promise themselves.
+    creates_promise = "CreatesPromise" in operation.extended_attributes and not cpp_steps
     promise_argument = ", promise" if creates_promise else ""
     call = f"Implementation::{overload.method}(&implementation, &mut cx{promise_argument}{arguments})"
+    if cpp_steps:
+        call = rust_cpp_steps_call(
+            context.interfaces[interface.name],
+            context,
+            key_of_member("operation", operation),
+            rust_parameter_values(operation),
+            what,
+        )
     if "CEReactions" in operation.extended_attributes:
         if returns_promise:
             raise UnsupportedByRustBindings(f"{what} returns a promise and is [CEReactions]")
@@ -2793,7 +2840,7 @@ def write_rust_operation(
         {conversion}
 """
         )
-    elif operation.return_type.name == "undefined" and not operation.return_type.nullable:
+    elif operation.return_type.name == "undefined" and not operation.return_type.nullable and not cpp_steps:
         # NB: An operation that returns nothing has no result to name, and the conversion of nothing is undefined.
         steps.write(
             f"""        {call}
@@ -2804,7 +2851,7 @@ def write_rust_operation(
     else:
         conversion = (
             "Ok(result)"
-            if "ReturnsJSValue" in operation.extended_attributes
+            if "ReturnsJSValue" in operation.extended_attributes or cpp_steps
             else rust_to_js_value(operation.return_type, "result", "&cx", context, what)
         )
         steps.write(
@@ -2945,6 +2992,14 @@ pub(crate) mod definitions {
     use crate::bindings::new_global_object::{run_in_a_new_global_object, serialize_to_json_in_a_new_global_object};
 """
     )
+    for name in usage.rust_enumerations:
+        enumeration = context.enumerations[name]
+        if rust_definition_is_generated(enumeration.path, context):
+            write_generated_enumeration(out, enumeration)
+    for name in usage.rust_dictionaries:
+        dictionary = context.dictionaries[name]
+        if rust_dictionary_path(dictionary, context).startswith(f"{GENERATED_DEFINITIONS_MODULE}::"):
+            write_generated_dictionary(out, context, dictionary)
     for name, directions in usage.rust_dictionaries.items():
         dictionary = context.dictionaries[name]
         if directions.from_js:
@@ -2970,6 +3025,43 @@ pub(crate) mod definitions {
         if directions.to_js:
             write_union_to_js(out, context, union_type)
     out.write("}\n")
+
+
+def write_generated_enumeration(out: TextIO, enumeration: Enumeration) -> None:
+    """The enum of an enumeration whose type the bindings define, see rust_definition_is_generated()."""
+    variants = "".join(f"        {rust_enumeration_variant(value, enumeration)},\n" for value in enumeration.values)
+    out.write(
+        f"""
+    /// The enumeration {enumeration.name}, whose values the bindings hand to C++ steps.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum {enumeration.name} {{
+{variants}    }}
+"""
+    )
+
+
+def write_generated_dictionary(out: TextIO, context: GenerationContext, dictionary: Dictionary) -> None:
+    """The struct of a dictionary whose type the bindings define, see rust_definition_is_generated()."""
+    what = f"the dictionary {dictionary.name}"
+    if dictionary_holds_sequence_of_cells(dictionary, context):
+        raise UnsupportedByRustBindings(f"{what} holds a sequence of cells, which no generated struct holds yet")
+    fields = []
+    if dictionary.parent_name:
+        fields.append(
+            f"        pub(crate) parent: {rust_dictionary_path(context.dictionaries[dictionary.parent_name], context)},\n"
+        )
+    for member in dictionary.members:
+        member_type = rust_type(member.type, context, f"{dictionary.name}.{member.name}")
+        if not member.required and member.default_value is None:
+            member_type = f"Option<{member_type}>"
+        fields.append(f"        pub(crate) {rust_identifier(member.name)}: {member_type},\n")
+    out.write(
+        f"""
+    /// The dictionary {dictionary.name}, whose values the bindings hand to C++ steps.
+    pub(crate) struct {dictionary.name} {{
+{"".join(fields)}    }}
+"""
+    )
 
 
 def write_rust_bindings(
@@ -3203,8 +3295,17 @@ def write_rust_members_of_cpp_interface_with_handles(
         Ok((node, CallContext::new(vm, realm)))
     }}
 """
-    if any(not is_cpp_getter(attribute.attribute) for attribute in members.attributes) or (
-        members.operation_sets or members.stringifier is not None
+    if (
+        any(
+            not is_cpp_getter(attribute.attribute) and not has_cpp_steps(attribute.attribute)
+            for attribute in members.attributes
+        )
+        or any(
+            not has_cpp_steps(overload.operation)
+            for operation_set in members.operation_sets
+            for overload in operation_set.overloads
+        )
+        or members.stringifier is not None
     ):
         header = f"""/// The bindings of the members of {interface.name} that are implemented in Rust, which call these functions of
 /// {implementation}:
@@ -3214,7 +3315,7 @@ def write_rust_members_of_cpp_interface_with_handles(
 """
     else:
         header = f"""/// The bindings of the members of {interface.name} that are implemented in Rust, whose getters return the objects
-/// that their C++ getters return.
+/// that their C++ getters return, and whose other steps are C++.
 pub(crate) mod {rust_module_name(interface)} {{
 {RUST_BINDINGS_IMPORTS}
 """
@@ -3223,6 +3324,8 @@ pub(crate) mod {rust_module_name(interface)} {{
 {header}
 {this_implementation}"""
     )
+    if cpp_steps_members(interface):
+        write_rust_cpp_steps_export_declaration(out, interface, this_type)
     write_rust_attributes(
         out, context, rust_members_of_interface, members.attributes, implementation_is_rust_interface=False
     )
@@ -3490,6 +3593,10 @@ def check_rust_members_of_interface(interface: Interface, context: GenerationCon
     rust_operation_names = set()
     for member in interface.regular_attributes + interface.regular_operations:
         implemented_in = member.extended_attributes.get("ImplementedIn")
+        if has_cpp_steps(member):
+            if implemented_in is not None:
+                fail(member.name, "it is [RustBindings], whose steps are C++")
+            implemented_in = "Rust"
         if implemented_in is None:
             continue
         if implemented_in == "Cpp" and isinstance(member, Attribute):
@@ -3511,5 +3618,5 @@ def check_rust_members_of_interface(interface: Interface, context: GenerationCon
         if not isinstance(member, Attribute):
             rust_operation_names.add(member.name)
     for operation in interface.regular_operations:
-        if operation.name in rust_operation_names and operation.extended_attributes.get("ImplementedIn") != "Rust":
+        if operation.name in rust_operation_names and not is_member_implemented_in_rust(operation):
             fail(operation.name, "not all of its overloads are")
