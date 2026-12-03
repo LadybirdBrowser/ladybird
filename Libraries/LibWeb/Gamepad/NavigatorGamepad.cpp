@@ -45,7 +45,6 @@ struct GamepadStateABI {
 
 extern "C" {
 // Defined in Bindings/Rust/src/gamepad/exports.rs.
-bool web_rust_gamepad_get_gamepads(JSVM*, HTML::Window* navigator_window, HTML::Window* current_window, void* ctx, void (*on_gamepad)(void*, Gamepad*));
 void web_rust_gamepad_handle_gamepad_connected(JSVM*, HTML::Window*, GamepadDescriptionABI const*);
 void web_rust_gamepad_handle_gamepad_updated(JSVM*, HTML::Window*, GamepadStateABI const*);
 void web_rust_gamepad_handle_gamepad_disconnected(JSVM*, HTML::Window*, GamepadHandle);
@@ -90,17 +89,6 @@ static Vector<GamepadInputDescriptor> input_descriptors_from_abi(ReadonlySpan<Ga
         descriptors.unchecked_append({ canonical_index, input.logical_minimum, input.logical_maximum });
     }
     return descriptors;
-}
-
-WebIDL::ExceptionOr<GC::RootVector<GC::Ptr<Gamepad>>> NavigatorGamepadPartial::get_gamepads()
-{
-    GC::RootVector<GC::Ptr<Gamepad>> gamepads;
-    auto allowed = web_rust_gamepad_get_gamepads(the_vm(), &navigator_window(*this), &HTML::current_window(), &gamepads, [](void* ctx, Gamepad* gamepad) {
-        static_cast<GC::RootVector<GC::Ptr<Gamepad>>*>(ctx)->append(gamepad);
-    });
-    if (!allowed)
-        return WebIDL::SecurityError::create("Not allowed to use gamepads"_utf16);
-    return gamepads;
 }
 
 void NavigatorGamepadPartial::handle_gamepad_connected(GamepadDescription const& description)

@@ -30,15 +30,6 @@ public:
 
     // FIXME: Implement NavigatorContentUtilsMixin
 
-    // NavigatorCookies
-    // FIXME: Hook up to Agent level state
-    // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-cookieenabled
-    bool cookie_enabled() const { return true; }
-
-    // NavigatorPlugins
-    // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-javaenabled
-    bool java_enabled() const { return false; }
-
     bool pdf_viewer_enabled() const;
 
     bool webdriver() const;

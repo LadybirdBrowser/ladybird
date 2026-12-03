@@ -16,7 +16,7 @@
 namespace Web::HTML {
 
 // https://w3c.github.io/beacon/#sendbeacon-method
-WebIDL::ExceptionOr<bool> NavigatorBeaconPartial::send_beacon(Utf16View url, Fetch::NullableBodyInit const& data)
+WebIDL::ExceptionOr<bool> NavigatorBeaconPartial::send_beacon(Utf16View url, Fetch::BodyInitABI const* data)
 {
     auto& navigator = as<Navigator>(*this);
     auto& realm = navigator.window().principal_realm();
@@ -43,9 +43,9 @@ WebIDL::ExceptionOr<bool> NavigatorBeaconPartial::send_beacon(Utf16View url, Fet
 
     // 6. If data is not null:
     GC::Ptr<Fetch::Infrastructure::Body> transmitted_data;
-    if (!data.has<Empty>()) {
+    if (data) {
         // 6.1 Set transmittedData and contentType to the result of extracting data's byte stream with the keepalive flag set.
-        auto body_with_type = TRY(Fetch::extract_body(realm, data.downcast<Fetch::BodyInit>(), true));
+        auto body_with_type = TRY(Fetch::extract_body(realm, Fetch::body_init_from_abi(*data), true));
         transmitted_data = body_with_type.body;
         auto& content_type = body_with_type.type;
 

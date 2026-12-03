@@ -29,8 +29,9 @@ enum BodyInitKind {
     BufferSource = 6,
 }
 
+/// Web::Fetch::BodyInitABI.
 #[repr(C)]
-struct BodyInitAbi<'a> {
+pub(crate) struct BodyInitAbi<'a> {
     kind: BodyInitKind,
     cell: *mut c_void,
     bytes: ak::Span<'a, u8>,
@@ -107,25 +108,31 @@ fn empty_abi() -> BodyInitAbi<'static> {
 
 /// https://fetch.spec.whatwg.org/#concept-bodyinit-extract
 pub(crate) fn extract_body(realm: Gc<Realm>, object: &BodyInit, keepalive: bool) -> WebIdlResult<BodyWithType> {
+    if let BodyInit::ReadableStream(stream) = object {
+        // NB: These are the steps of extracting a ReadableStream that can throw, which run before LibWeb extracts
+        //     it. Nothing can observe that they run first.
+        // If keepalive is true, then throw a TypeError.
+        if keepalive {
+            return Err(Exception::type_error(
+                "Cannot extract body from stream when keepalive is set",
+            ));
+        }
+
+        // If object is disturbed or locked, then throw a TypeError.
+        if stream.disturbed() || is_readable_stream_locked(*stream) {
+            return Err(Exception::type_error(
+                "Cannot extract body from disturbed or locked stream",
+            ));
+        }
+    }
+    Ok(extract_abi(realm, &body_init_to_abi(object)))
+}
+
+/// The object as LibWeb's C++ code takes it, which it lends for as long as the object lives.
+pub(crate) fn body_init_to_abi(object: &BodyInit) -> BodyInitAbi<'_> {
     let mut abi = empty_abi();
     match object {
         BodyInit::ReadableStream(stream) => {
-            // NB: These are the steps of extracting a ReadableStream that can throw, which run before LibWeb extracts
-            //     it. Nothing can observe that they run first.
-            // If keepalive is true, then throw a TypeError.
-            if keepalive {
-                return Err(Exception::type_error(
-                    "Cannot extract body from stream when keepalive is set",
-                ));
-            }
-
-            // If object is disturbed or locked, then throw a TypeError.
-            if stream.disturbed() || is_readable_stream_locked(*stream) {
-                return Err(Exception::type_error(
-                    "Cannot extract body from disturbed or locked stream",
-                ));
-            }
-
             abi.kind = BodyInitKind::ReadableStream;
             abi.cell = cell_into_abi(*stream);
         }
@@ -154,7 +161,7 @@ pub(crate) fn extract_body(realm: Gc<Realm>, object: &BodyInit, keepalive: bool)
             abi.string = string.as_utf16_string().raw_identity();
         }
     }
-    Ok(extract_abi(realm, &abi))
+    abi
 }
 
 fn extract_abi(realm: Gc<Realm>, abi: &BodyInitAbi<'_>) -> BodyWithType {

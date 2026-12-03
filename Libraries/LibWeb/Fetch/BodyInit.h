@@ -20,10 +20,29 @@ namespace Web::Fetch {
 // https://fetch.spec.whatwg.org/#bodyinit
 using XMLHttpRequestBodyInit = FlattenVariant<WebIDL::BufferSourceVariant, Variant<GC::Ref<FileAPI::Blob>, GC::Ref<XHR::FormData>, GC::Ref<DOMURL::URLSearchParams>, Utf16String>>;
 using BodyInit = FlattenVariant<Variant<GC::Ref<Streams::ReadableStream>>, XMLHttpRequestBodyInit>;
-using NullableBodyInit = FlattenVariant<BodyInit, Variant<Empty>>;
 
 using BodyInitOrReadableBytes = FlattenVariant<BodyInit, Variant<ReadonlyBytes, Core::ImmutableBytes>>;
 WEB_API Infrastructure::BodyWithType safely_extract_body(JS::Realm&, BodyInitOrReadableBytes const&);
 WEB_API WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(JS::Realm&, BodyInitOrReadableBytes const&, bool keepalive = false);
+
+// NB: A BodyInit or readable bytes as Bindings/Rust/src/fetch/body_init.rs lends it.
+struct BodyInitABI {
+    enum class Kind : u8 {
+        Blob,
+        Bytes,
+        FormData,
+        URLSearchParams,
+        String,
+        ReadableStream,
+        BufferSource,
+    };
+
+    Kind kind;
+    void* cell;
+    ReadonlyBytes bytes;
+    FlatPtr string;
+};
+
+BodyInitOrReadableBytes body_init_from_abi(BodyInitABI const&);
 
 }

@@ -14,7 +14,7 @@ namespace Web::HTML {
 
 class NavigatorBeaconPartial {
 public:
-    WebIDL::ExceptionOr<bool> send_beacon(Utf16View url, Fetch::NullableBodyInit const& data = { Empty {} });
+    WebIDL::ExceptionOr<bool> send_beacon(Utf16View url, Fetch::BodyInitABI const* data);
 
 private:
     virtual ~NavigatorBeaconPartial() = default;

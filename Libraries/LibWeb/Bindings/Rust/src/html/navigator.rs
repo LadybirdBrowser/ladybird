@@ -16,28 +16,80 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Value};
+use libjs_rust::api::{Gc, MarkedVec, RawNativeFunctionResult, Realm, Trace, Value};
 use liburl_rust::origin::Origin;
 
-use crate::bindings::conversions::CppInterface;
+use crate::bindings::conversions::{CppInterface, UsvString};
+use crate::bindings::dom_node::{dom_exception, wrapped_cpp_object};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::{Ref, with_temporary_execution_context_and_callbacks, wrap};
+use crate::bindings::interface::{Interface, Ref, cell_from_abi, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{
-    WebIdlPromise, deferred_invoke, promise_realm, reject_promise_with_exception, resolve_promise,
+    WebIdlPromise, deferred_invoke, promise_from_abi, promise_realm, reject_promise_with_exception, resolve_promise,
 };
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::clipboard::clipboard::Clipboard;
+use crate::credential_management::credentials_container::CredentialsContainer;
 use crate::encrypted_media_extensions::algorithms::{
     get_supported_configuration, is_supported_key_system, key_system_from_string,
 };
 use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeySystemConfiguration};
+use crate::fetch::body_init::{BodyInit, BodyInitAbi, body_init_to_abi};
+use crate::gamepad::gamepad::Gamepad;
+use crate::gamepad::navigator_gamepad::get_gamepads as navigator_get_gamepads;
+use crate::geolocation::geolocation::Geolocation;
+use crate::html::mime_type_array::MimeTypeArray;
 use crate::html::navigator_mixins;
+use crate::html::plugin_array::PluginArray;
+use crate::html::user_activation::UserActivation;
+use crate::media_capabilities_api::media_capabilities::MediaCapabilities;
+use crate::media_session::media_session::MediaSession;
+use crate::permissions_api::permissions::Permissions;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
+use crate::service_worker::service_worker_container::ServiceWorkerContainer;
 use crate::storage_api::storage_manager::StorageManager;
 use crate::web_locks::lock_manager::LockManager;
 
+/// The objects of a Navigator that web_html_navigator_object() reads.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum NavigatorObject {
+    Clipboard = 0,
+    Geolocation = 1,
+    UserActivation = 2,
+    ServiceWorker = 3,
+    MediaCapabilities = 4,
+    MediaSession = 5,
+    MediaDevices = 6,
+    Credentials = 7,
+    Permissions = 8,
+    Plugins = 9,
+    MimeTypes = 10,
+    BatteryPromise = 11,
+}
+
+/// The booleans of a Navigator that web_html_navigator_boolean() reads.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum NavigatorBoolean {
+    PdfViewerEnabled = 0,
+    Webdriver = 1,
+}
+
 unsafe extern "C" {
     fn web_html_navigator_window(navigator_wrapper: *mut c_void) -> *mut c_void;
+    fn web_html_navigator_window_and_current_window(
+        navigator_wrapper: *mut c_void,
+        current_window: *mut *mut c_void,
+    ) -> *mut c_void;
+    fn web_html_navigator_object(navigator_wrapper: *mut c_void, which: NavigatorObject) -> *mut c_void;
+    fn web_html_navigator_boolean(navigator_wrapper: *mut c_void, which: NavigatorBoolean) -> bool;
+    fn web_html_navigator_send_beacon(
+        navigator_wrapper: *mut c_void,
+        url: usize,
+        data: *const BodyInitAbi<'_>,
+        result: *mut bool,
+    ) -> RawNativeFunctionResult;
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#navigator
@@ -267,4 +319,155 @@ pub(crate) fn locks(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Re
 
 pub(crate) fn global_privacy_control(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<bool> {
     Ok(navigator_mixins::global_privacy_control())
+}
+
+fn navigator_object(this: &CppInterface, which: NavigatorObject) -> *mut c_void {
+    // SAFETY: The wrapper is a live Navigator wrapper, and LibWeb returns the live object of the interface that the IDL
+    //         names, which the Navigator keeps alive.
+    unsafe { web_html_navigator_object(this.wrapper().as_ptr().cast(), which) }
+}
+
+/// The object of the Navigator that is implemented in Rust.
+fn navigator_rust_object<T: Interface>(this: &CppInterface, which: NavigatorObject) -> Ref<T> {
+    // SAFETY: LibWeb returns the live cell of an object of the interface.
+    unsafe { cell_from_abi::<T>(navigator_object(this, which)) }
+}
+
+fn navigator_boolean(this: &CppInterface, which: NavigatorBoolean) -> bool {
+    // SAFETY: The wrapper is a live Navigator wrapper.
+    unsafe { web_html_navigator_boolean(this.wrapper().as_ptr().cast(), which) }
+}
+
+/// https://w3c.github.io/clipboard-apis/#dom-navigator-clipboard
+pub(crate) fn clipboard(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ref<Clipboard>> {
+    Ok(navigator_rust_object(this, NavigatorObject::Clipboard))
+}
+
+/// https://w3c.github.io/geolocation/#navigator_interface
+pub(crate) fn geolocation(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ref<Geolocation>> {
+    Ok(navigator_rust_object(this, NavigatorObject::Geolocation))
+}
+
+/// https://w3c.github.io/pointerevents/#dom-navigator-maxtouchpoints
+pub(crate) fn max_touch_points(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<i32> {
+    // FIXME: Implement this for touch-capable devices.
+    // NB: Navigator::max_touch_points() answers the same for LibWeb's C++ code.
+    Ok(0)
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-navigator-useractivation
+pub(crate) fn user_activation(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ref<UserActivation>> {
+    Ok(navigator_rust_object(this, NavigatorObject::UserActivation))
+}
+
+/// https://w3c.github.io/ServiceWorker/#navigator-serviceworker
+pub(crate) fn service_worker(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ref<ServiceWorkerContainer>> {
+    Ok(navigator_rust_object(this, NavigatorObject::ServiceWorker))
+}
+
+/// https://w3c.github.io/media-capabilities/#dom-navigator-mediacapabilities
+pub(crate) fn media_capabilities(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ref<MediaCapabilities>> {
+    Ok(navigator_rust_object(this, NavigatorObject::MediaCapabilities))
+}
+
+/// https://w3c.github.io/mediasession/#dom-navigator-mediasession
+pub(crate) fn media_session(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ref<MediaSession>> {
+    Ok(navigator_rust_object(this, NavigatorObject::MediaSession))
+}
+
+/// https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
+pub(crate) fn media_devices(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    // SAFETY: LibWeb returns a live MediaDevices.
+    Ok(
+        unsafe { wrapped_cpp_object(cx, navigator_object(this, NavigatorObject::MediaDevices)) }
+            .expect("a Navigator has a MediaDevices"),
+    )
+}
+
+/// https://w3c.github.io/webappsec-credential-management/#framework-credential-management
+pub(crate) fn credentials(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ref<CredentialsContainer>> {
+    Ok(navigator_rust_object(this, NavigatorObject::Credentials))
+}
+
+/// https://w3c.github.io/battery/#the-getbattery-method
+pub(crate) fn get_battery(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    // SAFETY: LibWeb returns a live promise.
+    Ok(unsafe { promise_from_abi(navigator_object(this, NavigatorObject::BatteryPromise)) })
+}
+
+/// https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
+pub(crate) fn permissions(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ref<Permissions>> {
+    Ok(navigator_rust_object(this, NavigatorObject::Permissions))
+}
+
+/// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-cookieenabled
+pub(crate) fn cookie_enabled(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<bool> {
+    // FIXME: Hook up to Agent level state
+    Ok(true)
+}
+
+/// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-plugins
+pub(crate) fn plugins(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ref<PluginArray>> {
+    Ok(navigator_rust_object(this, NavigatorObject::Plugins))
+}
+
+/// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-mimetypes
+pub(crate) fn mime_types(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ref<MimeTypeArray>> {
+    Ok(navigator_rust_object(this, NavigatorObject::MimeTypes))
+}
+
+/// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-javaenabled
+pub(crate) fn java_enabled(_: &CppInterface, _: &mut CallContext) -> WebIdlResult<bool> {
+    Ok(false)
+}
+
+/// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-pdfviewerenabled
+pub(crate) fn pdf_viewer_enabled(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<bool> {
+    Ok(navigator_boolean(this, NavigatorBoolean::PdfViewerEnabled))
+}
+
+/// https://w3c.github.io/webdriver/#dom-navigatorautomationinformation-webdriver
+pub(crate) fn webdriver(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<bool> {
+    Ok(navigator_boolean(this, NavigatorBoolean::Webdriver))
+}
+
+/// https://w3c.github.io/gamepad/#dom-navigator-getgamepads
+pub(crate) fn get_gamepads<'vm>(
+    this: &CppInterface,
+    cx: &mut CallContext<'vm>,
+) -> WebIdlResult<MarkedVec<'vm, Option<Ref<Gamepad>>>> {
+    let mut current_window = core::ptr::null_mut();
+    // SAFETY: The wrapper is a live Navigator wrapper, and LibWeb returns its live Window and the live current Window.
+    let (navigator_window, current_window) = unsafe {
+        let navigator_window =
+            web_html_navigator_window_and_current_window(this.wrapper().as_ptr().cast(), &raw mut current_window);
+        (
+            CppWindow::from_raw(navigator_window),
+            CppWindow::from_raw(current_window),
+        )
+    };
+    navigator_get_gamepads(cx.vm(), &navigator_window, &current_window)
+        .map_err(|_| dom_exception("SecurityError", "Not allowed to use gamepads"))
+}
+
+/// https://w3c.github.io/beacon/#sendbeacon-method
+pub(crate) fn send_beacon(
+    this: &CppInterface,
+    _: &mut CallContext,
+    url: UsvString,
+    data: Option<BodyInit>,
+) -> WebIdlResult<bool> {
+    let data = data.as_ref().map(body_init_to_abi);
+    let mut result = false;
+    // SAFETY: The wrapper is a live Navigator wrapper, and the URL and the data are lent for the call.
+    let completion = unsafe {
+        web_html_navigator_send_beacon(
+            this.wrapper().as_ptr().cast(),
+            url.as_utf16_string().raw_identity(),
+            data.as_ref().map_or(core::ptr::null(), |data| data),
+            &raw mut result,
+        )
+    };
+    completion.into_completion()?;
+    Ok(result)
 }

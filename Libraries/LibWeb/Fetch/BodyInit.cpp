@@ -22,23 +22,6 @@
 
 namespace Web::Fetch {
 
-struct BodyInitABI {
-    enum class Kind : u8 {
-        Blob,
-        Bytes,
-        FormData,
-        URLSearchParams,
-        String,
-        ReadableStream,
-        BufferSource,
-    };
-
-    Kind kind;
-    void* cell;
-    ReadonlyBytes bytes;
-    FlatPtr string;
-};
-
 extern "C" {
 
 // Called by Bindings/Rust/src/fetch/body_init.rs, which checks a ReadableStream before it extracts it.
@@ -209,28 +192,30 @@ WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(JS::Realm& realm,
     return Infrastructure::BodyWithType { .body = body, .type = move(type) };
 }
 
+BodyInitOrReadableBytes body_init_from_abi(BodyInitABI const& object)
+{
+    switch (object.kind) {
+    case BodyInitABI::Kind::Blob:
+        return GC::Ref { *static_cast<FileAPI::Blob*>(object.cell) };
+    case BodyInitABI::Kind::Bytes:
+        return object.bytes;
+    case BodyInitABI::Kind::FormData:
+        return GC::Ref { *static_cast<XHR::FormData*>(object.cell) };
+    case BodyInitABI::Kind::URLSearchParams:
+        return GC::Ref { *static_cast<DOMURL::URLSearchParams*>(object.cell) };
+    case BodyInitABI::Kind::String:
+        return Utf16String::from_raw(object.string);
+    case BodyInitABI::Kind::ReadableStream:
+        return GC::Ref { *static_cast<Streams::ReadableStream*>(object.cell) };
+    case BodyInitABI::Kind::BufferSource:
+        return WebIDL::BufferSource::from_object(*static_cast<JS::Object*>(object.cell)).downcast<BodyInitOrReadableBytes>();
+    }
+    VERIFY_NOT_REACHED();
+}
+
 Infrastructure::Body* web_fetch_safely_extract_body(void* realm, BodyInitABI const* object, FlatPtr* out_type)
 {
-    auto body_init = [&]() -> BodyInitOrReadableBytes {
-        switch (object->kind) {
-        case BodyInitABI::Kind::Blob:
-            return GC::Ref { *static_cast<FileAPI::Blob*>(object->cell) };
-        case BodyInitABI::Kind::Bytes:
-            return object->bytes;
-        case BodyInitABI::Kind::FormData:
-            return GC::Ref { *static_cast<XHR::FormData*>(object->cell) };
-        case BodyInitABI::Kind::URLSearchParams:
-            return GC::Ref { *static_cast<DOMURL::URLSearchParams*>(object->cell) };
-        case BodyInitABI::Kind::String:
-            return Utf16String::from_raw(object->string);
-        case BodyInitABI::Kind::ReadableStream:
-            return GC::Ref { *static_cast<Streams::ReadableStream*>(object->cell) };
-        case BodyInitABI::Kind::BufferSource:
-            return WebIDL::BufferSource::from_object(*static_cast<JS::Object*>(object->cell)).downcast<BodyInitOrReadableBytes>();
-        }
-        VERIFY_NOT_REACHED();
-    }();
-    auto body_with_type = safely_extract_body(*static_cast<JS::Realm*>(realm), body_init);
+    auto body_with_type = safely_extract_body(*static_cast<JS::Realm*>(realm), body_init_from_abi(*object));
     *out_type = body_with_type.type.has_value() ? move(*body_with_type.type).into_raw() : 0;
     return body_with_type.body.ptr();
 }
