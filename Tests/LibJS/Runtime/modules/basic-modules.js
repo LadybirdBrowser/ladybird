@@ -419,3 +419,50 @@ describe("top-level await", () => {
         expect(result.result).toEqual([1, 2, "a", "b", "closed", "first", "iterator failed", "1x", "2x"]);
     });
 });
+
+describe("synchronous throw after an async dependency", () => {
+    function importAndCollectError(filename) {
+        let thrownError = null;
+        let moduleLoaded = false;
+
+        import(filename)
+            .then(() => {
+                moduleLoaded = true;
+            })
+            .catch(error => {
+                thrownError = error;
+            });
+
+        runQueuedPromiseJobs();
+
+        expect(moduleLoaded).toBeFalse();
+        return thrownError;
+    }
+
+    test("async dependency fulfills after a later dependency threw", () => {
+        const error = importAndCollectError("./throw-after-async-dependency.mjs");
+        expect(error).toBeInstanceOf(TypeError);
+        expect(error.message).toBe("thrown after async dependency");
+        expect(globalThis.throwAfterAsyncDependencyLeafDone).toBeTrue();
+
+        expect(importAndCollectError("./throw-after-async-dependency.mjs")).toBe(error);
+    });
+
+    test("async dependency rejects after a later dependency threw", () => {
+        const error = importAndCollectError("./throw-after-async-dependency-rejecting.mjs");
+        expect(error).toBeInstanceOf(TypeError);
+        expect(error.message).toBe("thrown after async dependency");
+
+        const leafError = importAndCollectError("./throw-after-async-dependency-rejecting-leaf.mjs");
+        expect(leafError).toBeInstanceOf(RangeError);
+    });
+
+    test("async dependency fulfills after a cycle member threw", () => {
+        const error = importAndCollectError("./throw-after-async-dependency-cycle-entry.mjs");
+        expect(error).toBeInstanceOf(TypeError);
+        expect(globalThis.throwAfterAsyncDependencyCycleLeafDone).toBeTrue();
+
+        expect(importAndCollectError("./throw-after-async-dependency-cycle-a.mjs")).toBe(error);
+        expect(importAndCollectError("./throw-after-async-dependency-cycle-b.mjs")).toBe(error);
+    });
+});
