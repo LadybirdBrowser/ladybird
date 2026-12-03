@@ -41,7 +41,6 @@ struct NavigationStartRequest {
     HistoryHandlingBehavior history_handling;
     UserNavigationInvolvement user_involvement;
     Utf16String navigation_id;
-    Optional<String> directive_state_value;
 };
 
 // The inputs to attempting to populate the history entry's document in the UI process.
