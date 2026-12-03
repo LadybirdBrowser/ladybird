@@ -1,0 +1,6 @@
+Ladybird’s InstanceofOperator now calls OrdinaryHasInstance(target,
+V) with its operands in the spec’s order. Chrome 158, Firefox 151,
+WebKit 26.5 (run with engine-compare) and Node 26 all print true
+and false for the issue’s script. V8’s Object::InstanceOf() calls
+OrdinaryHasInstance(isolate, callable, object), and SpiderMonkey’s
+InstanceofOperator() calls OrdinaryHasInstance(cx, obj, v).
