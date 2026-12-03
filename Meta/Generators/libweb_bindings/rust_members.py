@@ -493,6 +493,9 @@ def rust_members(interface: Interface) -> RustMembers:
         raise UnsupportedByRustBindings(f"{interface.path}: {interface.name} is [ImplementedIn=Rust], but {message}")
 
     def check_extended_attributes(member_name: str, extended_attributes: dict, supported: set) -> None:
+        if "RustBindings" in extended_attributes:
+            # NB: The C++ steps of a [RustBindings] member call the function of the bindings glue that implements it.
+            supported = supported | {"ImplementedInBindings"}
         unsupported = set(extended_attributes) - supported
         if unsupported:
             fail(f"the Rust bindings do not handle the extended attributes {sorted(unsupported)} of {member_name}")

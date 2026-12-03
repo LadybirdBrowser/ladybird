@@ -466,12 +466,22 @@ GENERATED_DEFINITIONS_MODULE = "crate::bindings::generated::definitions"
 
 def rust_definition_is_generated(idl_path: Path, context: GenerationContext) -> bool:
     """Whether the Rust bindings define the type of an enumeration or a dictionary themselves, which they do for those of
-    the IDL file of an interface that is [RustBindings]: no Rust code but the bindings, which hand its values to the C++
-    steps, uses them."""
+    the IDL file of an interface that is [RustBindings] and has no member implemented in Rust: no Rust code but the
+    bindings, which hand its values to the C++ steps, uses them."""
     return any(
         module.path == idl_path
         and module.interface is not None
         and "RustBindings" in module.interface.extended_attributes
+        and not any(
+            member.extended_attributes.get("ImplementedIn") == "Rust"
+            for member in (
+                *module.interface.regular_attributes,
+                *module.interface.static_attributes,
+                *module.interface.regular_operations,
+                *module.interface.static_operations,
+                *module.interface.constructors,
+            )
+        )
         for module in context.modules
     )
 
@@ -663,10 +673,14 @@ def rust_union_path(idl_type: IDLUnionType, context: GenerationContext, what: st
         if type_name in SHARED_UNNAMED_UNIONS:
             return f"{SHARED_UNNAMED_UNIONS[type_name]}::{type_name}"
         idl_path = unnamed_union_idl_path(idl_type, context, what)
+        if rust_definition_is_generated(idl_path, context):
+            return f"{GENERATED_DEFINITIONS_MODULE}::{type_name}"
         return f"{rust_module_path(idl_path)}::{type_name}"
     name = names[0]
     for module in context.modules:
         if any(typedef.name == name for typedef in module.typedefs):
+            if rust_definition_is_generated(module.path, context):
+                return f"{GENERATED_DEFINITIONS_MODULE}::{name}"
             return f"{rust_module_path(module.path)}::{name}"
     raise RuntimeError(f"No module defines the typedef {name}")
 
