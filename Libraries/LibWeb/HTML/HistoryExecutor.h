@@ -48,7 +48,8 @@ public:
 
         struct ChangingNavigableJob {
             GC::Ptr<ChangingNavigableContinuationState> continuation;
-            GC::Ptr<GC::Function<void(NavigationPopulation)>> continue_population;
+            GC::Ptr<LocalNavigable> populating_navigable;
+            GC::Ptr<GC::Function<void(GC::Ptr<PendingDocument>)>> after_document_populated;
         };
         HashMap<CrossProcessId, ChangingNavigableJob> changing_navigable_jobs {};
     };
@@ -86,7 +87,7 @@ private:
 
     using AfterDocumentPopulated = GC::Function<void(GC::Ptr<PendingDocument>)>;
     GC::Ref<AfterDocumentPopulated> after_document_populated_steps(CrossProcessId operation_id, GC::Ref<ChangingNavigableContinuationState>, GC::Ref<OnChangingNavigableHistoryStepJobComplete>);
-    GC::Ref<GC::Function<void(NavigationPopulation)>> population_steps(GC::Ref<LocalNavigable>, GC::Ref<AfterDocumentPopulated>);
+    static void run_population_steps(GC::Ref<LocalNavigable>, NavigationPopulation, GC::Ref<AfterDocumentPopulated>);
     NonnullRefPtr<SessionHistoryEntry> claim_ui_target_entry(LocalNavigable&, RefPtr<SessionHistoryEntry> local_target_entry, SessionHistoryEntryDescriptor, Optional<Bindings::NavigationType>, Optional<Utf16String> const& finalized_navigation_id, bool ongoing_navigation_is_traversal);
 
     void enqueue_changing_navigable_continuation(CrossProcessId operation_id, GC::Ref<ChangingNavigableContinuationState>, GC::Ref<OnChangingNavigableHistoryStepJobComplete>);
