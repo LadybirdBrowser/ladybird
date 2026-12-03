@@ -1605,14 +1605,12 @@ void HTMLInputElement::user_interaction_did_change_input_value(Utf16FlyString co
     // Although HTML specifies queuing this event, Blink, WebKit, and Gecko dispatch it
     // synchronously. Controlled form controls rely on observing each edit before rendering
     // can restore an older value.
-    UIEvents::InputEventInit input_event_init;
-    input_event_init.bubbles = true;
-    input_event_init.composed = true;
+    UIEvents::InputEventOptions input_event_init;
     input_event_init.input_type = input_type;
     input_event_init.data = data;
     // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
     input_event_init.is_composing = document().is_input_method_composing();
-    auto input_event = UIEvents::InputEvent::create_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
     dispatch_event(*input_event);
     // and any time the user commits the change, the user agent must queue an element task on the user interaction task source given the input
     // element to set its user validity to true and fire an event named change at the input element, with the bubbles attribute initialized to true.
@@ -2503,10 +2501,10 @@ bool HTMLInputElement::before_stepping_by_user_interaction(Utf16String const& va
     //          longer fully active.
     //          We also leave it alone if the event changes the element's type or makes it immutable.
     auto type_state_before_event = type_state();
-    UIEvents::InputEventInit before_input_event_init;
+    UIEvents::InputEventOptions before_input_event_init;
     before_input_event_init.input_type = UIEvents::InputTypes::insertText;
     before_input_event_init.data = value_as_string;
-    auto before_input_event = UIEvents::InputEvent::create_from_platform_event(UIEvents::EventNames::beforeinput, before_input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+    auto before_input_event = UIEvents::create_input_event_from_platform_event(UIEvents::EventNames::beforeinput, before_input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
     if (!dispatch_event(before_input_event) || !document().is_fully_active())
         return false;
     return type_state() == type_state_before_event && is_mutable();

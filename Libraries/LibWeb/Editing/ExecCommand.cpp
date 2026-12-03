@@ -494,8 +494,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
     //    with its isTrusted and bubbles attributes initialized to true, inputType attribute initialized to the mapped
     //    value of command, and its data attribute initialized to null.
     if (dispatch_input_event == DispatchInputEvent::Yes && tree_was_modified && affected_editing_host) {
-        UIEvents::InputEventInit event_init {};
-        event_init.bubbles = true;
+        UIEvents::InputEventOptions event_init;
         // INTEROP: When the command runs on behalf of a user cut or paste, the input event carries the user's input
         //          type (deleteByCut or insertFromPaste) rather than the command's mapped value, like other browsers.
         event_init.input_type = user_input_type.value_or(command_definition.mapped_value);
@@ -510,7 +509,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
         // before the corresponding compositionend event.
         event_init.is_composing = is_input_method_composing();
 
-        auto event = UIEvents::InputEvent::create_from_platform_event(HTML::EventNames::input, event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)));
+        auto event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)));
 
         auto preserved_selection_offsets = m_document_core.flags & RustFFI::DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT;
         m_document_core.flags |= RustFFI::DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT;

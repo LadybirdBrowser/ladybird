@@ -1,5 +1,5 @@
 // https://w3c.github.io/touch-events/#touchevent-interface
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface TouchEvent : UIEvent {
     constructor(DOMString type, optional TouchEventInit eventInitDict = {});
     readonly attribute TouchList touches;

@@ -23,7 +23,7 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
-#include <LibWeb/UIEvents/TouchEvent.h>
+#include <LibWeb/UIEvents/Touch.h>
 
 namespace Web::DOM {
 
@@ -146,8 +146,7 @@ struct RustEventHooks {
     static void set_touch_target_list(Event* event, ReadonlySpan<GC::Member<EventTarget>> touch_targets)
     {
         event->set_touch_target_list(touch_targets);
-        if (auto* touch_event = as_if<UIEvents::TouchEvent>(*event))
-            touch_event->retarget_touch_lists();
+        UIEvents::retarget_touch_lists(*event);
     }
 
     static void set_target_of_coalesced_events(Event* event)

@@ -4,56 +4,95 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
+#include <LibJS/Runtime/VM.h>
+#include <LibWeb/Bindings/RustEventTarget.h>
+#include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/UIEvents/Touch.h>
+#include <LibWebCommon/UIEvents/KeyCode.h>
 
 namespace Web::UIEvents {
 
-GC_DEFINE_ALLOCATOR(Touch);
+// The modifier keys of a TouchEvent (Bindings/Rust/src/ui_events/touch_event.rs).
+struct TouchEventModifiers {
+    bool alt_key;
+    bool meta_key;
+    bool ctrl_key;
+    bool shift_key;
+};
 
-GC::Ref<Touch> Touch::create(Bindings::TouchInit const& init)
-{
-    return GC::Heap::the().allocate<Touch>(init);
+extern "C" {
+
+// Defined in Bindings/Rust/src/ui_events/touch.rs and touch_event.rs.
+Touch* web_ui_events_create_touch(JSVM*, DOM::EventTarget*, TouchData const*);
+DOM::EventTarget* web_ui_events_touch_target(Touch const*);
+void web_ui_events_touch_data(Touch const*, TouchData*);
+void web_ui_events_initialize_touch_event(JSVM*, DOM::Event*, ReadonlySpan<GC::Ref<Touch>> touches, ReadonlySpan<GC::Ref<Touch>> target_touches, ReadonlySpan<GC::Ref<Touch>> changed_touches, TouchEventModifiers);
+void web_ui_events_touch_event_retarget_touch_lists(JSVM*, Bindings::RustInterfaceCell*, ReadonlySpan<GC::Ptr<DOM::EventTarget>> touch_targets);
+
+// Called by Bindings/Rust/src/ui_events/touch_event.rs.
+void web_ui_events_set_touch_target_list(DOM::Event*, ReadonlySpan<DOM::EventTarget*> touch_targets);
 }
 
-// https://w3c.github.io/touch-events/#touch-interface
-// Touch objects are immutable; after one is created, its attributes must not change.
-Touch::Touch(Bindings::TouchInit const& init)
-    : m_target(init.target)
-    , m_identifier(init.identifier)
-    , m_screen_x(init.screen_x)
-    , m_screen_y(init.screen_y)
-    , m_client_x(init.client_x)
-    , m_client_y(init.client_y)
-    , m_page_x(init.page_x)
-    , m_page_y(init.page_y)
-    , m_radius_x(init.radius_x)
-    , m_radius_y(init.radius_y)
-    , m_rotation_angle(init.rotation_angle)
-    , m_force(init.force)
+static JSVM* vm()
 {
+    return JS::HostABI::vm_to_abi(JS::VM::the());
 }
 
-GC::Ref<Touch> Touch::clone_with_target(GC::Ref<DOM::EventTarget> target) const
+GC::Ref<Touch> Touch::create(GC::Ref<DOM::EventTarget> target, TouchData const& data)
 {
-    Bindings::TouchInit init { .identifier = m_identifier, .target = target };
-    init.client_x = m_client_x;
-    init.client_y = m_client_y;
-    init.screen_x = m_screen_x;
-    init.screen_y = m_screen_y;
-    init.page_x = m_page_x;
-    init.page_y = m_page_y;
-    init.radius_x = m_radius_x;
-    init.radius_y = m_radius_y;
-    init.rotation_angle = m_rotation_angle;
-    init.force = m_force;
-    return create(init);
+    return *web_ui_events_create_touch(vm(), target.ptr(), &data);
 }
 
-void Touch::visit_edges(GC::Cell::Visitor& visitor)
+GC::Ref<DOM::EventTarget> Touch::target() const
 {
-    Base::visit_edges(visitor);
-    visitor.visit(m_target);
+    return *web_ui_events_touch_target(this);
+}
+
+TouchData Touch::data() const
+{
+    TouchData data;
+    web_ui_events_touch_data(this, &data);
+    return data;
+}
+
+GC::Ref<DOM::Event> create_touch_event(Utf16FlyString const& type, bool cancelable, GC::Ptr<HTML::WindowProxy> view, unsigned modifiers, ReadonlySpan<GC::Ref<Touch>> touches, ReadonlySpan<GC::Ref<Touch>> target_touches, ReadonlySpan<GC::Ref<Touch>> changed_touches, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+{
+    UIEventInit event_init;
+    event_init.bubbles = true;
+    event_init.cancelable = cancelable;
+    event_init.composed = true;
+    event_init.view = view;
+    auto event = Bindings::RustUIEvent::create(type, event_init, time_stamp);
+    TouchEventModifiers touch_event_modifiers {
+        .alt_key = (modifiers & Mod_Alt) != 0,
+        .meta_key = (modifiers & Mod_Super) != 0,
+        .ctrl_key = (modifiers & Mod_Ctrl) != 0,
+        .shift_key = (modifiers & Mod_Shift) != 0,
+    };
+    web_ui_events_initialize_touch_event(vm(), event.ptr(), touches, target_touches, changed_touches, touch_event_modifiers);
+    return event;
+}
+
+GC::Ref<DOM::Event> create_touch_event_for_create_event(HighResolutionTime::DOMHighResTimeStamp time_stamp)
+{
+    auto event = Bindings::RustUIEvent::create(Utf16FlyString {}, {}, time_stamp);
+    web_ui_events_initialize_touch_event(vm(), event.ptr(), {}, {}, {}, {});
+    return event;
+}
+
+void retarget_touch_lists(DOM::Event& event)
+{
+    if (auto* owner = event.rust_event_owner(Bindings::InterfaceName::TouchEvent))
+        web_ui_events_touch_event_retarget_touch_lists(vm(), owner, event.touch_target_list().span());
+}
+
+void web_ui_events_set_touch_target_list(DOM::Event* event, ReadonlySpan<DOM::EventTarget*> touch_targets)
+{
+    auto& touch_target_list = event->touch_target_list();
+    touch_target_list.ensure_capacity(touch_target_list.size() + touch_targets.size());
+    for (auto* touch_target : touch_targets)
+        touch_target_list.unchecked_append(touch_target);
 }
 
 }

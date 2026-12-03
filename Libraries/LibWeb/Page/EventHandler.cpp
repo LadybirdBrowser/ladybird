@@ -29,6 +29,7 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/Range.h>
+#include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
@@ -84,7 +85,7 @@
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/UIEvents/PointerTypes.h>
 #include <LibWeb/UIEvents/TextEvent.h>
-#include <LibWeb/UIEvents/TouchEvent.h>
+#include <LibWeb/UIEvents/Touch.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
@@ -3469,7 +3470,7 @@ EventResult EventHandler::input_event(Utf16FlyString const& event_name, Utf16Fly
         if (!document->focused_area() || !as_if<HTML::FormAssociatedTextControlElement>(*document->focused_area()))
             target_ranges.append(*deletion_range);
     }
-    UIEvents::InputEventInit input_event_init;
+    UIEvents::InputEventOptions input_event_init;
 
     code_point_or_string.visit(
         [&](u32 code_point) {
@@ -3494,11 +3495,11 @@ EventResult EventHandler::input_event(Utf16FlyString const& event_name, Utf16Fly
             }
         }
 
-        auto event = UIEvents::InputEvent::create_from_platform_event(event_name, input_event_init, move(target_ranges), HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*document)));
+        auto event = UIEvents::create_input_event_from_platform_event(event_name, input_event_init, target_ranges, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*document)));
         return focused_area->dispatch_event(event) ? EventResult::Accepted : EventResult::Cancelled;
     }
 
-    auto event = UIEvents::InputEvent::create_from_platform_event(event_name, input_event_init, move(target_ranges), HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*document)));
+    auto event = UIEvents::create_input_event_from_platform_event(event_name, input_event_init, target_ranges, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*document)));
 
     if (auto* body = document->body())
         return body->dispatch_event(event) ? EventResult::Accepted : EventResult::Cancelled;
@@ -5275,48 +5276,39 @@ void EventHandler::update_pointer_hover(Layout::BegunRead const& read, PointerSt
 bool EventHandler::dispatch_touch_event(PointerState& pointer, DOM::Node& target, Utf16FlyString const& name, MouseEventCoordinates const& coordinates, CSSPixelPoint screen_position)
 {
     auto original_target = GC::Ref<DOM::EventTarget> { target };
-    Bindings::TouchInit init {
-        .identifier = pointer.properties.pointer_id,
-        .target = original_target,
-    };
-    init.client_x = coordinates.viewport_position.x().to_double();
-    init.client_y = coordinates.viewport_position.y().to_double();
-    init.page_x = coordinates.page_offset.x().to_double();
-    init.page_y = coordinates.page_offset.y().to_double();
-    init.screen_x = screen_position.x().to_double();
-    init.screen_y = screen_position.y().to_double();
+    UIEvents::TouchData data { .identifier = pointer.properties.pointer_id };
+    data.client_x = coordinates.viewport_position.x().to_double();
+    data.client_y = coordinates.viewport_position.y().to_double();
+    data.page_x = coordinates.page_offset.x().to_double();
+    data.page_y = coordinates.page_offset.y().to_double();
+    data.screen_x = screen_position.x().to_double();
+    data.screen_y = screen_position.y().to_double();
     if (name == UIEvents::EventNames::touchcancel && pointer.touch) {
-        init.client_x = pointer.touch->client_x();
-        init.client_y = pointer.touch->client_y();
-        init.page_x = pointer.touch->page_x();
-        init.page_y = pointer.touch->page_y();
-        init.screen_x = pointer.touch->screen_x();
-        init.screen_y = pointer.touch->screen_y();
+        auto previous = pointer.touch->data();
+        data.client_x = previous.client_x;
+        data.client_y = previous.client_y;
+        data.page_x = previous.page_x;
+        data.page_y = previous.page_y;
+        data.screen_x = previous.screen_x;
+        data.screen_y = previous.screen_y;
     }
-    init.radius_x = pointer.properties.width / 2;
-    init.radius_y = pointer.properties.height / 2;
-    init.force = pointer.properties.pressure;
-    pointer.touch = UIEvents::Touch::create(init);
+    data.radius_x = pointer.properties.width / 2;
+    data.radius_y = pointer.properties.height / 2;
+    data.force = pointer.properties.pressure;
+    pointer.touch = UIEvents::Touch::create(original_target, data);
 
-    Bindings::TouchEventInit event_init;
-    event_init.bubbles = true;
-    event_init.cancelable = name != UIEvents::EventNames::touchcancel;
-    event_init.composed = true;
-    event_init.view = m_navigable->active_window_proxy();
-    event_init.alt_key = pointer.modifiers & UIEvents::Mod_Alt;
-    event_init.meta_key = pointer.modifiers & UIEvents::Mod_Super;
-    event_init.ctrl_key = pointer.modifiers & UIEvents::Mod_Ctrl;
-    event_init.shift_key = pointer.modifiers & UIEvents::Mod_Shift;
+    GC::RootVector<GC::Ref<UIEvents::Touch>> touches;
+    GC::RootVector<GC::Ref<UIEvents::Touch>> target_touches;
     for (auto const& entry : m_additional_pointers) {
         auto const& contact = entry.value->state;
         if (!contact.touch || !contact.buttons)
             continue;
-        event_init.touches.append(*contact.touch);
+        touches.append(*contact.touch);
         if (contact.touch->target() == original_target)
-            event_init.target_touches.append(*contact.touch);
+            target_touches.append(*contact.touch);
     }
-    event_init.changed_touches.append(*pointer.touch);
-    auto event = UIEvents::TouchEvent::create(name.to_utf16_string(), event_init, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(target)));
+    GC::Ref<UIEvents::Touch> changed_touch = *pointer.touch;
+    auto event = UIEvents::create_touch_event(name, name != UIEvents::EventNames::touchcancel, m_navigable->active_window_proxy(), pointer.modifiers, touches, target_touches, { &changed_touch, 1 }, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(target)));
 
     // https://w3c.github.io/touch-events/#cancelability
     // In particular, a user agent should generate only uncancelable touch events when it observes that there are no
