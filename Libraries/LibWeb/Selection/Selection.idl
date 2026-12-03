@@ -29,7 +29,7 @@ interface Selection {
 
 // https://w3c.github.io/selection-api/#extensions-to-window-interface
 partial interface Window {
-    Selection? getSelection();
+    [ImplementedIn=Rust] Selection? getSelection();
 };
 
 // https://w3c.github.io/selection-api/#dom-document-getselection

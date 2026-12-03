@@ -276,6 +276,18 @@ pub unsafe fn event_target_is_window(this: &EventTargetCell) -> bool {
     target.core().flags() & EVENT_TARGET_IS_WINDOW != 0
 }
 
+/// Whether the event target's core has the flag, one of the EVENT_TARGET_* flags.
+///
+/// # Safety
+///
+/// The event target must be live, and the call must be made on the main thread of its agent.
+#[inline(always)]
+pub unsafe fn event_target_has_flag(this: &EventTargetCell, flag: u8) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let target = unsafe { event_target(this) };
+    target.core().flags() & flag != 0
+}
+
 /// Steps 4 and 5 of adding an event listener whose type is `event_type`, whose callback is the JS object `callback`,
 /// whose capture is `capture` and whose passive is `passive` to the event target, short of appending it: answers the
 /// listener's passive, set to the default passive value where it is null, if the target's event listener list does not

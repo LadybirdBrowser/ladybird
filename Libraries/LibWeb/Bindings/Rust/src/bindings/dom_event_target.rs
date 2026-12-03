@@ -122,6 +122,34 @@ pub(crate) fn window_of_this_value(
     window_of_window_proxy(vm, this_value, identifier, check_type)
 }
 
+/// The global scope an attribute or an operation of a worker global interface runs on, if the this value is a wrapper
+/// of an event target whose core has the flag of the interface, with the realm of the this value. A nullish this value
+/// stands for the global object of the current realm. https://webidl.spec.whatwg.org/#implementation-check-an-object
+#[inline(always)]
+pub(crate) fn this_global_scope(vm: &Vm, flag: u8, interface: &str) -> ThrowCompletionOr<(DomEventTarget, Gc<Realm>)> {
+    let mut this_value = vm.this_value();
+    if this_value.is_nullish() {
+        let current_realm = vm.current_realm().expect("a native function runs in a realm");
+        this_value = Value::from_object(current_realm.global_object());
+    }
+    if this_value.is_object() {
+        let object = this_value.as_object();
+        if let Some(target) = DomEventTarget::of_wrapper(&object)
+            // SAFETY: The target is live, and the bindings run on the thread of its agent.
+            && unsafe { dom_bindings::event_target_has_flag(target.cell(), flag) }
+        {
+            return Ok((target, object.shape().realm()));
+        }
+    }
+    this_is_no_global_scope(vm, interface)
+}
+
+#[cold]
+#[inline(never)]
+fn this_is_no_global_scope(vm: &Vm, interface: &str) -> ThrowCompletionOr<(DomEventTarget, Gc<Realm>)> {
+    vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&interface])
+}
+
 #[cold]
 #[inline(never)]
 fn window_of_window_proxy(

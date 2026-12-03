@@ -31,6 +31,7 @@ GC_DEFINE_ALLOCATOR(DedicatedWorkerGlobalScope);
 DedicatedWorkerGlobalScope::DedicatedWorkerGlobalScope(GC::Ref<Web::Page> page)
     : WorkerGlobalScope(page)
 {
+    set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE);
 }
 
 DedicatedWorkerGlobalScope::~DedicatedWorkerGlobalScope() = default;
@@ -178,20 +179,6 @@ void DedicatedWorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_animation_frame_callback_driver);
     visitor.visit(m_rendering_update_timer);
-}
-
-// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-postmessage-options
-WebIDL::ExceptionOr<void> DedicatedWorkerGlobalScope::post_message(JS::Realm& realm, JS::Value message, StructuredSerializeOptions const& options)
-{
-    // The postMessage(message, transfer) and postMessage(message, options) methods on DedicatedWorkerGlobalScope objects act as if,
-    // when invoked, it immediately invoked the respective postMessage(message, transfer) and postMessage(message, options)
-    // on the port, with the same arguments, and returned the same return value.
-    return m_internal_port->post_message(realm, message, options.transfer);
-}
-
-WebIDL::ExceptionOr<void> DedicatedWorkerGlobalScope::post_message(JS::Realm& realm, JS::Value message, Bindings::StructuredSerializeOptions const& options)
-{
-    return post_message(realm, message, StructuredSerializeOptions { .transfer = options.transfer });
 }
 
 // https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-postmessage

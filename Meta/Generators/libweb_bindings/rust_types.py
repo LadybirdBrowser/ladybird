@@ -146,6 +146,26 @@ def is_member_implemented_in_rust(member) -> bool:
     return member.extended_attributes.get("ImplementedIn") == "Rust"
 
 
+# The interfaces of the global objects, and of WorkerGlobalScope that the worker global objects inherit from, whose
+# members can be [ImplementedIn=Rust], with the flag of the C++ EventTarget core that tells their objects apart. The
+# Rust bindings hold the object such a member runs on as a DomEventTarget.
+GLOBAL_SCOPE_EVENT_TARGET_FLAGS = {
+    "Window": "EVENT_TARGET_IS_WINDOW",
+    "WorkerGlobalScope": "EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE",
+    "DedicatedWorkerGlobalScope": "EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE",
+    "SharedWorkerGlobalScope": "EVENT_TARGET_IS_SHARED_WORKER_GLOBAL_SCOPE",
+    "ServiceWorkerGlobalScope": "EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE",
+}
+
+
+def global_scope_event_target_flag(interface: Optional[Interface]) -> Optional[str]:
+    """The flag of the C++ EventTarget core of the objects of a global interface, or of WorkerGlobalScope, whose members
+    the Rust bindings can implement."""
+    if interface is None:
+        return None
+    return GLOBAL_SCOPE_EVENT_TARGET_FLAGS.get(interface.name)
+
+
 def is_stringifier_implemented_in_rust(interface: Interface) -> bool:
     """Whether the stringifier of an interface implemented in C++ is implemented in Rust: one that is no attribute where
     it is [ImplementedIn=Rust], and one that is an attribute where the attribute is. The Rust bindings define its

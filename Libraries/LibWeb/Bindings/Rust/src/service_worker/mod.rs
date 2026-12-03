@@ -14,4 +14,5 @@ pub(crate) mod cache_storage;
 )]
 pub(crate) mod service_worker;
 pub(crate) mod service_worker_container;
+pub(crate) mod service_worker_global_scope;
 pub(crate) mod service_worker_registration;

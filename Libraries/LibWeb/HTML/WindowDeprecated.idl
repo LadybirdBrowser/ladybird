@@ -1,7 +1,7 @@
 // https://html.spec.whatwg.org/multipage/obsolete.html#external
 partial interface Window {
-    undefined captureEvents();
-    undefined releaseEvents();
+    [ImplementedIn=Rust] undefined captureEvents();
+    [ImplementedIn=Rust] undefined releaseEvents();
 
-    [Replaceable, SameObject] readonly attribute External external;
+    [Replaceable, SameObject, ImplementedIn=Rust, ReturnsJSValue] readonly attribute External external;
 };

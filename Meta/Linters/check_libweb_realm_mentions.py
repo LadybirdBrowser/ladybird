@@ -63,7 +63,7 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "Fetch": (
         15,
-        46,
+        45,
         "Fetch bodies, headers, requests, responses, response views, and controllers still materialize JS values/streams; "
         "a fetch controller keeps the realm that started its fetch, in which its agent runs the rest of a response's "
         "handover; BodyStreamPullSource creates body streams and materializes their pulls and errors on the consumer side, "
@@ -72,11 +72,12 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "FileAPI": (2, 9, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (
-        71,
-        178,
+        72,
+        182,
         "HTML algorithms still contain structured serialization, including canvas, navigation transfer/reconstruction, worker/worklet, and event realm use, and cross-origin Window/Location property functions are created in the current realm; window postMessage glue supplies principal realms and routes remote messages; "
         "the C++ glue of the Rust structured serialization creates platform objects and SharedArrayBuffers in a given realm; "
-        "and the C++ glue of the Rust Storage and of the Rust events creates them in a given realm",
+        "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
+        "and the exports for the Rust bindings of the global scopes wrap objects in the realm of the call",
     ),
     "IndexedDB": (
         4,

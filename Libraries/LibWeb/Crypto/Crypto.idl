@@ -1,6 +1,6 @@
 // https://w3c.github.io/webcrypto/#crypto-interface
 partial interface mixin WindowOrWorkerGlobalScope {
-    [SameObject] readonly attribute Crypto crypto;
+    [SameObject, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Crypto crypto;
 };
 
 [Exposed=(Window,Worker),ImplementedIn=Rust]

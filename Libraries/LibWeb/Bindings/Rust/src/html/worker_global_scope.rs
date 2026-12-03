@@ -1,0 +1,56 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The members of WorkerGlobalScope that are implemented in Rust, https://html.spec.whatwg.org/multipage/workers.html#workerglobalscope
+
+use core::ffi::c_void;
+
+use libjs_rust::api::{RawNativeFunctionResult, Value};
+
+use crate::bindings::conversions::UsvString;
+use crate::bindings::dom_event_target::DomEventTarget;
+use crate::bindings::{CallContext, WebIdlResult};
+use crate::html::window_or_worker_global_scope::{GlobalScopeObject, global_scope_cell, global_scope_object};
+pub(crate) use crate::html::window_or_worker_global_scope::{
+    atob, btoa, caches, clear_interval, clear_timeout, cross_origin_isolated, crypto, fetch, indexed_db,
+    is_secure_context, origin, performance, queue_microtask, report_error, set_interval, set_timeout,
+    structured_clone_member as structured_clone, trusted_types_member as trusted_types,
+};
+
+unsafe extern "C" {
+    fn web_html_worker_global_scope_import_scripts(
+        worker_global_scope: *mut c_void,
+        urls: *const usize,
+        count: usize,
+    ) -> RawNativeFunctionResult;
+}
+
+/// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-self
+pub(crate) fn self_(_: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+    // The self attribute must return the WorkerGlobalScope object itself.
+    // NB: The object is the global object of its realm.
+    Ok(Value::from_object(cx.realm().global_object()))
+}
+
+/// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-location
+pub(crate) fn location(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+    global_scope_object(this, cx, GlobalScopeObject::WorkerLocation)
+}
+
+/// https://html.spec.whatwg.org/multipage/workers.html#dom-worker-navigator
+pub(crate) fn navigator(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+    global_scope_object(this, cx, GlobalScopeObject::WorkerNavigator)
+}
+
+/// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-importscripts
+pub(crate) fn import_scripts(this: &DomEventTarget, _: &mut CallContext, urls: Vec<UsvString>) -> WebIdlResult<()> {
+    let urls: Vec<usize> = urls.iter().map(|url| url.as_utf16_string().raw_identity()).collect();
+    // SAFETY: The global scope is live, and the URLs are lent for the call.
+    let result =
+        unsafe { web_html_worker_global_scope_import_scripts(global_scope_cell(this), urls.as_ptr(), urls.len()) };
+    result.into_completion()?;
+    Ok(())
+}

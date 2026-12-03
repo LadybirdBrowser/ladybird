@@ -1,4 +1,4 @@
 // https://html.spec.whatwg.org/multipage/webstorage.html#windowsessionstorage
 interface mixin WindowSessionStorage {
-    readonly attribute Storage sessionStorage;
+    [ImplementedIn=Rust, ReturnsJSValue] readonly attribute Storage sessionStorage;
 };

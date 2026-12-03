@@ -750,7 +750,6 @@ def write_wrapper_factory_implementation(out: TextIO, interface_sets: InterfaceS
         """#include <AK/Assertions.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/DOM/BindingsGlue.h>
-#include <LibWeb/Fetch/BindingsGlue.h>
 #include <LibWeb/HTML/BindingsGlue.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>

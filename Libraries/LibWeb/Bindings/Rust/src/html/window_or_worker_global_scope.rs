@@ -12,13 +12,22 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::{Gc, Object, Trace, Value, Vm};
+use ak::{Utf16String, Utf16StringUnits};
+use libjs_rust::api::{Gc, MarkedVec, Object, RawNativeFunctionResult, Trace, Value, Vm};
+use libweb_rust::dom::bindings as dom_bindings;
 
-use crate::bindings::interface::{Ref, cell_from_abi};
+use crate::bindings::callback::CallbackFunction;
+use crate::bindings::conversions::{ByteString, UsvString};
+use crate::bindings::dom_event_target::DomEventTarget;
+use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
+use crate::html::message_port::StructuredSerializeOptions;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
+use crate::trusted_types::trusted_script::TrustedScript;
 use crate::trusted_types::trusted_type_policy_factory::TrustedTypePolicyFactory;
 
 unsafe extern "C" {
@@ -79,4 +88,371 @@ impl CppWindowOrWorkerGlobalScope {
             );
         }
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#timerhandler
+pub(crate) enum TimerHandler {
+    DOMString(Utf16String),
+    Function(CallbackFunction),
+    TrustedScript(Ref<TrustedScript>),
+}
+
+/// The objects that a Window or a worker global scope holds, which web_html_global_scope_object() wraps.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(crate) enum GlobalScopeObject {
+    History = 0,
+    Navigation = 1,
+    CustomElements = 2,
+    Locationbar = 3,
+    Menubar = 4,
+    Personalbar = 5,
+    Scrollbars = 6,
+    Statusbar = 7,
+    Toolbar = 8,
+    FrameElement = 9,
+    Navigator = 10,
+    CookieStore = 11,
+    Screen = 12,
+    VisualViewport = 13,
+    Event = 14,
+    External = 15,
+    SpeechSynthesis = 16,
+    LocalStorage = 17,
+    SessionStorage = 18,
+    Crypto = 19,
+    Performance = 20,
+    IndexedDB = 21,
+    Caches = 22,
+    TrustedTypes = 23,
+    WorkerLocation = 24,
+    WorkerNavigator = 25,
+    ServiceWorkerCookieStore = 26,
+}
+
+/// The strings of a Window or a worker global scope that web_html_global_scope_string() reads.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(crate) enum GlobalScopeString {
+    WindowName = 0,
+    WindowStatus = 1,
+    Origin = 2,
+    WorkerName = 3,
+}
+
+/// The booleans of a Window or a worker global scope that web_html_global_scope_boolean() reads.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(crate) enum GlobalScopeBoolean {
+    OriginAgentCluster = 0,
+    IsSecureContext = 1,
+    CrossOriginIsolated = 2,
+}
+
+/// The kinds of a TimerHandler that web_html_global_scope_set_timer() takes.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum TimerHandlerKind {
+    String = 0,
+    Function = 1,
+    TrustedScript = 2,
+}
+
+unsafe extern "C" {
+    fn web_html_global_scope_object(
+        global_scope: *mut c_void,
+        is_window: bool,
+        realm: *mut c_void,
+        which: GlobalScopeObject,
+    ) -> RawNativeFunctionResult;
+    fn web_html_global_scope_string(global_scope: *mut c_void, is_window: bool, which: GlobalScopeString) -> usize;
+    fn web_html_global_scope_boolean(global_scope: *mut c_void, is_window: bool, which: GlobalScopeBoolean) -> bool;
+    fn web_html_global_scope_request_animation_frame(
+        global_scope: *mut c_void,
+        is_window: bool,
+        callback: *mut c_void,
+    ) -> RawNativeFunctionResult;
+    fn web_html_global_scope_cancel_animation_frame(
+        global_scope: *mut c_void,
+        is_window: bool,
+        handle: u32,
+    ) -> RawNativeFunctionResult;
+    fn web_html_global_scope_report_error(global_scope: *mut c_void, is_window: bool, error: u64);
+    fn web_html_global_scope_btoa(
+        global_scope: *mut c_void,
+        is_window: bool,
+        data: usize,
+        result: *mut usize,
+    ) -> RawNativeFunctionResult;
+    fn web_html_global_scope_atob(
+        global_scope: *mut c_void,
+        is_window: bool,
+        data: usize,
+        result: *mut usize,
+    ) -> RawNativeFunctionResult;
+    fn web_html_global_scope_set_timer(
+        global_scope: *mut c_void,
+        is_window: bool,
+        kind: TimerHandlerKind,
+        string: usize,
+        handler: *mut c_void,
+        timeout: i32,
+        arguments: *const Value,
+        argument_count: usize,
+        repeat: bool,
+        id: *mut i32,
+    ) -> RawNativeFunctionResult;
+    fn web_html_global_scope_clear_timer(global_scope: *mut c_void, is_window: bool, id: i32, repeat: bool);
+    fn web_html_global_scope_queue_microtask(global_scope: *mut c_void, is_window: bool, callback: *mut c_void);
+}
+
+/// The global scope that a binding runs on, as LibWeb's exports for the bindings take it: the start of its cell.
+#[inline(always)]
+pub(crate) fn global_scope_cell(this: &DomEventTarget) -> *mut c_void {
+    core::ptr::from_ref(this.cell()).cast_mut().cast()
+}
+
+/// The start of the cell of the global scope, a Window or a WorkerGlobalScope, and whether it is a Window.
+#[inline(always)]
+fn window_or_worker(this: &DomEventTarget) -> (*mut c_void, bool) {
+    // SAFETY: The global scope is live, and the bindings run on the thread of its agent.
+    (global_scope_cell(this), unsafe {
+        dom_bindings::event_target_is_window(this.cell())
+    })
+}
+
+/// The object of the global scope, wrapped in the realm of the call context.
+pub(crate) fn global_scope_object(
+    this: &DomEventTarget,
+    cx: &CallContext,
+    which: GlobalScopeObject,
+) -> WebIdlResult<Value> {
+    let (global_scope, is_window) = window_or_worker(this);
+    // SAFETY: The global scope and the realm are live.
+    let result = unsafe { web_html_global_scope_object(global_scope, is_window, cx.realm().as_ptr().cast(), which) };
+    Ok(result.into_completion()?)
+}
+
+/// The string of the global scope.
+pub(crate) fn global_scope_string(this: &DomEventTarget, which: GlobalScopeString) -> Utf16String {
+    let (global_scope, is_window) = window_or_worker(this);
+    // SAFETY: The global scope is live, and LibWeb returns an owned string.
+    unsafe { Utf16String::from_raw_owned(web_html_global_scope_string(global_scope, is_window, which)) }
+}
+
+/// The boolean of the global scope.
+pub(crate) fn global_scope_boolean(this: &DomEventTarget, which: GlobalScopeBoolean) -> bool {
+    let (global_scope, is_window) = window_or_worker(this);
+    // SAFETY: The global scope is live.
+    unsafe { web_html_global_scope_boolean(global_scope, is_window, which) }
+}
+
+/// An owned string that LibWeb wrote, once the call that wrote it completed normally.
+fn string_result(result: RawNativeFunctionResult, string: usize) -> WebIdlResult<Utf16String> {
+    result.into_completion()?;
+    // SAFETY: LibWeb wrote an owned string where the call completed normally.
+    Ok(unsafe { Utf16String::from_raw_owned(string) })
+}
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#dom-origin
+pub(crate) fn origin(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    // NB: The serialization of an origin is ASCII.
+    Ok(UsvString::from_ascii_string(global_scope_string(
+        this,
+        GlobalScopeString::Origin,
+    )))
+}
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#dom-issecurecontext
+pub(crate) fn is_secure_context(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<bool> {
+    Ok(global_scope_boolean(this, GlobalScopeBoolean::IsSecureContext))
+}
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#dom-crossoriginisolated
+pub(crate) fn cross_origin_isolated(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<bool> {
+    Ok(global_scope_boolean(this, GlobalScopeBoolean::CrossOriginIsolated))
+}
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#dom-reporterror
+pub(crate) fn report_error(this: &DomEventTarget, _: &mut CallContext, e: Value) -> WebIdlResult<()> {
+    let (global_scope, is_window) = window_or_worker(this);
+    // SAFETY: The global scope and the value are live.
+    unsafe { web_html_global_scope_report_error(global_scope, is_window, e.to_raw()) };
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#dom-btoa
+pub(crate) fn btoa(this: &DomEventTarget, _: &mut CallContext, data: Utf16String) -> WebIdlResult<Utf16String> {
+    let (global_scope, is_window) = window_or_worker(this);
+    let mut string = 0;
+    // SAFETY: The global scope is live, and the data is lent for the call.
+    let result = unsafe { web_html_global_scope_btoa(global_scope, is_window, data.raw_identity(), &raw mut string) };
+    string_result(result, string)
+}
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#dom-atob
+pub(crate) fn atob(this: &DomEventTarget, _: &mut CallContext, data: Utf16String) -> WebIdlResult<ByteString> {
+    let (global_scope, is_window) = window_or_worker(this);
+    let mut string = 0;
+    // SAFETY: The global scope is live, and the data is lent for the call.
+    let result = unsafe { web_html_global_scope_atob(global_scope, is_window, data.raw_identity(), &raw mut string) };
+    let decoded = string_result(result, string)?;
+    // NB: LibWeb returns the decoded bytes as the code units of the string.
+    let bytes = match decoded.as_units() {
+        Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => bytes.to_vec(),
+        Utf16StringUnits::Utf16(units) => units.iter().map(|&unit| unit as u8).collect(),
+    };
+    Ok(ByteString::from_bytes(bytes))
+}
+
+/// The timer initialization steps of setTimeout() and setInterval(),
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-initialisation-steps
+fn set_timer(
+    this: &DomEventTarget,
+    handler: TimerHandler,
+    timeout: i32,
+    arguments: &MarkedVec<'_, Value>,
+    repeat: bool,
+) -> WebIdlResult<i32> {
+    let (global_scope, is_window) = window_or_worker(this);
+    let (kind, string, handler_cell) = match &handler {
+        TimerHandler::DOMString(string) => (TimerHandlerKind::String, string.raw_identity(), core::ptr::null_mut()),
+        TimerHandler::Function(callback) => (TimerHandlerKind::Function, 0, callback.as_ptr()),
+        TimerHandler::TrustedScript(script) => (TimerHandlerKind::TrustedScript, 0, cell_into_abi(*script)),
+    };
+    let arguments = arguments.values();
+    let mut id = 0;
+    // SAFETY: The global scope, the handler and the arguments are live, and the string is lent for the call.
+    let result = unsafe {
+        web_html_global_scope_set_timer(
+            global_scope,
+            is_window,
+            kind,
+            string,
+            handler_cell,
+            timeout,
+            arguments.as_ptr(),
+            arguments.len(),
+            repeat,
+            &raw mut id,
+        )
+    };
+    result.into_completion()?;
+    Ok(id)
+}
+
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout
+pub(crate) fn set_timeout(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    handler: TimerHandler,
+    timeout: i32,
+    arguments: MarkedVec<'_, Value>,
+) -> WebIdlResult<i32> {
+    set_timer(this, handler, timeout, &arguments, false)
+}
+
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-setinterval
+pub(crate) fn set_interval(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    handler: TimerHandler,
+    timeout: i32,
+    arguments: MarkedVec<'_, Value>,
+) -> WebIdlResult<i32> {
+    set_timer(this, handler, timeout, &arguments, true)
+}
+
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-cleartimeout
+pub(crate) fn clear_timeout(this: &DomEventTarget, _: &mut CallContext, id: i32) -> WebIdlResult<()> {
+    let (global_scope, is_window) = window_or_worker(this);
+    // SAFETY: The global scope is live.
+    unsafe { web_html_global_scope_clear_timer(global_scope, is_window, id, false) };
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-clearinterval
+pub(crate) fn clear_interval(this: &DomEventTarget, _: &mut CallContext, id: i32) -> WebIdlResult<()> {
+    let (global_scope, is_window) = window_or_worker(this);
+    // SAFETY: The global scope is live.
+    unsafe { web_html_global_scope_clear_timer(global_scope, is_window, id, true) };
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-queuemicrotask
+pub(crate) fn queue_microtask(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    callback: CallbackFunction,
+) -> WebIdlResult<()> {
+    let (global_scope, is_window) = window_or_worker(this);
+    // SAFETY: The global scope and the callback are live.
+    unsafe { web_html_global_scope_queue_microtask(global_scope, is_window, callback.as_ptr()) };
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/structured-data.html#dom-structuredclone
+pub(crate) fn structured_clone_member(
+    _: &DomEventTarget,
+    cx: &mut CallContext,
+    value: Value,
+    options: StructuredSerializeOptions<'_>,
+) -> WebIdlResult<Value> {
+    structured_clone(cx, value, &options.transfer.values())
+}
+
+/// https://w3c.github.io/webcrypto/#dom-windoworworkerglobalscope-crypto
+pub(crate) fn crypto(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+    global_scope_object(this, cx, GlobalScopeObject::Crypto)
+}
+
+/// https://w3c.github.io/hr-time/#dom-windoworworkerglobalscope-performance
+pub(crate) fn performance(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+    global_scope_object(this, cx, GlobalScopeObject::Performance)
+}
+
+/// https://w3c.github.io/IndexedDB/#dom-windoworworkerglobalscope-indexeddb
+pub(crate) fn indexed_db(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+    global_scope_object(this, cx, GlobalScopeObject::IndexedDB)
+}
+
+/// https://w3c.github.io/ServiceWorker/#global-caches
+pub(crate) fn caches(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+    global_scope_object(this, cx, GlobalScopeObject::Caches)
+}
+
+/// https://w3c.github.io/trusted-types/dist/spec/#dom-windoworworkerglobalscope-trustedtypes
+pub(crate) fn trusted_types_member(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+    global_scope_object(this, cx, GlobalScopeObject::TrustedTypes)
+}
+
+/// https://fetch.spec.whatwg.org/#dom-global-fetch
+pub(crate) fn fetch(
+    _: &DomEventTarget,
+    cx: &mut CallContext,
+    input: RequestInfo,
+    init: RequestInit,
+) -> WebIdlResult<WebIdlPromise> {
+    Ok(fetch_steps(cx.vm(), cx.realm(), &input, init))
+}
+
+/// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-animationframeprovider-requestanimationframe
+pub(crate) fn request_animation_frame(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    callback: CallbackFunction,
+) -> WebIdlResult<u32> {
+    let (global_scope, is_window) = window_or_worker(this);
+    // SAFETY: The global scope and the callback are live.
+    let handle = unsafe { web_html_global_scope_request_animation_frame(global_scope, is_window, callback.as_ptr()) };
+    let handle = handle.into_completion()?;
+    Ok(handle.as_f64() as u32)
+}
+
+/// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#animationframeprovider-cancelanimationframe
+pub(crate) fn cancel_animation_frame(this: &DomEventTarget, _: &mut CallContext, handle: u32) -> WebIdlResult<()> {
+    let (global_scope, is_window) = window_or_worker(this);
+    // SAFETY: The global scope is live.
+    unsafe { web_html_global_scope_cancel_animation_frame(global_scope, is_window, handle) }.into_completion()?;
+    Ok(())
 }

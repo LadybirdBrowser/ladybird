@@ -16,7 +16,6 @@
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/AbortSignal.h>
-#include <LibWeb/Fetch/BindingsGlue.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -35,9 +34,6 @@
 namespace Web::Fetch {
 
 extern "C" {
-// Defined in Bindings/Rust/src/fetch/request.rs.
-WebIDL::Promise* web_rust_fetch_fetch(JSVM*, void* realm, JSValue input, JSValue init);
-
 // Called by Bindings/Rust/src/fetch/request.rs.
 void web_fetch_fetch(void* realm, WebIDL::Promise*, Request*);
 }
@@ -228,15 +224,6 @@ static void abort_fetch(WebIDL::Promise const& promise, GC::Ref<Request> request
             stream->error(error);
         }
     }
-}
-
-}
-
-namespace Web::Bindings {
-
-WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> fetch(JS::Realm& realm, HTML::WindowOrWorkerGlobalScopeMixin&, JS::Value input, Optional<JS::Value> const& init)
-{
-    return GC::Ref { *Fetch::web_rust_fetch_fetch(JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::value_to_abi(input), JS::HostABI::value_to_abi(init.value_or(JS::js_undefined()))) };
 }
 
 }
