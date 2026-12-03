@@ -381,20 +381,6 @@ static ErrorOr<void> ask_windows_of_process_to_close(pid_t pid)
     return {};
 }
 
-ErrorOr<void> Process::terminate_process(pid_t pid, TerminationMode mode)
-{
-    if (mode == TerminationMode::Graceful)
-        return ask_windows_of_process_to_close(pid);
-
-    HANDLE handle = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid));
-    if (!handle)
-        return Error::from_windows_error();
-    ScopeGuard close_handle = [&] { CloseHandle(handle); };
-    if (!TerminateProcess(handle, 1))
-        return Error::from_windows_error();
-    return {};
-}
-
 // Get the full path of the executable file of the current process
 ErrorOr<String> Process::get_name()
 {

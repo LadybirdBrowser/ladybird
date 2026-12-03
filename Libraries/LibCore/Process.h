@@ -141,7 +141,9 @@ public:
         Graceful,
         Forceful,
     };
+#if !defined(AK_OS_WINDOWS)
     static ErrorOr<void> terminate_process(pid_t, TerminationMode);
+#endif
 
     static void wait_for_debugger_and_break();
     static ErrorOr<bool> is_being_debugged();
