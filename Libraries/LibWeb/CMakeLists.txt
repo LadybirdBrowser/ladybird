@@ -7,6 +7,7 @@ set(SOURCES
     Animations/RecordHandles.cpp
     ARIA/ARIAMixin.cpp
     ARIA/AttributeNames.cpp
+    ARIA/ReflectedElementsBindingsExports.cpp
     ARIA/Roles.cpp
     Bindings/AudioConstructor.cpp
     Bindings/HostDefined.cpp

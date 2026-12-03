@@ -6138,7 +6138,7 @@ void set_cached_reflected_element_array(DOM::Element& element, WrapperWorld cons
     reflected_element_array_cache_for(element, reflected_attribute).set(wrapper_world, array);
 }
 
-// Used by generated [SameObject] cache checks for reflected element arrays.
+// Used by the [SameObject]-like cache checks of the reflected FrozenArray<Element>? attributes.
 bool cached_reflected_element_array_contains_same_elements(GC::Ptr<JS::Array> array, Optional<GC::RootVector<GC::Ref<DOM::Element>>> const& elements)
 {
     if (!array || !elements.has_value())
