@@ -3810,20 +3810,20 @@ WebIDL::ExceptionOr<GC::Ref<Event>> Document::create_event(Utf16FlyString const&
     } else if (interface.equals_ignoring_ascii_case("customevent"sv)) {
         event = create_custom_event(realm);
     } else if (interface.equals_ignoring_ascii_case("devicemotionevent"sv)) {
-        event = Event::create(FlyString {}, time_stamp); // FIXME: Create DeviceMotionEvent
+        event = Event::create(Utf16FlyString {}, time_stamp); // FIXME: Create DeviceMotionEvent
     } else if (interface.equals_ignoring_ascii_case("deviceorientationevent"sv)) {
-        event = Event::create(FlyString {}, time_stamp); // FIXME: Create DeviceOrientationEvent
+        event = Event::create(Utf16FlyString {}, time_stamp); // FIXME: Create DeviceOrientationEvent
     } else if (interface.equals_ignoring_ascii_case("dragevent"sv)) {
         event = HTML::create_drag_event_for_create_event(time_stamp);
     } else if (interface.equals_ignoring_ascii_case("event"sv)
         || interface.equals_ignoring_ascii_case("events"sv)) {
-        event = Event::create(FlyString {}, time_stamp);
+        event = Event::create(Utf16FlyString {}, time_stamp);
     } else if (interface.equals_ignoring_ascii_case("focusevent"sv)) {
         event = UIEvents::create_focus_event({}, {}, nullptr, time_stamp);
     } else if (interface.equals_ignoring_ascii_case("hashchangeevent"sv)) {
         event = HTML::create_hash_change_event(realm);
     } else if (interface.equals_ignoring_ascii_case("htmlevents"sv)) {
-        event = Event::create(FlyString {}, time_stamp);
+        event = Event::create(Utf16FlyString {}, time_stamp);
     } else if (interface.equals_ignoring_ascii_case("keyboardevent"sv)) {
         event = UIEvents::create_keyboard_event_for_create_event(time_stamp);
     } else if (interface.equals_ignoring_ascii_case("messageevent"sv)) {
@@ -3834,7 +3834,7 @@ WebIDL::ExceptionOr<GC::Ref<Event>> Document::create_event(Utf16FlyString const&
     } else if (interface.equals_ignoring_ascii_case("storageevent"sv)) {
         event = HTML::create_storage_event(realm);
     } else if (interface.equals_ignoring_ascii_case("svgevents"sv)) {
-        event = Event::create(FlyString {}, time_stamp);
+        event = Event::create(Utf16FlyString {}, time_stamp);
     } else if (interface.equals_ignoring_ascii_case("textevent"sv)) {
         event = UIEvents::create_text_event({}, {}, {}, time_stamp);
     } else if (interface.equals_ignoring_ascii_case("touchevent"sv)) {
@@ -3843,7 +3843,7 @@ WebIDL::ExceptionOr<GC::Ref<Event>> Document::create_event(Utf16FlyString const&
             event = UIEvents::create_touch_event_for_create_event(time_stamp);
     } else if (interface.equals_ignoring_ascii_case("uievent"sv)
         || interface.equals_ignoring_ascii_case("uievents"sv)) {
-        event = UIEvents::UIEvent::create(FlyString {}, time_stamp);
+        event = UIEvents::UIEvent::create(Utf16FlyString {}, time_stamp);
     }
 
     // 3. If constructor is null, then throw a "NotSupportedError" DOMException.

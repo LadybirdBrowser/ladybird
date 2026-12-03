@@ -100,7 +100,6 @@ class WEB_API DOMException : public Bindings::GCAllocatedWrappable {
     GC_DECLARE_ALLOCATOR(DOMException);
 
 public:
-    static GC::Ref<DOMException> create(FlyString name, Utf16String const& message);
     static GC::Ref<DOMException> create(Utf16FlyString name, Utf16String const& message);
     static GC::Ref<DOMException> create_for_constructor(Utf16String const& message, Utf16String const& name) { return create(Utf16FlyString::from_utf16(name.utf16_view()), message); }
 
@@ -114,7 +113,6 @@ public:
     JS::ErrorData const& error_data() const { return m_error_data->error_data(); }
 
 protected:
-    DOMException(FlyString name, Utf16String const& message);
     DOMException(Utf16FlyString name, Utf16String const& message);
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
@@ -129,11 +127,11 @@ protected:
     public:                                                                         \
         static GC::Ref<DOMException> create(Utf16String const& message)             \
         {                                                                           \
-            return DOMException::create(#ErrorName##_fly_string, message);          \
+            return DOMException::create(#ErrorName##_utf16_fly_string, message);    \
         }                                                                           \
         static GC::Ref<DOMException> create(JS::Realm&, Utf16String const& message) \
         {                                                                           \
-            return DOMException::create(#ErrorName##_fly_string, message);          \
+            return DOMException::create(#ErrorName##_utf16_fly_string, message);    \
         }                                                                           \
     };
 ENUMERATE_DOM_EXCEPTION_ERROR_NAMES

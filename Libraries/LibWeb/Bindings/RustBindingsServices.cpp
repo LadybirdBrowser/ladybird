@@ -678,7 +678,7 @@ JSObject* web_bindings_window_proxy_object_in_realm(JSObject* object, void* real
 JSObject* web_bindings_create_dom_exception(void* realm, ReadonlyBytes name, FlatPtr message)
 {
     auto& js_realm = *static_cast<JS::Realm*>(realm);
-    auto exception = WebIDL::DOMException::create(FlyString::from_utf8_without_validation(name), Utf16String::from_raw(message));
+    auto exception = WebIDL::DOMException::create(Utf16FlyString::from_utf8_without_validation(name), Utf16String::from_raw(message));
     return JS::HostABI::object_to_abi(wrap(host_defined_wrapper_world(js_realm), js_realm, exception).ptr());
 }
 

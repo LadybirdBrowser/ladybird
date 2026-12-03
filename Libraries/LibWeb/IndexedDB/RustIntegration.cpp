@@ -53,7 +53,7 @@ void web_indexed_db_json_array_append(JsonValue* array, JsonValue* value);
 
 void* web_indexed_db_create_dom_exception(ReadonlyBytes name, FlatPtr message)
 {
-    return WebIDL::DOMException::create(FlyString::from_utf8_without_validation(name), Utf16String::from_raw(message)).ptr();
+    return WebIDL::DOMException::create(Utf16FlyString::from_utf8_without_validation(name), Utf16String::from_raw(message)).ptr();
 }
 
 void* web_indexed_db_dom_exception_from_value(JSValue raw_value)

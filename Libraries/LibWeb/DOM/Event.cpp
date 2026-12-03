@@ -60,35 +60,17 @@ static_assert(Event::Phase::AtTarget == RustFFI::EVENT_PHASE_AT_TARGET);
 static_assert(Event::Phase::BubblingPhase == RustFFI::EVENT_PHASE_BUBBLING);
 
 // https://dom.spec.whatwg.org/#concept-event-create
-GC::Ref<Event> Event::create(JS::Object const& relevant_global_object, FlyString const& event_name, EventInit const& event_init)
+GC::Ref<Event> Event::create(JS::Object const& relevant_global_object, Utf16FlyString const& event_name, EventInit const& event_init)
 {
     return create(event_name, event_init, HighResolutionTime::current_high_resolution_time(relevant_global_object));
 }
 
-GC::Ref<Event> Event::create(JS::Object const& relevant_global_object, Utf16FlyString const& event_name, EventInit const& event_init)
-{
-    return create(FlyString { event_name.to_utf16_string().to_utf8() }, event_init, HighResolutionTime::current_high_resolution_time(relevant_global_object));
-}
-
 // https://dom.spec.whatwg.org/#concept-event-create
-GC::Ref<Event> Event::create(FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+GC::Ref<Event> Event::create(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
     auto event = GC::Heap::the().allocate<Event>(event_name, time_stamp);
     // 4. Initialize event’s isTrusted attribute to true.
     event->m_event_core.is_trusted = true;
-    return event;
-}
-
-GC::Ref<Event> Event::create(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    return create(FlyString { event_name.to_utf16_string().to_utf8() }, time_stamp);
-}
-
-GC::Ref<Event> Event::create_bubbling_composed(FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    auto event = create(event_name, time_stamp);
-    event->set_bubbles(true);
-    event->set_composed(true);
     return event;
 }
 
@@ -101,7 +83,7 @@ GC::Ref<Event> Event::create_bubbling_composed(Utf16FlyString const& event_name,
 }
 
 // https://dom.spec.whatwg.org/#concept-event-create
-GC::Ref<Event> Event::create(FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+GC::Ref<Event> Event::create(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
     auto event = GC::Heap::the().allocate<Event>(event_name, event_init, time_stamp);
     // 4. Initialize event’s isTrusted attribute to true.
@@ -109,17 +91,12 @@ GC::Ref<Event> Event::create(FlyString const& event_name, EventInit const& event
     return event;
 }
 
-GC::Ref<Event> Event::create(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    return create(FlyString { event_name.to_utf16_string().to_utf8() }, event_init, time_stamp);
-}
-
-GC::Ref<Event> Event::create_for_constructor(FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+GC::Ref<Event> Event::create_for_constructor(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
     return GC::Heap::the().allocate<Event>(event_name, event_init, time_stamp);
 }
 
-GC::Ref<Event> Event::create_for_constructor(FlyString const& event_name, Bindings::EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+GC::Ref<Event> Event::create_for_constructor(Utf16FlyString const& event_name, Bindings::EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
     return GC::Heap::the().allocate<Event>(event_name, event_init, time_stamp);
 }
@@ -130,8 +107,8 @@ GC::Ref<Event> Event::create_for_constructor(Utf16String const& event_name, Bind
 }
 
 // https://dom.spec.whatwg.org/#inner-event-creation-steps
-Event::Event(FlyString const& type, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-    : m_type(Utf16FlyString::from_utf8(type))
+Event::Event(Utf16FlyString const& type, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+    : m_type(type)
     , m_time_stamp(time_stamp)
 {
     // NB: libweb_rust finds the core of an event at this offset into the event's cell.
@@ -144,18 +121,9 @@ Event::Event(FlyString const& type, HighResolutionTime::DOMHighResTimeStamp time
     m_event_core.is_trusted = true;
 }
 
-Event::Event(Utf16FlyString const& type, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-    : Bindings::GCAllocatedWrappable()
-    , m_type(type)
-    , m_time_stamp(time_stamp)
-{
-    m_event_core.initialized = true;
-    m_event_core.is_trusted = true;
-}
-
 // https://dom.spec.whatwg.org/#inner-event-creation-steps
-Event::Event(FlyString const& type, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-    : m_type(Utf16FlyString::from_utf8(type))
+Event::Event(Utf16FlyString const& type, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+    : m_type(type)
     , m_time_stamp(time_stamp)
 {
     m_event_core.bubbles = event_init.bubbles;

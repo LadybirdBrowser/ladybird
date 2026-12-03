@@ -20,7 +20,7 @@ WebIDL::ExceptionOr<GC::Ref<RTCError>> RTCError::construct_impl(RTCErrorInit con
     return create();
 }
 RTCError::RTCError()
-    : WebIDL::DOMException("OperationError"_fly_string, {})
+    : WebIDL::DOMException("OperationError"_utf16_fly_string, {})
 {
 }
 RTCError::~RTCError() = default;
