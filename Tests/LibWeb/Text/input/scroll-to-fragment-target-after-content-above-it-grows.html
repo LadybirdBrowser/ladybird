@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<iframe id="frame" style="width: 300px; height: 200px" src="../data/fragment-target-below-content-added-after-parsing.html#target"></iframe>
+<script>
+    asyncTest(done => {
+        window.addEventListener("message", event => {
+            println(`the target is at the top of the frame: ${event.data === 0}`);
+            done();
+        });
+    });
+</script>

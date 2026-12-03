@@ -1150,6 +1150,9 @@ void HTMLParserEndState::complete()
             }
         }
 
+        if (!document->policy_container()->force_load_at_top)
+            document->scroll_to_the_element_fragment_again_if_nothing_scrolled_since();
+
         // 6. Invoke WebDriver BiDi load complete with the Document's browsing context, and a new WebDriver BiDi navigation status whose id is the Document object's during-loading navigation ID for WebDriver BiDi, status is "complete", and url is the Document object's URL.
         // NB: The initial about:blank document of a navigable is not loaded by a navigation.
         if (WebDriver::BiDi::is_active() && !document->is_initial_about_blank()) {
