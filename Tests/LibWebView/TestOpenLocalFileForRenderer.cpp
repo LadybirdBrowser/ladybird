@@ -39,7 +39,7 @@ TEST_CASE(regular_files_and_directories_open)
     auto link_path = directory.path().append("link.txt"sv).string();
     TRY_OR_FAIL(Core::System::symlink(file_path, link_path));
     auto linked = TRY_OR_FAIL(WebView::open_local_file_for_renderer(link_path));
-    auto linked_file = TRY_OR_FAIL(Core::File::adopt_fd(linked.take_fd(), Core::File::OpenMode::Read));
+    auto linked_file = TRY_OR_FAIL(Core::File::adopt_handle(linked.take_handle(), Core::File::OpenMode::Read));
     auto content = TRY_OR_FAIL(linked_file->read_until_eof());
     EXPECT_EQ(StringView { content }, "content"sv);
 }

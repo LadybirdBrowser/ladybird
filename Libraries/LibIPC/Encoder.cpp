@@ -216,7 +216,7 @@ ErrorOr<void> encode(Encoder& encoder, Core::AnonymousBuffer const& buffer)
 
     if (buffer.is_valid()) {
         TRY(encoder.encode(static_cast<u64>(buffer.size())));
-        TRY(encoder.encode(TRY(IPC::File::clone_fd(buffer.fd()))));
+        TRY(encoder.encode(IPC::File::adopt_handle(TRY(buffer.handle().duplicate()))));
     }
 
     return {};

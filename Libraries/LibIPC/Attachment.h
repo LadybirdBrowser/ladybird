@@ -47,6 +47,7 @@ public:
 
     Core::Handle release_handle();
     Core::SocketHandle release_socket();
+    ErrorOr<Attachment> duplicate() const;
 #else
     static Attachment from_fd(int fd);
     int to_fd();

@@ -60,7 +60,7 @@ ErrorOr<NonnullRefPtr<D3DSharedTexture>> D3DSharedTexture::create(Direct3DContex
     if (FAILED(hr))
         return Error::from_windows_error(hr);
 
-    return adopt_ref(*new D3DSharedTexture(resource.Detach(), IPC::File::adopt_fd(to_fd(shared_handle)), size));
+    return adopt_ref(*new D3DSharedTexture(resource.Detach(), IPC::File::adopt_handle(Core::Handle::adopt(shared_handle)), size));
 }
 
 }

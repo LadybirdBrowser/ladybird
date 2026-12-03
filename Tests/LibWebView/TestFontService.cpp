@@ -81,7 +81,7 @@ TEST_CASE(dynamic_matches_of_one_face_share_its_id)
     auto opened = service->open_font(generation, first.face_id);
     auto* font_file = opened.source.get_pointer<Gfx::BrokeredFontFile>();
     EXPECT(font_file);
-    auto mapped_file = MUST(Core::MappedFile::map_from_fd_and_close(font_file->file.take_fd(), "brokered font"sv));
+    auto mapped_file = MUST(Core::MappedFile::map_from_handle(font_file->file.take_handle(), "brokered font"sv));
     auto original_file = MUST(Core::MappedFile::map("../LibGfx/test-inputs/fonts/text.ttf"sv));
     EXPECT_EQ(mapped_file->bytes(), original_file->bytes());
 }
@@ -106,7 +106,7 @@ TEST_CASE(catalog_matches_a_symbol_face_last)
     auto font_directory = MUST(FileSystem::real_path("../LibGfx/test-inputs/fonts"sv));
     auto service = WebView::FontService::create({ MUST(String::from_byte_string(font_directory)) });
     auto catalog = MUST(service->clone_catalog());
-    auto mapping = MUST(Core::MappedFile::map_from_fd_range_and_close(catalog.file.take_fd(), "font catalog"sv, 0, catalog.size));
+    auto mapping = MUST(Core::MappedFile::map_from_handle_range(catalog.file.take_handle(), "font catalog"sv, 0, catalog.size));
     auto parsed_catalog = MUST(Gfx::FontCatalog::parse(mapping->bytes(), catalog.generation));
 
     auto match = parsed_catalog->match_style("Symbol Face Test"sv, 400, 5, 0);

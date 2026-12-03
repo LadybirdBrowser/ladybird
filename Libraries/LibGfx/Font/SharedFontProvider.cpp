@@ -38,7 +38,7 @@ ErrorOr<NonnullOwnPtr<SharedFontProvider>> SharedFontProvider::create_from_catal
         return create_empty(generation, move(callbacks));
     }
 
-    auto mapping = Core::MappedFile::map_from_fd_range_and_close(file.take_fd(), "font catalog"sv, 0, static_cast<size_t>(size));
+    auto mapping = Core::MappedFile::map_from_handle_range(file.take_handle(), "font catalog"sv, 0, static_cast<size_t>(size));
     if (mapping.is_error()) {
         dbgln("SharedFontProvider: Unable to map font catalog: {}. Using an empty catalog.", mapping.error());
         return create_empty(generation, move(callbacks));
@@ -58,8 +58,8 @@ ErrorOr<NonnullOwnPtr<SharedFontProvider>> SharedFontProvider::create_empty(u64 
     auto serialized = TRY(builder->serialize());
     auto buffer = TRY(Core::AnonymousBuffer::create_with_size(serialized.size()));
     serialized.bytes().copy_to({ buffer.data<u8>(), buffer.size() });
-    auto file = TRY(IPC::File::clone_fd(buffer.fd()));
-    auto mapping = TRY(Core::MappedFile::map_from_fd_range_and_close(file.take_fd(), "empty font catalog"sv, 0, serialized.size()));
+    auto file = IPC::File::adopt_handle(TRY(buffer.handle().duplicate()));
+    auto mapping = TRY(Core::MappedFile::map_from_handle_range(file.take_handle(), "empty font catalog"sv, 0, serialized.size()));
     return create(move(mapping), generation, move(callbacks));
 }
 
@@ -269,7 +269,7 @@ RefPtr<Typeface> SharedFontProvider::load_font_file(u64 face_id, u32 ttc_index, 
     if (m_failed_face_ids.contains(face_id))
         return nullptr;
 
-    auto mapped_file = Core::MappedFile::map_from_fd_and_close(file.take_fd(), "brokered font"sv);
+    auto mapped_file = Core::MappedFile::map_from_handle(file.take_handle(), "brokered font"sv);
     if (mapped_file.is_error()) {
         m_failed_face_ids.set(face_id);
         return nullptr;

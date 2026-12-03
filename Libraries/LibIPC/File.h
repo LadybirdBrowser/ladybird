@@ -33,6 +33,8 @@ public:
     File(File&& other);
     File& operator=(File&& other);
 
+    ErrorOr<File> clone() const;
+
     ~File();
 
     int fd() const;
