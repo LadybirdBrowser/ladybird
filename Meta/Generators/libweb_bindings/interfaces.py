@@ -126,14 +126,22 @@ def write_cpp_getter_export(
         includes.add(implementation_header_for_interface(context.interfaces[attribute.type.name]))
     export = cpp_getter_export(interface)
     cases = "".join(
-        f"    case {number}:\n        return implementation.{idl_implementation_cpp_name(attribute)}().ptr();\n"
+        f"    case {number}:\n        return cell_of(implementation.{idl_implementation_cpp_name(attribute)}());\n"
         for number, attribute in enumerate(attributes)
     )
     out.write(
-        f"""// NB: The Rust bindings of the [CppGetter] attributes of {interface.name} get their objects here.
-extern "C" RustInterfaceCell* {export}(DOM::Node*, u8 attribute);
-RustInterfaceCell* {export}(DOM::Node* node, u8 attribute)
+        f"""// NB: The Rust bindings of the [CppGetter] attributes of {interface.name} get their objects here, as the start of
+//     their cells.
+extern "C" void* {export}(DOM::Node*, u8 attribute);
+void* {export}(DOM::Node* node, u8 attribute)
 {{
+    auto cell_of = [](auto const& object) -> void* {{
+        auto const* pointer = object.ptr();
+        if constexpr (IsBaseOf<GC::Cell, RemoveCVReference<decltype(*pointer)>>)
+            return const_cast<GC::Cell*>(static_cast<GC::Cell const*>(pointer));
+        else
+            return const_cast<Bindings::RustInterfaceCell*>(static_cast<Bindings::RustInterfaceCell const*>(pointer));
+    }};
     auto& implementation = static_cast<{fully_qualified_name_for_interface(interface)}&>(*node);
     switch (attribute) {{
 {cases}    }}

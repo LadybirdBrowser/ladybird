@@ -693,13 +693,11 @@ def rust_members(interface: Interface) -> RustMembers:
         if "CppGetter" in attribute.extended_attributes and (
             is_implemented_in_rust(interface)
             or not attribute.readonly
-            or attribute.type.nullable
             or set(attribute.extended_attributes) - {"CppGetter", "ImplementedAs", "ImplementedIn", "SameObject"}
         ):
             fail(
                 f"its attribute {attribute.name} is [CppGetter], which only a read only attribute of a C++ interface "
-                "without other extended attributes than [ImplementedAs] and [SameObject], of a type that is not "
-                "nullable, can be"
+                "without other extended attributes than [ImplementedAs] and [SameObject] can be"
             )
         if "Unscopable" in attribute.extended_attributes and is_implemented_in_rust(interface):
             fail(f"its attribute {attribute.name} is [Unscopable], which only a member of a C++ interface can be")

@@ -9,5 +9,5 @@ interface HTMLMeterElement : HTMLElement {
     [CEReactions, ImplementedIn=Rust] attribute double low;
     [CEReactions, ImplementedIn=Rust] attribute double high;
     [CEReactions, ImplementedIn=Rust] attribute double optimum;
-    readonly attribute NodeList labels;
+    [ImplementedIn=Rust, CppGetter] readonly attribute NodeList labels;
 };

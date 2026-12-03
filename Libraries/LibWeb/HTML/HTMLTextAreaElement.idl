@@ -29,7 +29,7 @@ interface HTMLTextAreaElement : HTMLElement {
     [ImplementedIn=Rust] boolean reportValidity();
     [ImplementedIn=Rust] undefined setCustomValidity(DOMString error);
 
-    readonly attribute NodeList labels;
+    [ImplementedIn=Rust, CppGetter] readonly attribute NodeList labels;
 
     [ImplementedIn=Rust] undefined select();
     [ImplementedIn=Rust] attribute unsigned long selectionStart;
