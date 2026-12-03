@@ -264,10 +264,11 @@ void HandleBrokerServer::remove_child(HandleBrokerChildConnection& child)
     m_children.remove_first_matching([&](auto const& entry) { return entry.ptr() == &child; });
 }
 
-void HandleBrokerServer::add_child(pid_t pid, Core::Handle channel, RefPtr<Core::ProcessFileAccess const> files)
+void HandleBrokerServer::add_child(Core::Handle const& process, Core::Handle channel, RefPtr<Core::ProcessFileAccess const> files)
 {
-    HANDLE process_handle = OpenProcess(PROCESS_DUP_HANDLE, FALSE, pid);
-    if (!process_handle) {
+    auto pid = static_cast<pid_t>(GetProcessId(process.native()));
+    HANDLE process_handle = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), process.native(), GetCurrentProcess(), &process_handle, PROCESS_DUP_HANDLE, FALSE, 0)) {
         dbgln("HandleBrokerServer: Could not open process {} to serve it handles: {}", pid, Error::from_windows_error());
         return;
     }

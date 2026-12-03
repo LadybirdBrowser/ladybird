@@ -451,7 +451,7 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
     RefPtr<Core::ProcessFileAccess const> files_of_helper;
     if (spawn_options.sandbox)
         files_of_helper = spawn_options.sandbox->file_access();
-    Application::handle_broker_server().add_child(process->pid(), move(broker_channel[0]), move(files_of_helper));
+    Application::handle_broker_server().add_child(process->handle(), move(broker_channel[0]), move(files_of_helper));
 #else
     auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
 

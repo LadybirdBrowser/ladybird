@@ -36,9 +36,13 @@ struct ServedProcess {
 
 static ServedProcess serve_this_process(RefPtr<Core::ProcessFileAccess const> files = nullptr)
 {
+    HANDLE this_process = nullptr;
+    VERIFY(DuplicateHandle(GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &this_process, 0, FALSE, DUPLICATE_SAME_ACCESS));
+    auto process = Core::Handle::adopt(this_process);
+
     auto channel = MUST(Core::System::duplex_pipe());
     auto server = IPC::HandleBrokerServer::create();
-    server->add_child(Core::System::getpid(), move(channel[0]), move(files));
+    server->add_child(process, move(channel[0]), move(files));
     return { move(server), MUST(IPC::HandleBrokerClient::create(to_fd(channel[1].release()))) };
 }
 
