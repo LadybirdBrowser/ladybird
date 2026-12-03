@@ -1,25 +1,4 @@
 {
-  "-moz-color-swatch": {
-    "alias-for": "color-swatch"
-  },
-  "-moz-meter-bar": {
-    "alias-for": "slider-fill"
-  },
-  "-moz-placeholder": {
-    "alias-for": "placeholder"
-  },
-  "-moz-progress-bar": {
-    "alias-for": "slider-fill"
-  },
-  "-moz-range-progress": {
-    "alias-for": "slider-fill"
-  },
-  "-moz-range-track": {
-    "alias-for": "slider-track"
-  },
-  "-moz-range-thumb": {
-    "alias-for": "slider-thumb"
-  },
   "-webkit-color-swatch": {
     "alias-for": "color-swatch"
   },
