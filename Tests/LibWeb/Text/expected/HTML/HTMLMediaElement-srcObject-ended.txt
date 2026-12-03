@@ -5,8 +5,10 @@ after a track was added: readyState 4, play() resolved, advances true
 only a disabled track: advances true
 only track stopped: ended true, paused true, stays still true
 another track added: ended true, paused true
+play() called again: ended false
 played again: ended false, paused false, advances true
 looping, only track removed: ended true, paused true
+the track that left added back: ended false, video tracks 1, advances true
 audio element, its audio track stopped: ended true, stream active true
 autoplaying, only track stopped: ended true, paused true
 autoplaying, another track added: ended false, paused false, advances true

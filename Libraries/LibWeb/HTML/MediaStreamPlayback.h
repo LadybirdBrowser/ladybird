@@ -45,7 +45,8 @@ public:
 
     // Called when playback adds a track, with its playback track and MediaStreamTrack ID.
     Function<void(Media::Track const&, Utf16String const& media_stream_track_id)> on_track_added;
-    // Called with the playback track ID when its MediaStreamTrack leaves the stream.
+    // Called with the playback track ID when its MediaStreamTrack leaves the stream, or has ended while the stream is
+    // active.
     Function<void(u64 track_identifier)> on_track_removed;
     // Called when the playback is unable to play one of the stream's tracks, which is then never added.
     Function<void()> on_track_failed;
@@ -71,19 +72,24 @@ private:
 
     struct Subscription {
         GC::Weak<MediaCapture::MediaStreamTrack> track;
-        RefPtr<MediaClient::RemoteLiveSource> live_source;
+        NonnullRefPtr<MediaClient::RemoteLiveSource> live_source;
         // Set once the playback has added the track, or has been unable to.
         bool addition_is_settled { false };
-        RefPtr<MediaCapture::AudioFrameSink> audio_sink;
-        RefPtr<AudioInput> audio_input;
-        RefPtr<MediaCapture::VideoFrameSink> video_sink;
-        Optional<MediaCapture::MediaStreamTrack::EndedCallbackId> ended_callback_id;
+        // Set once the stream has stopped being active, after which the source takes no more media and the sinks are
+        // detached.
+        bool source_has_ended { false };
+        RefPtr<MediaCapture::AudioFrameSink> audio_sink {};
+        RefPtr<AudioInput> audio_input {};
+        RefPtr<MediaCapture::VideoFrameSink> video_sink {};
+        Optional<MediaCapture::MediaStreamTrack::EndedCallbackId> ended_callback_id {};
     };
 
     void update_subscriptions();
     void update_active_state();
     void subscribe(MediaCapture::MediaStreamTrack&);
     void unsubscribe(Subscription&);
+    // The track's media stops going to the subscription's source.
+    void detach_sinks_from_track(Subscription&);
     NonnullRefPtr<MediaClient::RemoteLiveSource> create_live_source(MediaCapture::MediaStreamTrack&);
     void watch_addition_of_live_source(MediaClient::RemoteLiveSource&, Utf16String media_stream_track_id);
     Subscription* find_subscription_for_live_source(MediaClient::RemoteLiveSource const&);

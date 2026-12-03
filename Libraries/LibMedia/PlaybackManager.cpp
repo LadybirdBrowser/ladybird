@@ -392,15 +392,17 @@ Optional<AK::Duration> PlaybackManager::verified_end_time_for_source(Demuxer con
     auto scan_state = scan_state_for_enabled_tracks(demuxer);
     if (!scan_state.reached_end_of_stream)
         return {};
+    // A source that has reached its end with nothing in it has ended from the start.
     auto const& ranges = scan_state.time_ranges;
     if (ranges.is_empty())
-        return {};
+        return AK::Duration::zero();
     return ranges.highest_end_time();
 }
 
 PipelineStatus PlaybackManager::combined_pipeline_status() const
 {
     auto status = PipelineStatus::EndOfStream;
+    auto has_enabled_tracks = any_of(m_audio_track_datas, [](auto const& track_data) { return track_data.enabled; });
 
     if (has_audio_sink()) {
         status = select_combined_pipeline_status(status, m_audio_sink_status);
@@ -419,6 +421,7 @@ PipelineStatus PlaybackManager::combined_pipeline_status() const
     for (auto const& track_data : m_video_track_datas) {
         if (!track_data.handle.has_value())
             continue;
+        has_enabled_tracks = true;
         auto track_status = track_data.sink_status;
         if (track_data.ticking == VideoSinkTicking::No && track_status != PipelineStatus::Error) {
             auto verified_end_time = verified_end_time_for_source(track_data.demuxer);
@@ -428,10 +431,25 @@ PipelineStatus PlaybackManager::combined_pipeline_status() const
         status = select_combined_pipeline_status(status, track_status);
     }
 
-    // Live media has nothing to wait for: what hasn't arrived plays as silence or as the frame before it.
+    // Live media has nothing to wait for: what hasn't arrived plays as silence or as the frame before it. Its clock
+    // keeps going with no tracks enabled, until the sources of the tracks that would be played have all ended.
+    if (m_mode == PlaybackMode::Live && !has_enabled_tracks)
+        return all_live_sources_have_ended() ? PipelineStatus::EndOfStream : PipelineStatus::HaveData;
     if (m_mode == PlaybackMode::Live && (status == PipelineStatus::Pending || status == PipelineStatus::Blocked))
         return PipelineStatus::HaveData;
+    // A source that is still being added has media to give.
+    if (m_mode == PlaybackMode::Live && status == PipelineStatus::EndOfStream && !m_media_sources_being_added.is_empty())
+        return PipelineStatus::HaveData;
     return status;
+}
+
+bool PlaybackManager::all_live_sources_have_ended() const
+{
+    VERIFY(m_mode == PlaybackMode::Live);
+    // A source that is still being added has media to give.
+    if (m_demuxers.is_empty() || !m_media_sources_being_added.is_empty())
+        return false;
+    return all_of(m_demuxers, [](auto const& demuxer) { return demuxer->scan_state().reached_end_of_stream; });
 }
 
 void PlaybackManager::update_pipeline_state()

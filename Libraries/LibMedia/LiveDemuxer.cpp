@@ -120,6 +120,7 @@ void LiveDemuxer::push_audio(ReadonlyBytes interleaved_samples, MonotonicTime ca
     if (m_ended || is_too_far_past_the_live_position(captured_at))
         return;
 
+    m_given_media_captured_until = captured_at + AK::Duration::from_time_units(frame_count, 1, m_track.audio_data().sample_specification.sample_rate());
     PendingAudio pending { .captured_at = captured_at, .samples = {}, .frames_taken = 0 };
     pending.samples.resize(frame_count * channel_count);
     __builtin_memcpy(pending.samples.data(), interleaved_samples.data(), pending.samples.size() * sizeof(float));
@@ -204,6 +205,7 @@ void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, Monotonic
     if (m_last_video_captured_at.has_value() && captured_at > m_last_video_captured_at.value())
         duration = min(captured_at - m_last_video_captured_at.value(), MAXIMUM_VIDEO_FRAME_DURATION);
     m_last_video_captured_at = captured_at;
+    m_given_media_captured_until = captured_at + duration;
 
     m_video_frames.append({ .codec_id = codec_id, .flags = flags, .captured_at = captured_at, .duration = duration, .data = move(data), .codec_configuration = move(codec_configuration) });
     drop_media_before_the_live_position_while_locked();
@@ -229,16 +231,24 @@ void LiveDemuxer::follow_video_format_while_locked(CodecID codec_id, ReadonlyByt
 
 void LiveDemuxer::end()
 {
+    AK::Duration end_time;
     {
         MutexLocker locker { m_mutex };
         if (m_ended)
             return;
         m_ended = true;
+        // A track that was given nothing ends as if its last media had been captured as it ended.
+        end_time = timestamp_of_while_locked(m_given_media_captured_until.value_or(MonotonicTime::now()));
         set_read_is_blocked_while_locked(false);
         m_data_changed.broadcast();
     }
 
+    // The media that was given is reported as reaching the end time, so that playback knows when the track has played
+    // out without having to decode it.
+    TimeRanges given_media;
+    given_media.add_range(AK::Duration::zero(), end_time);
     m_scan_state.reached_end_of_stream = true;
+    m_scan_state.track_buffered_ranges[0].time_ranges = move(given_media);
     m_scan_state.track_buffered_ranges[0].reached_end_of_stream = true;
     if (m_scan_state_change_handler)
         m_scan_state_change_handler(TimeRanges {});

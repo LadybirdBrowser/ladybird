@@ -20,6 +20,10 @@ void SuspendedStateHandler::play()
 
 void SuspendedStateHandler::on_pipeline_status_changed(PipelineStatus status)
 {
+    if (manager().m_mode == PlaybackMode::Live && manager().all_live_sources_have_ended()) {
+        manager().replace_state_handler<EndedStateHandler>(false);
+        return;
+    }
     if (status == PipelineStatus::Suspended)
         return;
     if (status == PipelineStatus::EndOfStream) {

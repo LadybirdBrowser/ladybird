@@ -34,6 +34,7 @@ public:
 private:
     bool m_started { false };
     bool m_data_available { false };
+    bool m_reached_end { false };
 };
 
 }

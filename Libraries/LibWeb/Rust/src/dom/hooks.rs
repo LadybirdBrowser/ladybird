@@ -1768,8 +1768,6 @@ pub enum MediaStep {
     HasPlaybackManager,
     /// Whether the playback manager of the element, which it must have, has reached the end of the media resource.
     PlaybackManagerHasEnded,
-    /// Whether the MediaStream that the element plays is active.
-    MediaStreamIsActive,
     /// https://html.spec.whatwg.org/multipage/media.html#allowed-to-play
     IsAllowedToPlay,
     /// Whether the node document of the element lets it autoplay: its active sandboxing flag set does not have the

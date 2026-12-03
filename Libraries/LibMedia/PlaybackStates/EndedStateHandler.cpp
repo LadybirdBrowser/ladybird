@@ -28,7 +28,24 @@ void EndedStateHandler::on_enter()
 
 AK::Duration EndedStateHandler::current_time() const
 {
+    // Live media has no end to be at, so it stays where it ended.
+    if (manager().m_mode == PlaybackMode::Live)
+        return m_position_before_end;
     return manager().duration();
+}
+
+void EndedStateHandler::play()
+{
+    m_was_playing = true;
+    // Live media goes on from what is being captured now, as it does after a pause.
+    if (manager().m_mode == PlaybackMode::Live) {
+        auto& manager = this->manager();
+        manager.catch_up_with_live_media();
+        manager.replace_state_handler<PlayingStateHandler>();
+        // Live media's sources may all have ended with no sink to report it, so the state is looked at again. The
+        // owner hears of playing first, as play() asked for it.
+        manager.update_pipeline_state();
+    }
 }
 
 void EndedStateHandler::seek(AK::Duration timestamp, SeekMode mode)
@@ -39,6 +56,8 @@ void EndedStateHandler::seek(AK::Duration timestamp, SeekMode mode)
 void EndedStateHandler::move_pipeline_to_end()
 {
     if (m_pipeline_is_at_end)
+        return;
+    if (manager().m_mode == PlaybackMode::Live)
         return;
     m_pipeline_is_at_end = true;
     if (manager().duration() > m_position_before_end)
@@ -54,10 +73,14 @@ void EndedStateHandler::resume_from_position_before_end()
         manager().replace_state_handler<SeekingStateHandler>(was_playing, position_before_end, SeekMode::Accurate);
         return;
     }
-    if (was_playing)
-        manager().replace_state_handler<PlayingStateHandler>();
-    else
+    if (!was_playing) {
         manager().replace_state_handler<PausedStateHandler>();
+        return;
+    }
+    // Live media goes on from what is being captured now, as it does when played.
+    if (manager().m_mode == PlaybackMode::Live)
+        manager().catch_up_with_live_media();
+    manager().replace_state_handler<PlayingStateHandler>();
 }
 
 }

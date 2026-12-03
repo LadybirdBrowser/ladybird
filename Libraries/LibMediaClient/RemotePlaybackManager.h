@@ -183,7 +183,6 @@ private:
     RemotePlaybackManager(RefPtr<Client>, u64 session_id);
 
     bool can_send() const;
-    bool has_reached_the_end() const;
     void handle_connection_lost();
     void dispatch_error(Media::DecoderError&&);
     void remove_tracks_from_playback(ReadonlySpan<Media::Track> audio_tracks, ReadonlySpan<Media::Track> video_tracks);
@@ -205,7 +204,6 @@ private:
     Optional<Media::MediaTimeReader> m_time_reader;
     Media::MediaTimeline m_timeline;
     bool m_duration_is_set_by_owner { false };
-    bool m_is_live { false };
     Optional<AK::UnixDateTime> m_start_time_realtime;
     bool m_is_in_error_state { false };
     Vector<Media::Track> m_audio_tracks;
@@ -224,6 +222,10 @@ private:
     u64 m_request_id_of_latest_seek { 0 };
     // Set from a seek until the server reports its state after applying the seek, unless the seek is skipped.
     bool m_seek_is_beginning { false };
+    Media::PlaybackMode m_mode { Media::PlaybackMode::Default };
+    // Set once an ended live playback is played, which the server goes on with from what is being captured, until the
+    // server reports that it has.
+    bool m_live_playback_is_resuming { false };
     u64 m_latest_reported_seek_request_id { 0 };
     bool m_server_playback_state_is_settled { true };
     AK::Duration m_seek_timestamp;

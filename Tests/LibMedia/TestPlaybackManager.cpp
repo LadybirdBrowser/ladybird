@@ -311,4 +311,127 @@ TEST_CASE(a_live_playback_keeps_time_without_data)
     live_source->end();
 }
 
+// Paused live media whose sources have all ended has ended, as playing would go on from after all of it.
+TEST_CASE(a_paused_live_playback_ends_once_its_sources_have)
+{
+    auto& loop = never_destroyed_event_loop();
+    auto manager = Media::PlaybackManager::create(Media::AudioOutputFactory::create_null(), Media::PlaybackMode::Live);
+    auto live_source = Media::LiveDemuxer::create_for_audio(1, Audio::SampleSpecification { 48'000, Audio::ChannelMap::mono() });
+    bool source_added = false;
+    manager->add_live_source(live_source)->when_resolved([&](auto&) { source_added = true; });
+    EXPECT(spin_until(loop, [&] { return source_added; }, AK::Duration::from_seconds(2)));
+    if (manager->audio_tracks().is_empty()) {
+        FAIL("Expected an audio track");
+        return;
+    }
+    manager->enable_an_audio_track(manager->audio_tracks()[0], Media::PlaybackManager::ResumeEndedPlayback::No);
+    manager->start();
+    manager->play();
+    manager->pause();
+    EXPECT(spin_until(loop, [&] { return manager->state() == Media::PlaybackState::Paused; }, AK::Duration::from_seconds(2)));
+
+    // What the source gives once paused is never played.
+    Vector<float> samples;
+    samples.resize(48'000);
+    live_source->push_audio({ samples.data(), samples.size() * sizeof(float) }, MonotonicTime::now());
+    live_source->end();
+    EXPECT(spin_until(loop, [&] { return manager->state() == Media::PlaybackState::Ended; }, AK::Duration::from_seconds(2)));
+}
+
+// An ended live playback that is played again goes on with a source that is still being added.
+TEST_CASE(a_live_playback_played_while_a_source_is_being_added_goes_on)
+{
+    auto& loop = never_destroyed_event_loop();
+    auto manager = Media::PlaybackManager::create(Media::AudioOutputFactory::create_null(), Media::PlaybackMode::Live);
+    auto live_source = Media::LiveDemuxer::create_for_audio(1, Audio::SampleSpecification { 48'000, Audio::ChannelMap::mono() });
+    bool source_added = false;
+    manager->add_live_source(live_source)->when_resolved([&](auto&) { source_added = true; });
+    EXPECT(spin_until(loop, [&] { return source_added; }, AK::Duration::from_seconds(2)));
+    manager->start();
+    manager->play();
+    live_source->end();
+    EXPECT(spin_until(loop, [&] { return manager->state() == Media::PlaybackState::Ended; }, AK::Duration::from_seconds(2)));
+
+    auto next_source = Media::LiveDemuxer::create_for_audio(2, Audio::SampleSpecification { 48'000, Audio::ChannelMap::mono() });
+    (void)manager->add_live_source(next_source);
+    manager->play();
+    EXPECT_EQ(manager->state(), Media::PlaybackState::Playing);
+    spin_until(loop, [] { return false; }, AK::Duration::from_milliseconds(200));
+    EXPECT_EQ(manager->state(), Media::PlaybackState::Playing);
+    next_source->end();
+}
+
+// The same goes for one whose enabled track has played out.
+TEST_CASE(a_live_playback_with_an_enabled_track_played_while_a_source_is_being_added_goes_on)
+{
+    auto& loop = never_destroyed_event_loop();
+    auto manager = Media::PlaybackManager::create(Media::AudioOutputFactory::create_null(), Media::PlaybackMode::Live);
+    auto live_source = Media::LiveDemuxer::create_for_audio(1, Audio::SampleSpecification { 48'000, Audio::ChannelMap::mono() });
+    bool source_added = false;
+    manager->add_live_source(live_source)->when_resolved([&](auto&) { source_added = true; });
+    EXPECT(spin_until(loop, [&] { return source_added; }, AK::Duration::from_seconds(2)));
+    if (manager->audio_tracks().is_empty()) {
+        FAIL("Expected an audio track");
+        return;
+    }
+    manager->enable_an_audio_track(manager->audio_tracks()[0], Media::PlaybackManager::ResumeEndedPlayback::No);
+    manager->start();
+    manager->play();
+    live_source->end();
+    EXPECT(spin_until(loop, [&] { return manager->state() == Media::PlaybackState::Ended; }, AK::Duration::from_seconds(2)));
+
+    auto next_source = Media::LiveDemuxer::create_for_audio(2, Audio::SampleSpecification { 48'000, Audio::ChannelMap::mono() });
+    // The new source's track is enabled once it is added, as an element enables a stream's audio tracks.
+    manager->add_live_source(next_source)->when_resolved([&](Media::PlaybackManager::AddedTracks& added_tracks) {
+        manager->enable_an_audio_track(added_tracks.audio_tracks.first(), Media::PlaybackManager::ResumeEndedPlayback::No);
+    });
+    manager->play();
+    EXPECT_EQ(manager->state(), Media::PlaybackState::Playing);
+    spin_until(loop, [] { return false; }, AK::Duration::from_milliseconds(200));
+    EXPECT_EQ(manager->state(), Media::PlaybackState::Playing);
+    next_source->end();
+}
+
+// With no tracks enabled, live media plays on until the sources of the tracks that would be played have all ended.
+TEST_CASE(a_live_playback_with_no_tracks_enabled_ends_once_its_sources_have)
+{
+    auto& loop = never_destroyed_event_loop();
+    auto manager = Media::PlaybackManager::create(Media::AudioOutputFactory::create_null(), Media::PlaybackMode::Live);
+    auto live_source = Media::LiveDemuxer::create_for_audio(1, Audio::SampleSpecification { 48'000, Audio::ChannelMap::mono() });
+    bool source_added = false;
+    manager->add_live_source(live_source)->when_resolved([&](auto&) { source_added = true; });
+    EXPECT(spin_until(loop, [&] { return source_added; }, AK::Duration::from_seconds(2)));
+    manager->start();
+    manager->play();
+    // With no media arriving, nothing else wakes the loop to look at the state.
+    auto poll = Core::Timer::create_repeating(AK::Duration::from_milliseconds(10), [] { });
+    poll->start();
+    EXPECT(spin_until(loop, [&] { return manager->current_time() >= AK::Duration::from_milliseconds(100); }, AK::Duration::from_seconds(5)));
+    EXPECT_EQ(manager->state(), Media::PlaybackState::Playing);
+
+    live_source->end();
+    EXPECT(spin_until(loop, [&] { return manager->state() == Media::PlaybackState::Ended; }, AK::Duration::from_seconds(2)));
+}
+
+// Playing an ended live playback goes on from what is captured now, which for sources that have all ended is still
+// their end, even with no sink to report it.
+TEST_CASE(playing_a_live_playback_whose_sources_have_ended_ends_it_again)
+{
+    auto& loop = never_destroyed_event_loop();
+    auto manager = Media::PlaybackManager::create(Media::AudioOutputFactory::create_null(), Media::PlaybackMode::Live);
+    auto live_source = Media::LiveDemuxer::create_for_video(1);
+    bool source_added = false;
+    manager->add_live_source(live_source)->when_resolved([&](auto&) { source_added = true; });
+    live_source->end();
+    EXPECT(spin_until(loop, [&] { return source_added; }, AK::Duration::from_seconds(2)));
+    manager->start();
+    manager->play();
+    auto poll = Core::Timer::create_repeating(AK::Duration::from_milliseconds(10), [] { });
+    poll->start();
+    EXPECT(spin_until(loop, [&] { return manager->state() == Media::PlaybackState::Ended; }, AK::Duration::from_seconds(2)));
+
+    manager->play();
+    EXPECT(spin_until(loop, [&] { return manager->state() == Media::PlaybackState::Ended; }, AK::Duration::from_seconds(2)));
+}
+
 }

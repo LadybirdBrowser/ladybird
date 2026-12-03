@@ -65,6 +65,7 @@ public:
     // Called on the thread that created the demuxer, when the frames to come can't be decoded without a keyframe.
     Function<void()> on_keyframe_needed;
 
+    // Once the media given so far has played, the track has reached its end.
     void end();
 
     virtual DecoderErrorOr<void> create_context_for_track(Track const&) override;
@@ -151,6 +152,8 @@ private:
     bool m_keyframe_request_is_pending { false };
     bool m_reader_depends_on_earlier_frames { false };
     Optional<MonotonicTime> m_last_video_captured_at;
+    // When the end of the media given so far was captured.
+    Optional<MonotonicTime> m_given_media_captured_until;
     OwnPtr<Codecs::StreamFormatTracker> m_video_format_tracker;
     RefPtr<CodecConfiguration const> m_video_codec_configuration;
     // The decoder is configured anew when a frame needs a different codec or configuration from the one read before.
