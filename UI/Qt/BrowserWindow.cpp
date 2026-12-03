@@ -2449,7 +2449,9 @@ void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> o
                 return;
             }
 
-            activate_tab(index);
+            // A page only prompts while it's shown, so only tabs whose pages listen for beforeunload are switched to.
+            if (tab->is_loaded() && tab->view().needs_beforeunload_check())
+                activate_tab(index);
             m_window_close_current_preflight_tab = tab;
             auto weak_this = QPointer<BrowserWindow>(this);
             tab->request_window_close_preflight([weak_this, tab, on_complete = AK::move(on_complete)](bool approved) mutable {
