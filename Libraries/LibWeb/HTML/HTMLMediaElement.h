@@ -138,8 +138,6 @@ public:
 
     bool seeking() const { return has_media_flag(DOM::RustFFI::MEDIA_SEEKING); }
 
-    WebIDL::ExceptionOr<void> load();
-
     double current_time() const;
     void set_current_time(double);
     void fast_seek(double);
@@ -151,7 +149,7 @@ public:
 
     // FIXME: Handle unbounded media resources.
     double duration() const { return m_media_core.duration; }
-    JS::Object* get_start_date(JS::Object& relevant_global_object) const;
+    double timeline_offset_in_milliseconds() const;
     bool show_poster() const { return has_media_flag(DOM::RustFFI::MEDIA_SHOW_POSTER); }
     bool paused() const { return has_media_flag(DOM::RustFFI::MEDIA_PAUSED); }
     bool ended() const { return has_media_flag(DOM::RustFFI::MEDIA_ENDED); }
@@ -164,13 +162,9 @@ public:
     double volume() const { return m_media_core.volume; }
     WebIDL::ExceptionOr<void> set_volume(double);
 
-    // NB: A MediaStream is not seekable, so both rates are 1.0 while one plays.
+    // NB: A MediaStream is not seekable, so the playback rate is 1.0 while one plays.
     //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    double default_playback_rate() const { return has_media_stream_provider() ? 1.0 : m_media_core.default_playback_rate; }
-    void set_default_playback_rate(double);
-
     double playback_rate() const { return has_media_stream_provider() ? 1.0 : m_media_core.playback_rate; }
-    WebIDL::ExceptionOr<void> set_playback_rate(double);
 
     bool muted() const { return has_media_flag(DOM::RustFFI::MEDIA_MUTED); }
     void set_muted(bool);
@@ -210,8 +204,6 @@ public:
     void sync_video_sink_ticking(DocumentWasLaidOut = DocumentWasLaidOut::Yes) const;
     void video_sink_ticking_inputs_changed();
     void detach_video_sink_edge();
-
-    GC::Ref<TextTrack> add_text_track(Bindings::TextTrackKind kind, Utf16String const& label, Utf16String const& language);
 
     void update_ready_state();
 

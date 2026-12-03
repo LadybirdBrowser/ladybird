@@ -1015,7 +1015,7 @@ fn set_muted(main_thread: &mut MainThread<'_>, element: NodeRef, muted: bool) {
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate
-fn set_default_playback_rate(main_thread: &mut MainThread<'_>, element: NodeRef, new_value: f64) {
+pub(crate) fn set_default_playback_rate(main_thread: &mut MainThread<'_>, element: NodeRef, new_value: f64) {
     // NB: For a MediaStream, any attempt to alter it MUST be ignored, which also means that the ratechange event will
     //     not fire. https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
     let core = media_core(&element);
@@ -1035,7 +1035,7 @@ fn set_default_playback_rate(main_thread: &mut MainThread<'_>, element: NodeRef,
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate
-fn set_playback_rate(main_thread: &mut MainThread<'_>, element: NodeRef, new_value: f64) -> MediaException {
+pub(crate) fn set_playback_rate(main_thread: &mut MainThread<'_>, element: NodeRef, new_value: f64) -> MediaException {
     // NB: For a MediaStream, any attempt to alter it MUST be ignored, which also means that the ratechange event will
     //     not fire. https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
     let core = media_core(&element);
@@ -1915,26 +1915,6 @@ pub unsafe extern "C" fn rust_html_media_set_muted(element: &NodeCell, muted: bo
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { media_element(element) };
     set_muted(&mut main_thread, element, muted);
-}
-
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_default_playback_rate(element: &NodeCell, new_value: f64) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    set_default_playback_rate(&mut main_thread, element, new_value);
-}
-
-/// # Safety
-///
-/// As for [`media_element`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_media_set_playback_rate(element: &NodeCell, new_value: f64) -> MediaException {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { media_element(element) };
-    set_playback_rate(&mut main_thread, element, new_value)
 }
 
 /// Sets the duration of `element` to `duration`, where the current playback position before the change was

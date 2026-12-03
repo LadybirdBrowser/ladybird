@@ -182,6 +182,7 @@ pub use crate::html::input::InputException;
 use crate::html::input_state;
 use crate::html::label;
 use crate::html::legend;
+pub use crate::html::media::MediaException;
 use crate::html::option;
 pub use crate::html::option::OptionMember;
 use crate::html::options_collection;
@@ -4592,4 +4593,177 @@ pub unsafe fn set_document_body_color(this: &NodeCell, color: DocumentBodyColor,
     // SAFETY: The node is live.
     let document = unsafe { NodeRef::from_cell(this, &main_thread) };
     crate::html::body::set_document_body_color(&mut main_thread, document, color, value);
+}
+
+/// The MediaCore of `this`, a media element.
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+#[inline(always)]
+unsafe fn media_core_of(this: &NodeCell) -> &crate::html::media::MediaCore {
+    // SAFETY: Guaranteed by the caller.
+    let (_, element) = unsafe { crate::html::media::media_element(this) };
+    let core: *const crate::html::media::MediaCore = crate::html::media::media_core(&element);
+    // SAFETY: The MediaCore lives in the element, which outlives the borrow of its cell.
+    unsafe { &*core }
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-currentsrc
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn media_current_src(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { media_core_of(this) }.current_src.to_utf16_string()
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-networkstate
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn media_network_state(this: &NodeCell) -> u16 {
+    // SAFETY: Guaranteed by the caller.
+    u16::from(unsafe { media_core_of(this) }.network_state.get())
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-readystate
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn media_ready_state(this: &NodeCell) -> u16 {
+    // SAFETY: Guaranteed by the caller.
+    u16::from(unsafe { media_core_of(this) }.ready_state.get())
+}
+
+/// The flags of a media element that its seeking, paused, ended and muted attributes return.
+#[derive(Clone, Copy)]
+pub enum MediaFlag {
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-seeking
+    Seeking,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-paused
+    Paused,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-ended
+    Ended,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
+    Muted,
+}
+
+/// Whether the flag `flag` of `this`, a media element, is set.
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn media_flag(this: &NodeCell, flag: MediaFlag) -> bool {
+    let flag = match flag {
+        MediaFlag::Seeking => crate::html::media::MEDIA_SEEKING,
+        MediaFlag::Paused => crate::html::media::MEDIA_PAUSED,
+        MediaFlag::Ended => crate::html::media::MEDIA_ENDED,
+        MediaFlag::Muted => crate::html::media::MEDIA_MUTED,
+    };
+    // SAFETY: Guaranteed by the caller.
+    unsafe { media_core_of(this) }.has(flag)
+}
+
+/// The numbers of a media element that its duration, defaultPlaybackRate, playbackRate and volume attributes return.
+#[derive(Clone, Copy)]
+pub enum MediaNumber {
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-duration
+    Duration,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate
+    DefaultPlaybackRate,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate
+    PlaybackRate,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-volume
+    Volume,
+}
+
+/// The number `number` of `this`, a media element.
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn media_number(this: &NodeCell, number: MediaNumber) -> f64 {
+    // SAFETY: Guaranteed by the caller.
+    let core = unsafe { media_core_of(this) };
+    match number {
+        MediaNumber::Duration => core.duration.get(),
+        // NB: A media element whose assigned media provider object is a MediaStream always plays at the rate 1.0.
+        //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+        MediaNumber::DefaultPlaybackRate if core.has(crate::html::media::MEDIA_HAS_MEDIA_STREAM_PROVIDER) => 1.0,
+        MediaNumber::PlaybackRate if core.has(crate::html::media::MEDIA_HAS_MEDIA_STREAM_PROVIDER) => 1.0,
+        MediaNumber::DefaultPlaybackRate => core.default_playback_rate.get(),
+        MediaNumber::PlaybackRate => core.playback_rate.get(),
+        MediaNumber::Volume => core.volume.get(),
+    }
+}
+
+/// The steps of a media element that its setters and its load(), fastSeek() and pause() methods run.
+#[derive(Clone, Copy)]
+pub enum MediaSteps {
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-load
+    Load,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
+    SetCurrentTime,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-fastseek
+    FastSeek,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate
+    SetDefaultPlaybackRate,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate
+    SetPlaybackRate,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-volume
+    SetVolume,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
+    SetMuted,
+    /// https://html.spec.whatwg.org/multipage/media.html#dom-media-pause
+    Pause,
+}
+
+/// Runs the steps `steps` of `this`, a media element, with the number `value`, where they take one.
+///
+/// # Safety
+///
+/// The node must be a live media element, and the call must be made on the main thread.
+pub unsafe fn media_steps(this: &NodeCell, steps: MediaSteps, value: f64) -> MediaException {
+    use crate::html::media;
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        match steps {
+            MediaSteps::Load => media::rust_html_media_load_element(this, true),
+            MediaSteps::SetCurrentTime => {
+                media::rust_html_media_set_current_time(this, value);
+                MediaException::None
+            }
+            MediaSteps::FastSeek => {
+                media::rust_html_media_fast_seek(this, value);
+                MediaException::None
+            }
+            MediaSteps::SetDefaultPlaybackRate => {
+                let (mut main_thread, element) = media::media_element(this);
+                media::set_default_playback_rate(&mut main_thread, element, value);
+                MediaException::None
+            }
+            MediaSteps::SetPlaybackRate => {
+                let (mut main_thread, element) = media::media_element(this);
+                media::set_playback_rate(&mut main_thread, element, value)
+            }
+            MediaSteps::SetVolume => media::rust_html_media_set_volume(this, value),
+            MediaSteps::SetMuted => {
+                media::rust_html_media_set_muted(this, value != 0.0);
+                MediaException::None
+            }
+            MediaSteps::Pause => {
+                media::rust_html_media_pause(this);
+                MediaException::None
+            }
+        }
+    }
 }

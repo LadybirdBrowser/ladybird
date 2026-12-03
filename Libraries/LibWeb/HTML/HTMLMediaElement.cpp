@@ -27,6 +27,7 @@
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/HTMLMediaElement.h>
+#include <LibWeb/Bindings/RustSerialization.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
 #include <LibWeb/Compositor/CompositorHost.h>
@@ -97,7 +98,6 @@ enum class TextTrackEventTask : u8 {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/text_track_list.rs.
-void* web_rust_text_track_list_add_text_track(JSVM*, void* list, Bindings::TextTrackKind, FlatPtr label, FlatPtr language);
 void web_rust_text_track_list_time_marches_on(JSVM*, void* list, HTMLMediaElement::TimeMarchesOnReason);
 void web_rust_text_track_list_unset_active_flag_of_cues(void* list);
 
@@ -1095,12 +1095,6 @@ Bindings::CanPlayTypeResult HTMLMediaElement::can_play_type(Utf16View type) cons
     VERIFY_NOT_REACHED();
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-load
-WebIDL::ExceptionOr<void> HTMLMediaElement::load()
-{
-    return media_exception_to_exception_or(DOM::RustFFI::rust_html_media_load_element(this, true));
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
 double HTMLMediaElement::current_time() const
 {
@@ -1155,13 +1149,11 @@ void HTMLMediaElement::set_official_playback_position(double position)
     update_ended_attribute();
 }
 
-JS::Object* HTMLMediaElement::get_start_date(JS::Object& relevant_global_object) const
+double HTMLMediaElement::timeline_offset_in_milliseconds() const
 {
-    // The getStartDate() method must return a new Date object representing the current timeline offset.
-    auto start_date_value = m_timeline_offset.has_value()
+    return m_timeline_offset.has_value()
         ? static_cast<double>(m_timeline_offset->milliseconds_since_epoch())
         : NAN;
-    return JS::Date::create(HTML::relevant_realm(relevant_global_object), start_date_value).ptr();
 }
 
 void HTMLMediaElement::set_duration(double duration, Optional<double> playback_position_before_the_change)
@@ -1236,13 +1228,6 @@ void HTMLMediaElement::update_volume()
 {
     if (m_playback_manager)
         m_playback_manager->set_volume(effective_media_volume());
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-addtexttrack
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-addtexttrack
-GC::Ref<TextTrack> HTMLMediaElement::add_text_track(Bindings::TextTrackKind kind, Utf16String const& label, Utf16String const& language)
-{
-    return *static_cast<TextTrack*>(web_rust_text_track_list_add_text_track(JS::HostABI::vm_to_abi(vm()), m_text_tracks.ptr(), kind, label.raw_identity(), language.raw_identity()));
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#media-element-load-algorithm
@@ -2860,18 +2845,6 @@ void HTMLMediaElement::set_seeking(bool seeking)
     DOM::RustFFI::rust_html_media_set_seeking(this, seeking);
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate
-void HTMLMediaElement::set_default_playback_rate(double new_value)
-{
-    DOM::RustFFI::rust_html_media_set_default_playback_rate(this, new_value);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-playbackrate
-WebIDL::ExceptionOr<void> HTMLMediaElement::set_playback_rate(double new_value)
-{
-    return media_exception_to_exception_or(DOM::RustFFI::rust_html_media_set_playback_rate(this, new_value));
-}
-
 bool HTMLMediaElement::stalled() const
 {
     // FIXME: Implement stall timeout. https://html.spec.whatwg.org/multipage/media.html#stall-timeout
@@ -3175,6 +3148,106 @@ void HTMLMediaElement::set_picture_in_picture_window_controls_in_use(bool in_use
 {
     if (m_controls)
         m_controls->set_picture_in_picture_window_controls_in_use(in_use);
+}
+
+}
+
+// NB: The exports for the Rust bindings of HTMLMediaElement, declared on the Rust side in
+//     Libraries/LibWeb/Bindings/Rust/src/html/html_media_element.rs.
+namespace Web::HTML {
+
+enum class MediaProviderKind : u8 {
+    None,
+    MediaStream,
+    MediaSource,
+    Blob,
+};
+
+extern "C" {
+double web_html_media_element_current_time(HTMLMediaElement*);
+u8 web_html_media_element_can_play_type(HTMLMediaElement*, FlatPtr type);
+double web_html_media_element_timeline_offset(HTMLMediaElement*);
+void web_html_media_element_play(HTMLMediaElement*, WebIDL::Promise*);
+MediaProviderKind web_html_media_element_src_object(HTMLMediaElement*, void** provider);
+JSCompletion web_html_media_element_set_src_object(HTMLMediaElement*, MediaProviderKind, void* provider);
+void* web_html_media_element_text_tracks(HTMLMediaElement*);
+}
+
+double web_html_media_element_current_time(HTMLMediaElement* element)
+{
+    return element->current_time();
+}
+
+u8 web_html_media_element_can_play_type(HTMLMediaElement* element, FlatPtr type)
+{
+    auto string = Utf16String::from_raw(type);
+    switch (element->can_play_type(string)) {
+    case Bindings::CanPlayTypeResult::Empty:
+        return 0;
+    case Bindings::CanPlayTypeResult::Maybe:
+        return 1;
+    case Bindings::CanPlayTypeResult::Probably:
+        return 2;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+double web_html_media_element_timeline_offset(HTMLMediaElement* element)
+{
+    return element->timeline_offset_in_milliseconds();
+}
+
+void web_html_media_element_play(HTMLMediaElement* element, WebIDL::Promise* promise)
+{
+    element->play(*promise);
+}
+
+MediaProviderKind web_html_media_element_src_object(HTMLMediaElement* element, void** provider)
+{
+    *provider = nullptr;
+    return element->src_object().visit(
+        [](Empty) { return MediaProviderKind::None; },
+        [&](GC::Ref<MediaCapture::MediaStream> stream) {
+            *provider = static_cast<Bindings::RustInterfaceCell*>(stream.ptr());
+            return MediaProviderKind::MediaStream;
+        },
+        [&](GC::Ref<MediaSourceExtensions::MediaSource> source) {
+            *provider = static_cast<Bindings::RustInterfaceCell*>(source.ptr());
+            return MediaProviderKind::MediaSource;
+        },
+        [&](GC::Ref<FileAPI::Blob> blob) {
+            *provider = static_cast<Bindings::RustInterfaceCell*>(blob.ptr());
+            return MediaProviderKind::Blob;
+        });
+}
+
+JSCompletion web_html_media_element_set_src_object(HTMLMediaElement* element, MediaProviderKind kind, void* provider)
+{
+    auto* cell = static_cast<Bindings::RustInterfaceCell*>(provider);
+    MediaProvider media_provider;
+    switch (kind) {
+    case MediaProviderKind::None:
+        break;
+    case MediaProviderKind::MediaStream:
+        media_provider = GC::Ref { static_cast<MediaCapture::MediaStream&>(*cell) };
+        break;
+    case MediaProviderKind::MediaSource:
+        media_provider = GC::Ref { static_cast<MediaSourceExtensions::MediaSource&>(*cell) };
+        break;
+    case MediaProviderKind::Blob:
+        media_provider = GC::Ref { static_cast<FileAPI::Blob&>(*cell) };
+        break;
+    }
+    auto& vm = JS::VM::the();
+    auto result = element->set_src_object(move(media_provider));
+    if (result.is_exception())
+        return Bindings::completion_to_abi(*vm.current_realm(), result.release_error());
+    return Bindings::completion_to_abi(*vm.current_realm(), JS::js_undefined());
+}
+
+void* web_html_media_element_text_tracks(HTMLMediaElement* element)
+{
+    return static_cast<Bindings::RustInterfaceCell*>(element->text_tracks().ptr());
 }
 
 }
