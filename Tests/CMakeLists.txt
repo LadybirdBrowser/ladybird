@@ -7,7 +7,6 @@ if (BUILD_BROWSER_TESTS_ONLY)
 endif()
 
 add_subdirectory(AK)
-add_subdirectory(LibCompress)
 add_subdirectory(LibCore)
 add_subdirectory(LibCrypto)
 add_subdirectory(LibDatabase)
