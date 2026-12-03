@@ -385,7 +385,7 @@ private:
     ErrorOr<void> tell_camera_server_of_capture_permission();
     bool page_permits_camera_capture(WebContentPage const&) const;
     WebContentPage* page_permitting_camera_capture() const;
-    void decide_camera_capture_request(u64 request_id);
+    void decide_camera_capture_request(u64 request_id, u64 page_label);
     void update_camera_capture_indicators();
 
     // The controller connections to the MediaServer and AudioServer spawned for this process, from its first media use

@@ -1,0 +1,3 @@
+NotAllowedError
+notices shown: 1
+no camera stream is left: true

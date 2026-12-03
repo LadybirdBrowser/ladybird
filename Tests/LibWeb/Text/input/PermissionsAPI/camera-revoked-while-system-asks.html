@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The user allows the site, and blocks it again while the system is still asking them about the camera. The
+    // system's yes doesn't bring the site's permission back.
+    asyncTest(async done => {
+        internals.setSystemCameraAuthorization("not-determined", "authorized", true);
+        internals.setNextPermissionPromptOutcome("camera", "allow");
+        const request = internals.requestPermission("camera");
+        await waitForCondition(() => JSON.parse(internals.cameraState()).systemRequests >= 1);
+
+        await internals.setPermission("camera", "denied");
+        internals.releaseSystemCameraAnswer();
+        println(`request: ${await request}`);
+        println(`query: ${(await navigator.permissions.query({ name: "camera" })).state}`);
+        done();
+    });
+</script>

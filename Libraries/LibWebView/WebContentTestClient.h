@@ -57,6 +57,9 @@ private:
     virtual void set_system_microphone_authorization_for_testing(Web::PageId, String authorization, String answer, bool held) override;
     virtual void release_system_microphone_answer_for_testing(Web::PageId) override;
     virtual Messages::WebContentTestClient::DidRequestMicrophoneStateForTestingResponse did_request_microphone_state_for_testing(Web::PageId) override;
+    virtual void set_system_camera_authorization_for_testing(Web::PageId, String authorization, String answer, bool held) override;
+    virtual void release_system_camera_answer_for_testing(Web::PageId) override;
+    virtual Messages::WebContentTestClient::DidRequestCameraStateForTestingResponse did_request_camera_state_for_testing(Web::PageId) override;
     virtual void release_held_permission_prompt_for_testing(Web::PageId, u32 waiters) override;
     virtual Messages::WebContentTestClient::AdvancePermissionClockForTestingResponse advance_permission_clock_for_testing(Web::PageId, u64 milliseconds) override;
     virtual Messages::WebContentTestClient::CreateVirtualGamepadResponse create_virtual_gamepad() override;

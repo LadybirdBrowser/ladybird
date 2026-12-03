@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        internals.setSystemCameraAuthorization("not-determined", "denied");
+        internals.setNextPermissionPromptOutcome("camera", "allow");
+        println(`system denies, request: ${await internals.requestPermission("camera")}`);
+        println(`system denies, query: ${(await navigator.permissions.query({ name: "camera" })).state}`);
+
+        await internals.setPermission("camera", "prompt");
+        internals.setSystemCameraAuthorization("not-determined", "authorized");
+        internals.setNextPermissionPromptOutcome("camera", "allow");
+        println(`system allows, request: ${await internals.requestPermission("camera")}`);
+        println(`system allows, query: ${(await navigator.permissions.query({ name: "camera" })).state}`);
+        println(`system requests: ${JSON.parse(internals.cameraState()).systemRequests}`);
+        done();
+    });
+</script>

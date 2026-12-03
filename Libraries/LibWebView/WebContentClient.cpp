@@ -1673,10 +1673,10 @@ ErrorOr<void> WebContentClient::ensure_camera_server_controller()
     if (!preferred_camera().is_empty())
         m_camera_server_client->async_set_preferred_device(preferred_camera());
 
-    m_camera_server_client->on_capture_requested = [weak_self = make_weak_ptr<WebContentClient>()](u64 tab_id, u64 request_id, ByteString const&, u64) {
+    m_camera_server_client->on_capture_requested = [weak_self = make_weak_ptr<WebContentClient>()](u64 tab_id, u64 request_id, ByteString const&, u64 page_label) {
         auto self = weak_self.strong_ref();
         if (self && tab_id == self->m_audio_tab_id)
-            self->decide_camera_capture_request(request_id);
+            self->decide_camera_capture_request(request_id, page_label);
     };
     m_camera_server_client->on_capture_activity_changed = [weak_self = make_weak_ptr<WebContentClient>()](u64 tab_id, u64 page_label, bool capturing) {
         auto self = weak_self.strong_ref();
@@ -1764,11 +1764,25 @@ void WebContentClient::update_capture_permissions()
     update_camera_capture_permission();
 }
 
-void WebContentClient::decide_camera_capture_request(u64 request_id)
+void WebContentClient::decide_camera_capture_request(u64 request_id, u64 page_label)
 {
-    // FIXME: Have the system asked for the camera where it keeps one from the browser (macOS), as for the microphone.
-    if (m_camera_server_client && m_camera_server_client->is_open())
-        m_camera_server_client->async_capture_decided(request_id, page_permitting_camera_capture() != nullptr);
+    auto* page = page_permitting_camera_capture();
+    if (!page) {
+        m_camera_server_client->async_capture_decided(request_id, false);
+        return;
+    }
+
+    // As for the microphone, the label only says where the user hears of a refusal.
+    if (auto* named_page = this->page(Web::PageId { page_label }); named_page && page_permits_camera_capture(*named_page))
+        page = named_page;
+
+    page->view().tab_view()->ensure_capture_authorization(CaptureDevice::Camera, [weak_self = make_weak_ptr<WebContentClient>(), request_id](bool authorized) {
+        auto self = weak_self.strong_ref();
+        if (!self || !self->m_camera_server_client || !self->m_camera_server_client->is_open())
+            return;
+        // The user may have taken the permission away while the system asked.
+        self->m_camera_server_client->async_capture_decided(request_id, authorized && self->page_permitting_camera_capture());
+    });
 }
 
 // The CameraServer counts every capture stream of the process, but the renderer labels them, so a label counts only for

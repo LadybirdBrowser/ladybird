@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A site the user allowed earlier gets no camera while the system keeps it from the browser, and the user is told
+    // why.
+    asyncTest(async done => {
+        await internals.setPermission("camera", "granted");
+        internals.setSystemCameraAuthorization("denied");
+        try {
+            await navigator.mediaDevices.getUserMedia({ video: true });
+            println("resolved");
+        } catch (error) {
+            println(error.name);
+        }
+        println(`notices shown: ${JSON.parse(internals.cameraState()).noticesShown}`);
+        println(`no camera stream is left: ${internals.cameraCaptureStreamCount() === 0}`);
+        await internals.setPermission("camera", "prompt");
+        done();
+    });
+</script>
