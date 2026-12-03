@@ -58,6 +58,8 @@ SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES = {
     "NeedsCallerRealm",
     "NewObject",
     "PutForwards",
+    # NB: The setter of a read only [LegacyLenientSetter] attribute does nothing once it checks the this value.
+    "LegacyLenientSetter",
     # NB: The setter of a read only [Replaceable] attribute defines an own data property on the this value.
     "Replaceable",
     "ReturnsJSValue",
@@ -150,6 +152,23 @@ class RustAttribute:
         """Whether the setter of the read only attribute replaces it with an own data property of the this value:
         [Replaceable], https://webidl.spec.whatwg.org/#Replaceable"""
         return self.attribute.readonly and "Replaceable" in self.attribute.extended_attributes
+
+    @property
+    def is_legacy_lenient_setter(self) -> bool:
+        """Whether the read only attribute has a setter that does nothing once it checks the this value:
+        [LegacyLenientSetter], https://webidl.spec.whatwg.org/#LegacyLenientSetter"""
+        return self.attribute.readonly and "LegacyLenientSetter" in self.attribute.extended_attributes
+
+    @property
+    def has_setter(self) -> bool:
+        """Whether the attribute has a setter, which a read only attribute has only where an extended attribute gives it
+        one."""
+        return (
+            not self.attribute.readonly
+            or self.put_forwards is not None
+            or self.is_replaceable
+            or self.is_legacy_lenient_setter
+        )
 
     @property
     def is_cached(self) -> bool:

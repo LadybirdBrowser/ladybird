@@ -4,13 +4,13 @@ interface Document : Node {
     constructor();
 
     [SameObject] readonly attribute DOMImplementation implementation;
-    [ImplementedAs=url_string_for_bindings] readonly attribute USVString URL;
-    readonly attribute USVString documentURI;
+    [ImplementedIn=Rust, ImplementedAs=url] readonly attribute USVString URL;
+    [ImplementedIn=Rust, ImplementedAs=url] readonly attribute USVString documentURI;
     readonly attribute [FlyString] DOMString compatMode;
-    readonly attribute DOMString characterSet;
-    readonly attribute DOMString charset; // legacy alias of .characterSet
-    readonly attribute DOMString inputEncoding; // legacy alias of .characterSet
-    readonly attribute DOMString contentType;
+    [ImplementedIn=Rust] readonly attribute DOMString characterSet;
+    [ImplementedIn=Rust, ImplementedAs=character_set] readonly attribute DOMString charset; // legacy alias of .characterSet
+    [ImplementedIn=Rust, ImplementedAs=character_set] readonly attribute DOMString inputEncoding; // legacy alias of .characterSet
+    [ImplementedIn=Rust] readonly attribute DOMString contentType;
 
     [ImplementedIn=Rust] readonly attribute DocumentType? doctype;
     [ImplementedIn=Rust] readonly attribute Element? documentElement;
@@ -65,9 +65,9 @@ partial interface Document {
     // resource metadata management
     [PutForwards=href, LegacyUnforgeable] readonly attribute Location? location;
     attribute USVString domain;
-    readonly attribute USVString referrer;
+    [ImplementedIn=Rust] readonly attribute USVString referrer;
     attribute USVString cookie;
-    readonly attribute DOMString lastModified;
+    [ImplementedIn=Rust] readonly attribute DOMString lastModified;
     [ImplementedAs=readiness] readonly attribute DocumentReadyState readyState;
 
     // DOM tree accessors
@@ -75,7 +75,7 @@ partial interface Document {
     [CEReactions, ImplementedIn=Rust] attribute DOMString title;
     [CEReactions, ImplementedIn=Rust] attribute DOMString dir;
     [CEReactions, ImplementedIn=Rust] attribute HTMLElement? body;
-    readonly attribute HTMLHeadElement? head;
+    [ImplementedIn=Rust] readonly attribute HTMLHeadElement? head;
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection images;
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection embeds;
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection plugins;
@@ -94,7 +94,7 @@ partial interface Document {
 
     // user interaction
     readonly attribute WindowProxy? defaultView;
-    [ImplementedAs=has_focus_for_bindings] boolean hasFocus();
+    [ImplementedIn=Rust] boolean hasFocus();
     [CEReactions] attribute DOMString designMode;
     [CEReactions] boolean execCommand([FlyString] DOMString commandId, optional boolean showUI = false, optional (TrustedHTML or DOMString) value = "");
     boolean queryCommandEnabled([FlyString] DOMString commandId);
@@ -102,7 +102,7 @@ partial interface Document {
     boolean queryCommandState([FlyString] DOMString commandId);
     boolean queryCommandSupported([FlyString] DOMString commandId);
     DOMString queryCommandValue([FlyString] DOMString commandId);
-    readonly attribute boolean hidden;
+    [ImplementedIn=Rust] readonly attribute boolean hidden;
     readonly attribute DocumentVisibilityState visibilityState;
 
     // special event handler IDL attributes that only apply to Document objects

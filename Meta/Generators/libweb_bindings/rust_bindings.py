@@ -1394,6 +1394,8 @@ def write_rust_attributes(
             write_rust_put_forwards_setter(out, attribute, implementation_is_rust_interface)
         elif attribute.is_replaceable:
             write_rust_replaceable_setter(out, attribute, implementation_is_rust_interface)
+        elif attribute.is_legacy_lenient_setter:
+            write_rust_legacy_lenient_setter(out, attribute, implementation_is_rust_interface)
 
 
 def write_rust_interface(
@@ -1547,8 +1549,7 @@ def write_rust_interface(
             )
             defined_property_names.append(name)
             continue
-        has_setter = not attribute.attribute.readonly or attribute.put_forwards is not None or attribute.is_replaceable
-        setter = f"raw_native!({attribute.setter_function})" if has_setter else "None"
+        setter = f"raw_native!({attribute.setter_function})" if attribute.has_setter else "None"
         definition = f'define_attribute(vm, realm, prototype, "{name}", {getter}, {setter});'
         out.write(
             member_exposure_definition(
@@ -2644,6 +2645,27 @@ def write_rust_replaceable_setter(
     )
 
 
+def write_rust_legacy_lenient_setter(
+    out: TextIO, attribute: RustAttribute, implementation_is_rust_interface: bool
+) -> None:
+    """The native function of the setter of a read only [LegacyLenientSetter] attribute, which does nothing once it
+    checks the this value: https://webidl.spec.whatwg.org/#dfn-attribute-setter"""
+    name = attribute.attribute.name
+    this_check = (
+        f'this_object(vm, Implementation::wrapper_class(), Implementation::NAME, "{name}", SecurityCheckType::Setter)?;'
+    )
+    if not implementation_is_rust_interface:
+        this_check = f'this_implementation(vm, "{name}", SecurityCheckType::Setter)?;'
+    out.write(
+        f"""
+    fn {attribute.setter_function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
+        {this_check}
+        Ok(Value::UNDEFINED)
+    }}
+"""
+    )
+
+
 def write_rust_operation(
     out: TextIO, context: GenerationContext, interface: Interface, name: str, function: str, overload: RustOperation
 ) -> None:
@@ -3038,10 +3060,7 @@ def write_rust_members_of_cpp_interface_with_handles(
         elif attribute.is_cached:
             definition = f'define_cached_attribute(vm, realm, prototype, "{name}", {getter});'
         else:
-            has_setter = (
-                not attribute.attribute.readonly or attribute.put_forwards is not None or attribute.is_replaceable
-            )
-            setter = f"raw_native!({attribute.setter_function})" if has_setter else "None"
+            setter = f"raw_native!({attribute.setter_function})" if attribute.has_setter else "None"
             definition = f'define_attribute(vm, realm, prototype, "{name}", {getter}, {setter});'
         out.write(
             f"""
