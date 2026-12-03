@@ -75,13 +75,44 @@ static ErrorOr<Vector<wchar_t>> command_line_for(ProcessSpawnOptions const& opti
     return to_wide_string(builder.string_view());
 }
 
+static ErrorOr<Vector<Vector<wchar_t>>> environment_of_this_process()
+{
+    auto* block = GetEnvironmentStringsW();
+    if (!block)
+        return Error::from_windows_error();
+    ScopeGuard free_block = [&] { FreeEnvironmentStringsW(block); };
+
+    Vector<Vector<wchar_t>> entries;
+    for (auto const* variable = block; *variable; variable += wcslen(variable) + 1) {
+        Vector<wchar_t> entry;
+        TRY(entry.try_append(variable, wcslen(variable) + 1));
+        TRY(entries.try_append(move(entry)));
+    }
+    return entries;
+}
+
+static bool is_inherited_handles_environment_entry(Vector<wchar_t> const& entry)
+{
+    auto utf8_entry = Utf16View { reinterpret_cast<char16_t const*>(entry.data()), entry.size() - 1 }.to_utf8();
+    return !utf8_entry.is_error() && is_inherited_handles_environment_entry(utf8_entry.value().bytes_as_string_view());
+}
+
 // The environment of a process is a run of NAME=value strings, each ended by a null, with another null after the last.
-static ErrorOr<Vector<wchar_t>> environment_block_for(Vector<ByteString> const& environment)
+static ErrorOr<Vector<wchar_t>> environment_block_for(ProcessSpawnOptions const& options)
 {
     Vector<Vector<wchar_t>> entries;
-    TRY(entries.try_ensure_capacity(environment.size()));
-    for (auto const& entry : environment)
-        entries.unchecked_append(TRY(to_wide_string(entry)));
+    if (options.environment.has_value()) {
+        TRY(entries.try_ensure_capacity(options.environment->size() + 1));
+        for (auto const& entry : *options.environment) {
+            if (!is_inherited_handles_environment_entry(entry))
+                entries.unchecked_append(TRY(to_wide_string(entry)));
+        }
+    } else {
+        entries = TRY(environment_of_this_process());
+        entries.remove_all_matching([](auto const& entry) { return is_inherited_handles_environment_entry(entry); });
+    }
+    if (!options.inherited_handles.is_empty())
+        TRY(entries.try_append(TRY(to_wide_string(TRY(inherited_handles_environment_entry(options.inherited_handles))))));
 
     // NB: A name may begin with an equals sign, as the names do that the command interpreter keeps the current directory
     //     of each drive under.
@@ -138,6 +169,20 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
         for (auto* handle : duplicates_to_close)
             CloseHandle(handle);
     };
+    auto let_child_inherit = [&](HANDLE handle) -> ErrorOr<void> {
+        if (inherited_handles.contains_slow(handle))
+            return {};
+        DWORD flags = 0;
+        if (!GetHandleInformation(handle, &flags))
+            return Error::from_windows_error();
+        if (!(flags & HANDLE_FLAG_INHERIT)) {
+            if (!SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
+                return Error::from_windows_error();
+            handles_to_make_uninheritable.append(handle);
+        }
+        TRY(inherited_handles.try_append(handle));
+        return {};
+    };
 
     Array<HANDLE, 3> standard_handles { GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE) };
     // The standard descriptor numbers are this process's own standard handles, which all share one value where it has
@@ -165,18 +210,7 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
                 // A handle cannot be renumbered, but an inherited handle keeps its value in the child.
                 if (action.fd != action.write_fd)
                     return Error::from_string_literal("A handle can only reach a child process under its own value");
-                if (inherited_handles.contains_slow(handle))
-                    return {};
-                DWORD flags = 0;
-                if (!GetHandleInformation(handle, &flags))
-                    return Error::from_windows_error();
-                if (!(flags & HANDLE_FLAG_INHERIT)) {
-                    if (!SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
-                        return Error::from_windows_error();
-                    handles_to_make_uninheritable.append(handle);
-                }
-                TRY(inherited_handles.try_append(handle));
-                return {};
+                return let_child_inherit(handle);
             },
             [&](FileAction::OpenFile const& action) -> ErrorOr<void> {
                 // A handle gets whatever value the system gives it, so only a standard stream, which the child finds by
@@ -190,6 +224,12 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
             [](FileAction::CloseFile const&) -> ErrorOr<void> {
                 return Error::from_string_literal("This file action is not supported on Windows");
             }));
+    }
+
+    for (auto const& inherited_handle : options.inherited_handles) {
+        TRY(let_child_inherit(inherited_handle.handle().visit(
+            [](NonnullRawPtr<Handle const> handle) { return handle->native(); },
+            [](NonnullRawPtr<SocketHandle const> socket) { return reinterpret_cast<HANDLE>(socket->native()); })));
     }
 
     // The child finds its standard handles in its startup info, so each is passed as a duplicate that is inheritable
@@ -206,10 +246,12 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
 
     auto command_line = TRY(command_line_for(options));
 
-    // Without an environment of its own, the child inherits the one of this process.
+    // Without an environment of its own, the child inherits the one of this process, which then has the table of its
+    // inherited handles added.
+    auto has_environment_block = options.environment.has_value() || !options.inherited_handles.is_empty();
     Vector<wchar_t> environment;
-    if (options.environment.has_value())
-        environment = TRY(environment_block_for(*options.environment));
+    if (has_environment_block)
+        environment = TRY(environment_block_for(options));
 
     STARTUPINFOEXW startup_info = {};
     startup_info.StartupInfo.cb = sizeof(startup_info);
@@ -286,7 +328,7 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
     if (options.sandbox)
         creation_flags |= CREATE_SUSPENDED;
 
-    auto* environment_block = options.environment.has_value() ? environment.data() : nullptr;
+    auto* environment_block = has_environment_block ? environment.data() : nullptr;
     BOOL result = FALSE;
     if (sandbox_attributes.primary_token) {
         result = CreateProcessAsUserW(

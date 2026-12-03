@@ -15,6 +15,7 @@ set(SOURCES
     GeolocationAuthorization.cpp
     GeolocationProvider.cpp
     ImmutableBytes.cpp
+    InheritedHandles.cpp
     MimeData.cpp
     Notifier.cpp
     Resource.cpp

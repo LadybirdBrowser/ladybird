@@ -11,6 +11,7 @@ set(TEST_SOURCES
     TestLibCoreImmutableBytes.cpp
     TestLibCoreMappedFile.cpp
     TestLibCoreMimeType.cpp
+    TestLibCoreProcessHandles.cpp
     TestLibCorePromise.cpp
     TestLibCoreStream.cpp
 )
@@ -68,6 +69,11 @@ if (WIN32)
         add_dependencies(TestLibCore ${child})
     endforeach()
 endif()
+
+add_executable(TestLibCoreProcessHandlesChild ProcessHandlesChild.cpp)
+target_link_libraries(TestLibCoreProcessHandlesChild PRIVATE AK LibCore LibMain)
+ladybird_windows_bin(TestLibCoreProcessHandlesChild CONSOLE)
+add_dependencies(TestLibCore TestLibCoreProcessHandlesChild)
 
 target_sources(TestLibCore PRIVATE ${TEST_SOURCES})
 target_link_libraries(TestLibCore PRIVATE LibThreading)
