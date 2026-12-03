@@ -484,7 +484,7 @@ private:
     mutable RefPtr<Core::Timer> m_video_frame_capture_keepalive_timer;
     Optional<ScreenWakeLockHandle> m_screen_wake_lock;
 
-    Optional<MediaControls> m_controls;
+    OwnPtr<MediaControls> m_controls;
 };
 
 }
