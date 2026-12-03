@@ -142,6 +142,8 @@ pub(crate) mod html_option_element;
 #[cfg(not(test))]
 pub(crate) mod html_options_collection;
 #[cfg(not(test))]
+pub(crate) mod html_or_svg_or_math_ml_element;
+#[cfg(not(test))]
 pub(crate) mod html_output_element;
 #[cfg(not(test))]
 pub(crate) mod html_progress_element;

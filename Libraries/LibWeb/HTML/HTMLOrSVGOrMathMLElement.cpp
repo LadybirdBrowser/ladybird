@@ -78,7 +78,7 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::set_nonce(Utf16View nonce)
 
 // https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
 template<typename ElementBase>
-void HTMLOrSVGOrMathMLElement<ElementBase>::focus(Bindings::FocusOptions const& options)
+void HTMLOrSVGOrMathMLElement<ElementBase>::focus(FocusOptions const& options)
 {
     auto& element = *static_cast<ElementBase*>(this);
 

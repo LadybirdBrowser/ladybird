@@ -1,10 +1,10 @@
 // https://html.spec.whatwg.org/multipage/dom.html#htmlorsvgelement
 interface mixin HTMLOrSVGOrMathMLElement {
-    [SameObject] readonly attribute DOMStringMap dataset;
-    attribute DOMString nonce; // intentionally no [CEReactions]
+    [ImplementedIn=Rust, SameObject] readonly attribute DOMStringMap dataset;
+    [ImplementedIn=Rust] attribute DOMString nonce; // intentionally no [CEReactions]
 
     [CEReactions, Reflect] attribute boolean autofocus;
-    [CEReactions] attribute long tabIndex;
-    undefined focus(optional FocusOptions options = {});
-    undefined blur();
+    [ImplementedIn=Rust, CEReactions] attribute long tabIndex;
+    [ImplementedIn=Rust] undefined focus(optional FocusOptions options = {});
+    [ImplementedIn=Rust] undefined blur();
 };

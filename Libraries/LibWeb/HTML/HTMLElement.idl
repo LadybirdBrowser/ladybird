@@ -25,7 +25,7 @@ interface HTMLElement : Element {
     [LegacyNullToEmptyString, CEReactions, ImplementedIn=Rust] attribute DOMString innerText;
     [LegacyNullToEmptyString, CEReactions, ImplementedIn=Rust] attribute DOMString outerText;
 
-    ElementInternals attachInternals();
+    [ImplementedIn=Rust] ElementInternals attachInternals();
 
     // The popover API
     [ImplementedIn=Rust] undefined showPopover(optional ShowPopoverOptions options = {});
