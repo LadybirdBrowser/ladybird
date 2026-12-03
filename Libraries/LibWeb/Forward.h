@@ -1044,7 +1044,6 @@ class SVGGeometryElement;
 class SVGGraphicsElement;
 class SVGImageElement;
 class SVGLength;
-class SVGLengthList;
 class SVGLineElement;
 class SVGMaskElement;
 class SVGMetadataElement;

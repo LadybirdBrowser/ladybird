@@ -17,7 +17,7 @@ interface SVGSVGElement : SVGGraphicsElement {
     undefined deselectAll();
 
     [NewObject, ImplementedIn=Rust] SVGNumber createSVGNumber();
-    [NewObject] SVGLength createSVGLength();
+    [NewObject, ImplementedIn=Rust] SVGLength createSVGLength();
     [NewObject, ImplementedIn=Rust] SVGAngle createSVGAngle();
     [NewObject, ImplementedIn=Rust] DOMPoint createSVGPoint();
     [NewObject, ImplementedIn=Rust] DOMMatrix createSVGMatrix();

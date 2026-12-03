@@ -17,6 +17,7 @@ use crate::geometry::dom_point::DOMPoint;
 use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::matrix::Matrix4;
 use crate::svg::svg_angle::{self, SVGAngle};
+use crate::svg::svg_length::SVGLength;
 use crate::svg::svg_number::SVGNumber;
 use crate::svg::svg_transform::{self, SVGTransform};
 use crate::svg::svg_transform_list;
@@ -25,6 +26,12 @@ use crate::svg::svg_transform_list;
 pub(crate) fn create_svg_number(_: &DomNode, cx: &mut CallContext) -> WebIdlResult<Ref<SVGNumber>> {
     // A new, detached SVGNumber object whose value is 0.
     Ok(SVGNumber::create(cx.vm(), 0.0))
+}
+
+// https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGLength
+pub(crate) fn create_svg_length(_: &DomNode, cx: &mut CallContext) -> WebIdlResult<Ref<SVGLength>> {
+    // A new, detached SVGLength object whose value is the unitless <number> 0.
+    Ok(SVGLength::create_detached_number(cx.vm()))
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGAngle

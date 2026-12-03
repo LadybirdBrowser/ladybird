@@ -397,12 +397,6 @@ void SVGSVGElement::set_current_time(float seconds)
     m_time_container->record_time_to_seek_to_once_begun_in_milliseconds(milliseconds);
 }
 
-GC::Ref<SVGLength> SVGSVGElement::create_svg_length() const
-{
-    // A new, detached SVGLength object whose value is the unitless <number> 0.
-    return SVGLength::create_detached(document().relevant_settings_object().realm(), SVGLengthValue::number(0), SVGLength::ReadOnly::No);
-}
-
 // https://www.w3.org/TR/SVG2/coords.html#SizingSVGInCSS
 Optional<CSSPixelFraction> SVGSVGElement::view_box_natural_aspect_ratio(SVGSVGElement const& svg_root)
 {

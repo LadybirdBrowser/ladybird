@@ -58,8 +58,6 @@ public:
 
     void deselect_all() const;
 
-    GC::Ref<SVGLength> create_svg_length() const;
-
     // Deprecated methods that have no effect when called, but which are kept for compatibility reasons.
     WebIDL::UnsignedLong suspend_redraw(WebIDL::UnsignedLong max_wait_milliseconds) const
     {

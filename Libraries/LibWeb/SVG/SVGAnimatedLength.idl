@@ -1,6 +1,6 @@
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedLength
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface SVGAnimatedLength {
-    [DirectGetter] readonly attribute SVGLength baseVal;
-    [DirectGetter] readonly attribute SVGLength animVal;
+    readonly attribute SVGLength baseVal;
+    readonly attribute SVGLength animVal;
 };

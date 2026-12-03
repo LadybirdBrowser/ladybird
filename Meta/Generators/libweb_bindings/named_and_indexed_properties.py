@@ -11,7 +11,6 @@ from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
 from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
-from Generators.libweb_bindings.cpp_types import implementation_header_for_interface
 from Generators.libweb_bindings.extended_attributes import wrap_with_ce_reactions
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.realms import member_realm_expr
@@ -176,8 +175,6 @@ def indexed_property_getter_value_mode(interface: Interface) -> str:
         return "empty_string"
     if interface.name in ("CSSUnparsedValue", "DOMStringList", "DOMTokenList", "MediaList"):
         return "optional"
-    if interface.name in ("SVGLengthList", "SVGNumberList", "SVGPointList", "SVGStringList", "SVGTransformList"):
-        return "svg_list"
     return "pointer"
 
 
@@ -261,16 +258,8 @@ def write_legacy_platform_object_hook_implementations(
 """,
             "value": """    auto& indexed_property_value = R;
 """,
-            "svg_list": """    if (index >= impl.items().size())
-        return {};
-    auto indexed_property_value = impl.items()[index];
-""",
         }[value_mode]
-        if value_mode == "svg_list":
-            index_range_check = ""
-            call = ""
-        else:
-            call = f"    auto R = {call};\n"
+        call = f"    auto R = {call};\n"
         out.write(
             f"""{legacy_platform_object_function_signature(interface, "item_value")}
 {{
@@ -299,38 +288,7 @@ def indexed_property_setter_call(interface: Interface, operation: SpecialOperati
         return f"HTML::set_value_of_indexed_property_of_options(impl.select(), index, {value_name})"
     if interface.name == "HTMLSelectElement":
         return f"HTML::set_value_of_indexed_property_of_options(impl, index, {value_name})"
-    if interface.name in ("SVGLengthList", "SVGNumberList", "SVGPointList", "SVGStringList", "SVGTransformList"):
-        return f"impl.replace_item({value_name}, index)"
     return f"impl.{hook_name}(index, {value_name})"
-
-
-def svg_list_indexed_property_setter_conversion(
-    context: GenerationContext,
-    includes: GeneratedIncludes,
-    value_parameter: OperationParameter,
-) -> Optional[str]:
-    if value_parameter.type.name not in ("DOMPoint", "SVGLength", "SVGNumber", "SVGTransform"):
-        return None
-
-    value_interface = context.interface(value_parameter.type)
-    if value_interface is None:
-        raise RuntimeError(f"Unknown SVG list item interface '{value_parameter.type.name}'")
-
-    includes.add("LibJS/Runtime/Error.h")
-    includes.add("LibJS/Runtime/Value.h")
-    includes.add("LibJS/Runtime/ValueInlines.h")
-    includes.add("LibWeb/Bindings/Wrappable.h")
-    includes.add(implementation_header_for_interface(value_interface))
-
-    value_type = fully_qualified_name_for_interface(value_interface)
-    return f"""[&]() -> JS::ThrowCompletionOr<GC::Ref<{value_type}>> {{
-        if (!value.is_object())
-            return vm.throw_completion<JS::TypeError>(u"Value must be an {value_parameter.type.name}"sv);
-
-        if (auto* impl = Web::Bindings::impl_from<{value_type}>(&value.as_object()))
-            return GC::Ref {{ *impl }};
-        return vm.throw_completion<JS::TypeError>(u"Value must be an {value_parameter.type.name}"sv);
-    }}()"""
 
 
 def write_indexed_property_setter_implementation(
@@ -371,11 +329,6 @@ def write_indexed_property_setter_implementation(
             f"    if (maybe_element)\n"
             f"        {value_name} = GC::Ref {{ *maybe_element }};\n"
         )
-    elif interface.name in ("SVGLengthList", "SVGNumberList", "SVGPointList", "SVGTransformList"):
-        conversion = svg_list_indexed_property_setter_conversion(context, includes, value_parameter)
-        if conversion is None:
-            raise RuntimeError(f"Unsupported SVG list indexed property setter type on '{interface.name}'")
-        conversion_steps = f"    auto {value_name} = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {conversion}; }}));\n"
     else:
         conversion = to_idl_value(value_parameter, "js_value", includes, context)
         conversion_steps = f"    auto js_value = value;\n    auto {value_name} = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {conversion}; }}));\n"

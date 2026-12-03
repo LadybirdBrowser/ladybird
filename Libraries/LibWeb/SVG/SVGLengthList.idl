@@ -1,5 +1,5 @@
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGLengthList
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface SVGLengthList {
 
     readonly attribute unsigned long length;

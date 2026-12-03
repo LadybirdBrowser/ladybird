@@ -317,10 +317,8 @@ void SVGFilterElement::push_primitives(void* sink, Gfx::IntSize dest_size)
             values.turbulence_stitches_tiles = turbulence->stitch_tiles()->base_val() == to_underlying(SVGFETurbulenceElement::StitchType::Stitch);
             if (values.turbulence_stitches_tiles) {
                 // FIXME: Use the correct width and height
-                auto maybe_width = turbulence->width()->base_val()->value();
-                auto maybe_height = turbulence->height()->base_val()->value();
-                values.stitch_tile_width = maybe_width.is_exception() ? 0 : maybe_width.release_value();
-                values.stitch_tile_height = maybe_height.is_exception() ? 0 : maybe_height.release_value();
+                values.stitch_tile_width = turbulence->width()->base_val_value().value_or(0);
+                values.stitch_tile_height = turbulence->height()->base_val_value().value_or(0);
             }
             set_result(*turbulence);
         } else if (auto* displacement_map = as_if<SVGFEDisplacementMapElement>(node)) {
