@@ -77,6 +77,18 @@ CrashReportDiagnostics CrashReportDiagnostics::parse(StringView text)
         break;
     }
 
+    for (auto prefix : { "Termination exception"sv, "Captured exception"sv }) {
+        auto name = diagnostics.header(prefix);
+        if (name.is_empty())
+            continue;
+        auto code = diagnostics.header(ByteString::formatted("{} code", prefix));
+        Optional<u64> number;
+        if (code.starts_with("0x"sv))
+            number = code.substring_view(2).to_number<u64>(TrimWhitespace::No, 16);
+        diagnostics.exception = { move(name), number };
+        break;
+    }
+
     if (!stack_start.has_value())
         return diagnostics;
 
@@ -97,7 +109,14 @@ ByteString CrashReportDiagnostics::signature() const
     builder.appendff("{}\n", header("Process"sv));
     for (auto name : failure_headers)
         builder.appendff("{}\n", header(name));
-    builder.appendff("{}\n{}", signal.name, stack);
+    builder.appendff("{}\n", signal.name);
+    if (!exception.name.is_empty()) {
+        builder.append(exception.name);
+        if (exception.code.has_value())
+            builder.appendff(" {:#x}", *exception.code);
+        builder.append('\n');
+    }
+    builder.append(stack);
     return builder.to_byte_string();
 }
 

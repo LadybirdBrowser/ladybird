@@ -27,6 +27,11 @@ struct WEBVIEW_API CrashReportDiagnostics {
         Optional<u64> number;
     };
 
+    struct Exception {
+        ByteString name;
+        Optional<u64> code;
+    };
+
     static constexpr auto failure_headers = Array { "Verification failed"sv, "Assertion failed"sv, "Rust panic"sv, "Exit code"sv };
 
     static CrashReportDiagnostics parse(StringView text);
@@ -45,6 +50,7 @@ struct WEBVIEW_API CrashReportDiagnostics {
     ByteString stack;
 
     Signal signal;
+    Exception exception;
     // Absent when the report does not say when it was written, or says it in a form that cannot be read.
     Optional<UnixDateTime> crashed_at;
 };
