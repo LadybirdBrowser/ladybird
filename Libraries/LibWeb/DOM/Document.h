@@ -606,6 +606,7 @@ public:
     // where `blocker` is none and the layout is not up to date. The next layout update takes it in. Answers whether the
     // round flies.
     bool let_layout_fly(Layout::RustFFI::FfiFlightBlocker blocker);
+    void hand_svg_root_natural_size_to_container(Layout::BegunRead const&);
     // Takes in the layout round that flew, as the frame it flew in left the document, and answers whether that laid the
     // document out: no other round runs, so what was written since the round flew is the next layout update's.
     bool take_flown_layout_in();

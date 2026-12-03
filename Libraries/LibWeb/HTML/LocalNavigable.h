@@ -114,6 +114,7 @@ public:
     void report_hosted_state();
     void report_opener_browsing_context();
     void report_state_to_remote_container();
+    void set_natural_size_of_active_document_for_remote_container(CSS::SizeWithAspectRatio const&);
     bool is_script_closable();
 
     void stop_loading();
@@ -636,6 +637,7 @@ private:
     GC::Ptr<RemoteNavigable> m_provisional_for;
 
     ReplicatedContainerState m_root_container_state;
+    CSS::SizeWithAspectRatio m_natural_size_of_active_document;
 
     CSSPixelSize m_viewport_size;
     Optional<CSSPixelSize> m_viewport_size_held_for_rendering_update_in_flight;

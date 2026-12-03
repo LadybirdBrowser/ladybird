@@ -821,6 +821,7 @@ CanonicalTraversable& CanonicalTraversable::create_a_new_top_level_traversable(W
         .delays_the_load_event_of_its_container = false,
         // The process hosting the traversable reports the compositor context it paints through.
         .compositor_context_id = {},
+        .natural_size_of_active_document = {},
     });
 
     // 7. Let initialHistoryEntry be traversable's active session history entry.

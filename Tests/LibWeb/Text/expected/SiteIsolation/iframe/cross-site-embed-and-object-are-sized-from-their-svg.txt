@@ -1,0 +1,11 @@
+WebContent#0
+  iframe#0: remote WebContent#1
+  iframe#1: remote WebContent#1
+  iframe#2: remote WebContent#1
+  iframe#3: remote WebContent#1
+<embed>, viewBox only: 83 x 83
+<embed>, width and height: 83 x 83
+<object>, viewBox only: 83 x 83
+<object>, width and height: 83 x 83
+<object> after its svg's width and height change: 83 x 165
+<object> after navigating to an HTML page: 83 x 150

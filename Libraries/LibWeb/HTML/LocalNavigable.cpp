@@ -1147,6 +1147,7 @@ ReplicatedNavigableState LocalNavigable::replicated_state() const
         .delays_the_load_event_of_its_container = delays_the_load_event_of_its_container(),
         .has_session_history_entry_and_ready_for_navigation = m_has_session_history_entry_and_ready_for_navigation,
         .compositor_context_id = has_compositor_context() ? Optional<Web::CompositorContextId> { compositor_context().id() } : Optional<Web::CompositorContextId> {},
+        .natural_size_of_active_document = m_natural_size_of_active_document,
     };
 }
 
@@ -1218,6 +1219,7 @@ HostedNavigableState LocalNavigable::hosted_state() const
         .container = container_state(),
         .delays_the_load_event_of_its_container = delays_the_load_event_of_its_container(),
         .compositor_context_id = has_compositor_context() ? Optional<Web::CompositorContextId> { compositor_context().id() } : Optional<Web::CompositorContextId> {},
+        .natural_size_of_active_document = m_natural_size_of_active_document,
     };
 }
 
@@ -1238,6 +1240,12 @@ void LocalNavigable::report_state_to_remote_container()
     // A navigable destroyed while its navigation was in flight has no document left to report the state of.
     if (is_local_root() && parent() && m_active_document)
         report_hosted_state();
+}
+
+void LocalNavigable::set_natural_size_of_active_document_for_remote_container(CSS::SizeWithAspectRatio const& size)
+{
+    m_natural_size_of_active_document = size;
+    report_state_to_remote_container();
 }
 
 Optional<UniqueNodeID> LocalNavigable::active_document_id() const
@@ -1263,6 +1271,8 @@ void LocalNavigable::set_active_document(GC::Ptr<DOM::Document> document)
         forget_input_method_composition_session();
         m_active_document->set_navigable(nullptr);
     }
+    if (m_active_document != document)
+        m_natural_size_of_active_document = {};
     m_active_document = document;
     DOM::Document::invalidate_full_activity();
     if (document)
