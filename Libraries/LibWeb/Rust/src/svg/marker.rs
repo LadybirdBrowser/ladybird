@@ -69,11 +69,12 @@ fn resolve_segment_directions(segment_directions: &[Option<SegmentDirection>]) -
     resolved_directions
 }
 
+/// Orient the markers and return the subpath's start and end tangents.
 pub(crate) fn orient_subpath(
     vertices: &mut [MarkerVertex],
     segment_directions: &[Option<SegmentDirection>],
     closed: bool,
-) {
+) -> SegmentDirection {
     assert_eq!(vertices.len(), segment_directions.len() + 1);
 
     let resolved_directions = resolve_segment_directions(segment_directions);
@@ -98,9 +99,14 @@ pub(crate) fn orient_subpath(
         vertices[0].direction = closing_direction;
         vertices.last_mut().unwrap().direction = closing_direction;
     }
+
+    SegmentDirection {
+        start: first_direction,
+        end: last_direction,
+    }
 }
 
-fn bisecting_direction(incoming: f64, outgoing: f64) -> f64 {
+pub(super) fn bisecting_direction(incoming: f64, outgoing: f64) -> f64 {
     use std::f64::consts::{PI, TAU};
 
     // AD-HOC: For opposite tangents, take the counterclockwise bisector from the incoming direction.
