@@ -4053,29 +4053,6 @@ static bool selection_contains_position(DOM::Document& document, Painting::Caret
     return contains_position.value();
 }
 
-bool EventHandler::select_word_at_position(Layout::BegunRead const& read, DOM::Document& document, CSSPixelPoint visual_viewport_position)
-{
-    auto caret_position = prepare_mouse_selection(document, visual_viewport_position);
-    if (!caret_position.has_value())
-        return false;
-
-    if (selection_contains_position(document, *caret_position))
-        return true;
-
-    auto user_select = user_select_used_value_for_caret_position(read, *caret_position);
-    if (user_select == CSS::UserSelect::None)
-        return false;
-
-    if (!fire_selectstart_event(read, document, visual_viewport_position, caret_position, user_select))
-        return false;
-
-    if (initiate_word_selection(read, document, *caret_position, user_select)) {
-        stop_updating_selection();
-        return true;
-    }
-    return false;
-}
-
 #if defined(AK_OS_MACOS)
 void EventHandler::start_selection_from_preserved_mousedown(Layout::BegunRead const& read, DOM::Document& document)
 {
@@ -4755,6 +4732,46 @@ bool EventHandler::initiate_word_selection(Layout::BegunRead const& read, DOM::D
 
     m_selection_mode = SelectionMode::Word;
     return true;
+}
+
+bool EventHandler::select_word_at_position(Layout::BegunRead const& read, DOM::Document& document, CSSPixelPoint visual_viewport_position)
+{
+    auto caret_position = prepare_mouse_selection(document, visual_viewport_position);
+    if (!caret_position.has_value())
+        return false;
+
+    if (selection_contains_position(document, *caret_position))
+        return true;
+
+    auto user_select = user_select_used_value_for_caret_position(read, *caret_position);
+    if (user_select == CSS::UserSelect::None)
+        return false;
+
+    if (!fire_selectstart_event(read, document, visual_viewport_position, caret_position, user_select))
+        return false;
+
+    // NB: The caret position is merely the boundary closest to the pointer. Over the right half of a word's last
+    //     character, that is the end of the word, where the space after it starts. So select the word that ends there
+    //     if the pointer is on it.
+    auto word_position = *caret_position;
+    auto* text = as_if<DOM::Text>(word_position.boundary_node().ptr());
+    auto const* layout_text_node = as_if<Layout::TextNode>(word_position.boundary_layout_node(read));
+    if (text && layout_text_node && word_position.boundary.offset > 0) {
+        auto viewport_position = document.visual_viewport()->map_to_layout_viewport(visual_viewport_position);
+        auto word_contains_pointer = [&](size_t offset) {
+            auto word = word_boundaries_at(document, *text, *layout_text_node, offset);
+            auto range = DOM::Range::create(word.start_node, word.start_offset, word.end_node, word.end_offset);
+            return range_contains_viewport_position(*range, viewport_position);
+        };
+        if (!word_contains_pointer(word_position.boundary.offset) && word_contains_pointer(word_position.boundary.offset - 1))
+            --word_position.boundary.offset;
+    }
+
+    if (initiate_word_selection(read, document, word_position, user_select)) {
+        stop_updating_selection();
+        return true;
+    }
+    return false;
 }
 
 static size_t find_line_start(Utf16View const& view, size_t offset)
