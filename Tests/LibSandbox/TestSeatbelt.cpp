@@ -170,7 +170,8 @@ TEST_CASE(sandboxed_process_can_create_nonblocking_pipes)
         auto result = Core::System::pipe2(O_CLOEXEC | O_NONBLOCK);
         if (result.is_error())
             return false;
-        auto fds = result.release_value();
+        auto ends = result.release_value();
+        Array<int, 2> fds { ends[0].release(), ends[1].release() };
         for (auto fd : fds) {
             if ((fcntl(fd, F_GETFD) & FD_CLOEXEC) == 0 || (fcntl(fd, F_GETFL) & O_NONBLOCK) == 0)
                 return false;

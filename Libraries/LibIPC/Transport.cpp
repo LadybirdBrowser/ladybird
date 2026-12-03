@@ -20,9 +20,18 @@
 namespace IPC {
 
 struct ReadNotificationPipe {
-    File read_end;
-    int write_end { -1 };
+    Core::Handle read_end;
+    Core::Handle write_end;
 };
+
+static int release_into_descriptor(Core::Handle handle)
+{
+#if defined(AK_OS_WINDOWS)
+    return handle.is_valid() ? to_fd(handle.release()) : -1;
+#else
+    return handle.release();
+#endif
+}
 
 // NB: The transport has the pipe from the start, so that what arrives before set_up_read_hook() still leaves a byte in
 //     it.
@@ -30,11 +39,11 @@ static ErrorOr<ReadNotificationPipe> create_read_notification_pipe()
 {
 #if defined(AK_OS_WINDOWS)
     // NB: A pipe has a name while it is made, which a process in a sandbox may not give anything, so the broker makes it.
-    auto fds = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::ReadNotification));
+    auto ends = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::ReadNotification));
 #else
-    auto fds = TRY(Core::System::pipe2(O_CLOEXEC | O_NONBLOCK));
+    auto ends = TRY(Core::System::pipe2(O_CLOEXEC | O_NONBLOCK));
 #endif
-    return ReadNotificationPipe { File::adopt_fd(fds[0]), fds[1] };
+    return ReadNotificationPipe { move(ends[0]), move(ends[1]) };
 }
 
 #if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
@@ -59,7 +68,7 @@ ErrorOr<Transport::Paired> Transport::create_paired()
 ErrorOr<NonnullOwnPtr<Transport>> Transport::create(Core::MachPort receive_right, Core::MachPort send_right)
 {
     auto pipe = TRY(create_read_notification_pipe());
-    auto* transport = FFI::ipc_transport_create_from_mach_ports(receive_right.release(), send_right.release(), pipe.write_end);
+    auto* transport = FFI::ipc_transport_create_from_mach_ports(receive_right.release(), send_right.release(), release_into_descriptor(move(pipe.write_end)));
     if (!transport)
         return Error::from_string_literal("Transport: Unable to take over the ports");
     return adopt_own(*new Transport(transport, move(pipe.read_end)));
@@ -87,15 +96,17 @@ ErrorOr<TransportHandle> Transport::release_for_transfer()
 ErrorOr<Transport::Paired> Transport::create_paired()
 {
 #    if defined(AK_OS_WINDOWS)
-    auto fds = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::Duplex));
+    auto ends = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::Duplex));
+    auto remote_handle = TransportHandle { File::adopt_handle(move(ends[1])) };
+    auto local_end = release_into_descriptor(move(ends[0]));
 #    else
     // NB: Close-on-exec from the start. Another thread could spawn a process between creating the pair and marking it.
-    auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
-    int fds[2] { sockets[0].release(), sockets[1].release() };
+    auto ends = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    auto remote_handle = TransportHandle { File::adopt_socket(move(ends[1])) };
+    auto local_end = ends[0].release();
 #    endif
-    auto remote_handle = TransportHandle { File::adopt_fd(fds[1]) };
     return Paired {
-        TRY(adopt_fd(fds[0])),
+        TRY(adopt_fd(local_end)),
         move(remote_handle),
     };
 }
@@ -122,12 +133,12 @@ ErrorOr<NonnullOwnPtr<Transport>> Transport::adopt_fd(int fd, ByteBuffer unproce
     if (!unprocessed_attachments.is_empty())
         return Error::from_string_literal("Transport: A Windows transport hands over no attachments");
     auto pipe = TRY(create_read_notification_pipe());
-    auto* transport = FFI::ipc_transport_create_from_handle(socket.take_fd(), pipe.write_end, unprocessed_bytes.bytes());
+    auto* transport = FFI::ipc_transport_create_from_handle(socket.take_fd(), release_into_descriptor(move(pipe.write_end)), unprocessed_bytes.bytes());
 #    else
     // NB: The Rust transport takes over the socket and the unprocessed attachments even when it can't start.
     auto pipe = TRY(create_read_notification_pipe());
     auto raw_attachments = release_raw_attachments(move(unprocessed_attachments));
-    auto* transport = FFI::ipc_transport_create_from_socket(socket.take_fd(), pipe.write_end, unprocessed_bytes.bytes(), raw_attachments.span());
+    auto* transport = FFI::ipc_transport_create_from_socket(socket.take_fd(), release_into_descriptor(move(pipe.write_end)), unprocessed_bytes.bytes(), raw_attachments.span());
 #    endif
     if (!transport)
         return Error::from_string_literal("Transport: Unable to take over the socket");
@@ -177,9 +188,9 @@ ErrorOr<TransportHandle> Transport::release_for_transfer()
 
 #endif
 
-Transport::Transport(FFI::RustTransport* transport, File notify_hook_read_fd)
+Transport::Transport(FFI::RustTransport* transport, Core::Handle read_hook_pipe)
     : m_transport(transport)
-    , m_notify_hook_read_fd(move(notify_hook_read_fd))
+    , m_read_hook_pipe(move(read_hook_pipe))
 {
 }
 
@@ -193,13 +204,13 @@ Transport::~Transport()
 void Transport::set_up_read_hook(Function<void()> hook)
 {
     m_on_read_hook = move(hook);
-    m_read_hook_notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, m_notify_hook_read_fd.fd(), Core::NotificationType::Read);
+    m_read_hook_notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, m_read_hook_pipe, Core::NotificationType::Read);
     m_read_hook_notifier->on_activation = [this] {
 #if defined(AK_OS_WINDOWS)
-        FFI::ipc_drain_read_notification_pipe(m_notify_hook_read_fd.fd());
+        FFI::ipc_drain_read_notification_pipe(to_fd(m_read_hook_pipe.native()));
 #else
         char buf[64];
-        (void)Core::System::read(m_notify_hook_read_fd.fd(), { buf, sizeof(buf) });
+        (void)Core::System::read(m_read_hook_pipe.fd(), { buf, sizeof(buf) });
 #endif
         FFI::ipc_transport_acknowledge_read_notification(m_transport);
         if (m_on_read_hook)

@@ -165,7 +165,8 @@ struct ThreadData {
             VERIFY_NOT_REACHED();
         }
 
-        wake_pipe_fds = result.release_value();
+        auto wake_pipe = result.release_value();
+        wake_pipe_fds = Array<int, 2> { wake_pipe[0].release(), wake_pipe[1].release() };
 
         // The wake pipe informs us of POSIX signals as well as manual calls to wake()
         poll_fds.append({ .fd = wake_pipe_fds[0], .events = POLLIN, .revents = 0 });

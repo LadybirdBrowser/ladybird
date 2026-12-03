@@ -795,7 +795,7 @@ ErrorOr<Array<SocketHandle, 2>> socketpair(int domain, int type, int protocol)
     return Array<SocketHandle, 2> { SocketHandle::adopt(sv[0]), SocketHandle::adopt(sv[1]) };
 }
 
-ErrorOr<Array<int, 2>> pipe2(int flags, PipeReadEnd)
+static ErrorOr<Array<int, 2>> create_pipe(int flags)
 {
     Array<int, 2> fds;
 
@@ -833,6 +833,12 @@ ErrorOr<Array<int, 2>> pipe2(int flags, PipeReadEnd)
 #endif
 
     return fds;
+}
+
+ErrorOr<Array<Handle, 2>> pipe2(int flags, PipeReadEnd)
+{
+    auto fds = TRY(create_pipe(flags));
+    return Array<Handle, 2> { Handle::adopt(fds[0]), Handle::adopt(fds[1]) };
 }
 
 ErrorOr<void> access(StringView pathname, int mode, int flags)
@@ -998,6 +1004,11 @@ ErrorOr<void> set_close_on_exec(int fd, bool enabled)
 
     TRY(fcntl(fd, F_SETFD, flags));
     return {};
+}
+
+ErrorOr<void> set_close_on_exec(Handle const& handle, bool enabled)
+{
+    return set_close_on_exec(handle.fd(), enabled);
 }
 
 ErrorOr<void> set_close_on_exec(SocketHandle const& socket, bool enabled)

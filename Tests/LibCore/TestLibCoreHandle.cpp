@@ -19,12 +19,7 @@
 
 static Array<Core::Handle, 2> create_pipe()
 {
-    auto fds = MUST(Core::System::pipe2(O_CLOEXEC));
-#if defined(AK_OS_WINDOWS)
-    return { Core::Handle::adopt(to_handle(fds[0]), Core::Handle::IO::Overlapped), Core::Handle::adopt(to_handle(fds[1])) };
-#else
-    return { Core::Handle::adopt(fds[0]), Core::Handle::adopt(fds[1]) };
-#endif
+    return MUST(Core::System::pipe2(O_CLOEXEC));
 }
 
 static Array<Core::SocketHandle, 2> create_socket_pair()

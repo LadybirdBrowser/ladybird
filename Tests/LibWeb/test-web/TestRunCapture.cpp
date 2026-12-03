@@ -65,7 +65,8 @@ TestRunCapture::TestRunCapture()
 
 #ifndef AK_OS_WINDOWS
     auto dup_stderr_fd = MUST(Core::System::dup(STDERR_FILENO));
-    auto pipe_fds = MUST(Core::System::pipe2(O_CLOEXEC));
+    auto pipe_fds_ends = MUST(Core::System::pipe2(O_CLOEXEC));
+    Array<int, 2> pipe_fds { pipe_fds_ends[0].release(), pipe_fds_ends[1].release() };
     auto read_fd = pipe_fds[0];
     auto write_fd = pipe_fds[1];
     auto current_flags = Core::System::fcntl(read_fd, F_GETFL);
@@ -308,7 +309,7 @@ static ByteString format_elapsed_time(UnixDateTime run_start_time)
 
 static void setup_capture_notifier(RefPtr<Core::Notifier>& notifier, Core::File& file, bool drain_available, Function<void(StringView)> on_output)
 {
-    notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, file.fd(), Core::Notifier::Type::Read);
+    notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, file.handle(), Core::Notifier::Type::Read);
     auto* notifier_slot = &notifier;
     notifier->on_activation = [&file, drain_available, on_output = move(on_output), notifier_slot]() mutable {
         bool const reached_eof = drain_capture_output(file, drain_available, on_output);

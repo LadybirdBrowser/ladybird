@@ -219,7 +219,8 @@ TEST_CASE(end_process_terminates_a_child_and_handles_disappearing_selection)
     Core::EventLoop event_loop;
     Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(MUST(String::from_utf8(TEST_RESOURCE_ROOT ""sv))));
     WebView::ProcessManager manager;
-    auto pipe = MUST(Core::System::pipe2(O_CLOEXEC));
+    auto pipe_ends = MUST(Core::System::pipe2(O_CLOEXEC));
+    Array<int, 2> pipe { pipe_ends[0].release(), pipe_ends[1].release() };
     auto child = MUST(Core::Process::spawn({
         .executable = "/bin/cat",
         .file_actions = { Core::FileAction::DupFd { pipe[0], STDIN_FILENO } },
@@ -305,7 +306,8 @@ TEST_CASE(helper_processes_are_listed_with_the_site_they_work_for)
     Core::EventLoop event_loop;
     Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(MUST(String::from_utf8(TEST_RESOURCE_ROOT ""sv))));
     WebView::ProcessManager manager;
-    auto pipe = MUST(Core::System::pipe2(O_CLOEXEC));
+    auto pipe_ends = MUST(Core::System::pipe2(O_CLOEXEC));
+    Array<int, 2> pipe { pipe_ends[0].release(), pipe_ends[1].release() };
     Vector<pid_t> pids;
     ScopeGuard cleanup = [&] {
         for (auto pid : pids) {

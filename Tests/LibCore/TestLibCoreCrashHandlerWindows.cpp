@@ -71,13 +71,13 @@ static ChildCrash run_child(StringView mode, StringView child = "TestLibCoreCras
         .arguments = arguments,
         .file_actions = {
             Core::FileAction::DupFd { .write_fd = record_fd, .fd = record_fd },
-            Core::FileAction::DupFd { .write_fd = output_pipe[1], .fd = STDOUT_FILENO },
+            Core::FileAction::DupFd { .write_fd = to_fd(output_pipe[1].native()), .fd = STDOUT_FILENO },
             Core::FileAction::OpenFile { .path = "NUL", .mode = Core::File::OpenMode::Write, .fd = STDERR_FILENO },
         },
     };
     auto process = MUST(Core::Process::spawn(options));
-    MUST(Core::System::close(output_pipe[1]));
-    auto output_file = MUST(Core::File::adopt_fd(output_pipe[0], Core::File::OpenMode::Read));
+    output_pipe[1].close();
+    auto output_file = MUST(Core::File::adopt_handle(move(output_pipe[0]), Core::File::OpenMode::Read));
     auto output = MUST(output_file->read_until_eof());
 
     ChildCrash crash;

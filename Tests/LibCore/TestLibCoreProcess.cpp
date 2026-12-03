@@ -26,7 +26,8 @@
 
 static ByteString run_and_read_output(Core::ProcessSpawnOptions options)
 {
-    auto pipe = MUST(Core::System::pipe2(O_CLOEXEC));
+    auto pipe_ends = MUST(Core::System::pipe2(O_CLOEXEC));
+    Array<int, 2> pipe { pipe_ends[0].release(), pipe_ends[1].release() };
     options.file_actions.append(Core::FileAction::DupFd { .write_fd = pipe[1], .fd = STDOUT_FILENO });
     auto process = MUST(Core::Process::spawn(options));
     MUST(Core::System::close(pipe[1]));
@@ -65,8 +66,10 @@ TEST_CASE(spawned_process_gets_the_given_environment)
 TEST_CASE(spawned_process_only_inherits_the_standard_streams_and_the_given_descriptors)
 {
     // Neither descriptor is close-on-exec, as with a descriptor that another thread has just received or duplicated.
-    auto unrelated = MUST(Core::System::pipe2(0));
-    auto given = MUST(Core::System::pipe2(0));
+    auto unrelated_ends = MUST(Core::System::pipe2(0));
+    Array<int, 2> unrelated { unrelated_ends[0].release(), unrelated_ends[1].release() };
+    auto given_ends = MUST(Core::System::pipe2(0));
+    Array<int, 2> given { given_ends[0].release(), given_ends[1].release() };
     auto given_child_fd = MUST(Core::System::fcntl(given[0], F_DUPFD_CLOEXEC, STDERR_FILENO + 1));
 
     auto script = ByteString::formatted(
@@ -86,7 +89,8 @@ TEST_CASE(spawned_process_only_inherits_the_standard_streams_and_the_given_descr
 
 TEST_CASE(spawned_process_gets_a_close_on_exec_descriptor_duplicated_onto_itself)
 {
-    auto given = MUST(Core::System::pipe2(O_CLOEXEC));
+    auto given_ends = MUST(Core::System::pipe2(O_CLOEXEC));
+    Array<int, 2> given { given_ends[0].release(), given_ends[1].release() };
 
     auto script = ByteString::formatted("if {{ true >&{}; }} 2>/dev/null; then echo open; else echo closed; fi", given[1]);
     auto output = run_and_read_output({
@@ -104,7 +108,8 @@ TEST_CASE(spawned_process_gets_a_close_on_exec_descriptor_duplicated_onto_itself
 
 TEST_CASE(duplicated_descriptor_is_close_on_exec)
 {
-    auto pipe = MUST(Core::System::pipe2(0));
+    auto pipe_ends = MUST(Core::System::pipe2(0));
+    Array<int, 2> pipe { pipe_ends[0].release(), pipe_ends[1].release() };
     auto duplicate = MUST(Core::System::dup(pipe[0]));
     EXPECT(MUST(Core::System::fcntl(duplicate, F_GETFD)) & FD_CLOEXEC);
 
@@ -151,7 +156,8 @@ TEST_CASE(spawned_process_found_in_path_gets_the_given_environment)
 TEST_CASE(failed_exec_is_reported_when_a_file_action_targets_a_free_descriptor)
 {
     // The next pipe gets these same numbers.
-    auto probe = MUST(Core::System::pipe2(O_CLOEXEC));
+    auto probe_ends = MUST(Core::System::pipe2(O_CLOEXEC));
+    Array<int, 2> probe { probe_ends[0].release(), probe_ends[1].release() };
     MUST(Core::System::close(probe[0]));
     MUST(Core::System::close(probe[1]));
 
@@ -173,7 +179,8 @@ TEST_CASE(failed_exec_is_reported_when_a_file_action_targets_a_free_descriptor)
 TEST_CASE(file_action_that_duplicates_a_free_descriptor_does_not_get_the_error_pipe)
 {
     // The next pipe gets these same numbers.
-    auto probe = MUST(Core::System::pipe2(O_CLOEXEC));
+    auto probe_ends = MUST(Core::System::pipe2(O_CLOEXEC));
+    Array<int, 2> probe { probe_ends[0].release(), probe_ends[1].release() };
     MUST(Core::System::close(probe[0]));
     MUST(Core::System::close(probe[1]));
 

@@ -173,25 +173,25 @@ private:
     }
 
     // Gives the child what this process made for it. Nothing of it stays here, whether or not the child got it.
-    ErrorOr<Vector<u64>> move_handles_into_child(ReadonlySpan<int> handles)
+    ErrorOr<Vector<u64>> move_handles_into_child(Span<Core::Handle> handles)
     {
         Vector<u64> handle_values;
         Optional<Error> error;
-        for (auto handle : handles) {
+        for (auto& handle : handles) {
             HANDLE moved_handle = nullptr;
             // NB: The source is closed even when the copy cannot be made.
-            if (!DuplicateHandle(GetCurrentProcess(), to_handle(handle), m_process_handle, &moved_handle, 0, FALSE, DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE)) {
+            if (!DuplicateHandle(GetCurrentProcess(), handle.release(), m_process_handle, &moved_handle, 0, FALSE, DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE)) {
                 if (!error.has_value())
                     error = Error::from_windows_error();
                 continue;
             }
-            if (auto result = handle_values.try_append(static_cast<u64>(to_fd(moved_handle))); result.is_error() && !error.has_value())
+            if (auto result = handle_values.try_append(reinterpret_cast<uintptr_t>(moved_handle)); result.is_error() && !error.has_value())
                 error = result.release_error();
         }
         if (error.has_value()) {
             // The child is left without the ones it did get, as it has no use for part of what it asked for.
             for (auto value : handle_values)
-                DuplicateHandle(m_process_handle, to_handle(static_cast<int>(value)), nullptr, nullptr, 0, FALSE, DUPLICATE_CLOSE_SOURCE);
+                DuplicateHandle(m_process_handle, reinterpret_cast<HANDLE>(static_cast<uintptr_t>(value)), nullptr, nullptr, 0, FALSE, DUPLICATE_CLOSE_SOURCE);
             return error.release_value();
         }
         return handle_values;
@@ -263,12 +263,11 @@ void HandleBrokerServer::remove_child(HandleBrokerChildConnection& child)
     m_children.remove_first_matching([&](auto const& entry) { return entry.ptr() == &child; });
 }
 
-void HandleBrokerServer::add_child(pid_t pid, int channel_handle, RefPtr<Core::ProcessFileAccess const> files)
+void HandleBrokerServer::add_child(pid_t pid, Core::Handle channel, RefPtr<Core::ProcessFileAccess const> files)
 {
     HANDLE process_handle = OpenProcess(PROCESS_DUP_HANDLE, FALSE, pid);
     if (!process_handle) {
         dbgln("HandleBrokerServer: Could not open process {} to serve it handles: {}", pid, Error::from_windows_error());
-        (void)Core::System::close(channel_handle);
         return;
     }
 
@@ -276,11 +275,10 @@ void HandleBrokerServer::add_child(pid_t pid, int channel_handle, RefPtr<Core::P
     VERIFY(event_loop);
 
     // A transport is read on the thread that constructs it, so the broker thread constructs this one.
-    event_loop->deferred_invoke([=, this, files = move(files)]() mutable {
-        auto transport_or_error = Transport::adopt_fd(channel_handle);
+    event_loop->deferred_invoke([=, this, channel = move(channel), files = move(files)]() mutable {
+        auto transport_or_error = Transport::adopt_fd(to_fd(channel.release()));
         if (transport_or_error.is_error()) {
             dbgln("HandleBrokerServer: Could not adopt the handle broker channel of process {}: {}", pid, transport_or_error.error());
-            (void)Core::System::close(channel_handle);
             CloseHandle(process_handle);
             return;
         }

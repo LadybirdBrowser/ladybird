@@ -189,7 +189,7 @@ void LocalHandleBroker::discard_of(pid_t owner, HandleBrokerToken token)
         m_parked_attachments.remove(parked_attachments);
 }
 
-ErrorOr<Array<int, 2>> LocalHandleBroker::make_pipe(Pipe pipe)
+ErrorOr<Array<Core::Handle, 2>> LocalHandleBroker::make_pipe(Pipe pipe)
 {
     switch (pipe) {
     case Pipe::Duplex:
@@ -264,7 +264,12 @@ void HandleBrokerClient::discard(HandleBrokerToken token)
         dbgln("HandleBrokerClient: Could not discard token: {}", result.error());
 }
 
-ErrorOr<Array<int, 2>> HandleBrokerClient::make_pipe(Pipe pipe)
+static Core::Handle adopt_handle_value(u64 value, Core::Handle::IO io = Core::Handle::IO::Synchronous)
+{
+    return Core::Handle::adopt(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(value)), io);
+}
+
+ErrorOr<Array<Core::Handle, 2>> HandleBrokerClient::make_pipe(Pipe pipe)
 {
     HandleBrokerRequest request;
     request.operation = HandleBrokerOperation::MakePipe;
@@ -273,20 +278,21 @@ ErrorOr<Array<int, 2>> HandleBrokerClient::make_pipe(Pipe pipe)
 
     if (response.handle_values.size() != 2) {
         for (auto value : response.handle_values)
-            (void)Core::System::close(static_cast<int>(value));
+            (void)adopt_handle_value(value);
         return Error::from_string_literal("The handle broker did not answer with the two ends of a pipe");
     }
-    return Array<int, 2> { static_cast<int>(response.handle_values[0]), static_cast<int>(response.handle_values[1]) };
+    auto write_end_io = pipe == Pipe::Duplex ? Core::Handle::IO::Overlapped : Core::Handle::IO::Synchronous;
+    return Array<Core::Handle, 2> { adopt_handle_value(response.handle_values[0], Core::Handle::IO::Overlapped), adopt_handle_value(response.handle_values[1], write_end_io) };
 }
 
-ErrorOr<int> HandleBrokerClient::take_the_one_handle(HandleBrokerResponse const& response)
+ErrorOr<Core::Handle> HandleBrokerClient::take_the_one_handle(HandleBrokerResponse const& response, Core::Handle::IO io)
 {
     if (response.handle_values.size() != 1) {
         for (auto value : response.handle_values)
-            (void)Core::System::close(static_cast<int>(value));
+            (void)adopt_handle_value(value);
         return Error::from_string_literal("The handle broker did not answer with one handle");
     }
-    return static_cast<int>(response.handle_values[0]);
+    return adopt_handle_value(response.handle_values[0], io);
 }
 
 // The path as it reads from the root of a drive or a share. The Browser cannot tell where any other path starts, as that
@@ -306,7 +312,7 @@ static ErrorOr<ByteString> absolute_path(StringView path)
     }
 }
 
-ErrorOr<int> HandleBrokerClient::open_file(StringView path, Core::AccessBroker::File file)
+ErrorOr<Core::Handle> HandleBrokerClient::open_file(StringView path, Core::AccessBroker::File file)
 {
     HandleBrokerRequest request;
     request.operation = HandleBrokerOperation::OpenFile;
@@ -314,14 +320,14 @@ ErrorOr<int> HandleBrokerClient::open_file(StringView path, Core::AccessBroker::
     if (request.path.length() > MAX_HANDLE_BROKER_PATH_SIZE)
         return Error::from_errno(ENAMETOOLONG);
     request.file = file;
-    return take_the_one_handle(TRY(exchange(request)));
+    return take_the_one_handle(TRY(exchange(request)), Core::Handle::IO::Synchronous);
 }
 
-ErrorOr<int> HandleBrokerClient::open_socket_poller()
+ErrorOr<Core::Handle> HandleBrokerClient::open_socket_poller()
 {
     HandleBrokerRequest request;
     request.operation = HandleBrokerOperation::OpenSocketPoller;
-    return take_the_one_handle(TRY(exchange(request)));
+    return take_the_one_handle(TRY(exchange(request)), Core::Handle::IO::Overlapped);
 }
 
 ErrorOr<HandleBrokerResponse> HandleBrokerClient::exchange(HandleBrokerRequest const& request)

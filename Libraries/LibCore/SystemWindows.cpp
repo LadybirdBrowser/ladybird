@@ -325,7 +325,7 @@ static ErrorOr<void> wait_for_pipe_client(HANDLE server)
 // Two ends of one connection, as socketpair() gives on other systems. A named pipe, rather than a loopback socket,
 // keeps what one end wrote readable after that end has closed, however the other end behaves meanwhile. Both ends
 // are overlapped, so that a Notifier can watch them, and neither is inherited by a spawned process unless asked to.
-ErrorOr<Array<int, 2>> duplex_pipe()
+ErrorOr<Array<Handle, 2>> duplex_pipe()
 {
     auto security_attributes = TRY(CurrentUserOnlySecurityAttributes::create());
     auto name = ByteString::formatted("\\\\.\\pipe\\ladybird-{}-{:016x}", GetCurrentProcessId(), get_random<u64>());
@@ -352,7 +352,7 @@ ErrorOr<Array<int, 2>> duplex_pipe()
 
     close_server.disarm();
     close_client.disarm();
-    return Array<int, 2> { to_fd(server), to_fd(client) };
+    return Array<Handle, 2> { Handle::adopt(server, Handle::IO::Overlapped), Handle::adopt(client, Handle::IO::Overlapped) };
 }
 
 ErrorOr<void> sleep_ms(u32 milliseconds)
@@ -389,6 +389,13 @@ ErrorOr<void> set_close_on_exec(int handle, bool enabled)
     return {};
 }
 
+ErrorOr<void> set_close_on_exec(Handle const& handle, bool enabled)
+{
+    if (!SetHandleInformation(handle.native(), HANDLE_FLAG_INHERIT, enabled ? 0 : HANDLE_FLAG_INHERIT))
+        return Error::from_windows_error();
+    return {};
+}
+
 ErrorOr<void> set_close_on_exec(SocketHandle const& socket, bool enabled)
 {
     if (!SetHandleInformation(reinterpret_cast<HANDLE>(socket.native()), HANDLE_FLAG_INHERIT, enabled ? 0 : HANDLE_FLAG_INHERIT))
@@ -396,7 +403,7 @@ ErrorOr<void> set_close_on_exec(SocketHandle const& socket, bool enabled)
     return {};
 }
 
-ErrorOr<Array<int, 2>> pipe2(int flags, PipeReadEnd read_end)
+ErrorOr<Array<Handle, 2>> pipe2(int flags, PipeReadEnd read_end)
 {
     SECURITY_ATTRIBUTES sa = {};
     sa.nLength = sizeof(sa);
@@ -421,10 +428,11 @@ ErrorOr<Array<int, 2>> pipe2(int flags, PipeReadEnd read_end)
         return Error::from_windows_error(error);
     }
 
-    return Array<int, 2> { to_fd(read_handle), to_fd(write_handle) };
+    auto read_end_io = read_end == PipeReadEnd::ReadInternally ? Handle::IO::Overlapped : Handle::IO::Synchronous;
+    return Array<Handle, 2> { Handle::adopt(read_handle, read_end_io), Handle::adopt(write_handle) };
 }
 
-ErrorOr<int> open_socket_poller()
+ErrorOr<Handle> open_socket_poller()
 {
     // Any name under \Device\Afd opens a handle that polls can be issued through.
     static constexpr wchar_t device_name[] = L"\\Device\\Afd\\Ladybird";
@@ -441,7 +449,7 @@ ErrorOr<int> open_socket_poller()
     NTSTATUS status = g_system.NtCreateFile(&poller, SYNCHRONIZE, &attributes, &io_status, NULL, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN, 0, NULL, 0);
     if (!NT_SUCCESS(status))
         return Error::from_windows_error(RtlNtStatusToDosError(status));
-    return to_fd(poller);
+    return Handle::adopt(poller, Handle::IO::Overlapped);
 }
 
 ErrorOr<bool> isatty(int handle)

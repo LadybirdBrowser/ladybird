@@ -34,11 +34,9 @@ public:
                 CloseHandle(stop_event);
             if (read_event)
                 CloseHandle(read_event);
-            (void)Core::System::close(ends[0]);
-            (void)Core::System::close(ends[1]);
             return error;
         }
-        return adopt_own(*new Pipe(console, to_handle(ends[0]), ends[1], stop_event, read_event));
+        return adopt_own(*new Pipe(console, ends[0].release(), to_fd(ends[1].release()), stop_event, read_event));
     }
 
     ~Pipe()
@@ -46,7 +44,7 @@ public:
         SetEvent(m_stop_event);
         (void)m_thread->join();
         CloseHandle(m_read_end);
-        (void)Core::System::close(m_write_end);
+        CloseHandle(to_handle(m_write_end));
         CloseHandle(m_stop_event);
         CloseHandle(m_read_event);
     }

@@ -23,7 +23,7 @@ class ReadablePaths final : public Core::ProcessFileAccess {
 public:
     static ErrorOr<NonnullRefPtr<ReadablePaths>> create(Policy const&);
 
-    virtual ErrorOr<int> open(StringView path, Core::AccessBroker::File) const override;
+    virtual ErrorOr<Core::Handle> open(StringView path, Core::AccessBroker::File) const override;
 
 private:
     struct AllowedPath {
@@ -196,7 +196,7 @@ ErrorOr<NonnullRefPtr<ReadablePaths>> ReadablePaths::create(Policy const& policy
     return readable_paths;
 }
 
-ErrorOr<int> ReadablePaths::open(StringView path, Core::AccessBroker::File file) const
+ErrorOr<Core::Handle> ReadablePaths::open(StringView path, Core::AccessBroker::File file) const
 {
     auto requested_path = TRY(absolute_path(path));
 
@@ -225,7 +225,7 @@ ErrorOr<int> ReadablePaths::open(StringView path, Core::AccessBroker::File file)
         return Error::from_errno(EACCES);
 
     close_handle.disarm();
-    return to_fd(handle);
+    return Core::Handle::adopt(handle);
 }
 
 ErrorOr<NonnullRefPtr<Core::ProcessFileAccess const>> readable_paths_of(Policy const& policy)

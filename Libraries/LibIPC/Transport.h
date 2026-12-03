@@ -111,11 +111,11 @@ public:
     ErrorOr<TransportHandle> release_for_transfer();
 
 private:
-    Transport(FFI::RustTransport*, File notify_hook_read_fd);
+    Transport(FFI::RustTransport*, Core::Handle read_hook_pipe);
 
     FFI::RustTransport* m_transport { nullptr };
 
-    File m_notify_hook_read_fd;
+    Core::Handle m_read_hook_pipe;
     RefPtr<Core::Notifier> m_read_hook_notifier;
     Function<void()> m_on_read_hook;
 };

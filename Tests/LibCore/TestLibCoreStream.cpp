@@ -152,6 +152,34 @@ TEST_CASE(file_adopt_invalid_fd)
     EXPECT_EQ(maybe_file.error().code(), EBADF);
 }
 
+TEST_CASE(file_adopt_handle)
+{
+    auto handle = TRY_OR_FAIL(Core::File::open("./long_lines.txt"sv, Core::File::OpenMode::Read))->leak_handle();
+    auto file = TRY_OR_FAIL(Core::File::adopt_handle(move(handle), Core::File::OpenMode::Read));
+    EXPECT_EQ(file->size().release_value(), 8702ul);
+
+    auto invalid = Core::File::adopt_handle({}, Core::File::OpenMode::Read);
+    EXPECT(invalid.is_error());
+    EXPECT_EQ(invalid.error().code(), EBADF);
+}
+
+TEST_CASE(file_reads_the_read_end_of_a_pipe)
+{
+    auto pipe = TRY_OR_FAIL(Core::System::pipe2(O_CLOEXEC));
+    auto reader = TRY_OR_FAIL(Core::File::adopt_handle(move(pipe[0]), Core::File::OpenMode::Read));
+    auto writer = TRY_OR_FAIL(Core::File::adopt_handle(move(pipe[1]), Core::File::OpenMode::Write));
+
+    Array<u8, 16> buffer {};
+    for (auto message : { "first"sv, "second"sv, "third"sv }) {
+        TRY_OR_FAIL(writer->write_until_depleted(message.bytes()));
+        EXPECT_EQ(StringView { TRY_OR_FAIL(reader->read_some(buffer)) }, message);
+    }
+
+    writer->close();
+    EXPECT(TRY_OR_FAIL(reader->read_some(buffer)).is_empty());
+    EXPECT(reader->is_eof());
+}
+
 TEST_CASE(file_truncate)
 {
     auto file = TRY_OR_FAIL(Core::File::open(temporary_path("file-truncate-test.txt"sv), Core::File::OpenMode::Write));

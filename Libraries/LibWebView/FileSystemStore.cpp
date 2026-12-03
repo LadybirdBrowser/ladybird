@@ -749,13 +749,13 @@ Response FileSystemStore::open_file(String const& storage_key, Owner owner, Web:
 
     // NB: The owner holds the write end of the pipe, and nothing is ever written to it, so the read end becomes
     //     readable once the owner has closed every copy of the write end, or is gone.
-    handle.lock_pipe = lock_pipe.value()[0];
+    handle.lock_pipe = lock_pipe.value()[0].release();
     handle.lock_notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, handle.lock_pipe, Core::Notifier::Type::Read);
     handle.lock_notifier->on_activation = [this, handle_id] {
         // NB: What a stream wrote is only kept if the stream was closed.
         release(handle_id, false);
     };
-    response.lock = IPC::File::adopt_fd(lock_pipe.value()[1]);
+    response.lock = IPC::File::adopt_handle(move(lock_pipe.value()[1]));
 
     // NB: The file may be written up to the size that it has without asking, as the quota is charged for that.
     handle.granted_capacity = size_of(held_file_path(handle));

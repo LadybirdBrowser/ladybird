@@ -25,8 +25,8 @@ namespace Core {
 // listed through its handle.
 static ErrorOr<Vector<DirectoryEntry>> list_directory_through_broker(AccessBroker& broker, StringView path)
 {
-    auto* directory = to_handle(TRY(broker.open_file(path, AccessBroker::File::Contents)));
-    ScopeGuard close_directory = [&] { CloseHandle(directory); };
+    auto directory_handle = TRY(broker.open_file(path, AccessBroker::File::Contents));
+    auto* directory = directory_handle.native();
 
     Vector<DirectoryEntry> entries;
     auto buffer = TRY(ByteBuffer::create_uninitialized(64 * KiB));

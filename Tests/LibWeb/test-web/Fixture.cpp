@@ -49,9 +49,18 @@ public:
 private:
     ByteString m_script_path { "http-test-server.py" };
     Optional<Core::Process> m_process;
-    int m_stdin_fd { -1 };
+    Core::Handle m_stdin;
     OwnPtr<Core::File> m_stdout_file;
 };
+
+static int descriptor_for_child(Core::Handle const& handle)
+{
+#if defined(AK_OS_WINDOWS)
+    return to_fd(handle.native());
+#else
+    return handle.fd();
+#endif
+}
 
 ErrorOr<void> HttpEchoServerFixture::setup(WebView::WebContentOptions& web_content_options)
 {
@@ -66,8 +75,8 @@ ErrorOr<void> HttpEchoServerFixture::setup(WebView::WebContentOptions& web_conte
 
     auto const log_path = LexicalPath::join(Application::the().results_directory, "http-test-server.log"sv).string();
 
-    auto stdin_fds = TRY(Core::System::pipe2(O_CLOEXEC, Core::System::PipeReadEnd::ReadExternally));
-    auto stdout_fds = TRY(Core::System::pipe2(O_CLOEXEC));
+    auto stdin_pipe = TRY(Core::System::pipe2(O_CLOEXEC, Core::System::PipeReadEnd::ReadExternally));
+    auto stdout_pipe = TRY(Core::System::pipe2(O_CLOEXEC));
     auto stderr_file = TRY(Core::File::open(ByteString::formatted("{}.stderr", log_path), Core::File::OpenMode::Write));
 
     auto const process_options = Core::ProcessSpawnOptions {
@@ -75,9 +84,9 @@ ErrorOr<void> HttpEchoServerFixture::setup(WebView::WebContentOptions& web_conte
         .search_for_executable_in_path = true,
         .arguments = arguments,
         .file_actions = {
-            Core::FileAction::DupFd { stdin_fds[0], STDIN_FILENO },
+            Core::FileAction::DupFd { descriptor_for_child(stdin_pipe[0]), STDIN_FILENO },
             Core::FileAction::DupFd { stderr_file->fd(), STDERR_FILENO },
-            Core::FileAction::DupFd { stdout_fds[1], STDOUT_FILENO } }
+            Core::FileAction::DupFd { descriptor_for_child(stdout_pipe[1]), STDOUT_FILENO } }
     };
 
     TRY(Core::Directory::create(downloads_directory, Core::Directory::CreateDirectories::Yes));
@@ -91,11 +100,11 @@ ErrorOr<void> HttpEchoServerFixture::setup(WebView::WebContentOptions& web_conte
     }
     m_process = process.release_value();
 
-    TRY(Core::System::close(stdin_fds[0]));
-    m_stdin_fd = stdin_fds[1];
-    TRY(Core::System::close(stdout_fds[1]));
+    stdin_pipe[0].close();
+    m_stdin = move(stdin_pipe[1]);
+    stdout_pipe[1].close();
 
-    m_stdout_file = MUST(Core::File::adopt_fd(stdout_fds[0], Core::File::OpenMode::Read));
+    m_stdout_file = MUST(Core::File::adopt_handle(move(stdout_pipe[0]), Core::File::OpenMode::Read));
 
     StringBuilder first_line;
     while (true) {
@@ -129,9 +138,8 @@ void HttpEchoServerFixture::teardown_impl()
     VERIFY(m_process.has_value());
 
     // Close the server's stdin to signal it to exit.
-    if (auto close_or_error = Core::System::close(exchange(m_stdin_fd, -1)); close_or_error.is_error())
-        warnln("Failed to close HTTP echo server's stdin, error: {}", close_or_error.error());
-    else if (auto termination_or_error = m_process->wait_for_termination(); termination_or_error.is_error())
+    m_stdin.close();
+    if (auto termination_or_error = m_process->wait_for_termination(); termination_or_error.is_error())
         warnln("Failed to wait for HTTP echo server to exit, error: {}", termination_or_error.error());
 
     m_process = {};
