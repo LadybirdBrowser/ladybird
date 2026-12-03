@@ -12,6 +12,8 @@
 #include <LibCore/System.h>
 #include <LibMedia/LiveDemuxer.h>
 #include <LibMedia/MediaTime.h>
+#include <LibMediaCodecs/Codecs/H264.h>
+#include <LibMediaCodecs/Codecs/NALUnit.h>
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 
@@ -79,10 +81,22 @@ float first_sample_of(Media::CodedFrame const& frame)
     return sample;
 }
 
+// RFC 6386, 9.1: A VP8 keyframe header for the given size.
+void push_vp8_keyframe_of_size(Media::LiveDemuxer& demuxer, u16 width, u16 height, MonotonicTime captured_at)
+{
+    Array<u8, 10> keyframe { 0x10, 0x02, 0x00, 0x9d, 0x01, 0x2a, static_cast<u8>(width), static_cast<u8>(width >> 8), static_cast<u8>(height), static_cast<u8>(height >> 8) };
+    demuxer.push_video_frame(Media::CodecID::VP8, Media::FrameFlags::Keyframe, captured_at, MUST(FixedArray<u8>::create(keyframe.span())));
+}
+
 void push_video_frame(Media::LiveDemuxer& demuxer, bool is_keyframe, MonotonicTime captured_at)
 {
-    Array<u8, 4> data { 1, 2, 3, 4 };
-    demuxer.push_video_frame(Media::CodecID::VP8, is_keyframe ? Media::FrameFlags::Keyframe : Media::FrameFlags::None, captured_at, MUST(FixedArray<u8>::create(data.span())));
+    if (is_keyframe) {
+        push_vp8_keyframe_of_size(demuxer, 320, 240, captured_at);
+        return;
+    }
+    // RFC 6386, 9.1: An interframe's tag has its lowest bit set.
+    Array<u8, 3> interframe { 0x11, 0x02, 0x00 };
+    demuxer.push_video_frame(Media::CodecID::VP8, Media::FrameFlags::None, captured_at, MUST(FixedArray<u8>::create(interframe.span())));
 }
 
 }
@@ -262,6 +276,83 @@ TEST_CASE(video_starts_from_a_keyframe)
     auto end = demuxer->get_next_sample_for_track(track);
     EXPECT(end.is_error());
     EXPECT_EQ(end.error().category(), Media::DecoderErrorCategory::EndOfStream);
+}
+
+// An Annex B access unit as WebRTC delivers it: an access unit delimiter, the parameter sets of a 854x480 stream, and
+// for a keyframe, the start of an IDR slice, or else the start of another slice.
+static FixedArray<u8> h264_access_unit(bool is_keyframe)
+{
+    Vector<u8> data { 0, 0, 0, 1, 0x09, 0xf0 };
+    if (is_keyframe) {
+        data.extend({ 0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0xd9, 0x00, 0xd8, 0x3d, 0xe6, 0xff, 0xf0, 0x35, 0x50, 0x35, 0x61, 0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x03, 0x00, 0x3c, 0x0f, 0x18, 0x32, 0x48 });
+        data.extend({ 0, 0, 1, 0x68, 0xcb, 0x8c, 0xb2 });
+        data.extend({ 0, 0, 1, 0x65, 0x88, 0x84, 0x0e });
+    } else {
+        data.extend({ 0, 0, 1, 0x41, 0x9a, 0x02, 0x04 });
+    }
+    return MUST(FixedArray<u8>::create(data.span()));
+}
+
+static Vector<ReadonlyBytes> length_prefixed_nal_units(Media::CodedFrame const& frame)
+{
+    Vector<ReadonlyBytes> nal_units;
+    Media::Codecs::NALUnitIterator iterator { frame.data(), 4 };
+    for (auto nal_unit = iterator.next(); nal_unit.has_value(); nal_unit = iterator.next())
+        nal_units.append(nal_unit.value());
+    VERIFY(!iterator.has_error());
+    return nal_units;
+}
+
+TEST_CASE(h264_is_handed_out_length_prefixed_with_a_configuration_record)
+{
+    Core::EventLoop loop;
+    auto clock = advancing_clock_at(AK::Duration::from_seconds(1));
+    auto demuxer = create_video_demuxer(clock);
+    auto const& track = demuxer->track();
+    demuxer->push_video_frame(Media::CodecID::H264, Media::FrameFlags::Keyframe, clock.anchor, h264_access_unit(true));
+    demuxer->push_video_frame(Media::CodecID::H264, Media::FrameFlags::None, clock.anchor + milliseconds(33), h264_access_unit(false));
+    demuxer->push_video_frame(Media::CodecID::H264, Media::FrameFlags::Keyframe, clock.anchor + milliseconds(66), h264_access_unit(true));
+
+    auto keyframe = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
+    auto configuration = keyframe.new_codec_configuration();
+    EXPECT(configuration.has_value());
+    auto sets = Media::Codecs::H264::parse_parameter_sets_from_configuration_record(configuration.value());
+    EXPECT(sets.has_value());
+    EXPECT_EQ(sets.value().nal_unit_length_size, 4);
+    EXPECT_EQ(sets.value().sequence.size(), 1u);
+    EXPECT_EQ(sets.value().picture.size(), 1u);
+    auto nal_units = length_prefixed_nal_units(keyframe);
+    EXPECT_EQ(nal_units.size(), 4u);
+    EXPECT_EQ(nal_units[1][0] & 0x1f, 7);
+    EXPECT(nal_units[1] == sets.value().sequence[0]);
+    EXPECT_EQ(nal_units[3][0] & 0x1f, 5);
+
+    // The same parameter sets don't configure the decoder again.
+    auto delta_frame = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
+    EXPECT(!delta_frame.new_codec_configuration().has_value());
+    EXPECT_EQ(length_prefixed_nal_units(delta_frame).size(), 2u);
+    EXPECT(!TRY_OR_FAIL(demuxer->get_next_sample_for_track(track)).new_codec_configuration().has_value());
+}
+
+TEST_CASE(an_h264_keyframe_needs_its_parameter_sets_to_start_from)
+{
+    Core::EventLoop loop;
+    auto clock = advancing_clock_at(AK::Duration::from_seconds(1));
+    auto demuxer = create_video_demuxer(clock);
+    auto const& track = demuxer->track();
+    size_t keyframe_requests = 0;
+    demuxer->on_keyframe_needed = [&] { keyframe_requests++; };
+
+    Array<u8, 8> idr_slice_alone { 0, 0, 0, 1, 0x65, 0x88, 0x84, 0x0e };
+    demuxer->push_video_frame(Media::CodecID::H264, Media::FrameFlags::Keyframe, clock.anchor, MUST(FixedArray<u8>::create(idr_slice_alone.span())));
+    loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+    EXPECT_EQ(keyframe_requests, 1u);
+
+    demuxer->push_video_frame(Media::CodecID::H264, Media::FrameFlags::Keyframe, clock.anchor + milliseconds(33), h264_access_unit(true));
+    demuxer->end();
+    auto keyframe = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
+    EXPECT_EQ(keyframe.presentation_timestamp(), AK::Duration::from_seconds(1) + milliseconds(33) + DELAY);
+    EXPECT(keyframe.new_codec_configuration().has_value());
 }
 
 TEST_CASE(video_timestamps_always_increase)

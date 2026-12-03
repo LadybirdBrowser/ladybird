@@ -4,8 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/GenericShorthands.h>
 #include <AK/ScopeGuard.h>
 #include <LibMedia/LiveDemuxer.h>
+#include <LibMediaCodecs/Codecs/NALUnit.h>
 
 namespace Media {
 
@@ -163,9 +165,16 @@ void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, Monotonic
         return;
     }
 
+    if (first_is_one_of(codec_id, CodecID::H264, CodecID::H265))
+        data = Codecs::length_prefixed_frame_from_annex_b(data.span());
+    follow_video_format_while_locked(codec_id, data.span());
+    auto codec_configuration = m_video_codec_configuration;
+
     auto is_keyframe = has_flag(flags, FrameFlags::Keyframe);
     if (m_waiting_for_keyframe) {
-        if (!is_keyframe) {
+        // Decoding starts from a keyframe whose headers have said what the decoder needs to know, such as the
+        // parameter sets that it refers to.
+        if (!is_keyframe || !codec_configuration) {
             request_keyframe_while_locked();
             return;
         }
@@ -187,10 +196,26 @@ void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, Monotonic
         duration = min(captured_at - m_last_video_captured_at.value(), MAXIMUM_VIDEO_FRAME_DURATION);
     m_last_video_captured_at = captured_at;
 
-    m_video_frames.append({ .codec_id = codec_id, .flags = flags, .captured_at = captured_at, .duration = duration, .data = move(data) });
+    m_video_frames.append({ .codec_id = codec_id, .flags = flags, .captured_at = captured_at, .duration = duration, .data = move(data), .codec_configuration = move(codec_configuration) });
     drop_media_before_the_live_position_while_locked();
     set_read_is_blocked_while_locked(false);
     m_data_changed.broadcast();
+}
+
+void LiveDemuxer::follow_video_format_while_locked(CodecID codec_id, ReadonlyBytes data)
+{
+    if (!m_video_format_tracker || m_video_format_tracker->codec_id() != codec_id) {
+        m_video_format_tracker = MUST(Codecs::StreamFormatTracker::create(ParsedCodec { codec_id }, {}));
+        m_video_codec_configuration = nullptr;
+    }
+    // A frame whose headers can't be read still goes to the decoder, which decides what to do with it.
+    auto format_changed = m_video_format_tracker->apply_frame_data(data);
+    if (format_changed.is_error() || !format_changed.value())
+        return;
+    // The decoder is configured anew for each new configuration, so an unchanged one is kept.
+    auto record = m_video_format_tracker->configuration_record();
+    if (record.has_value() && (!m_video_codec_configuration || m_video_codec_configuration->data.span() != record.value().span()))
+        m_video_codec_configuration = adopt_ref(*new CodecConfiguration(record.release_value()));
 }
 
 void LiveDemuxer::end()
@@ -304,9 +329,14 @@ DecoderErrorOr<CodedFrame> LiveDemuxer::get_next_video_frame()
             m_last_video_timestamp = timestamp;
 
             CodedFrame frame { pending.codec_id, timestamp, timestamp, pending.duration, pending.flags, move(pending.data) };
-            if (m_needs_codec_configuration) {
+            if (m_needs_codec_configuration || pending.codec_id != m_last_read_codec_id || pending.codec_configuration != m_last_read_codec_configuration) {
                 m_needs_codec_configuration = false;
-                frame.set_new_codec_configuration({});
+                m_last_read_codec_id = pending.codec_id;
+                m_last_read_codec_configuration = pending.codec_configuration;
+                FixedArray<u8> configuration;
+                if (pending.codec_configuration)
+                    configuration = MUST(FixedArray<u8>::create(pending.codec_configuration->data.span()));
+                frame.set_new_codec_configuration(move(configuration));
             }
             m_reader_depends_on_earlier_frames = true;
             return frame;
