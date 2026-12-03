@@ -66,6 +66,10 @@ if (BUILD_TESTING AND NOT WIN32)
     )
 endif()
 
+if (BUILD_TESTING AND WIN32)
+    ladybird_python_test(test-webdriver-crash-report.py ARGS $<TARGET_FILE:WebDriver>)
+endif()
+
 if (BUILD_BROWSER_TESTS_ONLY)
     return()
 endif()

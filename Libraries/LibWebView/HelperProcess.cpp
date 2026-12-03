@@ -187,7 +187,7 @@ static ErrorOr<CPUProfiler> launch_cpu_profiler(StringView server_name, pid_t pi
 #endif
 }
 
-#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX)
+#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX) || defined(AK_OS_WINDOWS)
 static Optional<PlatformFeatures::FeatureProcess> feature_process_for(ProcessType process_type)
 {
     switch (process_type) {
@@ -254,7 +254,7 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
 
         OwnPtr<CrashReport> crash_report;
         OwnPtr<Core::File> crash_report_child_file;
-#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX)
+#if defined(AK_OS_MACOS) || defined(AK_OS_LINUX) || defined(AK_OS_WINDOWS)
         if (WebView::Application::web_content_options().is_test_mode == IsTestMode::No) {
             auto report = CrashReport::create(process_type);
             if (report.is_error()) {
@@ -263,6 +263,11 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
                 crash_report = report.release_value();
                 if (auto feature_process = feature_process_for(process_type); feature_process.has_value())
                     crash_report->set_platform_features_description(WebView::Application::the().describe_platform_features_for_report(*feature_process));
+#    if defined(AK_OS_WINDOWS)
+                options.file_actions.append(Core::FileAction::DupFd { .write_fd = crash_report->fd(), .fd = crash_report->fd() });
+                process_arguments.append("--crash-report-fd"sv);
+                process_arguments.append(ByteString::number(crash_report->fd()));
+#    else
                 // Reserve a distinct destination so dup2 clears close-on-exec
                 // in the child, including on the Linux fork/exec path.
                 auto child_fd = TRY(Core::System::fcntl(crash_report->fd(), F_DUPFD_CLOEXEC, 0));
@@ -270,6 +275,7 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
                 options.file_actions.append(Core::FileAction::DupFd { .write_fd = crash_report->fd(), .fd = child_fd });
                 process_arguments.append("--crash-report-fd"sv);
                 process_arguments.append(ByteString::number(crash_report_child_file->fd()));
+#    endif
             }
         }
 #endif
