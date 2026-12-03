@@ -530,12 +530,6 @@ class MediaKeySystemAccess;
 
 }
 
-namespace Web::EntriesAPI {
-
-class FileSystemEntry;
-
-}
-
 namespace Web::EventTiming {
 
 class PerformanceEventTiming;
