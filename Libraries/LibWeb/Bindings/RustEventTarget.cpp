@@ -26,6 +26,7 @@ namespace Web::Bindings {
 
 GC_DEFINE_ALLOCATOR(RustEventTarget);
 GC_DEFINE_ALLOCATOR(RustEvent);
+GC_DEFINE_ALLOCATOR(RustUIEvent);
 GC_DEFINE_ALLOCATOR(RustMouseEvent);
 
 static GC::Ref<JS::HostObject> wrapper_of_owner(JS::Realm& realm, InterfaceName interface_name, RustInterfaceCell& owner)
@@ -125,6 +126,44 @@ RustInterfaceCell* RustEvent::rust_event_owner(InterfaceName interface_name) con
     return m_owner.get(interface_name);
 }
 
+GC::Ref<RustUIEvent> RustUIEvent::create(Utf16FlyString const& type, UIEvents::UIEventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+{
+    return GC::Heap::the().allocate<RustUIEvent>(type, event_init, time_stamp);
+}
+
+RustUIEvent::RustUIEvent(Utf16FlyString const& type, UIEvents::UIEventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
+    : UIEvent(type, event_init, time_stamp)
+{
+}
+
+void RustUIEvent::set_owner(InterfaceName interface_name, RustInterfaceCell& owner, Which which)
+{
+    m_owner.set(interface_name, owner);
+    m_which = which;
+}
+
+u32 RustUIEvent::which() const
+{
+    VERIFY(m_which);
+    return m_which(m_owner.cell());
+}
+
+GC::Ref<JS::HostObject> RustUIEvent::create_wrapper(JS::Realm& realm)
+{
+    return m_owner.create_wrapper(realm);
+}
+
+void RustUIEvent::visit_edges(Visitor& visitor)
+{
+    Base::visit_edges(visitor);
+    m_owner.visit_edges(visitor);
+}
+
+RustInterfaceCell* RustUIEvent::rust_event_owner(InterfaceName interface_name) const
+{
+    return m_owner.get(interface_name);
+}
+
 GC::Ref<RustMouseEvent> RustMouseEvent::create(Utf16FlyString const& type, UIEvents::MouseEventOptions const& options, double page_x, double page_y, double offset_x, double offset_y, HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
     return GC::Heap::the().allocate<RustMouseEvent>(type, options, page_x, page_y, offset_x, offset_y, time_stamp);
@@ -178,6 +217,9 @@ DOM::Event* web_bindings_create_event(void* realm, ReadonlyBytes type, bool bubb
 RustEvent* web_bindings_create_rust_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed);
 void web_bindings_set_event_owner(RustEvent*, u16 interface_name, RustInterfaceCell* owner);
 void web_bindings_set_mouse_event_owner(RustMouseEvent*, u16 interface_name, RustInterfaceCell* owner);
+RustUIEvent* web_bindings_create_rust_ui_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, JSObject* view, i32 detail);
+void web_bindings_set_ui_event_owner(RustUIEvent*, u16 interface_name, RustInterfaceCell* owner, RustUIEvent::Which);
+void web_bindings_ui_event_set_view(RustUIEvent*, JSObject* view);
 void web_bindings_event_set_is_trusted(DOM::Event*, bool is_trusted);
 bool web_bindings_dispatch_event(DOM::EventTarget*, DOM::Event*);
 bool web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(DOM::EventTarget*, DOM::Event*);
@@ -278,6 +320,29 @@ void web_bindings_set_event_owner(RustEvent* event, u16 interface_name, RustInte
 void web_bindings_set_mouse_event_owner(RustMouseEvent* event, u16 interface_name, RustInterfaceCell* owner)
 {
     event->set_owner(static_cast<InterfaceName>(interface_name), *owner);
+}
+
+RustUIEvent* web_bindings_create_rust_ui_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, JSObject* view, i32 detail)
+{
+    auto& js_realm = *static_cast<JS::Realm*>(realm);
+    UIEvents::UIEventInit event_init;
+    event_init.bubbles = bubbles;
+    event_init.cancelable = cancelable;
+    event_init.composed = composed;
+    event_init.view = view ? HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(view)) : nullptr;
+    event_init.detail = detail;
+    auto type_string = Utf16String::from_raw(type);
+    return RustUIEvent::create(Utf16FlyString::from_utf16(type_string.utf16_view()), event_init, HighResolutionTime::current_high_resolution_time(js_realm.global_object())).ptr();
+}
+
+void web_bindings_set_ui_event_owner(RustUIEvent* event, u16 interface_name, RustInterfaceCell* owner, RustUIEvent::Which which)
+{
+    event->set_owner(static_cast<InterfaceName>(interface_name), *owner, which);
+}
+
+void web_bindings_ui_event_set_view(RustUIEvent* event, JSObject* view)
+{
+    event->set_view(view ? HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(view)) : nullptr);
 }
 
 void web_bindings_event_set_is_trusted(DOM::Event* event, bool is_trusted)

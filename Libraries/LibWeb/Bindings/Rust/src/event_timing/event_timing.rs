@@ -19,7 +19,7 @@ use crate::event_timing::performance_event_timing::PerformanceEventTiming;
 use crate::performance_timeline::performance_entry::AnyPerformanceEntry;
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
 use crate::ui_events::input_event::CppInputEvent;
-use crate::ui_events::keyboard_event::CppKeyboardEvent;
+use crate::ui_events::keyboard_event::KeyboardEvent;
 use crate::ui_events::mouse_event::is_mouse_event;
 use crate::ui_events::pointer_event::{CppPointerEvent, MOUSE_POINTER_ID};
 
@@ -213,17 +213,17 @@ fn compute_interaction_id(vm: &Vm, event: &CppEvent, window: &CppWindow) -> u64 
 
     // 8. If type is keyup:
     if r#type == "keyup" {
-        let Some(keyboard_event) = CppKeyboardEvent::from_event(event) else {
+        let Some(keyboard_event) = KeyboardEvent::of_event(event) else {
             return 0;
         };
 
         // 1. If event's isComposing attribute value is true, return 0.
-        if keyboard_event.is_composing() {
+        if keyboard_event.is_composing_flag() {
             return 0;
         }
 
         // 2. Let code be event's keyCode attribute value.
-        let code = keyboard_event.key_code();
+        let code = keyboard_event.key_code_value();
 
         // 3. If pendingKeyDowns[code] does not exist, return 0.
         // 4. Let entry be pendingKeyDowns[code].
@@ -450,10 +450,10 @@ fn finalize_event_timing(
     }
     // 9. Otherwise, if event's type attribute value is keydown:
     else if r#type == "keydown"
-        && let Some(keyboard_event) = CppKeyboardEvent::from_event(event)
+        && let Some(keyboard_event) = KeyboardEvent::of_event(event)
     {
         // 1. If event's isComposing attribute value is true:
-        if keyboard_event.is_composing() {
+        if keyboard_event.is_composing_flag() {
             // 1. Append timingEntry to relevantGlobal's entries to be queued.
             state.entries_to_be_queued.borrow_mut(vm).push(timing_entry);
 
@@ -463,7 +463,7 @@ fn finalize_event_timing(
 
         // 2. Let pendingKeyDowns be relevantGlobal's pending key downs.
         // 3. Let code be event's keyCode attribute value.
-        let code = keyboard_event.key_code();
+        let code = keyboard_event.key_code_value();
 
         // 4. If pendingKeyDowns[code] exists:
         if let Some(previous_key_down_entry) = state.pending_key_down(code) {
