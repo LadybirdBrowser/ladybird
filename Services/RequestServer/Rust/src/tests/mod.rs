@@ -11,4 +11,5 @@
 mod harness;
 
 mod content_coding_retry;
+mod request_timing_info;
 mod site_binding;
