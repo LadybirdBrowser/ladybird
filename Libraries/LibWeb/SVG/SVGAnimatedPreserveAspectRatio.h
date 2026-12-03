@@ -6,30 +6,20 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/SVG/SVGPreserveAspectRatio.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Bindings/SVGAnimatedPreserveAspectRatio.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::SVG {
 
 // https://svgwg.org/svg2-draft/coords.html#InterfaceSVGAnimatedPreserveAspectRatio
-class SVGAnimatedPreserveAspectRatio final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(SVGAnimatedPreserveAspectRatio, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(SVGAnimatedPreserveAspectRatio);
+// SVGAnimatedPreserveAspectRatio is implemented in Bindings/Rust/src/svg/svg_animated_preserve_aspect_ratio.rs.
+class SVGAnimatedPreserveAspectRatio final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(SVGAnimatedPreserveAspectRatio, svg_animated_preserve_aspect_ratio)
 
 public:
-    [[nodiscard]] static GC::Ref<SVGAnimatedPreserveAspectRatio> create(GC::Ref<SVGElement>);
-    virtual ~SVGAnimatedPreserveAspectRatio() override;
-
-    GC::Ref<SVGPreserveAspectRatio> base_val() const { return m_base_val; }
-    GC::Ref<SVGPreserveAspectRatio> anim_val() const { return m_anim_val; }
-
-private:
-    SVGAnimatedPreserveAspectRatio(GC::Ref<SVGPreserveAspectRatio> base_val, GC::Ref<SVGPreserveAspectRatio> anim_val);
-
-    virtual void visit_edges(Cell::Visitor&) override;
-
-    GC::Ref<SVGPreserveAspectRatio> m_base_val;
-    GC::Ref<SVGPreserveAspectRatio> m_anim_val;
+    // The SVGAnimatedPreserveAspectRatio of the preserveAspectRatio attribute of the element.
+    [[nodiscard]] static GC::Ref<SVGAnimatedPreserveAspectRatio> create(SVGElement&);
 };
 
 }

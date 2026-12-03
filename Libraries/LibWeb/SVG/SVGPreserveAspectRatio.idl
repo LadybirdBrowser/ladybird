@@ -1,5 +1,5 @@
 // https://svgwg.org/svg2-draft/coords.html#InterfaceSVGPreserveAspectRatio
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface SVGPreserveAspectRatio {
 
     // Alignment Types
