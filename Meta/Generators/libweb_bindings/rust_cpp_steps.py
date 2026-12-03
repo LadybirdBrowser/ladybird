@@ -33,6 +33,7 @@ from Generators.libweb_bindings.attributes import bindings_attribute_setter_call
 from Generators.libweb_bindings.attributes import implementation_attribute_getter_call
 from Generators.libweb_bindings.attributes import implementation_attribute_setter_call
 from Generators.libweb_bindings.context import GenerationContext
+from Generators.libweb_bindings.cpp_types import add_header_includes_for_idl_type
 from Generators.libweb_bindings.cpp_types import cpp_name
 from Generators.libweb_bindings.cpp_types import cpp_type
 from Generators.libweb_bindings.cpp_types import cpp_type_for_idl_type
@@ -644,6 +645,7 @@ def write_cpp_steps_export(
             assert isinstance(member, Attribute)
             what = f"{interface.name}.{member.name}"
             value = SlotValue(member.type, 1 if member.type.nullable else 0)
+            add_header_includes_for_idl_type(member.type, includes, context)
             lines.append(
                 cpp_slot_declaration(
                     value, "idl_value", cpp_type(member, context), 0, interface, context, includes, what
@@ -663,6 +665,7 @@ def write_cpp_steps_export(
                 if parameter.variadic:
                     raise UnsupportedByRustBindings(f"{what} is variadic, which the C++ steps do not read yet")
                 value = parameter_slot_value(parameter)
+                add_header_includes_for_idl_type(parameter.type, includes, context)
                 declared_type = operation_parameter_cpp_type(parameter, context)
                 lines.append(
                     cpp_slot_declaration(

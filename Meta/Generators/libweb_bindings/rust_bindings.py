@@ -1446,7 +1446,8 @@ def write_rust_attributes(
             else "(implementation, mut cx)"
         )
         caller_realm_context = ""
-        if "NeedsCallerRealm" in attribute.attribute.extended_attributes:
+        # NB: The C++ steps of a [RustBindings] member find the current realm themselves.
+        if "NeedsCallerRealm" in attribute.attribute.extended_attributes and not has_cpp_steps(attribute.attribute):
             receiver = "(implementation, _)"
             caller_realm_context = CALLER_REALM_CONTEXT
         out.write(
@@ -2677,7 +2678,7 @@ def write_rust_attribute_setter(
         conversion = f"let idl_value = {conversion}?;"
     receiver = "(implementation, cx)" if has_cpp_steps(attribute.attribute) else "(implementation, mut cx)"
     caller_realm_context = ""
-    if "NeedsCallerRealm" in attribute.attribute.extended_attributes:
+    if "NeedsCallerRealm" in attribute.attribute.extended_attributes and not has_cpp_steps(attribute.attribute):
         receiver = "(implementation, _)"
         caller_realm_context = CALLER_REALM_CONTEXT
     call = f"Implementation::{attribute.setter_method}(&implementation, &mut cx, idl_value)"
@@ -2799,7 +2800,7 @@ def write_rust_operation(
     operation = overload.operation
     what = f"{interface.name}.{name}()"
     steps = StringIO()
-    if "NeedsCallerRealm" in operation.extended_attributes:
+    if "NeedsCallerRealm" in operation.extended_attributes and not has_cpp_steps(operation):
         steps.write(
             f'        let (implementation, _) = {this_function(interface, operation.name, "method", bool(operation.parameters))}(vm, "{operation.name}", SecurityCheckType::Method)?;\n'
             f"{CALLER_REALM_CONTEXT}"

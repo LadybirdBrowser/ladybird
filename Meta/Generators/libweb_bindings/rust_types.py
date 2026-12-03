@@ -466,14 +466,14 @@ GENERATED_DEFINITIONS_MODULE = "crate::bindings::generated::definitions"
 
 def rust_definition_is_generated(idl_path: Path, context: GenerationContext) -> bool:
     """Whether the Rust bindings define the type of an enumeration or a dictionary themselves, which they do for those of
-    the IDL file of an interface that is [RustBindings] and has no member implemented in Rust: no Rust code but the
-    bindings, which hand its values to the C++ steps, uses them."""
+    the IDL file of an interface that is [RustBindings] and has no member implemented in Rust other than [CppGetter]
+    ones: no Rust code but the bindings, which hand its values to the C++ steps, uses them."""
     return any(
         module.path == idl_path
         and module.interface is not None
         and "RustBindings" in module.interface.extended_attributes
         and not any(
-            member.extended_attributes.get("ImplementedIn") == "Rust"
+            member.extended_attributes.get("ImplementedIn") == "Rust" and "CppGetter" not in member.extended_attributes
             for member in (
                 *module.interface.regular_attributes,
                 *module.interface.static_attributes,
