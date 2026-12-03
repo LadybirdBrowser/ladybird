@@ -8,3 +8,9 @@
 
 pub(crate) mod cache;
 pub(crate) mod cache_storage;
+#[allow(
+    clippy::module_inception,
+    reason = "the module mirrors the ServiceWorker interface file"
+)]
+pub(crate) mod service_worker;
+pub(crate) mod service_worker_registration;

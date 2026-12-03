@@ -1,34 +1,46 @@
 /*
  * Copyright (c) 2024, Tim Ledbetter <tim.ledbetter@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/ServiceWorker/Registration.h>
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerRegistration.h>
 
 namespace Web::ServiceWorker {
 
-GC_DEFINE_ALLOCATOR(ServiceWorkerRegistration);
+extern "C" {
+// Declared in Bindings/Rust/src/service_worker/service_worker_registration.rs.
+ServiceWorkerRegistration* web_rust_service_worker_registration_create(JSVM*, void* realm, Registration const*, ServiceWorker* installing, ServiceWorker* waiting, ServiceWorker* active);
 
-ServiceWorkerRegistration::ServiceWorkerRegistration(Registration const& registration)
-    : DOM::EventTarget()
-    , m_registration(registration)
-{
+void web_service_worker_registration_unref(Registration const*);
+FlatPtr web_service_worker_registration_scope_url(Registration const*);
+Bindings::ServiceWorkerUpdateViaCache web_service_worker_registration_update_via_cache(Registration const*);
 }
 
-void ServiceWorkerRegistration::visit_edges(Cell::Visitor& visitor)
+GC::Ref<ServiceWorkerRegistration> ServiceWorkerRegistration::create(HTML::EnvironmentSettingsObject& environment, Registration const& registration, GC::Ptr<ServiceWorker> installing, GC::Ptr<ServiceWorker> waiting, GC::Ptr<ServiceWorker> active)
 {
-    Base::visit_edges(visitor);
-    visitor.visit(m_installing);
-    visitor.visit(m_waiting);
-    visitor.visit(m_active);
+    registration.ref();
+    return *web_rust_service_worker_registration_create(JS::HostABI::vm_to_abi(environment.realm().vm()), &environment.realm(), &registration, installing.ptr(), waiting.ptr(), active.ptr());
 }
 
-GC::Ref<ServiceWorkerRegistration> ServiceWorkerRegistration::create(Registration const& registration)
+void web_service_worker_registration_unref(Registration const* registration)
 {
-    return GC::Heap::the().allocate<ServiceWorkerRegistration>(registration);
+    registration->unref();
+}
+
+FlatPtr web_service_worker_registration_scope_url(Registration const* registration)
+{
+    return Utf16String::from_ascii_without_validation(registration->scope_url().serialize().bytes()).into_raw();
+}
+
+Bindings::ServiceWorkerUpdateViaCache web_service_worker_registration_update_via_cache(Registration const* registration)
+{
+    return registration->update_via_cache();
 }
 
 }
