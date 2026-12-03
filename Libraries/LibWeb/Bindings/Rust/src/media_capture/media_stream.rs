@@ -275,16 +275,13 @@ impl MediaStream {
             cancelable: false,
             composed: false,
         };
-        // SAFETY: The track is live.
-        let event = unsafe {
-            MediaStreamTrackEvent::create(
-                vm,
-                realm,
-                &Utf16String::from_ascii(event_name.as_bytes()),
-                &event_init,
-                track.as_ptr(),
-            )
-        };
+        let event = MediaStreamTrackEvent::create(
+            vm,
+            realm,
+            &Utf16String::from_ascii(event_name.as_bytes()),
+            &event_init,
+            track.clone(),
+        );
         self.event_target.dispatch_event(event.event());
     }
 

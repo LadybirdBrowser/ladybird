@@ -10,32 +10,24 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Vm};
+use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, implementation_if_wrapper};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi};
+use crate::bindings::{CallContext, WebIdlResult};
+use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::EventInit;
 use crate::media_capture::media_stream::MediaStream;
-
-unsafe extern "C" {
-    fn web_rtc_rtp_receiver_wrap(realm: *mut c_void, receiver: *mut c_void) -> *mut c_void;
-    fn web_rtc_rtp_transceiver_wrap(realm: *mut c_void, transceiver: *mut c_void) -> *mut c_void;
-    fn web_media_capture_media_stream_track_wrap(realm: *mut c_void, track: *mut c_void) -> *mut c_void;
-    fn web_rtc_rtp_receiver_from_wrapper(wrapper: *mut c_void) -> *mut c_void;
-    fn web_rtc_rtp_transceiver_from_wrapper(wrapper: *mut c_void) -> *mut c_void;
-    fn web_media_capture_media_stream_track_from_wrapper(wrapper: *mut c_void) -> *mut c_void;
-}
 
 /// The dictionary RTCTrackEventInit of WebRTC/RTCTrackEvent.idl.
 pub(crate) struct RTCTrackEventInit<'vm> {
     pub(crate) parent: EventInit,
-    pub(crate) receiver: Gc<Object>,
-    pub(crate) track: Gc<Object>,
-    pub(crate) streams: MarkedVec<'vm, Gc<Object>>,
-    pub(crate) transceiver: Gc<Object>,
+    pub(crate) receiver: CppInterface,
+    pub(crate) track: CppInterface,
+    pub(crate) streams: MarkedVec<'vm, Ref<MediaStream>>,
+    pub(crate) transceiver: CppInterface,
 }
 
 // https://w3c.github.io/webrtc-pc/#rtctrackevent
@@ -52,29 +44,6 @@ impl Wrappable for RTCTrackEvent {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {
         self.event.as_cpp_parent()
     }
-}
-
-/// The wrapper in the realm of a C++ object, which the function makes.
-fn wrap_cpp_object(
-    cx: &CallContext,
-    object: &CppCell,
-    wrap: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void,
-) -> CppInterface {
-    // SAFETY: The realm and the object are live, and LibWeb returns the wrapper of the object.
-    let wrapper = unsafe { wrap(cx.realm().as_ptr().cast(), object.as_ptr()) };
-    // SAFETY: The wrapper is one of the object.
-    unsafe { CppInterface::from_wrapper(Gc::<Object>::from_non_null(NonNull::new(wrapper.cast()).unwrap())) }
-}
-
-/// The C++ object that the wrapper wraps, if it wraps one of the class that the function unwraps.
-fn unwrap_cpp_object(
-    wrapper: Gc<Object>,
-    from_wrapper: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-) -> Option<CppCell> {
-    // SAFETY: The wrapper is live, and LibWeb returns the object that it wraps, or null.
-    let object = unsafe { from_wrapper(wrapper.as_ptr().cast()) };
-    // SAFETY: LibWeb returned a live object.
-    (!object.is_null()).then(|| unsafe { CppCell::from_raw(object) })
 }
 
 impl RTCTrackEvent {
@@ -113,26 +82,10 @@ impl RTCTrackEvent {
         r#type: Utf16String,
         event_init_dict: RTCTrackEventInit<'_>,
     ) -> WebIdlResult<Ref<RTCTrackEvent>> {
-        // NB: The init dictionary members are typed `object` (see RTCTrackEvent.idl); unwrap them to their actual
-        //     interface types here and reject anything else.
-        let Some(receiver) = unwrap_cpp_object(event_init_dict.receiver, web_rtc_rtp_receiver_from_wrapper) else {
-            return Err(Exception::type_error("receiver is not an RTCRtpReceiver"));
-        };
-        let Some(track) = unwrap_cpp_object(event_init_dict.track, web_media_capture_media_stream_track_from_wrapper)
-        else {
-            return Err(Exception::type_error("track is not a MediaStreamTrack"));
-        };
-        let Some(transceiver) = unwrap_cpp_object(event_init_dict.transceiver, web_rtc_rtp_transceiver_from_wrapper)
-        else {
-            return Err(Exception::type_error("transceiver is not an RTCRtpTransceiver"));
-        };
-        let streams = MarkedVec::with_capacity(cx.vm(), event_init_dict.streams.len());
-        for stream in event_init_dict.streams.values().iter() {
-            let Some(stream) = implementation_if_wrapper::<MediaStream>(*stream) else {
-                return Err(Exception::type_error("streams contains a non-MediaStream object"));
-            };
-            streams.push(stream);
-        }
+        let receiver = event_init_dict.receiver.cell();
+        let track = event_init_dict.track.cell();
+        let transceiver = event_init_dict.transceiver.cell();
+        let streams = event_init_dict.streams;
         Ok(Self::create(
             cx.vm(),
             cx.realm(),
@@ -151,16 +104,12 @@ impl RTCTrackEvent {
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-receiver
     pub(crate) fn receiver(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
-        Ok(wrap_cpp_object(cx, &self.receiver, web_rtc_rtp_receiver_wrap))
+        Ok(wrap_cpp_cell(cx, &self.receiver))
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-track
     pub(crate) fn track(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
-        Ok(wrap_cpp_object(
-            cx,
-            &self.track,
-            web_media_capture_media_stream_track_wrap,
-        ))
+        Ok(wrap_cpp_cell(cx, &self.track))
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-streams
@@ -172,7 +121,7 @@ impl RTCTrackEvent {
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-transceiver
     pub(crate) fn transceiver(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
-        Ok(wrap_cpp_object(cx, &self.transceiver, web_rtc_rtp_transceiver_wrap))
+        Ok(wrap_cpp_cell(cx, &self.transceiver))
     }
 }
 

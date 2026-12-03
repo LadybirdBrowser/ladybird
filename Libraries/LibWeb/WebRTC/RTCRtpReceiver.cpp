@@ -7,7 +7,6 @@
 #include <AK/Debug.h>
 #include <AK/Math.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -25,10 +24,6 @@ namespace Web::WebRTC {
 GC_DEFINE_ALLOCATOR(RTCRtpReceiver);
 
 // Called by Bindings/Rust/src/web_rtc/rtc_track_event.rs.
-extern "C" RTCRtpReceiver* web_rtc_rtp_receiver_from_wrapper(JS::Object*);
-extern "C" JS::Object* web_rtc_rtp_receiver_wrap(JS::Realm*, RTCRtpReceiver*);
-RTCRtpReceiver* web_rtc_rtp_receiver_from_wrapper(JS::Object* object) { return Bindings::impl_from<RTCRtpReceiver>(object); }
-JS::Object* web_rtc_rtp_receiver_wrap(JS::Realm* realm, RTCRtpReceiver* object) { return Bindings::wrap(Bindings::host_defined_wrapper_world(*realm), *realm, GC::Ref { *object }).ptr(); }
 
 GC::Ref<RTCRtpReceiver> RTCRtpReceiver::create(Bindings::MediaStreamTrackKind kind)
 {

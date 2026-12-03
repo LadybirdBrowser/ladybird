@@ -510,7 +510,6 @@ set(SOURCES
     MediaCapture/MediaDevices.cpp
     MediaCapture/MediaStream.cpp
     MediaCapture/MediaStreamTrack.cpp
-    MediaCapture/MediaStreamTrackEvent.cpp
     MediaCapture/VideoPictureSource.cpp
     MediaCapture/VideoTrackEncoder.cpp
     MediaSession/ActiveMediaSessionTracker.cpp
@@ -697,7 +696,6 @@ set(SOURCES
     WebAudio/AudioWorkletProcessor.cpp
     WebAudio/AudioContext.cpp
     WebAudio/BaseAudioContext.cpp
-    WebAudio/MediaElementAudioSourceNode.cpp
     WebAudio/MediaStreamAudioDestinationNode.cpp
     WebAudio/MediaStreamAudioSourceNode.cpp
     WebDriver/Actions.cpp

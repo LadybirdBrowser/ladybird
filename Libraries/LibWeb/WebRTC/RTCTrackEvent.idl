@@ -11,10 +11,8 @@ interface RTCTrackEvent : Event {
 };
 
 dictionary RTCTrackEventInit : EventInit {
-    // FIXME: spec types are RTCRtpReceiver / MediaStreamTrack /
-    //        sequence<MediaStream> / RTCRtpTransceiver respectively.
-    required object receiver;
-    required object track;
-    sequence<object> streams = [];
-    required object transceiver;
+    required RTCRtpReceiver receiver;
+    required MediaStreamTrack track;
+    sequence<MediaStream> streams = [];
+    required RTCRtpTransceiver transceiver;
 };

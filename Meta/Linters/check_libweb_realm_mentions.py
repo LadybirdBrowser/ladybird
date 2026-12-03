@@ -85,16 +85,7 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "Infra": (2, 13, "JSON parse/serialization helpers still expose JS values in selected realms"),
     "Internals": (1, 1, "test-only internals still expose JS-facing helper objects and promises"),
-    "MediaCapture": (
-        1,
-        3,
-        "the C++ glue of the Rust MediaStreamTrackEvent wraps tracks in a given realm",
-    ),
-    "PictureInPicture": (
-        2,
-        5,
-        "the C++ glue of the Rust PictureInPictureEvent creates it and wraps windows in a given realm",
-    ),
+    "PictureInPicture": (2, 2, "the C++ glue of the Rust PictureInPictureEvent creates it in a given realm"),
     "SVG": (2, 3, "the C++ glue of the Rust TimeEvent creates it in a given realm"),
     "ServiceWorker": (1, 1, "the C++ glue of the Rust caches fetches a request in the realm of the cache"),
     "StorageAPI": (2, 3, "the C++ glue of the Rust StorageManager creates one in a realm"),
@@ -111,8 +102,8 @@ ALLOWED_REALM_MENTIONS = {
         "the agent cluster of one",
     ),
     "WebAudio": (
-        5,
-        22,
+        4,
+        17,
         "the Worklet, event loop, and media services still wrap C++ values or report exceptions in the caller's realm; "
         "the port passes that realm explicitly across the Rust boundary",
     ),
@@ -120,12 +111,11 @@ ALLOWED_REALM_MENTIONS = {
     "WebGL": (4, 8, "WebGL contexts are created in the realm of their canvas, and their events in it"),
     "WebLocks": (2, 4, "the C++ glue creates a Rust LockManager and schedules Rust steps in selected realms"),
     "WebRTC": (
-        18,
-        30,
+        16,
+        26,
         "peer connections and senders resolve promises and fire events in their relevant realm, encoded frames are "
         "constructed and deserialized in the worker's realm, and the realm is passed to the Rust exports that create "
-        "data channels, events and stats reports, and to the C++ exports that wrap receivers and transceivers "
-        "for them",
+        "data channels, events and stats reports",
     ),
     "XHR": (
         2,

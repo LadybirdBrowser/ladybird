@@ -75,6 +75,7 @@ use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, Wrappe
 use crate::bindings::promise::{WebIdlPromise, pending_steps, run_pending_steps};
 use crate::bindings::promise::{create_promise, exception_value, promise_realm, reject_promise, resolve_promise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::css::css_rule::wrap_cpp_cell;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AudioContextState {
@@ -184,7 +185,6 @@ unsafe extern "C" {
     fn web_audio_context_document_is_fully_active(global: *mut c_void) -> bool;
     fn web_audio_context_navigable_is_destroyed(global: *mut c_void) -> bool;
     fn web_audio_context_get_worklet(cell: *mut c_void) -> *mut c_void;
-    fn web_audio_context_wrap_worklet(realm: *mut c_void, worklet: *mut c_void) -> *mut c_void;
 }
 
 impl BaseAudioContext {
@@ -412,8 +412,7 @@ impl BaseAudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-audioworklet
     pub(crate) fn audio_worklet(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
         let worklet = self.audio_worklet_cell(cx.vm());
-        let wrapper = unsafe { web_audio_context_wrap_worklet(cx.realm().as_ptr().cast(), worklet.as_ptr()) };
-        Ok(unsafe { CppInterface::from_wrapper(Gc::<Object>::from_non_null(NonNull::new(wrapper.cast()).unwrap())) })
+        Ok(wrap_cpp_cell(cx, &worklet))
     }
 
     pub(crate) fn add_audio_worklet_pipe(&self, pipe: Arc<AudioWorkletPipe>) {

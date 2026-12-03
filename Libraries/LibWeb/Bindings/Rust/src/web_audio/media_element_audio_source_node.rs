@@ -8,8 +8,7 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use libjs_rust::api::Object;
-use libjs_rust::api::{Gc, Trace};
+use libjs_rust::api::Trace;
 
 use super::audio_context::AudioContext;
 use super::audio_node::{AnyAudioNode, AudioNode};
@@ -19,6 +18,7 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::css::css_rule::wrap_cpp_cell;
 
 // https://webaudio.github.io/web-audio-api/#MediaElementAudioSourceNode
 #[derive(Trace)]
@@ -51,11 +51,6 @@ impl GetTheParent for MediaElementAudioSourceNode {
     }
 }
 
-unsafe extern "C" {
-    fn web_audio_media_element_from_wrapper(wrapper: *mut c_void) -> *mut c_void;
-    fn web_audio_media_element_wrap(realm: *mut c_void, cell: *mut c_void) -> *mut c_void;
-}
-
 pub(crate) struct MediaElementAudioSourceOptions {
     pub media_element: CppInterface,
 }
@@ -66,11 +61,7 @@ impl MediaElementAudioSourceNode {
         context: Ref<AudioContext>,
         media_element: CppInterface,
     ) -> WebIdlResult<Ref<Self>> {
-        let media_element = unsafe {
-            CppCell::from_raw(web_audio_media_element_from_wrapper(
-                media_element.wrapper().as_ptr().cast(),
-            ))
-        };
+        let media_element = media_element.cell();
         let node = allocate(cx.vm(), |defer_gc| Self {
             node: AudioNode::new(defer_gc, AnyBaseAudioContext::AudioContext(context), 2),
             media_element,
@@ -89,7 +80,6 @@ impl MediaElementAudioSourceNode {
     }
 
     pub(crate) fn media_element(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
-        let wrapper = unsafe { web_audio_media_element_wrap(cx.realm().as_ptr().cast(), self.media_element.as_ptr()) };
-        Ok(unsafe { CppInterface::from_wrapper(Gc::<Object>::from_non_null(NonNull::new(wrapper.cast()).unwrap())) })
+        Ok(wrap_cpp_cell(cx, &self.media_element))
     }
 }
