@@ -101,6 +101,8 @@ def resolve_attribute(
 ) -> str:
     if in_svg and attribute_name in svg_attributes:
         return f"SVG::AttributeNames::{svg_attributes[attribute_name]}"
+    if attribute_name.startswith("aria-"):
+        return f"ARIA::AttributeNames::{attribute_name.replace('-', '_')}"
 
     assert attribute_name in html_attributes
     return f"HTML::AttributeNames::{html_attributes[attribute_name]}"
@@ -147,6 +149,7 @@ class DOMTreeParser(HTMLParser):
         self.svg_depth = 0
         self.element_stack: List[DOMElement] = []
         self.has_svg = False
+        self.has_aria = False
         self.stylesheet_sources: List[Tuple[str, str]] = []  # (var_name, css_content)
         self.options: Set[str] = set()
 
@@ -226,6 +229,7 @@ class DOMTreeParser(HTMLParser):
             if attribute_value is None:
                 attribute_value = ""
             attribute_expr = resolve_attribute(attribute_name, in_svg, self.html_attributes, self.svg_attributes)
+            self.has_aria |= attribute_expr.startswith("ARIA::")
             self._add_line(f'{var_name}->set_attribute_value({attribute_expr}, "{attribute_value}"_utf16);')
 
         self._add_line(f"MUST({deref_parent}append_child({var_name}));")
@@ -348,6 +352,8 @@ def generate(
     # Generate implementation
     impl_lines: List[str] = []
 
+    if parser.has_aria:
+        impl_lines.append("#include <LibWeb/ARIA/AttributeNames.h>")
     impl_lines.append("#include <LibWeb/DOM/Document.h>")
     impl_lines.append("#include <LibWeb/DOM/ElementFactory.h>")
     impl_lines.append("#include <LibWeb/HTML/AttributeNames.h>")
