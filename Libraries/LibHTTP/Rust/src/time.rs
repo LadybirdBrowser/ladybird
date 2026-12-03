@@ -11,6 +11,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const SECONDS_PER_DAY: i64 = 86_400;
 
 const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
+const NANOSECONDS_PER_MILLISECOND: i128 = 1_000_000;
+
+const fn saturate_to_i64(value: i128) -> i64 {
+    if value < i64::MIN as i128 {
+        i64::MIN
+    } else if value > i64::MAX as i128 {
+        i64::MAX
+    } else {
+        value as i64
+    }
+}
 
 /// A span of time with nanosecond precision, which may be negative. Arithmetic that leaves the range gives the nearest
 /// duration that can be represented.
@@ -52,6 +63,22 @@ impl Duration {
         Self {
             nanoseconds: seconds as i128 * NANOSECONDS_PER_SECOND + nanoseconds as i128,
         }
+    }
+
+    pub const fn from_milliseconds(milliseconds: i64) -> Self {
+        Self {
+            nanoseconds: milliseconds as i128 * NANOSECONDS_PER_MILLISECOND,
+        }
+    }
+
+    /// The whole milliseconds of the duration, rounded towards zero, or the nearest number of them that an i64 holds.
+    pub const fn to_milliseconds(self) -> i64 {
+        saturate_to_i64(self.nanoseconds / NANOSECONDS_PER_MILLISECOND)
+    }
+
+    /// The whole milliseconds of the duration, rounded down, or the nearest number of them that an i64 holds.
+    pub const fn to_floored_milliseconds(self) -> i64 {
+        saturate_to_i64(self.nanoseconds.div_euclid(NANOSECONDS_PER_MILLISECOND))
     }
 
     /// The whole seconds of the duration, rounded towards zero.
@@ -125,6 +152,17 @@ impl UnixDateTime {
         let seconds =
             days_from_civil(year, month, day) * SECONDS_PER_DAY + i64::from(hour * 3600 + minute * 60 + second);
         Self::from_seconds_since_epoch(seconds)
+    }
+
+    pub const fn from_milliseconds_since_epoch(milliseconds: i64) -> Self {
+        Self {
+            offset: Duration::from_milliseconds(milliseconds),
+        }
+    }
+
+    /// The whole milliseconds since the epoch, rounded down, or the nearest number of them that an i64 holds.
+    pub const fn milliseconds_since_epoch(self) -> i64 {
+        self.offset.to_floored_milliseconds()
     }
 
     /// The whole seconds since the epoch, rounded down.

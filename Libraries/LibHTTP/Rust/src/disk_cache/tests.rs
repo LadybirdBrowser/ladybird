@@ -1,0 +1,1694 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use std::cell::{Cell, RefCell};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Instant;
+
+use super::*;
+use crate::cache::{
+    MAXIMUM_CACHE_ENTRY_VARIANT_COUNT, TEST_CACHE_ENABLED_HEADER, TEST_CACHE_REQUEST_TIME_OFFSET, create_vary_key,
+};
+use crate::header::Header;
+
+/// A directory for a test to keep files in, which goes away with the test.
+struct TemporaryDirectory {
+    path: PathBuf,
+}
+
+impl TemporaryDirectory {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("libhttp-disk-cache-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self { path }
+    }
+}
+
+impl Drop for TemporaryDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+fn headers(headers: &[(&str, &str)]) -> HeaderList {
+    headers
+        .iter()
+        .map(|(name, value)| Header::new(*name, *value))
+        .collect::<Vec<_>>()
+        .into()
+}
+
+mod cache_index {
+    use super::*;
+
+    struct CacheIndexTestState {
+        database: Database,
+        index: CacheIndex,
+        cache_directory: TemporaryDirectory,
+    }
+
+    impl CacheIndexTestState {
+        fn reloaded_index(&self) -> CacheIndex {
+            CacheIndex::create(&self.database, &self.cache_directory.path).unwrap()
+        }
+    }
+
+    fn create_cache_index(name: &str) -> CacheIndexTestState {
+        let cache_directory = TemporaryDirectory::new(name);
+        let database = Database::create_memory_backed().unwrap();
+        assert_eq!(
+            CacheIndex::migrate_schema(&database, MigrationMode::Apply).unwrap(),
+            MigrationOutcome::Success
+        );
+        let index = CacheIndex::create(&database, &cache_directory.path).unwrap();
+        CacheIndexTestState {
+            database,
+            index,
+            cache_directory,
+        }
+    }
+
+    fn key(value: u8) -> CacheDigest {
+        let mut digest = CacheDigest::default();
+        digest.bytes[31] = value;
+        digest
+    }
+
+    fn key_literal(value: u8) -> String {
+        let hex: String = key(value).bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("x'{hex}'")
+    }
+
+    const NO_VARY_KEY: CacheDigest = CacheDigest { bytes: [0; 32] };
+
+    #[test]
+    fn create_entry_replaces_loaded_entry() {
+        let mut state = create_cache_index("create_entry_replaces_loaded_entry");
+
+        let request_headers = HeaderList::new();
+        let response_headers_v1 = headers(&[("Cache-Control", "max-age=60"), ("ETag", "v1")]);
+        let response_headers_v2 = headers(&[("Cache-Control", "max-age=60"), ("ETag", "v2")]);
+
+        let cache_key = key(1);
+        let vary_key = create_vary_key(&request_headers, &response_headers_v1).unwrap();
+        let now = UnixDateTime::now();
+
+        state
+            .index
+            .create_entry(
+                &cache_key,
+                &vary_key,
+                "https://example.com",
+                &request_headers,
+                &response_headers_v1,
+                10,
+                now,
+                now,
+            )
+            .unwrap();
+
+        let entry = state.index.find_entry(&cache_key, &request_headers).unwrap();
+        assert_eq!(entry.data_size, 10);
+        assert_eq!(entry.response_headers.get(b"ETag"), Some(b"v1".to_vec()));
+
+        state
+            .index
+            .create_entry(
+                &cache_key,
+                &vary_key,
+                "https://example.com",
+                &request_headers,
+                &response_headers_v2,
+                20,
+                now,
+                now,
+            )
+            .unwrap();
+
+        let entry = state.index.find_entry(&cache_key, &request_headers).unwrap();
+        assert_eq!(entry.data_size, 20);
+        assert_eq!(entry.response_headers.get(b"ETag"), Some(b"v2".to_vec()));
+    }
+
+    fn create_entry_of_size(
+        index: &mut CacheIndex,
+        cache_key: u8,
+        url: &str,
+        request_headers: &HeaderList,
+        response_headers: &HeaderList,
+        data_size: u64,
+    ) -> Result<(), Error> {
+        let now = UnixDateTime::now();
+        index.create_entry(
+            &key(cache_key),
+            &NO_VARY_KEY,
+            url,
+            request_headers,
+            response_headers,
+            data_size,
+            now,
+            now,
+        )
+    }
+
+    #[test]
+    fn remove_entries_exceeding_cache_limit_is_noop_when_under_limit() {
+        let mut state = create_cache_index("remove_entries_exceeding_cache_limit_is_noop_when_under_limit");
+
+        let request_headers = HeaderList::new();
+        let response_headers = HeaderList::new();
+        assert_eq!(create_vary_key(&request_headers, &response_headers), Some(NO_VARY_KEY));
+
+        state.index.set_maximum_disk_cache_size(80);
+
+        for cache_key in 1..=5 {
+            create_entry_of_size(
+                &mut state.index,
+                cache_key,
+                "https://example.com",
+                &request_headers,
+                &response_headers,
+                10,
+            )
+            .unwrap();
+        }
+
+        let mut removed_entries = Vec::new();
+        state
+            .index
+            .remove_entries_exceeding_cache_limit(&mut |removed_cache_key, _| {
+                removed_entries.push(removed_cache_key.bytes[31]);
+            });
+
+        assert_eq!(removed_entries.len(), 0);
+        assert_eq!(
+            state
+                .index
+                .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+                .total,
+            50
+        );
+    }
+
+    #[test]
+    fn remove_entries_exceeding_cache_limit_tolerates_replaced_unloaded_entries() {
+        let mut state = create_cache_index("remove_entries_exceeding_cache_limit_tolerates_replaced_unloaded_entries");
+
+        let request_headers = HeaderList::new();
+        let response_headers = HeaderList::new();
+
+        state.index.set_maximum_disk_cache_size(80);
+
+        for cache_key in 1..=8 {
+            create_entry_of_size(
+                &mut state.index,
+                cache_key,
+                "https://example.com",
+                &request_headers,
+                &response_headers,
+                10,
+            )
+            .unwrap();
+        }
+
+        let mut reloaded_index = state.reloaded_index();
+        create_entry_of_size(
+            &mut reloaded_index,
+            1,
+            "https://example.com",
+            &request_headers,
+            &response_headers,
+            10,
+        )
+        .unwrap();
+
+        let mut removed_entries = Vec::new();
+        reloaded_index.remove_entries_exceeding_cache_limit(&mut |removed_cache_key, _| {
+            removed_entries.push(removed_cache_key.bytes[31]);
+        });
+
+        assert_eq!(removed_entries.len(), 0);
+        assert_eq!(
+            reloaded_index
+                .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+                .total,
+            80
+        );
+    }
+
+    #[test]
+    fn newer_cache_index_schema_reports_database_too_new() {
+        let database = Database::create_memory_backed().unwrap();
+
+        database
+            .execute_raw("CREATE TABLE SchemaVersions (store TEXT PRIMARY KEY, version INTEGER NOT NULL);")
+            .unwrap();
+        database
+            .execute_raw("INSERT INTO SchemaVersions (store, version) VALUES ('CacheIndex', 99);")
+            .unwrap();
+
+        assert_eq!(
+            CacheIndex::migrate_schema(&database, MigrationMode::Apply).unwrap(),
+            MigrationOutcome::DatabaseTooNew
+        );
+        assert_eq!(
+            CacheIndex::migrate_schema(&database, MigrationMode::CheckOnly).unwrap(),
+            MigrationOutcome::DatabaseTooNew
+        );
+    }
+
+    #[test]
+    fn negative_stored_sizes_are_skipped_as_corrupt() {
+        let mut state = create_cache_index("negative_stored_sizes_are_skipped_as_corrupt");
+
+        let request_headers = HeaderList::new();
+        let response_headers = headers(&[("Cache-Control", "max-age=60")]);
+
+        create_entry_of_size(
+            &mut state.index,
+            1,
+            "https://example.com",
+            &request_headers,
+            &response_headers,
+            10,
+        )
+        .unwrap();
+        state
+            .database
+            .execute_raw("UPDATE CacheIndex SET data_size = -5;")
+            .unwrap();
+
+        let mut reloaded_index = state.reloaded_index();
+        assert!(reloaded_index.find_entry(&key(1), &request_headers).is_none());
+    }
+
+    #[test]
+    fn keys_of_the_wrong_length_are_skipped_after_startup() {
+        let mut state = create_cache_index("keys_of_the_wrong_length_are_skipped_after_startup");
+
+        state
+            .database
+            .execute_raw(&format!(
+                "INSERT INTO CacheIndex VALUES ({}, x'00', 'https://example.com', x'', x'', 10, 0, 0, 0);",
+                key_literal(1)
+            ))
+            .unwrap();
+        state
+            .database
+            .execute_raw("INSERT INTO CacheIndex VALUES (x'01', x'00', 'https://example.com', x'', x'', 10, 0, 0, 0);")
+            .unwrap();
+
+        assert!(state.index.find_entry(&key(1), &HeaderList::new()).is_none());
+
+        let mut removed_count = 0;
+        state
+            .index
+            .remove_entries_accessed_before(UnixDateTime::from_milliseconds_since_epoch(1), &mut |_, _| {
+                removed_count += 1;
+            });
+        assert_eq!(removed_count, 0);
+        assert_eq!(
+            state
+                .index
+                .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+                .total,
+            0
+        );
+    }
+
+    // SQLite stores the root page of each b-tree in sqlite_schema. CacheIndex's table and primary-key index use
+    // separate b-trees with different page layouts. Point the table's rootpage at the index's b-tree, then reload the
+    // schema with writable_schema = RESET. Statements still prepare, but every statement that reads or writes the
+    // table reports SQLITE_CORRUPT.
+    fn corrupt_cache_index_table(database: &Database) -> Result<(), Error> {
+        database.execute_raw(
+            r"
+            PRAGMA writable_schema = ON;
+            UPDATE sqlite_schema
+            SET rootpage = (SELECT rootpage FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'CacheIndex')
+            WHERE name = 'CacheIndex';
+            PRAGMA writable_schema = RESET;
+            ",
+        )
+    }
+
+    #[test]
+    fn creation_tolerates_failed_cleanup_and_size_queries() {
+        let cache_directory = TemporaryDirectory::new("creation_tolerates_failed_cleanup_and_size_queries");
+        let database = Database::create_memory_backed().unwrap();
+        CacheIndex::migrate_schema(&database, MigrationMode::Apply).unwrap();
+        corrupt_cache_index_table(&database).unwrap();
+
+        assert!(CacheIndex::create(&database, &cache_directory.path).is_ok());
+    }
+
+    #[test]
+    fn failed_statements_after_creation_do_not_abort() {
+        let mut state = create_cache_index("failed_statements_after_creation_do_not_abort");
+
+        let request_headers = HeaderList::new();
+        let response_headers = headers(&[("Cache-Control", "max-age=60")]);
+        assert_eq!(create_vary_key(&request_headers, &response_headers), Some(NO_VARY_KEY));
+
+        create_entry_of_size(
+            &mut state.index,
+            1,
+            "https://example.com/1",
+            &request_headers,
+            &response_headers,
+            10,
+        )
+        .unwrap();
+        corrupt_cache_index_table(&state.database).unwrap();
+
+        // Writes report that they failed.
+        assert!(
+            create_entry_of_size(
+                &mut state.index,
+                2,
+                "https://example.com/2",
+                &request_headers,
+                &response_headers,
+                10
+            )
+            .is_err()
+        );
+        assert!(
+            state
+                .index
+                .update_response_headers(
+                    &key(1),
+                    &NO_VARY_KEY,
+                    &response_headers,
+                    UnixDateTime::now(),
+                    UnixDateTime::now()
+                )
+                .is_err()
+        );
+        state.index.update_last_access_time(&key(1), &NO_VARY_KEY);
+
+        // Entries that can't be read are missed.
+        assert!(state.index.find_entry(&key(3), &request_headers).is_none());
+
+        // Entries that can't be removed stay, as their rows do.
+        state
+            .index
+            .remove_entries_accessed_before(UnixDateTime::now(), &mut |_, _| {});
+        state
+            .index
+            .remove_entries_accessed_since(UnixDateTime::EARLIEST, &mut |_, _| {});
+        assert!(state.index.find_entry(&key(1), &request_headers).is_some());
+
+        state.index.remove_entry(&key(1), &NO_VARY_KEY);
+        assert!(state.index.find_entry(&key(1), &request_headers).is_none());
+    }
+
+    #[test]
+    fn variants_per_cache_key_are_limited() {
+        let mut state = create_cache_index("variants_per_cache_key_are_limited");
+
+        let response_headers = headers(&[("Cache-Control", "max-age=60"), ("Vary", "X-Variant")]);
+        let now = UnixDateTime::now();
+
+        let request_headers_for_variant = |variant: usize| headers(&[("X-Variant", &variant.to_string())]);
+
+        let variant_count = MAXIMUM_CACHE_ENTRY_VARIANT_COUNT + 4;
+        for variant in 0..variant_count {
+            let request_headers = request_headers_for_variant(variant);
+            let vary_key = create_vary_key(&request_headers, &response_headers).unwrap();
+            state
+                .index
+                .create_entry(
+                    &key(1),
+                    &vary_key,
+                    "https://example.com",
+                    &request_headers,
+                    &response_headers,
+                    10,
+                    now,
+                    now,
+                )
+                .unwrap();
+        }
+
+        // Variants persisted by an earlier index count too.
+        let mut reloaded_index = state.reloaded_index();
+
+        let newest_request_headers = request_headers_for_variant(variant_count);
+        let newest_vary_key = create_vary_key(&newest_request_headers, &response_headers).unwrap();
+        reloaded_index
+            .create_entry(
+                &key(1),
+                &newest_vary_key,
+                "https://example.com",
+                &newest_request_headers,
+                &response_headers,
+                10,
+                now,
+                now,
+            )
+            .unwrap();
+
+        let mut removed_count = 0;
+        reloaded_index.remove_variants_exceeding_limit(&key(1), &newest_vary_key, &mut |_, _| removed_count += 1);
+
+        assert_eq!(removed_count, variant_count + 1 - MAXIMUM_CACHE_ENTRY_VARIANT_COUNT);
+        assert!(reloaded_index.find_entry(&key(1), &newest_request_headers).is_some());
+
+        let remaining_count = (0..=variant_count)
+            .filter(|&variant| {
+                reloaded_index
+                    .find_entry(&key(1), &request_headers_for_variant(variant))
+                    .is_some()
+            })
+            .count();
+        assert_eq!(remaining_count, MAXIMUM_CACHE_ENTRY_VARIANT_COUNT);
+    }
+
+    #[test]
+    fn most_recent_matching_variant_is_selected() {
+        let mut state = create_cache_index("most_recent_matching_variant_is_selected");
+
+        let request_headers = headers(&[("Accept", "text/html"), ("X-Variant", "a")]);
+        let newer_response_headers = headers(&[("Cache-Control", "max-age=60"), ("Vary", "Accept"), ("ETag", "newer")]);
+        let older_response_headers = headers(&[
+            ("Cache-Control", "max-age=60"),
+            ("Vary", "Accept, X-Variant"),
+            ("ETag", "older"),
+        ]);
+        let now = UnixDateTime::now();
+        let earlier = now.saturating_add_seconds(-10);
+
+        state
+            .index
+            .create_entry(
+                &key(1),
+                &create_vary_key(&request_headers, &older_response_headers).unwrap(),
+                "https://example.com",
+                &request_headers,
+                &older_response_headers,
+                10,
+                earlier,
+                earlier,
+            )
+            .unwrap();
+        state
+            .index
+            .create_entry(
+                &key(1),
+                &create_vary_key(&request_headers, &newer_response_headers).unwrap(),
+                "https://example.com",
+                &request_headers,
+                &newer_response_headers,
+                10,
+                now,
+                now,
+            )
+            .unwrap();
+
+        let entry = state.index.find_entry(&key(1), &request_headers).unwrap();
+        assert_eq!(entry.response_headers.get(b"ETag"), Some(b"newer".to_vec()));
+    }
+
+    #[test]
+    fn updated_response_headers_respect_entry_size_limit() {
+        let mut state = create_cache_index("updated_response_headers_respect_entry_size_limit");
+
+        let request_headers = HeaderList::new();
+        let response_headers = headers(&[("ETag", "v1")]);
+
+        state.index.set_maximum_disk_cache_size(800);
+        create_entry_of_size(
+            &mut state.index,
+            1,
+            "https://example.com",
+            &request_headers,
+            &response_headers,
+            10,
+        )
+        .unwrap();
+
+        let small_response_headers = headers(&[("ETag", "v1"), ("X-Small", "x")]);
+        state
+            .index
+            .update_response_headers(
+                &key(1),
+                &NO_VARY_KEY,
+                &small_response_headers,
+                UnixDateTime::now(),
+                UnixDateTime::now(),
+            )
+            .unwrap();
+
+        let large_response_headers = headers(&[("ETag", "v1"), ("X-Large", &"x".repeat(200))]);
+        assert!(
+            state
+                .index
+                .update_response_headers(
+                    &key(1),
+                    &NO_VARY_KEY,
+                    &large_response_headers,
+                    UnixDateTime::now(),
+                    UnixDateTime::now()
+                )
+                .is_err()
+        );
+
+        let entry = state.index.find_entry(&key(1), &request_headers).unwrap();
+        assert!(!entry.response_headers.contains(b"X-Large"));
+    }
+
+    #[test]
+    fn updated_response_headers_record_the_times_of_the_revalidation() {
+        let mut state = create_cache_index("updated_response_headers_record_the_times_of_the_revalidation");
+
+        let request_headers = HeaderList::new();
+        let response_headers = headers(&[("ETag", "v1")]);
+        let stored_at = UnixDateTime::from_seconds_since_epoch(1000);
+        let revalidated_at = UnixDateTime::from_seconds_since_epoch(2000);
+        let answered_at = UnixDateTime::from_seconds_since_epoch(2001);
+
+        state
+            .index
+            .create_entry(
+                &key(1),
+                &NO_VARY_KEY,
+                "https://example.com",
+                &request_headers,
+                &response_headers,
+                10,
+                stored_at,
+                stored_at,
+            )
+            .unwrap();
+        state
+            .index
+            .update_response_headers(&key(1), &NO_VARY_KEY, &response_headers, revalidated_at, answered_at)
+            .unwrap();
+
+        let entry = state.index.find_entry(&key(1), &request_headers).unwrap();
+        assert_eq!(entry.request_time, revalidated_at);
+        assert_eq!(entry.response_time, answered_at);
+
+        let mut reloaded_index = state.reloaded_index();
+        let reloaded_entry = reloaded_index.find_entry(&key(1), &request_headers).unwrap();
+        assert_eq!(reloaded_entry.request_time, revalidated_at);
+        assert_eq!(reloaded_entry.response_time, answered_at);
+    }
+
+    #[test]
+    fn persisted_entries_are_found_before_they_are_looked_up() {
+        let mut state = create_cache_index("persisted_entries_are_found_before_they_are_looked_up");
+
+        let request_headers = HeaderList::new();
+        let response_headers = headers(&[("Cache-Control", "max-age=60")]);
+
+        create_entry_of_size(
+            &mut state.index,
+            1,
+            "https://example.com",
+            &request_headers,
+            &response_headers,
+            10,
+        )
+        .unwrap();
+
+        let mut reloaded_index = state.reloaded_index();
+        assert!(reloaded_index.has_entry(&key(1), &NO_VARY_KEY));
+
+        assert_eq!(
+            reloaded_index
+                .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+                .total,
+            10 + 25
+        );
+    }
+
+    #[test]
+    fn malformed_rows_are_dropped_when_the_index_is_opened() {
+        let mut state = create_cache_index("malformed_rows_are_dropped_when_the_index_is_opened");
+
+        let request_headers = HeaderList::new();
+        let response_headers = headers(&[("Cache-Control", "max-age=60")]);
+
+        for cache_key in 1..=5 {
+            create_entry_of_size(
+                &mut state.index,
+                cache_key,
+                "https://example.com",
+                &request_headers,
+                &response_headers,
+                10,
+            )
+            .unwrap();
+        }
+
+        for (cache_key, change) in [
+            (1, "request_headers = NULL"),
+            (2, "last_access_time = NULL"),
+            (3, "data_size = 9223372036854775807"),
+            (4, "response_time = 'late'"),
+        ] {
+            state
+                .database
+                .execute_raw(&format!(
+                    "UPDATE CacheIndex SET {change} WHERE cache_key = {};",
+                    key_literal(cache_key)
+                ))
+                .unwrap();
+        }
+
+        let mut reloaded_index = state.reloaded_index();
+        for cache_key in 1..=4 {
+            assert!(reloaded_index.find_entry(&key(cache_key), &request_headers).is_none());
+        }
+        assert!(reloaded_index.find_entry(&key(5), &request_headers).is_some());
+
+        assert_eq!(
+            reloaded_index
+                .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+                .total,
+            10 + 25
+        );
+
+        create_entry_of_size(
+            &mut reloaded_index,
+            6,
+            "https://example.com",
+            &request_headers,
+            &response_headers,
+            10,
+        )
+        .unwrap();
+        reloaded_index.set_maximum_disk_cache_size(40);
+        reloaded_index.remove_entries_exceeding_cache_limit(&mut |_, _| {});
+        assert!(
+            reloaded_index
+                .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+                .total
+                <= 40
+        );
+    }
+
+    #[test]
+    fn clearing_every_entry_does_not_depend_on_row_contents() {
+        let mut state = create_cache_index("clearing_every_entry_does_not_depend_on_row_contents");
+
+        let request_headers = HeaderList::new();
+        let response_headers = headers(&[("Cache-Control", "max-age=60")]);
+
+        for cache_key in 1..=2 {
+            create_entry_of_size(
+                &mut state.index,
+                cache_key,
+                "https://example.com",
+                &request_headers,
+                &response_headers,
+                10,
+            )
+            .unwrap();
+        }
+        state
+            .database
+            .execute_raw(&format!(
+                "UPDATE CacheIndex SET last_access_time = NULL WHERE cache_key = {};",
+                key_literal(1)
+            ))
+            .unwrap();
+
+        let mut removed_entries = Vec::new();
+        state
+            .index
+            .remove_entries_accessed_since(UnixDateTime::EARLIEST, &mut |cache_key, _| {
+                removed_entries.push(cache_key.bytes[31]);
+            });
+
+        assert_eq!(removed_entries.len(), 2);
+        assert!(state.index.find_entry(&key(1), &request_headers).is_none());
+        assert!(state.index.find_entry(&key(2), &request_headers).is_none());
+
+        let mut reloaded_index = state.reloaded_index();
+        assert!(reloaded_index.find_entry(&key(1), &request_headers).is_none());
+    }
+
+    #[test]
+    fn overflowing_cache_size_sums_do_not_abort() {
+        let mut state = create_cache_index("overflowing_cache_size_sums_do_not_abort");
+
+        let request_headers = HeaderList::new();
+        let response_headers = headers(&[("Cache-Control", "max-age=60")]);
+
+        create_entry_of_size(
+            &mut state.index,
+            1,
+            "https://example.com",
+            &request_headers,
+            &response_headers,
+            10,
+        )
+        .unwrap();
+        state
+            .database
+            .execute_raw(&format!(
+                "UPDATE CacheIndex SET data_size = 9223372036854775807, request_headers = x'', response_headers = x'' WHERE cache_key = {};",
+                key_literal(1)
+            ))
+            .unwrap();
+
+        create_entry_of_size(
+            &mut state.index,
+            2,
+            "https://example.com",
+            &request_headers,
+            &response_headers,
+            10,
+        )
+        .unwrap();
+        state.index.set_maximum_disk_cache_size(40);
+        state.index.remove_entries_exceeding_cache_limit(&mut |_, _| {});
+        let _ = state.index.estimate_cache_size_accessed_since(UnixDateTime::EARLIEST);
+    }
+
+    #[test]
+    fn stored_vary_wildcard_does_not_match() {
+        let mut state = create_cache_index("stored_vary_wildcard_does_not_match");
+
+        let request_headers = HeaderList::new();
+        let response_headers = headers(&[("Cache-Control", "max-age=60"), ("Vary", "*")]);
+
+        create_entry_of_size(
+            &mut state.index,
+            1,
+            "https://example.com",
+            &request_headers,
+            &response_headers,
+            10,
+        )
+        .unwrap();
+
+        let mut reloaded_index = state.reloaded_index();
+        assert!(reloaded_index.find_entry(&key(1), &request_headers).is_none());
+    }
+
+    #[test]
+    fn access_profile_and_eviction_by_last_access_time() {
+        let mut state = create_cache_index("access_profile_and_eviction_by_last_access_time");
+
+        let size_changes = Rc::new(Cell::new(0));
+        state.index.on_total_estimated_size_change = Some(Box::new({
+            let size_changes = Rc::clone(&size_changes);
+            move || size_changes.set(size_changes.get() + 1)
+        }));
+
+        let request_headers = HeaderList::new();
+        let response_headers = HeaderList::new();
+
+        for (cache_key, data_size) in [(1, 10), (2, 20), (3, 40)] {
+            create_entry_of_size(
+                &mut state.index,
+                cache_key,
+                &format!("https://example.com/{cache_key}"),
+                &request_headers,
+                &response_headers,
+                data_size,
+            )
+            .unwrap();
+        }
+        assert_eq!(size_changes.get(), 3);
+
+        // Entries 1 and 2 were last used in the same minute, entry 3 five minutes later.
+        for (cache_key, last_access_time) in [(1, 60_000), (2, 119_999), (3, 360_000)] {
+            state
+                .database
+                .execute_raw(&format!(
+                    "UPDATE CacheIndex SET last_access_time = {last_access_time} WHERE cache_key = {};",
+                    key_literal(cache_key)
+                ))
+                .unwrap();
+        }
+
+        let buckets = state.index.access_profile(Duration::from_seconds(60));
+        assert_eq!(
+            buckets,
+            [
+                CacheAccessBucket {
+                    last_access_time: UnixDateTime::from_milliseconds_since_epoch(360_000),
+                    size: 40
+                },
+                CacheAccessBucket {
+                    last_access_time: UnixDateTime::from_milliseconds_since_epoch(60_000),
+                    size: 30
+                },
+            ]
+        );
+
+        let mut removed_entries = Vec::new();
+        state.index.remove_entries_accessed_before(
+            UnixDateTime::from_milliseconds_since_epoch(360_000),
+            &mut |cache_key, _| removed_entries.push(cache_key.bytes[31]),
+        );
+        removed_entries.sort_unstable();
+        assert_eq!(removed_entries, [1, 2]);
+        assert_eq!(state.index.total_estimated_size(), 40);
+        assert!(size_changes.get() >= 5);
+        assert!(state.index.find_entry(&key(3), &request_headers).is_some());
+        assert!(state.index.find_entry(&key(1), &request_headers).is_none());
+    }
+}
+
+mod disk_cache {
+    use super::*;
+
+    #[derive(Default)]
+    struct TestCacheRequest {
+        unblocked_count: Cell<usize>,
+        activity: Cell<Option<Instant>>,
+    }
+
+    impl CacheRequest for TestCacheRequest {
+        fn is_revalidation_request(&self) -> bool {
+            false
+        }
+
+        fn notify_request_unblocked(&self) {
+            self.unblocked_count.set(self.unblocked_count.get() + 1);
+        }
+
+        fn last_activity_time(&self) -> Option<Instant> {
+            self.activity.get()
+        }
+    }
+
+    type DeferredFunctions = Rc<RefCell<Vec<Box<dyn FnOnce()>>>>;
+
+    struct TestDiskCache {
+        disk_cache: DiskCache,
+        deferred_functions: DeferredFunctions,
+        _cache_root: TemporaryDirectory,
+    }
+
+    impl TestDiskCache {
+        fn new(name: &str) -> Self {
+            let cache_root = TemporaryDirectory::new(name);
+            let deferred_functions = DeferredFunctions::default();
+            let disk_cache = DiskCache::create(Mode::Testing, &cache_root.path, {
+                let deferred_functions = Rc::clone(&deferred_functions);
+                move |function| deferred_functions.borrow_mut().push(function)
+            })
+            .unwrap()
+            .unwrap();
+
+            Self {
+                disk_cache,
+                deferred_functions,
+                _cache_root: cache_root,
+            }
+        }
+
+        fn run_deferred_functions(&self) {
+            let deferred_functions = std::mem::take(&mut *self.deferred_functions.borrow_mut());
+            for function in deferred_functions {
+                function();
+            }
+        }
+    }
+
+    impl std::ops::Deref for TestDiskCache {
+        type Target = DiskCache;
+
+        fn deref(&self) -> &DiskCache {
+            &self.disk_cache
+        }
+    }
+
+    fn create_request() -> (Rc<TestCacheRequest>, Rc<dyn CacheRequest>) {
+        let request = Rc::new(TestCacheRequest::default());
+        (Rc::clone(&request), request)
+    }
+
+    fn create_cacheable_request_headers() -> HeaderList {
+        headers(&[(TEST_CACHE_ENABLED_HEADER, "1")])
+    }
+
+    fn create_cacheable_response_headers() -> HeaderList {
+        headers(&[("Cache-Control", "max-age=60")])
+    }
+
+    fn partition(partition: &str) -> Vec<u16> {
+        partition.encode_utf16().collect()
+    }
+
+    fn test_partition() -> Vec<u16> {
+        partition("https://example.com https://example.com")
+    }
+
+    fn create_cache_entry_in_partition(
+        disk_cache: &DiskCache,
+        request: &Rc<dyn CacheRequest>,
+        partition: &[u16],
+        url: &str,
+        request_headers: &HeaderList,
+    ) -> CacheEntryWriter {
+        disk_cache
+            .create_entry(request, partition, url, b"GET", request_headers, UnixDateTime::now())
+            .expect("Cache entry was unexpectedly open")
+            .unwrap()
+    }
+
+    fn create_cache_entry(
+        disk_cache: &DiskCache,
+        request: &Rc<dyn CacheRequest>,
+        url: &str,
+        request_headers: &HeaderList,
+    ) -> CacheEntryWriter {
+        create_cache_entry_in_partition(disk_cache, request, &test_partition(), url, request_headers)
+    }
+
+    fn open_cache_entry_with_mode(
+        disk_cache: &DiskCache,
+        request: &Rc<dyn CacheRequest>,
+        url: &str,
+        request_headers: &HeaderList,
+        cache_mode: CacheMode,
+    ) -> Option<CacheEntryReader> {
+        disk_cache
+            .open_entry(
+                request,
+                &test_partition(),
+                url,
+                b"GET",
+                request_headers,
+                cache_mode,
+                OpenMode::Read,
+            )
+            .expect("Cache entry was unexpectedly open")
+    }
+
+    fn open_cache_entry(
+        disk_cache: &DiskCache,
+        request: &Rc<dyn CacheRequest>,
+        url: &str,
+        request_headers: &HeaderList,
+    ) -> Option<CacheEntryReader> {
+        open_cache_entry_with_mode(disk_cache, request, url, request_headers, CacheMode::Default)
+    }
+
+    fn store_cache_entry(
+        disk_cache: &DiskCache,
+        request: &Rc<dyn CacheRequest>,
+        url: &str,
+        request_headers: &HeaderList,
+        response_headers: &HeaderList,
+        body: &[u8],
+    ) {
+        let mut writer = create_cache_entry(disk_cache, request, url, request_headers);
+        writer
+            .write_status_and_reason(200, Some("OK"), request_headers, response_headers)
+            .unwrap();
+        writer.write_data(body).unwrap();
+        writer.flush(request_headers).unwrap();
+    }
+
+    fn read_body(body_file: &CacheEntryBodyFile) -> Vec<u8> {
+        let mut file = &body_file.file;
+        file.seek(SeekFrom::Start(body_file.offset)).unwrap();
+
+        let mut body = Vec::new();
+        file.take(body_file.size).read_to_end(&mut body).unwrap();
+        body
+    }
+
+    fn path_of_cache_entry(disk_cache: &DiskCache, url: &str) -> PathBuf {
+        let cache_key = create_cache_key(&test_partition(), url.as_bytes(), b"GET");
+        path_for_cache_entry(disk_cache.cache_directory(), &cache_key, &CacheDigest::default())
+    }
+
+    fn total_cache_size(disk_cache: &DiskCache) -> u64 {
+        disk_cache
+            .estimate_cache_size_accessed_since(UnixDateTime::EARLIEST)
+            .total
+    }
+
+    #[test]
+    fn no_cache_request_for_fresh_entry_without_validators_goes_to_the_network() {
+        let disk_cache = TestDiskCache::new("no_cache_request_for_fresh_entry_without_validators_goes_to_the_network");
+        let (_, request) = create_request();
+
+        let url = "https://example.com/resource";
+        let request_headers = create_cacheable_request_headers();
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            url,
+            &request_headers,
+            &create_cacheable_response_headers(),
+            b"hello",
+        );
+
+        assert!(open_cache_entry_with_mode(&disk_cache, &request, url, &request_headers, CacheMode::NoCache).is_none());
+
+        let validated_url = "https://example.com/validated";
+        let validated_response_headers = headers(&[("Cache-Control", "max-age=60"), ("ETag", "\"v1\"")]);
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            validated_url,
+            &request_headers,
+            &validated_response_headers,
+            b"hello",
+        );
+
+        let mut reader = open_cache_entry_with_mode(
+            &disk_cache,
+            &request,
+            validated_url,
+            &request_headers,
+            CacheMode::NoCache,
+        )
+        .unwrap();
+        assert_eq!(reader.revalidation_type(), RevalidationType::MustRevalidate);
+        reader.revalidation_failed();
+    }
+
+    #[test]
+    fn request_with_its_own_preconditions_does_not_revalidate_stored_response() {
+        let disk_cache = TestDiskCache::new("request_with_its_own_preconditions_does_not_revalidate_stored_response");
+        let (_, request) = create_request();
+
+        let url = "https://example.com/resource";
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = headers(&[("Cache-Control", "max-age=60"), ("ETag", "\"old\"")]);
+        store_cache_entry(&disk_cache, &request, url, &request_headers, &response_headers, b"old");
+
+        let conditional_request_headers =
+            headers(&[(TEST_CACHE_ENABLED_HEADER, "1"), ("If-None-Match", "\"current\"")]);
+        assert!(
+            open_cache_entry_with_mode(
+                &disk_cache,
+                &request,
+                url,
+                &conditional_request_headers,
+                CacheMode::NoCache
+            )
+            .is_none()
+        );
+
+        let mut writer = create_cache_entry(&disk_cache, &request, url, &conditional_request_headers);
+        let not_modified_headers = headers(&[("Cache-Control", "max-age=60"), ("ETag", "\"current\"")]);
+        assert!(
+            writer
+                .write_status_and_reason(
+                    304,
+                    Some("Not Modified"),
+                    &conditional_request_headers,
+                    &not_modified_headers
+                )
+                .is_err()
+        );
+
+        let reader = open_cache_entry(&disk_cache, &request, url, &request_headers).unwrap();
+        assert_eq!(reader.status_code(), 200);
+        assert_eq!(reader.reason_phrase(), Some("OK"));
+    }
+
+    #[test]
+    fn revalidation_that_outgrows_entry_size_limit_removes_entry() {
+        let disk_cache = TestDiskCache::new("revalidation_that_outgrows_entry_size_limit_removes_entry");
+        disk_cache.set_maximum_disk_cache_size(800);
+        let (_, request) = create_request();
+
+        let url = "https://example.com/resource";
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = headers(&[("Cache-Control", "no-cache"), ("ETag", "\"v1\"")]);
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            url,
+            &request_headers,
+            &response_headers,
+            b"hello",
+        );
+
+        let mut reader = open_cache_entry(&disk_cache, &request, url, &request_headers).unwrap();
+        assert_eq!(reader.revalidation_type(), RevalidationType::MustRevalidate);
+
+        reader.revalidation_succeeded(
+            &headers(&[("ETag", "\"v1\""), ("X-Large", &"x".repeat(200))]),
+            UnixDateTime::now(),
+            UnixDateTime::now(),
+        );
+        let _ = reader.take_body_file();
+
+        assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_none());
+    }
+
+    #[test]
+    fn writing_beyond_entry_size_limit_abandons_entry() {
+        let disk_cache = TestDiskCache::new("writing_beyond_entry_size_limit_abandons_entry");
+        disk_cache.set_maximum_disk_cache_size(800);
+        let (_, request) = create_request();
+
+        let url = "https://example.com/resource";
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = create_cacheable_response_headers();
+
+        let mut writer = create_cache_entry(&disk_cache, &request, url, &request_headers);
+        writer
+            .write_status_and_reason(200, Some("OK"), &request_headers, &response_headers)
+            .unwrap();
+        let chunk = [b'x'; 60];
+        writer.write_data(&chunk).unwrap();
+        assert!(writer.write_data(&chunk).is_err());
+
+        let mut replacement_writer = create_cache_entry(&disk_cache, &request, url, &request_headers);
+        replacement_writer.remove_incomplete_entry();
+
+        assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_none());
+    }
+
+    #[test]
+    fn fields_received_after_the_header_section_are_not_stored() {
+        let disk_cache = TestDiskCache::new("fields_received_after_the_header_section_are_not_stored");
+        let (_, request) = create_request();
+
+        let url = "https://example.com/resource";
+        let request_headers = create_cacheable_request_headers();
+        let mut response_headers = create_cacheable_response_headers();
+
+        let mut writer = create_cache_entry(&disk_cache, &request, url, &request_headers);
+        writer
+            .write_status_and_reason(200, Some("OK"), &request_headers, &response_headers)
+            .unwrap();
+        writer.write_data(b"hello").unwrap();
+
+        response_headers.append(Header::new("Vary", "*"));
+        response_headers.append(Header::new("X-Trailer", "value"));
+        writer.flush(&request_headers).unwrap();
+
+        let reader = open_cache_entry(&disk_cache, &request, url, &request_headers).unwrap();
+        assert!(!reader.response_headers().contains(b"Vary"));
+        assert!(!reader.response_headers().contains(b"X-Trailer"));
+    }
+
+    #[test]
+    fn unreadable_entry_is_removed() {
+        let disk_cache = TestDiskCache::new("unreadable_entry_is_removed");
+        let (_, request) = create_request();
+
+        let url = "https://example.com/script.js";
+        let request_headers = create_cacheable_request_headers();
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            url,
+            &request_headers,
+            &create_cacheable_response_headers(),
+            b"console.log('hello');",
+        );
+
+        let path = path_of_cache_entry(&disk_cache, url);
+        std::fs::write(&path, b"garbage").unwrap();
+
+        assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_none());
+        assert!(!path.exists());
+        assert_eq!(total_cache_size(&disk_cache), 0);
+    }
+
+    #[test]
+    fn entry_whose_body_prefix_is_truncated_is_removed() {
+        let disk_cache = TestDiskCache::new("entry_whose_body_prefix_is_truncated_is_removed");
+        let (_, request) = create_request();
+
+        let url = "https://example.com/script.js";
+        let request_headers = create_cacheable_request_headers();
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            url,
+            &request_headers,
+            &create_cacheable_response_headers(),
+            b"console.log('hello');",
+        );
+
+        let path = path_of_cache_entry(&disk_cache, url);
+        {
+            let contents = std::fs::read(&path).unwrap();
+            let body_offset = contents
+                .windows(b"console.log".len())
+                .position(|window| window == b"console.log")
+                .unwrap();
+            let file = File::options().write(true).open(&path).unwrap();
+            file.set_len(body_offset as u64 + 5).unwrap();
+        }
+
+        let mut reader = open_cache_entry(&disk_cache, &request, url, &request_headers).unwrap();
+        assert!(reader.read_body_prefix(1445).is_err());
+
+        assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_none());
+        assert!(!path.exists());
+        assert_eq!(total_cache_size(&disk_cache), 0);
+    }
+
+    #[test]
+    fn clearing_the_cache_removes_responses_still_being_written() {
+        let disk_cache = TestDiskCache::new("clearing_the_cache_removes_responses_still_being_written");
+        let (_, request) = create_request();
+
+        let url = "https://example.com/resource";
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = create_cacheable_response_headers();
+
+        let mut writer = create_cache_entry(&disk_cache, &request, url, &request_headers);
+        writer
+            .write_status_and_reason(200, Some("OK"), &request_headers, &response_headers)
+            .unwrap();
+        writer.write_data(b"hello").unwrap();
+
+        disk_cache.remove_entries_accessed_since(UnixDateTime::EARLIEST);
+
+        assert!(writer.flush(&request_headers).is_err());
+        assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_none());
+    }
+
+    #[test]
+    fn connection_specific_cache_policy_does_not_allow_storage() {
+        let disk_cache = TestDiskCache::new("connection_specific_cache_policy_does_not_allow_storage");
+        let (_, request) = create_request();
+
+        let url = "https://example.com/redirect";
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = headers(&[
+            ("Connection", "Cache-Control"),
+            ("Cache-Control", "max-age=3600"),
+            ("Location", "https://example.com/target"),
+        ]);
+
+        let mut writer = create_cache_entry(&disk_cache, &request, url, &request_headers);
+        assert!(
+            writer
+                .write_status_and_reason(302, Some("Found"), &request_headers, &response_headers)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn flush_returns_readable_body_file() {
+        let disk_cache = TestDiskCache::new("flush_returns_readable_body_file");
+        let (_, request) = create_request();
+
+        let url = "https://example.com/script.js";
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = create_cacheable_response_headers();
+
+        let mut writer = create_cache_entry(&disk_cache, &request, url, &request_headers);
+        writer
+            .write_status_and_reason(200, Some("OK"), &request_headers, &response_headers)
+            .unwrap();
+        writer.write_data(b"console.log('hello');").unwrap();
+
+        let body_file = writer.flush_and_take_body_file(&request_headers).unwrap();
+        assert_eq!(read_body(&body_file), b"console.log('hello');");
+    }
+
+    #[test]
+    fn replacing_cache_entry_keeps_existing_body_file_stable() {
+        let disk_cache = TestDiskCache::new("replacing_cache_entry_keeps_existing_body_file_stable");
+        let (_, request) = create_request();
+
+        let url = "https://example.com/script.js";
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = create_cacheable_response_headers();
+
+        let mut writer = create_cache_entry(&disk_cache, &request, url, &request_headers);
+        writer
+            .write_status_and_reason(200, Some("OK"), &request_headers, &response_headers)
+            .unwrap();
+        writer.write_data(b"console.log('old');").unwrap();
+
+        let old_body_file = writer.flush_and_take_body_file(&request_headers).unwrap();
+        assert_eq!(read_body(&old_body_file), b"console.log('old');");
+
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            url,
+            &request_headers,
+            &response_headers,
+            b"console.log('new');",
+        );
+
+        assert_eq!(read_body(&old_body_file), b"console.log('old');");
+    }
+
+    #[test]
+    fn cache_partitions_do_not_share_entries() {
+        let disk_cache = TestDiskCache::new("cache_partitions_do_not_share_entries");
+        let (_, request) = create_request();
+
+        let url = "https://cdn.example.net/library.js";
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = create_cacheable_response_headers();
+
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            url,
+            &request_headers,
+            &response_headers,
+            b"console.log('hello');",
+        );
+
+        for other_partition in [
+            "https://other.example https://example.com",
+            "https://example.com https://other.example",
+            "https://example.com https://example.com subframe",
+            "https://example.com https://example.com cross-site",
+        ] {
+            let reader = disk_cache.open_entry(
+                &request,
+                &partition(other_partition),
+                url,
+                b"GET",
+                &request_headers,
+                CacheMode::Default,
+                OpenMode::Read,
+            );
+            assert!(matches!(reader, Ok(None)));
+        }
+
+        assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_some());
+
+        disk_cache.remove_entries_accessed_since(UnixDateTime::EARLIEST);
+    }
+
+    fn open_stale_cache_entry(
+        disk_cache: &DiskCache,
+        request: &Rc<dyn CacheRequest>,
+        url: &str,
+        cache_control: &str,
+        age_in_seconds: &str,
+        cache_mode: CacheMode,
+    ) -> Option<CacheEntryReader> {
+        let request_headers = create_cacheable_request_headers();
+        let response_headers = headers(&[("Cache-Control", cache_control), ("ETag", "\"v1\"")]);
+        store_cache_entry(disk_cache, request, url, &request_headers, &response_headers, b"data");
+
+        let stale_request_headers = headers(&[
+            (TEST_CACHE_ENABLED_HEADER, "1"),
+            (TEST_CACHE_REQUEST_TIME_OFFSET, age_in_seconds),
+        ]);
+
+        open_cache_entry_with_mode(disk_cache, request, url, &stale_request_headers, cache_mode)
+    }
+
+    #[test]
+    fn must_revalidate_overrides_stale_while_revalidate() {
+        let disk_cache = TestDiskCache::new("must_revalidate_overrides_stale_while_revalidate");
+        let (_, request) = create_request();
+
+        let reader = open_stale_cache_entry(
+            &disk_cache,
+            &request,
+            "https://example.com/must-revalidate-and-swr",
+            "max-age=60, stale-while-revalidate=30, must-revalidate",
+            "70",
+            CacheMode::Default,
+        )
+        .unwrap();
+        assert_eq!(reader.revalidation_type(), RevalidationType::MustRevalidate);
+    }
+
+    #[test]
+    fn force_cache_reuses_stale_must_revalidate_entries() {
+        let disk_cache = TestDiskCache::new("force_cache_reuses_stale_must_revalidate_entries");
+        let (_, request) = create_request();
+
+        for (url, cache_mode) in [
+            ("https://example.com/force-cache", CacheMode::ForceCache),
+            ("https://example.com/only-if-cached", CacheMode::OnlyIfCached),
+        ] {
+            let reader = open_stale_cache_entry(
+                &disk_cache,
+                &request,
+                url,
+                "max-age=60, must-revalidate",
+                "120",
+                cache_mode,
+            )
+            .unwrap();
+            assert_eq!(reader.revalidation_type(), RevalidationType::None);
+        }
+    }
+
+    const URL_A: &str = "https://b.example/a15233b41c58b0cc";
+    const URL_B: &str = "https://a.example/3a0fafd1c5bfae49";
+
+    #[test]
+    fn different_resources_do_not_alias_responses() {
+        let disk_cache = TestDiskCache::new("different_resources_do_not_alias_responses");
+        let (_, request) = create_request();
+        let request_headers = create_cacheable_request_headers();
+        let mut response_a = create_cacheable_response_headers();
+        response_a.append(Header::new("X-Identity", "A"));
+        let mut response_b = create_cacheable_response_headers();
+        response_b.append(Header::new("X-Identity", "B"));
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            URL_A,
+            &request_headers,
+            &response_a,
+            b"response A",
+        );
+        assert!(open_cache_entry(&disk_cache, &request, URL_B, &request_headers).is_none());
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            URL_B,
+            &request_headers,
+            &response_b,
+            b"response B",
+        );
+        for (url, identity, expected) in [(URL_A, b"A", b"response A"), (URL_B, b"B", b"response B")] {
+            let mut reader = open_cache_entry(&disk_cache, &request, url, &request_headers).unwrap();
+            assert_eq!(reader.response_headers().get(b"X-Identity"), Some(identity.to_vec()));
+            let body_file = reader.take_body_file().unwrap();
+            assert_eq!(read_body(&body_file), expected);
+        }
+        disk_cache.invalidate(&test_partition(), URL_A);
+        assert!(open_cache_entry(&disk_cache, &request, URL_A, &request_headers).is_none());
+        assert!(open_cache_entry(&disk_cache, &request, URL_B, &request_headers).is_some());
+    }
+
+    #[test]
+    fn different_resources_do_not_share_writer_activity_or_locks() {
+        let disk_cache = TestDiskCache::new("different_resources_do_not_share_writer_activity_or_locks");
+        let (test_request_a, request_a) = create_request();
+        let (_, request_b) = create_request();
+        let request_headers = create_cacheable_request_headers();
+        let activity = Instant::now();
+        test_request_a.activity.set(Some(activity));
+        let mut writer_a = create_cache_entry(&disk_cache, &request_a, URL_A, &request_headers);
+        assert_eq!(
+            disk_cache.last_activity_time_of_open_entries(&test_partition(), URL_A, b"GET"),
+            Some(activity)
+        );
+        assert_eq!(
+            disk_cache.last_activity_time_of_open_entries(&test_partition(), URL_B, b"GET"),
+            None
+        );
+        // This helper fails if B is queued behind A.
+        let mut writer_b = create_cache_entry(&disk_cache, &request_b, URL_B, &request_headers);
+        writer_a
+            .write_status_and_reason(200, Some("OK"), &request_headers, &create_cacheable_response_headers())
+            .unwrap();
+        writer_b
+            .write_status_and_reason(200, Some("OK"), &request_headers, &create_cacheable_response_headers())
+            .unwrap();
+        disk_cache.invalidate(&test_partition(), URL_A);
+        assert!(writer_a.write_data(b"A").is_err());
+        writer_b.write_data(b"B").unwrap();
+        writer_b.flush(&create_cacheable_request_headers()).unwrap();
+        assert!(open_cache_entry(&disk_cache, &request_b, URL_B, &request_headers).is_some());
+    }
+
+    #[test]
+    fn waiters_are_resumed_only_when_their_exact_resource_closes() {
+        let disk_cache = TestDiskCache::new("waiters_are_resumed_only_when_their_exact_resource_closes");
+        let (_, holder_a) = create_request();
+        let (_, holder_b) = create_request();
+        let (test_waiter_a, waiter_a) = create_request();
+        let (test_waiter_b, waiter_b) = create_request();
+        let request_headers = create_cacheable_request_headers();
+        let mut writer_a = create_cache_entry(&disk_cache, &holder_a, URL_A, &request_headers);
+        let mut writer_b = create_cache_entry(&disk_cache, &holder_b, URL_B, &request_headers);
+        for (waiter, url) in [(&waiter_a, URL_A), (&waiter_b, URL_B)] {
+            let result = disk_cache.create_entry(
+                waiter,
+                &test_partition(),
+                url,
+                b"GET",
+                &request_headers,
+                UnixDateTime::now(),
+            );
+            assert!(matches!(result, Err(CacheHasOpenEntry)));
+        }
+        writer_a.remove_incomplete_entry();
+        assert_eq!(test_waiter_a.unblocked_count.get(), 0);
+        disk_cache.run_deferred_functions();
+        assert_eq!(test_waiter_a.unblocked_count.get(), 1);
+        assert_eq!(test_waiter_b.unblocked_count.get(), 0);
+        writer_b.remove_incomplete_entry();
+        disk_cache.run_deferred_functions();
+        assert_eq!(test_waiter_b.unblocked_count.get(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn body_is_sent_through_a_socket() {
+        use std::os::fd::AsFd;
+        use std::os::unix::net::UnixStream;
+
+        let disk_cache = TestDiskCache::new("body_is_sent_through_a_socket");
+        let (_, request) = create_request();
+
+        let url = "https://example.com/resource";
+        let request_headers = create_cacheable_request_headers();
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            url,
+            &request_headers,
+            &create_cacheable_response_headers(),
+            b"hello",
+        );
+
+        let (sender, mut receiver) = UnixStream::pair().unwrap();
+        let mut reader = open_cache_entry(&disk_cache, &request, url, &request_headers).unwrap();
+        assert_eq!(
+            reader.send_without_blocking(sender.as_fd()),
+            SendProgress::Complete { bytes_sent: 5 }
+        );
+        drop(sender);
+
+        let mut body = Vec::new();
+        receiver.read_to_end(&mut body).unwrap();
+        assert_eq!(body, b"hello");
+
+        // The entry is closed, so nothing waits for it.
+        let writer = disk_cache.create_entry(
+            &request,
+            &test_partition(),
+            url,
+            b"GET",
+            &request_headers,
+            UnixDateTime::now(),
+        );
+        assert!(matches!(writer, Ok(Some(_))));
+    }
+
+    fn rewrite_cache_header(path: &Path, change: impl FnOnce(&mut CacheHeader, &mut File)) {
+        let mut file = File::options().read(true).write(true).open(path).unwrap();
+        let mut header = CacheHeader::read_from_stream(&mut file).unwrap();
+        file.seek(SeekFrom::Start(0)).unwrap();
+        change(&mut header, &mut file);
+    }
+
+    #[test]
+    fn cache_file_for_another_url_is_not_served() {
+        let disk_cache = TestDiskCache::new("cache_file_for_another_url_is_not_served");
+        let url = "https://example.com/a";
+        let other_url = "https://example.com/b";
+        let request_headers = create_cacheable_request_headers();
+        let (_, request) = create_request();
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            url,
+            &request_headers,
+            &create_cacheable_response_headers(),
+            b"body",
+        );
+        let path = path_of_cache_entry(&disk_cache, url);
+        rewrite_cache_header(&path, |header, file| {
+            header.url_hash = string_hash(other_url.as_bytes());
+            header.write_to_stream(file).unwrap();
+            file.write_all(other_url.as_bytes()).unwrap();
+        });
+        assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_none());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn cache_file_for_another_key_is_not_served() {
+        let disk_cache = TestDiskCache::new("cache_file_for_another_key_is_not_served");
+        let url = "https://example.com/a";
+        let request_headers = create_cacheable_request_headers();
+        let (_, request) = create_request();
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            url,
+            &request_headers,
+            &create_cacheable_response_headers(),
+            b"body",
+        );
+        let path = path_of_cache_entry(&disk_cache, url);
+        rewrite_cache_header(&path, |header, file| {
+            header.vary_key.bytes[31] ^= 1;
+            header.write_to_stream(file).unwrap();
+        });
+        assert!(open_cache_entry(&disk_cache, &request, url, &request_headers).is_none());
+        assert!(!path.exists());
+    }
+
+    // NB: Caches that are on disk already have this format, so a change to it has to come with a new cache version.
+    #[test]
+    fn entry_file_has_the_stored_format() {
+        let disk_cache = TestDiskCache::new("entry_file_has_the_stored_format");
+        let url = "https://example.com/a";
+        let request_headers = create_cacheable_request_headers();
+        let (_, request) = create_request();
+        store_cache_entry(
+            &disk_cache,
+            &request,
+            url,
+            &request_headers,
+            &create_cacheable_response_headers(),
+            b"body",
+        );
+
+        let cache_key = create_cache_key(&test_partition(), url.as_bytes(), b"GET");
+        let contents = std::fs::read(path_of_cache_entry(&disk_cache, url)).unwrap();
+
+        let mut expected = Vec::new();
+        expected.extend_from_slice(&0xcafe_f00d_u32.to_ne_bytes());
+        expected.extend_from_slice(&1u32.to_ne_bytes());
+        expected.extend_from_slice(&cache_key.bytes);
+        expected.extend_from_slice(&[0; 32]);
+        expected.extend_from_slice(&(url.len() as u32).to_ne_bytes());
+        expected.extend_from_slice(&string_hash(url.as_bytes()).to_ne_bytes());
+        expected.extend_from_slice(&200u32.to_ne_bytes());
+        expected.extend_from_slice(&2u32.to_ne_bytes());
+        expected.extend_from_slice(&string_hash(b"OK").to_ne_bytes());
+        assert_eq!(expected.len() as u64, CacheHeader::STORED_SIZE);
+        let header = CacheHeader::read_from_stream(&mut expected.as_slice()).unwrap();
+        expected.extend_from_slice(url.as_bytes());
+        expected.extend_from_slice(b"OK");
+        expected.extend_from_slice(b"body");
+        expected.extend_from_slice(&4u64.to_ne_bytes());
+        expected.extend_from_slice(&header.hash().to_ne_bytes());
+        assert_eq!(contents, expected);
+
+        // NB: These are the hashes that AK gives.
+        assert_eq!(string_hash(b""), 0);
+        assert_eq!(string_hash(b"OK"), 0x798a_99c4);
+    }
+}

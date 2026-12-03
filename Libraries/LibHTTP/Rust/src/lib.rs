@@ -17,6 +17,8 @@ mod rust_panic;
 
 pub mod cache;
 pub mod cookie;
+#[cfg(feature = "disk-cache")]
+pub mod disk_cache;
 #[cfg(feature = "cpp")]
 pub mod ffi;
 pub mod header;

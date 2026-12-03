@@ -9,6 +9,7 @@ crate-type = ["rlib", "staticlib"]
 [dependencies]
 ak = { path = "../../../AK/Rust" }
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
+libc = { version = "0.2", optional = true }
 libcrypto_rust = { path = "../../LibCrypto/Rust", optional = true }
 rustc-demangle = { version = "0.1", optional = true }
 
@@ -19,6 +20,9 @@ allocator = ["dep:ladybird_allocator"]
 cpp = ["dep:rustc-demangle", "disk-cache-keys"]
 # The digests that key the disk cache. They call OpenSSL through libcrypto_rust, which leaves linking it to its users.
 disk-cache-keys = ["dep:libcrypto_rust"]
+# The disk cache. It calls SQLite, and leaves linking it to its users. The unit tests link it themselves; see the build
+# script.
+disk-cache = ["disk-cache-keys", "dep:libc"]
 
 [dev-dependencies]
 libcrypto_rust = { path = "../../LibCrypto/Rust", features = ["link-openssl"] }
