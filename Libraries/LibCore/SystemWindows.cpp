@@ -336,6 +336,73 @@ ErrorOr<Array<Handle, 2>> duplex_pipe()
     return Array<Handle, 2> { Handle::adopt(server, Handle::IO::Overlapped), Handle::adopt(client, Handle::IO::Overlapped) };
 }
 
+extern "C" NTSTATUS NTAPI NtCreateNamedPipeFile(PHANDLE, ULONG, POBJECT_ATTRIBUTES, PIO_STATUS_BLOCK, ULONG, ULONG, ULONG, ULONG, ULONG, ULONG, ULONG, ULONG, ULONG, PLARGE_INTEGER);
+
+#ifndef FILE_PIPE_BYTE_STREAM_TYPE
+#    define FILE_PIPE_BYTE_STREAM_TYPE 0x00000000
+#endif
+#ifndef FILE_PIPE_BYTE_STREAM_MODE
+#    define FILE_PIPE_BYTE_STREAM_MODE 0x00000000
+#endif
+#ifndef FILE_PIPE_QUEUE_OPERATION
+#    define FILE_PIPE_QUEUE_OPERATION 0x00000000
+#endif
+
+static ErrorOr<HANDLE> named_pipe_root()
+{
+    struct Root {
+        HANDLE handle { nullptr };
+        NTSTATUS status { STATUS_SUCCESS };
+    };
+    static Root const s_root = [] {
+        static constexpr wchar_t root_name[] = L"\\Device\\NamedPipe\\";
+        UNICODE_STRING name {
+            .Length = sizeof(root_name) - sizeof(wchar_t),
+            .MaximumLength = sizeof(root_name),
+            .Buffer = const_cast<PWSTR>(root_name),
+        };
+        OBJECT_ATTRIBUTES attributes {};
+        InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, nullptr, nullptr);
+        IO_STATUS_BLOCK io_status {};
+        Root root;
+        root.status = NtOpenFile(&root.handle, GENERIC_READ | SYNCHRONIZE, &attributes, &io_status, FILE_SHARE_READ | FILE_SHARE_WRITE, 0);
+        return root;
+    }();
+    if (!NT_SUCCESS(s_root.status))
+        return Error::from_windows_error(RtlNtStatusToDosError(s_root.status));
+    return s_root.handle;
+}
+
+ErrorOr<Array<Handle, 2>> unnamed_pipe(PipeDirection direction, size_t buffer_size)
+{
+    auto* root = TRY(named_pipe_root());
+    auto quota = static_cast<ULONG>(min(buffer_size, static_cast<size_t>(NumericLimits<ULONG>::max())));
+    bool is_duplex = direction == PipeDirection::Duplex;
+
+    UNICODE_STRING no_name {};
+    OBJECT_ATTRIBUTES attributes {};
+    InitializeObjectAttributes(&attributes, &no_name, OBJ_CASE_INSENSITIVE, root, nullptr);
+    IO_STATUS_BLOCK io_status {};
+    LARGE_INTEGER default_timeout { .QuadPart = -120 * 10'000'000LL };
+
+    HANDLE server = nullptr;
+    ULONG server_access = is_duplex ? GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE : GENERIC_WRITE | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+    ULONG server_share = is_duplex ? FILE_SHARE_READ | FILE_SHARE_WRITE : FILE_SHARE_READ;
+    auto status = NtCreateNamedPipeFile(&server, server_access, &attributes, &io_status, server_share, FILE_CREATE, 0, FILE_PIPE_BYTE_STREAM_TYPE, FILE_PIPE_BYTE_STREAM_MODE, FILE_PIPE_QUEUE_OPERATION, 1, is_duplex ? quota : 0, quota, &default_timeout);
+    if (!NT_SUCCESS(status))
+        return Error::from_windows_error(RtlNtStatusToDosError(status));
+    auto server_end = Handle::adopt(server, Handle::IO::Overlapped);
+
+    InitializeObjectAttributes(&attributes, &no_name, OBJ_CASE_INSENSITIVE, server, nullptr);
+    HANDLE client = nullptr;
+    ULONG client_access = is_duplex ? GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE : GENERIC_READ | FILE_WRITE_ATTRIBUTES | SYNCHRONIZE;
+    status = NtOpenFile(&client, client_access, &attributes, &io_status, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_NON_DIRECTORY_FILE);
+    if (!NT_SUCCESS(status))
+        return Error::from_windows_error(RtlNtStatusToDosError(status));
+
+    return Array<Handle, 2> { Handle::adopt(client, Handle::IO::Overlapped), move(server_end) };
+}
+
 ErrorOr<void> sleep_ms(u32 milliseconds)
 {
     Sleep(milliseconds);
