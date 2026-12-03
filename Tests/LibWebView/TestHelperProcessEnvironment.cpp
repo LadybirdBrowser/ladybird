@@ -5,6 +5,7 @@
  */
 
 #include <LibCore/Environment.h>
+#include <LibCore/InheritedHandles.h>
 #include <LibTest/TestCase.h>
 #include <LibWebView/Process.h>
 
@@ -93,7 +94,7 @@ TEST_CASE(helper_environment_keeps_what_the_system_reads_on_windows)
     MUST(Core::Environment::set("ladybird_lowercase_switch"sv, "1"sv, Core::Environment::Overwrite::Yes));
     MUST(Core::Environment::set("userprofile"sv, "C:\\Users\\test"sv, Core::Environment::Overwrite::Yes));
     // The Browser tells each helper where its own connections are, so one helper's are not another's to see.
-    MUST(Core::Environment::set("SOCKET_TAKEOVER"sv, "ipc:4;handle-broker:8"sv, Core::Environment::Overwrite::Yes));
+    MUST(Core::Environment::set(Core::inherited_handles_environment_variable, "ipc:overlapped:4;handle-broker:overlapped:8"sv, Core::Environment::Overwrite::Yes));
 
     auto has_variable = [](Vector<ByteString> const& environment, StringView name, StringView value) {
         for (auto const& entry : environment) {
@@ -111,7 +112,7 @@ TEST_CASE(helper_environment_keeps_what_the_system_reads_on_windows)
         EXPECT(has_variable(environment, "SystemRoot"sv, "C:\\Windows"sv));
         EXPECT(has_variable(environment, "LADYBIRD_LOWERCASE_SWITCH"sv, "1"sv));
         EXPECT(has_variable(environment, "USERPROFILE"sv, "C:\\Users\\test"sv));
-        EXPECT(!has_variable(environment, "SOCKET_TAKEOVER"sv, "ipc:4;handle-broker:8"sv));
+        EXPECT(!has_variable(environment, Core::inherited_handles_environment_variable, "ipc:overlapped:4;handle-broker:overlapped:8"sv));
     }
 }
 #endif
