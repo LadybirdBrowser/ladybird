@@ -1,0 +1,66 @@
+get href: SecurityError
+get origin: SecurityError
+get protocol: SecurityError
+get host: SecurityError
+get hostname: SecurityError
+get port: SecurityError
+get pathname: SecurityError
+get search: SecurityError
+get hash: SecurityError
+get ancestorOrigins: SecurityError
+set protocol to a string: SecurityError
+set protocol to an object: SecurityError
+set protocol to a symbol: SecurityError
+set host to a string: SecurityError
+set host to an object: SecurityError
+set host to a symbol: SecurityError
+set hostname to a string: SecurityError
+set hostname to an object: SecurityError
+set hostname to a symbol: SecurityError
+set port to a string: SecurityError
+set port to an object: SecurityError
+set port to a symbol: SecurityError
+set pathname to a string: SecurityError
+set pathname to an object: SecurityError
+set pathname to a symbol: SecurityError
+set search to a string: SecurityError
+set search to an object: SecurityError
+set search to a symbol: SecurityError
+set hash to a string: SecurityError
+set hash to an object: SecurityError
+set hash to a symbol: SecurityError
+call assign without arguments: SecurityError
+call assign with an object: SecurityError
+call assign with a symbol: SecurityError
+call reload without arguments: SecurityError
+call reload with an object: SecurityError
+call reload with a symbol: SecurityError
+call toString without arguments: SecurityError
+call toString with an object: SecurityError
+call toString with a symbol: SecurityError
+conversions: 0
+set href to a symbol: TypeError
+call replace without arguments: TypeError
+call replace with a symbol: TypeError
+cross-origin replace: replace, 1
+cross-origin href: set href, 1, undefined
+call assign on a plain object: TypeError
+call assign on undefined: TypeError
+call replace on a plain object: TypeError
+call replace on undefined: TypeError
+call reload on a plain object: TypeError
+call reload on undefined: TypeError
+call toString on a plain object: TypeError
+call toString on undefined: TypeError
+get href on a plain object: TypeError
+set href on a plain object: TypeError
+href, origin, protocol, host, hostname, port, pathname, search, hash, ancestorOrigins, assign, replace, reload, toString, valueOf
+href: enumerable true, configurable false, writable undefined, get href 0, set href 1
+origin: enumerable true, configurable false, writable undefined, get origin 0
+ancestorOrigins: enumerable true, configurable false, writable undefined, get ancestorOrigins 0
+assign: enumerable true, configurable false, writable false, assign 1
+replace: enumerable true, configurable false, writable false, replace 1
+reload: enumerable true, configurable false, writable false, reload 0
+toString: enumerable true, configurable false, writable false, toString 0
+ancestorOrigins is the same object: true
+toString returns href: true

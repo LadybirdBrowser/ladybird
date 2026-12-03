@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame" sandbox srcdoc="<p>sandboxed</p>"></iframe>
+<script>
+    function attempt(description, steps) {
+        try {
+            const result = steps();
+            println(`${description}: ${result === undefined ? "undefined" : typeof result}`);
+        } catch (error) {
+            println(`${description}: ${error.name}`);
+        }
+    }
+
+    promiseTest(async () => {
+        // NB: The load event of the window waits for the iframe to load.
+        await new Promise(resolve => window.addEventListener("load", resolve));
+
+        // The sandboxed document has an opaque origin, so its Location fails the security check.
+        const other = frame.contentWindow.location;
+        const descriptor = name => Object.getOwnPropertyDescriptor(location, name);
+        let conversions = 0;
+        const object = {
+            toString() {
+                conversions++;
+                return "x";
+            },
+        };
+
+        for (const name of ["href", "origin", "protocol", "host", "hostname", "port", "pathname", "search", "hash", "ancestorOrigins"])
+            attempt(`get ${name}`, () => descriptor(name).get.call(other));
+        for (const name of ["protocol", "host", "hostname", "port", "pathname", "search", "hash"]) {
+            attempt(`set ${name} to a string`, () => descriptor(name).set.call(other, "x"));
+            attempt(`set ${name} to an object`, () => descriptor(name).set.call(other, object));
+            attempt(`set ${name} to a symbol`, () => descriptor(name).set.call(other, Symbol()));
+        }
+        for (const name of ["assign", "reload", "toString"]) {
+            attempt(`call ${name} without arguments`, () => descriptor(name).value.call(other));
+            attempt(`call ${name} with an object`, () => descriptor(name).value.call(other, object));
+            attempt(`call ${name} with a symbol`, () => descriptor(name).value.call(other, Symbol()));
+        }
+        println(`conversions: ${conversions}`);
+
+        // Members that cross-origin access allows.
+        attempt("set href to a symbol", () => descriptor("href").set.call(other, Symbol()));
+        attempt("call replace without arguments", () => descriptor("replace").value.call(other));
+        attempt("call replace with a symbol", () => descriptor("replace").value.call(other, Symbol()));
+        const crossOriginReplace = Object.getOwnPropertyDescriptor(other, "replace").value;
+        println(`cross-origin replace: ${crossOriginReplace.name}, ${crossOriginReplace.length}`);
+        const crossOriginHref = Object.getOwnPropertyDescriptor(other, "href");
+        println(`cross-origin href: ${crossOriginHref.set.name}, ${crossOriginHref.set.length}, ${crossOriginHref.get}`);
+
+        // This values that are no Location objects.
+        for (const name of ["assign", "replace", "reload", "toString"]) {
+            attempt(`call ${name} on a plain object`, () => descriptor(name).value.call({}, "x"));
+            attempt(`call ${name} on undefined`, () => descriptor(name).value.call(undefined, "x"));
+        }
+        attempt("get href on a plain object", () => descriptor("href").get.call({}));
+        attempt("set href on a plain object", () => descriptor("href").set.call({}, "x"));
+
+        // The unforgeable members of the Location object itself.
+        println(Object.getOwnPropertyNames(location).join(", "));
+        for (const name of ["href", "origin", "ancestorOrigins", "assign", "replace", "reload", "toString"]) {
+            const { enumerable, configurable, writable, value, get, set } = descriptor(name);
+            const functions = [value, get, set].filter(Boolean).map(f => `${f.name} ${f.length}`).join(", ");
+            println(`${name}: enumerable ${enumerable}, configurable ${configurable}, writable ${writable}, ${functions}`);
+        }
+        println(`ancestorOrigins is the same object: ${location.ancestorOrigins === location.ancestorOrigins}`);
+        println(`toString returns href: ${String(location) === location.href}`);
+    });
+</script>
