@@ -1,5 +1,5 @@
 // https://drafts.csswg.org/filter-effects-1/#InterfaceSVGFEMergeNodeElement
 [Exposed=Window]
 interface SVGFEMergeNodeElement : SVGElement {
-    readonly attribute SVGAnimatedString in1;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedString in1;
 };

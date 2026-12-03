@@ -18,6 +18,7 @@ from Generators.libweb_bindings import namespaces
 from Generators.libweb_bindings import operations
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
+from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
 from Generators.libweb_bindings.cpp_types import implementation_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
@@ -27,6 +28,8 @@ from Generators.libweb_bindings.rust_event_handlers import DEFINE_EVENT_HANDLER_
 from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
 from Generators.libweb_bindings.rust_reflection import DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
+from Generators.libweb_bindings.rust_types import cpp_getter_attributes
+from Generators.libweb_bindings.rust_types import cpp_getter_export
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
 from Generators.libweb_bindings.rust_types import wrapper_host_class_checks_this
@@ -108,6 +111,37 @@ JSHostClass const* const {symbol} = &{wrapper_host_class_name(interface)};
 
 """
         )
+
+
+def write_cpp_getter_export(
+    out: TextIO, context: GenerationContext, includes: GeneratedIncludes, interface: Interface
+) -> None:
+    """The export through which the Rust bindings of the [CppGetter] attributes of a node interface get the objects that
+    their C++ getters return, by the number of the attribute among them."""
+    attributes = cpp_getter_attributes(interface)
+    if not attributes:
+        return
+    includes.add("LibWeb/Bindings/RustInterface.h")
+    for attribute in attributes:
+        includes.add(implementation_header_for_interface(context.interfaces[attribute.type.name]))
+    export = cpp_getter_export(interface)
+    cases = "".join(
+        f"    case {number}:\n        return implementation.{idl_implementation_cpp_name(attribute)}().ptr();\n"
+        for number, attribute in enumerate(attributes)
+    )
+    out.write(
+        f"""// NB: The Rust bindings of the [CppGetter] attributes of {interface.name} get their objects here.
+extern "C" RustInterfaceCell* {export}(DOM::Node*, u8 attribute);
+RustInterfaceCell* {export}(DOM::Node* node, u8 attribute)
+{{
+    auto& implementation = static_cast<{fully_qualified_name_for_interface(interface)}&>(*node);
+    switch (attribute) {{
+{cases}    }}
+    VERIFY_NOT_REACHED();
+}}
+
+"""
+    )
 
 
 def write_create_wrapper_function(out: TextIO, context: GenerationContext, interface: Interface) -> None:
@@ -367,6 +401,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::constr
                 f'extern "C" void {rust_member_definition_entry_point(interface, member)}(void* vm, void* realm, void* prototype);\n'
             )
         out.write("\n")
+        write_cpp_getter_export(out, context, includes, interface)
 
     out.write(f"""void {interface.prototype_class}::initialize(JS::Realm& realm, JS::Object& object)
 {{

@@ -1,7 +1,7 @@
 // https://svgwg.org/svg2-draft/single-page.html#shapes-InterfaceSVGCircleElement
 [Exposed=Window]
 interface SVGCircleElement : SVGGeometryElement {
-    [SameObject] readonly attribute SVGAnimatedLength cx;
-    [SameObject] readonly attribute SVGAnimatedLength cy;
-    [SameObject] readonly attribute SVGAnimatedLength r;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength cx;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength cy;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength r;
 };

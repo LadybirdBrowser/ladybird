@@ -9,9 +9,9 @@ interface SVGFEColorMatrixElement : SVGElement {
     const unsigned short SVG_FECOLORMATRIX_TYPE_HUEROTATE = 3;
     const unsigned short SVG_FECOLORMATRIX_TYPE_LUMINANCETOALPHA = 4;
 
-    readonly attribute SVGAnimatedString in1;
-    readonly attribute SVGAnimatedEnumeration type;
-    readonly attribute SVGAnimatedNumberList values;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedString in1;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration type;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumberList values;
 };
 
 SVGFEColorMatrixElement includes SVGFilterPrimitiveStandardAttributes;

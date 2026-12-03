@@ -7,10 +7,10 @@ interface SVGFEMorphologyElement : SVGElement {
     const unsigned short SVG_MORPHOLOGY_OPERATOR_ERODE = 1;
     const unsigned short SVG_MORPHOLOGY_OPERATOR_DILATE = 2;
 
-    readonly attribute SVGAnimatedString in1;
-    [ImplementedAs=operator_for_bindings] readonly attribute SVGAnimatedEnumeration operator;
-    readonly attribute SVGAnimatedNumber radiusX;
-    readonly attribute SVGAnimatedNumber radiusY;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedString in1;
+    [ImplementedAs=operator_for_bindings, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration operator;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber radiusX;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber radiusY;
 };
 
 SVGFEMorphologyElement includes SVGFilterPrimitiveStandardAttributes;

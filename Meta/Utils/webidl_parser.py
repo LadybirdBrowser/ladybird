@@ -25,6 +25,8 @@ ALLOWED_EXTENDED_ATTRIBUTES = frozenset(
         "CachedAccessor",
         "CachedAttribute",
         "Clamp",
+        # The Rust getter of an attribute returns the object that its C++ getter returns.
+        "CppGetter",
         "CreatesPromise",
         "Default",
         "DefinesAsyncIteratorReturn",

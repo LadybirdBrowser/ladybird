@@ -1,12 +1,12 @@
 // https://drafts.fxtf.org/filter-effects/#InterfaceSVGFilterElement
 [Exposed=Window]
 interface SVGFilterElement : SVGElement {
-    readonly attribute SVGAnimatedEnumeration filterUnits;
-    readonly attribute SVGAnimatedEnumeration primitiveUnits;
-    readonly attribute SVGAnimatedLength x;
-    readonly attribute SVGAnimatedLength y;
-    readonly attribute SVGAnimatedLength width;
-    readonly attribute SVGAnimatedLength height;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration filterUnits;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration primitiveUnits;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength x;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength y;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength width;
+    [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength height;
 };
 
 SVGFilterElement includes SVGURIReference;

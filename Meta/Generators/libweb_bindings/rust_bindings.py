@@ -67,11 +67,14 @@ from Generators.libweb_bindings.rust_to_js_value import write_union_to_js
 from Generators.libweb_bindings.rust_types import CPP_PARENT_INTERFACES
 from Generators.libweb_bindings.rust_types import UnsupportedByRustBindings
 from Generators.libweb_bindings.rust_types import cpp_ancestor
+from Generators.libweb_bindings.rust_types import cpp_getter_attributes
+from Generators.libweb_bindings.rust_types import cpp_getter_export
 from Generators.libweb_bindings.rust_types import cpp_interface_name_constant
 from Generators.libweb_bindings.rust_types import dom_node_handles
 from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
 from Generators.libweb_bindings.rust_types import holds_cells
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
+from Generators.libweb_bindings.rust_types import is_cpp_getter
 from Generators.libweb_bindings.rust_types import is_dom_node_handle_union
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_promise_type
@@ -868,6 +871,8 @@ def implementation_method_signatures(
         )
     for attribute in members.attributes:
         what = f"{interface.name}.{attribute.attribute.name}"
+        if is_cpp_getter(attribute.attribute):
+            continue
         if attribute.event_type is not None:
             # NB: The bindings get and set an event handler on the EventTarget that the object owns, unless the IDL
             #     names the method of the setter.
@@ -1385,6 +1390,8 @@ def write_rust_attributes(
         call = f"Implementation::{attribute.getter_method}(&implementation, &mut cx)"
         if attribute.attribute.inherit:
             call = inherited_attribute_getter_call(context, interface, attribute)
+        if is_cpp_getter(attribute.attribute):
+            call = cpp_getter_call(context, interface, attribute)
         this_check = f'{this_function(interface, name, "getter", converts_arguments=False)}(vm, "{name}", SecurityCheckType::Getter)?'
         if is_promise_type(attribute.attribute.type) and not attribute.attribute.type.nullable:
             # https://webidl.spec.whatwg.org/#dfn-attribute-getter
@@ -1397,7 +1404,7 @@ def write_rust_attributes(
                 return Ok(Value::from_object(create_rejected_promise(vm, realm, throw.value()).promise()));
             }}
         }}"""
-        receiver = "(implementation, mut cx)"
+        receiver = "(implementation, cx)" if is_cpp_getter(attribute.attribute) else "(implementation, mut cx)"
         caller_realm_context = ""
         if "NeedsCallerRealm" in attribute.attribute.extended_attributes:
             receiver = "(implementation, _)"
@@ -1420,6 +1427,37 @@ def write_rust_attributes(
             write_rust_replaceable_setter(out, attribute, implementation_is_rust_interface)
         elif attribute.is_legacy_lenient_setter:
             write_rust_legacy_lenient_setter(out, attribute, implementation_is_rust_interface)
+
+
+def cpp_getter_call(context: GenerationContext, interface: Interface, attribute: RustAttribute) -> str:
+    """The call of a [CppGetter] getter, which gets the object that the attribute's C++ getter returns through the
+    export of the C++ bindings, see is_cpp_getter()."""
+    type_interface = context.interfaces.get(attribute.attribute.type.name)
+    # NB: The bindings write the members of an interface implemented in C++ from the interface with only its Rust
+    #     members, which inherits from nothing.
+    interface = context.interfaces[interface.name]
+    if node_class_name(interface, context) is None or not is_implemented_in_rust(type_interface):
+        raise UnsupportedByRustBindings(
+            f"{interface.path}: {interface.name}.{attribute.attribute.name} is [CppGetter], which only an attribute of "
+            "a node interface whose type is an interface implemented in Rust can be"
+        )
+    assert type_interface is not None
+    # NB: The number of the attribute among the [CppGetter] attributes of the interface, which the export switches on.
+    number = [other.name for other in cpp_getter_attributes(interface)].index(attribute.attribute.name)
+    export = cpp_getter_export(interface)
+    return f"""{{
+            unsafe extern "C" {{
+                fn {export}(node: *mut core::ffi::c_void, attribute: u8) -> *mut core::ffi::c_void;
+            }}
+            // SAFETY: The node is a live node of the interface, and LibWeb returns the live cell of the object that the
+            //         C++ getter returns, which the node keeps alive.
+            crate::bindings::WebIdlResult::Ok(unsafe {{
+                crate::bindings::interface::cell_from_abi::<{rust_interface_path(type_interface)}>({export}(
+                    implementation.as_ptr(),
+                    {number},
+                ))
+            }})
+        }}"""
 
 
 def write_rust_interface(
@@ -3126,14 +3164,24 @@ def write_rust_members_of_cpp_interface_with_handles(
         Ok((node, CallContext::new(vm, realm)))
     }}
 """
-    out.write(
-        f"""
-/// The bindings of the members of {interface.name} that are implemented in Rust, which call these functions of
+    if any(not is_cpp_getter(attribute.attribute) for attribute in members.attributes) or (
+        members.operation_sets or members.stringifier is not None
+    ):
+        header = f"""/// The bindings of the members of {interface.name} that are implemented in Rust, which call these functions of
 /// {implementation}:
 {method_documentation}pub(crate) mod {rust_module_name(interface)} {{
 {RUST_BINDINGS_IMPORTS}
     use {implementation} as Implementation;
-
+"""
+    else:
+        header = f"""/// The bindings of the members of {interface.name} that are implemented in Rust, whose getters return the objects
+/// that their C++ getters return.
+pub(crate) mod {rust_module_name(interface)} {{
+{RUST_BINDINGS_IMPORTS}
+"""
+    out.write(
+        f"""
+{header}
 {this_implementation}"""
     )
     write_rust_attributes(
