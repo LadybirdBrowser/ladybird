@@ -1,9 +1,9 @@
 // https://w3c.github.io/uievents/#idl-focusevent
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface FocusEvent : UIEvent {
 
     constructor(DOMString type, optional FocusEventInit eventInitDict = {});
-    [DirectGetter] readonly attribute EventTarget? relatedTarget;
+    readonly attribute EventTarget? relatedTarget;
 
 };
 

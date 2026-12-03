@@ -3443,10 +3443,12 @@ EventResult EventHandler::fire_text_input_event(HTML::LocalNavigable& navigable,
             }
         }
 
-        auto event = UIEvents::TextEvent::create(Utf16FlyString { UIEvents::EventNames::textInput }, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*document)));
-        event->init_text_event(UIEvents::EventNames::textInput, true, true, navigable.active_window_proxy(), data);
-        event->set_composed(true);
-        // NB: init_text_event() initializes isTrusted to false.
+        UIEvents::UIEventInit event_init {};
+        event_init.bubbles = true;
+        event_init.cancelable = true;
+        event_init.composed = true;
+        event_init.view = navigable.active_window_proxy();
+        auto event = UIEvents::create_text_event(UIEvents::EventNames::textInput, event_init, data, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*document)));
         event->set_is_trusted(true);
         return focused_area->dispatch_event(event) ? EventResult::Accepted : EventResult::Cancelled;
     }

@@ -1102,11 +1102,9 @@ class SVGViewElement;
 
 namespace Web::UIEvents {
 
-class CompositionEvent;
 class InputEvent;
 class MouseEvent;
 class PointerEvent;
-class TextEvent;
 class Touch;
 class TouchEvent;
 class TouchList;

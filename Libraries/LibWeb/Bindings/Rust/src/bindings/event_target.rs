@@ -83,9 +83,11 @@ unsafe extern "C" {
         event: *mut c_void,
         interface_name: u16,
         owner: *mut c_void,
-        which: unsafe extern "C" fn(owner: &InterfaceCell) -> u32,
+        which: Option<unsafe extern "C" fn(owner: &InterfaceCell) -> u32>,
     );
     fn web_bindings_ui_event_set_view(event: *mut c_void, view: *mut c_void);
+    fn web_bindings_event_related_target(event: *mut c_void) -> *mut c_void;
+    fn web_bindings_event_set_related_target(event: *mut c_void, related_target: *mut c_void);
     fn web_bindings_event_set_is_trusted(event: *mut c_void, is_trusted: bool);
     fn web_bindings_dispatch_event(target: *mut c_void, event: *mut c_void) -> bool;
     fn web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(
@@ -299,6 +301,23 @@ impl CppEvent {
         unsafe { web_bindings_set_event_owner(self.as_ptr(), T::INTERFACE_NAME, cell_into_abi(owner)) };
     }
 
+    /// The related target of the event, an EventTarget that the event keeps alive.
+    pub(crate) fn related_target(&self) -> Option<NonNull<c_void>> {
+        // SAFETY: The event is live.
+        NonNull::new(unsafe { web_bindings_event_related_target(self.as_ptr()) })
+    }
+
+    /// Sets the related target of the event, which must be an EventTarget.
+    pub(crate) fn set_related_target(&self, related_target: Option<CppInterface>) {
+        // SAFETY: The event and the related target are live.
+        unsafe {
+            web_bindings_event_set_related_target(
+                self.as_ptr(),
+                related_target.map_or(core::ptr::null_mut(), |target| target.wrapper().as_ptr().cast()),
+            );
+        }
+    }
+
     /// A new RustUIEvent in the realm, for an object of an interface that inherits from UIEvent to own.
     #[allow(clippy::too_many_arguments, reason = "the members of a UIEventInit")]
     pub(crate) fn create_ui_event_for_owner(
@@ -326,11 +345,12 @@ impl CppEvent {
 
     /// # Safety
     ///
-    /// This event must be a RustUIEvent, and `which` must answer the which attribute of an object of `T`.
+    /// This event must be a RustUIEvent, and `which` must answer the which attribute of an object of `T`, if it is
+    /// not the one of UIEvent.
     pub(crate) unsafe fn set_ui_event_owner<T: Interface>(
         &self,
         owner: Ref<T>,
-        which: unsafe extern "C" fn(owner: &InterfaceCell) -> u32,
+        which: Option<unsafe extern "C" fn(owner: &InterfaceCell) -> u32>,
     ) {
         // SAFETY: The RustUIEvent and its owner are live.
         unsafe { web_bindings_set_ui_event_owner(self.as_ptr(), T::INTERFACE_NAME, cell_into_abi(owner), which) };

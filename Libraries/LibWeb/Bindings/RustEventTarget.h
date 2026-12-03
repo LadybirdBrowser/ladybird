@@ -92,7 +92,8 @@ class RustUIEvent final : public UIEvents::UIEvent {
     GC_DECLARE_ALLOCATOR(RustUIEvent);
 
 public:
-    // The which attribute of the owner, https://w3c.github.io/uievents/#dom-uievent-which
+    // The which attribute of the owner, https://w3c.github.io/uievents/#dom-uievent-which, if it is not the one of
+    // UIEvent.
     using Which = u32 (*)(RustInterfaceCell* owner);
 
     static GC::Ref<RustUIEvent> create(Utf16FlyString const& type, UIEvents::UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
