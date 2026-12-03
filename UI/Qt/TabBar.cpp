@@ -1146,10 +1146,13 @@ void TabBar::paintEvent(QPaintEvent*)
 
     // Titles are shaped once and kept for as long as some tab shows them, since resizing the window repaints the tab
     // bar on every step without changing any title.
+    // NB: QFont equality ignores the DPI, so the titles are also shaped again when the tab bar moves to a screen of
+    //     another DPI.
     auto title_font = ChromeStyle::chrome_title_font(font());
-    if (m_tab_title_texts_font != title_font) {
+    if (m_tab_title_texts_font != title_font || m_tab_title_texts_dpi != logicalDpiY()) {
         m_tab_title_texts.clear();
         m_tab_title_texts_font = title_font;
+        m_tab_title_texts_dpi = logicalDpiY();
     }
     QHash<QString, QStaticText> title_texts;
     HashTable<Tab const*> tabs_with_cut_titles;
