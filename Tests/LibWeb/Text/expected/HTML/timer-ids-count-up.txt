@@ -1,0 +1,3 @@
+IDs are small: true
+IDs count up: true
+Every earlier timer was cleared
