@@ -1347,6 +1347,70 @@ mod tests {
         }
     }
 
+    #[test]
+    fn moving_the_pointer_onto_a_hidden_overlay_scrollbar_shows_it() {
+        let mut test = WheelTest::new(AsyncScrollNodeKind::Viewport);
+        test.context.scrollbar_controller = ScrollbarController::new(false);
+        test.context.scrollbar_controller.set_scrollbars(&[AsyncScrollbar {
+            scroller_stable_node_id: Some(scroller_of_kind(AsyncScrollNodeKind::Viewport)),
+            scroll_node_index: test.node_index,
+            context: ContextRef {
+                spatial: VISUAL_VIEWPORT_NODE_INDEX,
+                clip: ClipNodeIndex::NONE,
+                effect: EffectNodeIndex::NONE,
+            },
+            thumb_rect: IntRect::new(90, 0, 10, 25),
+            track_rect: IntRect::new(90, 0, 10, 100),
+            expanded_gutter_rect: IntRect::new(86, 0, 14, 100),
+            expanded_thumb_rect: IntRect::new(88, 0, 12, 25),
+            scroll_size: 0.075,
+            expanded_scroll_size: 0.075,
+            max_scroll_offset: 1000.0,
+            vertical: true,
+            scrolls_viewport: true,
+            ..Default::default()
+        }]);
+        test.context.rebuild_wheel_hit_test_targets();
+        let now = MonotonicTime::from_nanoseconds(1_000_000_000);
+        test.context
+            .scrollbar_controller
+            .update_visibility(&test.context.scroll_state_snapshot, now);
+        assert!(!test.context.scrollbar_controller.is_shown(0));
+
+        let moved = test.context.handle_mouse_event_from_containing_context(
+            &MouseEvent {
+                r#type: MouseEventType::MouseMove,
+                position: DevicePixelPoint { x: 95, y: 10 },
+                screen_position: DevicePixelPoint { x: 95, y: 10 },
+                button: MouseButton::None,
+                buttons: MouseButton::None,
+                modifiers: KeyModifier::Mod_None,
+                wheel_delta_x: 0.0,
+                wheel_delta_y: 0.0,
+                wheel_tick_120ths_x: 0.0,
+                wheel_tick_120ths_y: 0.0,
+                wheel_delta_precision: WheelDeltaPrecision::Discrete,
+                scroll_gesture_phase: ScrollGesturePhase::None,
+                click_count: 1,
+                async_scroll_performed_default_action: false,
+                id: 1,
+                scrollbar_dragged_by_compositor: None,
+                pointer_data: PointerInputData { properties: None },
+                wheel_gesture_mark: None,
+            },
+            FloatPoint { x: 95.0, y: 10.0 },
+            now,
+        );
+        assert_eq!(
+            moved.routing_decision,
+            Some(InputRoutingDecision::HoveringViewportScrollbar)
+        );
+        test.context
+            .scrollbar_controller
+            .update_visibility(&test.context.scroll_state_snapshot, now);
+        assert!(test.context.scrollbar_controller.is_shown(0));
+    }
+
     // The compositor drags a scrollbar of the viewport by itself, and the page sees neither the pointer moving over it
     // nor a press on it. A scrollbar of an element is part of the element, so the page sees both.
     #[test]
