@@ -59,9 +59,22 @@ static ErrorOr<struct stat> stat_fd(int fd)
 static ErrorOr<void> remove_file(StringView path)
 {
     ByteString path_string = path;
-    if (::_unlink(path_string.characters()) < 0)
-        return Error::from_syscall("unlink"sv, errno);
-    return {};
+    if (::_unlink(path_string.characters()) == 0)
+        return {};
+    auto error = errno;
+    if (error != EACCES)
+        return Error::from_syscall("unlink"sv, error);
+
+    auto wide_path = TRY(to_wide_string(path));
+    auto attributes = GetFileAttributesW(wide_path.data());
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_READONLY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        || !SetFileAttributesW(wide_path.data(), attributes & ~FILE_ATTRIBUTE_READONLY))
+        return Error::from_syscall("unlink"sv, error);
+    if (::_unlink(path_string.characters()) == 0)
+        return {};
+    error = errno;
+    SetFileAttributesW(wide_path.data(), attributes);
+    return Error::from_syscall("unlink"sv, error);
 }
 
 static ErrorOr<void> remove_directory(StringView path)
