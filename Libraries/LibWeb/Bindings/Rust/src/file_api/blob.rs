@@ -12,11 +12,11 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 
 use ak::{Utf16String, Utf16StringUnits};
-use libjs_rust::api::{MarkedVec, Trace};
+use libjs_rust::api::{MarkedVec, ThrowCompletionOr, Trace, Value};
 
 use super::file::File;
-use crate::bindings::conversions::{BufferSource, UsvString};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::conversions::{BufferSource, ToJs, UsvString};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_if_abi, cell_into_abi};
 use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::{CallContext, WebIdlResult};
@@ -65,6 +65,16 @@ impl Deref for AnyBlob {
     }
 }
 
+/// https://webidl.spec.whatwg.org/#js-interface
+impl ToJs for AnyBlob {
+    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+        match self {
+            Self::Blob(blob) => blob.to_js(cx),
+            Self::File(file) => file.to_js(cx),
+        }
+    }
+}
+
 impl AnyBlob {
     /// The cell of the object, as LibWeb's C++ code holds it.
     pub(crate) fn cell_into_abi(self) -> *mut c_void {
@@ -72,6 +82,20 @@ impl AnyBlob {
             Self::Blob(blob) => cell_into_abi(blob),
             Self::File(file) => cell_into_abi(file),
         }
+    }
+
+    /// The object whose cell C++ holds, a Blob or a File.
+    ///
+    /// # Safety
+    ///
+    /// `cell` must be the live cell of a Blob or of a File.
+    pub(crate) unsafe fn from_abi(cell: *mut c_void) -> Self {
+        // SAFETY: The caller passes the live cell of a Blob or of a File.
+        if let Some(blob) = unsafe { cell_if_abi::<Blob>(cell) } {
+            return Self::Blob(blob);
+        }
+        // SAFETY: As above.
+        Self::File(unsafe { cell_if_abi::<File>(cell) }.expect("C++ passes the cell of a Blob"))
     }
 }
 

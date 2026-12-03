@@ -115,7 +115,7 @@ fn nullable_to_js<T>(value: Option<T>, to_js: impl FnOnce(T) -> ThrowCompletionO
 fn blob_part_to_js(cx: &CallContext, data: BlobPart) -> ThrowCompletionOr<Value> {
     match data {
         BlobPart::BufferSource(buffer_source) => buffer_source_to_js(buffer_source),
-        BlobPart::Blob(blob) => blob_to_js(cx, blob),
+        BlobPart::Blob(blob) => blob.to_js(cx),
         BlobPart::USVString(string) => string.to_js(cx),
     }
 }
@@ -132,18 +132,11 @@ fn buffer_source_to_js(buffer_source: BufferSource) -> ThrowCompletionOr<Value> 
     })
 }
 
-fn blob_to_js(cx: &CallContext, blob: AnyBlob) -> ThrowCompletionOr<Value> {
-    match blob {
-        AnyBlob::Blob(blob) => blob.to_js(cx),
-        AnyBlob::File(file) => file.to_js(cx),
-    }
-}
-
 /// A FileSystemWriteChunkType converted to a JS value, which a chunk that is written to a writer is.
 fn chunk_to_js(cx: &CallContext, chunk: FileSystemWriteChunkType) -> ThrowCompletionOr<Value> {
     let params = match chunk {
         FileSystemWriteChunkType::BufferSource(buffer_source) => return buffer_source_to_js(buffer_source),
-        FileSystemWriteChunkType::Blob(blob) => return blob_to_js(cx, blob),
+        FileSystemWriteChunkType::Blob(blob) => return blob.to_js(cx),
         FileSystemWriteChunkType::USVString(string) => return string.to_js(cx),
         FileSystemWriteChunkType::WriteParams(params) => params,
     };

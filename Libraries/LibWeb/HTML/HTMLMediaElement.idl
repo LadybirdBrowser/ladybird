@@ -20,23 +20,23 @@ typedef (MediaStream or MediaSource or Blob) MediaProvider;
 interface HTMLMediaElement : HTMLElement {
 
     // error state
-    readonly attribute MediaError? error;
+    [ImplementedIn=Rust, CppGetter] readonly attribute MediaError? error;
 
     // network state
     // FIXME: "Reflect, URL" should be "ReflectURL".
     [CEReactions, Reflect, URL] attribute USVString src;
-    attribute MediaProvider? srcObject;
-    readonly attribute USVString currentSrc;
+    [ImplementedIn=Rust] attribute MediaProvider? srcObject;
+    [ImplementedIn=Rust] readonly attribute USVString currentSrc;
     [CEReactions, Reflect=crossorigin, Enumerated=CORSSettingsAttribute] attribute DOMString? crossOrigin;
     const unsigned short NETWORK_EMPTY = 0;
     const unsigned short NETWORK_IDLE = 1;
     const unsigned short NETWORK_LOADING = 2;
     const unsigned short NETWORK_NO_SOURCE = 3;
-    readonly attribute unsigned short networkState;
+    [ImplementedIn=Rust] readonly attribute unsigned short networkState;
     [CEReactions, Reflect, Enumerated=Preload] attribute DOMString preload;
-    readonly attribute TimeRanges buffered;
-    undefined load();
-    CanPlayTypeResult canPlayType(DOMString type);
+    [ImplementedIn=Rust, CppGetter] readonly attribute TimeRanges buffered;
+    [ImplementedIn=Rust] undefined load();
+    [ImplementedIn=Rust] CanPlayTypeResult canPlayType(DOMString type);
 
     // ready state
     const unsigned short HAVE_NOTHING = 0;
@@ -44,36 +44,36 @@ interface HTMLMediaElement : HTMLElement {
     const unsigned short HAVE_CURRENT_DATA = 2;
     const unsigned short HAVE_FUTURE_DATA = 3;
     const unsigned short HAVE_ENOUGH_DATA = 4;
-    readonly attribute unsigned short readyState;
-    readonly attribute boolean seeking;
+    [ImplementedIn=Rust] readonly attribute unsigned short readyState;
+    [ImplementedIn=Rust] readonly attribute boolean seeking;
 
     // playback state
-    attribute double currentTime;
-    undefined fastSeek(double time);
-    readonly attribute unrestricted double duration;
-    object getStartDate();
-    readonly attribute boolean paused;
-    attribute double defaultPlaybackRate;
-    attribute double playbackRate;
+    [ImplementedIn=Rust] attribute double currentTime;
+    [ImplementedIn=Rust] undefined fastSeek(double time);
+    [ImplementedIn=Rust] readonly attribute unrestricted double duration;
+    [ImplementedIn=Rust] object getStartDate();
+    [ImplementedIn=Rust] readonly attribute boolean paused;
+    [ImplementedIn=Rust] attribute double defaultPlaybackRate;
+    [ImplementedIn=Rust] attribute double playbackRate;
     [FIXME] attribute boolean preservesPitch;
-    readonly attribute TimeRanges played;
-    readonly attribute TimeRanges seekable;
-    readonly attribute boolean ended;
+    [ImplementedIn=Rust, CppGetter] readonly attribute TimeRanges played;
+    [ImplementedIn=Rust, CppGetter] readonly attribute TimeRanges seekable;
+    [ImplementedIn=Rust] readonly attribute boolean ended;
     [CEReactions, Reflect] attribute boolean autoplay;
     [CEReactions, Reflect] attribute boolean loop;
-    [CreatesPromise] Promise<undefined> play();
-    undefined pause();
+    [CreatesPromise, ImplementedIn=Rust] Promise<undefined> play();
+    [ImplementedIn=Rust] undefined pause();
 
     // controls
     [CEReactions, Reflect] attribute boolean controls;
-    attribute double volume;
-    attribute boolean muted;
+    [ImplementedIn=Rust] attribute double volume;
+    [ImplementedIn=Rust] attribute boolean muted;
     [CEReactions, Reflect="muted"] attribute boolean defaultMuted;
     [FIXME, CEReactions] attribute DOMString loading;
 
     // tracks
-    [SameObject] readonly attribute AudioTrackList audioTracks;
-    [SameObject] readonly attribute VideoTrackList videoTracks;
-    [SameObject] readonly attribute TextTrackList textTracks;
-    TextTrack addTextTrack(TextTrackKind kind, optional DOMString label = "", optional DOMString language = "");
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute AudioTrackList audioTracks;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute VideoTrackList videoTracks;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute TextTrackList textTracks;
+    [ImplementedIn=Rust] TextTrack addTextTrack(TextTrackKind kind, optional DOMString label = "", optional DOMString language = "");
 };

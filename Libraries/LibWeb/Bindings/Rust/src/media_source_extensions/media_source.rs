@@ -16,8 +16,9 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcRefCell, Realm, Trace, Vm};
+use libjs_rust::api::{Gc, GcRefCell, Realm, ThrowCompletionOr, Trace, Value, Vm};
 
+use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::dom_exception;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
@@ -105,6 +106,16 @@ impl Deref for AnyMediaSource {
                 let media_source: &ManagedMediaSource = media_source;
                 media_source.parent()
             }
+        }
+    }
+}
+
+/// https://webidl.spec.whatwg.org/#js-interface
+impl ToJs for AnyMediaSource {
+    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+        match self {
+            Self::MediaSource(media_source) => media_source.to_js(cx),
+            Self::ManagedMediaSource(media_source) => media_source.to_js(cx),
         }
     }
 }
