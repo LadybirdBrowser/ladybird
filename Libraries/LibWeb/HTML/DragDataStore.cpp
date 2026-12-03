@@ -6,12 +6,9 @@
 
 #include <AK/Base64.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/EntriesAPI/FileSystemEntry.h>
 #include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
@@ -52,7 +49,6 @@ void web_rust_drag_data_store_add_text(RustDragDataStore const*, FlatPtr type_st
 void web_rust_drag_data_store_add_file(RustDragDataStore const*, FlatPtr type_string, NativeFileBytes data, FlatPtr name);
 DragImageView web_rust_drag_data_store_bitmap(RustDragDataStore const*);
 
-JSObject* web_drag_data_store_create_file_entry(FlatPtr file_name, JS::Realm*);
 void web_drag_data_store_delete_byte_buffer(ByteBuffer*);
 void web_drag_data_store_encode_file_data(ReadonlyBytes, ErrorOr<String>*);
 DragImage* web_drag_data_store_generate_drag_image(JS::Object* element_wrapper);
@@ -180,13 +176,6 @@ void web_drag_data_store_delete_drag_image(DragImage* image)
 void web_drag_data_store_encode_file_data(ReadonlyBytes bytes, ErrorOr<String>* result)
 {
     *result = AK::encode_base64(bytes);
-}
-
-JSObject* web_drag_data_store_create_file_entry(FlatPtr file_name, JS::Realm* realm)
-{
-    auto name = Utf16String::adopt_raw(file_name);
-    auto entry = EntriesAPI::FileSystemEntry::create(EntriesAPI::EntryType::File, name.to_utf8().to_byte_string());
-    return JS::HostABI::object_to_abi(Bindings::wrap(Bindings::host_defined_wrapper_world(*realm), *realm, entry).ptr());
 }
 
 }

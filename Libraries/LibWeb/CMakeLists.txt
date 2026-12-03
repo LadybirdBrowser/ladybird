@@ -241,7 +241,6 @@ set(SOURCES
     Editing/StyledMarkupSerializer.cpp
     Editing/VisiblePosition.cpp
     Editing/ReplaceSelection.cpp
-    EntriesAPI/FileSystemEntry.cpp
     EventTiming/EventTiming.cpp
     Fetch/Body.cpp
     Fetch/BodyInit.cpp

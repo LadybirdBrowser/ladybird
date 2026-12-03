@@ -20,12 +20,11 @@ use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::interface::{Inherits, Ref, allocate};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
+use crate::entries_api::file_system_entry::{EntryType, FileSystemEntry};
 use crate::file_api::blob::{BlobPropertyBag, EndingType};
 use crate::file_api::file::{File, FilePropertyBag};
 
 unsafe extern "C" {
-    #[allow(improper_ctypes, reason = "Gc passes a pointer to the realm cell")]
-    fn web_drag_data_store_create_file_entry(file_name: Utf16String, realm: Gc<Realm>) -> NonNull<c_void>;
     fn web_drag_data_store_delete_byte_buffer(owner: NonNull<NativeByteBuffer>);
     fn web_drag_data_store_encode_file_data(bytes: Span<'_, u8>, result: &mut Base64Result);
     fn web_drag_data_store_generate_drag_image(element: NonNull<c_void>) -> *mut NativeDragImage;
@@ -240,7 +239,7 @@ impl DragDataStore {
         allocate(vm, |_| file)
     }
 
-    pub(super) fn create_file_entry(&self, index: usize, realm: Gc<Realm>) -> CppInterface {
+    pub(super) fn create_file_entry(&self, vm: &Vm, index: usize, realm: Gc<Realm>) -> Ref<FileSystemEntry> {
         let name = {
             let items = self.item_list.borrow();
             let DragDataStoreItemData::File { name, .. } = &items[index].data else {
@@ -248,11 +247,7 @@ impl DragDataStore {
             };
             name.clone()
         };
-        // SAFETY: The realm is live. LibWeb takes ownership of the name and returns a live FileSystemEntry wrapper.
-        unsafe {
-            let wrapper = web_drag_data_store_create_file_entry(name, realm);
-            CppInterface::from_wrapper(Gc::from_non_null(wrapper.cast()))
-        }
+        FileSystemEntry::create(vm, realm, EntryType::File, name)
     }
 
     fn has_text_item(&self) -> bool {
