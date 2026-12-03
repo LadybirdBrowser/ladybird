@@ -1,7 +1,7 @@
 // https://drafts.csswg.org/cssom-view/#caretposition
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface CaretPosition {
-    [DirectGetter] readonly attribute Node offsetNode;
+    readonly attribute Node offsetNode;
     readonly attribute unsigned long offset;
     [NewObject] DOMRect? getClientRect();
 };

@@ -4,39 +4,36 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/DOM/CaretPosition.h>
-#include <LibWeb/Geometry/DOMRect.h>
+#include <LibWeb/DOM/Node.h>
 
 namespace Web::DOM {
 
-GC_DEFINE_ALLOCATOR(CaretPosition);
+// The rectangle of a caret, as caret_position.rs has it.
+struct RustCaretRect {
+    float x;
+    float y;
+    float width;
+    float height;
+};
+static_assert(offsetof(RustCaretRect, x) == 0);
+static_assert(offsetof(RustCaretRect, y) == 4);
+static_assert(offsetof(RustCaretRect, width) == 8);
+static_assert(offsetof(RustCaretRect, height) == 12);
+static_assert(sizeof(RustCaretRect) == 16);
+
+extern "C" {
+// Defined in Bindings/Rust/src/dom/caret_position.rs.
+CaretPosition* web_rust_caret_position_create(JSVM*, Node*, u32 offset, RustCaretRect const* client_rect);
+}
 
 GC::Ref<CaretPosition> CaretPosition::create(GC::Ref<Node> offset_node, WebIDL::UnsignedLong offset, Optional<Gfx::FloatRect> client_rect)
 {
-    return GC::Heap::the().allocate<CaretPosition>(offset_node, offset, move(client_rect));
-}
-
-CaretPosition::CaretPosition(GC::Ref<Node> offset_node, WebIDL::UnsignedLong offset, Optional<Gfx::FloatRect> client_rect)
-    : m_offset_node(offset_node)
-    , m_offset(offset)
-    , m_client_rect(move(client_rect))
-{
-}
-
-CaretPosition::~CaretPosition() = default;
-
-void CaretPosition::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_offset_node);
-}
-
-GC::Ptr<Geometry::DOMRect> CaretPosition::get_client_rect() const
-{
-    if (!m_client_rect.has_value())
-        return nullptr;
-    return Geometry::DOMRect::create(*m_client_rect);
+    Optional<RustCaretRect> rust_client_rect;
+    if (client_rect.has_value())
+        rust_client_rect = RustCaretRect { .x = client_rect->x(), .y = client_rect->y(), .width = client_rect->width(), .height = client_rect->height() };
+    return *web_rust_caret_position_create(JS::HostABI::vm_to_abi(JS::VM::the()), offset_node.ptr(), offset, rust_client_rect.has_value() ? &*rust_client_rect : nullptr);
 }
 
 }
