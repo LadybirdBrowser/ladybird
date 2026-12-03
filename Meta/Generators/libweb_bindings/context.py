@@ -117,11 +117,13 @@ class GenerationContext:
                 seen_included_mixins.add(key)
                 included_mixins.setdefault(key[0], []).append(included_mixin)
         self.interfaces = {
-            type_: merge_interface(
-                interface,
-                partial_interfaces.get(type_, []),
-                included_mixins.get(type_, []),
-                self.mixins,
+            type_: with_rust_bindings_members(
+                merge_interface(
+                    interface,
+                    partial_interfaces.get(type_, []),
+                    included_mixins.get(type_, []),
+                    self.mixins,
+                )
             )
             for type_, interface in interfaces.items()
         }
@@ -357,6 +359,30 @@ def merge_interface(
             mixin = without_implemented_in_rust(mixin)
         merge_interface_members(merged_interface, mixin)
     return merged_interface
+
+
+def with_rust_bindings_members(interface: Interface) -> Interface:
+    """An interface implemented in C++ that is [RustBindings] gives that extended attribute to its regular attributes
+    and operations whose bindings the Rust bindings do not have another way to implement: those that are not
+    [ImplementedIn=Rust], [FIXME], [Reflect], [Default] or event handler IDL attributes."""
+    if "RustBindings" not in interface.extended_attributes:
+        return interface
+
+    def mark(members):
+        return [
+            member
+            if any(name in member.extended_attributes for name in ("Default", "FIXME", "ImplementedIn", "Reflect"))
+            or getattr(getattr(member, "type", None), "name", None)
+            in ("EventHandler", "EventHandlerNonNull", "OnBeforeUnloadEventHandler", "OnErrorEventHandler")
+            else replace(member, extended_attributes={**member.extended_attributes, "RustBindings": ""})
+            for member in members
+        ]
+
+    return replace(
+        interface,
+        regular_attributes=mark(interface.regular_attributes),
+        regular_operations=mark(interface.regular_operations),
+    )
 
 
 def without_implemented_in_rust(mixin: Interface) -> Interface:

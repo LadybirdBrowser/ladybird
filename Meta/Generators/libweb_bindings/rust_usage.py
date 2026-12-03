@@ -15,6 +15,7 @@ from typing import Set
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.rust_members import rust_members
 from Generators.libweb_bindings.rust_types import cpp_interface
+from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
@@ -51,16 +52,26 @@ def types_named_by_interface(interface: Interface, with_unimplemented_members: b
 
     types = []
     for attribute in interface.regular_attributes + interface.static_attributes:
-        # NB: The Rust bindings convert the values of an attribute marked [ImplementedIn=Rust].
-        if is_member_implemented_in_rust(attribute) and not is_implemented_in_rust(interface):
+        # NB: The Rust bindings convert the values of an attribute marked [ImplementedIn=Rust]. The C++ steps of a
+        #     [RustBindings] one read its value and convert its result.
+        if (
+            is_member_implemented_in_rust(attribute)
+            and not has_cpp_steps(attribute)
+            and not is_implemented_in_rust(interface)
+        ):
             continue
         if is_wanted(attribute.extended_attributes):
             types.append(attribute.type)
     for operation in interface.regular_operations + interface.static_operations:
         if not is_wanted(operation.extended_attributes):
             continue
-        # NB: The Rust bindings convert the values of an operation marked [ImplementedIn=Rust].
-        if is_member_implemented_in_rust(operation) and not is_implemented_in_rust(interface):
+        # NB: The Rust bindings convert the values of an operation marked [ImplementedIn=Rust]. See above for one
+        #     marked [RustBindings].
+        if (
+            is_member_implemented_in_rust(operation)
+            and not has_cpp_steps(operation)
+            and not is_implemented_in_rust(interface)
+        ):
             continue
         types.append(operation.return_type)
         types.extend(parameter.type for parameter in operation.parameters)
@@ -157,7 +168,10 @@ class DefinitionUsage:
             if attribute.event_type is not None:
                 continue
             has_setter = attribute.setter_method is not None
-            self._name_for_rust(attribute.attribute.type, from_js=has_setter, to_js=True)
+            # NB: The C++ steps of a [RustBindings] member convert its result.
+            self._name_for_rust(
+                attribute.attribute.type, from_js=has_setter, to_js=not has_cpp_steps(attribute.attribute)
+            )
         operations = [
             overload.operation
             for operation_set in members.operation_sets + members.static_operation_sets
@@ -168,7 +182,8 @@ class DefinitionUsage:
         if members.indexed_property_setter is not None:
             self._name_for_rust(members.indexed_property_setter.value_parameter.type, from_js=True, to_js=False)
         for operation in operations:
-            self._name_for_rust(operation.return_type, from_js=False, to_js=True)
+            if not has_cpp_steps(operation):
+                self._name_for_rust(operation.return_type, from_js=False, to_js=True)
             for parameter in operation.parameters:
                 self._name_for_rust(parameter.type, from_js=True, to_js=False)
         for constructor in members.constructors:

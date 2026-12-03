@@ -143,8 +143,17 @@ def is_implemented_in_rust(interface: Optional[Interface]) -> bool:
 
 def is_member_implemented_in_rust(member) -> bool:
     """Whether an attribute or an operation of an interface implemented in C++ is [ImplementedIn=Rust]: its bindings
-    and its steps are Rust code, which the C++ bindings call to define it on the interface prototype object."""
-    return member.extended_attributes.get("ImplementedIn") == "Rust"
+    and its steps are Rust code, which the C++ bindings call to define it on the interface prototype object. A member
+    with [RustBindings] has Rust bindings too, whose steps are C++, see has_cpp_steps()."""
+    return member.extended_attributes.get("ImplementedIn") == "Rust" or has_cpp_steps(member)
+
+
+def has_cpp_steps(member) -> bool:
+    """Whether an attribute or an operation of an interface implemented in C++ is [RustBindings], which an interface
+    with [RustBindings] gives its members: its bindings are Rust code that checks the this value and converts the
+    arguments, and its steps are the C++ method of the implementation, which the Rust bindings call through one
+    export per interface, rust_cpp_steps.cpp_steps_export(). The export converts the result to a JS value."""
+    return "RustBindings" in member.extended_attributes
 
 
 # The interfaces of the global objects, and of WorkerGlobalScope that the worker global objects inherit from, whose
@@ -450,11 +459,30 @@ def rust_any_interface_path(interface: Interface) -> str:
     return f"{rust_module_path(interface.path)}::Any{interface.name}"
 
 
+# The module of the generated Rust bindings that defines the types of the enumerations and the dictionaries that
+# rust_definition_is_generated() says the bindings define themselves.
+GENERATED_DEFINITIONS_MODULE = "crate::bindings::generated::definitions"
+
+
+def rust_definition_is_generated(idl_path: Path, context: GenerationContext) -> bool:
+    """Whether the Rust bindings define the type of an enumeration or a dictionary themselves, which they do for those of
+    the IDL file of an interface that is [RustBindings]: no Rust code but the bindings, which hand its values to the C++
+    steps, uses them."""
+    return any(
+        module.path == idl_path
+        and module.interface is not None
+        and "RustBindings" in module.interface.extended_attributes
+        for module in context.modules
+    )
+
+
 def rust_dictionary_path(dictionary: Dictionary, context: GenerationContext) -> str:
     """The Rust path of the struct of a dictionary, which is in the module of the IDL file that defines the
     dictionary: crate::encoding::text_encoder::TextEncoderEncodeIntoResult."""
     for module in context.modules:
         if any(defined.name == dictionary.name for defined in module.dictionaries):
+            if rust_definition_is_generated(module.path, context):
+                return f"{GENERATED_DEFINITIONS_MODULE}::{dictionary.name}"
             return f"{rust_module_path(module.path)}::{dictionary.name}"
     raise RuntimeError(f"No module defines the dictionary {dictionary.name}")
 
@@ -604,6 +632,8 @@ def rust_union_variant(member_type: IDLType) -> str:
 def rust_enumeration_path(enumeration: Enumeration, context: GenerationContext) -> str:
     """The Rust path of the enum of an enumeration, which is in the module of the IDL file that defines the
     enumeration: crate::web_gl::web_gl_rendering_context::WebGLPowerPreference."""
+    if rust_definition_is_generated(enumeration.path, context):
+        return f"{GENERATED_DEFINITIONS_MODULE}::{enumeration.name}"
     return f"{rust_module_path(enumeration.path)}::{enumeration.name}"
 
 

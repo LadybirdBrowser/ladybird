@@ -32,7 +32,9 @@ use crate::bindings::services::{
 };
 use crate::bindings::{CallContext, WebIdlResult};
 
-/// A USVString, a string without lone surrogates. Its UTF-16 code units are always well-formed.
+/// A USVString, a string without lone surrogates. Its UTF-16 code units are always well-formed. It is one word, which
+/// the C++ steps of a [RustBindings] member read as the AK::Utf16String in a sequence of them.
+#[repr(transparent)]
 #[derive(Clone, Eq, PartialEq, Trace)]
 pub(crate) struct UsvString(Utf16String);
 
