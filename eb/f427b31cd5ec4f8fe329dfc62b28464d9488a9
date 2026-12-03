@@ -1,0 +1,7 @@
+Ladybird now throws a DataCloneError for structuredClone() of an
+element’s style or a computed style, and for postMessage() of one.
+Chrome 158, Firefox 151 and WebKit 26.5 throw a DataCloneError in all
+three cases (run with engine-compare). Each one refuses a platform
+object that it has no serialization steps for: Blink in its V8 script
+value serializer, Gecko in StructuredCloneHolder::CustomWriteHandler(),
+and WebKit in the CloneSerializer of its SerializedScriptValue.
