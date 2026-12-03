@@ -1,0 +1,5 @@
+Ladybird’s compiled code now caps the length it checks typed-array
+indices against at 2^31, which keeps negative indices out of the
+fast path. Node 26 prints undefined 0 for the issue’s script, as
+IsValidIntegerIndex requires for a negative index; the browsers
+weren’t run with an array that large.
