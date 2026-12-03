@@ -332,7 +332,6 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         .request_referrer_policy = navigation.referrer_policy,
         .initiator_origin = navigation.initiator_origin_snapshot,
         .initiator_base_url = navigation.initiator_base_url_snapshot,
-        .navigable_target_name = active_session_history_entry()->document_state->navigable_target_name,
         .source_snapshot_params = move(navigation.source_snapshot_params),
         .target_snapshot_params = target_snapshot_params,
         .csp_navigation_type = navigation.csp_navigation_type,

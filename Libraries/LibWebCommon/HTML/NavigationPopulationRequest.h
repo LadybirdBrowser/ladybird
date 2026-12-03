@@ -35,7 +35,6 @@ struct NavigationStartRequest {
     ReferrerPolicy::ReferrerPolicy request_referrer_policy;
     URL::Origin initiator_origin;
     Optional<URL::URL> initiator_base_url;
-    Utf16String navigable_target_name;
     NavigationSourceSnapshot source_snapshot_params;
     TargetSnapshotParams target_snapshot_params;
     ContentSecurityPolicy::Directives::NavigationType csp_navigation_type;
@@ -111,7 +110,7 @@ struct NavigationPopulation {
 };
 
 WEBCOMMON_API Optional<String> remove_the_fragment_directive(URL::URL&);
-WEBCOMMON_API NavigationPopulationRequest create_navigation_population_request(NavigationStartRequest, CrossProcessId document_state_id);
+WEBCOMMON_API NavigationPopulationRequest create_navigation_population_request(NavigationStartRequest, CrossProcessId document_state_id, Utf16String navigable_target_name);
 
 }
 

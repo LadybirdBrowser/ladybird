@@ -2183,7 +2183,6 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         .request_referrer_policy = referrer_policy,
         .initiator_origin = initiator_origin_snapshot,
         .initiator_base_url = initiator_base_url_snapshot,
-        .navigable_target_name = target_name(),
         .source_snapshot_params = move(source_snapshot),
         .target_snapshot_params = target_snapshot_params,
         .csp_navigation_type = csp_navigation_type,

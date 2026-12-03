@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const id = uniqueID();
+        const headers = { "Cache-Control": "no-store", "Content-Type": "text/html" };
+        const destination = await server.createEcho("GET", `/navigable-target-name-destination-${id}`, {
+            status: 200,
+            headers,
+            body: `<!DOCTYPE html><script>parent.postMessage(window.name, "*");<\/script>`,
+        });
+        const start = await server.createEcho("GET", `/navigable-target-name-start-${id}`, {
+            status: 200,
+            headers,
+            body: `<!DOCTYPE html><script>
+                addEventListener("beforeunload", () => { window.name = "new"; });
+                parent.postMessage("ready", "*");
+            <\/script>`,
+        });
+
+        const frame = document.createElement("iframe");
+        frame.name = "old";
+        const nextMessage = () => new Promise(resolve => {
+            addEventListener("message", function listener(event) {
+                if (event.source !== frame.contentWindow)
+                    return;
+                removeEventListener("message", listener);
+                resolve(event.data);
+            });
+        });
+
+        let message = nextMessage();
+        frame.src = start;
+        document.body.append(frame);
+        await message;
+
+        message = nextMessage();
+        frame.src = destination;
+        println(`Name in the new document: ${await message}`);
+    });
+</script>
