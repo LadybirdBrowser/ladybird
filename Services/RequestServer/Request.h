@@ -406,7 +406,7 @@ private:
         ~Export();
         void close();
 
-        int status_fd { -1 };
+        Core::SocketHandle status;
         RefPtr<Core::Notifier> notifier;
     };
     Optional<Export> m_export;
@@ -420,8 +420,8 @@ private:
         Import& operator=(Import&&);
         ~Import();
 
-        int body_fd { -1 };
-        int status_fd { -1 };
+        Core::SocketHandle body;
+        Core::SocketHandle status;
         RefPtr<Core::Notifier> body_notifier;
         RefPtr<Core::Notifier> status_notifier;
         bool body_ended { false };

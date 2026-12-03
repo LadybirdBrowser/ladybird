@@ -483,7 +483,7 @@ void EventLoopManagerQt::handle_signal(int signal_number)
     auto& that = static_cast<EventLoopManagerQt&>(Core::EventLoopManager::the());
     // https://gcc.gnu.org/bugzilla/show_bug.cgi?id=66425
     // Apparently warn_unused_result ignoring (void) casts is a feature
-    [[maybe_unused]] auto _ = ::write(that.m_signal_socket_fds[1], &signal_number, sizeof(signal_number));
+    [[maybe_unused]] auto _ = ::send(that.m_signal_sockets[1].native(), reinterpret_cast<char const*>(&signal_number), sizeof(signal_number), 0);
 }
 
 int EventLoopManagerQt::register_signal(int signal_number, Function<void(int)> handler)
@@ -605,14 +605,14 @@ void EventLoopManagerQt::set_main_loop_signal_notifiers(Badge<EventLoopImplement
 #else
     constexpr auto socket_type = SOCK_STREAM;
 #endif
-    MUST(Core::System::socketpair(AF_LOCAL, socket_type, 0, m_signal_socket_fds));
-    m_signal_socket_notifier = new QSocketNotifier(m_signal_socket_fds[0], QSocketNotifier::Read);
+    m_signal_sockets = MUST(Core::System::socketpair(AF_LOCAL, socket_type, 0));
+    m_signal_socket_notifier = new QSocketNotifier(static_cast<qintptr>(m_signal_sockets[0].native()), QSocketNotifier::Read);
     QObject::connect(m_signal_socket_notifier, &QSocketNotifier::activated, [this] {
         int signal_number = {};
         ssize_t nread;
         do {
             errno = 0;
-            nread = read(this->m_signal_socket_fds[0], &signal_number, sizeof(signal_number));
+            nread = ::recv(this->m_signal_sockets[0].native(), reinterpret_cast<char*>(&signal_number), sizeof(signal_number), 0);
             if (nread >= 0)
                 break;
         } while (errno == EINTR);
@@ -625,8 +625,6 @@ void EventLoopManagerQt::set_main_loop_signal_notifiers(Badge<EventLoopImplement
 EventLoopManagerQt::~EventLoopManagerQt()
 {
     delete m_signal_socket_notifier;
-    ::close(m_signal_socket_fds[0]);
-    ::close(m_signal_socket_fds[1]);
 }
 
 NonnullOwnPtr<Core::EventLoopImplementation> EventLoopManagerQt::make_implementation()

@@ -14,55 +14,37 @@
 
 namespace RequestServer {
 
-RequestPipe::RequestPipe(int const reader_fd, int const writer_fd)
-    : m_reader_fd(reader_fd)
-    , m_writer_fd(writer_fd)
+RequestPipe::RequestPipe(Core::SocketHandle reader, Core::SocketHandle writer)
+    : m_reader(move(reader))
+    , m_writer(move(writer))
 {
-    VERIFY(m_reader_fd >= 0);
-    VERIFY(m_writer_fd >= 0);
+    VERIFY(m_reader.is_valid());
+    VERIFY(m_writer.is_valid());
 }
 
-RequestPipe::RequestPipe(RequestPipe&& other)
-    : m_reader_fd(exchange(other.m_reader_fd, -1))
-    , m_writer_fd(exchange(other.m_writer_fd, -1))
-{
-}
-
-RequestPipe& RequestPipe::operator=(RequestPipe&& other)
-{
-    m_reader_fd = exchange(other.m_reader_fd, -1);
-    m_writer_fd = exchange(other.m_writer_fd, -1);
-    return *this;
-}
-
-RequestPipe::~RequestPipe()
-{
-    if (m_reader_fd != -1)
-        MUST(Core::System::close(m_reader_fd));
-    if (m_writer_fd != -1)
-        MUST(Core::System::close(m_writer_fd));
-}
+RequestPipe::RequestPipe(RequestPipe&& other) = default;
+RequestPipe& RequestPipe::operator=(RequestPipe&& other) = default;
+RequestPipe::~RequestPipe() = default;
 
 ErrorOr<RequestPipe> RequestPipe::create()
 {
-    int socket_fds[2] {};
-    TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0, socket_fds));
-    TRY(Core::System::set_socket_blocking(socket_fds[0], false));
-    TRY(Core::System::set_socket_blocking(socket_fds[1], false));
+    auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
+    TRY(Core::System::set_socket_blocking(sockets[0].native(), false));
+    TRY(Core::System::set_socket_blocking(sockets[1].native(), false));
 
     // Increase socket buffer sizes from OS default (~8KB on macOS) to allow
     // larger writes/reads per syscall, significantly improving throughput for
     // large response bodies.
     static constexpr int buffer_size = 512 * KiB;
-    (void)Core::System::setsockopt(socket_fds[0], SOL_SOCKET, SO_RCVBUF, &buffer_size, sizeof(buffer_size));
-    (void)Core::System::setsockopt(socket_fds[1], SOL_SOCKET, SO_SNDBUF, &buffer_size, sizeof(buffer_size));
+    (void)Core::System::setsockopt(sockets[0].native(), SOL_SOCKET, SO_RCVBUF, &buffer_size, sizeof(buffer_size));
+    (void)Core::System::setsockopt(sockets[1].native(), SOL_SOCKET, SO_SNDBUF, &buffer_size, sizeof(buffer_size));
 
-    return RequestPipe(socket_fds[0], socket_fds[1]);
+    return RequestPipe(move(sockets[0]), move(sockets[1]));
 }
 
 ErrorOr<size_t> RequestPipe::write(ReadonlyBytes bytes)
 {
-    return Core::System::send(m_writer_fd, bytes, MSG_NOSIGNAL);
+    return Core::System::send(m_writer.native(), bytes, MSG_NOSIGNAL);
 }
 
 }

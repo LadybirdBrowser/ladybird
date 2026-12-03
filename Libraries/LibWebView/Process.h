@@ -102,7 +102,7 @@ public:
     // secrets.
     static Vector<ByteString> helper_process_environment(ProcessType);
     static ErrorOr<Optional<pid_t>> get_process_pid(StringView process_name, StringView pid_path);
-    static ErrorOr<int> create_ipc_socket(ByteString const& socket_path);
+    static ErrorOr<Core::SocketHandle> create_ipc_socket(ByteString const& socket_path);
 
 private:
     struct ProcessAndIPCTransport {

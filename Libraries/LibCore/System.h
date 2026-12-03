@@ -12,6 +12,7 @@
 #include <AK/StringView.h>
 #include <LibCore/AddressInfoVector.h>
 #include <LibCore/Export.h>
+#include <LibCore/Handle.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -172,26 +173,27 @@ CORE_API ErrorOr<Array<int, 2>> duplex_pipe();
 CORE_API ErrorOr<int> open_socket_poller();
 #endif
 CORE_API ErrorOr<void> set_close_on_exec(int fd, bool enabled);
+CORE_API ErrorOr<void> set_close_on_exec(SocketHandle const&, bool enabled);
 CORE_API bool is_socket(int fd);
 
 // The socket section is portable: Winsock *is* the BSD socket API.
-CORE_API ErrorOr<int> socket(int domain, int type, int protocol);
-CORE_API ErrorOr<void> bind(int sockfd, struct sockaddr const*, socklen_t);
-CORE_API ErrorOr<void> listen(int sockfd, int backlog);
-ErrorOr<int> accept(int sockfd, struct sockaddr*, socklen_t*);
-ErrorOr<void> connect(int sockfd, struct sockaddr const*, socklen_t);
-CORE_API ErrorOr<size_t> send(int sockfd, ReadonlyBytes, int flags);
-ErrorOr<size_t> sendmsg(int sockfd, const struct msghdr*, int flags);
-ErrorOr<size_t> sendto(int sockfd, ReadonlyBytes, int flags, struct sockaddr const*, socklen_t);
-CORE_API ErrorOr<size_t> recv(int sockfd, Bytes, int flags);
-ErrorOr<size_t> recvmsg(int sockfd, struct msghdr*, int flags);
-ErrorOr<size_t> recvfrom(int sockfd, Bytes, int flags, struct sockaddr*, socklen_t*);
-ErrorOr<void> getsockopt(int sockfd, int level, int option, void* value, socklen_t* value_size);
-CORE_API ErrorOr<void> setsockopt(int sockfd, int level, int option, void const* value, socklen_t value_size);
-ErrorOr<void> getsockname(int sockfd, struct sockaddr*, socklen_t*);
-ErrorOr<void> getpeername(int sockfd, struct sockaddr*, socklen_t*);
-CORE_API ErrorOr<void> socketpair(int domain, int type, int protocol, int sv[2]);
-CORE_API ErrorOr<void> set_socket_blocking(int socket, bool enabled);
+CORE_API ErrorOr<SocketHandle> socket(int domain, int type, int protocol);
+CORE_API ErrorOr<void> bind(SocketHandle::NativeType sockfd, struct sockaddr const*, socklen_t);
+CORE_API ErrorOr<void> listen(SocketHandle::NativeType sockfd, int backlog);
+ErrorOr<SocketHandle> accept(SocketHandle::NativeType sockfd, struct sockaddr*, socklen_t*);
+ErrorOr<void> connect(SocketHandle::NativeType sockfd, struct sockaddr const*, socklen_t);
+CORE_API ErrorOr<size_t> send(SocketHandle::NativeType sockfd, ReadonlyBytes, int flags);
+ErrorOr<size_t> sendmsg(SocketHandle::NativeType sockfd, const struct msghdr*, int flags);
+ErrorOr<size_t> sendto(SocketHandle::NativeType sockfd, ReadonlyBytes, int flags, struct sockaddr const*, socklen_t);
+CORE_API ErrorOr<size_t> recv(SocketHandle::NativeType sockfd, Bytes, int flags);
+ErrorOr<size_t> recvmsg(SocketHandle::NativeType sockfd, struct msghdr*, int flags);
+ErrorOr<size_t> recvfrom(SocketHandle::NativeType sockfd, Bytes, int flags, struct sockaddr*, socklen_t*);
+ErrorOr<void> getsockopt(SocketHandle::NativeType sockfd, int level, int option, void* value, socklen_t* value_size);
+CORE_API ErrorOr<void> setsockopt(SocketHandle::NativeType sockfd, int level, int option, void const* value, socklen_t value_size);
+ErrorOr<void> getsockname(SocketHandle::NativeType sockfd, struct sockaddr*, socklen_t*);
+ErrorOr<void> getpeername(SocketHandle::NativeType sockfd, struct sockaddr*, socklen_t*);
+CORE_API ErrorOr<Array<SocketHandle, 2>> socketpair(int domain, int type, int protocol);
+CORE_API ErrorOr<void> set_socket_blocking(SocketHandle::NativeType socket, bool enabled);
 ErrorOr<AddressInfoVector> getaddrinfo(char const* nodename, char const* servname, struct addrinfo const& hints);
 
 // Process and miscellaneous helpers; operation-named, native on all platforms.
@@ -216,6 +218,6 @@ CORE_API ErrorOr<ByteString> current_executable_path();
 CORE_API int getpid();
 CORE_API ErrorOr<void> sleep_ms(u32 milliseconds);
 
-CORE_API ErrorOr<size_t> transfer_file_through_socket(int source_fd, int target_fd, size_t source_offset, size_t source_length);
+CORE_API ErrorOr<size_t> transfer_file_through_socket(int source_fd, SocketHandle::NativeType target_socket, size_t source_offset, size_t source_length);
 
 }

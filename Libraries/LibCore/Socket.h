@@ -88,10 +88,10 @@ protected:
     {
     }
 
-    static ErrorOr<int> create_fd(SocketDomain, SocketType);
+    static ErrorOr<SocketHandle> create_socket(SocketDomain, SocketType);
 
-    static ErrorOr<void> connect_local(int fd, ByteString const& path);
-    static ErrorOr<void> connect_inet(int fd, SocketAddress const&);
+    static ErrorOr<void> connect_local(SocketHandle const&, ByteString const& path);
+    static ErrorOr<void> connect_inet(SocketHandle const&, SocketAddress const&);
 
     int default_flags() const
     {
@@ -134,21 +134,25 @@ public:
 
     PosixSocketHelper& operator=(PosixSocketHelper&& other)
     {
-        m_fd = exchange(other.m_fd, -1);
+        m_socket = move(other.m_socket);
         m_last_read_was_eof = exchange(other.m_last_read_was_eof, false);
         m_notifier = move(other.m_notifier);
         return *this;
     }
 
-    int fd() const { return m_fd; }
-    void set_fd(int fd) { m_fd = fd; }
+    SocketHandle const& socket() const { return m_socket; }
+    void set_socket(SocketHandle socket) { m_socket = move(socket); }
+    [[nodiscard]] SocketHandle release_socket() { return move(m_socket); }
+#if !defined(AK_OS_WINDOWS)
+    int fd() const { return m_socket.fd(); }
+#endif
 
     ErrorOr<Bytes> read(Bytes, int flags);
     ErrorOr<size_t> write(ReadonlyBytes, int flags);
 
     bool is_eof() const { return !is_open() || m_last_read_was_eof; }
     void did_reach_eof_on_read();
-    bool is_open() const { return m_fd != -1; }
+    bool is_open() const { return m_socket.is_valid(); }
     void close();
 
     ErrorOr<size_t> pending_bytes() const;
@@ -162,7 +166,7 @@ public:
     RefPtr<Core::Notifier> notifier() { return m_notifier; }
 
 private:
-    int m_fd { -1 };
+    SocketHandle m_socket;
     bool m_last_read_was_eof { false };
     RefPtr<Core::Notifier> m_notifier;
 };
@@ -172,7 +176,7 @@ public:
     static ErrorOr<NonnullOwnPtr<TCPSocket>> connect(ByteString const& host, u16 port);
     static ErrorOr<NonnullOwnPtr<TCPSocket>> connect(SocketAddress const& address);
     static ErrorOr<NonnullOwnPtr<TCPSocket>> connect(SocketAddress const& address, ByteString const&) { return connect(address); }
-    static ErrorOr<NonnullOwnPtr<TCPSocket>> adopt_fd(int fd);
+    static ErrorOr<NonnullOwnPtr<TCPSocket>> adopt(SocketHandle);
 
     TCPSocket(TCPSocket&& other)
         : Socket(static_cast<Socket&&>(other))
@@ -207,7 +211,10 @@ public:
     ErrorOr<void> set_blocking(bool enabled) override { return m_helper.set_blocking(enabled); }
     ErrorOr<void> set_close_on_exec(bool enabled) override { return m_helper.set_close_on_exec(enabled); }
 
+    SocketHandle const& handle() const { return m_helper.socket(); }
+#if !defined(AK_OS_WINDOWS)
     int fd() const { return m_helper.fd(); }
+#endif
 
     virtual ~TCPSocket() override { close(); }
 
@@ -295,7 +302,10 @@ private:
 class CORE_API LocalSocket final : public Socket {
 public:
     static ErrorOr<NonnullOwnPtr<LocalSocket>> connect(ByteString const& path, PreventSIGPIPE = PreventSIGPIPE::Yes);
+    static ErrorOr<NonnullOwnPtr<LocalSocket>> adopt(SocketHandle, PreventSIGPIPE = PreventSIGPIPE::Yes);
+#if !defined(AK_OS_WINDOWS)
     static ErrorOr<NonnullOwnPtr<LocalSocket>> adopt_fd(int fd, PreventSIGPIPE = PreventSIGPIPE::Yes);
+#endif
 
     LocalSocket(LocalSocket&& other)
         : Socket(static_cast<Socket&&>(other))
@@ -335,13 +345,16 @@ public:
     ErrorOr<pid_t> peer_pid() const;
     ErrorOr<Bytes> read_without_waiting(Bytes buffer);
 
-    /// Release the fd associated with this LocalSocket. After the fd is
-    /// released, the socket will be considered "closed" and all operations done
+    /// Release the socket associated with this LocalSocket. After the socket is
+    /// released, the LocalSocket will be considered "closed" and all operations done
     /// on it will fail with ENOTCONN. Fails with ENOTCONN if the socket is
     /// already closed.
-    ErrorOr<int> release_fd();
+    ErrorOr<SocketHandle> release_socket();
 
+    SocketHandle const& handle() const { return m_helper.socket(); }
+#if !defined(AK_OS_WINDOWS)
     Optional<int> fd() const;
+#endif
     RefPtr<Core::Notifier> notifier() { return m_helper.notifier(); }
 
     virtual ~LocalSocket() { close(); }

@@ -144,9 +144,8 @@ ErrorOr<TransportHandlePair> TransportHandle::create_pair()
     auto handles = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::Duplex));
     return TransportHandlePair { TransportHandle { File::adopt_fd(handles[0]) }, TransportHandle { File::adopt_fd(handles[1]) } };
 #    else
-    int fds[2] {};
-    TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0, fds));
-    return TransportHandlePair { TransportHandle { File::adopt_fd(fds[0]) }, TransportHandle { File::adopt_fd(fds[1]) } };
+    auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    return TransportHandlePair { TransportHandle { File::adopt_socket(move(sockets[0])) }, TransportHandle { File::adopt_socket(move(sockets[1])) } };
 #    endif
 }
 

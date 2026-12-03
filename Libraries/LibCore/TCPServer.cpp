@@ -17,27 +17,24 @@ namespace Core {
 ErrorOr<NonnullRefPtr<TCPServer>> TCPServer::try_create()
 {
 #ifdef SOCK_NONBLOCK
-    int fd = TRY(Core::System::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
+    auto socket = TRY(Core::System::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
 #else
-    int fd = TRY(Core::System::socket(AF_INET, SOCK_STREAM, 0));
+    auto socket = TRY(Core::System::socket(AF_INET, SOCK_STREAM, 0));
     int option = 1;
-    TRY(Core::System::ioctl(fd, FIONBIO, &option));
-    TRY(Core::System::fcntl(fd, F_SETFD, FD_CLOEXEC));
+    TRY(Core::System::ioctl(socket.fd(), FIONBIO, &option));
+    TRY(Core::System::fcntl(socket.fd(), F_SETFD, FD_CLOEXEC));
 #endif
 
-    return adopt_nonnull_ref_or_enomem(new (nothrow) TCPServer(fd));
+    return adopt_nonnull_ref_or_enomem(new (nothrow) TCPServer(move(socket)));
 }
 
-TCPServer::TCPServer(int fd)
-    : m_fd(fd)
+TCPServer::TCPServer(SocketHandle socket)
+    : m_socket(move(socket))
 {
-    VERIFY(m_fd >= 0);
+    VERIFY(m_socket.is_valid());
 }
 
-TCPServer::~TCPServer()
-{
-    MUST(Core::System::close(m_fd));
-}
+TCPServer::~TCPServer() = default;
 
 ErrorOr<void> TCPServer::listen(IPv4Address const& address, u16 port, AllowAddressReuse allow_address_reuse)
 {
@@ -49,14 +46,14 @@ ErrorOr<void> TCPServer::listen(IPv4Address const& address, u16 port, AllowAddre
 
     if (allow_address_reuse == AllowAddressReuse::Yes) {
         int option = 1;
-        TRY(Core::System::setsockopt(m_fd, SOL_SOCKET, SO_REUSEADDR, &option, sizeof(option)));
+        TRY(Core::System::setsockopt(m_socket.fd(), SOL_SOCKET, SO_REUSEADDR, &option, sizeof(option)));
     }
 
-    TRY(Core::System::bind(m_fd, (sockaddr const*)&in, sizeof(in)));
-    TRY(Core::System::listen(m_fd, 5));
+    TRY(Core::System::bind(m_socket.fd(), (sockaddr const*)&in, sizeof(in)));
+    TRY(Core::System::listen(m_socket.fd(), 5));
     m_listening = true;
 
-    m_notifier = Notifier::construct(m_fd, Notifier::Type::Read);
+    m_notifier = Notifier::construct(m_socket, Notifier::Type::Read);
     m_notifier->on_activation = [this] {
         if (on_ready_to_accept)
             on_ready_to_accept();
@@ -66,11 +63,11 @@ ErrorOr<void> TCPServer::listen(IPv4Address const& address, u16 port, AllowAddre
 
 ErrorOr<void> TCPServer::set_blocking(bool blocking)
 {
-    int flags = TRY(Core::System::fcntl(m_fd, F_GETFL, 0));
+    int flags = TRY(Core::System::fcntl(m_socket.fd(), F_GETFL, 0));
     if (blocking)
-        TRY(Core::System::fcntl(m_fd, F_SETFL, flags & ~O_NONBLOCK));
+        TRY(Core::System::fcntl(m_socket.fd(), F_SETFL, flags & ~O_NONBLOCK));
     else
-        TRY(Core::System::fcntl(m_fd, F_SETFL, flags | O_NONBLOCK));
+        TRY(Core::System::fcntl(m_socket.fd(), F_SETFL, flags | O_NONBLOCK));
     return {};
 }
 
@@ -80,12 +77,12 @@ ErrorOr<NonnullOwnPtr<TCPSocket>> TCPServer::accept()
     sockaddr_in in;
     socklen_t in_size = sizeof(in);
 #if !defined(AK_OS_MACOS) && !defined(AK_OS_IOS) && !defined(AK_OS_HAIKU)
-    int accepted_fd = TRY(Core::System::accept4(m_fd, (sockaddr*)&in, &in_size, SOCK_NONBLOCK | SOCK_CLOEXEC));
+    auto accepted_socket = SocketHandle::adopt(TRY(Core::System::accept4(m_socket.fd(), (sockaddr*)&in, &in_size, SOCK_NONBLOCK | SOCK_CLOEXEC)));
 #else
-    int accepted_fd = TRY(Core::System::accept(m_fd, (sockaddr*)&in, &in_size));
+    auto accepted_socket = TRY(Core::System::accept(m_socket.fd(), (sockaddr*)&in, &in_size));
 #endif
 
-    auto socket = TRY(TCPSocket::adopt_fd(accepted_fd));
+    auto socket = TRY(TCPSocket::adopt(move(accepted_socket)));
 
 #if defined(AK_OS_MACOS) || defined(AK_OS_IOS) || defined(AK_OS_HAIKU)
     // FIXME: Ideally, we should let the caller decide whether it wants the
@@ -100,12 +97,12 @@ ErrorOr<NonnullOwnPtr<TCPSocket>> TCPServer::accept()
 
 Optional<IPv4Address> TCPServer::local_address() const
 {
-    if (m_fd == -1)
+    if (!m_socket.is_valid())
         return {};
 
     sockaddr_in address;
     socklen_t len = sizeof(address);
-    if (getsockname(m_fd, (sockaddr*)&address, &len) != 0)
+    if (getsockname(m_socket.fd(), (sockaddr*)&address, &len) != 0)
         return {};
 
     return IPv4Address(address.sin_addr.s_addr);
@@ -113,12 +110,12 @@ Optional<IPv4Address> TCPServer::local_address() const
 
 Optional<u16> TCPServer::local_port() const
 {
-    if (m_fd == -1)
+    if (!m_socket.is_valid())
         return {};
 
     sockaddr_in address;
     socklen_t len = sizeof(address);
-    if (getsockname(m_fd, (sockaddr*)&address, &len) != 0)
+    if (getsockname(m_socket.fd(), (sockaddr*)&address, &len) != 0)
         return {};
 
     return ntohs(address.sin_port);

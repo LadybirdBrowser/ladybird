@@ -147,10 +147,9 @@ TEST_CASE(a_transport_that_disconnects_when_the_peer_stops_reading_refuses_a_pos
 
 TEST_CASE(socket_transports_carry_messages)
 {
-    int fds[2] {};
-    MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0, fds));
-    auto sender = MUST(IPC::Transport::from_socket(MUST(Core::LocalSocket::adopt_fd(fds[0]))));
-    auto receiver = MUST(IPC::Transport::from_socket(MUST(Core::LocalSocket::adopt_fd(fds[1]))));
+    auto sockets = MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
+    auto sender = MUST(IPC::Transport::from_socket(MUST(Core::LocalSocket::adopt(move(sockets[0])))));
+    auto receiver = MUST(IPC::Transport::from_socket(MUST(Core::LocalSocket::adopt(move(sockets[1])))));
 
     post(*sender, payload_of_size(10, 1));
     post(*sender, payload_of_size(2 * MiB, 2));

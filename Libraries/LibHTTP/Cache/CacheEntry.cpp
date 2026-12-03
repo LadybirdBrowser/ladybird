@@ -389,10 +389,10 @@ void CacheEntryReader::revalidation_failed()
     close_and_destroy_cache_entry();
 }
 
-void CacheEntryReader::send_to(int socket_fd, Function<void(u64)> on_complete, Function<void(u64)> on_error)
+void CacheEntryReader::send_to(Core::SocketHandle::NativeType socket, Function<void(u64)> on_complete, Function<void(u64)> on_error)
 {
-    VERIFY(m_socket_fd == -1);
-    m_socket_fd = socket_fd;
+    VERIFY(!m_socket.has_value());
+    m_socket = socket;
 
     m_on_send_complete = move(on_complete);
     m_on_send_error = move(on_error);
@@ -402,7 +402,7 @@ void CacheEntryReader::send_to(int socket_fd, Function<void(u64)> on_complete, F
         return;
     }
 
-    m_socket_write_notifier = Core::Notifier::construct(Core::Notifier::Kind::Socket, m_socket_fd, Core::NotificationType::Write);
+    m_socket_write_notifier = Core::Notifier::construct(Core::Notifier::Kind::Socket, *m_socket, Core::NotificationType::Write);
     m_socket_write_notifier->set_enabled(false);
 
     m_socket_write_notifier->on_activation = [this]() {
@@ -443,7 +443,7 @@ void CacheEntryReader::send_without_blocking()
         return;
     }
 
-    auto result = Core::System::transfer_file_through_socket(m_fd, m_socket_fd, m_data_offset + m_bytes_sent, m_data_size - m_bytes_sent);
+    auto result = Core::System::transfer_file_through_socket(m_fd, *m_socket, m_data_offset + m_bytes_sent, m_data_size - m_bytes_sent);
 
     if (result.is_error()) {
         if (result.error().code() != EAGAIN && result.error().code() != EWOULDBLOCK)

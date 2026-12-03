@@ -65,13 +65,12 @@ ByteString make_directory()
 // A socket that is bound but never listened on is still a socket where one is looked for.
 void make_socket(ByteString const& path)
 {
-    auto fd = MUST(Core::System::socket(AF_UNIX, SOCK_STREAM, 0));
+    auto socket = MUST(Core::System::socket(AF_UNIX, SOCK_STREAM, 0));
     sockaddr_un address {};
     address.sun_family = AF_UNIX;
     VERIFY(path.length() < sizeof(address.sun_path));
     memcpy(address.sun_path, path.characters(), path.length());
-    MUST(Core::System::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)));
-    MUST(Core::System::close(fd));
+    MUST(Core::System::bind(socket.fd(), reinterpret_cast<sockaddr*>(&address), sizeof(address)));
 }
 
 }

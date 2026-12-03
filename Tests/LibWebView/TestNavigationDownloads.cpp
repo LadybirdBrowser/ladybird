@@ -36,7 +36,7 @@ public:
         , m_body(move(body))
         , m_pause_after(pause_after)
     {
-        m_socket = MUST(Core::System::socket(AF_INET, SOCK_STREAM, 0));
+        m_socket = MUST(Core::System::socket(AF_INET, SOCK_STREAM, 0)).release();
 
         int reuse_address = 1;
         MUST(Core::System::setsockopt(m_socket, SOL_SOCKET, SO_REUSEADDR, &reuse_address, sizeof(reuse_address)));

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Span.h>
+#include <LibCore/Handle.h>
 
 namespace RequestServer {
 
@@ -20,16 +21,16 @@ public:
 
     static ErrorOr<RequestPipe> create();
 
-    int reader_fd() const { return m_reader_fd; }
-    int writer_fd() const { return m_writer_fd; }
+    Core::SocketHandle const& reader() const { return m_reader; }
+    Core::SocketHandle const& writer() const { return m_writer; }
 
     ErrorOr<size_t> write(ReadonlyBytes bytes);
 
 private:
-    RequestPipe(int reader_fd, int writer_fd);
+    RequestPipe(Core::SocketHandle reader, Core::SocketHandle writer);
 
-    int m_reader_fd { -1 };
-    int m_writer_fd { -1 };
+    Core::SocketHandle m_reader;
+    Core::SocketHandle m_writer;
 };
 
 }

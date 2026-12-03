@@ -10,6 +10,7 @@
 #include <AK/Noncopyable.h>
 #include <AK/StdLibExtras.h>
 #include <LibCore/Forward.h>
+#include <LibCore/Handle.h>
 
 namespace IPC {
 
@@ -21,6 +22,7 @@ public:
 
     static File adopt_file(NonnullOwnPtr<Core::File> file);
     static File adopt_fd(int fd);
+    static File adopt_socket(Core::SocketHandle);
     static ErrorOr<File> clone_fd(int fd);
 
     File(File&& other);
@@ -32,6 +34,7 @@ public:
 
     // This is 'const' since generated IPC messages expose all parameters by const reference.
     [[nodiscard]] int take_fd() const { return exchange(m_fd, -1); }
+    [[nodiscard]] Core::SocketHandle take_socket() const;
 
 private:
     explicit File(int fd);
