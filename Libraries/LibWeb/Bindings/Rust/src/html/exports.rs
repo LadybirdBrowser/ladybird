@@ -223,16 +223,6 @@ pub extern "C" fn web_rust_message_port_enable(vm: &Vm, port: &InterfaceCell) {
 
 /// The close() method steps of the port, https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messageport-close
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_message_port_close(port: &InterfaceCell) {
-    port.object::<MessagePort>().close_steps();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_message_port_discard_pending_messages(port: &InterfaceCell) {
-    port.object::<MessagePort>().discard_pending_messages();
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_rust_message_port_pending_outgoing_message_count(port: &InterfaceCell) -> usize {
     port.object::<MessagePort>().pending_outgoing_message_count()
 }

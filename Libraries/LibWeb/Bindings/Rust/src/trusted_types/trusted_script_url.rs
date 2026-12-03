@@ -15,6 +15,24 @@ use libjs_rust::api::{Trace, Vm};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::trusted_types::trusted_type_policy::{TrustedType, TrustedTypeOrString};
+
+/// (TrustedScriptURL or USVString), the script URL that the Worker constructor takes.
+pub(crate) enum TrustedScriptURLOrUSVString {
+    TrustedScriptURL(Ref<TrustedScriptURL>),
+    USVString(UsvString),
+}
+
+impl From<TrustedScriptURLOrUSVString> for TrustedTypeOrString {
+    fn from(value: TrustedScriptURLOrUSVString) -> Self {
+        match value {
+            TrustedScriptURLOrUSVString::TrustedScriptURL(value) => {
+                Self::TrustedType(TrustedType::TrustedScriptURL(value))
+            }
+            TrustedScriptURLOrUSVString::USVString(value) => Self::String(value.into()),
+        }
+    }
+}
 
 /// https://w3c.github.io/trusted-types/dist/spec/#trused-script-url
 #[derive(Trace)]
