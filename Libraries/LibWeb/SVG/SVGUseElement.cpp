@@ -8,6 +8,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibGC/HeapHashTable.h>
+#include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
@@ -183,6 +184,11 @@ void SVGUseElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16
         }
         // When the ‘href’ attribute is set (or, in the absence of an ‘href’ attribute, an ‘xlink:href’ attribute), the user agent must process the URL.
         process_the_url(value);
+    }
+
+    if ((name == AttributeNames::width || name == AttributeNames::height) && !namespace_.has_value()) {
+        if (auto instance_root = this->instance_root())
+            override_size_of_instance_root(*instance_root, name);
     }
 }
 
@@ -403,22 +409,40 @@ void SVGUseElement::clone_element_tree_as_our_shadow_tree(GC::Ptr<Element> to_cl
         //        includes it.
         auto cloned_reference_node = MUST(to_clone->clone_node(&document(), true));
         link_to_corresponding_elements(as<SVGElement>(*cloned_reference_node), as<SVGElement>(*to_clone));
-        if (is<SVGSVGElement>(cloned_reference_node.ptr()) || is<SVGSymbolElement>(cloned_reference_node.ptr())) {
-            auto& cloned_element = as<SVGElement>(*cloned_reference_node);
-
-            // The width and height properties on the ‘use’ element override the values for the corresponding
-            // properties on a referenced ‘svg’ or ‘symbol’ element when determining the used value for that property
-            // on the instance root element. However, if the computed value for the property on the ‘use’ element is
-            // auto, then the property is computed as normal for the element instance.
-            if (has_attribute(AttributeNames::width)) {
-                cloned_element.set_attribute_value(AttributeNames::width, get_attribute_value(AttributeNames::width));
-            }
-            if (has_attribute(AttributeNames::height)) {
-                cloned_element.set_attribute_value(AttributeNames::height, get_attribute_value(AttributeNames::height));
-            }
-        }
+        auto& cloned_element = as<SVGElement>(*cloned_reference_node);
+        override_size_of_instance_root(cloned_element, AttributeNames::width);
+        override_size_of_instance_root(cloned_element, AttributeNames::height);
         shadow_root()->append_child(cloned_reference_node).release_value_but_fixme_should_propagate_errors();
     }
+}
+
+// https://svgwg.org/svg2-draft/struct.html#UseLayout
+void SVGUseElement::override_size_of_instance_root(SVGElement& instance_root, Utf16FlyString const& name) const
+{
+    if (!is<SVGSVGElement>(instance_root) && !is<SVGSymbolElement>(instance_root))
+        return;
+
+    // The width and height properties on the ‘use’ element override the values for the corresponding
+    // properties on a referenced ‘svg’ or ‘symbol’ element when determining the used value for that property
+    // on the instance root element. However, if the computed value for the property on the ‘use’ element is
+    // auto, then the property is computed as normal for the element instance.
+    // NB: The override follows the use element's attribute as it changes, and without one, the instance root takes
+    //     the value of its corresponding element again.
+    // NB: An attribute that isn't a valid value of the property leaves the property auto, as the keyword itself does.
+    if (auto value = get_attribute(name); value.has_value()) {
+        CSS::Parser::ParsingParams parsing_params { document(), CSS::Parser::ParsingMode::SVGPresentationAttribute };
+        auto property = name == AttributeNames::width ? CSS::PropertyID::Width : CSS::PropertyID::Height;
+        auto parsed_value = parse_css_value(parsing_params, *value, property);
+        if (parsed_value && !(parsed_value->is_keyword() && parsed_value->to_keyword() == CSS::Keyword::Auto)) {
+            instance_root.set_attribute_value(name, *value);
+            return;
+        }
+    }
+    auto corresponding_element = instance_root.corresponding_element();
+    if (auto value = corresponding_element ? corresponding_element->get_attribute(name) : Optional<Utf16String> {}; value.has_value())
+        instance_root.set_attribute_value(name, *value);
+    else
+        instance_root.remove_attribute(name);
 }
 
 // https://svgwg.org/svg2-draft/struct.html#TermCorrespondingElement
