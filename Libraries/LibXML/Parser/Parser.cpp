@@ -102,7 +102,7 @@ private:
 static ParseError to_parse_error(FFI::XmlError const& error)
 {
     return ParseError {
-        .position = LineTrackingLexer::Position {
+        .position = Position {
             .offset = error.offset,
             .line = error.line,
             .column = error.column,
