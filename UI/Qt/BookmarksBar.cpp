@@ -501,50 +501,38 @@ void BookmarksBar::rebuild()
             slide_in(*button, width);
     };
 
-    for (auto const& item : Application::bookmarks().menu().items()) {
-        item.visit(
-            [&](NonnullRefPtr<Action> const& bookmark) {
-                if (bookmark->id() != ActionID::BookmarkItem)
+    auto& bookmarks = Application::bookmarks();
+    for (auto const& item : Application::bookmark_store().root_items()) {
+        if (item.is_bookmark()) {
+            auto& action = bookmarks.create_bookmark_action(*this, item);
+            addAction(&action);
+            if (auto* button = as_if<QToolButton>(widgetForAction(&action)))
+                set_button_properties(button, action.text());
+            continue;
+        }
+
+        auto& submenu = bookmarks.create_folder_menu(*this, item);
+        install_menu_event_filter(this, &submenu);
+
+        auto* action = submenu.menuAction();
+        action->setProperty("id", submenu.property("id"));
+        action->setProperty("type", submenu.property("type"));
+        action->setProperty("target_folder_id", submenu.property("target_folder_id"));
+        action->setProperty("parent_folder_id", submenu.property("parent_folder_id"));
+        addAction(action);
+
+        if (auto* button = as_if<QToolButton>(widgetForAction(action))) {
+            button->setPopupMode(QToolButton::InstantPopup);
+            set_button_properties(button, submenu.title());
+            auto set_menu_open = [button = QPointer { button }](bool open) {
+                if (!button)
                     return;
-
-                auto* action = create_application_action(*this, *bookmark);
-                addAction(action);
-
-                if (auto* button = as_if<QToolButton>(widgetForAction(action)))
-                    set_button_properties(button, qstring_from_ak_string(bookmark->text()));
-            },
-            [&](NonnullRefPtr<Menu> const& folder) {
-                if (folder->properties().get("type"sv) != "folder"sv)
-                    return;
-
-                auto title = qstring_from_ak_string(folder->title());
-
-                auto* submenu = create_application_menu(*this, *folder);
-                install_menu_event_filter(this, submenu);
-
-                auto* action = submenu->menuAction();
-                action->setIcon(create_chrome_icon(ChromeIcon::Folder, palette()));
-                action->setProperty("id", submenu->property("id"));
-                action->setProperty("type", submenu->property("type"));
-                action->setProperty("target_folder_id", submenu->property("target_folder_id"));
-                action->setProperty("parent_folder_id", submenu->property("parent_folder_id"));
-                addAction(action);
-
-                if (auto* button = as_if<QToolButton>(widgetForAction(action))) {
-                    button->setPopupMode(QToolButton::InstantPopup);
-                    set_button_properties(button, title);
-                    auto set_menu_open = [button = QPointer { button }](bool open) {
-                        if (!button)
-                            return;
-                        button->setProperty(BOOKMARK_FOLDER_MENU_OPEN_PROPERTY, open);
-                        button->update();
-                    };
-                    QObject::connect(submenu, &QMenu::aboutToShow, button, [set_menu_open] { set_menu_open(true); });
-                    QObject::connect(submenu, &QMenu::aboutToHide, button, [set_menu_open] { set_menu_open(false); });
-                }
-            },
-            [](Separator) {
-            });
+                button->setProperty(BOOKMARK_FOLDER_MENU_OPEN_PROPERTY, open);
+                button->update();
+            };
+            QObject::connect(&submenu, &QMenu::aboutToShow, button, [set_menu_open] { set_menu_open(true); });
+            QObject::connect(&submenu, &QMenu::aboutToHide, button, [set_menu_open] { set_menu_open(false); });
+        }
     }
 
     if (animates) {
@@ -593,35 +581,14 @@ QPixmap BookmarksBar::bookmark_button_image(QIcon const& icon, QString const& ti
     return button.grab();
 }
 
-void BookmarksBar::report_context_menu_item() const
-{
-    Application::bookmarks().set_context_menu_item(m_selected_bookmark_menu_item_id, m_selected_bookmark_menu_target_folder_id, m_selected_bookmark_menu_parent_folder_id);
-}
-
 void BookmarksBar::show_context_menu(QPoint position, Optional<BookmarkItem const&> item, Optional<String const&> target_folder_id, Optional<String const&> parent_folder_id)
 {
     if (!current_view())
         return;
 
-    if (item.has_value()) {
-        m_selected_bookmark_menu_item_id = item->id;
-        m_selected_bookmark_menu_target_folder_id = target_folder_id.copy();
-        m_selected_bookmark_menu_parent_folder_id = parent_folder_id.copy();
-        report_context_menu_item();
-
-        if (item->is_bookmark())
-            execute_context_menu_later(m_context_menu, *this, Application::bookmarks().bookmark_context_menu(), position);
-        else if (item->is_folder())
-            execute_context_menu_later(m_context_menu, *this, Application::bookmarks().bookmark_folder_context_menu(), position);
-    } else {
-        // NB: Empty space in a folder that about:bookmarks shows adds to that folder, and elsewhere to the bar.
-        m_selected_bookmark_menu_item_id = {};
-        m_selected_bookmark_menu_target_folder_id = target_folder_id.copy();
-        m_selected_bookmark_menu_parent_folder_id = {};
-        report_context_menu_item();
-
-        execute_context_menu_later(m_context_menu, *this, Application::bookmarks().bookmarks_bar_context_menu(), position);
-    }
+    auto type = !item.has_value() ? Bookmarks::ContextMenuType::Bar : (item->is_bookmark() ? Bookmarks::ContextMenuType::Bookmark : Bookmarks::ContextMenuType::Folder);
+    auto& menu = Application::bookmarks().create_context_menu(*this, type, item.has_value() ? item->id : String {}, target_folder_id.copy(), parent_folder_id.copy());
+    execute_context_menu_later(m_context_menu, menu, position);
 }
 
 bool BookmarksBar::eventFilter(QObject* object, QEvent* event)
@@ -1377,29 +1344,24 @@ bool BookmarksBar::handle_right_mouse_click(QMouseEvent* event, QObject* item)
         return true;
 
     auto position = event->globalPosition().toPoint();
-    auto context_menu_for_selected_item = [&]() -> Menu* {
-        if (m_selected_bookmark_menu_item_type == "bookmark")
-            return &Application::bookmarks().bookmark_context_menu();
-        if (m_selected_bookmark_menu_item_type == "folder")
-            return &Application::bookmarks().bookmark_folder_context_menu();
-        return nullptr;
+    auto& bookmarks = Application::bookmarks();
+
+    auto context_menu_for_selected_item = [&](QWidget& parent) -> QMenu* {
+        if (m_selected_bookmark_menu_item_type != "bookmark" && m_selected_bookmark_menu_item_type != "folder")
+            return nullptr;
+        auto type = m_selected_bookmark_menu_item_type == "bookmark" ? Bookmarks::ContextMenuType::Bookmark : Bookmarks::ContextMenuType::Folder;
+        return &bookmarks.create_context_menu(parent, type, m_selected_bookmark_menu_item_id, m_selected_bookmark_menu_target_folder_id, m_selected_bookmark_menu_parent_folder_id);
     };
 
     if (is<BookmarksBar>(item)) {
-        m_selected_bookmark_menu_item_id = {};
-        m_selected_bookmark_menu_target_folder_id = {};
-        m_selected_bookmark_menu_parent_folder_id = {};
-        report_context_menu_item();
-
-        replace_context_menu(m_context_menu, *this, Application::bookmarks().bookmarks_bar_context_menu()).popup(position);
+        replace_context_menu(m_context_menu, bookmarks.create_context_menu(*this, Bookmarks::ContextMenuType::Bar)).popup(position);
     } else if (auto* button = as_if<QToolButton>(item)) {
         extract_item_properties(button->defaultAction());
-        auto* menu = context_menu_for_selected_item();
+        auto* menu = context_menu_for_selected_item(*this);
         if (!menu)
             return true;
-        report_context_menu_item();
 
-        auto& context_menu = replace_context_menu(m_context_menu, *this, *menu);
+        auto& context_menu = replace_context_menu(m_context_menu, *menu);
         button->setProperty(BOOKMARK_CONTEXT_MENU_OPEN_PROPERTY, true);
         button->update();
         QObject::connect(&context_menu, &QMenu::aboutToHide, button, [button] {
@@ -1419,14 +1381,13 @@ bool BookmarksBar::handle_right_mouse_click(QMouseEvent* event, QObject* item)
         }
         extract_item_properties(clicked_item);
 
-        auto* menu = context_menu_for_selected_item();
+        auto* menu = context_menu_for_selected_item(*dropdown);
         if (!menu)
             return true;
-        report_context_menu_item();
 
         // NB: The context menu is parented to the dropdown. Otherwise, Qt complains that the context menu's parent does
         //     not match the current topmost popup.
-        auto& context_menu = replace_context_menu(m_context_menu, *dropdown, *menu);
+        auto& context_menu = replace_context_menu(m_context_menu, *menu);
         QObject::connect(&context_menu, &QMenu::triggered, dropdown, [dropdown] {
             dropdown->close();
         });

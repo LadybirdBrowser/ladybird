@@ -203,7 +203,7 @@ signals:
 
 private:
     // ^RemoteView
-    virtual void show_context_menu(Menu&, Gfx::IntPoint widget_position) override;
+    virtual void did_request_context_menu(WebView::ContextMenuRequest const&) override;
     virtual Optional<ScreenRects> screen_rects() const override;
     virtual void update_zoom() override;
     virtual void did_accept_presented_backing_store(i32, Gfx::IntRect) override;

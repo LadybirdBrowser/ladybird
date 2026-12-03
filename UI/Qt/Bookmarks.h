@@ -12,8 +12,14 @@
 #include <LibWebCommon/HTML/ActivateTab.h>
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/Settings.h>
-#include <UI/Qt/Actions.h>
 #include <UI/Qt/BookmarkStore.h>
+
+#include <QObject>
+#include <QPointer>
+
+class QAction;
+class QMenu;
+class QWidget;
 
 namespace Ladybird {
 
@@ -29,14 +35,19 @@ public:
 
     Vector<WebView::AutocompleteSuggestion> suggestions_for(StringView query, size_t max_suggestions) const;
 
-    Menu& menu() { return *m_menu; }
-    Menu& bookmarks_bar_context_menu() { return *m_bookmarks_bar_context_menu; }
-    Menu& bookmark_context_menu() { return *m_bookmark_context_menu; }
-    Menu& bookmark_folder_context_menu() { return *m_bookmark_folder_context_menu; }
-    Action& toggle_bookmark_bar_action() { return *m_toggle_bookmark_bar_action; }
+    QMenu& create_menu(QWidget& parent);
+    QAction& create_bookmark_action(QWidget& parent, BookmarkItem const&, Optional<String const&> parent_folder_id = {});
+    QMenu& create_folder_menu(QWidget& parent, BookmarkItem const&, Optional<String const&> parent_folder_id = {});
 
+    enum class ContextMenuType {
+        Bar,
+        Bookmark,
+        Folder,
+    };
+    QMenu& create_context_menu(QWidget& parent, ContextMenuType, String const& id = {}, Optional<String> target_folder_id = {}, Optional<String> parent_folder_id = {});
+
+    QAction* toggle_bookmark_bar_action() { return m_toggle_bookmark_bar_action; }
     void update_toggle_bookmark_action();
-    void set_context_menu_item(Optional<String> item_id, Optional<String> target_folder_id, Optional<String> parent_folder_id);
     void open_in_new_tab(String const& bookmark_id, Web::HTML::ActivateTab);
 
 private:
@@ -45,21 +56,9 @@ private:
     virtual void appearance_changed() override;
     virtual void tab_settings_changed() override;
 
-    struct ContextMenuItem {
-        String id;
-        Optional<String> target_folder_id;
-        Optional<String> parent_folder_id;
-    };
-
-    struct MenuData {
-        Menu& menu;
-        ReadonlySpan<BookmarkItem> items;
-        Optional<String const&> target_folder_id;
-    };
-
-    void create_menus();
-    void create_context_menus();
-    void create_menu_items(Optional<MenuData> = {});
+    void create_actions();
+    void add_show_bookmarks_bar_menu(QMenu&);
+    void rebuild_menu_items(QMenu&);
     void update_show_bookmarks_bar_actions();
 
     void open_url(URL::URL const&) const;
@@ -71,20 +70,18 @@ private:
 
     BookmarkStore& m_store;
 
-    RefPtr<Menu> m_menu;
-    RefPtr<Menu> m_show_bookmarks_bar_menu;
-    RefPtr<Menu> m_bookmarks_bar_context_menu;
-    RefPtr<Menu> m_bookmark_context_menu;
-    RefPtr<Menu> m_bookmark_folder_context_menu;
-    RefPtr<Action> m_open_in_new_window_action;
-    RefPtr<Action> m_toggle_bookmark_action;
-    RefPtr<Action> m_toggle_bookmark_bar_action;
-    RefPtr<Action> m_show_bookmarks_bar_always_action;
-    RefPtr<Action> m_show_bookmarks_bar_never_action;
-    RefPtr<Action> m_show_bookmarks_bar_on_hover_action;
-    RefPtr<Action> m_show_bookmarks_bar_on_new_tab_page_action;
-    size_t m_menu_static_size { 0 };
-    Optional<ContextMenuItem> m_context_menu_item;
+    QObject m_action_owner;
+    QAction* m_manage_bookmarks_action { nullptr };
+    QAction* m_toggle_bookmark_action { nullptr };
+    QAction* m_bookmark_all_tabs_action { nullptr };
+    QAction* m_bookmarks_separator { nullptr };
+    QAction* m_toggle_bookmark_bar_action { nullptr };
+    QAction* m_show_bookmarks_bar_always_action { nullptr };
+    QAction* m_show_bookmarks_bar_never_action { nullptr };
+    QAction* m_show_bookmarks_bar_on_hover_action { nullptr };
+    QAction* m_show_bookmarks_bar_on_new_tab_page_action { nullptr };
+    Vector<QPointer<QMenu>> m_menus;
+    Vector<QPointer<QMenu>> m_show_bookmarks_bar_menus;
 
     Vector<WebView::AutocompleteBookmark> m_autocomplete_bookmarks;
 };

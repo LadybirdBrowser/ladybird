@@ -12,10 +12,15 @@
 #include <LibWebView/ContextMenuRequest.h>
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/WebCompatReport.h>
-#include <UI/Qt/Actions.h>
 #include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/SessionStore.h>
+
+#include <QObject>
+
+class QAction;
+class QMenu;
+class QWidget;
 
 namespace Ladybird {
 
@@ -35,22 +40,16 @@ public:
     };
 
     // Shows the view that the Hub has made, if any, or else makes a new one.
-    RemoteView(Optional<u64> view_id, Hub::View::InitialState);
+    RemoteView(QWidget&, Optional<u64> view_id, Hub::View::InitialState);
     virtual ~RemoteView();
 
     static RemoteView* find(u64 view_id);
     static void for_each(Function<void(RemoteView&)> const&);
 
-    void did_request_context_menu(WebView::ContextMenuRequest const&);
+    virtual void did_request_context_menu(WebView::ContextMenuRequest const&) = 0;
     void did_make_link_to_highlight(Optional<URL::URL>);
 
-    void set_state(Hub::ViewState state)
-    {
-        auto previous_state = exchange(m_state, move(state));
-        update_view_actions();
-        if (on_state_change)
-            on_state_change(previous_state);
-    }
+    void set_state(Hub::ViewState);
     void set_initial_state(Hub::ViewState state) { set_state(move(state)); }
 
     void did_update_zoom() { update_zoom(); }
@@ -168,8 +167,14 @@ public:
     String current_host_for_settings() const { return m_state.host_for_settings; }
     void update_interface_color_scheme() { HubConnection::the().async_view_update_interface_color_scheme(view_id()); }
     void update_system_theme(Core::AnonymousBuffer const& theme) { HubConnection::the().async_view_set_system_theme(view_id(), theme); }
+
     NonnullRefPtr<Core::Promise<ByteString>> selected_text();
+    void copy_selection();
+    void cut_selection() const { HubConnection::the().async_view_cut_selection(view_id()); }
+    void paste(Web::Clipboard::PasteMode mode) const { HubConnection::the().async_view_paste(view_id(), mode); }
+    void select_all() const { HubConnection::the().async_view_select_all(view_id()); }
     bool look_up_selected_text_at(Gfx::IntPoint widget_position);
+
     void find_in_page(Utf16String const& query, CaseSensitivity case_sensitivity = CaseSensitivity::CaseInsensitive) { HubConnection::the().async_view_find_in_page(view_id(), query, move(case_sensitivity)); }
     void find_in_page_next_match() { HubConnection::the().async_view_find_in_page_next_match(view_id()); }
     void find_in_page_previous_match() { HubConnection::the().async_view_find_in_page_previous_match(view_id()); }
@@ -178,6 +183,7 @@ public:
     bool can_undo() const { return m_state.can_undo; }
     bool can_redo() const { return m_state.can_redo; }
     bool can_view_source() const { return m_state.can_view_source; }
+    void view_source() { HubConnection::the().async_view_get_source(view_id()); }
     void report_website_issue() { HubConnection::the().async_view_report_website_issue(view_id()); }
     void request_accessibility_tree() { HubConnection::the().async_view_request_accessibility_tree(view_id()); }
     void perform_accessibility_action(i64 node_id, String action, Optional<double> value = {}) { HubConnection::the().async_view_perform_accessibility_action(view_id(), node_id, move(action), value); }
@@ -229,15 +235,15 @@ public:
     void show_all_compositor_layers();
     void reset_compositor_layer_raster_counts();
     void remove_navigation_listener(u64 listener_id) { m_navigation_listeners.remove(listener_id); }
-    Action& navigate_back_action() { return *m_navigate_back_action; }
-    Action& navigate_forward_action() { return *m_navigate_forward_action; }
-    Action& toggle_bookmark_action() { return *m_toggle_bookmark_action; }
+    QAction& navigate_back_action() { return *m_navigate_back_action; }
+    QAction& navigate_forward_action() { return *m_navigate_forward_action; }
+    QAction& toggle_bookmark_action() { return *m_toggle_bookmark_action; }
     void update_bookmark_action();
-    Action& reset_zoom_action() { return *m_reset_zoom_action; }
-    Action& copy_link_to_highlight_action() { return *m_copy_link_to_highlight_action; }
-    Action& translate_action() { return *m_translate_action; }
-    bool is_translated() const { return m_state.is_translated; }
-    Menu& translation_menu() { return *m_translation_menu; }
+    QAction& reset_zoom_action() { return *m_reset_zoom_action; }
+    QAction& copy_link_to_highlight_action() { return *m_copy_link_to_highlight_action; }
+    QAction& translate_action() { return *m_translate_action; }
+    void populate_translation_menu(QMenu&) const;
+    void update_action_icons();
 
     Vector<WebView::ViewImplementation::SessionHistoryTraversalItem> session_history_traversal_items(int direction) const;
     Vector<SessionHistoryTraversalMenuItem> session_history_traversal_menu_items(int direction) const;
@@ -290,7 +296,6 @@ public:
     u64 backing_stores_page_id() const { return m_backing_stores_page_id; }
 
 protected:
-    virtual void show_context_menu(Menu&, Gfx::IntPoint) { }
     virtual void did_accept_presented_backing_store(i32, Gfx::IntRect) { }
     // The handle's kind is None when the view has no remote layer, and goes on showing backing stores.
     virtual void remote_layer_changed(Compositing::RemoteLayerHostHandle) { }
@@ -309,25 +314,28 @@ private:
     void update_view_actions();
     void create_translation_actions();
     void update_translation_actions();
+    void update_bookmark_icon(bool is_bookmarked);
+    void update_translation_icon();
 
 #ifndef LADYBIRD_HUB_IN_OWN_PROCESS
     Hub::View* m_view { nullptr };
 #endif
 
-    RefPtr<Action> m_navigate_back_action;
-    RefPtr<Action> m_navigate_forward_action;
-    RefPtr<Action> m_toggle_bookmark_action;
-    RefPtr<Action> m_reset_zoom_action;
-    RefPtr<Action> m_copy_link_to_highlight_action;
+    QWidget& m_widget;
+    QObject m_action_owner;
+    QAction* m_navigate_back_action { nullptr };
+    QAction* m_navigate_forward_action { nullptr };
+    QAction* m_toggle_bookmark_action { nullptr };
+    QAction* m_reset_zoom_action { nullptr };
+    QAction* m_copy_link_to_highlight_action { nullptr };
     Optional<URL::URL> m_link_to_highlight;
-    RefPtr<Action> m_translate_action;
-    RefPtr<Menu> m_translation_menu;
+    QAction* m_translate_action { nullptr };
     // One of each per target language, in the order of the state's translation targets.
-    Vector<NonnullRefPtr<Action>> m_translate_to_actions;
-    Vector<NonnullRefPtr<Action>> m_download_languages_actions;
-    RefPtr<Action> m_show_original_action;
-    RefPtr<Action> m_prefer_higher_quality_action;
-    RefPtr<Menu> m_context_menu;
+    Vector<QAction*> m_translate_to_actions;
+    Vector<QAction*> m_download_languages_actions;
+    QAction* m_show_original_action { nullptr };
+    QAction* m_prefer_higher_quality_action { nullptr };
+    QAction* m_edit_preferred_languages_action { nullptr };
 
     u64 m_view_id { 0 };
     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };

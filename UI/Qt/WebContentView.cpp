@@ -36,9 +36,9 @@
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebCompatReport.h>
 #include <LibWebView/WebContentClient.h>
-#include <UI/Qt/Actions.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/ContextMenus.h>
 #include <UI/Qt/CrashReportReviewWidget.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/ReportReview.h>
@@ -134,18 +134,19 @@ struct AppKitScrollGestureData : Web::BrowserInputData {
 
 WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebContentViewInitialState initial_state)
     : WebContentViewBase(window)
-    , RemoteView(hub_view_id, {
-                                  .is_private = initial_state.is_private,
-                                  .device_pixel_ratio = devicePixelRatio(),
-                                  .maximum_frames_per_second = initial_state.maximum_frames_per_second,
-                                  .display_id = initial_state.display_id,
-                                  .screen_shows_high_dynamic_range = initial_state.screen_shows_high_dynamic_range,
-                                  .system_theme = make_system_theme_from_qt_palette(*this, PaletteMode::Default),
-                                  .screen_rects = screen_rects_from_qt(),
-                                  .owner_view_id = initial_state.owner_view_id,
-                                  .websites_prefer_dark = websites_prefer_dark(),
-                                  .is_tab = initial_state.is_tab,
-                              })
+    , RemoteView(*this, hub_view_id,
+          {
+              .is_private = initial_state.is_private,
+              .device_pixel_ratio = devicePixelRatio(),
+              .maximum_frames_per_second = initial_state.maximum_frames_per_second,
+              .display_id = initial_state.display_id,
+              .screen_shows_high_dynamic_range = initial_state.screen_shows_high_dynamic_range,
+              .system_theme = make_system_theme_from_qt_palette(*this, PaletteMode::Default),
+              .screen_rects = screen_rects_from_qt(),
+              .owner_view_id = initial_state.owner_view_id,
+              .websites_prefer_dark = websites_prefer_dark(),
+              .is_tab = initial_state.is_tab,
+          })
 {
 #if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER)
     // The page is shown by a layer of this widget's own native view, and Qt paints the widget only while that layer does
@@ -2557,9 +2558,10 @@ QPoint WebContentView::map_point_to_global_position(Gfx::IntPoint position) cons
     return mapToGlobal(QPoint { position.x(), position.y() } / device_pixel_ratio());
 }
 
-void WebContentView::show_context_menu(Menu& menu, Gfx::IntPoint widget_position)
+void WebContentView::did_request_context_menu(WebView::ContextMenuRequest const& request)
 {
-    execute_context_menu_later(m_context_menu, *this, menu, map_point_to_global_position(widget_position));
+    auto& menu = create_context_menu(*this, request);
+    execute_context_menu_later(m_context_menu, menu, map_point_to_global_position(request.widget_position));
 }
 
 #if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_HAS_WAYLAND_GPU_QUERY)
@@ -2705,9 +2707,9 @@ bool WebContentView::handle_native_gesture_event(QNativeGestureEvent const& even
     }
     case Qt::SwipeNativeGesture:
         if (event.value() == 180)
-            navigate_back_action().activate();
+            traverse_the_history_by_delta(-1);
         else if (event.value() == 0)
-            navigate_forward_action().activate();
+            traverse_the_history_by_delta(1);
         return true;
     default:
         return false;

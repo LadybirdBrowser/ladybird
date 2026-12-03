@@ -16,7 +16,6 @@
 #include <LibWebView/HistoryStore.h>
 #include <UI/Qt/AllTabsPopover.h>
 #include <UI/Qt/Application.h>
-#include <UI/Qt/ApplicationActions.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
@@ -3250,11 +3249,10 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_bookmarks_menu_button->setToolTip("Bookmarks");
     m_bookmarks_menu_button->setAccessibleName("Bookmarks");
     m_bookmarks_menu_button->setCheckable(true);
-    m_bookmarks_menu = create_application_menu(*m_bookmarks_menu_button, Application::bookmarks().menu());
+    m_bookmarks_menu = &Application::bookmarks().create_menu(*m_bookmarks_menu_button);
     QObject::connect(m_bookmarks_menu_button, &QToolButton::clicked, this, [this] {
         // Keep the button's position while its menu is in use, even if hover expansion was about to start.
         m_vertical_tabs_hover_expand_timer->stop();
-        repopulate_application_menu(*m_bookmarks_menu, Application::bookmarks().menu());
         // Like the all-tabs list, the menu rises above its footer button and opens toward the page.
         auto position = m_bookmarks_menu_button->mapToGlobal(QPoint(0, -m_bookmarks_menu->sizeHint().height() - 4));
         m_bookmarks_menu->popup(position);

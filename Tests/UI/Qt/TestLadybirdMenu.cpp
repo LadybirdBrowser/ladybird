@@ -18,10 +18,10 @@ TEST_CASE(zoom_percentage_updates_while_menu_is_open)
     QAction zoom_out(&menu);
     QAction reset_zoom(&menu);
     QAction zoom_in(&menu);
-    auto confirmed_zoom = Ladybird::Action::create("100%"sv, Ladybird::ActionID::ResetZoomViaToolbar, [] { });
-    confirmed_zoom->set_visible(false);
-    Ladybird::ActionBinding zoom_level(menu, Ladybird::IncludeActionIcon::No);
-    zoom_level.bind(*confirmed_zoom);
+    QAction confirmed_zoom(QStringLiteral("100%"), &menu);
+    confirmed_zoom.setVisible(false);
+    Ladybird::ActionBinding zoom_level(menu);
+    zoom_level.bind(&confirmed_zoom);
     auto* row = new Ladybird::MenuZoomRow(menu, zoom_out, reset_zoom, zoom_in, zoom_level.action());
     menu.addAction(row);
     auto* percentage = row->defaultWidget()->findChild<QPushButton*>("LadybirdMenuZoomLevel");
@@ -42,15 +42,45 @@ TEST_CASE(zoom_percentage_updates_while_menu_is_open)
     zoom_in_button->click();
     EXPECT_EQ(zoom_in_triggers, 1);
     EXPECT(percentage->text() == QStringLiteral("100%"));
-    confirmed_zoom->set_text("110%"sv);
-    confirmed_zoom->set_visible(true);
+    confirmed_zoom.setText(QStringLiteral("110%"));
+    confirmed_zoom.setVisible(true);
     EXPECT(percentage->text() == QStringLiteral("110%"));
 
-    confirmed_zoom->set_text("120%"sv);
+    confirmed_zoom.setText(QStringLiteral("120%"));
     EXPECT(percentage->text() == QStringLiteral("120%"));
 
-    confirmed_zoom->set_visible(false);
+    confirmed_zoom.setVisible(false);
     EXPECT(percentage->text() == QStringLiteral("100%"));
+}
+
+TEST_CASE(action_binding_follows_the_current_source)
+{
+    QWidget toolbar;
+    Ladybird::ActionBinding binding(toolbar);
+    QAction first(QStringLiteral("First"));
+    int first_triggers = 0;
+    int second_triggers = 0;
+    QObject::connect(&first, &QAction::triggered, &toolbar, [&first_triggers] { ++first_triggers; });
+
+    binding.bind(&first);
+    binding.action().trigger();
+    EXPECT_EQ(first_triggers, 1);
+
+    {
+        QAction second(QStringLiteral("Second"));
+        QObject::connect(&second, &QAction::triggered, &toolbar, [&second_triggers] { ++second_triggers; });
+        binding.bind(&second);
+        first.setEnabled(false);
+        EXPECT(binding.action().isEnabled());
+        EXPECT(binding.action().text() == QStringLiteral("Second"));
+        binding.action().trigger();
+        EXPECT_EQ(first_triggers, 1);
+        EXPECT_EQ(second_triggers, 1);
+    }
+
+    EXPECT(!binding.action().isEnabled());
+    binding.action().trigger();
+    EXPECT_EQ(second_triggers, 1);
 }
 
 static Vector<QAction*> recent_history_actions(QMenu& menu)
