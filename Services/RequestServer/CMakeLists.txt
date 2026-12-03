@@ -46,6 +46,11 @@ else()
     target_link_libraries(requestserver_service INTERFACE SQLite::SQLite3)
 endif()
 
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME requestserver_service
+    ENVIRONMENT "PYTHON=${Python3_EXECUTABLE}")
+# The unit tests run the whole service, and so link what the executable does.
+add_dependencies(requestserver_service-test AK LibUnicode LibURL)
+
 add_executable(RequestServer main.cpp)
 if (LINUX)
     target_sources(RequestServer PRIVATE SandboxLinux.cpp)

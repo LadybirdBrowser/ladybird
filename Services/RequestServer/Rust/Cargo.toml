@@ -28,6 +28,9 @@ tokio = { version = "1", features = ["macros", "net", "rt", "signal", "sync", "t
 # NB: The service leaves linking OpenSSL to the executable that it is linked into, and its unit tests are no such
 #     executable.
 libcrypto_rust = { path = "../../../Libraries/LibCrypto/Rust", features = ["link-openssl"] }
+# NB: The unit tests share memory with the C++ that they link, and so must share its allocator.
+ladybird_allocator = { path = "../../../Libraries/RustAllocator" }
+tokio = { version = "1", features = ["io-util"] }
 
 [features]
 default = []

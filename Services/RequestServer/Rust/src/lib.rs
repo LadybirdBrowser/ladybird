@@ -6,7 +6,7 @@
 
 //! The RequestServer service: the process that makes the network requests of the browser.
 
-#[cfg(feature = "allocator")]
+#[cfg(any(feature = "allocator", test))]
 extern crate ladybird_allocator;
 
 #[path = "../../../../Libraries/RustDemangle.rs"]
@@ -48,6 +48,9 @@ mod tls;
 
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod websocket;
+
+#[cfg(all(test, unix, not(target_vendor = "apple")))]
+mod tests;
 
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod entry {

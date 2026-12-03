@@ -1,0 +1,13 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! Tests that run the whole service on the thread of the test, and speak to it as the UI process and its clients do.
+
+// NB: Not every test needs all of what the harness has.
+#[allow(dead_code)]
+mod harness;
+
+mod content_coding_retry;

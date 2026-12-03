@@ -5,10 +5,14 @@
  */
 
 //! Generates the Rust side of the endpoints that the service speaks from their definitions.
+//!
+//! The executable that links this crate links libcurl, OpenSSL, SQLite, and the libraries with the C++ that the crates
+//! it depends on lean on, but the crate's unit tests are no such executable. So this also has the unit tests link
+//! those libraries themselves: the ones of the build directory that the tests are built in, or else the system's.
 
 use std::env;
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const ENDPOINTS: [&str; 4] = [
@@ -17,6 +21,48 @@ const ENDPOINTS: [&str; 4] = [
     "RequestServerControl",
     "RequestServerControlClient",
 ];
+
+/// The libraries of ours that hold the C++ that the service calls into, by what follows "liblagom-" in their names.
+const OUR_LIBRARIES: [&str; 3] = ["ak", "unicode", "url"];
+
+/// The libraries of others that the service calls into.
+const THIRD_PARTY_LIBRARIES: [&str; 3] = ["curl", "sqlite3", "ssl"];
+
+/// The build directory that the crate is built in, such as Build/release, if it is built in one.
+fn find_build_directory(out_dir: &Path) -> Option<&Path> {
+    out_dir
+        .ancestors()
+        .find(|directory| directory.join("lib/liblagom-ak.so").exists())
+}
+
+// NB: This is of no consequence to the static library that the service is built as, which links nothing.
+fn link_libraries_for_unit_tests(out_dir: &Path) {
+    let build_directory = find_build_directory(out_dir);
+    let link_directory = |directory: &Path| {
+        println!("cargo::rustc-link-search=native={}", directory.display());
+        println!("cargo::rustc-link-arg=-Wl,-rpath,{}", directory.display());
+    };
+
+    if let Some(build_directory) = build_directory {
+        link_directory(&build_directory.join("lib"));
+        for library in OUR_LIBRARIES {
+            println!("cargo::rustc-link-lib=dylib=lagom-{library}");
+        }
+
+        // The build directory has the libraries that it does not take from the system here.
+        let vcpkg_directories = std::fs::read_dir(build_directory.join("vcpkg_installed"));
+        for triplet in vcpkg_directories.into_iter().flatten().flatten() {
+            let directory = triplet.path().join("lib");
+            if directory.join("libcurl.so").exists() {
+                link_directory(&directory);
+            }
+        }
+    }
+
+    for library in THIRD_PARTY_LIBRARIES {
+        println!("cargo::rustc-link-lib=dylib={library}");
+    }
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
@@ -31,6 +77,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-env-changed=PYTHON");
     let python = env::var("PYTHON").unwrap_or_else(|_| "python3".to_owned());
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
+
+    link_libraries_for_unit_tests(&out_dir);
 
     for endpoint in ENDPOINTS {
         let definition = manifest_dir.join(format!("../{endpoint}.ipc"));
