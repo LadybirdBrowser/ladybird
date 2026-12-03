@@ -79,7 +79,7 @@ static FontSubpixelOrder subpixel_order_of(FcPattern* pattern)
     }
 }
 
-FontRenderingOptions GlobalFontConfig::rendering_options_for_font(FlyString const& family, float pixel_size, u16 weight, u8 slope)
+FontRenderingOptions GlobalFontConfig::rendering_options_for_font(Utf16FlyString const& family, float pixel_size, u16 weight, u8 slope)
 {
     FontRenderingOptions options;
 
@@ -87,7 +87,7 @@ FontRenderingOptions GlobalFontConfig::rendering_options_for_font(FlyString cons
     if (!pattern)
         return options;
 
-    auto family_name = family.bytes_as_string_view().to_byte_string();
+    auto family_name = MUST(family.view().to_byte_string());
     auto const* font_family = reinterpret_cast<FcChar8 const*>(family_name.characters());
     FcPatternAddString(pattern, FC_FAMILY, font_family);
     FcPatternAddDouble(pattern, FC_PIXEL_SIZE, pixel_size);

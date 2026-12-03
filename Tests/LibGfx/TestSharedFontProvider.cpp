@@ -123,11 +123,11 @@ TEST_CASE(opens_catalog_faces_lazily_and_caches_them)
     auto provider = MUST(Gfx::SharedFontProvider::create(map_bytes(catalog), 9, move(callbacks)));
     EXPECT_EQ(open_count, 0u);
 
-    auto first_font = provider->get_font("Brokered Test"_fly_string, 12, 400, Gfx::FontWidth::Normal, 0);
+    auto first_font = provider->get_font("Brokered Test"_utf16_fly_string, 12, 400, Gfx::FontWidth::Normal, 0);
     EXPECT(first_font);
     EXPECT_EQ(open_count, 1u);
 
-    auto second_font = provider->get_font("Brokered Test"_fly_string, 16, 400, Gfx::FontWidth::Normal, 0);
+    auto second_font = provider->get_font("Brokered Test"_utf16_fly_string, 16, 400, Gfx::FontWidth::Normal, 0);
     EXPECT(second_font);
     EXPECT_EQ(open_count, 1u);
 
@@ -148,8 +148,8 @@ TEST_CASE(negatively_caches_failed_catalog_face_opens)
     };
 
     auto provider = MUST(Gfx::SharedFontProvider::create(map_bytes(catalog), 9, move(callbacks)));
-    EXPECT(!provider->get_font("Brokered Test"_fly_string, 12, 400, Gfx::FontWidth::Normal, 0));
-    EXPECT(!provider->get_font("Brokered Test"_fly_string, 16, 400, Gfx::FontWidth::Normal, 0));
+    EXPECT(!provider->get_font("Brokered Test"_utf16_fly_string, 12, 400, Gfx::FontWidth::Normal, 0));
+    EXPECT(!provider->get_font("Brokered Test"_utf16_fly_string, 16, 400, Gfx::FontWidth::Normal, 0));
     EXPECT_EQ(open_count, 1u);
 }
 
@@ -172,7 +172,7 @@ TEST_CASE(empty_catalog_preserves_platform_broker_fallback)
 
     provider = Gfx::SharedFontProvider::create_empty(9, move(callbacks));
     EXPECT(!provider.is_error());
-    auto font = provider.value()->get_font("Platform Alias"_fly_string, 12, 400, Gfx::FontWidth::Normal, 0);
+    auto font = provider.value()->get_font("Platform Alias"_utf16_fly_string, 12, 400, Gfx::FontWidth::Normal, 0);
     EXPECT(font);
     EXPECT_EQ(match_count, 1u);
 
@@ -195,7 +195,7 @@ TEST_CASE(catalog_file_factory_preserves_callbacks_during_fallback)
     auto file = copy_bytes_to_file(malformed);
     auto provider = MUST(Gfx::SharedFontProvider::create_from_catalog_file_or_empty(move(file), malformed.size(), 9, move(callbacks)));
 
-    EXPECT(provider->get_font("Platform Alias"_fly_string, 12, 400, Gfx::FontWidth::Normal, 0));
+    EXPECT(provider->get_font("Platform Alias"_utf16_fly_string, 12, 400, Gfx::FontWidth::Normal, 0));
     EXPECT_EQ(match_count, 1u);
 }
 
@@ -210,7 +210,7 @@ TEST_CASE(catalog_file_factory_handles_mapping_failure)
 
     auto provider = MUST(Gfx::SharedFontProvider::create_from_catalog_file_or_empty({}, 1, 9, move(callbacks)));
 
-    EXPECT(provider->get_font("Platform Alias"_fly_string, 12, 400, Gfx::FontWidth::Normal, 0));
+    EXPECT(provider->get_font("Platform Alias"_utf16_fly_string, 12, 400, Gfx::FontWidth::Normal, 0));
     EXPECT_EQ(match_count, 1u);
 }
 
@@ -222,7 +222,7 @@ TEST_CASE(unknown_width_uses_normal_variation_width)
     };
 
     auto provider = MUST(Gfx::SharedFontProvider::create_empty(9, move(callbacks)));
-    auto font = provider->get_font("Platform Alias"_fly_string, 12, 400, 99, 0);
+    auto font = provider->get_font("Platform Alias"_utf16_fly_string, 12, 400, 99, 0);
     EXPECT(font);
 
     auto variation_width = font->variation_settings().axes.get(Gfx::FourCC("wdth"));
@@ -348,13 +348,13 @@ TEST_CASE(path_provider_finds_a_symbol_face_last)
     Gfx::PathFontProvider provider;
     provider.load_all_fonts_from_uri(MUST(String::formatted("file://{}/Tests/LibGfx/test-inputs/fonts", LADYBIRD_SOURCE_DIR)));
 
-    auto font = provider.get_font("Symbol Face Test"_fly_string, 12, 400, 5, 0);
+    auto font = provider.get_font("Symbol Face Test"_utf16_fly_string, 12, 400, 5, 0);
     EXPECT(font);
     if (font)
         EXPECT_EQ(font->typeface().collection_index(), 1u);
 
     Vector<u32> indices;
-    provider.for_each_typeface_with_family_name("Symbol Face Test"_fly_string, [&](Gfx::Typeface const& typeface) {
+    provider.for_each_typeface_with_family_name("Symbol Face Test"_utf16_fly_string, [&](Gfx::Typeface const& typeface) {
         indices.append(typeface.collection_index());
     });
     EXPECT_EQ(indices, (Vector<u32> { 1, 0 }));

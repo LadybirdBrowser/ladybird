@@ -59,9 +59,7 @@ private:
     virtual Messages::FontServer::ResolveGenericFamilyResponse resolve_generic_family(String family, u16 weight, u8 slope) override
     {
         auto resolved = m_font_service.resolve_generic_family(family, weight, slope);
-        if (!resolved.has_value())
-            return Optional<String> {};
-        return Optional<String> { resolved->to_string() };
+        return resolved;
     }
 
     FontServiceHost& m_host;

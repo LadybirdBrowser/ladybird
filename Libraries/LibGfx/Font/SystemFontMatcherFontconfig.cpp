@@ -9,6 +9,7 @@
 #include <AK/HashMap.h>
 #include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/Utf8View.h>
 #include <AK/Vector.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/GlobalFontConfig.h>
@@ -307,7 +308,7 @@ Optional<SystemFontMatch> match_code_point(u32 code_point, u16 weight, u16 width
     return {};
 }
 
-Optional<FlyString> resolve_generic_family(StringView family, u16 weight, u8 slope)
+Optional<Utf16FlyString> resolve_generic_family(StringView family, u16 weight, u8 slope)
 {
     ByteString family_name;
     {
@@ -320,10 +321,9 @@ Optional<FlyString> resolve_generic_family(StringView family, u16 weight, u8 slo
             return {};
         family_name = reinterpret_cast<char const*>(name);
     }
-    auto resolved_family = FlyString::from_utf8(family_name.view());
-    if (resolved_family.is_error())
+    if (!Utf8View { family_name.view() }.validate())
         return {};
-    return resolved_family.release_value();
+    return Utf16FlyString::from_utf8_without_validation(family_name.view());
 }
 
 }

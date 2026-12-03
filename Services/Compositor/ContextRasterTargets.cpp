@@ -31,7 +31,7 @@ void ContextRasterTargets::retain_only_image_frames(ReadonlySpan<u64> image_fram
 
 static RefPtr<Gfx::Font> fallback_font_of_overlay_labels(float font_size_in_points)
 {
-    static Optional<FlyString> s_system_sans_serif_family;
+    static Optional<Utf16FlyString> s_system_sans_serif_family;
     auto& font_database = Gfx::FontDatabase::the();
     if (!s_system_sans_serif_family.has_value())
         s_system_sans_serif_family = font_database.resolve_generic_family("sans-serif"sv, 400, 0);
@@ -39,14 +39,14 @@ static RefPtr<Gfx::Font> fallback_font_of_overlay_labels(float font_size_in_poin
         if (auto font = font_database.get(*s_system_sans_serif_family, font_size_in_points, 400, Gfx::FontWidth::Normal, 0))
             return font;
     }
-    return font_database.get("SerenitySans"_fly_string, font_size_in_points, 400, Gfx::FontWidth::Normal, 0);
+    return font_database.get("SerenitySans"_utf16_fly_string, font_size_in_points, 400, Gfx::FontWidth::Normal, 0);
 }
 
 void ContextRasterTargets::shape_overlay_label(Optional<StringView> font_family, float font_size_in_points, double device_pixel_ratio, StringView text, void* receiver, void (*receive)(void*, RustFFI::FfiOverlayLabel const*))
 {
     RefPtr<Gfx::Font> font;
     if (font_family.has_value())
-        font = Gfx::FontDatabase::the().get(MUST(FlyString::from_utf8(*font_family)), font_size_in_points, 400, Gfx::FontWidth::Normal, 0);
+        font = Gfx::FontDatabase::the().get(Utf16FlyString::from_utf8(*font_family), font_size_in_points, 400, Gfx::FontWidth::Normal, 0);
     if (!font)
         font = fallback_font_of_overlay_labels(font_size_in_points);
     if (!font)

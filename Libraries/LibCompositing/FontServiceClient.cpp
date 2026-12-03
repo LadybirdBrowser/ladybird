@@ -111,14 +111,12 @@ Gfx::BrokeredFont FontServiceClient::match_font_for_code_point(u32 code_point, u
     return font;
 }
 
-Optional<FlyString> FontServiceClient::resolve_generic_family(String const& family, u16 weight, u8 slope)
+Optional<Utf16FlyString> FontServiceClient::resolve_generic_family(String const& family, u16 weight, u8 slope)
 {
-    Optional<FlyString> resolved_family;
+    Optional<Utf16FlyString> resolved_family;
     ask([&](FontServiceConnectionToServer& connection) {
-        if (auto response = connection.send_sync_but_allow_failure<Messages::FontServer::ResolveGenericFamily>(family, weight, slope)) {
-            if (auto name = response->take_resolved_family(); name.has_value())
-                resolved_family = FlyString { name.release_value() };
-        }
+        if (auto response = connection.send_sync_but_allow_failure<Messages::FontServer::ResolveGenericFamily>(family, weight, slope))
+            resolved_family = response->take_resolved_family();
     });
     return resolved_family;
 }

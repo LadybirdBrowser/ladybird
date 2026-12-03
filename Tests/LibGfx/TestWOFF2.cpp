@@ -31,7 +31,7 @@ TEST_CASE(tolerate_incorrect_sfnt_size)
 {
     auto file = MUST(Core::MappedFile::map(TEST_INPUT("woff2/incorrect_sfnt_size.woff2"sv)));
     auto font = TRY_OR_FAIL(WOFF2::try_load_from_bytes(file->bytes()));
-    EXPECT_EQ(font->family(), "Test"_string);
+    EXPECT_EQ(font->family(), "Test"sv);
     EXPECT_EQ(font->glyph_count(), 4u);
 }
 

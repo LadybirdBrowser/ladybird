@@ -13,7 +13,7 @@ TEST_CASE(load_compressed_woff)
 {
     auto file = MUST(Core::MappedFile::map(TEST_INPUT("woff/valid.woff"sv)));
     auto font = TRY_OR_FAIL(WOFF::try_load_from_bytes(file->bytes()));
-    EXPECT_EQ(font->family(), "Lato"_string);
+    EXPECT_EQ(font->family(), "Lato"sv);
     EXPECT_EQ(font->glyph_count(), 7u);
 }
 

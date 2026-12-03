@@ -19,7 +19,7 @@ Optional<SystemFontMatch> match_code_point(u32, u16, u16, u8, bool)
     return {};
 }
 
-Optional<FlyString> resolve_generic_family(StringView, u16, u8)
+Optional<Utf16FlyString> resolve_generic_family(StringView, u16, u8)
 {
     return {};
 }

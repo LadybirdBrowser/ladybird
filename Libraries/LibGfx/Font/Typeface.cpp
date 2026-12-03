@@ -43,7 +43,7 @@ Optional<String> Typeface::postscript_name() const
     return face_name(harfbuzz_typeface(), HB_OT_NAME_ID_POSTSCRIPT_NAME);
 }
 
-FlyString const& Typeface::family() const
+Utf16FlyString const& Typeface::family() const
 {
     return description().family();
 }

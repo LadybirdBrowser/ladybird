@@ -109,7 +109,7 @@ void PathFontProvider::for_each_typeface_in_uri(StringView uri, HashTable<String
     });
 }
 
-RefPtr<Gfx::Font> PathFontProvider::get_font(FlyString const& family, float point_size, unsigned weight, unsigned width, unsigned slope, Optional<FontVariationSettings> const& font_variation_settings, Optional<Gfx::ShapeFeatures> const& shape_features)
+RefPtr<Gfx::Font> PathFontProvider::get_font(Utf16FlyString const& family, float point_size, unsigned weight, unsigned width, unsigned slope, Optional<FontVariationSettings> const& font_variation_settings, Optional<Gfx::ShapeFeatures> const& shape_features)
 {
     auto const compute_default_font_variation_settings = [&](unsigned weight, unsigned width) {
         FontVariationSettings default_font_variation_settings;
@@ -172,7 +172,7 @@ RefPtr<Gfx::Font> PathFontProvider::get_font(FlyString const& family, float poin
     return nullptr;
 }
 
-void PathFontProvider::for_each_typeface_with_family_name(FlyString const& family_name, Function<void(Typeface const&)> callback)
+void PathFontProvider::for_each_typeface_with_family_name(Utf16FlyString const& family_name, Function<void(Typeface const&)> callback)
 {
     auto it = m_typeface_by_family.find(family_name);
     if (it == m_typeface_by_family.end())

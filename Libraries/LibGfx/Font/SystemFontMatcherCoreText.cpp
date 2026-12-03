@@ -325,7 +325,7 @@ Optional<SystemFontMatch> match_code_point(u32 code_point, u16 weight, u16 width
     return match_of(fallback_font.get());
 }
 
-Optional<FlyString> resolve_generic_family(StringView family, u16 weight, u8 slope)
+Optional<Utf16FlyString> resolve_generic_family(StringView family, u16 weight, u8 slope)
 {
     auto family_name = make_string(family);
     if (!family_name.get())
@@ -337,7 +337,7 @@ Optional<FlyString> resolve_generic_family(StringView family, u16 weight, u8 slo
     auto name = string_from(resolved_family.get());
     if (!name.has_value())
         return {};
-    return FlyString { name.release_value() };
+    return Utf16FlyString::from_utf8(name.release_value());
 }
 
 }

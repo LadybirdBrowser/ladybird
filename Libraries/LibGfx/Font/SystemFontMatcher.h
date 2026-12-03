@@ -6,10 +6,10 @@
 
 #pragma once
 
-#include <AK/FlyString.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/String.h>
+#include <AK/Utf16FlyString.h>
 #include <AK/Variant.h>
 #include <LibGfx/Font/FontCatalog.h>
 #include <LibGfx/Font/Typeface.h>
@@ -42,7 +42,7 @@ Optional<SystemFontMatch> match_family_style(StringView family, u16 weight, u16 
 Optional<SystemFontMatch> match_code_point(u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji);
 
 // The installed family for a generic family, such as 'sans-serif'.
-Optional<FlyString> resolve_generic_family(StringView family, u16 weight, u8 slope);
+Optional<Utf16FlyString> resolve_generic_family(StringView family, u16 weight, u8 slope);
 
 ErrorOr<NonnullRefPtr<Typeface>> load(SystemFontMatch const&);
 

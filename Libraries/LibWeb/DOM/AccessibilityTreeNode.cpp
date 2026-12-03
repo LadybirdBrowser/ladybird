@@ -1072,7 +1072,7 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
                     Gfx::Font const* font = nullptr;
                     if (auto layout = parent->layout_node(read)) {
                         font = &layout->first_available_font();
-                        text_style.font_family = font->family().to_string();
+                        text_style.font_family = MUST(font->family().view().to_utf8());
                     }
                     text_style.font_size = MUST(String::formatted("{}", font_values->font_size.to_double()));
                     text_style.font_weight = MUST(String::formatted("{}", font_values->font_weight));

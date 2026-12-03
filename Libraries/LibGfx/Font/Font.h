@@ -11,11 +11,11 @@
 
 #include <AK/Atomic.h>
 #include <AK/AtomicRefCounted.h>
-#include <AK/FlyString.h>
 #include <AK/Once.h>
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/RefPtr.h>
+#include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <LibGfx/Font/Typeface.h>
 #include <LibGfx/RasterizerData.h>
@@ -86,7 +86,7 @@ public:
     u16 width() const { return m_style.width; }
     int x_height() const { return m_point_height; } // FIXME: Read from font
     float width(Utf16View const&) const;
-    FlyString const& family() const { return m_typeface->family(); }
+    Utf16FlyString const& family() const { return m_typeface->family(); }
 
     NonnullRefPtr<Font> invisible_variant() const;
 

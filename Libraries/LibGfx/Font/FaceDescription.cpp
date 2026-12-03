@@ -159,7 +159,7 @@ FaceDescription FaceDescription::read(hb_face_t* face)
 {
     FaceDescription description;
     if (auto family = read_family(face); family.has_value())
-        description.m_family = FlyString { family.release_value() };
+        description.m_family = Utf16FlyString::from_utf8_without_validation(family.release_value());
     description.m_is_symbol_font = has_windows_symbol_encoding(face);
     description.m_declared_style = read_declared_style(face);
     description.m_vertical_metrics = read_vertical_metrics(face);
