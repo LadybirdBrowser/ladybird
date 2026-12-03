@@ -34,10 +34,7 @@ public:
 
     GC::Ref<DOM::EventTarget> event_target() const;
 
-    TextTrackMode mode() const;
     ReadinessState readiness_state() const;
-
-    void set_id_kind_label_and_language(Utf16String const& id, TextTrackKind, Utf16String const& label, Utf16String const& language);
 };
 
 }

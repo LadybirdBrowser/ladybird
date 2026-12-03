@@ -1,5 +1,5 @@
 // https://w3c.github.io/media-source/#managedmediasource-interface
-[Exposed=(Window,DedicatedWorker), Experimental]
+[Exposed=(Window,DedicatedWorker), Experimental, ImplementedIn=Rust]
 interface ManagedMediaSource : MediaSource {
     constructor();
     [FIXME] readonly attribute boolean streaming;

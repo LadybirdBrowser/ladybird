@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <AK/Badge.h>
 #include <AK/Utf16View.h>
 #include <LibGC/Ptr.h>
 #include <LibMedia/Track.h>
@@ -23,11 +22,6 @@ public:
     Media::Track const& track_in_playback_manager() const;
 
     void set_id(Utf16View);
-    void set_kind(Media::Track::Kind);
-
-    GC::Ptr<MediaSourceExtensions::SourceBuffer> source_buffer_in_attached_media_source() const;
-    void set_source_buffer(Badge<MediaSourceExtensions::SourceBuffer>, MediaSourceExtensions::SourceBuffer&);
-    void clear_source_buffer(Badge<MediaSourceExtensions::MediaSource>);
 };
 
 }

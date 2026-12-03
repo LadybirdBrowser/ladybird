@@ -22,12 +22,6 @@ public:
     [[nodiscard]] static GC::Ref<TextTrackList> create(GC::Ptr<HTMLMediaElement> = {});
 
     GC::Ref<DOM::EventTarget> event_target() const;
-
-    void add_track(GC::Ref<TextTrack>);
-    void remove_track(GC::Ref<TextTrack>);
-
-    size_t length() const;
-    GC::Ref<TextTrack> item(size_t index) const;
 };
 
 }

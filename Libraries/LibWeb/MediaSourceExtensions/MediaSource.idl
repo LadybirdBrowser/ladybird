@@ -12,7 +12,7 @@ enum EndOfStreamError {
 };
 
 // https://w3c.github.io/media-source/#dom-mediasource
-[Exposed=(Window,DedicatedWorker)]
+[Exposed=(Window,DedicatedWorker), ImplementedIn=Rust]
 interface MediaSource : EventTarget {
     constructor();
 

@@ -19,9 +19,11 @@ use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace};
 
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::interface::InterfaceCell;
+use crate::bindings::interface::{InterfaceCell, Ref};
 use crate::html::audio_track::AudioTrack;
 use crate::html::video_track::VideoTrack;
+use crate::media_source_extensions::media_source::attached_media_source;
+use crate::media_source_extensions::source_buffer::SourceBuffer;
 
 unsafe extern "C" {
     fn web_media_track_destroy(track: NonNull<c_void>);
@@ -63,7 +65,7 @@ pub(crate) struct MediaTrackBase {
     language: Utf16String,
 
     // https://w3c.github.io/media-source/#active-source-buffer-changes
-    source_buffer: GcRefCell<Option<CppCell>>,
+    source_buffer: GcRefCell<Option<Ref<SourceBuffer>>>,
 }
 
 /// The strings of Media::Track::Kind, as Media::track_kind_to_string() gives them.
@@ -111,6 +113,30 @@ impl MediaTrackBase {
 
     pub(crate) fn id(&self) -> Utf16String {
         self.id.borrow().clone()
+    }
+
+    pub(crate) fn set_id(&self, id: Utf16String) {
+        *self.id.borrow_mut() = id;
+    }
+
+    /// Sets the kind of the track to the Media::Track::Kind.
+    pub(crate) fn set_kind(&self, kind: u8) {
+        self.kind.set(kind);
+    }
+
+    /// Sets the SourceBuffer of the track, or clears it.
+    pub(crate) fn set_source_buffer(&self, source_buffer: Option<Ref<SourceBuffer>>) {
+        self.source_buffer.replace(source_buffer);
+    }
+
+    /// The SourceBuffer of the track, if it is one of the MediaSource that is attached to the media element.
+    pub(crate) fn source_buffer_in_attached_media_source(&self) -> Option<Ref<SourceBuffer>> {
+        let source_buffer = (*self.source_buffer.borrow())?;
+        let attached_media_source = attached_media_source(self.media_element_ptr())?;
+        source_buffer
+            .media_source()
+            .is_same_object(&attached_media_source)
+            .then_some(source_buffer)
     }
 
     pub(crate) fn id_equals(&self, id: &Utf16String) -> bool {
@@ -163,31 +189,4 @@ pub extern "C" fn web_rust_media_track_set_id(
     id: crate::bindings::lent_string::LentUtf16String<'_>,
 ) {
     *base_of(track).id.borrow_mut() = id.to_utf16_string();
-}
-
-/// Sets the kind of the track to the Media::Track::Kind.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_track_set_kind(track: &InterfaceCell, kind: u8) {
-    base_of(track).kind.set(kind);
-}
-
-/// The SourceBuffer of the track, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_track_source_buffer(track: &InterfaceCell) -> *mut c_void {
-    base_of(track)
-        .source_buffer
-        .borrow()
-        .as_ref()
-        .map_or(core::ptr::null_mut(), CppCell::as_ptr)
-}
-
-/// Sets the SourceBuffer of the track to the cell, or to null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_track_set_source_buffer(
-    track: &InterfaceCell,
-    source_buffer: Option<&crate::bindings::cpp_cell::LentCppCell<crate::bindings::cpp_cell::cpp_class::Cell>>,
-) {
-    base_of(track)
-        .source_buffer
-        .replace(source_buffer.map(CppCell::from_lent));
 }

@@ -17,18 +17,19 @@ use liburl_rust::{BasicParseOptions, Url, basic_parse, basic_parse_with_state_ov
 
 use super::url_input;
 use super::url_search_params::{URLSearchParams, parse_query};
-use crate::bindings::conversions::{CppInterface, UsvString};
+use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::file_api::blob::AnyBlob;
+use crate::media_source_extensions::media_source::AnyMediaSource;
 
 unsafe extern "C" {
     /// Adds an entry to the blob URL store for the Blob or File whose cell the call borrows, and returns the URL as a
     /// raw AK::Utf16String that the caller owns.
     fn web_url_create_object_url_for_blob(blob: *mut c_void) -> usize;
 
-    /// Adds an entry to the blob URL store for the MediaSource that the wrapper wraps, and returns the URL as a raw
-    /// AK::Utf16String that the caller owns.
+    /// Adds an entry to the blob URL store for the MediaSource whose cell the call borrows, and returns the URL as a
+    /// raw AK::Utf16String that the caller owns.
     fn web_url_create_object_url_for_media_source(media_source: *mut c_void) -> usize;
 
     /// Runs the revokeObjectURL(url) steps for the URL, a raw AK::Utf16String that the call borrows.
@@ -38,7 +39,7 @@ unsafe extern "C" {
 /// The union (Blob or MediaSource) of DOMURL/URL.idl, whose members the bindings convert.
 pub(crate) enum BlobOrMediaSource {
     Blob(AnyBlob),
-    MediaSource(CppInterface),
+    MediaSource(AnyMediaSource),
 }
 
 #[derive(Trace)]
@@ -147,7 +148,7 @@ impl URL {
             Utf16String::from_raw_owned(match obj {
                 BlobOrMediaSource::Blob(blob) => web_url_create_object_url_for_blob(blob.cell_into_abi()),
                 BlobOrMediaSource::MediaSource(media_source) => {
-                    web_url_create_object_url_for_media_source(media_source.wrapper().as_ptr().cast())
+                    web_url_create_object_url_for_media_source(media_source.cell_into_abi())
                 }
             })
         })

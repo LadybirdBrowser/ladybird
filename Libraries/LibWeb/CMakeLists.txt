@@ -517,13 +517,9 @@ set(SOURCES
     MediaSession/ChapterInformation.cpp
     MediaSession/MediaMetadata.cpp
     MediaSession/MediaSession.cpp
-    MediaSourceExtensions/EventNames.cpp
-    MediaSourceExtensions/ManagedMediaSource.cpp
-    MediaSourceExtensions/ManagedSourceBuffer.cpp
     MediaSourceExtensions/MediaSource.cpp
     MediaSourceExtensions/MediaSourceHandle.cpp
     MediaSourceExtensions/SourceBuffer.cpp
-    MediaSourceExtensions/SourceBufferList.cpp
     MixedContent/SettingsObject.cpp
     Namespace.cpp
     NavigationTiming/PerformanceNavigationTiming.cpp

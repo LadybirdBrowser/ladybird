@@ -15,8 +15,6 @@
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/MediaSourceExtensions/MediaSource.h>
-#include <LibWeb/MediaSourceExtensions/SourceBuffer.h>
 
 // NB: The audio and video tracks and their lists are implemented in Bindings/Rust/src/html/, and these are the C++
 //     sides of them.
@@ -28,18 +26,15 @@ extern "C" {
 GC::Cell* web_rust_media_track_media_element(void* track);
 Media::Track const* web_rust_media_track_track_in_playback_manager(void* track);
 void web_rust_media_track_set_id(void* track, FlatPtr id);
-void web_rust_media_track_set_kind(void* track, u8 kind);
-GC::Cell* web_rust_media_track_source_buffer(void* track);
-void web_rust_media_track_set_source_buffer(void* track, GC::Cell* source_buffer);
 
 // Defined in Bindings/Rust/src/html/audio_track.rs and video_track.rs.
 void* web_rust_audio_track_create(JSVM*, GC::Cell* media_element, Media::Track* track, FlatPtr id, u8 kind, FlatPtr label, FlatPtr language);
 bool web_rust_audio_track_enabled(void* track);
-void web_rust_audio_track_set_enabled(void* track, bool);
+void web_rust_audio_track_set_enabled(JSVM*, void* track, bool);
 void* web_rust_video_track_create(JSVM*, GC::Cell* media_element, Media::Track* track, FlatPtr id, u8 kind, FlatPtr label, FlatPtr language);
 bool web_rust_video_track_selected(void* track);
-void web_rust_video_track_set_selected(void* track, bool);
-void web_rust_video_track_unselect_the_other_tracks_in_the_media_element(void* track, void* media_element_video_tracks);
+void web_rust_video_track_set_selected(JSVM*, void* track, bool);
+void web_rust_video_track_unselect_the_other_tracks_in_the_media_element(JSVM*, void* track, void* media_element_video_tracks);
 
 // Defined in Bindings/Rust/src/html/audio_track_list.rs and video_track_list.rs.
 #define WEB_RUST_TRACK_LIST_FUNCTIONS(snake_name)                                   \
@@ -61,8 +56,7 @@ void web_media_track_destroy(Media::Track*);
 void web_html_media_element_queue_track_list_change_event(HTMLMediaElement&, DOM::EventTarget& list);
 void web_html_media_element_update_representation(HTMLMediaElement&);
 void web_html_media_element_audio_track_enabled_changed(HTMLMediaElement&, AudioTrack&, bool enabled);
-void web_html_media_element_video_track_selected_changed(HTMLMediaElement&, VideoTrack&, bool selected, VideoTrack* previously_selected_track);
-void web_html_media_element_video_track_unselected_by_other_track(HTMLMediaElement&, VideoTrack& previously_selected_track);
+void web_html_media_element_video_track_selected_changed(HTMLMediaElement&, VideoTrack&, bool selected);
 }
 
 static void* to_abi(Bindings::RustInterfaceCell const* cell)
@@ -127,29 +121,6 @@ void MediaTrackBase::set_id(Utf16View id)
     web_rust_media_track_set_id(to_abi(this), Utf16String::from_utf16(id).raw_identity());
 }
 
-void MediaTrackBase::set_kind(Media::Track::Kind kind)
-{
-    web_rust_media_track_set_kind(to_abi(this), to_underlying(kind));
-}
-
-GC::Ptr<MediaSourceExtensions::SourceBuffer> MediaTrackBase::source_buffer_in_attached_media_source() const
-{
-    auto* source_buffer = static_cast<MediaSourceExtensions::SourceBuffer*>(web_rust_media_track_source_buffer(to_abi(this)));
-    if (!source_buffer || source_buffer->media_source() != media_element().attached_media_source())
-        return nullptr;
-    return source_buffer;
-}
-
-void MediaTrackBase::set_source_buffer(Badge<MediaSourceExtensions::SourceBuffer>, MediaSourceExtensions::SourceBuffer& source_buffer)
-{
-    web_rust_media_track_set_source_buffer(to_abi(this), &source_buffer);
-}
-
-void MediaTrackBase::clear_source_buffer(Badge<MediaSourceExtensions::MediaSource>)
-{
-    web_rust_media_track_set_source_buffer(to_abi(this), nullptr);
-}
-
 GC::Ref<AudioTrack> AudioTrack::create(GC::Ref<HTMLMediaElement> media_element, Media::Track const& track)
 {
     return create_track<AudioTrack>(web_rust_audio_track_create, media_element, track);
@@ -162,7 +133,7 @@ bool AudioTrack::enabled() const
 
 void AudioTrack::set_enabled(bool enabled)
 {
-    web_rust_audio_track_set_enabled(to_abi(this), enabled);
+    web_rust_audio_track_set_enabled(vm_abi(), to_abi(this), enabled);
 }
 
 GC::Ref<VideoTrack> VideoTrack::create(GC::Ref<HTMLMediaElement> media_element, Media::Track const& track)
@@ -177,12 +148,12 @@ bool VideoTrack::selected() const
 
 void VideoTrack::set_selected(bool selected)
 {
-    web_rust_video_track_set_selected(to_abi(this), selected);
+    web_rust_video_track_set_selected(vm_abi(), to_abi(this), selected);
 }
 
 void VideoTrack::unselect_the_other_tracks_in_the_media_element(VideoTrackList& media_element_video_tracks)
 {
-    web_rust_video_track_unselect_the_other_tracks_in_the_media_element(to_abi(this), to_abi(&media_element_video_tracks));
+    web_rust_video_track_unselect_the_other_tracks_in_the_media_element(vm_abi(), to_abi(this), to_abi(&media_element_video_tracks));
 }
 
 #define WEB_RUST_TRACK_LIST_SHELL(Name, snake_name)                                                           \
@@ -248,35 +219,12 @@ void web_html_media_element_update_representation(HTMLMediaElement& element)
 void web_html_media_element_audio_track_enabled_changed(HTMLMediaElement& element, AudioTrack& audio_track, bool enabled)
 {
     element.set_audio_track_enabled(audio_track, enabled);
-
-    if (auto source_buffer = audio_track.source_buffer_in_attached_media_source())
-        element.attached_media_source()->audio_track_enabled_changed(*source_buffer, enabled);
 }
 
-void web_html_media_element_video_track_selected_changed(HTMLMediaElement& element, VideoTrack& video_track, bool selected, VideoTrack* previously_selected_track)
+void web_html_media_element_video_track_selected_changed(HTMLMediaElement& element, VideoTrack& video_track, bool selected)
 {
     // AD-HOC: Inform the element node that we have (un)selected a video track for layout.
     element.set_selected_video_track(selected ? &video_track : nullptr);
-
-    if (auto source_buffer = video_track.source_buffer_in_attached_media_source()) {
-        GC::Ptr<MediaSourceExtensions::SourceBuffer> previously_selected_track_source_buffer;
-        if (previously_selected_track) {
-            previously_selected_track_source_buffer = previously_selected_track->source_buffer_in_attached_media_source();
-            VERIFY(previously_selected_track_source_buffer);
-        }
-
-        GC::Ptr<MediaSourceExtensions::SourceBuffer> newly_selected_track_source_buffer;
-        if (selected)
-            newly_selected_track_source_buffer = source_buffer;
-
-        element.attached_media_source()->selected_video_track_changed(previously_selected_track_source_buffer, newly_selected_track_source_buffer);
-    }
-}
-
-void web_html_media_element_video_track_unselected_by_other_track(HTMLMediaElement& element, VideoTrack& previously_selected_track)
-{
-    if (auto previously_selected_track_source_buffer = previously_selected_track.source_buffer_in_attached_media_source())
-        element.attached_media_source()->selected_video_track_changed(previously_selected_track_source_buffer, nullptr);
 }
 
 }
