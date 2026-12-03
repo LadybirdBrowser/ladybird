@@ -86,6 +86,12 @@ public:
     ByteString const& saved_crash_report_name() const { return m_saved_crash_report_name; }
 
     pid_t pid() const { return m_pid; }
+    Optional<Core::Process const&> core_process() const
+    {
+        if (m_process.has_value())
+            return *m_process;
+        return {};
+    }
     u64 child_id() const { return m_child_id; }
     void did_register(Badge<ProcessManager>, u64 child_id);
 

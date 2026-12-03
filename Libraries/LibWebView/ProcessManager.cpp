@@ -132,7 +132,8 @@ ChildIdentity ProcessManager::add_process(WebView::Process&& process)
     VERIFY(m_processes.set(child_id, move(process)) == AK::HashSetResult::InsertedNewEntry);
     VERIFY(m_child_ids_by_pid.set(pid, child_id) == AK::HashSetResult::InsertedNewEntry);
     m_statistics.processes.append(make<Core::Platform::ProcessInfo>(pid));
-    m_process_monitor.add_process(pid);
+    if (auto core_process = m_processes.get(child_id)->core_process(); core_process.has_value())
+        m_process_monitor.add_process(*core_process);
     return { child_id, pid };
 }
 
