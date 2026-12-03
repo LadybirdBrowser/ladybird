@@ -7,7 +7,7 @@ enum Decoding {
 };
 
 // https://html.spec.whatwg.org/multipage/embedded-content.html#htmlimageelement
-[Exposed=Window, LegacyFactoryFunction=Image(optional unsigned long width, optional unsigned long height)]
+[Exposed=Window, LegacyFactoryFunction=Image(optional unsigned long width, optional unsigned long height), RustBindings]
 interface HTMLImageElement : HTMLElement {
 
     [HTMLConstructor] constructor();

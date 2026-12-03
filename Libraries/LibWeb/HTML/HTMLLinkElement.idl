@@ -28,7 +28,7 @@ enum PotentialDestination {
 };
 
 // https://html.spec.whatwg.org/multipage/semantics.html#htmllinkelement
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface HTMLLinkElement : HTMLElement {
 
     [HTMLConstructor] constructor();
