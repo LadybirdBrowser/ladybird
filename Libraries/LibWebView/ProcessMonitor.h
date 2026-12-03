@@ -8,6 +8,7 @@
 
 #include <AK/Function.h>
 #include <AK/HashTable.h>
+#include <LibCore/Forward.h>
 
 namespace WebView {
 
@@ -16,7 +17,7 @@ public:
     ProcessMonitor(Function<void(pid_t, Optional<int> exit_status)> exit_handler);
     ~ProcessMonitor();
 
-    void add_process(pid_t pid);
+    void add_process(Core::Process const&);
 
 private:
     Function<void(pid_t, Optional<int> exit_status)> m_on_process_exit;
