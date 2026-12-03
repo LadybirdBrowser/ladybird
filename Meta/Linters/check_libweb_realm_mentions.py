@@ -63,10 +63,11 @@ ALLOWED_REALM_MENTIONS = {
     "CookieStore": (2, 3, "the C++ facade creates the Rust CookieStore in a given realm"),
     "DOM": (
         11,
-        28,
+        31,
         "The AbortSignal and AbortController facades and node helpers use callback/materialization realms; "
         "the C++ glue of the Rust CustomEvent creates it in a given realm; "
-        "the exports for the Rust bindings of Document return a WindowProxy in the realm of the this value",
+        "the exports for the Rust bindings of Document and Event return a WindowProxy or wrap event targets in the "
+        "realm of the this value",
     ),
     "Fetch": (
         15,

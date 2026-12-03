@@ -3,33 +3,33 @@
 interface Event {
     constructor(DOMString type, optional EventInit eventInitDict = {});
 
-    readonly attribute DOMString type;
-    [DirectGetter] readonly attribute EventTarget? target;
-    [DirectGetter=target] readonly attribute EventTarget? srcElement; // legacy
-    [ImplementedAs=current_target_value, ImplementedInBindings, ReturnsJSValue] readonly attribute EventTarget? currentTarget;
-    sequence<EventTarget> composedPath();
+    [ImplementedIn=Rust] readonly attribute [FlyString] DOMString type;
+    [DirectGetter, ImplementedIn=Rust, ReturnsJSValue] readonly attribute EventTarget? target;
+    [DirectGetter=target, ImplementedIn=Rust, ReturnsJSValue] readonly attribute EventTarget? srcElement; // legacy
+    [ImplementedIn=Rust, ReturnsJSValue] readonly attribute EventTarget? currentTarget;
+    [ImplementedIn=Rust, ReturnsJSValue] sequence<EventTarget> composedPath();
 
     const unsigned short NONE = 0;
     const unsigned short CAPTURING_PHASE = 1;
     const unsigned short AT_TARGET = 2;
     const unsigned short BUBBLING_PHASE = 3;
-    readonly attribute unsigned short eventPhase;
+    [ImplementedIn=Rust] readonly attribute unsigned short eventPhase;
 
-    undefined stopPropagation();
-    attribute boolean cancelBubble; // legacy alias of .stopPropagation()
-    undefined stopImmediatePropagation();
+    [ImplementedIn=Rust] undefined stopPropagation();
+    [ImplementedIn=Rust] attribute boolean cancelBubble; // legacy alias of .stopPropagation()
+    [ImplementedIn=Rust] undefined stopImmediatePropagation();
 
-    readonly attribute boolean bubbles;
-    readonly attribute boolean cancelable;
-    attribute boolean returnValue;  // legacy
-    undefined preventDefault();
-    readonly attribute boolean defaultPrevented;
-    readonly attribute boolean composed;
+    [ImplementedIn=Rust] readonly attribute boolean bubbles;
+    [ImplementedIn=Rust] readonly attribute boolean cancelable;
+    [ImplementedIn=Rust] attribute boolean returnValue;  // legacy
+    [ImplementedIn=Rust] undefined preventDefault();
+    [ImplementedIn=Rust] readonly attribute boolean defaultPrevented;
+    [ImplementedIn=Rust] readonly attribute boolean composed;
 
     [LegacyUnforgeable] readonly attribute boolean isTrusted;
-    readonly attribute DOMHighResTimeStamp timeStamp;
+    [ImplementedIn=Rust] readonly attribute DOMHighResTimeStamp timeStamp;
 
-    undefined initEvent([FlyString] DOMString type, optional boolean bubbles = false, optional boolean cancelable = false); // legacy
+    [ImplementedIn=Rust] undefined initEvent([FlyString] DOMString type, optional boolean bubbles = false, optional boolean cancelable = false); // legacy
 };
 
 dictionary EventInit {

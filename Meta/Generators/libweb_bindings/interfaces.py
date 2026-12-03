@@ -102,7 +102,7 @@ def write_wrapper_host_class(
 
 """
     )
-    if wrapper_host_class_checks_this(interface, context):
+    if wrapper_host_class_checks_this(interface, context) or interface.name == "Event":
         symbol = wrapper_host_class_pointer_symbol(interface)
         out.write(
             f"""// NB: The Rust bindings of the members of {interface.name} check their this value against the host class.

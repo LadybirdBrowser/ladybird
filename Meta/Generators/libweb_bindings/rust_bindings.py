@@ -789,11 +789,13 @@ def write_parameter_conversions(
 ) -> None:
     for index, parameter in enumerate(parameters):
         parameter_what = f"the parameter {parameter.name} of {what}"
+        # NB: A [FlyString] string that the implementation receives is a string like any other, see rust_type().
         unsupported = set(parameter.extended_attributes) - {
             "AllowShared",
             "AllowResizable",
             "Clamp",
             "EnforceRange",
+            "FlyString",
             "LegacyNullToEmptyString",
         }
         if unsupported:
@@ -921,9 +923,13 @@ def implementation_method_signatures(
                     f"fn {overload.method}(&self, cx: &mut CallContext, promise: WebIdlPromise{parameters}) -> WebIdlResult<()>"
                 )
             else:
+                result_type = (
+                    "Value"
+                    if "ReturnsJSValue" in overload.operation.extended_attributes
+                    else rust_type(overload.operation.return_type, context, what, is_result=True)
+                )
                 signatures.append(
-                    f"fn {overload.method}(&self, cx: &mut CallContext{parameters}) -> "
-                    f"WebIdlResult<{rust_type(overload.operation.return_type, context, what, is_result=True)}>"
+                    f"fn {overload.method}(&self, cx: &mut CallContext{parameters}) -> WebIdlResult<{result_type}>"
                 )
     if members.stringifier is not None and members.stringifier.defines_method:
         signatures.append(f"fn {members.stringifier.method}(&self, cx: &mut CallContext) -> WebIdlResult<Utf16String>")
@@ -1299,6 +1305,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         EVENT_TARGET_IS_SHARED_WORKER_GLOBAL_SCOPE, EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE,
     };
     use crate::bindings::dom_node::{DomNode, this_node, to_dom_node};
+    use crate::bindings::dom_event::{DomEvent, this_event};
     use crate::bindings::location::{LocationReceiver, SecurityCheck, this_location};
     use crate::bindings::dom_range::{DomRange, this_range, to_dom_range};
     use crate::bindings::event_target::{event_handler_attribute, set_event_handler_attribute};
@@ -2393,7 +2400,11 @@ def write_rust_static_operation(
 """
         )
     else:
-        conversion = rust_to_js_value(operation.return_type, "result", "&cx", context, what)
+        conversion = (
+            "Ok(result)"
+            if "ReturnsJSValue" in operation.extended_attributes
+            else rust_to_js_value(operation.return_type, "result", "&cx", context, what)
+        )
         steps.write(
             f"""        let result = {call}
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
@@ -2781,7 +2792,11 @@ def write_rust_operation(
 """
         )
     else:
-        conversion = rust_to_js_value(operation.return_type, "result", "&cx", context, what)
+        conversion = (
+            "Ok(result)"
+            if "ReturnsJSValue" in operation.extended_attributes
+            else rust_to_js_value(operation.return_type, "result", "&cx", context, what)
+        )
         steps.write(
             f"""        let result = {call}
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
@@ -3013,6 +3028,8 @@ def write_rust_members_of_cpp_interface_with_handles(
         this_type = "DomEventTarget"
     elif interface.name == "Location":
         this_type = "LocationReceiver"
+    elif interface.name == "Event":
+        this_type = "DomEvent"
     else:
         this_type = "CppInterface"
     cross_origin_methods = set()
@@ -3119,6 +3136,18 @@ def write_rust_members_of_cpp_interface_with_handles(
         Ok((location, CallContext::new(vm, realm)))
     }
 """
+    elif interface.name == "Event":
+        this_implementation = """    /// The event that an attribute or an operation runs on, and the context it runs in.
+    #[inline(always)]
+    fn this_implementation<'vm>(
+        vm: &'vm Vm,
+        identifier: &str,
+        check_type: SecurityCheckType,
+    ) -> ThrowCompletionOr<(DomEvent, CallContext<'vm>)> {
+        let (event, realm) = this_event(vm, identifier, check_type)?;
+        Ok((event, CallContext::new(vm, realm)))
+    }
+"""
     elif wrapper_host_class_checks_this(interface, context):
         symbol = wrapper_host_class_pointer_symbol(interface)
         this_implementation = f"""    unsafe extern "C" {{
@@ -3194,10 +3223,12 @@ pub(crate) mod {rust_module_name(interface)} {{
             # NB: The engine follows the compressed pointer at the offset from the node or range itself, and returns the
             #     main world wrapper of the node it names, without calling the getter. libweb_rust::dom::bindings has the
             #     offset.
-            if (node_class is None and range_interface is None) or not attribute.attribute.readonly:
+            if (node_class is None and range_interface is None and interface.name != "Event") or (
+                not attribute.attribute.readonly
+            ):
                 raise UnsupportedByRustBindings(
                     f"{interface.path}: {interface.name}.{name} is [DirectGetter], which the Rust bindings only "
-                    "handle on a read only attribute of a node or range interface"
+                    "handle on a read only attribute of a node or range interface or of Event"
                 )
             field = attribute.attribute.extended_attributes.get("DirectGetter") or title_case_to_snake_case(name)
             offset = (
