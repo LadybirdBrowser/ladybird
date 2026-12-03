@@ -1,0 +1,4 @@
+Ladybird now converts each operand of a BigInt right shift once.
+Chrome 158, Firefox 151, WebKit 26.5 (run with engine-compare)
+and Node 26 all call valueOf() once for the issue’s script, as
+ApplyStringOrNumericBinaryOperator requires.
