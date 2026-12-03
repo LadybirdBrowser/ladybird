@@ -31,7 +31,7 @@ public:
     ID3D12Resource* resource() const { return m_resource; }
     IntSize size() const { return m_size; }
 
-    ErrorOr<IPC::File> clone_handle() const { return IPC::File::clone_fd(m_shared_handle.fd()); }
+    ErrorOr<IPC::File> clone_handle() const { return m_shared_handle.clone(); }
     // The NT handle itself, for opening the texture on another device in this process.
     void* shared_handle() const { return to_handle(m_shared_handle.fd()); }
 

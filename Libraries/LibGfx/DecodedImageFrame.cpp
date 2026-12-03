@@ -133,7 +133,7 @@ static ErrorOr<void> encode_pixel_storage(Encoder& encoder, Gfx::DecodedImageFra
     }
 #endif
     TRY(encoder.encode(to_underlying(DecodedImageFramePixelStorage::SharedMemory)));
-    TRY(encoder.encode(TRY(IPC::File::clone_fd(frame.shared_memory().fd()))));
+    TRY(encoder.encode(IPC::File::adopt_handle(TRY(frame.shared_memory().handle().duplicate()))));
     TRY(encoder.encode(static_cast<u64>(frame.offset_of_pixels())));
     return {};
 }
@@ -202,7 +202,7 @@ ErrorOr<Gfx::DecodedImageFrame> decode(Decoder& decoder)
     if (end_of_pixels.has_overflow())
         return Error::from_string_literal("IPC: Gfx::DecodedImageFrame pixels overflow");
 
-    auto shared_memory = TRY(Core::AnonymousBuffer::create_from_anon_fd(shared_memory_file->take_fd(), static_cast<size_t>(end_of_pixels.value())));
+    auto shared_memory = TRY(Core::AnonymousBuffer::create_from_handle(shared_memory_file->take_handle(), static_cast<size_t>(end_of_pixels.value())));
     TRY(shared_memory.validate_backing_size());
     return Gfx::DecodedImageFrame::create_over_shared_memory(move(shared_memory), static_cast<size_t>(offset_of_pixels), size, format, alpha_type, move(color_space));
 }

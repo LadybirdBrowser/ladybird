@@ -71,7 +71,7 @@ ErrorOr<FontCatalogDescriptor> FontService::clone_catalog()
     MutexLocker locker(m_mutex);
     TRY(wait_until_ready());
     return FontCatalogDescriptor {
-        .file = TRY(IPC::File::clone_fd(m_catalog_file.fd())),
+        .file = TRY(m_catalog_file.clone()),
         .size = m_catalog_size,
         .generation = m_generation,
     };
@@ -192,7 +192,7 @@ ErrorOr<IPC::File> FontService::create_immutable_font_data(ReadonlyBytes bytes)
 #elif defined(AK_OS_WINDOWS)
     auto buffer = TRY(Core::AnonymousBuffer::create_with_size(bytes.size()));
     bytes.copy_to({ buffer.data<u8>(), buffer.size() });
-    return IPC::File::clone_fd(buffer.fd());
+    return IPC::File::adopt_handle(TRY(buffer.handle().duplicate()));
 #else
     // Without file seals, hand out a descriptor that was opened read-only, so that a helper cannot map the data writable
     // and change it for every other process that uses it. Fill the object through a descriptor that nobody else sees.

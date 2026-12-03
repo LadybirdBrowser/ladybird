@@ -68,6 +68,11 @@ File& File::operator=(File&& other)
 
 File::~File() = default;
 
+ErrorOr<File> File::clone() const
+{
+    return File(TRY(m_attachment.duplicate()));
+}
+
 int File::fd() const
 {
     return m_attachment.is_valid() ? static_cast<int>(m_attachment.native()) : -1;
@@ -151,6 +156,11 @@ File::~File()
 {
     if (m_fd != -1)
         (void)Core::System::close(m_fd);
+}
+
+ErrorOr<File> File::clone() const
+{
+    return clone_fd(m_fd);
 }
 
 int File::fd() const

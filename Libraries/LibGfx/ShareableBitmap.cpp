@@ -45,7 +45,7 @@ ErrorOr<void> encode(Encoder& encoder, Gfx::ShareableBitmap const& shareable_bit
         return {};
 
     auto& bitmap = *shareable_bitmap.bitmap();
-    TRY(encoder.encode(TRY(IPC::File::clone_fd(bitmap.anonymous_buffer().fd()))));
+    TRY(encoder.encode(IPC::File::adopt_handle(TRY(bitmap.anonymous_buffer().handle().duplicate()))));
     TRY(encoder.encode(bitmap.size()));
     TRY(encoder.encode(static_cast<u32>(bitmap.format())));
     TRY(encoder.encode(static_cast<u32>(bitmap.alpha_type())));
@@ -75,7 +75,7 @@ ErrorOr<Gfx::ShareableBitmap> decode(Decoder& decoder)
         return Error::from_string_literal("IPC: Invalid Gfx::ShareableBitmap alpha type");
     auto alpha_type = static_cast<Gfx::AlphaType>(raw_alpha_type);
 
-    auto buffer = TRY(Core::AnonymousBuffer::create_from_anon_fd(anon_file.take_fd(), Gfx::Bitmap::size_in_bytes(Gfx::Bitmap::minimum_pitch(size.width(), bitmap_format), size.height())));
+    auto buffer = TRY(Core::AnonymousBuffer::create_from_handle(anon_file.take_handle(), Gfx::Bitmap::size_in_bytes(Gfx::Bitmap::minimum_pitch(size.width(), bitmap_format), size.height())));
     TRY(buffer.validate_backing_size());
     auto bitmap = TRY(Gfx::Bitmap::create_with_anonymous_buffer(bitmap_format, alpha_type, move(buffer), size));
 

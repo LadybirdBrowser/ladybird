@@ -156,7 +156,7 @@ TEST_CASE(a_code_point_miss_from_another_thread_is_answered_on_the_connection)
 static Utf16FlyString first_catalog_family(WebView::FontService& font_service)
 {
     auto catalog = MUST(font_service.clone_catalog());
-    auto mapping = MUST(Core::MappedFile::map_from_fd_range_and_close(catalog.file.take_fd(), "font catalog"sv, 0, catalog.size));
+    auto mapping = MUST(Core::MappedFile::map_from_handle_range(catalog.file.take_handle(), "font catalog"sv, 0, catalog.size));
     auto parsed_catalog = MUST(Gfx::FontCatalog::parse(mapping->bytes(), catalog.generation));
     VERIFY(parsed_catalog->face_count() > 0);
     return Utf16FlyString::from_utf8(parsed_catalog->face_at(0)->family);

@@ -38,13 +38,13 @@ static IPC::File copy_bytes_to_file(ReadonlyBytes bytes)
 {
     auto buffer = MUST(Core::AnonymousBuffer::create_with_size(bytes.size()));
     bytes.copy_to({ buffer.data<u8>(), buffer.size() });
-    return MUST(IPC::File::clone_fd(buffer.fd()));
+    return IPC::File::adopt_handle(MUST(buffer.handle().duplicate()));
 }
 
 static NonnullOwnPtr<Core::MappedFile> map_bytes(ReadonlyBytes bytes)
 {
     auto file = copy_bytes_to_file(bytes);
-    return MUST(Core::MappedFile::map_from_fd_range_and_close(file.take_fd(), "font catalog test"sv, 0, bytes.size()));
+    return MUST(Core::MappedFile::map_from_handle_range(file.take_handle(), "font catalog test"sv, 0, bytes.size()));
 }
 
 static ByteBuffer make_catalog()

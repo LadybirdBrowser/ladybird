@@ -103,6 +103,14 @@ Core::SocketHandle Attachment::release_socket()
     return socket;
 }
 
+ErrorOr<Attachment> Attachment::duplicate() const
+{
+    return m_object.visit(
+        [](Empty) -> ErrorOr<Attachment> { return Error::from_errno(EBADF); },
+        [](Core::Handle const& handle) -> ErrorOr<Attachment> { return from_handle(TRY(handle.duplicate())); },
+        [](Core::SocketHandle const& socket) -> ErrorOr<Attachment> { return from_socket(TRY(socket.duplicate())); });
+}
+
 #else
 
 Attachment::Attachment(Attachment&& other)
