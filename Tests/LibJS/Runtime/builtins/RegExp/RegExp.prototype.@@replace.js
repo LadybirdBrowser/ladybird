@@ -299,3 +299,8 @@ test("no-op replacements preserve semantics and legacy properties", () => {
     expect(RegExp.lastMatch).toBe("foo");
     expect("foo bar baz".replace(/foo/, "foo")).toBe("foo bar baz");
 });
+
+test("global replace finds a match after a start position that runs out of backtracking steps", () => {
+    const string = "x" + "a".repeat(32) + "!z";
+    expect(string.replace(/x(?:(a|aa)+)+b|z/g, "Z")).toBe("x" + "a".repeat(32) + "!Z");
+});
