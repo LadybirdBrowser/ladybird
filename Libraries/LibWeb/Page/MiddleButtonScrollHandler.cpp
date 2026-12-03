@@ -35,8 +35,9 @@ static double scroll_speed_for_distance(double distance)
     return distance < 0.0 ? -speed : speed;
 }
 
-MiddleButtonScrollHandler::MiddleButtonScrollHandler(DOM::Element& container, CSSPixelPoint origin, CSSPixelPoint screen_origin)
-    : m_container_element(container)
+MiddleButtonScrollHandler::MiddleButtonScrollHandler(DOM::Document& document, Scrollers scrollers, CSSPixelPoint origin, CSSPixelPoint screen_origin)
+    : m_document(document)
+    , m_scrollers(scrollers)
     , m_origin(origin)
     , m_screen_origin(screen_origin)
     , m_mouse_screen_position(screen_origin)
@@ -50,47 +51,50 @@ MiddleButtonScrollHandler::~MiddleButtonScrollHandler() = default;
 
 void MiddleButtonScrollHandler::request_indicator_repaint()
 {
-    static_cast<DOM::Node&>(m_container_element->document()).set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    static_cast<DOM::Node&>(*m_document).set_needs_repaint(InvalidateDisplayList::PaintCommands);
 }
 
 void MiddleButtonScrollHandler::visit_edges(JS::Cell::Visitor& visitor) const
 {
-    visitor.visit(m_container_element);
+    visitor.visit(m_document);
+    visitor.visit(m_scrollers.horizontal);
+    visitor.visit(m_scrollers.vertical);
 }
 
-GC::Ptr<DOM::Element> MiddleButtonScrollHandler::find_scrollable_ancestor(DOM::Document& document, Layout::Node& layout_node)
+// For each axis, the nearest box under the pointer, the one at the pointer included, that the wheel can scroll along
+// it. So a vertical drag over a box that only scrolls sideways scrolls the page. A nested document that has none passes
+// the search on to the document it's nested in, from its container on.
+static GC::Ptr<DOM::Element> find_scroller_along(DOM::Document& document, Layout::Node& layout_node, Gfx::Orientation axis)
 {
-    // AutoScrollHandler::find_scrollable_ancestor begins with the node's containing block. For middle mouse
-    // scrolling, we want to include the node itself. This allows clicking in dead space to begin scrolling.
-    if (Painting::could_be_scrolled_by_wheel_event(layout_node)) {
-        if (auto* element = as_if<DOM::Element>(layout_node.dom_node()))
-            return element;
+    bool chain_passes_scrolls_on = false;
+    if (auto* box = Painting::first_wheel_scrollable_box_along_axis_in_containing_block_chain(layout_node, axis, chain_passes_scrolls_on)) {
+        if (box->is_viewport())
+            return const_cast<DOM::Element*>(document.scrolling_element().ptr());
+        return as_if<DOM::Element>(box->dom_node());
     }
-
-    auto const* viewport = document.layout_node(layout_node.held_read());
-    auto document_can_scroll = viewport && Painting::could_be_scrolled_by_wheel_event(*viewport);
-
-    if (auto* containing_block = layout_node.containing_block(); containing_block) {
-        if (auto container = AutoScrollHandler::find_scrollable_ancestor(*containing_block); container && (document_can_scroll || container != document.scrolling_element()))
-            return container;
-    }
-
-    // A nested document that can't scroll hands the scroll to the document it's nested in, from its container on.
-    if (!document_can_scroll) {
-        if (auto navigable = document.navigable(); navigable && navigable->container()) {
-            auto& container = *navigable->container();
-            auto& parent_document = container.document();
-            Layout::ForcedReadScope read { parent_document };
-            parent_document.update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseDown);
-            if (auto* container_layout_node = container.layout_node(read))
-                return find_scrollable_ancestor(parent_document, *container_layout_node);
-        }
-    }
-
-    if (auto scrolling_element = document.scrolling_element())
-        return const_cast<DOM::Element*>(scrolling_element.ptr());
-
+    if (!chain_passes_scrolls_on)
+        return {};
+    auto navigable = document.navigable();
+    if (!navigable || !navigable->container())
+        return {};
+    auto& container = *navigable->container();
+    auto& parent_document = container.document();
+    Layout::ForcedReadScope read { parent_document };
+    parent_document.update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseDown);
+    if (auto* container_layout_node = container.layout_node(read))
+        return find_scroller_along(parent_document, *container_layout_node, axis);
     return {};
+}
+
+Optional<MiddleButtonScrollHandler::Scrollers> MiddleButtonScrollHandler::find_scrollers(DOM::Document& document, Layout::Node& layout_node)
+{
+    Scrollers scrollers {
+        .horizontal = find_scroller_along(document, layout_node, Gfx::Orientation::Horizontal),
+        .vertical = find_scroller_along(document, layout_node, Gfx::Orientation::Vertical),
+    };
+    if (!scrollers.horizontal && !scrollers.vertical)
+        return {};
+    return scrollers;
 }
 
 // NB: A drag out of the dead zone counts as soon as the pointer gets there, so that releasing the button ends the
@@ -115,13 +119,7 @@ void MiddleButtonScrollHandler::perform_tick(double frame_timestamp)
     if (auto distance = AK::hypot(distance_x, distance_y); distance < DEAD_ZONE_RADIUS)
         return;
 
-    Layout::ForcedReadScope read { m_container_element->document() };
-    m_container_element->document().update_layout(DOM::UpdateLayoutReason::AutoScrollSelection);
     m_mouse_has_moved_beyond_dead_zone = true;
-
-    auto* layout_node = AutoScrollHandler::auto_scroll_layout_node(read, m_container_element);
-    if (!layout_node)
-        return;
 
     auto elapsed_seconds = elapsed_ms / 1000.0;
 
@@ -134,16 +132,33 @@ void MiddleButtonScrollHandler::perform_tick(double frame_timestamp)
     auto scroll_y = m_fractional_delta.y().to_int();
     m_fractional_delta -= CSSPixelPoint { scroll_x, scroll_y };
 
-    if (auto navigable = m_container_element->document().navigable()) {
-        // Middle button scrolling is one scroll gesture that runs until the mode it belongs to is exited, rather than
-        // until it runs out of scrolls, so it is held open for as long as this handler lives.
-        if (!m_scroll_gesture_hold)
-            m_scroll_gesture_hold = make<HTML::UserScrollGestureHold>(*navigable);
-        if (auto stable_node_id = Painting::async_scroll_node_stable_id(*layout_node); stable_node_id.has_value())
-            m_scroll_gesture_hold->hold(stable_node_id.value());
-        navigable->note_user_scroll_input_intent(Compositing::SnapSelectionStrategy::Type::EndPosition);
+    auto scroll = [&](DOM::Element& scroller, OwnPtr<HTML::UserScrollGestureHold>& scroll_gesture_hold, int delta_x, int delta_y) {
+        auto& document = scroller.document();
+        Layout::ForcedReadScope read { document };
+        document.update_layout(DOM::UpdateLayoutReason::AutoScrollSelection);
+        auto* layout_node = AutoScrollHandler::auto_scroll_layout_node(read, scroller);
+        if (!layout_node)
+            return;
+        if (auto navigable = document.navigable()) {
+            // Middle button scrolling is one scroll gesture that runs until the mode it belongs to is exited, rather
+            // than until it runs out of scrolls, so it is held open for as long as this handler lives.
+            if (!scroll_gesture_hold)
+                scroll_gesture_hold = make<HTML::UserScrollGestureHold>(*navigable);
+            if (auto stable_node_id = Painting::async_scroll_node_stable_id(*layout_node); stable_node_id.has_value())
+                scroll_gesture_hold->hold(stable_node_id.value());
+            navigable->note_user_scroll_input_intent(Compositing::SnapSelectionStrategy::Type::EndPosition);
+        }
+        Painting::scroll_by(*layout_node, delta_x, delta_y);
+    };
+
+    if (m_scrollers.horizontal == m_scrollers.vertical) {
+        scroll(*m_scrollers.vertical, m_vertical_scroll_gesture_hold, scroll_x, scroll_y);
+        return;
     }
-    Painting::scroll_by(*layout_node, scroll_x, scroll_y);
+    if (m_scrollers.horizontal)
+        scroll(*m_scrollers.horizontal, m_horizontal_scroll_gesture_hold, scroll_x, 0);
+    if (m_scrollers.vertical)
+        scroll(*m_scrollers.vertical, m_vertical_scroll_gesture_hold, 0, scroll_y);
 }
 
 }

@@ -56,6 +56,36 @@ pub(crate) fn first_wheel_scrollable_box_in_containing_block_chain(
     NodeSlotId::INVALID
 }
 
+/// The nearest box in the containing block chain, `start` included, that the wheel can scroll along the axis, if a
+/// box before it doesn't keep the scrolls along that axis to itself. When there is none, the second value says if
+/// the chain passes those scrolls on past its end.
+pub(crate) fn first_wheel_scrollable_box_along_axis_in_containing_block_chain(
+    arena: &impl PaintableRowsRead,
+    start: NodeSlotId,
+    vertical: bool,
+) -> (NodeSlotId, bool) {
+    let mut node = start;
+    while let Some(data) = arena.node_data_if_live(node) {
+        let backed_by_element_or_viewport = data.kind.get() == NodeKind::Viewport || arena.node_is_element_backed(node);
+        if backed_by_element_or_viewport && arena.paintable_row_is_populated(node) {
+            let axes = chrome_geometry::wheel_scrollable_axes(arena, node);
+            if if vertical { axes.vertical } else { axes.horizontal } {
+                return (node, false);
+            }
+        }
+        let chains_to_ancestors = chrome_geometry::scroll_boundary_behavior(arena, node).chains_to_ancestors;
+        if !(if vertical {
+            chains_to_ancestors.vertical
+        } else {
+            chains_to_ancestors.horizontal
+        }) {
+            return (NodeSlotId::INVALID, false);
+        }
+        node = arena.containing_block_by_walking_ancestors(node);
+    }
+    (NodeSlotId::INVALID, true)
+}
+
 /// The box a scroll brings a text position's caret into view in, and the offset it scrolls that box to: the nearest box
 /// with scrollable overflow in the containing block chain of the caret's box. Where `scroll_block_axis` is false, the
 /// box keeps its block axis offset.

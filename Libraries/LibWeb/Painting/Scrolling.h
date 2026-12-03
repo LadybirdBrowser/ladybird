@@ -7,6 +7,7 @@
 #pragma once
 
 #include <LibCompositing/Scrolling/AsyncScrollingState.h>
+#include <LibGfx/Orientation.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/TextAffinity.h>
 #include <LibWebCommon/PixelUnits.h>
@@ -59,6 +60,10 @@ WEB_API Optional<Web::AsyncScrollNodeStableID> async_scroll_node_stable_id(Layou
 ScrollHandled set_scroll_offset(Layout::Node&, CSSPixelPoint, CompositorScrollRequest);
 ScrollHandled scroll_by(Layout::Node&, double delta_x, double delta_y);
 WEB_API Layout::Node* first_wheel_scrollable_box_in_containing_block_chain(Layout::Node const&);
+// The nearest box in the containing block chain, the given one included, that the wheel can scroll along the axis, if
+// no box before it keeps the scrolls along that axis to itself. When there is none, `chain_passes_scrolls_on` says if
+// the chain passes those scrolls on past its end.
+Layout::Node* first_wheel_scrollable_box_along_axis_in_containing_block_chain(Layout::Node const&, Gfx::Orientation, bool& chain_passes_scrolls_on);
 // The nearest box in the containing block chain, the given one included, that keeps a scroll step by the delta to
 // itself instead of passing it on to a scroller around it. The step scrolls that box or a box inside it, or nothing.
 Layout::Node* box_ending_scroll_chain(Layout::Node const&, double delta_x, double delta_y);

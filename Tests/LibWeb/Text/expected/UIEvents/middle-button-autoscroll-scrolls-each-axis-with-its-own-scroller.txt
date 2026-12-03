@@ -1,0 +1,6 @@
+dragging down over a sideways strip scrolls the page: true
+and leaves the strip where it was: true
+dragging sideways over it scrolls the strip: true
+and leaves the page where it was: true
+a strip that keeps its scrolls to itself passes no vertical scroll on: true
+a box with nothing to scroll that keeps its scrolls to itself scrolls nothing: true
