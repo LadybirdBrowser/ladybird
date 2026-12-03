@@ -51,9 +51,6 @@ template<>
 struct IsUntracedCapture<AK::Utf16String> : TrueType { };
 
 template<>
-struct IsUntracedCapture<AK::FlyString> : TrueType { };
-
-template<>
 struct IsUntracedCapture<AK::Utf16FlyString> : TrueType { };
 
 template<>

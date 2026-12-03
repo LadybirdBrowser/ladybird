@@ -49,7 +49,7 @@ public:
         return Error(string_literal);
     }
 
-    template<OneOf<ByteString, String, FlyString> T>
+    template<OneOf<ByteString, String> T>
     static Error from_string_view(T)
     {
         // `Error::from_string_view(ByteString::formatted(...))` is a somewhat common mistake, which leads to a UAF

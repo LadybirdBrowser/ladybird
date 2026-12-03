@@ -9,7 +9,6 @@
 
 #include <AK/EnumBits.h>
 #include <AK/FixedBitmap.h>
-#include <AK/FlyString.h>
 #include <AK/HashMap.h>
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>

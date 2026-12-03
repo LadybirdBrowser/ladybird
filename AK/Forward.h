@@ -36,7 +36,6 @@ class CircularBuffer;
 class CountingStream;
 class Duration;
 class Error;
-class FlyString;
 class IPv4Address;
 class IPv6Address;
 class JsonArray;
@@ -140,9 +139,6 @@ class Optional;
 template<>
 class Optional<String>;
 
-template<>
-class Optional<FlyString>;
-
 template<typename T>
 class RefPtr;
 
@@ -189,7 +185,6 @@ using AK::Error;
 using AK::ErrorOr;
 using AK::FastLastAccess;
 using AK::FixedArray;
-using AK::FlyString;
 using AK::Function;
 using AK::GenericLexer;
 using AK::HashMap;

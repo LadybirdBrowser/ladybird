@@ -89,8 +89,6 @@ public:
     {
     }
 
-    ByteString(FlyString const&);
-
     template<
         typename F,
         typename PossiblyErrorOr = decltype(declval<F>()(declval<Bytes>())),

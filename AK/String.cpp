@@ -8,7 +8,6 @@
 #include <AK/Array.h>
 #include <AK/Checked.h>
 #include <AK/Enumerate.h>
-#include <AK/FlyString.h>
 #include <AK/Format.h>
 #include <AK/MemMem.h>
 #include <AK/Stream.h>
@@ -217,11 +216,6 @@ Optional<size_t> String::find_byte_offset(StringView substring, size_t from_byte
     if (index.has_value())
         return *index + from_byte_offset;
     return {};
-}
-
-bool String::operator==(FlyString const& other) const
-{
-    return static_cast<StringBase const&>(*this) == other.data({});
 }
 
 bool String::operator==(StringView other) const

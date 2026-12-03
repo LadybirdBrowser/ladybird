@@ -139,9 +139,7 @@ def cpp_type_name_for_string(type_name: str, extended_attributes: Optional[dict[
 
 
 def add_include_for_string_cpp_type(cpp_type_name: str, includes: GeneratedIncludes) -> None:
-    if cpp_type_name == "FlyString":
-        includes.add("AK/FlyString.h")
-    elif cpp_type_name == "Utf16FlyString":
+    if cpp_type_name == "Utf16FlyString":
         includes.add("AK/Utf16FlyString.h")
     elif cpp_type_name == "Utf16String":
         includes.add("AK/Utf16String.h")

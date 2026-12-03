@@ -8,7 +8,6 @@ set(SOURCES
     Demangle.cpp
     Error.cpp
     FFIHelpers.cpp
-    FlyString.cpp
     Format.cpp
     GenericLexer.cpp
     Hex.cpp

@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include <AK/FlyString.h>
 #include <AK/Forward.h>
+#include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
@@ -132,7 +132,7 @@ template<typename T>
 GC::Ref<JS::PrimitiveString> primitive_string_from_string(JS::VM& vm, T&& value)
 {
     using ValueType = RemoveCVReference<T>;
-    if constexpr (IsSame<ValueType, String> || IsSame<ValueType, StringView> || IsSame<ValueType, FlyString> || IsSame<ValueType, ByteString>)
+    if constexpr (IsSame<ValueType, String> || IsSame<ValueType, StringView> || IsSame<ValueType, ByteString>)
         return JS::PrimitiveString::create(vm, Utf16String::from_utf8(value));
     else
         return JS::PrimitiveString::create(vm, forward<T>(value));

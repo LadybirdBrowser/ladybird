@@ -8,11 +8,11 @@
 #pragma once
 
 #include <AK/Badge.h>
-#include <AK/FlyString.h>
 #include <AK/Function.h>
 #include <AK/HashMap.h>
 #include <AK/IterationDecision.h>
 #include <AK/Optional.h>
+#include <AK/Utf16FlyString.h>
 #include <AK/Variant.h>
 #include <LibGC/Heap.h>
 #include <LibJS/Forward.h>

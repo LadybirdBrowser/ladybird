@@ -6,8 +6,8 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/ByteString.h>
+#include <AK/CharacterTypes.h>
 #include <AK/Enumerate.h>
-#include <AK/FlyString.h>
 #include <AK/Format.h>
 #include <AK/Function.h>
 #include <AK/StdLibExtras.h>
@@ -235,11 +235,6 @@ ByteString escape_html_entities(StringView html)
             builder.append(html[i]);
     }
     return builder.to_byte_string();
-}
-
-ByteString::ByteString(FlyString const& string)
-    : m_impl(ByteStringImpl::create(string.bytes()))
-{
 }
 
 ByteString ByteString::to_lowercase() const

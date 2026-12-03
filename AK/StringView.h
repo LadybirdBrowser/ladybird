@@ -50,15 +50,13 @@ public:
 
     StringView(LIFETIME_BOUND ByteBuffer const&);
     StringView(LIFETIME_BOUND String const&);
-    StringView(LIFETIME_BOUND FlyString const&);
     StringView(LIFETIME_BOUND ByteString const&);
 
     explicit StringView(ByteBuffer&&) = delete;
     explicit StringView(String&&) = delete;
-    explicit StringView(FlyString&&) = delete;
     explicit StringView(ByteString&&) = delete;
 
-    template<OneOf<String, FlyString, ByteString, ByteBuffer> StringType>
+    template<OneOf<String, ByteString, ByteBuffer> StringType>
     StringView& operator=(StringType&&) = delete;
 
     [[nodiscard]] constexpr bool is_empty() const { return m_length == 0; }

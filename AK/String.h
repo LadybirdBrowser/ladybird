@@ -55,7 +55,7 @@ public:
     [[nodiscard]] static String from_wtf8_with_replacement_character(StringView);
 
     template<typename T>
-    requires(IsOneOf<RemoveCVReference<T>, ByteString, FlyString, String>)
+    requires(IsOneOf<RemoveCVReference<T>, ByteString, String>)
     static ErrorOr<String> from_utf8(T&&) = delete;
 
     [[nodiscard]] static String from_utf8_without_validation(ReadonlyBytes);
@@ -195,7 +195,6 @@ public:
     Optional<size_t> find_byte_offset_ignoring_case(StringView, size_t from_byte_offset = 0) const;
 
     [[nodiscard]] bool operator==(String const&) const = default;
-    [[nodiscard]] bool operator==(FlyString const&) const;
     [[nodiscard]] bool operator==(StringView) const;
     [[nodiscard]] bool operator==(char const* cstring) const;
 
@@ -253,7 +252,6 @@ public:
     static ErrorOr<String> from_byte_string(T&&) = delete;
 
 private:
-    friend class ::AK::FlyString;
     friend struct SentinelOptionalTraits<String>;
 
     using ShortString = Detail::ShortString;

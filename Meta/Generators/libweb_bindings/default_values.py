@@ -28,8 +28,6 @@ DefaultValueMember = Union[DictionaryMember, OperationParameter]
 def string_default_value_expression(cpp_type: CppType, default_value: str) -> str:
     if cpp_type.name == "String":
         return "String {}" if default_value == '""' else f"{default_value}_string"
-    if cpp_type.name == "FlyString":
-        return "FlyString {}" if default_value == '""' else f"{default_value}_fly_string"
     if cpp_type.name == "ByteString":
         return "ByteString {}" if default_value == '""' else f"{default_value}sv"
     if cpp_type.name == "Utf16String":
