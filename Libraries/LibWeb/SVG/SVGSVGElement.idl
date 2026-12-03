@@ -6,15 +6,15 @@ interface SVGSVGElement : SVGGraphicsElement {
     [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength width;
     [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedLength height;
 
-    attribute float currentScale;
-    [SameObject] readonly attribute DOMPointReadOnly currentTranslate;
+    [ImplementedIn=Rust] attribute float currentScale;
+    [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute DOMPointReadOnly currentTranslate;
 
-    NodeList getIntersectionList(DOMRectReadOnly rect, SVGElement? referenceElement);
-    NodeList getEnclosureList(DOMRectReadOnly rect, SVGElement? referenceElement);
-    boolean checkIntersection(SVGElement element, DOMRectReadOnly rect);
-    boolean checkEnclosure(SVGElement element, DOMRectReadOnly rect);
+    [ImplementedIn=Rust] NodeList getIntersectionList(DOMRectReadOnly rect, SVGElement? referenceElement);
+    [ImplementedIn=Rust] NodeList getEnclosureList(DOMRectReadOnly rect, SVGElement? referenceElement);
+    [ImplementedIn=Rust] boolean checkIntersection(SVGElement element, DOMRectReadOnly rect);
+    [ImplementedIn=Rust] boolean checkEnclosure(SVGElement element, DOMRectReadOnly rect);
 
-    undefined deselectAll();
+    [ImplementedIn=Rust] undefined deselectAll();
 
     [NewObject, ImplementedIn=Rust] SVGNumber createSVGNumber();
     [NewObject, ImplementedIn=Rust] SVGLength createSVGLength();
@@ -25,23 +25,23 @@ interface SVGSVGElement : SVGGraphicsElement {
     [NewObject, ImplementedIn=Rust] SVGTransform createSVGTransform();
     [NewObject, ImplementedIn=Rust] SVGTransform createSVGTransformFromMatrix(optional DOMMatrix2DInit matrix = {});
 
-    Element? getElementById(DOMString elementId);
+    [ImplementedIn=Rust] Element? getElementById(DOMString elementId);
 
     // Deprecated methods that have no effect when called,
     // but which are kept for compatibility reasons.
-    unsigned long suspendRedraw(unsigned long maxWaitMilliseconds);
-    undefined unsuspendRedraw(unsigned long suspendHandleID);
-    undefined unsuspendRedrawAll();
-    undefined forceRedraw();
+    [ImplementedIn=Rust] unsigned long suspendRedraw(unsigned long maxWaitMilliseconds);
+    [ImplementedIn=Rust] undefined unsuspendRedraw(unsigned long suspendHandleID);
+    [ImplementedIn=Rust] undefined unsuspendRedrawAll();
+    [ImplementedIn=Rust] undefined forceRedraw();
 };
 
 SVGSVGElement includes SVGFitToViewBox;
 
 // https://svgwg.org/specs/animations/#InterfaceSVGSVGElement
 partial interface SVGSVGElement {
-    undefined pauseAnimations();
-    undefined unpauseAnimations();
-    boolean animationsPaused();
-    float getCurrentTime();
-    undefined setCurrentTime(float seconds);
+    [ImplementedIn=Rust] undefined pauseAnimations();
+    [ImplementedIn=Rust] undefined unpauseAnimations();
+    [ImplementedIn=Rust] boolean animationsPaused();
+    [ImplementedIn=Rust] float getCurrentTime();
+    [ImplementedIn=Rust] undefined setCurrentTime(float seconds);
 };

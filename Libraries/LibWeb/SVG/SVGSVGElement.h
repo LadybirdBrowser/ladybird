@@ -51,26 +51,12 @@ public:
 
     GC::Ref<Geometry::DOMPointReadOnly> current_translate() const;
 
-    GC::Ref<DOM::NodeList> get_intersection_list(GC::Ref<Geometry::DOMRectReadOnly> rect, GC::Ptr<SVGElement> reference_element) const;
-    GC::Ref<DOM::NodeList> get_enclosure_list(GC::Ref<Geometry::DOMRectReadOnly> rect, GC::Ptr<SVGElement> reference_element) const;
-    bool check_intersection(GC::Ref<SVGElement> element, GC::Ref<Geometry::DOMRectReadOnly> rect) const;
-    bool check_enclosure(GC::Ref<SVGElement> element, GC::Ref<Geometry::DOMRectReadOnly> rect) const;
+    GC::Ref<DOM::NodeList> get_intersection_list() const;
+    GC::Ref<DOM::NodeList> get_enclosure_list() const;
+    bool check_intersection() const;
+    bool check_enclosure() const;
 
     void deselect_all() const;
-
-    // Deprecated methods that have no effect when called, but which are kept for compatibility reasons.
-    WebIDL::UnsignedLong suspend_redraw(WebIDL::UnsignedLong max_wait_milliseconds) const
-    {
-        (void)max_wait_milliseconds;
-        // When the suspendRedraw method is called, it must return 1.
-        return 1;
-    }
-    void unsuspend_redraw(WebIDL::UnsignedLong suspend_handle_id) const
-    {
-        (void)suspend_handle_id;
-    }
-    void unsuspend_redraw_all() const { }
-    void force_redraw() const { }
 
     void pause_animations();
     void unpause_animations();
