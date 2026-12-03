@@ -13,4 +13,5 @@ pub(crate) mod cache_storage;
     reason = "the module mirrors the ServiceWorker interface file"
 )]
 pub(crate) mod service_worker;
+pub(crate) mod service_worker_container;
 pub(crate) mod service_worker_registration;

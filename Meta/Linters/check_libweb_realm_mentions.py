@@ -107,11 +107,7 @@ ALLOWED_REALM_MENTIONS = {
         "SVG length objects still store/use realms for detached/reflected JS/CSS materialization; the C++ glue of the "
         "Rust TimeEvent creates it in a given realm",
     ),
-    "ServiceWorker": (
-        3,
-        12,
-        "service worker jobs, caches, and container promises still materialize results in selected realms",
-    ),
+    "ServiceWorker": (1, 1, "the C++ glue of the Rust caches fetches a request in the realm of the cache"),
     "StorageAPI": (2, 3, "the C++ glue of the Rust StorageManager creates one in a realm"),
     "Streams": (7, 17, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
     "TrustedTypes": (
