@@ -462,7 +462,6 @@ set(SOURCES
     HTML/VisibilityStateEntry.cpp
     HTML/WebViewHints.cpp
     HTML/Window.cpp
-    HTML/WindowEventHandlers.cpp
     HTML/WindowOrWorkerGlobalScope.cpp
     HTML/WindowProxy.cpp
     HTML/Worker.cpp

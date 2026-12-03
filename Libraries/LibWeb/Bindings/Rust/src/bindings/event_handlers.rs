@@ -1,0 +1,240 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The event handler IDL attributes of the node interfaces and of Window,
+//! https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
+//!
+//! The generated bindings describe each in a line of the table EVENT_HANDLER_ATTRIBUTES, and its getter and setter are
+//! event_handler_getter() and event_handler_setter() for its number in the table, which the compiler specializes for
+//! the attribute. The C++ bindings define the attribute on its interface prototype object, or on the global object for
+//! Window, through web_rust_define_event_handler_attribute(), at its place among the members of the interface. The
+//! event handlers themselves stay in the event handler map of the C++ EventTarget.
+
+use core::ffi::c_void;
+use core::ptr::NonNull;
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use ak::Utf16FlyString;
+use libjs_rust::api::{RawNativeFunctionPointer, ThrowCompletionOr, Value, Vm};
+use libweb_rust::dom::node_class::NodeClassId;
+
+use crate::bindings::dom_event_target::{this_window, window_of_this_value};
+use crate::bindings::dom_node::this_node;
+use crate::bindings::generated::event_handler_attributes::{
+    EVENT_HANDLER_ATTRIBUTE_ACCESSORS, EVENT_HANDLER_ATTRIBUTES,
+};
+use crate::bindings::interface::{SecurityCheckType, define_attribute, entry_point_arguments};
+
+unsafe extern "C" {
+    /// The event handler IDL attribute's value, null or the callback of the event handler whose name is the interned
+    /// string whose raw word is `event_type`, of the event target that `owner` gives for the object.
+    fn web_html_event_handler_attribute(object: *mut c_void, event_type: usize, owner: EventHandlerOwner) -> u64;
+
+    /// Sets the event handler whose name is the interned string whose raw word is `event_type`, of the event target
+    /// that `owner` gives for the object, to the value converted to an EventHandler.
+    fn web_html_set_event_handler_attribute(
+        object: *mut c_void,
+        event_type: usize,
+        owner: EventHandlerOwner,
+        value: u64,
+    );
+}
+
+/// The objects that an event handler IDL attribute is on, as its getter and setter check the this value.
+#[derive(Clone, Copy)]
+pub(crate) enum EventHandlerReceiver {
+    /// The nodes of a node class.
+    Node(NodeClassId),
+    Window,
+}
+
+/// The event target whose event handler an attribute gets and sets, given the object that the attribute is on.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(crate) enum EventHandlerOwner {
+    /// The object itself.
+    Object = 0,
+    /// The object, an HTMLElement, unless it is a body or frameset element and the event handler is one of the
+    /// Window-reflecting body element event handler set, whose owner is the Window of its node document.
+    HTMLElement = 1,
+    /// The Window of the node document of the object, a body or frameset element.
+    BodyOrFrameSet = 2,
+}
+
+/// An event handler IDL attribute of an interface implemented in C++.
+pub(crate) struct EventHandlerAttribute {
+    receiver: EventHandlerReceiver,
+    /// The name of the interface, for the TypeError of a this value that is not one of its objects.
+    interface: &'static str,
+    name: &'static str,
+    /// The event handler event type, which names the event handler.
+    event_type: &'static str,
+    owner: EventHandlerOwner,
+    legacy_lenient_this: bool,
+}
+
+impl EventHandlerAttribute {
+    pub(crate) const fn new(
+        receiver: EventHandlerReceiver,
+        interface: &'static str,
+        name: &'static str,
+        event_type: &'static str,
+        owner: EventHandlerOwner,
+    ) -> Self {
+        Self {
+            receiver,
+            interface,
+            name,
+            event_type,
+            owner,
+            legacy_lenient_this: false,
+        }
+    }
+
+    /// The attribute, which is [LegacyLenientThis].
+    pub(crate) const fn with_legacy_lenient_this(self) -> Self {
+        Self {
+            legacy_lenient_this: true,
+            ..self
+        }
+    }
+}
+
+/// Defines the table of the event handler IDL attributes, EVENT_HANDLER_ATTRIBUTES, from a line for each that gives
+/// its number, and the getter and the setter of each, EVENT_HANDLER_ATTRIBUTE_ACCESSORS.
+macro_rules! event_handler_attributes {
+    ($($number:literal => $attribute:expr,)*) => {
+        pub(crate) const EVENT_HANDLER_ATTRIBUTES: &[crate::bindings::event_handlers::EventHandlerAttribute] =
+            &[$($attribute),*];
+
+        pub(crate) static EVENT_HANDLER_ATTRIBUTE_ACCESSORS: &[[libjs_rust::api::RawNativeFunctionPointer; 2]] = &[$([
+            libjs_rust::api::raw_native!(crate::bindings::event_handlers::event_handler_getter::<$number>),
+            libjs_rust::api::raw_native!(crate::bindings::event_handlers::event_handler_setter::<$number>),
+        ]),*];
+
+        const _: () = {
+            let mut number = 0;
+            $(
+                assert!($number == number, "the event handler IDL attributes are numbered in order");
+                number += 1;
+            )*
+            let _ = number;
+        };
+    };
+}
+pub(crate) use event_handler_attributes;
+
+/// The raw words of the interned event types that are not short strings, by the numbers of the attributes, which
+/// web_rust_define_event_handler_attribute() interns before it defines the attribute.
+static INTERNED_EVENT_TYPES: [AtomicUsize; EVENT_HANDLER_ATTRIBUTES.len()] =
+    [const { AtomicUsize::new(0) }; EVENT_HANDLER_ATTRIBUTES.len()];
+
+/// The raw word of the interned event type of the attribute of the number.
+#[inline(always)]
+fn event_type<const NUMBER: usize>() -> usize {
+    match const { ak::utf16_short_string_raw(EVENT_HANDLER_ATTRIBUTES[NUMBER].event_type) } {
+        Some(raw) => raw,
+        None => {
+            let raw = INTERNED_EVENT_TYPES[NUMBER].load(Ordering::Relaxed);
+            debug_assert_ne!(raw, 0, "the event type is interned before the attribute is defined");
+            raw
+        }
+    }
+}
+
+/// The object that the getter or the setter of the attribute of the number runs on, as the start of its cell.
+#[inline(always)]
+fn this_object<const NUMBER: usize>(vm: &Vm, check_type: SecurityCheckType) -> ThrowCompletionOr<*mut c_void> {
+    let interface = const { EVENT_HANDLER_ATTRIBUTES[NUMBER].interface };
+    let name = const { EVENT_HANDLER_ATTRIBUTES[NUMBER].name };
+    Ok(match const { EVENT_HANDLER_ATTRIBUTES[NUMBER].receiver } {
+        EventHandlerReceiver::Node(class) => {
+            let (node, _) = this_node(vm, class, interface, name, check_type)?;
+            NonNull::from(node.cell()).cast().as_ptr()
+        }
+        EventHandlerReceiver::Window => {
+            let (window, _) = this_window(vm, name, check_type)?;
+            NonNull::from(window.cell()).cast().as_ptr()
+        }
+    })
+}
+
+/// The getter of the event handler IDL attribute of the number.
+/// NB: It is inlined into the native function that calls it, which is its only caller.
+#[inline(always)]
+pub(crate) fn event_handler_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<Value> {
+    // NB: The C++ bindings throw for a this value of another interface even where the attribute is
+    //     [LegacyLenientThis], which the getter does too.
+    let object = this_object::<NUMBER>(vm, SecurityCheckType::Getter)?;
+    let owner = const { EVENT_HANDLER_ATTRIBUTES[NUMBER].owner };
+    // SAFETY: The object is live, the event type is interned for as long as the program runs, and LibWeb returns a
+    //         live value.
+    Ok(unsafe { Value::from_raw(web_html_event_handler_attribute(object, event_type::<NUMBER>(), owner)) })
+}
+
+/// The setter of the event handler IDL attribute of the number.
+/// NB: It is inlined into the native function that calls it, which is its only caller.
+#[inline(always)]
+pub(crate) fn event_handler_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let value = vm.argument(0);
+    let object = if const {
+        EVENT_HANDLER_ATTRIBUTES[NUMBER].legacy_lenient_this
+            && matches!(EVENT_HANDLER_ATTRIBUTES[NUMBER].receiver, EventHandlerReceiver::Window)
+    } {
+        // NB: The C++ bindings perform the security check of a Window attribute before the implementation check,
+        //     outside of what [LegacyLenientThis] lets through, which the setter does too.
+        match window_of_this_value(
+            vm,
+            const { EVENT_HANDLER_ATTRIBUTES[NUMBER].name },
+            SecurityCheckType::Setter,
+        )? {
+            Some((window, _)) => NonNull::from(window.cell()).cast().as_ptr(),
+            // https://webidl.spec.whatwg.org/#LegacyLenientThis
+            None => return Ok(Value::UNDEFINED),
+        }
+    } else {
+        match this_object::<NUMBER>(vm, SecurityCheckType::Setter) {
+            Ok(object) => object,
+            // https://webidl.spec.whatwg.org/#LegacyLenientThis
+            Err(_) if const { EVENT_HANDLER_ATTRIBUTES[NUMBER].legacy_lenient_this } => return Ok(Value::UNDEFINED),
+            Err(error) => return Err(error),
+        }
+    };
+    let owner = const { EVENT_HANDLER_ATTRIBUTES[NUMBER].owner };
+    // SAFETY: The object and the value are live, and the event type is interned for as long as the program runs.
+    unsafe { web_html_set_event_handler_attribute(object, event_type::<NUMBER>(), owner, value.to_raw()) };
+    Ok(Value::UNDEFINED)
+}
+
+/// Defines the event handler IDL attribute of the number on an interface prototype object, or on the global object
+/// for Window, as the C++ bindings of its interface would define the attribute.
+///
+/// # Safety
+///
+/// The pointers must be the VM, a realm and the interface prototype object or the global object of the realm, and the
+/// number that of an event handler IDL attribute of the interface.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_define_event_handler_attribute(
+    vm: *mut c_void,
+    realm: *mut c_void,
+    object: *mut c_void,
+    number: usize,
+) {
+    // SAFETY: The caller passes live pointers.
+    let (vm, realm, object) = unsafe { entry_point_arguments(vm, realm, object) };
+    let attribute = &EVENT_HANDLER_ATTRIBUTES[number];
+    if ak::utf16_short_string_raw(attribute.event_type).is_none() {
+        let interned = &INTERNED_EVENT_TYPES[number];
+        if interned.load(Ordering::Relaxed) == 0 {
+            // NB: The interned string lives for as long as the program does, as its raw word is never released.
+            let event_type = Utf16FlyString::from_utf8(attribute.event_type);
+            interned.store(event_type.raw_identity(), Ordering::Relaxed);
+            core::mem::forget(event_type);
+        }
+    }
+    let [getter, setter]: [RawNativeFunctionPointer; 2] = EVENT_HANDLER_ATTRIBUTE_ACCESSORS[number];
+    define_attribute(vm, realm, object, attribute.name, getter, setter);
+}

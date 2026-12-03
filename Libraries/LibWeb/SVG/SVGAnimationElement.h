@@ -29,15 +29,6 @@ class SVGAnimationElement : public SVGElement {
 public:
     GC::Ptr<SVGElement> target_element();
 
-    void set_onbegin(GC::Ptr<WebIDL::CallbackType>);
-    GC::Ptr<WebIDL::CallbackType> onbegin();
-
-    void set_onend(GC::Ptr<WebIDL::CallbackType>);
-    GC::Ptr<WebIDL::CallbackType> onend();
-
-    void set_onrepeat(GC::Ptr<WebIDL::CallbackType>);
-    GC::Ptr<WebIDL::CallbackType> onrepeat();
-
     WebIDL::ExceptionOr<float> get_start_time();
     float get_current_time();
     WebIDL::ExceptionOr<float> get_simple_duration();

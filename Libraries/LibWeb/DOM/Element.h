@@ -565,18 +565,6 @@ public:
     bool is_fullscreen_element() const { return m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_FULLSCREEN; }
     Fullscreen::RequestType fullscreen_request_type() const { return (m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_FULLSCREEN_WEBKIT_REQUEST) ? Fullscreen::RequestType::WebKit : Fullscreen::RequestType::Standard; }
 
-    GC::Ptr<WebIDL::CallbackType> onfullscreenchange();
-    void set_onfullscreenchange(GC::Ptr<WebIDL::CallbackType>);
-
-    GC::Ptr<WebIDL::CallbackType> onfullscreenerror();
-    void set_onfullscreenerror(GC::Ptr<WebIDL::CallbackType>);
-
-    GC::Ptr<WebIDL::CallbackType> onwebkitfullscreenchange();
-    void set_onwebkitfullscreenchange(GC::Ptr<WebIDL::CallbackType>);
-
-    GC::Ptr<WebIDL::CallbackType> onwebkitfullscreenerror();
-    void set_onwebkitfullscreenerror(GC::Ptr<WebIDL::CallbackType>);
-
     bool is_picture_in_picture_element() const;
 
     WebIDL::ExceptionOr<Utf16String> outer_html() const;

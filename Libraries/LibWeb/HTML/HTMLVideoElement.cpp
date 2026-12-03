@@ -531,26 +531,6 @@ void HTMLVideoElement::run_disable_picture_in_picture_steps()
         document().page().picture_in_picture_controller().enqueue_exit(document(), nullptr);
 }
 
-WebIDL::CallbackType* HTMLVideoElement::onenterpictureinpicture()
-{
-    return event_handler_attribute(HTML::EventNames::enterpictureinpicture);
-}
-
-void HTMLVideoElement::set_onenterpictureinpicture(WebIDL::CallbackType* event_handler)
-{
-    set_event_handler_attribute(HTML::EventNames::enterpictureinpicture, event_handler);
-}
-
-WebIDL::CallbackType* HTMLVideoElement::onleavepictureinpicture()
-{
-    return event_handler_attribute(HTML::EventNames::leavepictureinpicture);
-}
-
-void HTMLVideoElement::set_onleavepictureinpicture(WebIDL::CallbackType* event_handler)
-{
-    set_event_handler_attribute(HTML::EventNames::leavepictureinpicture, event_handler);
-}
-
 // https://wicg.github.io/video-rvfc/#dom-htmlvideoelement-requestvideoframecallback
 WebIDL::UnsignedLong HTMLVideoElement::request_video_frame_callback(GC::Ref<WebIDL::CallbackType> callback)
 {

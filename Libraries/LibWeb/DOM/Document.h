@@ -1689,22 +1689,6 @@ public:
     };
     StepsToFireBeforeunloadResult steps_to_fire_beforeunload(bool unload_prompt_shown);
 
-    [[nodiscard]] WebIDL::CallbackType* onreadystatechange();
-    void set_onreadystatechange(WebIDL::CallbackType*);
-
-    [[nodiscard]] WebIDL::CallbackType* onvisibilitychange();
-    void set_onvisibilitychange(WebIDL::CallbackType*);
-
-    // https://fullscreen.spec.whatwg.org/#api
-    [[nodiscard]] WebIDL::CallbackType* onfullscreenchange();
-    void set_onfullscreenchange(WebIDL::CallbackType*);
-    [[nodiscard]] WebIDL::CallbackType* onfullscreenerror();
-    void set_onfullscreenerror(WebIDL::CallbackType*);
-    [[nodiscard]] WebIDL::CallbackType* onwebkitfullscreenchange();
-    void set_onwebkitfullscreenchange(WebIDL::CallbackType*);
-    [[nodiscard]] WebIDL::CallbackType* onwebkitfullscreenerror();
-    void set_onwebkitfullscreenerror(WebIDL::CallbackType*);
-
     // https://drafts.csswg.org/css-view-transitions-1/#dom-document-startviewtransition
     GC::Ptr<ViewTransition::ViewTransition> start_view_transition(GC::Ptr<WebIDL::CallbackType> update_callback, GC::Ref<WebIDL::Promise> ready_promise, GC::Ref<WebIDL::Promise> update_callback_done_promise, GC::Ref<WebIDL::Promise> finished_promise);
     // https://drafts.csswg.org/css-view-transitions-1/#perform-pending-transition-operations

@@ -10461,66 +10461,6 @@ WebIDL::ExceptionOr<Document::RegistryAndIs> Document::flatten_element_creation_
     return RegistryAndIs { registry, move(is) };
 }
 
-WebIDL::CallbackType* Document::onreadystatechange()
-{
-    return event_handler_attribute(HTML::EventNames::readystatechange);
-}
-
-void Document::set_onreadystatechange(WebIDL::CallbackType* value)
-{
-    set_event_handler_attribute(HTML::EventNames::readystatechange, value);
-}
-
-WebIDL::CallbackType* Document::onvisibilitychange()
-{
-    return event_handler_attribute(HTML::EventNames::visibilitychange);
-}
-
-void Document::set_onvisibilitychange(WebIDL::CallbackType* value)
-{
-    set_event_handler_attribute(HTML::EventNames::visibilitychange, value);
-}
-
-WebIDL::CallbackType* Document::onfullscreenchange()
-{
-    return event_handler_attribute(HTML::EventNames::fullscreenchange);
-}
-
-void Document::set_onfullscreenchange(WebIDL::CallbackType* value)
-{
-    set_event_handler_attribute(HTML::EventNames::fullscreenchange, value);
-}
-
-WebIDL::CallbackType* Document::onfullscreenerror()
-{
-    return event_handler_attribute(HTML::EventNames::fullscreenerror);
-}
-
-void Document::set_onfullscreenerror(WebIDL::CallbackType* value)
-{
-    set_event_handler_attribute(HTML::EventNames::fullscreenerror, value);
-}
-
-WebIDL::CallbackType* Document::onwebkitfullscreenchange()
-{
-    return event_handler_attribute(HTML::EventNames::webkitfullscreenchange);
-}
-
-void Document::set_onwebkitfullscreenchange(WebIDL::CallbackType* value)
-{
-    set_event_handler_attribute(HTML::EventNames::webkitfullscreenchange, value);
-}
-
-WebIDL::CallbackType* Document::onwebkitfullscreenerror()
-{
-    return event_handler_attribute(HTML::EventNames::webkitfullscreenerror);
-}
-
-void Document::set_onwebkitfullscreenerror(WebIDL::CallbackType* value)
-{
-    set_event_handler_attribute(HTML::EventNames::webkitfullscreenerror, value);
-}
-
 // https://drafts.csswg.org/css-view-transitions-1/#dom-document-startviewtransition
 GC::Ptr<ViewTransition::ViewTransition> Document::start_view_transition(GC::Ptr<WebIDL::CallbackType> update_callback, GC::Ref<WebIDL::Promise> ready_promise, GC::Ref<WebIDL::Promise> update_callback_done_promise, GC::Ref<WebIDL::Promise> finished_promise)
 {

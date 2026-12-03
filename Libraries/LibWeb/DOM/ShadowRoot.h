@@ -43,9 +43,6 @@ public:
 
     [[nodiscard]] bool serializable() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_SERIALIZABLE); }
 
-    void set_onslotchange(WebIDL::CallbackType*);
-    WebIDL::CallbackType* onslotchange();
-
     bool available_to_element_internals() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS); }
     void set_available_to_element_internals(bool available_to_element_internals) { set_shadow_root_flag(RustFFI::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS, available_to_element_internals); }
 

@@ -136,18 +136,6 @@ GC::Ptr<Element> ShadowRoot::retargeted_picture_in_picture_element() const
     return nullptr;
 }
 
-// https://dom.spec.whatwg.org/#dom-shadowroot-onslotchange
-void ShadowRoot::set_onslotchange(WebIDL::CallbackType* event_handler)
-{
-    set_event_handler_attribute(HTML::EventNames::slotchange, event_handler);
-}
-
-// https://dom.spec.whatwg.org/#dom-shadowroot-onslotchange
-WebIDL::CallbackType* ShadowRoot::onslotchange()
-{
-    return event_handler_attribute(HTML::EventNames::slotchange);
-}
-
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-innerhtml
 WebIDL::ExceptionOr<Utf16String> ShadowRoot::inner_html() const
 {
