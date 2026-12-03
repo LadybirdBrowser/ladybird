@@ -25,11 +25,11 @@
 #include <LibWebCommon/HTML/FileFilter.h>
 #include <LibWebCommon/HTML/SelectItem.h>
 #include <LibWebView/AccessibilityTreeManager.h>
+#include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/ContextMenuRequest.h>
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/HistoryVisitTransition.h>
-#include <LibWebView/MicrophoneAuthorizer.h>
 #include <LibWebView/SessionHistory.h>
 #include <LibWebView/TabPerformanceStats.h>
 #include <LibWebView/UpdateCheck.h>
@@ -133,7 +133,8 @@ struct Hub::UIInfo {
     bool has_spell_checker;
     bool spell_checker_learns_for_every_tag;
     bool spell_checker_can_suggest;
-    Optional<WebView::MicrophoneAuthorization> microphone_authorization;
+    Optional<WebView::CaptureAuthorization> microphone_authorization;
+    Optional<WebView::CaptureAuthorization> camera_authorization;
     Optional<Core::GeolocationAuthorization> location_authorization;
     bool supports_selection_clipboard;
     bool supports_system_menu_bar;
@@ -282,7 +283,7 @@ endpoint HubClient
     translator_close_session(u64 session_id) =|
     translator_translate(u64 request_id, u64 session_id, Web::TranslationUnit unit) =|
     translator_open_language_download_settings() =|
-    microphone_request_authorization() =|
+    capture_request_authorization(WebView::CaptureDevice device) =|
     default_browser_make_default() =|
     gamepad_start(bool ignore_system_gamepads) =|
     gamepad_set_polling(bool polling) =|
