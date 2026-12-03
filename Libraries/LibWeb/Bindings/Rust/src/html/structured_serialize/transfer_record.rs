@@ -60,7 +60,12 @@ fn file_from_raw_descriptor(raw: c_int) -> File {
     let descriptor = unsafe { std::os::fd::FromRawFd::from_raw_fd(raw) };
     #[cfg(windows)]
     // SAFETY: The caller hands the descriptor over.
-    let descriptor = unsafe { libipc_rust::transport_windows::OwnedDescriptor::from_raw(raw) };
+    let descriptor = unsafe {
+        libipc_rust::transport_windows::OwnedDescriptor::from_raw(
+            raw,
+            libipc_rust::transport_windows::DescriptorKind::Handle,
+        )
+    };
     File(descriptor)
 }
 
@@ -125,7 +130,7 @@ impl PortMessage {
             #[cfg(unix)]
             let raw = std::os::fd::IntoRawFd::into_raw_fd(descriptor);
             #[cfg(windows)]
-            let raw = descriptor.into_raw();
+            let (raw, _) = descriptor.into_raw();
             // SAFETY: File hands its descriptor over to the shared-memory owner.
             let memory = SharedMemory {
                 descriptor: unsafe { owned_from_raw_descriptor(raw) },
@@ -153,7 +158,7 @@ impl PortMessage {
                 #[cfg(unix)]
                 let raw = std::os::fd::IntoRawFd::into_raw_fd(descriptor);
                 #[cfg(windows)]
-                let raw = descriptor.into_raw();
+                let (raw, _) = descriptor.into_raw();
                 // SAFETY: File hands its descriptor over to the lifeline.
                 SharedStorePin::Lifeline(unsafe { lifeline_from_raw_descriptor(raw) })
             });

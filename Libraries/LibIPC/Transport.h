@@ -56,9 +56,13 @@ public:
     static void raise_receive_queue_limit(Core::MachPort const&);
 #else
     static ErrorOr<NonnullOwnPtr<Transport>> from_socket(NonnullOwnPtr<Core::LocalSocket>);
-
+    static ErrorOr<NonnullOwnPtr<Transport>> adopt_socket(Core::SocketHandle, ByteBuffer unprocessed_bytes = {}, Vector<Attachment> unprocessed_attachments = {});
+#    if defined(AK_OS_WINDOWS)
+    static ErrorOr<NonnullOwnPtr<Transport>> adopt_pipe(Core::Handle, ByteBuffer unprocessed_bytes = {});
+#    else
     // The bytes and attachments are what the last owner read off the socket without seeing the end of the message.
     static ErrorOr<NonnullOwnPtr<Transport>> adopt_fd(int fd, ByteBuffer unprocessed_bytes = {}, Vector<Attachment> unprocessed_attachments = {});
+#    endif
 #endif
 
 #if defined(AK_OS_WINDOWS)
@@ -112,6 +116,10 @@ public:
 
 private:
     Transport(FFI::RustTransport*, Core::Handle read_hook_pipe);
+
+#if defined(AK_OS_WINDOWS)
+    static ErrorOr<NonnullOwnPtr<Transport>> adopt_attachment(Attachment, ByteBuffer unprocessed_bytes);
+#endif
 
     FFI::RustTransport* m_transport { nullptr };
 

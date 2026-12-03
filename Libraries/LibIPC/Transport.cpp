@@ -98,17 +98,19 @@ ErrorOr<Transport::Paired> Transport::create_paired()
 #    if defined(AK_OS_WINDOWS)
     auto ends = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::Duplex));
     auto remote_handle = TransportHandle { File::adopt_handle(move(ends[1])) };
-    auto local_end = release_into_descriptor(move(ends[0]));
+    return Paired {
+        TRY(adopt_pipe(move(ends[0]))),
+        move(remote_handle),
+    };
 #    else
     // NB: Close-on-exec from the start. Another thread could spawn a process between creating the pair and marking it.
     auto ends = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
     auto remote_handle = TransportHandle { File::adopt_socket(move(ends[1])) };
-    auto local_end = ends[0].release();
-#    endif
     return Paired {
-        TRY(adopt_fd(local_end)),
+        TRY(adopt_socket(move(ends[0]))),
         move(remote_handle),
     };
+#    endif
 }
 
 ErrorOr<NonnullOwnPtr<Transport>> Transport::from_socket(NonnullOwnPtr<Core::LocalSocket> socket)
@@ -116,12 +118,45 @@ ErrorOr<NonnullOwnPtr<Transport>> Transport::from_socket(NonnullOwnPtr<Core::Loc
     // NB: The transport watches the socket itself. A notifier of the socket's own would outlive the descriptor in the Qt
     //     UI, which defers destroying a QSocketNotifier, and warns about one whose descriptor was closed.
     socket->set_notifications_enabled(false);
-    return adopt_fd(static_cast<int>(TRY(socket->release_socket()).release()));
+    return adopt_socket(TRY(socket->release_socket()));
 }
+
+#    if defined(AK_OS_WINDOWS)
+
+ErrorOr<NonnullOwnPtr<Transport>> Transport::adopt_socket(Core::SocketHandle socket, ByteBuffer unprocessed_bytes, Vector<Attachment> unprocessed_attachments)
+{
+    if (!unprocessed_attachments.is_empty())
+        return Error::from_string_literal("Transport: A Windows transport hands over no attachments");
+    return adopt_attachment(Attachment::from_socket(move(socket)), move(unprocessed_bytes));
+}
+
+ErrorOr<NonnullOwnPtr<Transport>> Transport::adopt_pipe(Core::Handle pipe, ByteBuffer unprocessed_bytes)
+{
+    return adopt_attachment(Attachment::from_handle(move(pipe)), move(unprocessed_bytes));
+}
+
+ErrorOr<NonnullOwnPtr<Transport>> Transport::adopt_attachment(Attachment attachment, ByteBuffer unprocessed_bytes)
+{
+    if (!attachment.is_valid())
+        return Error::from_errno(EBADF);
+    auto pipe = TRY(create_read_notification_pipe());
+    auto kind = to_underlying(attachment.kind());
+    auto* transport = FFI::ipc_transport_create_from_handle(static_cast<int>(attachment.release_native()), kind, release_into_descriptor(move(pipe.write_end)), unprocessed_bytes.bytes());
+    if (!transport)
+        return Error::from_string_literal("Transport: Unable to take over the socket");
+    return adopt_own(*new Transport(transport, move(pipe.read_end)));
+}
+
+#    else
 
 static bool all_descriptors_are_valid(Vector<Attachment> const& attachments)
 {
     return all_of(attachments, [](auto const& attachment) { return attachment.fd() >= 0; });
+}
+
+ErrorOr<NonnullOwnPtr<Transport>> Transport::adopt_socket(Core::SocketHandle socket, ByteBuffer unprocessed_bytes, Vector<Attachment> unprocessed_attachments)
+{
+    return adopt_fd(socket.release(), move(unprocessed_bytes), move(unprocessed_attachments));
 }
 
 ErrorOr<NonnullOwnPtr<Transport>> Transport::adopt_fd(int fd, ByteBuffer unprocessed_bytes, Vector<Attachment> unprocessed_attachments)
@@ -129,30 +164,25 @@ ErrorOr<NonnullOwnPtr<Transport>> Transport::adopt_fd(int fd, ByteBuffer unproce
     auto socket = File::adopt_fd(fd);
     if (socket.fd() < 0 || !all_descriptors_are_valid(unprocessed_attachments))
         return Error::from_errno(EBADF);
-#    if defined(AK_OS_WINDOWS)
-    if (!unprocessed_attachments.is_empty())
-        return Error::from_string_literal("Transport: A Windows transport hands over no attachments");
-    auto pipe = TRY(create_read_notification_pipe());
-    auto* transport = FFI::ipc_transport_create_from_handle(socket.take_fd(), release_into_descriptor(move(pipe.write_end)), unprocessed_bytes.bytes());
-#    else
     // NB: The Rust transport takes over the socket and the unprocessed attachments even when it can't start.
     auto pipe = TRY(create_read_notification_pipe());
     auto raw_attachments = release_raw_attachments(move(unprocessed_attachments));
     auto* transport = FFI::ipc_transport_create_from_socket(socket.take_fd(), release_into_descriptor(move(pipe.write_end)), unprocessed_bytes.bytes(), raw_attachments.span());
-#    endif
     if (!transport)
         return Error::from_string_literal("Transport: Unable to take over the socket");
     return adopt_own(*new Transport(transport, move(pipe.read_end)));
 }
+
+#    endif
 
 #    if defined(AK_OS_WINDOWS)
 
 ErrorOr<TransportHandle> Transport::release_for_transfer()
 {
     Optional<TransportHandle> handle;
-    auto take_handle = [](void* handle, int descriptor, ReadonlyBytes unprocessed_bytes) {
+    auto take_handle = [](void* handle, int descriptor, u32 kind, ReadonlyBytes unprocessed_bytes) {
         *static_cast<Optional<TransportHandle>*>(handle) = TransportHandle {
-            File::adopt_fd(descriptor),
+            File::adopt_attachment(MUST(Attachment::adopt_native(static_cast<u64>(static_cast<i64>(descriptor)), kind))),
             MUST(ByteBuffer::copy(unprocessed_bytes)),
             {},
         };
@@ -272,7 +302,11 @@ void Transport::wait_until_incoming_is_current()
 
 ErrorOr<void> Transport::post_message(MessageDataType bytes, Vector<Attachment>& attachments)
 {
-#if !defined(AK_OS_MACOS) && !defined(AK_OS_IOS)
+#if defined(AK_OS_WINDOWS)
+    // NB: Every descriptor goes to the Rust transport, which can't hold an invalid one.
+    if (!all_of(attachments, [](auto const& attachment) { return attachment.is_valid(); }))
+        return Error::from_errno(EBADF);
+#elif !defined(AK_OS_MACOS) && !defined(AK_OS_IOS)
     // NB: Every descriptor goes to the Rust transport, which can't hold an invalid one.
     if (!all_descriptors_are_valid(attachments))
         return Error::from_errno(EBADF);

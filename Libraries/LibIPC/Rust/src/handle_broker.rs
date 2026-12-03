@@ -22,12 +22,18 @@ mod broker {
 
     use super::{Channel, Token};
     use crate::Attachment;
-    use crate::windows_descriptor::OwnedDescriptor;
+    use crate::cpp_connection::RawAttachment;
+    use crate::windows_descriptor::{DescriptorKind, OwnedDescriptor};
     use std::io;
 
     unsafe extern "C" {
-        fn ipc_handle_broker_park(channel: u64, descriptors: *const i32, count: usize, token: *mut u64) -> bool;
-        fn ipc_handle_broker_redeem(token: u64, expected_count: usize, descriptors: *mut i32) -> bool;
+        fn ipc_handle_broker_park(
+            channel: u64,
+            attachments: *const RawAttachment,
+            count: usize,
+            token: *mut u64,
+        ) -> bool;
+        fn ipc_handle_broker_redeem(token: u64, expected_count: usize, attachments: *mut RawAttachment) -> bool;
         fn ipc_handle_broker_forget_channel(channel: u64);
         fn ipc_handle_broker_discard(token: u64);
         fn ipc_handle_broker_make_duplex_pipe(ends: *mut i32) -> bool;
@@ -38,27 +44,32 @@ mod broker {
         if !unsafe { ipc_handle_broker_make_duplex_pipe(ends.as_mut_ptr()) } {
             return Err(io::Error::other("the handle broker could not make a pipe"));
         }
-        Ok(unsafe { (OwnedDescriptor::from_raw(ends[0]), OwnedDescriptor::from_raw(ends[1])) })
+        Ok(unsafe {
+            (
+                OwnedDescriptor::from_raw(ends[0], DescriptorKind::OverlappedHandle),
+                OwnedDescriptor::from_raw(ends[1], DescriptorKind::OverlappedHandle),
+            )
+        })
     }
 
     pub(super) fn park(channel: Channel, attachments: Vec<Attachment>) -> io::Result<Token> {
-        let descriptors: Vec<i32> = attachments.into_iter().map(Attachment::into_raw).collect();
+        let raw_attachments: Vec<RawAttachment> = attachments.into_iter().map(RawAttachment::from_attachment).collect();
         let mut token = 0;
-        if !unsafe { ipc_handle_broker_park(channel, descriptors.as_ptr(), descriptors.len(), &raw mut token) } {
+        let parked =
+            unsafe { ipc_handle_broker_park(channel, raw_attachments.as_ptr(), raw_attachments.len(), &raw mut token) };
+        if !parked {
             return Err(io::Error::other("the handle broker refused the attachments"));
         }
         Ok(token)
     }
 
     pub(super) fn redeem(token: Token, count: usize) -> io::Result<Vec<Attachment>> {
-        let mut descriptors = vec![-1; count];
-        if !unsafe { ipc_handle_broker_redeem(token, count, descriptors.as_mut_ptr()) } {
+        let mut raw_attachments: Vec<RawAttachment> = (0..count).map(|_| RawAttachment::placeholder()).collect();
+        if !unsafe { ipc_handle_broker_redeem(token, count, raw_attachments.as_mut_ptr()) } {
             return Err(io::Error::other("the handle broker does not hold the attachments"));
         }
-        Ok(descriptors
-            .into_iter()
-            .map(|descriptor| Attachment::from_descriptor(unsafe { OwnedDescriptor::from_raw(descriptor) }))
-            .collect())
+        // SAFETY: The broker handed over what each raw attachment names.
+        Ok(unsafe { RawAttachment::take_all(&raw_attachments) })
     }
 
     pub(super) fn forget_channel(channel: Channel) {
@@ -128,7 +139,10 @@ mod broker {
 
     pub(super) fn make_duplex_pipe() -> io::Result<(OwnedDescriptor, OwnedDescriptor)> {
         let (ours, theirs) = crate::windows_io::duplex_pipe()?;
-        Ok((ours.into(), theirs.into()))
+        Ok((
+            OwnedDescriptor::from_overlapped_handle(ours),
+            OwnedDescriptor::from_overlapped_handle(theirs),
+        ))
     }
 
     #[cfg(test)]

@@ -973,7 +973,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
         TRY(Core::Environment::unset("SOCKET_TAKEOVER"sv));
         sockets[1].close();
 
-        auto transport = TRY(IPC::Transport::adopt_fd(sockets[0].release()));
+        auto transport = TRY(IPC::Transport::adopt_socket(move(sockets[0])));
 #    endif
         m_hub_connection = adopt_ref(*new HubConnection(move(transport)));
 

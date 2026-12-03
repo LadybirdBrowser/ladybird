@@ -53,8 +53,10 @@ impl RawAttachment {
         }
         #[cfg(windows)]
         {
+            use crate::transport_windows::{DescriptorKind, OwnedDescriptor};
+            let kind = DescriptorKind::from_raw(self.disposition).expect("a raw attachment names a known kind");
             // SAFETY: The caller hands over the descriptor.
-            Attachment::from_descriptor(unsafe { crate::transport_windows::OwnedDescriptor::from_raw(self.value) })
+            Attachment::from_descriptor(unsafe { OwnedDescriptor::from_raw(self.value, kind) })
         }
     }
 
@@ -96,10 +98,19 @@ impl RawAttachment {
         }
         #[cfg(windows)]
         {
+            let (value, kind) = attachment.into_raw();
             Self {
-                value: attachment.into_raw(),
-                disposition: 0,
+                value,
+                disposition: kind as u32,
             }
+        }
+    }
+
+    #[cfg(all(windows, not(any(test, feature = "local_handle_broker"))))]
+    pub(crate) fn placeholder() -> Self {
+        Self {
+            value: -1,
+            disposition: 0,
         }
     }
 }

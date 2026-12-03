@@ -160,7 +160,12 @@ impl CompositorPoster {
         let descriptor = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(buffer.descriptor) };
         #[cfg(windows)]
         // SAFETY: C++ hands over a descriptor of its own.
-        let descriptor = unsafe { libipc_rust::transport_windows::OwnedDescriptor::from_raw(buffer.descriptor) };
+        let descriptor = unsafe {
+            libipc_rust::transport_windows::OwnedDescriptor::from_raw(
+                buffer.descriptor,
+                libipc_rust::transport_windows::DescriptorKind::Handle,
+            )
+        };
         Some(Core_AnonymousBuffer {
             shared_memory: Some((size as u64, File(descriptor))),
         })

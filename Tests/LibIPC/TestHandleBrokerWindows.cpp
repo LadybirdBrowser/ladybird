@@ -99,8 +99,8 @@ TEST_CASE(a_served_process_is_made_the_pipe_that_connects_two_transports)
 {
     auto served = serve_this_process();
     auto ends = MUST(served.client->make_pipe(IPC::HandleBroker::Pipe::Duplex));
-    auto one = MUST(IPC::Transport::adopt_fd(to_fd(ends[0].release())));
-    auto other = MUST(IPC::Transport::adopt_fd(to_fd(ends[1].release())));
+    auto one = MUST(IPC::Transport::adopt_pipe(move(ends[0])));
+    auto other = MUST(IPC::Transport::adopt_pipe(move(ends[1])));
 
     // What either end is told reaches the other.
     Vector<IPC::Attachment> attachments;
@@ -221,7 +221,7 @@ TEST_CASE(a_value_that_is_no_handle_is_not_parked)
     // handle to the whole process, for whoever redeems the token.
     for (auto* pseudo_handle : { GetCurrentProcess(), GetCurrentThread() }) {
         Vector<IPC::Attachment> attachments;
-        attachments.append(IPC::Attachment::from_fd(to_fd(pseudo_handle)));
+        attachments.append(MUST(IPC::Attachment::adopt_native(reinterpret_cast<uintptr_t>(pseudo_handle), to_underlying(IPC::Attachment::Kind::Handle))));
         auto token = served.client->park(1, move(attachments));
         EXPECT(token.is_error());
         if (token.is_error())

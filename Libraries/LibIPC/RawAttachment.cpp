@@ -21,6 +21,8 @@ Vector<Attachment> adopt_raw_attachments(ReadonlySpan<RawAttachment> raw_attachm
         else if (disposition == Core::MachPort::MessageRight::MoveSendOnce)
             right = Core::MachPort::PortRight::SendOnce;
         attachments.append(Attachment::from_mach_port(Core::MachPort::adopt_right(static_cast<mach_port_t>(raw.value), right), disposition));
+#elif defined(AK_OS_WINDOWS)
+        attachments.append(MUST(Attachment::adopt_native(static_cast<u64>(static_cast<i64>(raw.value)), raw.disposition)));
 #else
         attachments.append(Attachment::from_fd(raw.value));
 #endif
@@ -35,6 +37,9 @@ Vector<RawAttachment> release_raw_attachments(Vector<Attachment> attachments)
 #if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
         auto disposition = to_underlying(attachment.message_right());
         raw.append({ static_cast<int>(attachment.release_mach_port().release()), disposition });
+#elif defined(AK_OS_WINDOWS)
+        auto kind = to_underlying(attachment.kind());
+        raw.append({ static_cast<int>(attachment.release_native()), kind });
 #else
         raw.append({ attachment.to_fd(), 0 });
 #endif

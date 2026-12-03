@@ -11,9 +11,7 @@ use std::io;
 use std::sync::Once;
 
 use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
-use windows_sys::Win32::Networking::WinSock::{
-    SO_TYPE, SOCKET, SOL_SOCKET, WSADATA, WSAGetLastError, WSAStartup, closesocket, getsockopt,
-};
+use windows_sys::Win32::Networking::WinSock::{SOCKET, WSADATA, WSAGetLastError, WSAStartup, closesocket};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 pub(crate) fn handle_of(descriptor: i32) -> HANDLE {
@@ -40,55 +38,66 @@ pub(crate) fn last_socket_error() -> io::Error {
     io::Error::from_raw_os_error(unsafe { WSAGetLastError() })
 }
 
-pub(crate) fn is_socket(descriptor: i32) -> bool {
-    start_winsock();
-    let mut socket_type: i32 = 0;
-    let mut length = size_of::<i32>() as i32;
-    unsafe {
-        getsockopt(
-            socket_of(descriptor),
-            SOL_SOCKET,
-            SO_TYPE,
-            (&raw mut socket_type).cast(),
-            &raw mut length,
-        ) == 0
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DescriptorKind {
+    Handle = 0,
+    Socket = 1,
+    OverlappedHandle = 2,
+}
+
+impl DescriptorKind {
+    pub fn from_raw(raw: u32) -> Option<Self> {
+        match raw {
+            0 => Some(Self::Handle),
+            1 => Some(Self::Socket),
+            2 => Some(Self::OverlappedHandle),
+            _ => None,
+        }
     }
 }
 
 #[derive(Debug)]
-pub struct OwnedDescriptor(i32);
+pub struct OwnedDescriptor {
+    descriptor: i32,
+    kind: DescriptorKind,
+}
 
 impl OwnedDescriptor {
     /// # Safety
-    /// The caller transfers sole ownership of a valid LibCore descriptor.
-    pub unsafe fn from_raw(descriptor: i32) -> Self {
-        Self(descriptor)
+    /// The caller transfers sole ownership of a valid LibCore descriptor of the given kind.
+    pub unsafe fn from_raw(descriptor: i32, kind: DescriptorKind) -> Self {
+        Self { descriptor, kind }
     }
 
-    pub fn into_raw(self) -> i32 {
-        let descriptor = self.0;
+    pub fn into_raw(self) -> (i32, DescriptorKind) {
+        let raw = (self.descriptor, self.kind);
         std::mem::forget(self);
-        descriptor
+        raw
     }
 
     pub fn as_raw(&self) -> i32 {
-        self.0
+        self.descriptor
+    }
+
+    pub fn kind(&self) -> DescriptorKind {
+        self.kind
     }
 
     pub fn is_socket(&self) -> bool {
-        is_socket(self.0)
+        self.kind == DescriptorKind::Socket
     }
 
     pub fn try_clone(&self) -> io::Result<Self> {
         // NB: Winsock has a call of its own for copying a socket, which opens the process that the copy is for by its
         //     ID. A process in a sandbox may be kept from opening anything that way, itself included. A socket is a
         //     handle like any other, though, and Winsock takes up a handle to a socket that it has not seen before the
-        //     first time it is used. Core::System::dup() copies a socket the same way.
+        //     first time it is used. Core::SocketHandle::duplicate() copies a socket the same way.
         let mut duplicate: HANDLE = std::ptr::null_mut();
         let duplicated = unsafe {
             DuplicateHandle(
                 GetCurrentProcess(),
-                handle_of(self.0),
+                handle_of(self.descriptor),
                 GetCurrentProcess(),
                 &raw mut duplicate,
                 0,
@@ -99,16 +108,30 @@ impl OwnedDescriptor {
         if duplicated == 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(Self(descriptor_of_handle(duplicate)))
+        Ok(Self {
+            descriptor: descriptor_of_handle(duplicate),
+            kind: self.kind,
+        })
+    }
+
+    pub fn from_overlapped_handle(handle: std::os::windows::io::OwnedHandle) -> Self {
+        use std::os::windows::io::IntoRawHandle;
+        Self {
+            descriptor: descriptor_of_handle(handle.into_raw_handle()),
+            kind: DescriptorKind::OverlappedHandle,
+        }
     }
 }
 
 impl Drop for OwnedDescriptor {
     fn drop(&mut self) {
-        if self.is_socket() {
-            unsafe { closesocket(socket_of(self.0)) };
-        } else {
-            unsafe { CloseHandle(handle_of(self.0)) };
+        match self.kind {
+            DescriptorKind::Socket => unsafe {
+                closesocket(socket_of(self.descriptor));
+            },
+            DescriptorKind::Handle | DescriptorKind::OverlappedHandle => unsafe {
+                CloseHandle(handle_of(self.descriptor));
+            },
         }
     }
 }
@@ -116,20 +139,27 @@ impl Drop for OwnedDescriptor {
 impl From<OwnedDescriptor> for std::fs::File {
     fn from(descriptor: OwnedDescriptor) -> Self {
         use std::os::windows::io::FromRawHandle;
-        unsafe { Self::from_raw_handle(descriptor.into_raw() as isize as *mut c_void) }
+        let (raw, _) = descriptor.into_raw();
+        unsafe { Self::from_raw_handle(raw as isize as *mut c_void) }
     }
 }
 
 impl From<std::os::windows::io::OwnedSocket> for OwnedDescriptor {
     fn from(socket: std::os::windows::io::OwnedSocket) -> Self {
         use std::os::windows::io::IntoRawSocket;
-        Self(socket.into_raw_socket() as i32)
+        Self {
+            descriptor: socket.into_raw_socket() as i32,
+            kind: DescriptorKind::Socket,
+        }
     }
 }
 
 impl From<std::os::windows::io::OwnedHandle> for OwnedDescriptor {
     fn from(handle: std::os::windows::io::OwnedHandle) -> Self {
         use std::os::windows::io::IntoRawHandle;
-        Self(descriptor_of_handle(handle.into_raw_handle()))
+        Self {
+            descriptor: descriptor_of_handle(handle.into_raw_handle()),
+            kind: DescriptorKind::Handle,
+        }
     }
 }

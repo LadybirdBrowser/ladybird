@@ -20,7 +20,7 @@ use libipc_rust::EndpointMessage;
 use libipc_rust::mach::{MachPort, PortRight};
 use libipc_rust::transport::Transport;
 #[cfg(windows)]
-use libipc_rust::transport_windows::OwnedDescriptor;
+use libipc_rust::transport_windows::{DescriptorKind, OwnedDescriptor};
 
 // NB: The generated code names the types RustEchoServer.ipc declares as crate::ipc_types::Namespace_Name.
 mod ipc_types {
@@ -123,7 +123,7 @@ pub extern "C" fn rust_echo_server_serve(socket_fd: std::os::fd::RawFd) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_echo_server_serve(descriptor: i32) {
     // SAFETY: The C++ caller transfers the server end of a newly created pipe.
-    let descriptor = unsafe { OwnedDescriptor::from_raw(descriptor) };
+    let descriptor = unsafe { OwnedDescriptor::from_raw(descriptor, DescriptorKind::OverlappedHandle) };
     let transport = Transport::new(descriptor).expect("the transport starts");
     std::thread::spawn(move || serve(transport));
 }
