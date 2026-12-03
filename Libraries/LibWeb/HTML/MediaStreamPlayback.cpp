@@ -158,6 +158,11 @@ void MediaStreamPlayback::update_active_state()
         on_active_change(is_active);
 }
 
+bool MediaStreamPlayback::is_adding_tracks() const
+{
+    return any_of(m_subscriptions, [](auto const& subscription) { return !subscription.addition_is_settled; });
+}
+
 MediaStreamPlayback::Subscription* MediaStreamPlayback::find_subscription_for_live_source(MediaClient::RemoteLiveSource const& live_source)
 {
     for (auto& subscription : m_subscriptions) {
@@ -194,29 +199,45 @@ void MediaStreamPlayback::update_subscriptions()
     }
 }
 
-NonnullRefPtr<MediaClient::RemoteLiveSource> MediaStreamPlayback::create_live_source(MediaCapture::MediaStreamTrack& track, Gfx::IntSize video_size)
+NonnullRefPtr<MediaClient::RemoteLiveSource> MediaStreamPlayback::create_live_source(MediaCapture::MediaStreamTrack& track)
 {
     RefPtr<MediaClient::RemoteLiveSource> maybe_live_source;
     if (track.is_audio())
         maybe_live_source = MediaClient::RemoteLiveSource::create_for_audio(m_playback_manager, PLAYBACK_SAMPLE_RATE, PLAYBACK_CHANNEL_COUNT, track.label());
     else
-        maybe_live_source = MediaClient::RemoteLiveSource::create_for_video(m_playback_manager, track.label(), video_size);
+        maybe_live_source = MediaClient::RemoteLiveSource::create_for_video(m_playback_manager, track.label());
     auto live_source = maybe_live_source.release_nonnull();
     live_source->on_keyframe_needed = [track = GC::Weak { track }] {
         if (track)
             track->request_video_key_frame();
     };
-    live_source->added().when_resolved([weak_self = make_weak_ptr<MediaStreamPlayback>(), live_source = live_source.ptr(), media_stream_track_id = track.id()](Media::Track const& playback_track) {
+    return live_source;
+}
+
+// The addition may have settled already, so this is only called once the subscription is stored.
+void MediaStreamPlayback::watch_addition_of_live_source(MediaClient::RemoteLiveSource& live_source, Utf16String media_stream_track_id)
+{
+    live_source.added().when_resolved([weak_self = make_weak_ptr<MediaStreamPlayback>(), live_source = &live_source, media_stream_track_id = move(media_stream_track_id)](Media::Track const& playback_track) {
         // The track may have left the stream in the meantime, which removed its source.
-        if (!weak_self || !weak_self->find_subscription_for_live_source(*live_source))
+        auto* subscription = weak_self ? weak_self->find_subscription_for_live_source(*live_source) : nullptr;
+        if (!subscription)
             return;
+        subscription->addition_is_settled = true;
         if (weak_self->on_track_added)
             weak_self->on_track_added(playback_track, media_stream_track_id);
     });
-    live_source->added().when_rejected([](Media::DecoderError const& error) {
+    live_source.added().when_rejected([weak_self = make_weak_ptr<MediaStreamPlayback>(), live_source = &live_source](Media::DecoderError const& error) {
+        // A source that is removed while being added goes with its subscription.
+        if (error.category() == Media::DecoderErrorCategory::Aborted)
+            return;
         dbgln("MediaStreamPlayback: Unable to play a track: {}", error.description());
+        auto* subscription = weak_self ? weak_self->find_subscription_for_live_source(*live_source) : nullptr;
+        if (!subscription)
+            return;
+        subscription->addition_is_settled = true;
+        if (weak_self->on_track_failed)
+            weak_self->on_track_failed();
     });
-    return live_source;
 }
 
 void MediaStreamPlayback::subscribe(MediaCapture::MediaStreamTrack& track)
@@ -245,28 +266,20 @@ void MediaStreamPlayback::subscribe(MediaCapture::MediaStreamTrack& track)
         subscription.audio_input = input;
         subscription.audio_sink = sink;
         m_subscriptions.append(move(subscription));
+        watch_addition_of_live_source(live_source, track.id());
         track.add_audio_sink(sink);
         return;
     }
 
-    // A video track joins the playback with its first frame, so that a track that has nothing to show doesn't keep
-    // the rest of the stream from playing.
+    auto live_source = create_live_source(track);
+    subscription.live_source = live_source;
     auto sink = adopt_ref(*new MediaCapture::VideoFrameSink);
-    sink->on_frame = [this, track = GC::Weak { track }](MediaCapture::EncodedVideoFrame const& frame) {
-        auto index = m_subscriptions.find_first_index_if([&](auto const& subscription) { return subscription.track.ptr().ptr() == track.ptr().ptr(); });
-        if (!index.has_value())
-            return;
-        auto& subscription = m_subscriptions[*index];
-        if (!subscription.live_source) {
-            if (!track)
-                return;
-            // NB: A sink starts with a key frame, so the element can learn the size without decoding it.
-            subscription.live_source = create_live_source(*track, MediaCapture::key_frame_size(frame).value_or({}));
-        }
-        subscription.live_source->push_video_frame(frame.codec_id, frame.is_key_frame, frame.captured_at, frame.data);
+    sink->on_frame = [live_source](MediaCapture::EncodedVideoFrame const& frame) {
+        live_source->push_video_frame(frame.codec_id, frame.is_key_frame, frame.captured_at, frame.data);
     };
     subscription.video_sink = sink;
     m_subscriptions.append(move(subscription));
+    watch_addition_of_live_source(live_source, track.id());
     track.add_video_sink(sink);
 }
 

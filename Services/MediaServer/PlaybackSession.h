@@ -51,7 +51,7 @@ public:
     void set_reports_debug_info(bool);
 
     void add_live_audio_source(u64 source_id, Audio::SampleSpecification, Utf16String const& label);
-    void add_live_video_source(u64 source_id, Utf16String const& label, Gfx::IntSize);
+    void add_live_video_source(u64 source_id, Utf16String const& label);
     void add_to_live_audio_source(u64 source_id, MonotonicTime captured_at, ReadonlyBytes interleaved_samples);
     void add_to_live_video_source(u64 source_id, Media::CodecID, bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes data);
     void end_live_source(u64 source_id);

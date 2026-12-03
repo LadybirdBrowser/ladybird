@@ -28,8 +28,7 @@ class RemoteLiveSource : public RefCounted<RemoteLiveSource> {
 public:
     // Audio is given as whole frames of interleaved 32-bit float samples in this format.
     static NonnullRefPtr<RemoteLiveSource> create_for_audio(RemotePlaybackManager&, u32 sample_rate, u8 channel_count, Utf16String const& label);
-    // The size is that of the video's first frame, and is empty if it isn't known.
-    static NonnullRefPtr<RemoteLiveSource> create_for_video(RemotePlaybackManager&, Utf16String const& label, Gfx::IntSize);
+    static NonnullRefPtr<RemoteLiveSource> create_for_video(RemotePlaybackManager&, Utf16String const& label);
     ~RemoteLiveSource();
 
     u64 id() const { return m_id; }

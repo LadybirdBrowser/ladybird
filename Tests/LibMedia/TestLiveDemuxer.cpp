@@ -313,6 +313,10 @@ TEST_CASE(h264_is_handed_out_length_prefixed_with_a_configuration_record)
     demuxer->push_video_frame(Media::CodecID::H264, Media::FrameFlags::None, clock.anchor + milliseconds(33), h264_access_unit(false));
     demuxer->push_video_frame(Media::CodecID::H264, Media::FrameFlags::Keyframe, clock.anchor + milliseconds(66), h264_access_unit(true));
 
+    auto tracks = TRY_OR_FAIL(demuxer->get_tracks_for_type(Media::TrackType::Video));
+    EXPECT_EQ(tracks[0].video_data().pixel_width, 854u);
+    EXPECT_EQ(tracks[0].video_data().pixel_height, 480u);
+
     auto keyframe = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
     auto configuration = keyframe.new_codec_configuration();
     EXPECT(configuration.has_value());
@@ -353,6 +357,49 @@ TEST_CASE(an_h264_keyframe_needs_its_parameter_sets_to_start_from)
     auto keyframe = TRY_OR_FAIL(demuxer->get_next_sample_for_track(track));
     EXPECT_EQ(keyframe.presentation_timestamp(), AK::Duration::from_seconds(1) + milliseconds(33) + DELAY);
     EXPECT(keyframe.new_codec_configuration().has_value());
+}
+
+TEST_CASE(a_video_track_is_reported_with_the_size_of_its_first_keyframe)
+{
+    Core::EventLoop loop;
+    auto clock = advancing_clock_at(AK::Duration::from_seconds(1));
+    auto demuxer = create_video_demuxer(clock);
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA Atomic<bool> tracks_returned { false };
+    IGNORE_USE_IN_ESCAPING_LAMBDA Vector<Media::Track> tracks;
+    auto reader = Threading::Thread::construct("Reader"sv, [demuxer, &tracks, &tracks_returned]() -> intptr_t {
+        tracks = MUST(demuxer->get_tracks_for_type(Media::TrackType::Video));
+        tracks_returned = true;
+        return 0;
+    });
+    reader->start();
+    (void)Core::System::sleep_ms(20);
+    EXPECT(!tracks_returned.load());
+
+    // RFC 6386, 9.1: A VP8 keyframe of 640x360.
+    Array<u8, 10> keyframe { 0x10, 0x02, 0x00, 0x9d, 0x01, 0x2a, 0x80, 0x02, 0x68, 0x01 };
+    demuxer->push_video_frame(Media::CodecID::VP8, Media::FrameFlags::Keyframe, clock.anchor, MUST(FixedArray<u8>::create(keyframe.span())));
+    (void)reader->join();
+    EXPECT(tracks_returned.load());
+    EXPECT_EQ(tracks.size(), 1u);
+    EXPECT_EQ(tracks[0].video_data().pixel_width, 640u);
+    EXPECT_EQ(tracks[0].video_data().pixel_height, 360u);
+}
+
+// A track that ended before it gave anything to play is still reported, so that it plays out its nothing.
+TEST_CASE(a_video_track_that_ends_without_a_keyframe_is_reported_without_a_size)
+{
+    Core::EventLoop loop;
+    auto clock = advancing_clock_at(AK::Duration::from_seconds(1));
+    auto demuxer = create_video_demuxer(clock);
+    push_video_frame(*demuxer, false, clock.anchor);
+    demuxer->end();
+    auto tracks = TRY_OR_FAIL(demuxer->get_tracks_for_type(Media::TrackType::Video));
+    EXPECT_EQ(tracks.size(), 1u);
+    EXPECT_EQ(tracks[0].video_data().pixel_width, 0u);
+    auto end = demuxer->get_next_sample_for_track(demuxer->track());
+    EXPECT(end.is_error());
+    EXPECT_EQ(end.error().category(), Media::DecoderErrorCategory::EndOfStream);
 }
 
 TEST_CASE(video_timestamps_always_increase)

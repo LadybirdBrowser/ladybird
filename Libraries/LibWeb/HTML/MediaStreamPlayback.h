@@ -47,6 +47,10 @@ public:
     Function<void(Media::Track const&, Utf16String const& media_stream_track_id)> on_track_added;
     // Called with the playback track ID when its MediaStreamTrack leaves the stream.
     Function<void(u64 track_identifier)> on_track_removed;
+    // Called when the playback is unable to play one of the stream's tracks, which is then never added.
+    Function<void()> on_track_failed;
+    // A video track is added once the playback knows what the track holds, from its first key frame.
+    bool is_adding_tracks() const;
     // Called when the stream becomes active or inactive, or audible or inaudible, as its tracks come, go and end.
     // https://w3c.github.io/mediacapture-main/#stream-active
     // https://w3c.github.io/mediacapture-main/#stream-audible
@@ -67,8 +71,9 @@ private:
 
     struct Subscription {
         GC::Weak<MediaCapture::MediaStreamTrack> track;
-        // Unset while the track has given nothing to play.
         RefPtr<MediaClient::RemoteLiveSource> live_source;
+        // Set once the playback has added the track, or has been unable to.
+        bool addition_is_settled { false };
         RefPtr<MediaCapture::AudioFrameSink> audio_sink;
         RefPtr<AudioInput> audio_input;
         RefPtr<MediaCapture::VideoFrameSink> video_sink;
@@ -79,7 +84,8 @@ private:
     void update_active_state();
     void subscribe(MediaCapture::MediaStreamTrack&);
     void unsubscribe(Subscription&);
-    NonnullRefPtr<MediaClient::RemoteLiveSource> create_live_source(MediaCapture::MediaStreamTrack&, Gfx::IntSize video_size = {});
+    NonnullRefPtr<MediaClient::RemoteLiveSource> create_live_source(MediaCapture::MediaStreamTrack&);
+    void watch_addition_of_live_source(MediaClient::RemoteLiveSource&, Utf16String media_stream_track_id);
     Subscription* find_subscription_for_live_source(MediaClient::RemoteLiveSource const&);
 
     MediaClient::RemotePlaybackManager& m_playback_manager;

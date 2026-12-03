@@ -51,8 +51,7 @@ public:
 
     // Audio is interleaved 32-bit float PCM in the given specification.
     static NonnullRefPtr<LiveDemuxer> create_for_audio(u64 track_identifier, Audio::SampleSpecification, Utf16String const& label = {});
-    // The size is that of the video's first frame, and is empty if it isn't known.
-    static NonnullRefPtr<LiveDemuxer> create_for_video(u64 track_identifier, Utf16String const& label = {}, Gfx::IntSize = {});
+    static NonnullRefPtr<LiveDemuxer> create_for_video(u64 track_identifier, Utf16String const& label = {});
     virtual ~LiveDemuxer() override;
 
     Track const& track() const { return m_track; }
@@ -146,6 +145,9 @@ private:
     };
     Vector<PendingVideoFrame> m_video_frames;
     bool m_waiting_for_keyframe { true };
+    // Like a file's headers, a video track's first keyframe tells what the track holds, and the track isn't reported
+    // until one has arrived or the track has ended.
+    bool m_video_track_is_known { false };
     bool m_keyframe_request_is_pending { false };
     bool m_reader_depends_on_earlier_frames { false };
     Optional<MonotonicTime> m_last_video_captured_at;

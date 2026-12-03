@@ -484,10 +484,10 @@ void ConnectionFromClient::add_live_audio_source(u64 session_id, u64 source_id, 
     session->add_live_audio_source(source_id, Audio::SampleSpecification(sample_rate, channel_map), label);
 }
 
-void ConnectionFromClient::add_live_video_source(u64 session_id, u64 source_id, Utf16String label, Gfx::IntSize size)
+void ConnectionFromClient::add_live_video_source(u64 session_id, u64 source_id, Utf16String label)
 {
     if (auto* session = find_playback_session(session_id))
-        session->add_live_video_source(source_id, label, size);
+        session->add_live_video_source(source_id, label);
 }
 
 void ConnectionFromClient::add_to_live_audio_source(u64 session_id, u64 source_id, MonotonicTime captured_at, ByteBuffer interleaved_samples)

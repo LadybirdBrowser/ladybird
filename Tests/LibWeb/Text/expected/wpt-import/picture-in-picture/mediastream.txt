@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	request Picture-in-Picture resolves on user click with Picture-in-Picture window
+1 Pass
+Pass	request Picture-in-Picture resolves on user click with Picture-in-Picture window

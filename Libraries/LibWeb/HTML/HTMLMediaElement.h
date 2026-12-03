@@ -343,6 +343,7 @@ private:
     void on_media_stream_track_added(Media::Track const&, Utf16String const& media_stream_track_id);
     void on_media_stream_track_removed(u64 track_identifier);
     void on_media_stream_active_change(bool active);
+    void update_media_stream_ready_state();
     void on_metadata_parsed(SourceType);
     void on_playback_manager_state_change();
     void on_playback_manager_seek_decided(Media::SeekDecision);
