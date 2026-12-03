@@ -979,17 +979,26 @@ void EventLoopManagerWindows::unregister_signal(int handler_id)
     }
 }
 
-static void watch_process(pid_t pid, OwnHandle process_handle, Function<void(pid_t, Optional<int> exit_code)> exit_handler)
+ErrorOr<void> EventLoopManagerWindows::register_process(Process const& process, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
 {
     auto* thread_data = ThreadData::the();
     VERIFY(thread_data);
 
+    // NB: Waiting for a process and reading its exit code take no more than the rights to do so. A job would tell of its
+    //     exit as well, but a process can only be put in a second job if neither job limits what it may do with windows,
+    //     and the sandbox of a helper is a job that does.
+    HANDLE process_handle = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), process.handle().native(), GetCurrentProcess(), &process_handle, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 0))
+        return Error::from_windows_error();
+    OwnHandle owned_process_handle { process_handle };
+
+    auto pid = process.pid();
     s_processes.with_locked([&](auto& processes) {
         if (processes.contains(pid))
             return;
 
         auto process_data = make<EventLoopProcess>();
-        process_data->process = move(process_handle);
+        process_data->process = move(owned_process_handle);
         process_data->pid = pid;
         process_data->completion_key = allocate_process_completion_key();
         process_data->exit_handler = move(exit_handler);
@@ -1003,24 +1012,6 @@ static void watch_process(pid_t pid, OwnHandle process_handle, Function<void(pid
 
         processes.set(pid, move(process_data));
     });
-}
-
-void EventLoopManagerWindows::register_process(pid_t pid, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
-{
-    HANDLE process_handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    VERIFY(process_handle);
-    watch_process(pid, OwnHandle { process_handle }, move(exit_handler));
-}
-
-ErrorOr<void> EventLoopManagerWindows::register_process(Process const& process, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
-{
-    // NB: Waiting for a process and reading its exit code take no more than the rights to do so. A job would tell of its
-    //     exit as well, but a process can only be put in a second job if neither job limits what it may do with windows,
-    //     and the sandbox of a helper is a job that does.
-    HANDLE process_handle = nullptr;
-    if (!DuplicateHandle(GetCurrentProcess(), process.handle().native(), GetCurrentProcess(), &process_handle, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 0))
-        return Error::from_windows_error();
-    watch_process(process.pid(), OwnHandle { process_handle }, move(exit_handler));
     return {};
 }
 
