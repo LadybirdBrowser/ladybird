@@ -1,0 +1,23 @@
+# Copyright (c) 2026-present, the Ladybird developers.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "libwebsocket_rust"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+# NB: The digest of the opening handshake and the random bytes call OpenSSL through libcrypto_rust, which leaves linking
+#     it to its users.
+libcrypto_rust = { path = "../../LibCrypto/Rust" }
+libhttp_rust = { path = "../../LibHTTP/Rust" }
+
+[dev-dependencies]
+libcrypto_rust = { path = "../../LibCrypto/Rust", features = ["link-openssl"] }
+
+[lints]
+workspace = true
