@@ -13,10 +13,10 @@
 namespace Web::HTML {
 
 extern "C" {
-// Declared in Bindings/Rust/src/html/worker.rs.
+// Declared in Bindings/Rust/src/html/worker.rs and Bindings/Rust/src/html/shared_worker.rs.
 WorkerAgentParent* web_rust_worker_agent(Worker const*);
 
-WorkerAgentParent* web_html_run_a_dedicated_worker(DOM::EventTarget*, URL::FFI::RustUrl const*, EnvironmentSettingsObject*, MessagePort*, FlatPtr name, Bindings::WorkerType, Bindings::RequestCredentials);
+WorkerAgentParent* web_html_run_a_worker(DOM::EventTarget*, bool is_shared, bool extended_lifetime, URL::FFI::RustUrl const*, EnvironmentSettingsObject*, MessagePort*, FlatPtr name, Bindings::WorkerType, Bindings::RequestCredentials);
 void web_html_terminate_worker_agent(WorkerAgentParent*);
 }
 
@@ -25,7 +25,7 @@ GC::Ptr<WorkerAgentParent> Worker::agent() const
     return web_rust_worker_agent(this);
 }
 
-WorkerAgentParent* web_html_run_a_dedicated_worker(DOM::EventTarget* worker, URL::FFI::RustUrl const* rust_url, EnvironmentSettingsObject* outside_settings, MessagePort* outside_port, FlatPtr name, Bindings::WorkerType type, Bindings::RequestCredentials credentials)
+WorkerAgentParent* web_html_run_a_worker(DOM::EventTarget* worker, bool is_shared, bool extended_lifetime, URL::FFI::RustUrl const* rust_url, EnvironmentSettingsObject* outside_settings, MessagePort* outside_port, FlatPtr name, Bindings::WorkerType type, Bindings::RequestCredentials credentials)
 {
     URL::URL url;
     url.set_from_rust(*rust_url);
@@ -33,7 +33,7 @@ WorkerAgentParent* web_html_run_a_dedicated_worker(DOM::EventTarget* worker, URL
     options.name = Utf16String::adopt_raw(name);
     options.type = type;
     options.credentials = credentials;
-    return run_a_worker(*worker, AgentType::DedicatedWorker, false, url, *outside_settings, outside_port, options).ptr();
+    return run_a_worker(*worker, is_shared ? AgentType::SharedWorker : AgentType::DedicatedWorker, extended_lifetime, url, *outside_settings, outside_port, options).ptr();
 }
 
 void web_html_terminate_worker_agent(WorkerAgentParent* agent)
