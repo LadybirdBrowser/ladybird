@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/use-width-and-height-changes-reach-the-symbol-ref.html">
+<style>
+    svg, img { width: 100px; height: 100px; margin: 2px; }
+</style>
+<svg id="set-after-href"></svg>
+<svg id="changed"></svg>
+<svg id="removed"></svg>
+<svg id="removed-with-symbol-size"></svg>
+<svg id="set-to-auto"></svg>
+<svg id="auto-at-insertion"></svg>
+<svg id="set-to-invalid"></svg>
+<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='100' height='100'%3E%3Csymbol id='s' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='5' fill='green'/%3E%3C/symbol%3E%3Cuse xlink:href='%23s' x='25' y='25' width='50' height='50'/%3E%3C/svg%3E">
+<script>
+    const NS = "http://www.w3.org/2000/svg";
+    function useOfSymbol(id, { symbolSize, useSize } = {}) {
+        const svg = document.getElementById(id);
+        svg.innerHTML = `<symbol id="${id}-symbol" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="green"/></symbol>`;
+        const symbol = svg.firstElementChild;
+        if (symbolSize) {
+            symbol.setAttribute("width", symbolSize);
+            symbol.setAttribute("height", symbolSize);
+        }
+        const use = document.createElementNS(NS, "use");
+        use.setAttribute("href", `#${id}-symbol`);
+        use.setAttribute("x", "25");
+        use.setAttribute("y", "25");
+        if (useSize) {
+            use.setAttribute("width", useSize);
+            use.setAttribute("height", useSize);
+        }
+        svg.appendChild(use);
+        return use;
+    }
+
+    let use = useOfSymbol("set-after-href");
+    use.setAttribute("width", "50");
+    use.setAttribute("height", "50");
+
+    use = useOfSymbol("changed", { useSize: "20" });
+    use.setAttribute("width", "50");
+    use.setAttribute("height", "50");
+
+    use = useOfSymbol("removed", { useSize: "50" });
+    use.removeAttribute("width");
+    use.removeAttribute("height");
+
+    use = useOfSymbol("removed-with-symbol-size", { symbolSize: "30", useSize: "50" });
+    use.removeAttribute("width");
+    use.removeAttribute("height");
+
+    use = useOfSymbol("set-to-auto", { symbolSize: "30", useSize: "50" });
+    use.setAttribute("width", "auto");
+    use.setAttribute("height", "auto");
+
+    useOfSymbol("auto-at-insertion", { symbolSize: "30", useSize: "auto" });
+
+    use = useOfSymbol("set-to-invalid", { symbolSize: "30", useSize: "50" });
+    use.setAttribute("width", "");
+    use.setAttribute("height", "nonsense");
+</script>
