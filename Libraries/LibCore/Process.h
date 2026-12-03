@@ -30,6 +30,7 @@
 
 namespace Core {
 
+#if !defined(AK_OS_WINDOWS)
 namespace FileAction {
 
 struct OpenFile {
@@ -49,6 +50,7 @@ struct DupFd {
 };
 
 }
+#endif
 
 #if defined(AK_OS_WINDOWS)
 // The files that a sandbox lets a process read. The sandbox may keep the process from opening anything by name, and
@@ -153,8 +155,10 @@ struct ProcessSpawnOptions {
     StandardStream standard_error {};
     Vector<InheritedHandle> inherited_handles {};
 
+#if !defined(AK_OS_WINDOWS)
     using FileActionType = Variant<FileAction::OpenFile, FileAction::CloseFile, FileAction::DupFd>;
     Vector<FileActionType> file_actions {};
+#endif
 
     // Where the system confines a process from outside, the sandbox to start this one in.
     RefPtr<ProcessLaunchSandbox> sandbox {};
