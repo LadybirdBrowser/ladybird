@@ -293,6 +293,7 @@ private:
     // The tabs whose titles were too long to show in full when last painted.
     HashTable<Tab const*> m_tabs_with_cut_titles;
     QFont m_tab_title_texts_font;
+    int m_tab_title_texts_dpi { 0 };
     QPointer<Tab> m_pressed_tab;
     QPoint m_position_in_selected_tab_while_dragging;
     QPoint m_drag_start_position;
