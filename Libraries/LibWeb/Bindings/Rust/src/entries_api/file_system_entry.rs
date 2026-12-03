@@ -7,10 +7,14 @@
 
 //! FileSystemEntry, https://wicg.github.io/entries-api/#api-entry
 
-use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use core::ops::Deref;
 
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use ak::Utf16String;
+use libjs_rust::api::{Gc, Realm, ThrowCompletionOr, Trace, Value};
+
+use super::file_system_file_entry::FileSystemFileEntry;
+use crate::bindings::conversions::ToJs;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, wrap};
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// Whether an entry is a file entry or a directory entry.
@@ -39,12 +43,13 @@ impl Wrappable for FileSystemEntry {
 }
 
 impl FileSystemEntry {
-    pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, entry_type: EntryType, name: Utf16String) -> Ref<Self> {
-        allocate(vm, |_| Self {
+    /// What a new entry of the type is as a FileSystemEntry.
+    pub(super) fn new(realm: Gc<Realm>, entry_type: EntryType, name: Utf16String) -> Self {
+        Self {
             realm,
             entry_type,
             name,
-        })
+        }
     }
 
     // https://wicg.github.io/entries-api/#dom-filesystementry-isfile
@@ -63,5 +68,34 @@ impl FileSystemEntry {
     pub(crate) fn name(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
         // The name getter steps are to return this's name.
         Ok(self.name.clone())
+    }
+}
+
+/// An object of an interface that inherits from FileSystemEntry, which has no objects of its own.
+#[derive(Clone, Trace)]
+#[allow(clippy::enum_variant_names, reason = "the variants have the interfaces’ names")]
+pub(crate) enum AnyFileSystemEntry {
+    FileSystemFileEntry(Ref<FileSystemFileEntry>),
+}
+
+impl Deref for AnyFileSystemEntry {
+    type Target = FileSystemEntry;
+
+    fn deref(&self) -> &FileSystemEntry {
+        match self {
+            Self::FileSystemFileEntry(entry) => {
+                let entry: &FileSystemFileEntry = entry;
+                entry.parent()
+            }
+        }
+    }
+}
+
+impl ToJs for AnyFileSystemEntry {
+    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+        let wrapper = match self {
+            Self::FileSystemFileEntry(entry) => wrap(cx, entry),
+        };
+        Ok(Value::from_object(wrapper))
     }
 }

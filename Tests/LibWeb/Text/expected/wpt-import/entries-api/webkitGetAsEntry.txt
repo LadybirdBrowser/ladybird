@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 4 tests
+
+2 Pass
+2 Fail
+Pass	webkitGetAsEntry() returns null for text items
+Fail	webkitGetAsEntry() returns FileSystemFileEntry with correct attributes
+Pass	FileSystemFileEntry.file() invokes callback with a File
+Fail	webkitGetAsEntry() places every file item under the drag data store root

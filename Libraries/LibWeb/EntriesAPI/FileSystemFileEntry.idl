@@ -1,0 +1,7 @@
+// https://wicg.github.io/entries-api/#api-fileentry
+[Exposed=Window, ImplementedIn=Rust]
+interface FileSystemFileEntry : FileSystemEntry {
+    undefined file(FileCallback successCallback, optional ErrorCallback errorCallback);
+};
+
+callback FileCallback = undefined (File file);

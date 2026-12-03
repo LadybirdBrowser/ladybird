@@ -20,7 +20,8 @@ use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::interface::{Inherits, Ref, allocate};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
-use crate::entries_api::file_system_entry::{EntryType, FileSystemEntry};
+use crate::entries_api::file_system_entry::AnyFileSystemEntry;
+use crate::entries_api::file_system_file_entry::FileSystemFileEntry;
 use crate::file_api::blob::{BlobPropertyBag, EndingType};
 use crate::file_api::file::{File, FilePropertyBag};
 
@@ -239,15 +240,9 @@ impl DragDataStore {
         allocate(vm, |_| file)
     }
 
-    pub(super) fn create_file_entry(&self, vm: &Vm, index: usize, realm: Gc<Realm>) -> Ref<FileSystemEntry> {
-        let name = {
-            let items = self.item_list.borrow();
-            let DragDataStoreItemData::File { name, .. } = &items[index].data else {
-                unreachable!("the item is a file");
-            };
-            name.clone()
-        };
-        FileSystemEntry::create(vm, realm, EntryType::File, name)
+    pub(super) fn create_file_entry(&self, vm: &Vm, index: usize, realm: Gc<Realm>) -> AnyFileSystemEntry {
+        let file = self.create_file(vm, index);
+        AnyFileSystemEntry::FileSystemFileEntry(FileSystemFileEntry::create(vm, realm, file))
     }
 
     fn has_text_item(&self) -> bool {

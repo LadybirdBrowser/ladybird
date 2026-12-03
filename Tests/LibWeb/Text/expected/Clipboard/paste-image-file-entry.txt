@@ -1,0 +1,4 @@
+entry: [object FileSystemFileEntry] isFile=true isDirectory=false name=clipboard.png
+file(): async [object File] name=clipboard.png type=image/png size=20 same=false
+attached: clipboard.png (image/png, 20 bytes)
+script-created file(): name=dropped.txt type=text/plain text=hello
