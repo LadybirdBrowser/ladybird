@@ -9,6 +9,7 @@
 #include <AK/Array.h>
 #include <AK/ByteBuffer.h>
 #include <AK/Error.h>
+#include <AK/FixedArray.h>
 #include <AK/GenericLexer.h>
 #include <AK/Optional.h>
 #include <AK/Span.h>
@@ -78,9 +79,11 @@ public:
         u8 sps_seq_parameter_set_id;
         u8 sps_video_parameter_set_id;
         u8 sps_max_sub_layers_minus1;
+        bool sps_temporal_id_nesting_flag;
         u8 sps_max_num_reorder_pics;
         u8 chroma_format_idc;
         u8 bit_depth_luma;
+        u8 bit_depth_chroma;
         u32 pic_width_in_luma_samples;
         u32 pic_height_in_luma_samples;
         CodingIndependentCodePoints cicp;
@@ -158,6 +161,9 @@ public:
     static MEDIACODECS_API Optional<PictureParameterSet> parse_picture_parameter_set(ReadonlyBytes nal_unit);
 
     static MEDIACODECS_API Optional<ParameterSets> parse_parameter_sets_from_configuration_record(ReadonlyBytes configuration_record);
+    // A configuration record holding the stored parameter sets, for frames whose NAL units each follow a four-byte
+    // length. There is none until the store holds a PPS along with the SPS and VPS it refers to.
+    static MEDIACODECS_API Optional<FixedArray<u8>> configuration_record_from_parameter_sets(ParameterSetStore const&);
 
     // A configuration record standing in for streams carrying this profile, so that a platform decoder can be asked
     // what it supports before any stream has arrived. Empty for profiles that no record was captured for. The

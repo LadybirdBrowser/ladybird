@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Array.h>
 #include <AK/GenericLexer.h>
 #include <AK/Optional.h>
 #include <AK/Span.h>
@@ -57,6 +58,8 @@ public:
 
     static Optional<Parameters> parse_codec_parameters(GenericLexer&);
     static MEDIACODECS_API Optional<Parameters> parse_configuration_record(ReadonlyBytes);
+    // A configuration record without the configuration OBUs, which are optional in it.
+    static MEDIACODECS_API Array<u8, 4> configuration_record(Parameters const&);
 
     // Reads the sequence header out of a series of OBUs, whether they are a coded frame or a configuration record's
     // own OBUs. Only the coded frames that begin a coded video sequence carry one.

@@ -8,6 +8,7 @@
 
 #include <AK/Array.h>
 #include <AK/ByteBuffer.h>
+#include <AK/FixedArray.h>
 #include <AK/GenericLexer.h>
 #include <AK/Optional.h>
 #include <AK/Span.h>
@@ -70,6 +71,7 @@ public:
         u8 level_idc { 0 };
         u8 chroma_format_idc { 1 };
         u8 bit_depth_luma { 8 };
+        u8 bit_depth_chroma { 8 };
         CodingIndependentCodePoints cicp;
         // The size of the decoded frames, after cropping.
         u32 width { 0 };
@@ -130,8 +132,13 @@ public:
     // including its header. These do not validate the remaining syntax of the parameter set.
     static MEDIACODECS_API Optional<SequenceParameterSet> parse_sequence_parameter_set(ReadonlyBytes nal_unit);
     static MEDIACODECS_API Optional<PictureParameterSet> parse_picture_parameter_set(ReadonlyBytes nal_unit);
+    // The PPS that a coded slice refers to, from its slice header.
+    static MEDIACODECS_API Optional<u8> picture_parameter_set_id_of_slice(ReadonlyBytes nal_unit);
 
     static MEDIACODECS_API Optional<ParameterSets> parse_parameter_sets_from_configuration_record(ReadonlyBytes configuration_record);
+    // A configuration record holding the stored parameter sets, for frames whose NAL units each follow a four-byte
+    // length. There is none until the store holds a PPS along with the SPS it refers to.
+    static MEDIACODECS_API Optional<FixedArray<u8>> configuration_record_from_parameter_sets(ParameterSetStore const&);
 
     // A configuration record standing in for streams carrying this profile, so that a platform decoder can be
     // asked what it supports before any stream has arrived.

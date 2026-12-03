@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Array.h>
 #include <AK/GenericLexer.h>
 #include <AK/Optional.h>
 #include <AK/Span.h>
@@ -67,6 +68,8 @@ public:
 
     static Optional<Parameters> parse_codec_parameters(GenericLexer&);
     static MEDIACODECS_API Optional<Parameters> parse_configuration_record(ReadonlyBytes);
+    // The record of the VP codec ISO media file format, which VP8 also uses, without its box's version and flags.
+    static MEDIACODECS_API Array<u8, 8> configuration_record(Parameters const&);
 
     // Reads the format of the last frame in a coded frame that describes one. A coded frame may pack several VP9
     // frames behind a superframe index, and only key and intra-only frames carry a full description.

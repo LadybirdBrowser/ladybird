@@ -122,45 +122,6 @@ CMVideoCodecType codec_type_from_codec_id(CodecID codec_id)
     }
 }
 
-// VP9 has no parameter set based constructor, so its format description carries the same codec configuration record
-// a container would, built from what the bitstream itself said.
-Array<u8, 12> vp9_configuration_record(u8 profile, u8 bit_depth, Codecs::VP9::ColorParameters const& color_parameters)
-{
-    auto const& cicp = color_parameters.cicp;
-    auto chroma_subsampling = Codecs::VP9::chroma_subsampling_of(color_parameters.subsampling).value_or(Codecs::VP9::ChromaSubsampling::Colocated420);
-    u8 full_range = cicp.video_full_range_flag() == VideoFullRangeFlag::Full ? 1 : 0;
-
-    return Array<u8, 12> {
-        1, 0, 0, 0,
-        profile,
-        0,
-        static_cast<u8>((bit_depth << 4) | (to_underlying(chroma_subsampling) << 1) | full_range),
-        static_cast<u8>(to_underlying(cicp.color_primaries())),
-        static_cast<u8>(to_underlying(cicp.transfer_characteristics())),
-        static_cast<u8>(to_underlying(cicp.matrix_coefficients())),
-        0, 0
-    };
-}
-
-// AV1's configuration record is the sequence header's own fields, minus the config OBUs that are optional in it and
-// that the stream carries in band anyway.
-// https://aomediacodec.github.io/av1-isobmff/#av1codecconfigurationbox-syntax
-Array<u8, 4> av1_configuration_record(Codecs::AV1::Parameters const& parameters)
-{
-    auto const& optional_fields = parameters.optional_fields;
-    u8 tier = parameters.tier == Codecs::AV1::Tier::High ? 1 : 0;
-    u8 high_bitdepth = parameters.bit_depth > 8 ? 1 : 0;
-    u8 twelve_bit = parameters.bit_depth == 12 ? 1 : 0;
-
-    return Array<u8, 4> {
-        0x81, // marker and version
-        static_cast<u8>((parameters.profile << 5) | parameters.level),
-        static_cast<u8>((tier << 7) | (high_bitdepth << 6) | (twelve_bit << 5) | (optional_fields.monochrome << 4)
-            | (optional_fields.subsampling.x() << 3) | (optional_fields.subsampling.y() << 2) | optional_fields.chroma_sample_position),
-        0,
-    };
-}
-
 // How a stream's format is described to VideoToolbox, which is both what a session is created against and what a
 // change in the stream is recognised by.
 struct DecoderFormat {
@@ -476,8 +437,13 @@ struct H265State final : FormatState {
 
 static Optional<DecoderFormat> vp9_decoder_format(Codecs::VP9::FrameHeader const& header)
 {
-    auto configuration_record = vp9_configuration_record(header.profile, header.bit_depth, header.color_parameters);
-    RetainedRef<CFDataRef> configuration_data { CFDataCreate(kCFAllocatorDefault, configuration_record.data(), configuration_record.size()) };
+    // VP9 has no parameter set based constructor, so its format description carries the configuration box that a
+    // container would, built from what the bitstream itself said. The box starts with its version and flags.
+    auto record = Codecs::VP9::configuration_record(header.parameters());
+    Array<u8, 12> configuration_box {};
+    configuration_box[0] = 1;
+    record.span().copy_to(configuration_box.span().slice(4));
+    RetainedRef<CFDataRef> configuration_data { CFDataCreate(kCFAllocatorDefault, configuration_box.data(), configuration_box.size()) };
     RetainedRef<CFMutableDictionaryRef> atoms { CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
     CFDictionarySetValue(atoms.ref(), CFSTR("vpcC"), configuration_data.ref());
 
@@ -521,7 +487,7 @@ struct VP9State final : FormatState {
 static Optional<DecoderFormat> av1_decoder_format(Codecs::AV1::SequenceHeader const& sequence_header)
 {
     auto const& parameters = sequence_header.parameters;
-    auto configuration_record = av1_configuration_record(parameters);
+    auto configuration_record = Codecs::AV1::configuration_record(parameters);
     RetainedRef<CFDataRef> configuration_data { CFDataCreate(kCFAllocatorDefault, configuration_record.data(), configuration_record.size()) };
     RetainedRef<CFMutableDictionaryRef> atoms { CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
     CFDictionarySetValue(atoms.ref(), CFSTR("av1C"), configuration_data.ref());
