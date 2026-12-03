@@ -93,6 +93,57 @@ TEST_CASE(a_termination_signal_is_preferred_over_a_captured_one)
     EXPECT_EQ(diagnostics.signal.number, 11u);
 }
 
+TEST_CASE(an_exception_has_a_name_and_a_code)
+{
+    auto diagnostics = CrashReportDiagnostics::parse("Ladybird crash report, format 1\n"
+                                                     "Termination exception: EXCEPTION_ACCESS_VIOLATION\n"
+                                                     "Termination exception code: 0xc0000005\n"
+                                                     "Captured exception: EXCEPTION_ILLEGAL_INSTRUCTION\n"
+                                                     "Captured exception code: 0xc000001d\n"sv);
+
+    EXPECT_EQ(diagnostics.exception.name, "EXCEPTION_ACCESS_VIOLATION"sv);
+    EXPECT_EQ(diagnostics.exception.code, 0xc0000005u);
+    EXPECT_EQ(diagnostics.signal.name, ""sv);
+}
+
+TEST_CASE(a_captured_exception_is_used_when_the_report_has_no_termination_exception)
+{
+    auto diagnostics = CrashReportDiagnostics::parse("Ladybird crash report, format 1\n"
+                                                     "Exit code: 3\n"
+                                                     "Captured exception: EXCEPTION_STACK_OVERFLOW\n"
+                                                     "Captured exception code: not a number\n"sv);
+
+    EXPECT_EQ(diagnostics.exception.name, "EXCEPTION_STACK_OVERFLOW"sv);
+    EXPECT(!diagnostics.exception.code.has_value());
+}
+
+TEST_CASE(crashes_with_different_exceptions_have_different_signatures)
+{
+    auto report = [](StringView exception) {
+        return ByteString::formatted("Ladybird crash report, format 1\n"
+                                     "Process: ladybird-render\n"
+                                     "Termination exception: {}\n"
+                                     "\n{}\n#0 abcdef 0x1234\n",
+            exception, stack_heading);
+    };
+    auto access_violation = CrashReportDiagnostics::parse(report("EXCEPTION_ACCESS_VIOLATION"sv)).signature();
+    EXPECT_NE(access_violation, CrashReportDiagnostics::parse(report("EXCEPTION_STACK_OVERFLOW"sv)).signature());
+    EXPECT_EQ(access_violation, CrashReportDiagnostics::parse(report("EXCEPTION_ACCESS_VIOLATION"sv)).signature());
+}
+
+TEST_CASE(crashes_with_different_unknown_exceptions_have_different_signatures)
+{
+    auto report = [](StringView code) {
+        return ByteString::formatted("Ladybird crash report, format 1\n"
+                                     "Process: ladybird-render\n"
+                                     "Termination exception: unknown\n"
+                                     "Termination exception code: {}\n"
+                                     "\n{}\n#0 abcdef 0x1234\n",
+            code, stack_heading);
+    };
+    EXPECT_NE(CrashReportDiagnostics::parse(report("0xe06d7363"sv)).signature(), CrashReportDiagnostics::parse(report("0xc0000602"sv)).signature());
+}
+
 TEST_CASE(a_line_below_the_stack_heading_is_part_of_the_stack_and_not_a_field)
 {
     auto diagnostics = CrashReportDiagnostics::parse(ByteString::formatted("Ladybird crash report, format 1\n"

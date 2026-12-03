@@ -143,7 +143,8 @@ a fatal Rust panic is recorded by its panic hook before it gets there.
 A helper's record on Windows is a temporary file that is deleted once the last
 handle to it closes, and the child inherits its handle. Windows has no signals,
 so a report names the exception that ended the process, and the exception the
-handler captured, with their codes. Exit codes 0 and 1 do not produce reports,
+handler captured, with their codes. The browser sends the exception and its code
+along with a submitted report. Exit codes 0 and 1 do not produce reports,
 because Ladybird and Task Manager both end a process with exit code 1, and
 neither does an exit by Ctrl+C. Frames carry binary IDs and addresses only,
 without symbol names.

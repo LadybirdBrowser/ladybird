@@ -49,6 +49,16 @@ constexpr auto report_text = "Ladybird crash report, format 1\n"
                              "Native stack (binary build ID, object address):\n"
                              "#0 abcdef 0x1234 Web::Page::crash()\n"sv;
 
+constexpr auto windows_report_text = "Ladybird crash report, format 1\n"
+                                     "Process: ladybird-render\n"
+                                     "Version: 1.0\n"
+                                     "Build configuration: Release\n"
+                                     "Termination exception: EXCEPTION_ACCESS_VIOLATION\n"
+                                     "Termination exception code: 0xc0000005\n"
+                                     "\n"
+                                     "Native stack (binary build ID, object address):\n"
+                                     "#0 abcdef 0x1234\n"sv;
+
 struct Outcome {
     bool sent { false };
     Optional<WebView::ReportSubmission::Failure> failure;
@@ -73,11 +83,11 @@ void track(WebView::CrashReportReview& review, Outcome& outcome)
     };
 }
 
-ByteString write_report(ByteString const& directory, StringView name)
+ByteString write_report(ByteString const& directory, StringView name, StringView text = report_text)
 {
     auto reports = MUST(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes));
     auto file = MUST(reports.open(name, Core::File::OpenMode::Write));
-    MUST(file->write_until_depleted(report_text.bytes()));
+    MUST(file->write_until_depleted(text.bytes()));
     return name;
 }
 
@@ -147,6 +157,7 @@ TEST_CASE(crash_report_submission)
     VERIFY(manifest_field(manifest, "description"sv)->as_string() == "I clicked a link"sv);
     VERIFY(manifest_field(manifest, "url"sv)->as_string() == "https://example.com/"sv);
     VERIFY(manifest_field(manifest, "signal"sv)->as_string() == "SIGSEGV"sv);
+    VERIFY(!manifest_field(manifest, "exception"sv).has_value());
     VERIFY(manifest_field(manifest, "process"sv)->as_string() == "ladybird-render"sv);
     VERIFY(manifest_field(manifest, "kernel_release"sv)->as_string() == "6.17.0"sv);
     VERIFY(manifest_field(manifest, "os_version"sv)->as_string() == "26.04"sv);
@@ -179,6 +190,22 @@ TEST_CASE(crash_report_submission)
     // Once the server has a report, the local copy has done its job.
     VERIFY(!FileSystem::exists(LexicalPath::join(reports_directory, "Seen"sv, name).string()));
     VERIFY(MUST(store.pending_report_names()).is_empty());
+
+    // A report from Windows names the exception that ended its process.
+    server.requests.clear();
+    track(review, outcome);
+    name = write_report(reports_directory, "2026-10-01T12-30-00Z-ladybird-render-abc123.txt"sv, windows_report_text);
+    MUST(review.open(name));
+    server.respond_with(challenge("windows"sv));
+    server.respond_with({ 200, R"({"receipt":"receipt-windows"})", {} });
+    VERIFY(!review.send(""_string, {}).has_value());
+    Core::EventLoop::current().spin_until([&] { return outcome.is_finished(); });
+    VERIFY(outcome.sent);
+    VERIFY(server.requests.size() == 2);
+    manifest = JsonValue::from_string(multipart_part(server.requests[1].body, "manifest"sv)).release_value().as_object();
+    VERIFY(manifest_field(manifest, "exception"sv)->as_string() == "EXCEPTION_ACCESS_VIOLATION"sv);
+    VERIFY(manifest_field(manifest, "exception_code"sv)->get_u64() == 0xc0000005u);
+    VERIFY(!manifest_field(manifest, "signal"sv).has_value());
 
     // A request the server rejects would be rejected again, so it ends the submission until the user tries again.
     server.requests.clear();
