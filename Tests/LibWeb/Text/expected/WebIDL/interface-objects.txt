@@ -38,7 +38,7 @@ NodeFilter:
   call: TypeError: NodeFilter constructor must be called with 'new'
   construct: TypeError: NodeFilter is not a constructor
 Image:
-  toString: function () { [native code] }
+  toString: function Image() { [native code] }
   name=Image length=0
   own keys: length,name,prototype
   length: writable=false enumerable=false configurable=true
@@ -48,7 +48,7 @@ Image:
   call: TypeError: Image constructor must be called with 'new'
   construct: no exception
 Audio:
-  toString: function () { [native code] }
+  toString: function Audio() { [native code] }
   name=Audio length=0
   own keys: length,name,prototype
   length: writable=false enumerable=false configurable=true
@@ -58,7 +58,7 @@ Audio:
   call: TypeError: Audio constructor must be called with 'new'
   construct: no exception
 Option:
-  toString: function () { [native code] }
+  toString: function Option() { [native code] }
   name=Option length=0
   own keys: length,name,prototype
   length: writable=false enumerable=false configurable=true
@@ -80,5 +80,5 @@ HTMLImageElement.prototype.constructor: true
 new Image() instanceof HTMLImageElement: true
 Stack frames:
 new Event(): toString <- Event <- stackFrameNames
-new Option(): toString <- <unknown> <- stackFrameNames
-new Image(): valueOf <- <unknown> <- stackFrameNames
+new Option(): toString <- Option <- stackFrameNames
+new Image(): valueOf <- Image <- stackFrameNames
