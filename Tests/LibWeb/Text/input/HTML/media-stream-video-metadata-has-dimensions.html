@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="hidden" style="display: none"></div>
+<script>
+// A video element playing a MediaStream has the metadata of its video once the video's dimensions are known, which its
+// key frames give whether or not the element is rendered. Until then, nothing reaches loadedmetadata or playing. The
+// stream's audio tracks have been added by then as well, as they have for an audio element.
+asyncTest(async done => {
+    internals.setAutoplayPolicy("allow-audio-and-video");
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 36;
+    const context = canvas.getContext("2d");
+    const draw = setInterval(() => context.fillRect(0, 0, canvas.width, canvas.height), 20);
+    const stream = canvas.captureStream();
+
+    const check = (video, what) => new Promise(resolve => {
+        const sizes = {};
+        for (const name of ["loadedmetadata", "playing"])
+            video.addEventListener(name, () => { sizes[name] = `${video.videoWidth}x${video.videoHeight}`; }, { once: true });
+        const timeout = setTimeout(() => {
+            println(`${what}: never playing`);
+            resolve();
+        }, 10000);
+        video.addEventListener("playing", () => {
+            clearTimeout(timeout);
+            println(`${what}: ${video.videoTracks.length} video track, loadedmetadata at ${sizes.loadedmetadata}, playing at ${sizes.playing}`);
+            resolve();
+        }, { once: true });
+    });
+
+    const rendered = document.createElement("video");
+    rendered.muted = true;
+    rendered.autoplay = true;
+    document.body.appendChild(rendered);
+    const renderedChecked = check(rendered, "rendered");
+    rendered.srcObject = stream;
+    await renderedChecked;
+
+    const detached = document.createElement("video");
+    detached.muted = true;
+    detached.autoplay = true;
+    const detachedChecked = check(detached, "not in the document");
+    detached.srcObject = stream;
+    await detachedChecked;
+
+    const unrendered = document.createElement("video");
+    unrendered.muted = true;
+    unrendered.autoplay = true;
+    hidden.appendChild(unrendered);
+    const unrenderedChecked = check(unrendered, "in a display: none element");
+    unrendered.srcObject = stream;
+    await unrenderedChecked;
+
+    const audioContext = new AudioContext();
+    const destination = audioContext.createMediaStreamDestination();
+    audioContext.createOscillator().connect(destination);
+    for (const element of [document.createElement("video"), document.createElement("audio")]) {
+        element.muted = true;
+        document.body.appendChild(element);
+        const metadata = new Promise(resolve => element.addEventListener("loadedmetadata", resolve, { once: true }));
+        element.srcObject = new MediaStream([...stream.getVideoTracks(), ...destination.stream.getAudioTracks()]);
+        await metadata;
+        println(`${element.localName} with audio: ${element.audioTracks.length} audio track and ${element.videoTracks.length} video track at loadedmetadata`);
+    }
+    audioContext.close();
+
+    clearInterval(draw);
+    done();
+});
+</script>

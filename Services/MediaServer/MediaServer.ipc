@@ -52,9 +52,9 @@ endpoint MediaServer
     set_video_sink_ticking(u64 session_id, Media::VideoSinkHandle handle, bool ticking) =|
 
     // A live source is one track of media that the renderer provides as it is produced. Its audio is interleaved
-    // 32-bit float PCM. The video size is empty until known from its frames.
+    // 32-bit float PCM.
     add_live_audio_source(u64 session_id, u64 source_id, u32 sample_rate, u8 channel_count, Utf16String label) =|
-    add_live_video_source(u64 session_id, u64 source_id, Utf16String label, Gfx::IntSize size) =|
+    add_live_video_source(u64 session_id, u64 source_id, Utf16String label) =|
     // Media plays at a fixed delay after it was captured. Audio's capture time is that of its first frame.
     add_to_live_audio_source(u64 session_id, u64 source_id, MonotonicTime captured_at, ByteBuffer interleaved_samples) =|
     add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_keyframe, MonotonicTime captured_at, ByteBuffer data) =|

@@ -50,18 +50,18 @@ PlaybackSession::PlaybackSession(ConnectionFromClient& connection, u64 id, Audio
     m_connection.async_playback_session_clock_changed(m_id, m_manager->time_reader());
 }
 
-PlaybackSession::~PlaybackSession()
-{
-    // The decoding threads may hold on to the sources for a while longer.
-    for (auto& [_, live_source] : m_live_sources)
-        live_source->on_keyframe_needed = nullptr;
-}
-
 static void stop_live_source(Media::LiveDemuxer& live_source)
 {
     // The decoding threads may hold on to the source for a while longer.
     live_source.on_keyframe_needed = nullptr;
     live_source.end();
+}
+
+PlaybackSession::~PlaybackSession()
+{
+    // Ending the sources also lets go of a playback still waiting to learn what one of them holds.
+    for (auto& [_, live_source] : m_live_sources)
+        stop_live_source(live_source);
 }
 
 // What a renderer could plausibly have to play at once, with room to spare.
@@ -101,9 +101,9 @@ void PlaybackSession::add_live_audio_source(u64 source_id, Audio::SampleSpecific
     add_live_source(source_id, Media::LiveDemuxer::create_for_audio(source_id, sample_specification, label));
 }
 
-void PlaybackSession::add_live_video_source(u64 source_id, Utf16String const& label, Gfx::IntSize size)
+void PlaybackSession::add_live_video_source(u64 source_id, Utf16String const& label)
 {
-    auto live_source = Media::LiveDemuxer::create_for_video(source_id, label, size);
+    auto live_source = Media::LiveDemuxer::create_for_video(source_id, label);
     live_source->on_keyframe_needed = [this, source_id] {
         m_connection.async_playback_session_live_source_keyframe_needed(m_id, source_id);
     };

@@ -1,0 +1,5 @@
+rendered: 1 video track, loadedmetadata at 64x36, playing at 64x36
+not in the document: 1 video track, loadedmetadata at 64x36, playing at 64x36
+in a display: none element: 1 video track, loadedmetadata at 64x36, playing at 64x36
+video with audio: 1 audio track and 1 video track at loadedmetadata
+audio with audio: 1 audio track and 1 video track at loadedmetadata

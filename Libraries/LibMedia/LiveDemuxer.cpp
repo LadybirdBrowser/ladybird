@@ -23,11 +23,9 @@ NonnullRefPtr<LiveDemuxer> LiveDemuxer::create_for_audio(u64 track_identifier, A
     return adopt_ref(*new LiveDemuxer(move(track)));
 }
 
-NonnullRefPtr<LiveDemuxer> LiveDemuxer::create_for_video(u64 track_identifier, Utf16String const& label, Gfx::IntSize size)
+NonnullRefPtr<LiveDemuxer> LiveDemuxer::create_for_video(u64 track_identifier, Utf16String const& label)
 {
     Track track { TrackType::Video, track_identifier, Track::Kind::Main, label, {} };
-    if (!size.is_empty())
-        track.set_video_data({ .pixel_width = static_cast<u64>(size.width()), .pixel_height = static_cast<u64>(size.height()), .color_metadata = {} });
     return adopt_ref(*new LiveDemuxer(move(track)));
 }
 
@@ -171,6 +169,10 @@ void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, Monotonic
     auto codec_configuration = m_video_codec_configuration;
 
     auto is_keyframe = has_flag(flags, FrameFlags::Keyframe);
+    Optional<Gfx::IntSize> keyframe_size;
+    if (is_keyframe)
+        keyframe_size = m_video_format_tracker->picture_size();
+
     if (m_waiting_for_keyframe) {
         // Decoding starts from a keyframe whose headers have said what the decoder needs to know, such as the
         // parameter sets that it refers to.
@@ -179,6 +181,13 @@ void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, Monotonic
             return;
         }
         m_waiting_for_keyframe = false;
+    }
+
+    if (!m_video_track_is_known) {
+        VERIFY(is_keyframe);
+        if (keyframe_size.has_value())
+            m_track.set_video_data({ .pixel_width = static_cast<u64>(keyframe_size->width()), .pixel_height = static_cast<u64>(keyframe_size->height()), .color_metadata = {} });
+        m_video_track_is_known = true;
     }
 
     if (m_video_frames.size() >= MAXIMUM_QUEUED_VIDEO_FRAMES) {
@@ -244,8 +253,13 @@ DecoderErrorOr<void> LiveDemuxer::create_context_for_track(Track const& track)
 DecoderErrorOr<Vector<Track>> LiveDemuxer::get_tracks_for_type(TrackType type)
 {
     Vector<Track> tracks;
-    if (type == m_track.type())
-        tracks.append(m_track);
+    if (type != m_track.type())
+        return tracks;
+
+    MutexLocker locker { m_mutex };
+    while (m_track.type() == TrackType::Video && !m_video_track_is_known && !m_ended && !m_aborted.load())
+        m_data_changed.wait();
+    tracks.append(m_track);
     return tracks;
 }
 
@@ -253,6 +267,7 @@ DecoderErrorOr<Optional<Track>> LiveDemuxer::get_preferred_track_for_type(TrackT
 {
     if (type != m_track.type())
         return Optional<Track> {};
+    MutexLocker locker { m_mutex };
     return Optional<Track> { m_track };
 }
 

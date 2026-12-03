@@ -31,11 +31,11 @@ NonnullRefPtr<RemoteLiveSource> RemoteLiveSource::create_for_audio(RemotePlaybac
     return source;
 }
 
-NonnullRefPtr<RemoteLiveSource> RemoteLiveSource::create_for_video(RemotePlaybackManager& playback_manager, Utf16String const& label, Gfx::IntSize size)
+NonnullRefPtr<RemoteLiveSource> RemoteLiveSource::create_for_video(RemotePlaybackManager& playback_manager, Utf16String const& label)
 {
     auto source = create(playback_manager);
     if (source->can_send())
-        source->m_client->async_add_live_video_source(source->m_session_id, source->m_id, label, size);
+        source->m_client->async_add_live_video_source(source->m_session_id, source->m_id, label);
     return source;
 }
 

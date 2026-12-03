@@ -1821,6 +1821,9 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
             m_media_stream_playback->on_active_change = GC::weak_callback(*this, [](auto& self, bool active) {
                 self.on_media_stream_active_change(active);
             });
+            m_media_stream_playback->on_track_failed = GC::weak_callback(*this, [](auto& self) {
+                self.update_media_stream_ready_state();
+            });
             update_volume();
             m_playback_manager->start();
 
@@ -2157,7 +2160,6 @@ void HTMLMediaElement::select_video_track(GC::Ptr<VideoTrack> video_track)
         attach_selected_video_track_sink(video_track->track_in_playback_manager());
         if (auto* video_element = as_if<HTMLVideoElement>(this)) {
             auto const& video_data = video_track->track_in_playback_manager().video_data();
-            // NB: If the first frame didn't provide a MediaStream video's size, playback will report it.
             if (video_data.pixel_width != 0 && video_data.pixel_height != 0)
                 video_element->set_intrinsic_video_dimensions(Gfx::Size<u32>(video_data.pixel_width, video_data.pixel_height));
         }
@@ -2326,6 +2328,7 @@ void HTMLMediaElement::on_media_stream_track_added(Media::Track const& track, Ut
         if (m_video_tracks->selected_index() == -1)
             video_track->set_selected(true);
         m_video_tracks->event_target()->dispatch_event(create_track_event(relevant_realm(*this), EventNames::addtrack, video_track));
+        update_media_stream_ready_state();
         return;
     }
 
@@ -2336,6 +2339,7 @@ void HTMLMediaElement::on_media_stream_track_added(Media::Track const& track, Ut
     audio_track->set_enabled(true);
 
     m_audio_tracks->event_target()->dispatch_event(create_track_event(relevant_realm(*this), EventNames::addtrack, audio_track));
+    update_media_stream_ready_state();
 }
 
 // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
@@ -2346,13 +2350,7 @@ void HTMLMediaElement::on_media_stream_active_change(bool active)
 
     if (active && !has_media_flag(DOM::RustFFI::MEDIA_STREAM_HAS_BEEN_ACTIVE)) {
         set_media_flag(DOM::RustFFI::MEDIA_STREAM_HAS_BEEN_ACTIVE, true);
-
-        // NB: Like other browsers, the element has the metadata of a stream once the stream has a track to play, and
-        //     not before. A MediaStream is live and unbounded, so its duration is infinite and its data is always as
-        //     complete as it will get.
-        set_duration(AK::Infinity<double>);
-        set_ready_state(ReadyState::HaveMetadata);
-        set_ready_state(ReadyState::HaveEnoughData);
+        update_media_stream_ready_state();
         return;
     }
 
@@ -2369,6 +2367,26 @@ void HTMLMediaElement::on_media_stream_active_change(bool active)
             play_element();
     }
     upon_has_ended_playback_possibly_changed();
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
+void HTMLMediaElement::update_media_stream_ready_state()
+{
+    if (!m_media_stream_playback || !has_media_flag(DOM::RustFFI::MEDIA_STREAM_HAS_BEEN_ACTIVE) || ready_state() >= ReadyState::HaveMetadata)
+        return;
+
+    // -> Once enough of the media data has been fetched to determine the duration of the media resource, its
+    //    dimensions, and other metadata
+    // NB: Like other browsers, the element has the metadata of a stream once the stream has a track to play, and once
+    //     its tracks have been added, video tracks with their dimensions.
+    if (m_media_stream_playback->is_adding_tracks())
+        return;
+
+    // NB: A MediaStream is live and unbounded, so its duration is infinite and its data is always as complete as it
+    //     will get.
+    set_duration(AK::Infinity<double>);
+    set_ready_state(ReadyState::HaveMetadata);
+    set_ready_state(ReadyState::HaveEnoughData);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource
@@ -2411,8 +2429,11 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
             if (auto candidate = self.m_audio_tracks->item(i); candidate->track_in_playback_manager().identifier() == track_identifier)
                 audio_track = candidate;
         }
-        if (!audio_track)
+        if (!audio_track) {
+            // NB: The track may have left before it was added, while the element was waiting for it.
+            self.update_media_stream_ready_state();
             return;
+        }
         self.remove_audio_track(*audio_track);
         self.m_audio_tracks->event_target()->dispatch_event(create_track_event(relevant_realm(self), EventNames::removetrack, GC::Ref { *audio_track }));
     }),
