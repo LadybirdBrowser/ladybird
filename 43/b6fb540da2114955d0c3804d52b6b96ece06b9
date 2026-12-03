@@ -1,0 +1,5 @@
+Ladybird’s interpreter now boxes negated doubles the same way it boxes
+the results of other arithmetic. Chrome 158, Firefox 151, WebKit 26.5
+(run with engine-compare) and Node 26 all hold one 0 key after the
+issue’s m.set(neg(-0), 2). The engines represent numbers differently, so
+they have no code to compare for this.
