@@ -359,10 +359,10 @@ Optional<ByteString> build_curl_connect_to_entry(DNS::LookupResult const& dns_re
 Requests::NetworkError curl_code_to_network_error(int code)
 {
     switch (code) {
-    case CURLE_COULDNT_RESOLVE_HOST:
-        return Requests::NetworkError::UnableToResolveHost;
     case CURLE_COULDNT_RESOLVE_PROXY:
         return Requests::NetworkError::UnableToResolveProxy;
+    case CURLE_COULDNT_RESOLVE_HOST:
+        return Requests::NetworkError::UnableToResolveHost;
     case CURLE_COULDNT_CONNECT:
         return Requests::NetworkError::UnableToConnect;
     case CURLE_OPERATION_TIMEDOUT:
@@ -373,6 +373,8 @@ Requests::NetworkError curl_code_to_network_error(int code)
         return Requests::NetworkError::SSLHandshakeFailed;
     case CURLE_PEER_FAILED_VERIFICATION:
         return Requests::NetworkError::SSLVerificationFailed;
+    case CURLE_SSL_CACERT_BADFILE:
+        return Requests::NetworkError::SSLRootCertificatesUnavailable;
     case CURLE_URL_MALFORMAT:
         return Requests::NetworkError::MalformedUrl;
     case CURLE_PARTIAL_FILE:
