@@ -1431,11 +1431,12 @@ impl RegExpPrototype {
 
         // OPTIMIZATION: For global, non-sticky patterns, use batch find_all
         // to find all matches in a single Rust call.
-        if is_global && !is_sticky && !full_unicode {
-            let num_matches = compiled_regex.find_all(utf16_view, last_index as usize);
-            if num_matches < 0 {
-                return throw_backtrack_limit_exceeded(vm);
-            }
+        let num_matches = if is_global && !is_sticky && !full_unicode {
+            compiled_regex.find_all(utf16_view, last_index as usize)
+        } else {
+            -1
+        };
+        if num_matches >= 0 {
             if num_matches > 0 {
                 had_match = true;
                 let last_match = compiled_regex.find_all_match(num_matches - 1);
