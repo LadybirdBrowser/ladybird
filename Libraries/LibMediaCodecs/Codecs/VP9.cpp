@@ -68,6 +68,24 @@ static Optional<Subsampling> subsampling_from_encoded_value(u8 value)
 }
 
 // https://www.webmproject.org/vp9/mp4/
+Array<u8, 8> VP9::configuration_record(Parameters const& parameters)
+{
+    auto const& cicp = parameters.color_parameters.cicp;
+    auto chroma_subsampling = chroma_subsampling_of(parameters.color_parameters.subsampling).value_or(ChromaSubsampling::Colocated420);
+    u8 full_range = cicp.video_full_range_flag() == VideoFullRangeFlag::Full ? 1 : 0;
+    return Array<u8, 8> {
+        parameters.profile,
+        parameters.level.value_or(0),
+        static_cast<u8>((parameters.bit_depth << 4) | (to_underlying(chroma_subsampling) << 1) | full_range),
+        static_cast<u8>(to_underlying(cicp.color_primaries())),
+        static_cast<u8>(to_underlying(cicp.transfer_characteristics())),
+        static_cast<u8>(to_underlying(cicp.matrix_coefficients())),
+        0,
+        0, // codecInitializationDataSize
+    };
+}
+
+// https://www.webmproject.org/vp9/mp4/
 Optional<VP9::Parameters> VP9::parse_codec_parameters(GenericLexer& lexer)
 {
     if (!lexer.consume_specific('.'))

@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Endian.h>
 #include <AK/GenericShorthands.h>
+#include <AK/QuickSort.h>
 #include <LibMediaCodecs/BitReader.h>
 #include <LibMediaCodecs/Codecs/CodecString.h>
 #include <LibMediaCodecs/Codecs/H264.h>
@@ -270,14 +272,15 @@ Optional<H264::SequenceParameterSet> H264::parse_sequence_parameter_set(Readonly
     u32 chroma_format_idc = 1;
     bool separate_colour_plane_flag = false;
     u32 bit_depth_luma_minus8 = 0;
+    u32 bit_depth_chroma_minus8 = 0;
     if (profile_has_chroma_format_fields(profile_idc)) {
         chroma_format_idc = reader.read_unsigned_exp_golomb();
         if (chroma_format_idc == 3)
             separate_colour_plane_flag = reader.read_bit();
         bit_depth_luma_minus8 = reader.read_unsigned_exp_golomb();
-        reader.read_unsigned_exp_golomb(); // bit_depth_chroma_minus8
-        reader.skip_bits(1);               // qpprime_y_zero_transform_bypass_flag
-        if (reader.read_bit()) {           // seq_scaling_matrix_present_flag
+        bit_depth_chroma_minus8 = reader.read_unsigned_exp_golomb();
+        reader.skip_bits(1);     // qpprime_y_zero_transform_bypass_flag
+        if (reader.read_bit()) { // seq_scaling_matrix_present_flag
             auto scaling_list_count = chroma_format_idc != 3 ? 8 : 12;
             for (auto index = 0; index < scaling_list_count; index++) {
                 if (reader.read_bit()) // seq_scaling_list_present_flag
@@ -326,8 +329,9 @@ Optional<H264::SequenceParameterSet> H264::parse_sequence_parameter_set(Readonly
         video_usability_information = parse_video_usability_information(reader);
     auto stated_count = video_usability_information.stated_max_reorder_frame_count;
 
-    // ITU-T H.264 (08/2024), 7.4.2.1.1: chroma_format_idc is in 0 to 3, bit_depth_luma_minus8 in 0 to 6.
-    if (reader.has_overrun() || chroma_format_idc > 3 || bit_depth_luma_minus8 > 6)
+    // ITU-T H.264 (08/2024), 7.4.2.1.1: chroma_format_idc is in 0 to 3, and bit_depth_luma_minus8 and
+    // bit_depth_chroma_minus8 in 0 to 6.
+    if (reader.has_overrun() || chroma_format_idc > 3 || bit_depth_luma_minus8 > 6 || bit_depth_chroma_minus8 > 6)
         return {};
 
     // ITU-T H.264 (08/2024), 7.4.2.1.1: The frame is PicWidthInMbs * 16 luma samples wide and FrameHeightInMbs * 16
@@ -358,6 +362,7 @@ Optional<H264::SequenceParameterSet> H264::parse_sequence_parameter_set(Readonly
         .level_idc = level_idc,
         .chroma_format_idc = static_cast<u8>(chroma_format_idc),
         .bit_depth_luma = static_cast<u8>(bit_depth_luma_minus8 + 8),
+        .bit_depth_chroma = static_cast<u8>(bit_depth_chroma_minus8 + 8),
         .cicp = video_usability_information.cicp,
         .width = has_size ? static_cast<u32>(uncropped_width - crop_width) : 0,
         .height = has_size ? static_cast<u32>(uncropped_height - crop_height) : 0,
@@ -388,6 +393,89 @@ Optional<H264::PictureParameterSet> H264::parse_picture_parameter_set(ReadonlyBy
         .pic_parameter_set_id = static_cast<u8>(pic_parameter_set_id),
         .seq_parameter_set_id = static_cast<u8>(seq_parameter_set_id),
     };
+}
+
+// ITU-T H.264 (08/2024), 7.3.3: slice_header(), through pic_parameter_set_id.
+Optional<u8> H264::picture_parameter_set_id_of_slice(ReadonlyBytes nal_unit)
+{
+    if (nal_unit.is_empty() || (nal_unit[0] & FORBIDDEN_ZERO_BIT_MASK) != 0)
+        return {};
+    // Table 7-1: the slices of a non-IDR and an IDR picture, and partition A of a non-IDR one, carry a slice header.
+    auto nal_unit_type = nal_unit[0] & NAL_UNIT_TYPE_MASK;
+    if (nal_unit_type != 1 && nal_unit_type != 2 && nal_unit_type != 5)
+        return {};
+    Codecs::RBSPBitReader reader { nal_unit.slice(NAL_UNIT_HEADER_SIZE) };
+    (void)reader.read_unsigned_exp_golomb(); // first_mb_in_slice
+    (void)reader.read_unsigned_exp_golomb(); // slice_type
+    auto pic_parameter_set_id = reader.read_unsigned_exp_golomb();
+    if (reader.has_overrun() || pic_parameter_set_id > 255)
+        return {};
+    return static_cast<u8>(pic_parameter_set_id);
+}
+
+// ISO/IEC 14496-15, 5.3.3.1.2: AVCDecoderConfigurationRecord.
+Optional<FixedArray<u8>> H264::configuration_record_from_parameter_sets(ParameterSetStore const& store)
+{
+    // The record counts 31 SPSs and 255 PPSs at most, and gives each a 16-bit length.
+    static constexpr size_t maximum_sequence_parameter_set_count = 31;
+    static constexpr size_t maximum_picture_parameter_set_count = 255;
+    auto fits = [](ByteBuffer const& nal_unit) { return nal_unit.size() <= NumericLimits<u16>::max(); };
+
+    Vector<ParameterSetStore::StoredSPS const*, 2> sequence_parameter_sets;
+    Array<bool, 32> sequence_parameter_set_is_in_record {};
+    for (auto const& set : store.sequence_parameter_sets()) {
+        if (!fits(set.nal_unit) || sequence_parameter_sets.size() == maximum_sequence_parameter_set_count)
+            continue;
+        sequence_parameter_sets.append(&set);
+        sequence_parameter_set_is_in_record[set.parameters.seq_parameter_set_id] = true;
+    }
+    // A PPS is only of use alongside the SPS it refers to.
+    Vector<ParameterSetStore::StoredPPS const*, 2> picture_parameter_sets;
+    for (auto const& set : store.picture_parameter_sets()) {
+        auto sequence_id = set.parameters.seq_parameter_set_id;
+        if (fits(set.nal_unit) && picture_parameter_sets.size() < maximum_picture_parameter_set_count && sequence_parameter_set_is_in_record[sequence_id])
+            picture_parameter_sets.append(&set);
+    }
+    if (sequence_parameter_sets.is_empty() || picture_parameter_sets.is_empty())
+        return {};
+    // ISO/IEC 14496-15, 5.3.3.1.2: The parameter sets are in ascending order of their IDs.
+    quick_sort(sequence_parameter_sets, [](auto const* a, auto const* b) { return a->parameters.seq_parameter_set_id < b->parameters.seq_parameter_set_id; });
+    quick_sort(picture_parameter_sets, [](auto const* a, auto const* b) { return a->parameters.pic_parameter_set_id < b->parameters.pic_parameter_set_id; });
+
+    // An SPS's header byte is followed by profile_idc, the constraint flags and level_idc. The record takes the first
+    // SPS's profile, the constraint flags that every SPS sets, and the highest level.
+    auto const& first = *sequence_parameter_sets.first();
+    auto has_chroma_fields = first_is_one_of(first.parameters.profile_idc, 100, 110, 122, 144);
+    u8 constraint_flags = 0xff;
+    u8 level = 0;
+    for (auto const* set : sequence_parameter_sets) {
+        constraint_flags &= set->nal_unit[2];
+        level = max(level, set->nal_unit[3]);
+    }
+    ByteBuffer record;
+    record.append(1); // configurationVersion
+    record.append(first.nal_unit[1]);
+    record.append(constraint_flags);
+    record.append(level);
+    record.append(0xfc | 3);                              // reserved, lengthSizeMinusOne
+    record.append(0xe0 | sequence_parameter_sets.size()); // reserved, numOfSequenceParameterSets
+    auto append_parameter_set = [&](ReadonlyBytes nal_unit) {
+        BigEndian<u16> size = static_cast<u16>(nal_unit.size());
+        record.append(&size, sizeof(size));
+        record.append(nal_unit);
+    };
+    for (auto const* set : sequence_parameter_sets)
+        append_parameter_set(set->nal_unit);
+    record.append(picture_parameter_sets.size()); // numOfPictureParameterSets
+    for (auto const* set : picture_parameter_sets)
+        append_parameter_set(set->nal_unit);
+    if (has_chroma_fields) {
+        record.append(0xfc | first.parameters.chroma_format_idc);
+        record.append(0xf8 | (first.parameters.bit_depth_luma - 8));
+        record.append(0xf8 | (first.parameters.bit_depth_chroma - 8));
+        record.append(0); // numOfSequenceParameterSetExt
+    }
+    return MUST(FixedArray<u8>::create(record.span()));
 }
 
 H264::ParameterSetStore::ParameterSetStore()

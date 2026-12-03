@@ -11,6 +11,7 @@ set(SOURCES
     Codecs/MPEG4Audio.cpp
     Codecs/StreamFormatTracker.cpp
     Codecs/SupplementalEnhancementInformation.cpp
+    Codecs/VP8.cpp
     Codecs/VP9.cpp
     Color/CodingIndependentCodePoints.cpp
     Color/ColorMetadata.cpp

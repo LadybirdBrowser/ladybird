@@ -456,6 +456,22 @@ ColorMetadata AV1::high_dynamic_range_metadata_of_obus(ReadonlyBytes obus)
 }
 
 // https://aomediacodec.github.io/av1-isobmff/#av1codecconfigurationbox-syntax
+Array<u8, 4> AV1::configuration_record(Parameters const& parameters)
+{
+    auto const& optional_fields = parameters.optional_fields;
+    u8 tier = parameters.tier == Tier::High ? 1 : 0;
+    u8 high_bitdepth = parameters.bit_depth > 8 ? 1 : 0;
+    u8 twelve_bit = parameters.bit_depth == 12 ? 1 : 0;
+    return Array<u8, 4> {
+        0x81, // marker and version
+        static_cast<u8>((parameters.profile << 5) | parameters.level),
+        static_cast<u8>((tier << 7) | (high_bitdepth << 6) | (twelve_bit << 5) | (optional_fields.monochrome << 4)
+            | (optional_fields.subsampling.x() << 3) | (optional_fields.subsampling.y() << 2) | optional_fields.chroma_sample_position),
+        0, // initial_presentation_delay
+    };
+}
+
+// https://aomediacodec.github.io/av1-isobmff/#av1codecconfigurationbox-syntax
 Optional<AV1::Parameters> AV1::parse_configuration_record(ReadonlyBytes record)
 {
     BitReader reader { record };
