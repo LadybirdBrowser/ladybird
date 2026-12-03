@@ -54,6 +54,7 @@ pub struct PendingWebSocket {
     pub protocols: Vec<Vec<u8>>,
     pub extensions: Vec<Vec<u8>>,
     pub headers: Vec<Header>,
+    pub originating_page_id: u64,
 }
 
 const MAX_AIA_RESPONSE_SIZE: usize = 64 * 1024;
@@ -313,6 +314,7 @@ impl Client {
                     protocols: pending.protocols,
                     extensions: pending.extensions,
                     headers: pending.headers,
+                    originating_page_id: pending.originating_page_id,
                     proxy,
                     resolve_entry,
                 },
