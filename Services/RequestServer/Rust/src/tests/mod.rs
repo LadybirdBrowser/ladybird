@@ -12,5 +12,6 @@ mod harness;
 
 mod content_coding_retry;
 mod network_usage;
+mod proxy_host_resolution;
 mod request_timing_info;
 mod site_binding;
