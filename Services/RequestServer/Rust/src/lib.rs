@@ -32,6 +32,8 @@ mod curl_sys;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod dns;
 #[cfg(all(unix, not(target_vendor = "apple")))]
+mod network_usage;
+#[cfg(all(unix, not(target_vendor = "apple")))]
 mod openssl_sys;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod request;

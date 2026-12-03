@@ -127,6 +127,7 @@ pub const CURLSSLOPT_NATIVE_CA: c_long = 1 << 4;
 pub const CURLINFO_ACTIVESOCKET: c_int = 0x50_002c;
 pub const CURLINFO_RESPONSE_CODE: c_int = 0x20_0002;
 pub const CURLINFO_HTTP_VERSION: c_int = 0x20_002e;
+pub const CURLINFO_SIZE_UPLOAD_T: c_int = 0x60_0007;
 pub const CURLINFO_SIZE_DOWNLOAD_T: c_int = 0x60_0008;
 pub const CURLINFO_TOTAL_TIME_T: c_int = 0x60_0032;
 pub const CURLINFO_NAMELOOKUP_TIME_T: c_int = 0x60_0033;

@@ -402,6 +402,12 @@ pub struct Request {
     export: Option<Export>,
     import: Option<Import>,
 
+    /// The client and the page that the performance monitor counts the bytes of the request for.
+    performance_origin: Option<(i32, u64)>,
+    performance_generation: u64,
+    sampled_download_bytes: u64,
+    sampled_upload_bytes: u64,
+
     easy: *mut CURL,
     easy_is_in_multi: bool,
     string_lists: Vec<*mut curl_slist>,
@@ -479,6 +485,8 @@ pub struct FetchParameters {
     pub transfer_lease: Option<TransferLeaseKey>,
     pub address_selection_hint: Option<u32>,
     pub notify_on_cache_miss: bool,
+    /// The page that the performance monitor counts the bytes of the request for, if any.
+    pub originating_page_id: Option<u64>,
 }
 
 pub fn port_or_default(url: &Url) -> u16 {
@@ -778,6 +786,10 @@ impl Request {
                 request_start_time: HttpTime::now(),
                 export: None,
                 import: None,
+                performance_origin: parameters.originating_page_id.map(|page_id| (client.id, page_id)),
+                performance_generation: server.network_usage.generation(),
+                sampled_download_bytes: 0,
+                sampled_upload_bytes: 0,
                 easy: std::ptr::null_mut(),
                 easy_is_in_multi: false,
                 string_lists: Vec::new(),
@@ -870,6 +882,7 @@ impl Request {
             transfer_lease,
             address_selection_hint: None,
             notify_on_cache_miss: false,
+            originating_page_id: None,
         };
         let request = Self::new(server, client, RequestType::Imported, parameters);
         {
@@ -1174,6 +1187,7 @@ impl Request {
             transfer_lease: None,
             address_selection_hint: None,
             notify_on_cache_miss: false,
+            originating_page_id: None,
         };
         let request = Self::new(server, client, RequestType::Connect, parameters);
         {
@@ -1182,6 +1196,49 @@ impl Request {
             request.transition_to_state(State::DnsLookup);
         }
         request
+    }
+
+    /// Counts the bytes that the transfer has sent and received since they were last counted.
+    pub fn sample_network_usage(&mut self) {
+        let server = self.server.clone();
+        let monitor = &server.network_usage;
+        let Some((client_id, page_id)) = self.performance_origin.filter(|_| monitor.is_enabled()) else {
+            return;
+        };
+        if self.easy.is_null() {
+            self.sampled_download_bytes = 0;
+            self.sampled_upload_bytes = 0;
+            self.performance_generation = monitor.generation();
+            return;
+        }
+
+        let mut downloaded: curl_off_t = 0;
+        let mut uploaded: curl_off_t = 0;
+        // SAFETY: The easy handle is alive, and each info is written as a curl_off_t.
+        let is_known = unsafe {
+            curl_easy_getinfo(self.easy, CURLINFO_SIZE_DOWNLOAD_T, &raw mut downloaded) == CURLE_OK
+                && curl_easy_getinfo(self.easy, CURLINFO_SIZE_UPLOAD_T, &raw mut uploaded) == CURLE_OK
+        };
+        let (Ok(download_bytes), Ok(upload_bytes)) = (u64::try_from(downloaded), u64::try_from(uploaded)) else {
+            return;
+        };
+        if !is_known {
+            return;
+        }
+
+        if self.performance_generation == monitor.generation() {
+            // NB: A transfer that starts over counts from zero again.
+            let since_last_sample = |bytes: u64, sampled_bytes: u64| bytes.checked_sub(sampled_bytes).unwrap_or(bytes);
+            monitor.add(
+                client_id,
+                page_id,
+                since_last_sample(download_bytes, self.sampled_download_bytes),
+                since_last_sample(upload_bytes, self.sampled_upload_bytes),
+            );
+        }
+        self.sampled_download_bytes = download_bytes;
+        self.sampled_upload_bytes = upload_bytes;
+        self.performance_generation = monitor.generation();
     }
 
     pub fn kind(&self) -> RequestType {
@@ -1971,6 +2028,7 @@ impl Request {
                 transfer_lease: None,
                 address_selection_hint: None,
                 notify_on_cache_miss: false,
+                originating_page_id: None,
             },
         );
     }
@@ -2862,6 +2920,10 @@ impl Request {
         self.detach_curl_handle_from_multi();
 
         if !self.easy.is_null() {
+            self.sample_network_usage();
+            self.sampled_download_bytes = 0;
+            self.sampled_upload_bytes = 0;
+
             self.server.unregister_transfer(self.easy);
             // SAFETY: The handle is alive and in no multi handle, and nothing uses it after this.
             unsafe { curl_easy_cleanup(self.easy) };

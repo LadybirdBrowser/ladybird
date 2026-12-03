@@ -42,6 +42,7 @@ use crate::ipc_types::{
     Requests_RequestTimingInfo, URL_URL, UnixDateTime, request_client, request_server, request_server_control,
     request_server_control_client,
 };
+use crate::network_usage::NetworkUsageMonitor;
 use crate::request::{FetchParameters, Request, RequestRef, TransferLeaseKey, build_curl_resolve_list};
 use crate::resource_substitution::ResourceSubstitutionMap;
 use crate::websocket::WebSocket;
@@ -49,6 +50,9 @@ use libwebsocket_rust::{CloseStatusCode, Error as WebSocketError, Message as Web
 
 /// How long after the size of the disk cache changes the UI process is told of it.
 const DISK_CACHE_SIZE_REPORT_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How often the UI process is told how many bytes went over the network, while it monitors performance.
+const NETWORK_USAGE_REPORT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
 
 const MAX_WEBSOCKETS_PER_CLIENT: usize = 256;
 const MAX_WEBSOCKETS: usize = 1024;
@@ -138,6 +142,8 @@ pub struct Server {
     /// The top-level site that the process serves, if it serves only one.
     process_top_level_site: RefCell<Option<Utf16String>>,
     disk_cache_size_report_timer: RefCell<Option<tokio::task::JoinHandle<()>>>,
+    pub network_usage: NetworkUsageMonitor,
+    performance_timer: RefCell<Option<tokio::task::JoinHandle<()>>>,
 
     clients: RefCell<HashMap<i32, Rc<Client>>>,
     transfer_leases: RefCell<HashMap<TransferLeaseKey, TransferLease>>,
@@ -234,6 +240,53 @@ impl Server {
             .borrow()
             .as_ref()
             .is_none_or(|site| site == top_level_site)
+    }
+
+    fn sample_network_usage_of_active_requests(&self) {
+        let clients: Vec<_> = self.clients.borrow().values().cloned().collect();
+        for client in clients {
+            let requests: Vec<_> = client.requests.borrow().values().cloned().collect();
+            for request in requests {
+                request.borrow_mut().sample_network_usage();
+            }
+        }
+    }
+
+    fn set_performance_monitor_enabled(&self, is_enabled: bool) {
+        self.network_usage.set_enabled(is_enabled);
+
+        if !is_enabled {
+            if let Some(timer) = self.performance_timer.borrow_mut().take() {
+                timer.abort();
+            }
+            return;
+        }
+        if self.performance_timer.borrow().is_some() {
+            return;
+        }
+
+        // NB: Establish baselines for requests already in flight before enabling the monitor.
+        self.sample_network_usage_of_active_requests();
+
+        let this = self.this.clone();
+        let timer = tokio::task::spawn_local(async move {
+            let mut last_push = tokio::time::Instant::now();
+            let mut interval =
+                tokio::time::interval_at(last_push + NETWORK_USAGE_REPORT_INTERVAL, NETWORK_USAGE_REPORT_INTERVAL);
+            loop {
+                let now = interval.tick().await;
+                let Some(this) = this.upgrade() else {
+                    return;
+                };
+                this.sample_network_usage_of_active_requests();
+                this.post_to_control(request_server_control_client::messages::NetworkUsage {
+                    usage: this.network_usage.take(),
+                    interval_microseconds: u64::try_from((now - last_push).as_micros()).unwrap_or(u64::MAX),
+                });
+                last_push = now;
+            }
+        });
+        *self.performance_timer.borrow_mut() = Some(timer);
     }
 
     /// Tells the UI process how large the disk cache is, a while after its size changes.
@@ -615,8 +668,11 @@ impl Server {
                     disk_cache.remove_entries_accessed_before(message.before.0);
                 }
             }
-            // FIXME: Implement the rest of the control endpoint.
-            _ => {}
+            Message::SetPerformanceMonitorEnabled(message) => self.set_performance_monitor_enabled(message.enabled),
+            // Only this side answers.
+            Message::ConnectNewClientResponse(_)
+            | Message::BindClientToSiteResponse(_)
+            | Message::TrustCertificateResponse(_) => self.control_did_misbehave("Unexpected response"),
         }
     }
 
@@ -811,8 +867,10 @@ impl Server {
                     websocket.close(close.code, &close.reason.0);
                 }
             }
-            // FIXME: Implement the rest of the endpoint.
-            _ => {}
+            // Only this side answers.
+            Message::GetClientIdResponse(_) | Message::StopRequestResponse(_) | Message::ExportRequestResponse(_) => {
+                client.did_misbehave("unexpected response");
+            }
         }
     }
 
@@ -894,6 +952,7 @@ impl Server {
             protocols: connect.protocols.into_iter().map(|protocol| protocol.0).collect(),
             extensions: connect.extensions.into_iter().map(|extension| extension.0).collect(),
             headers,
+            originating_page_id: connect.originating_page_id,
         };
 
         client.pending_websockets.borrow_mut().insert(websocket_id);
@@ -1043,6 +1102,7 @@ impl Server {
                 transfer_lease,
                 address_selection_hint: request.address_selection_hint,
                 notify_on_cache_miss: request.notify_on_cache_miss,
+                originating_page_id: Some(request.originating_page_id),
             },
         );
         self.keep_request(client, request_id, fetch);
@@ -1308,6 +1368,8 @@ pub async fn run(control: Transport, options: Options) {
         this: this.clone(),
         process_top_level_site: RefCell::default(),
         disk_cache_size_report_timer: RefCell::default(),
+        network_usage: NetworkUsageMonitor::default(),
+        performance_timer: RefCell::default(),
         clients: RefCell::default(),
         transfer_leases: RefCell::default(),
         transfers: RefCell::default(),
@@ -1345,6 +1407,7 @@ pub async fn run(control: Transport, options: Options) {
             Event::Control(message) => server.handle_control_message(*message),
             Event::ControlClosed => {
                 server.is_control_open.set(false);
+                server.set_performance_monitor_enabled(false);
                 // No answer comes for a lookup that is still waiting on the UI process.
                 server.system_resolutions.borrow_mut().clear();
             }

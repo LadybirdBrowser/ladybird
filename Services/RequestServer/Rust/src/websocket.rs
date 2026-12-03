@@ -45,6 +45,8 @@ pub struct OpenParameters {
     pub protocols: Vec<Vec<u8>>,
     pub extensions: Vec<Vec<u8>>,
     pub headers: Vec<Header>,
+    /// The page that the performance monitor counts the bytes of the connection for.
+    pub originating_page_id: u64,
     pub proxy: Option<Proxy>,
     /// What pins the host of the URL to the addresses that it resolved to, unless a proxy resolves it.
     pub resolve_entry: Option<String>,
@@ -52,6 +54,8 @@ pub struct OpenParameters {
 
 pub struct WebSocket {
     id: u64,
+    /// The client and the page that the performance monitor counts the bytes of the connection for.
+    performance_origin: (i32, u64),
     client: Weak<Client>,
     server: Rc<Server>,
     multi: Rc<Multi>,
@@ -67,6 +71,15 @@ pub struct WebSocket {
     io_task: RefCell<Option<JoinHandle<()>>>,
     closing_handshake_timer: RefCell<Option<JoinHandle<()>>>,
     this: Weak<WebSocket>,
+}
+
+impl WebSocket {
+    fn add_network_usage(&self, download_bytes: usize, upload_bytes: usize) {
+        let (client_id, page_id) = self.performance_origin;
+        self.server
+            .network_usage
+            .add(client_id, page_id, download_bytes as u64, upload_bytes as u64);
+    }
 }
 
 fn join(values: &[Vec<u8>]) -> Vec<u8> {
@@ -103,6 +116,7 @@ impl WebSocket {
             protocols,
             extensions,
             headers,
+            originating_page_id,
             proxy,
             resolve_entry,
         } = parameters;
@@ -122,6 +136,7 @@ impl WebSocket {
 
         let websocket = Rc::new_cyclic(|this| Self {
             id,
+            performance_origin: (client.id, originating_page_id),
             client: Rc::downgrade(client),
             server: server.clone(),
             multi: client.websocket_multi.clone(),
@@ -401,7 +416,7 @@ impl WebSocket {
                 return false;
             }
 
-            // FIXME: Count the bytes for the performance monitor.
+            self.add_network_usage(byte_count, 0);
             self.protocol.borrow_mut().transport_received(&buffer[..byte_count]);
             self.pump();
         }
@@ -449,7 +464,7 @@ impl WebSocket {
 
         // Reported once per flush, as each report becomes a message to the client.
         if written > 0 {
-            // FIXME: Count the bytes for the performance monitor.
+            self.add_network_usage(0, written);
             self.protocol.borrow_mut().transport_wrote(written);
         }
         is_working
