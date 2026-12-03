@@ -64,6 +64,7 @@ namespace Web {
     X(PageCanceledWheelEvent, "page-canceled-wheel-event")                                         \
     X(ScrollKeptByOverscrollBehavior, "scroll-kept-by-overscroll-behavior")                        \
     X(ScrollbarDragDrivenByCompositor, "scrollbar-drag-driven-by-compositor")                      \
+    X(WheelStepZoomsTheBrowser, "wheel-step-zooms-the-browser")                                    \
     X(FinishedAccepted, "finished-accepted")                                                       \
     X(FinishedHandled, "finished-handled")                                                         \
     X(FinishedCancelled, "finished-cancelled")                                                     \

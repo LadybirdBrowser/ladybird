@@ -55,7 +55,8 @@ impl CompositorCore {
         let route_from_listener = listener_context
             .is_some_and(|listener_context| !std::ptr::eq(listener_context, context))
             && listener_gate.page_let_the_gesture_through
-            && !context.borrow().has_wheel_latch_for_gesture(gesture_id);
+            && !context.borrow().has_wheel_latch_for_gesture(gesture_id)
+            && !crate::input_event::wheel_step_zooms_the_browser(event.modifiers, event.wheel_delta_precision);
         if route_from_listener {
             let listener_context = listener_context.unwrap();
             // The page of a nested context let the gesture through while nothing took its steps, so they go to that context

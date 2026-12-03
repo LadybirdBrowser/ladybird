@@ -1902,6 +1902,16 @@ void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, 
         if (on_finish_handling_mouse_event)
             on_finish_handling_mouse_event(*mouse_event, event_result);
 
+        // A zooming wheel step zooms the browser, unless the page cancelled its wheel event.
+        if (mouse_event->type == Web::MouseEvent::Type::MouseWheel && event_result != Web::EventResult::Cancelled
+            && Web::wheel_step_zooms_the_browser(mouse_event->modifiers, mouse_event->wheel_delta_precision)) {
+            if (mouse_event->wheel_delta_y < 0)
+                zoom_in();
+            else if (mouse_event->wheel_delta_y > 0)
+                zoom_out();
+            return;
+        }
+
         // The back and forward buttons traverse the session history once released, unless the page cancelled the
         // mouseup.
         if (mouse_event->type == Web::MouseEvent::Type::MouseUp && event_result != Web::EventResult::Cancelled) {

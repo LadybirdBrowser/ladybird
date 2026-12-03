@@ -1360,6 +1360,13 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
         return EventResult::Cancelled;
     }
 
+    // The UI zooms for the step once it learns that the page has not canceled it, so nothing scrolls by it here.
+    if (wheel_step_zooms_the_browser(modifiers, wheel_delta_precision)) {
+        record_input_routing(InputRoutingDecision::WheelStepZoomsTheBrowser, {}, wheel_event_target_node);
+        settle_gesture_if_it_ended();
+        return dispatch_result;
+    }
+
     // Without a compositor nothing scrolls by the event.
     if (dispatch_result == EventResult::Dropped || !wheel_gesture_mark.has_value() || !has_compositor || m_navigable->active_document() != document || !document->is_fully_active()) {
         settle_gesture_if_it_ended();

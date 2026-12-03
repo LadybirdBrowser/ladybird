@@ -909,9 +909,10 @@ void Internals::mouse_event_through_ui_process(Bindings::MouseEventThroughUIProc
     send_mouse_events_through_ui_process(move(events), promise);
 }
 
-void Internals::wheel_through_ui_process(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Bindings::WheelTicks const& ticks, GC::Ref<WebIDL::Promise> promise)
+void Internals::wheel_through_ui_process(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Bindings::WheelTicks const& ticks, WebIDL::UnsignedShort modifiers, GC::Ref<WebIDL::Promise> promise)
 {
     auto event = mouse_event_through_ui_process_at(Web::MouseEvent::Type::MouseWheel, x, y);
+    event.modifiers = static_cast<Web::UIEvents::KeyModifier>(modifiers);
     event.wheel_delta_x = delta_x;
     event.wheel_delta_y = delta_y;
     event.wheel_delta_precision = wheel_delta_precision_from(precise);

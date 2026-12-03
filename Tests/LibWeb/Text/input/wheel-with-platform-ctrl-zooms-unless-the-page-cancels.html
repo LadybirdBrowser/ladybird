@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body {
+        margin: 0;
+        height: 5000px;
+    }
+</style>
+<script>
+    promiseTest(async () => {
+        const zoomingStep = deltaY => internals.wheelThroughUIProcess(100, 100, 0, deltaY, false, "none", {}, internals.MOD_PLATFORM_CTRL);
+        const settle = async () => {
+            for (let i = 0; i < 10; ++i)
+                await animationFrame();
+        };
+        scrollTo(0, 1000);
+        await settle();
+        const ratio = devicePixelRatio;
+        let cancel = true;
+        let cancelable = false;
+        addEventListener("wheel", event => {
+            cancelable = event.cancelable;
+            if (cancel)
+                event.preventDefault();
+        }, { passive: false });
+
+        await zoomingStep(-120);
+        await settle();
+        println(`the page gets the step as a cancelable wheel event: ${cancelable}`);
+        println(`a step the page cancels neither zooms nor scrolls: ${devicePixelRatio === ratio && scrollY === 1000}`);
+
+        cancel = false;
+        await zoomingStep(-120);
+        await settle();
+        println(`a step the page leaves alone zooms in: ${devicePixelRatio > ratio}`);
+        println(`and scrolls nothing: ${scrollY === 1000}`);
+
+        await zoomingStep(120);
+        await settle();
+        println(`a step the other way zooms back out: ${devicePixelRatio === ratio}`);
+    });
+</script>
