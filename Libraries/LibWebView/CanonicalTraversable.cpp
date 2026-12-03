@@ -2150,7 +2150,7 @@ void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId o
         }
     }
 
-    if (auto const* parameters = request.get_pointer<Web::FinalizeCrossDocumentNavigationHistoryOperationParameters>())
+    if (auto const* parameters = request.get_pointer<Web::FinalizeCrossDocumentNavigationHistoryOperationParameters>(); parameters && requesting_page)
         did_attempt_to_populate_the_history_entry_document(*requesting_page, *parameters);
 
     Optional<Web::HTML::CrossProcessId> synchronous_navigation_target;
@@ -2561,8 +2561,10 @@ void CanonicalTraversable::finalize_a_cross_document_navigation(HistoryOperation
 
     // NB: A navigation that ended before its completion steps appended this, or that another page hosts, has nothing to
     //     finalize. historyEntry is the navigation's. A javascript: URL navigation whose document was refused has none.
+    //     The UI process appends this for a navigation whose historyEntry's document it found to be null.
     auto navigation = finalized_navigation(operation);
-    if (!navigation || navigation->host() != operation.requesting_page.ptr() || !navigation->history_entry) {
+    auto const& requesting_page = operation.requesting_page;
+    if (!navigation || (requesting_page && navigation->host() != requesting_page.ptr()) || !navigation->history_entry) {
         finish_history_operation(operation.operation_id);
         return;
     }
@@ -2581,7 +2583,12 @@ void CanonicalTraversable::finalize_a_cross_document_navigation(HistoryOperation
 
     // 2. Set navigable's is delaying load events to false.
     // NB: The page that populated historyEntry's document performs this step: when it reports that there is no
-    //     document, or as it activates the document.
+    //     document, or as it activates the document. The page running a navigation that no page populated a document
+    //     for performs it when told here.
+    if (!requesting_page) {
+        if (auto host = navigation->host(); host && host->is_open())
+            host->async_finalize_navigation_without_a_document(navigable->id(), parameters.navigation_id);
+    }
 
     // 3. If historyEntry's document is null, then return.
     // NB: The document populated for historyEntry waits in its document state until historyEntry is activated.

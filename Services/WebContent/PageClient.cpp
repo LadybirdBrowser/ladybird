@@ -457,6 +457,12 @@ void PageClient::cancel_navigation_params_creation(Web::HTML::CrossProcessId nav
         navigable->cancel_navigation_parked_for_population(navigation_id);
 }
 
+void PageClient::finalize_navigation_without_a_document(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
+{
+    if (auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr()))
+        navigable->finalize_navigation_without_a_document(navigation_id);
+}
+
 void PageClient::navigation_params_creation_started(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
 {
     if (auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr()))
