@@ -106,6 +106,14 @@ TEST_CASE(spawned_process_gets_a_close_on_exec_descriptor_duplicated_onto_itself
 }
 #endif
 
+TEST_CASE(process_ended_through_its_process_is_killed)
+{
+    Vector<ByteString> arguments { "60"sv };
+    auto process = MUST(Core::Process::spawn({ .executable = "/bin/sleep"sv, .arguments = arguments }));
+    MUST(process.terminate(Core::Process::TerminationMode::Forceful));
+    EXPECT_EQ(MUST(process.wait_for_termination()), 128 + SIGKILL);
+}
+
 TEST_CASE(duplicated_descriptor_is_close_on_exec)
 {
     auto pipe_ends = MUST(Core::System::pipe2(0));

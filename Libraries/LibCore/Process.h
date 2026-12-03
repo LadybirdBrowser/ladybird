@@ -147,7 +147,11 @@ public:
     static ErrorOr<bool> is_being_debugged();
 
     pid_t pid() const;
+#if defined(AK_OS_WINDOWS)
+    Handle const& handle() const { return m_handle; }
+#endif
 
+    ErrorOr<void> terminate(TerminationMode) const;
     ErrorOr<int> wait_for_termination() const;
 
 private:
@@ -159,12 +163,12 @@ private:
 
     pid_t m_pid;
 #else
-    Process(void* handle = 0)
-        : m_handle(handle)
+    explicit Process(Handle handle)
+        : m_handle(move(handle))
     {
     }
 
-    void* m_handle;
+    Handle m_handle;
 #endif
 };
 

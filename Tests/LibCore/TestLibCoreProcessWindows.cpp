@@ -81,6 +81,40 @@ TEST_CASE(spawned_process_gets_the_given_environment)
     EXPECT(run_child_and_read_output(print_environment).contains("TEST_LIBCORE_PROCESS_SECRET=secret"sv));
 }
 
+TEST_CASE(spawned_process_exits_with_its_exit_code)
+{
+    Vector<ByteString> arguments { "--exit-with"sv, "7"sv };
+    auto process = MUST(Core::Process::spawn({ .executable = child_path(), .arguments = arguments }));
+    EXPECT_EQ(MUST(process.wait_for_termination()), 7);
+}
+
+TEST_CASE(process_ended_through_its_process_exits_with_code_1)
+{
+    Vector<ByteString> arguments { "--sleep"sv };
+    auto process = MUST(Core::Process::spawn({ .executable = child_path(), .die_with_parent = true, .arguments = arguments }));
+    MUST(process.terminate(Core::Process::TerminationMode::Forceful));
+    EXPECT_EQ(MUST(process.wait_for_termination()), 1);
+}
+
+TEST_CASE(ending_a_process_that_has_exited_succeeds)
+{
+    auto process = MUST(Core::Process::spawn({ .executable = child_path() }));
+    EXPECT_EQ(MUST(process.wait_for_termination()), 0);
+    EXPECT(!process.terminate(Core::Process::TerminationMode::Forceful).is_error());
+}
+
+TEST_CASE(moved_process_keeps_its_handle)
+{
+    Vector<ByteString> arguments { "--exit-with"sv, "4"sv };
+    auto spawned = MUST(Core::Process::spawn({ .executable = child_path(), .arguments = arguments }));
+    auto pid = spawned.pid();
+    auto process = move(spawned);
+    EXPECT(!spawned.handle().is_valid());
+    EXPECT(process.handle().is_valid());
+    EXPECT_EQ(process.pid(), pid);
+    EXPECT_EQ(MUST(process.wait_for_termination()), 4);
+}
+
 TEST_CASE(registered_process_reports_its_exit)
 {
     Core::EventLoop event_loop;

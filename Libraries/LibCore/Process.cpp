@@ -675,6 +675,11 @@ pid_t Process::pid() const
     return m_pid;
 }
 
+ErrorOr<void> Process::terminate(TerminationMode mode) const
+{
+    return System::kill(m_pid, mode == TerminationMode::Graceful ? SIGTERM : SIGKILL);
+}
+
 ErrorOr<int> Process::wait_for_termination() const
 {
     VERIFY(m_pid > 0);
