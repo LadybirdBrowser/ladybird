@@ -144,7 +144,8 @@ void RustUIEvent::set_owner(InterfaceName interface_name, RustInterfaceCell& own
 
 u32 RustUIEvent::which() const
 {
-    VERIFY(m_which);
+    if (!m_which)
+        return Base::which();
     return m_which(m_owner.cell());
 }
 
@@ -220,6 +221,8 @@ void web_bindings_set_mouse_event_owner(RustMouseEvent*, u16 interface_name, Rus
 RustUIEvent* web_bindings_create_rust_ui_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, JSObject* view, i32 detail);
 void web_bindings_set_ui_event_owner(RustUIEvent*, u16 interface_name, RustInterfaceCell* owner, RustUIEvent::Which);
 void web_bindings_ui_event_set_view(RustUIEvent*, JSObject* view);
+DOM::EventTarget* web_bindings_event_related_target(DOM::Event*);
+void web_bindings_event_set_related_target(DOM::Event*, JSObject* related_target);
 void web_bindings_event_set_is_trusted(DOM::Event*, bool is_trusted);
 bool web_bindings_dispatch_event(DOM::EventTarget*, DOM::Event*);
 bool web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(DOM::EventTarget*, DOM::Event*);
@@ -343,6 +346,16 @@ void web_bindings_set_ui_event_owner(RustUIEvent* event, u16 interface_name, Rus
 void web_bindings_ui_event_set_view(RustUIEvent* event, JSObject* view)
 {
     event->set_view(view ? HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(view)) : nullptr);
+}
+
+DOM::EventTarget* web_bindings_event_related_target(DOM::Event* event)
+{
+    return event->related_target().ptr();
+}
+
+void web_bindings_event_set_related_target(DOM::Event* event, JSObject* related_target)
+{
+    event->set_related_target(related_target ? Bindings::impl_from<DOM::EventTarget>(JS::HostABI::object_from_abi(related_target)) : nullptr);
 }
 
 void web_bindings_event_set_is_trusted(DOM::Event* event, bool is_trusted)

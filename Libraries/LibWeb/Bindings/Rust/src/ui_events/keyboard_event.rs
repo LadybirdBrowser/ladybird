@@ -602,7 +602,7 @@ impl KeyboardEvent {
             char_code: init.char_code,
         });
         // SAFETY: The event is the RustUIEvent of the object, whose which attribute is answered by the function.
-        unsafe { object.event.set_ui_event_owner(object, keyboard_event_which) };
+        unsafe { object.event.set_ui_event_owner(object, Some(keyboard_event_which)) };
         object
     }
 
