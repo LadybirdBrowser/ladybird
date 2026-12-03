@@ -623,7 +623,6 @@ EventResult Page::handle_mousecancel()
     return handle_mousecancel(local_traversable());
 }
 
-#if defined(AK_OS_MACOS)
 bool Page::select_word_for_dictionary_lookup(DevicePixelPoint position)
 {
     auto navigable = hosted_focused_navigable();
@@ -631,7 +630,6 @@ bool Page::select_word_for_dictionary_lookup(DevicePixelPoint position)
         return false;
     return navigable->local_root()->event_handler().select_word_for_dictionary_lookup(device_to_css_point(position));
 }
-#endif
 
 UniqueNodeID Page::node_id_at_position(DevicePixelPoint position)
 {
