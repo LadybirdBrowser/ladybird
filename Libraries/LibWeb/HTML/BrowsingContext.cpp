@@ -232,7 +232,8 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
 
     // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
     //     objects list creation steps given document and iframeReferrerPolicy.
-    document->set_internal_ancestor_origin_objects_list(document->internal_ancestor_origin_objects_list_creation_steps(iframe_referrer_policy));
+    document->set_internal_ancestor_origin_objects_list(document->internal_ancestor_origin_objects_list_creation_steps(iframe_referrer_policy, embedder));
+    document->set_internal_ancestor_origin_objects_list_iframe_referrer_policy(iframe_referrer_policy);
 
     // 18. Set document's ancestor origins list to the result of running the ancestor origins list creation steps given document.
     document->set_ancestor_origins_list(document->ancestor_origins_list_creation_steps());

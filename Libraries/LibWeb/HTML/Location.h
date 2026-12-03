@@ -63,6 +63,8 @@ public:
     WebIDL::ExceptionOr<void> reload() const;
     WebIDL::ExceptionOr<void> assign(Utf16String const& url);
 
+    WebIDL::ExceptionOr<GC::Ref<DOMStringList>> ancestor_origins() const;
+
 private:
     explicit Location(Window&);
     explicit Location(RemoteWindow&);
@@ -78,6 +80,9 @@ private:
     WebIDL::ExceptionOr<void> navigate(URL::URL, NavigationHistoryBehavior = NavigationHistoryBehavior::Auto);
 
     Variant<GC::Ref<Window>, GC::Ref<RemoteWindow>> m_window;
+
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-location-empty-domstringlist
+    mutable GC::Ptr<DOMStringList> m_empty_dom_string_list;
 };
 
 }

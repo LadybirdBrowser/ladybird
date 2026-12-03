@@ -2120,6 +2120,7 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
         .opener_policy = coop,
         .embedder_policy = navigable->active_document().embedder_policy(),
         .final_sandboxing_flag_set = navigable->active_document().active_sandboxing_flag_set(),
+        .iframe_element_referrer_policy = parameters.iframe_element_referrer_policy,
         .environment_id = parameters.environment_id,
         .document_id = *parameters.document_id,
     };

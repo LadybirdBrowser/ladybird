@@ -1194,6 +1194,7 @@ ReplicatedNavigableState LocalNavigable::replicated_state() const
         .active_document_url = m_active_document->url(),
         .active_document_origin = m_active_document->origin(),
         .active_document_sandboxing_flag_set = m_active_document->active_sandboxing_flag_set(),
+        .active_document_iframe_referrer_policy = m_active_document->internal_ancestor_origin_objects_list_iframe_referrer_policy(),
         .active_document_is_fully_active = m_active_document->is_fully_active(),
         .active_window_has_sticky_activation = active_window_has_sticky_activation(),
         .top_level_creation_url = settings.top_level_creation_url.value(),
@@ -1825,6 +1826,11 @@ URL::URL DocumentToCreate::url() const
 CrossProcessId DocumentToCreate::id() const
 {
     return *m_navigation_params->document_id;
+}
+
+ReferrerPolicy::ReferrerPolicy DocumentToCreate::iframe_element_referrer_policy() const
+{
+    return m_navigation_params->iframe_element_referrer_policy;
 }
 
 // AD-HOC: The UI process learns the id before the document is created. A window reused from the initial about:blank
@@ -3185,6 +3191,7 @@ void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable> navigable, His
             .user_involvement = user_involvement,
             .environment_id = pending_document ? Optional<Web::HTML::EnvironmentId> { pending_document->environment_id() } : Optional<Web::HTML::EnvironmentId> {},
             .document_id = pending_document ? Optional<CrossProcessId> { pending_document->id() } : Optional<CrossProcessId> {},
+            .iframe_element_referrer_policy = pending_document ? pending_document->iframe_element_referrer_policy() : ReferrerPolicy::ReferrerPolicy::EmptyString,
         },
         {
             .pending_document = pending_document,

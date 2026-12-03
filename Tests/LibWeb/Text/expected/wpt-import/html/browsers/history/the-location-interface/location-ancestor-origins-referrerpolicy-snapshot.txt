@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	location.ancestorOrigins snapshot timing of referrerpolicy
+Pass	location.ancestorOrigins snapshot timing of referrerpolicy 1

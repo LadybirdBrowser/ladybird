@@ -1,0 +1,9 @@
+top: []
+same-origin frame: ["this page"]
+frame with no-referrer: ["null"]
+cross-site frame: ["this page"]
+frame nested in the cross-site frame: ["the cross-site frame","this page"]
+Cross-site frame is in another process: true
+cross-origin access: SecurityError
+removed frame: []
+removed frame returns the same list again: true

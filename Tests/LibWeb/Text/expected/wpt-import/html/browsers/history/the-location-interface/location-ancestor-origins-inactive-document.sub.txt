@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	location.ancestorOrigins returns empty list after iframe is removed and referenced Location's relevant document is null
+Pass	location.ancestorOrigins returns empty list when iframe navigated away and referenced Location's relevant document is null

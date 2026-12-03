@@ -18,6 +18,7 @@ ErrorOr<void> IPC::encode(Encoder& encoder, Web::FinalizeCrossDocumentNavigation
     TRY(encoder.encode(parameters.user_involvement));
     TRY(encoder.encode(parameters.environment_id));
     TRY(encoder.encode(parameters.document_id));
+    TRY(encoder.encode(parameters.iframe_element_referrer_policy));
     return {};
 }
 
@@ -32,6 +33,7 @@ ErrorOr<Web::FinalizeCrossDocumentNavigationHistoryOperationParameters> IPC::dec
         .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
         .environment_id = TRY(decoder.decode<Optional<Web::HTML::EnvironmentId>>()),
         .document_id = TRY(decoder.decode<Optional<Web::HTML::CrossProcessId>>()),
+        .iframe_element_referrer_policy = TRY(decoder.decode<Web::ReferrerPolicy::ReferrerPolicy>()),
     };
 }
 

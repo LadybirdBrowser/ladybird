@@ -110,6 +110,7 @@ Optional<NavigationLoader::ResponseDocument> NavigationLoader::response_document
         .opener_policy = fetched_navigation_params.opener_policy,
         .embedder_policy = fetched_navigation_params.policy_container.embedder_policy,
         .final_sandboxing_flag_set = fetched_navigation_params.final_sandboxing_flag_set,
+        .iframe_element_referrer_policy = fetched_navigation_params.iframe_element_referrer_policy,
         .environment_id = fetched_navigation_params.reserved_environment.has_value() ? Optional<Web::HTML::EnvironmentId> { fetched_navigation_params.reserved_environment->id } : Optional<Web::HTML::EnvironmentId> {},
         .document_id = {},
         .permissions_policy = fetched_navigation_params.permissions_policy,
