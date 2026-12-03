@@ -14,6 +14,12 @@
 
 namespace Web::HTML {
 
+// https://html.spec.whatwg.org/multipage/interaction.html#focusoptions
+struct FocusOptions {
+    bool prevent_scroll { false };
+    Optional<bool> focus_visible {};
+};
+
 template<typename ElementBase>
 class HTMLOrSVGOrMathMLElement {
 public:
@@ -23,7 +29,7 @@ public:
     Utf16String const& nonce() const;
     void set_nonce(Utf16View nonce);
 
-    void focus(Bindings::FocusOptions const& = {});
+    void focus(FocusOptions const& = {});
     void blur();
 
 protected:

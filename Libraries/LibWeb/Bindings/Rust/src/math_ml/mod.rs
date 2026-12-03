@@ -7,3 +7,4 @@
 //! MathML Core, https://w3c.github.io/mathml-core/
 
 pub(crate) mod math_ml_anchor_element;
+pub(crate) mod math_ml_element;

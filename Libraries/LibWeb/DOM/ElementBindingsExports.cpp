@@ -7,6 +7,8 @@
 #include <AK/Utf16String.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/RustSerialization.h>
+#include <LibWeb/CSS/CSSStyleProperties.h>
+#include <LibWeb/CSS/StylePropertyMap.h>
 #include <LibWeb/CSS/StylePropertyMapReadOnly.h>
 #include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Element.h>
@@ -14,7 +16,12 @@
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/Geometry/DOMRectList.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
+#include <LibWeb/HTML/ElementInternals.h>
 #include <LibWeb/HTML/HTMLElement.h>
+#include <LibWeb/MathML/MathMLElement.h>
+#include <LibWeb/SVG/SVGAnimatedString.h>
+#include <LibWeb/SVG/SVGElement.h>
+#include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 // NB: The engine functions that the Rust bindings of the members of Element and HTMLElement that query the layout
@@ -70,6 +77,33 @@ enum class CheckVisibilityFlag : u8 {
     VisibilityProperty = 1 << 4,
 };
 
+// The objects of an HTML, SVG or MathML element that web_html_or_svg_element_object() reads.
+enum class HTMLOrSVGObject : u8 {
+    Dataset,
+    Style,
+    AttributeStyleMap,
+    SVGClassName,
+    OwnerSVGElement,
+    ViewportElement,
+};
+
+// The focus steps of an HTML, SVG or MathML element that web_html_or_svg_element_focus() runs.
+enum class FocusSteps : u8 {
+    Focus,
+    Blur,
+};
+
+// NB: Runs the callback with the element as the element class that includes the HTMLOrSVGOrMathMLElement mixin.
+template<typename Callback>
+static decltype(auto) visit_html_or_svg_or_mathml_element(Element& element, Callback callback)
+{
+    if (auto* html_element = as_if<HTML::HTMLElement>(element))
+        return callback(*html_element);
+    if (auto* svg_element = as_if<SVG::SVGElement>(element))
+        return callback(*svg_element);
+    return callback(as<MathML::MathMLElement>(element));
+}
+
 static JSCompletion completion_of(JS::VM& vm, WebIDL::ExceptionOr<JS::Value> result)
 {
     return Bindings::completion_to_abi(*vm.current_realm(), move(result));
@@ -108,6 +142,13 @@ JSCompletion web_dom_element_attach_shadow(Element*, u8 mode, bool delegates_foc
 JSCompletion web_dom_element_pointer_capture(Element*, PointerCapture, i32 pointer_id, bool* result);
 WebIDL::Promise* web_dom_element_request_pointer_lock(Element*, bool unadjusted_movement);
 void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
+void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
+FlatPtr web_html_or_svg_element_nonce(Element*);
+void web_html_or_svg_element_set_nonce(Element*, FlatPtr);
+i32 web_dom_element_tab_index(Element*);
+void web_dom_element_set_tab_index(Element*, i32);
+void web_html_or_svg_element_focus(Element*, FocusSteps, bool prevent_scroll, bool has_focus_visible, bool focus_visible);
+JSCompletion web_html_element_attach_internals(HTML::HTMLElement*, HTML::ElementInternals** result);
 
 double web_dom_element_metric(Element* element, ElementMetric metric)
 {
@@ -309,6 +350,68 @@ void web_dom_element_request_fullscreen(Element* element, WebIDL::Promise* promi
     if (!promise)
         return element->webkit_request_fullscreen();
     element->request_fullscreen(promise);
+}
+
+void* web_html_or_svg_element_object(Element* element, HTMLOrSVGObject which)
+{
+    switch (which) {
+    case HTMLOrSVGObject::Dataset:
+        return visit_html_or_svg_or_mathml_element(*element, [](auto& element) { return element.dataset().ptr(); });
+    case HTMLOrSVGObject::Style:
+        return &element->style()->ensure_owner();
+    case HTMLOrSVGObject::AttributeStyleMap:
+        return element->attribute_style_map().ptr();
+    case HTMLOrSVGObject::SVGClassName:
+        return as<SVG::SVGElement>(*element).class_name().ptr();
+    case HTMLOrSVGObject::OwnerSVGElement:
+        return static_cast<Element*>(as<SVG::SVGElement>(*element).owner_svg_element().ptr());
+    case HTMLOrSVGObject::ViewportElement:
+        return static_cast<Element*>(as<SVG::SVGElement>(*element).viewport_element().ptr());
+    }
+    VERIFY_NOT_REACHED();
+}
+
+FlatPtr web_html_or_svg_element_nonce(Element* element)
+{
+    return visit_html_or_svg_or_mathml_element(*element, [](auto& element) { return element.nonce().to_raw_leaked(); });
+}
+
+void web_html_or_svg_element_set_nonce(Element* element, FlatPtr nonce)
+{
+    visit_html_or_svg_or_mathml_element(*element, [&](auto& element) { element.set_nonce(Utf16String::from_raw(nonce)); });
+}
+
+i32 web_dom_element_tab_index(Element* element)
+{
+    return element->tab_index();
+}
+
+void web_dom_element_set_tab_index(Element* element, i32 tab_index)
+{
+    element->set_tab_index(tab_index);
+}
+
+void web_html_or_svg_element_focus(Element* element, FocusSteps steps, bool prevent_scroll, bool has_focus_visible, bool focus_visible)
+{
+    visit_html_or_svg_or_mathml_element(*element, [&](auto& element) {
+        if (steps == FocusSteps::Blur)
+            return element.blur();
+        HTML::FocusOptions options;
+        options.prevent_scroll = prevent_scroll;
+        if (has_focus_visible)
+            options.focus_visible = focus_visible;
+        element.focus(options);
+    });
+}
+
+JSCompletion web_html_element_attach_internals(HTML::HTMLElement* element, HTML::ElementInternals** result)
+{
+    *result = nullptr;
+    auto internals = element->attach_internals();
+    if (internals.is_exception())
+        return completion_of(element->vm(), internals.release_error());
+    *result = internals.release_value().ptr();
+    return completion_of(element->vm(), JS::js_undefined());
 }
 }
 

@@ -10,6 +10,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libjs_rust::api::RawNativeFunctionResult;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, HTMLElementBooleanMember, HTMLElementStringMember, Hidden, HiddenValue,
     InvalidContentEditableValue, OuterTextException, PopoverException,
@@ -18,9 +19,18 @@ use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::{DomNode, check_validity, dom_exception};
+use crate::bindings::dom_node::{DomNode, check_validity, dom_exception, wrapped_cpp_object};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::element::{ElementMetric, element_long_metric};
+pub(crate) use crate::html::html_or_svg_or_math_ml_element::{
+    attribute_style_map, blur, dataset, focus, nonce, set_nonce, set_tab_index, style, tab_index,
+};
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#focusoptions
+pub(crate) struct FocusOptions {
+    pub(crate) focus_visible: Option<bool>,
+    pub(crate) prevent_scroll: bool,
+}
 
 /// https://html.spec.whatwg.org/multipage/dom.html#showpopoveroptions
 pub(crate) struct ShowPopoverOptions {
@@ -359,4 +369,17 @@ pub(crate) fn set_outer_text(this: &DomNode, _: &mut CallContext, value: Utf16St
         )),
         Err(OuterTextException::Replace(validity)) => check_validity(validity),
     }
+}
+
+unsafe extern "C" {
+    fn web_html_element_attach_internals(element: *mut c_void, result: *mut *mut c_void) -> RawNativeFunctionResult;
+}
+
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-attachinternals
+pub(crate) fn attach_internals(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    let mut internals = core::ptr::null_mut();
+    // SAFETY: The node is a live HTML element.
+    unsafe { web_html_element_attach_internals(this.as_ptr(), &raw mut internals) }.into_completion()?;
+    // SAFETY: LibWeb wrote a live ElementInternals where the call completed normally.
+    Ok(unsafe { wrapped_cpp_object(cx, internals) }.expect("attachInternals() returns an ElementInternals"))
 }
