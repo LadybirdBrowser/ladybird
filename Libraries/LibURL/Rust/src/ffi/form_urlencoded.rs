@@ -20,36 +20,7 @@ pub struct FfiFormTuple {
     pub value: RustUrlInput,
 }
 
-pub type FfiFormTupleFn = unsafe extern "C" fn(*mut c_void, RustUrlByteSlice, RustUrlByteSlice);
 pub type FfiStringResultFn = unsafe extern "C" fn(*mut c_void, RustUrlByteSlice);
-
-/// # Safety
-/// `input` must borrow its bytes for the duration of this call. `on_tuple` is called once per name-value tuple, in
-/// order, with UTF-8 strings that it borrows for the duration of that call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_url_form_urlencoded_parse(
-    input: RustUrlByteSlice,
-    ctx: *mut c_void,
-    on_tuple: FfiFormTupleFn,
-) {
-    abort_on_panic(|| {
-        let input = if input.data.is_null() {
-            &[][..]
-        } else {
-            unsafe { ak::slice_from_raw_parts(input.data, input.length) }
-        };
-        for (name, value) in form_urlencoded::parse(input) {
-            // SAFETY: on_tuple is a valid function pointer; ctx is caller-provided.
-            unsafe {
-                on_tuple(
-                    ctx,
-                    RustUrlByteSlice::from_str(&name),
-                    RustUrlByteSlice::from_str(&value),
-                )
-            };
-        }
-    })
-}
 
 /// # Safety
 /// `tuples` must point to `tuple_count` tuples whose strings, and `encoding_label`, are borrowed for the duration of
