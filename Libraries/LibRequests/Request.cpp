@@ -31,20 +31,15 @@ static Optional<Core::ImmutableBytes> map_body_file(Core::Handle file, u64 offse
     return payload.release_value();
 }
 
+#if !defined(AK_OS_WINDOWS)
 ErrorOr<NonnullOwnPtr<ReadStream>> ReadStream::create(IPC::File reader)
 {
-#if defined(AK_OS_WINDOWS)
-    auto local_socket = TRY(Core::LocalSocket::adopt(reader.take_socket()));
-    auto notifier = local_socket->notifier();
-    VERIFY(notifier);
-    return adopt_own(*new ReadStream(move(local_socket), notifier.release_nonnull()));
-#else
     auto reader_fd = reader.take_fd();
     auto file = TRY(Core::File::adopt_fd(reader_fd, Core::File::OpenMode::Read));
     auto notifier = Core::Notifier::construct(reader_fd, Core::Notifier::Type::Read);
     return adopt_own(*new ReadStream(move(file), move(notifier)));
-#endif
 }
+#endif
 
 ReadStream::~ReadStream()
 {

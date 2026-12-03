@@ -7,11 +7,16 @@ set(SOURCES
     CURL.cpp
     DNSStreamCurl.cpp
     Request.cpp
-    RequestPipe.cpp
     Resolver.cpp
     ResourceSubstitutionMap.cpp
     WebSocketImplCurl.cpp
 )
+
+if (WIN32)
+    list(APPEND SOURCES RequestPipeWindows.cpp)
+else()
+    list(APPEND SOURCES RequestPipe.cpp)
+endif()
 
 if (LINUX)
     list(APPEND SOURCES SandboxLinux.cpp)

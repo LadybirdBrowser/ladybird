@@ -10,6 +10,10 @@ set(SOURCES
     WebSocket.cpp
 )
 
+if (WIN32)
+    list(APPEND SOURCES ReadStreamWindows.cpp)
+endif()
+
 set(GENERATED_SOURCES
     ../../Services/RequestServer/RequestClientEndpoint.h
     ../../Services/RequestServer/RequestServerControlClientEndpoint.h

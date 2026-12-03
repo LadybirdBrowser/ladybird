@@ -14,6 +14,10 @@
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
 
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#endif
+
 namespace {
 
 // A client whose RequestServer end of the connection is held, and never read.
@@ -30,6 +34,30 @@ static ConnectedClient connect_client(int client_id)
     auto client = make_ref_counted<Requests::RequestClient>(move(pair.local), client_id);
     return { move(client), move(pair.remote_handle) };
 }
+
+#if defined(AK_OS_WINDOWS)
+static IPC::File response_pipe_holding(StringView body)
+{
+    auto ends = MUST(Core::System::unnamed_pipe(Core::System::PipeDirection::OneWay, 4 * KiB));
+    OVERLAPPED overlapped {};
+    overlapped.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    VERIFY(overlapped.hEvent);
+    VERIFY(WriteFile(ends[1].native(), body.characters_without_null_termination(), static_cast<DWORD>(body.length()), nullptr, &overlapped) || GetLastError() == ERROR_IO_PENDING);
+    DWORD written = 0;
+    VERIFY(GetOverlappedResult(ends[1].native(), &overlapped, &written, TRUE));
+    VERIFY(written == body.length());
+    CloseHandle(overlapped.hEvent);
+    return IPC::File::adopt_handle(move(ends[0]));
+}
+#else
+static IPC::File response_pipe_holding(StringView body)
+{
+    auto body_sockets = MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
+    MUST(Core::System::set_socket_blocking(body_sockets[0].native(), false));
+    MUST(Core::System::send(body_sockets[1].native(), body.bytes(), MSG_NOSIGNAL));
+    return IPC::File::adopt_socket(move(body_sockets[0]));
+}
+#endif
 
 static NonnullRefPtr<Requests::Request> start_request(Requests::RequestClient& client)
 {
@@ -92,14 +120,9 @@ TEST_CASE(a_thread_that_read_a_response_body_can_exit)
             finished = true;
         });
 
-        auto body_sockets = MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
-        MUST(Core::System::set_socket_blocking(body_sockets[0].native(), false));
         auto body = "body"sv;
-        MUST(Core::System::send(body_sockets[1].native(), body.bytes(), MSG_NOSIGNAL));
-        body_sockets[1].close();
-
         auto send = [&](IPC::MessageBuffer message) { MUST(message.transfer_message(*request_server)); };
-        send(MUST(Messages::RequestClient::RequestStarted::static_encode(request->id(), IPC::File::adopt_socket(move(body_sockets[0])))));
+        send(MUST(Messages::RequestClient::RequestStarted::static_encode(request->id(), response_pipe_holding(body))));
         send(MUST(Messages::RequestClient::HeadersBecameAvailable::static_encode(request->id(), URL::about_blank(), Vector<HTTP::Header> {}, 200, Optional<String> {}, Requests::CacheState::NotCached, ByteString {})));
         send(MUST(Messages::RequestClient::RequestFinished::static_encode(request->id(), body.length(), Requests::RequestTimingInfo {}, Optional<Requests::NetworkError> {})));
 
