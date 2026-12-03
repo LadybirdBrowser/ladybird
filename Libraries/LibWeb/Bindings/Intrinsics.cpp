@@ -80,9 +80,10 @@ void Intrinsics::create_legacy_factory_function(JS::Realm& realm, InterfaceObjec
 {
     auto& vm = realm.vm();
 
-    // Legacy factory functions have never had a NativeFunction name, so Function.prototype.toString() renders them as
-    // "function () { [native code] }" and call stacks show them unnamed.
-    auto legacy_factory_function = JS::HostFunction::create_without_own_properties(realm, metadata.constructor_host_class, {});
+    // https://webidl.spec.whatwg.org/#create-a-legacy-factory-function
+    // 4. Let F be CreateBuiltinFunction(steps, length, id, « », realm).
+    // NB: CreateBuiltinFunction() gives F an [[InitialName]] of id, which Function.prototype.toString() has to include.
+    auto legacy_factory_function = JS::HostFunction::create_without_own_properties(realm, metadata.constructor_host_class, Utf16FlyString::from_utf16(metadata.utf16_name));
     legacy_factory_function->define_direct_property(vm.names.length, JS::Value(metadata.function_length), JS::Attribute::Configurable);
     legacy_factory_function->define_direct_property(vm.names.name, JS::PrimitiveString::create(vm, metadata.utf16_name), JS::Attribute::Configurable);
     legacy_factory_function->define_direct_property(vm.names.prototype, &metadata.ensure_interface_prototype_object(realm), 0);
