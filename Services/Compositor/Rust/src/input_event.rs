@@ -25,6 +25,10 @@ pub fn is_keyboard_scroll_key(key: KeyCode, modifiers: u32) -> bool {
     }
 }
 
+pub fn wheel_step_zooms_the_browser(modifiers: KeyModifier, precision: WheelDeltaPrecision) -> bool {
+    !(modifiers & KeyModifier::Mod_PlatformCtrl).is_empty() && precision == WheelDeltaPrecision::Discrete
+}
+
 // Besides its pixel delta, wheel input counts how far the wheel turned in 120ths of a tick, the unit of the legacy
 // wheelDelta. A tick is a wheel notch, or one line on platforms that accelerate the wheel by whole lines. Input that
 // reports only a pixel delta counts its ticks from that: a notch scrolls three 40-pixel lines, and precise input has

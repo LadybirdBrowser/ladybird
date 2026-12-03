@@ -1052,11 +1052,6 @@ void WebContentView::wheelEvent(QWheelEvent* event)
         return;
     }
 
-    if (event->modifiers().testFlag(Qt::ControlModifier) && !wheel_event_scrolls_continuously(*event)) {
-        event->ignore();
-        return;
-    }
-
     // The momentum that remains of a scroll on a touchpad goes on moving the page by a pixel or so for a while after it
     // looks to have stopped, which a screenshot selection does not wait for.
     auto is_momentum_running_out = first_is_one_of(event->phase(), Qt::ScrollMomentum, Qt::ScrollEnd) && event->pixelDelta().manhattanLength() <= 1;

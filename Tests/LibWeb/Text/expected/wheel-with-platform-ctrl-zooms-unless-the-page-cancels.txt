@@ -1,0 +1,5 @@
+the page gets the step as a cancelable wheel event: true
+a step the page cancels neither zooms nor scrolls: true
+a step the page leaves alone zooms in: true
+and scrolls nothing: true
+a step the other way zooms back out: true

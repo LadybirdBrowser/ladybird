@@ -69,6 +69,9 @@ impl ContextState {
         if !self.presents_to_client() {
             return ContextUpdateResult::declined(InputRoutingDecision::ContextNotPresenting);
         }
+        if crate::input_event::wheel_step_zooms_the_browser(event.modifiers, event.wheel_delta_precision) {
+            return ContextUpdateResult::declined(InputRoutingDecision::WheelStepZoomsTheBrowser);
+        }
         self.scroll_fling_controller.note_wheel_event(event, now);
         self.scroll_for_wheel_event(
             event,
