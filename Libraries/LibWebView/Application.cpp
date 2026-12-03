@@ -3306,7 +3306,10 @@ Web::CSS::PreferredColorScheme Application::interface_color_scheme() const
 
 void Application::update_website_color_scheme()
 {
-    auto color_scheme = preferred_color_scheme_for(m_settings->appearance().website_color_scheme);
+    auto const& appearance = m_settings->appearance();
+    auto color_scheme = preferred_color_scheme_for(appearance.website_color_scheme);
+    if (color_scheme == Web::CSS::PreferredColorScheme::Auto)
+        color_scheme = preferred_color_scheme_for(appearance.interface_theme);
     if (color_scheme == m_color_scheme)
         return;
     m_color_scheme = color_scheme;
