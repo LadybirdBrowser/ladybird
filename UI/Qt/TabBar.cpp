@@ -1910,7 +1910,9 @@ QRect TabBar::incoming_drop_layout_rect(int position) const
     auto available_width = (m_available_width > 0 ? m_available_width : width()) - (2 * HORIZONTAL_TAB_END_ROOM);
     auto widest_strip_width = (pinned_count * HORIZONTAL_PINNED_TAB_WIDTH) + (unpinned_count * m_locked_tab_width.value_or(HORIZONTAL_TAB_MAX_WIDTH));
     strip_width = max(strip_width, min(widest_strip_width, available_width));
-    auto unpinned_width = unpinned_count > 0 ? max(0.0, static_cast<qreal>(strip_width - (pinned_count * HORIZONTAL_PINNED_TAB_WIDTH)) / unpinned_count) : 0.0;
+    auto width_for_unpinned_tabs = strip_width - (pinned_count * HORIZONTAL_PINNED_TAB_WIDTH);
+    auto configured_min_width = static_cast<qreal>(horizontal_tab_min_width_from_preset(available_width));
+    qreal unpinned_width = unpinned_count > 0 ? max(configured_min_width, static_cast<qreal>(width_for_unpinned_tabs) / unpinned_count) : 0.0;
 
     auto left = first_tab_rect.left() + HORIZONTAL_TAB_END_ROOM + (min(position, pinned_count) * HORIZONTAL_PINNED_TAB_WIDTH) + (max(0, position - pinned_count) * unpinned_width);
     auto width = position < pinned_count ? HORIZONTAL_PINNED_TAB_WIDTH : unpinned_width;
