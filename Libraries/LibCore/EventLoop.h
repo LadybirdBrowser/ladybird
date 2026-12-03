@@ -89,6 +89,7 @@ public:
 
     // Invokes the specified handler when the process exits
     static void register_process(pid_t pid, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler);
+    static ErrorOr<void> register_process(Process const&, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler);
     static void unregister_process(pid_t pid);
 
     static bool is_running();
