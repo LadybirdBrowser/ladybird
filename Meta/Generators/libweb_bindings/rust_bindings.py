@@ -35,6 +35,7 @@ from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.json_conversions import write_rust_dictionary_json_conversions
 from Generators.libweb_bindings.operations import idl_type_is_json_type
 from Generators.libweb_bindings.operations import operation_is_default_to_json
+from Generators.libweb_bindings.rust_event_handlers import write_rust_event_handler_attributes
 from Generators.libweb_bindings.rust_members import RustAttribute
 from Generators.libweb_bindings.rust_members import RustConstructor
 from Generators.libweb_bindings.rust_members import RustIndexedPropertyGetter
@@ -2854,6 +2855,7 @@ def write_rust_bindings(
     write_rust_serializable_dispatch(out, intrinsics, values)
     write_rust_wrap_for_cpp(out, context, usage)
     write_rust_reflected_attributes(out, context)
+    write_rust_event_handler_attributes(out, context)
 
 
 def write_rust_members_of_cpp_interface(out: TextIO, context: GenerationContext, interface: Interface) -> None:

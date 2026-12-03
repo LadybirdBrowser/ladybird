@@ -75,6 +75,79 @@ pub(crate) fn this_event_target(
     this_is_no_event_target(vm, this_value, identifier, check_type)
 }
 
+/// The Window an attribute or an operation of Window runs on, if the this value is a wrapper of a Window or a
+/// WindowProxy of one, which passes the security check, with the realm of the this value. A nullish this value stands
+/// for the global object of the current realm. https://webidl.spec.whatwg.org/#implementation-check-an-object
+#[inline(always)]
+pub(crate) fn this_window(
+    vm: &Vm,
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<(DomEventTarget, Gc<Realm>)> {
+    match window_of_this_value(vm, identifier, check_type)? {
+        Some(window) => Ok(window),
+        None => this_is_no_window(vm),
+    }
+}
+
+/// As this_window(), but answers None where the this value is neither a wrapper of a Window nor a WindowProxy of one,
+/// for the setter of a [LegacyLenientThis] attribute, which still throws where the security check does.
+#[inline(always)]
+pub(crate) fn window_of_this_value(
+    vm: &Vm,
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<Option<(DomEventTarget, Gc<Realm>)>> {
+    let current_realm = vm.current_realm().expect("a native function runs in a realm");
+    let mut this_value = vm.this_value();
+    if this_value.is_nullish() {
+        this_value = Value::from_object(current_realm.global_object());
+    }
+    if this_value.is_object() {
+        let object = this_value.as_object();
+        if let Some(target) = DomEventTarget::of_wrapper(&object)
+            // SAFETY: The target is live, and the bindings run on the main thread.
+            && unsafe { dom_bindings::event_target_is_window(target.cell()) }
+        {
+            let realm = object.shape().realm();
+            // OPTIMIZATION: The relevant settings object of a Window of the current realm is the current settings
+            //               object, whose origin is same origin-domain with itself, which the security check lets
+            //               through without calling into C++.
+            if realm != current_realm {
+                perform_a_security_check(vm, this_value, identifier, check_type)?;
+            }
+            return Ok(Some((target, realm)));
+        }
+    }
+    window_of_window_proxy(vm, this_value, identifier, check_type)
+}
+
+#[cold]
+#[inline(never)]
+fn window_of_window_proxy(
+    vm: &Vm,
+    this_value: Value,
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<Option<(DomEventTarget, Gc<Realm>)>> {
+    perform_a_security_check(vm, this_value, identifier, check_type)?;
+    if this_value.is_object() {
+        let object = this_value.as_object();
+        // SAFETY: The object is live.
+        let window = unsafe { web_bindings_window_of_window_proxy(object.as_ptr().cast()) };
+        if let Some(window) = NonNull::new(window) {
+            return Ok(Some((DomEventTarget(window), object.shape().realm())));
+        }
+    }
+    Ok(None)
+}
+
+#[cold]
+#[inline(never)]
+fn this_is_no_window(vm: &Vm) -> ThrowCompletionOr<(DomEventTarget, Gc<Realm>)> {
+    vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"Window"])
+}
+
 #[cold]
 #[inline(never)]
 fn this_is_no_event_target(

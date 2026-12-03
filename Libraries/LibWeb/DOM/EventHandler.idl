@@ -95,7 +95,7 @@ interface mixin GlobalEventHandlers {
 };
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#windoweventhandlers
-[ImplementedInBindings] interface mixin WindowEventHandlers {
+interface mixin WindowEventHandlers {
     attribute EventHandler onafterprint;
     attribute EventHandler onbeforeprint;
     attribute OnBeforeUnloadEventHandler onbeforeunload;

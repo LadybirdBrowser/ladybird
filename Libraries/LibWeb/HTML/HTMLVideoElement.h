@@ -77,11 +77,6 @@ public:
     void run_the_video_frame_request_callbacks(HighResolutionTime::DOMHighResTimeStamp now);
     virtual void request_rendering_update_for_video_frame_callbacks() override;
 
-    WebIDL::CallbackType* onenterpictureinpicture();
-    void set_onenterpictureinpicture(WebIDL::CallbackType*);
-    WebIDL::CallbackType* onleavepictureinpicture();
-    void set_onleavepictureinpicture(WebIDL::CallbackType*);
-
 private:
     explicit HTMLVideoElement(DOM::RustMadePrefix);
     virtual void finalize() override;

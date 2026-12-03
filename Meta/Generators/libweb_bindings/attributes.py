@@ -19,6 +19,9 @@ from Generators.libweb_bindings.extended_attributes import wrap_with_extended_at
 from Generators.libweb_bindings.glue_headers import bindings_glue_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.realms import member_realm_expr
+from Generators.libweb_bindings.rust_event_handlers import DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT
+from Generators.libweb_bindings.rust_event_handlers import event_handler_attribute_number
+from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
 from Generators.libweb_bindings.rust_reflection import DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
 from Generators.libweb_bindings.rust_reflection import reflected_attribute_number
@@ -237,6 +240,18 @@ def define_the_attributes(
             number = reflected_attribute_number(interface, attribute, context)
             out.write(f"    {DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT}(&vm, &realm, &object, {number});\n")
             continue
+        if is_event_handler_in_rust(interface, attribute, context):
+            # NB: The Rust bindings implement the event handler IDL attribute, and define it by its number.
+            number = event_handler_attribute_number(interface, attribute, context)
+            out.write(
+                wrap_with_extended_attribute_exposure_checks(
+                    includes,
+                    attribute.extended_attributes,
+                    f"    {DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT}(&vm, &realm, &object, {number});\n",
+                    f"{interface.name}.{attribute.name}",
+                )
+            )
+            continue
         if "FIXME" in attribute.extended_attributes:
             definition = f'    object.define_unimplemented_property("{attribute.name}"_utf16_fly_string);\n'
             out.write(
@@ -363,6 +378,8 @@ def write_attribute_getters(
         if "FIXME" in attribute.extended_attributes or is_member_implemented_in_rust(attribute):
             continue
         if is_reflected_in_rust(interface, attribute, context):
+            continue
+        if is_event_handler_in_rust(interface, attribute, context):
             continue
         write_attribute_getter(out, context, includes, interface, attribute)
 
@@ -544,6 +561,8 @@ def write_attribute_setters(
         if "FIXME" in attribute.extended_attributes or is_member_implemented_in_rust(attribute):
             continue
         if is_reflected_in_rust(interface, attribute, context) or not attribute_has_setter(attribute):
+            continue
+        if is_event_handler_in_rust(interface, attribute, context):
             continue
         write_attribute_setter(out, context, includes, interface, attribute)
 
