@@ -52,6 +52,7 @@ mod entry {
     use std::os::fd::{FromRawFd, RawFd};
     use std::os::unix::net::UnixStream;
 
+    use libhttp_rust::disk_cache::{DiskCache, Mode as DiskCacheMode};
     use libipc_rust::transport::Transport;
 
     use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
@@ -171,8 +172,41 @@ mod entry {
             .map(ResourceSubstitutionMap::file_paths)
             .unwrap_or_default();
 
+        // SAFETY: The caller promises that the bytes are readable.
+        let (http_disk_cache_mode, cache_path) = unsafe {
+            (
+                ffi_options.http_disk_cache_mode.to_string(),
+                ffi_options.cache_path.to_string(),
+            )
+        };
+        let disk_cache_mode = match http_disk_cache_mode.as_str() {
+            "disabled" => None,
+            "enabled" => Some(DiskCacheMode::Normal),
+            "testing" => Some(DiskCacheMode::Testing),
+            _ => return Err("Unrecognized disk cache mode".to_owned()),
+        };
+        let disk_cache = disk_cache_mode.and_then(|mode| {
+            // NB: The cache has nothing to put off until the service runs, which is inside the runtime.
+            let deferred_invoke = |function: Box<dyn FnOnce()>| {
+                tokio::task::spawn_local(async move { function() });
+            };
+            DiskCache::create(mode, std::path::Path::new(&cache_path), deferred_invoke)
+                .inspect_err(|error| ak::warnln!("Unable to create disk cache: {error}"))
+                .ok()
+                .flatten()
+        });
+        let disk_cache_directory = disk_cache
+            .as_ref()
+            .map(|disk_cache| disk_cache.cache_directory().to_string_lossy().into_owned());
+
+        // Alternative services are no longer persisted, so this only holds history.
+        if !cache_path.is_empty() {
+            let _ = std::fs::remove_file(std::path::Path::new(&cache_path).join("alt-svc-cache.txt"));
+        }
+
         let guess_mime_type = ffi_options.guess_mime_type;
         let options = Options {
+            disk_cache,
             certificate_path: (!certificate_path.is_empty())
                 .then(|| CString::new(certificate_path).ok())
                 .flatten(),
@@ -202,7 +236,7 @@ mod entry {
 
         // NB: The sandbox goes in before the runtime starts its threads, since Landlock only confines threads that
         //     start after it is applied.
-        apply_sandbox(ffi_options, &substituted_files, None)?;
+        apply_sandbox(ffi_options, &substituted_files, disk_cache_directory.as_deref())?;
 
         let transport = take_over_transport()?;
         let runtime = tokio::runtime::Builder::new_current_thread()

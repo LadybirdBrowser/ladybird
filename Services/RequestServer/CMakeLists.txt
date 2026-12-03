@@ -40,6 +40,11 @@ import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME requestserver_service
     ENVIRONMENT "PYTHON=${Python3_EXECUTABLE}")
 # The crate calls into the C++ that the URL parser of liburl_rust leans on.
 target_link_libraries(requestserver_service INTERFACE LibURL LibUnicode LibRegex CURL::libcurl)
+if (CMAKE_VERSION VERSION_GREATER_EQUAL 4.3.1)
+    target_link_libraries(requestserver_service INTERFACE SQLite3::SQLite3)
+else()
+    target_link_libraries(requestserver_service INTERFACE SQLite::SQLite3)
+endif()
 
 add_executable(RequestServer main.cpp)
 if (LINUX)
