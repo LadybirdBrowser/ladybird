@@ -1,0 +1,18 @@
+In automatic table layout, Ladybird now takes only min-width as the
+outer min-content width of a table-column or table-column-group. Its
+width still gives the column’s outer max-content width and makes it
+constrained. css-tables-3 makes the outer min-content width max(min-
+width, width), which fixed table layout still uses.
+
+Blink’s TableTypes::CreateColumn() keeps a column’s min-width as its
+min inline size and its width, raised to its min-width, as the inline
+size that constrains it. Gecko’s GetISizeInfo() in
+BasicTableLayoutStrategy.cpp starts a column at a minimum of 0 and a
+preferred width of its width. WebKit’s AutoTableLayout::recalcColumn()
+raises only the column’s maxLogicalWidth to a col’s fixed width.
+
+Run in Chrome 158.0.8127.89, Firefox 151.0 and WebKit 26.5 with
+engine-compare.mjs, on table-col-width-is-not-a-minimum.html: all three
+keep the 400px auto-layout tables at 400px, and widen a 100px
+fixed-layout table to hold two 100px cols. Only WebKit ignores a col
+min-width in auto layout.
