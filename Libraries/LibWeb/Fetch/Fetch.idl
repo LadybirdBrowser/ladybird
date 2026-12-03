@@ -1,4 +1,6 @@
 // https://fetch.spec.whatwg.org/#fetch-method
 partial interface mixin WindowOrWorkerGlobalScope {
-    [NewObject, ImplementedInBindings] Promise<Response> fetch(RequestInfo input, optional RequestInit init = {});
+    // NB: The arguments are a RequestInfo and an optional RequestInit, which Bindings/Rust/src/fetch/request.rs
+    //     converts, as a global interface has no Rust members.
+    [NewObject, ImplementedInBindings] Promise<Response> fetch(any input, optional any init);
 };

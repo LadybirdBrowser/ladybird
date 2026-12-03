@@ -1,11 +1,11 @@
 // https://fetch.spec.whatwg.org/#response-class
-[Exposed=(Window,Worker)]
+[Exposed=(Window,Worker), ImplementedIn=Rust]
 interface Response {
     constructor(optional BodyInit? body = null, optional ResponseInit init = {});
 
     [NewObject] static Response error();
     [NewObject] static Response redirect(USVString url, optional unsigned short status = 302);
-    [NeedsCallerRealm, NewObject] static Response json(any data, optional ResponseInit init = {});
+    [NewObject, ImplementedAs=json_response] static Response json(any data, optional ResponseInit init = {});
 
     readonly attribute ResponseType type;
 
@@ -13,7 +13,9 @@ interface Response {
     readonly attribute boolean redirected;
     readonly attribute unsigned short status;
     readonly attribute boolean ok;
-    readonly attribute ByteString statusText;
+    // NB: The status message holds the UTF-8 encoding of the statusText of a ResponseInit, which this decodes again, so
+    //     it is a DOMString here.
+    readonly attribute DOMString statusText;
     [SameObject] readonly attribute Headers headers;
 
     [NewObject] Response clone();

@@ -25,6 +25,13 @@ unsafe extern "C" {
         values: *mut c_void,
         on_value: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
     );
+    fn web_fetch_header_list_take(header_list: *mut c_void) -> *mut c_void;
+    fn web_fetch_header_list_for_each(
+        header_list: *mut c_void,
+        context: *mut c_void,
+        on_header: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, u8>) -> bool,
+    ) -> bool;
+    fn web_fetch_header_list_clear(header_list: *mut c_void);
     fn web_fetch_header_list_append(header_list: *mut c_void, name: ak::Span<'_, u8>, value: ak::Span<'_, u8>);
     fn web_fetch_header_list_delete(header_list: *mut c_void, name: ak::Span<'_, u8>);
     fn web_fetch_header_list_set(header_list: *mut c_void, name: ak::Span<'_, u8>, value: ak::Span<'_, u8>);
@@ -118,6 +125,34 @@ impl CppHeaderList {
     pub(crate) fn set(&self, name: &[u8], value: &[u8]) {
         // SAFETY: This holds a reference to the header list, and the name and the value are lent for the call.
         unsafe { web_fetch_header_list_set(self.as_ptr(), ak::Span::new(name), ak::Span::new(value)) };
+    }
+
+    /// A new header list with the headers of this header list, which this empties.
+    pub(crate) fn take(&self) -> Self {
+        // SAFETY: This holds a reference to the header list, and LibWeb hands over a reference to the new one.
+        unsafe { Self::adopt(web_fetch_header_list_take(self.as_ptr())) }
+    }
+
+    /// Empties the header list.
+    pub(crate) fn clear(&self) {
+        // SAFETY: This holds a reference to the header list.
+        unsafe { web_fetch_header_list_clear(self.as_ptr()) };
+    }
+
+    /// Calls the callback with the name and the value of each header, in order, until it returns false.
+    pub(crate) fn for_each<F: FnMut(&[u8], &[u8]) -> bool>(&self, mut callback: F) {
+        unsafe extern "C" fn trampoline<F: FnMut(&[u8], &[u8]) -> bool>(
+            context: *mut c_void,
+            name: ak::Span<'_, u8>,
+            value: ak::Span<'_, u8>,
+        ) -> bool {
+            // SAFETY: context is the callback of the caller, and LibWeb lends the name and the value for the call.
+            unsafe { (*context.cast::<F>())(name.as_slice(), value.as_slice()) }
+        }
+        // SAFETY: This holds a reference to the header list, and the callback outlives the call.
+        unsafe {
+            web_fetch_header_list_for_each(self.as_ptr(), (&raw mut callback).cast(), trampoline::<F>);
+        }
     }
 
     /// https://fetch.spec.whatwg.org/#concept-header-list-sort-and-combine

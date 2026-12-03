@@ -8,14 +8,14 @@
 //! Headers, https://fetch.spec.whatwg.org/#headers-class
 
 use core::cell::Cell;
-use core::ffi::c_void;
 use core::ops::Deref;
 
+use ak::{Utf16String, Utf16StringUnits};
 use libhttp_rust::http::{is_header_name, is_header_value, normalize_header_value};
-use libjs_rust::api::{Gc, Object, RawNativeFunctionResult, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Object, Trace, Vm};
 
 use crate::bindings::conversions::ByteString;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, implementation_of};
+use crate::bindings::interface::{Ref, Wrappable, allocate, implementation_of};
 use crate::bindings::iterable::{IterationKind, PairIterable};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
@@ -61,6 +61,15 @@ pub(crate) enum ByteStringSequenceSequenceOrByteStringByteStringRecord {
     Record(Vec<(ByteString, ByteString)>),
 }
 
+/// https://infra.spec.whatwg.org/#isomorphic-encode
+pub(crate) fn isomorphic_encode(string: &Utf16String) -> Vec<u8> {
+    // NB: The strings this encodes are types of bodies, whose code points are all at most U+00FF.
+    match string.as_units() {
+        Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => bytes.to_vec(),
+        Utf16StringUnits::Utf16(code_units) => code_units.iter().map(|&code_unit| code_unit as u8).collect(),
+    }
+}
+
 // https://fetch.spec.whatwg.org/#typedefdef-headersinit
 pub(crate) type HeadersInit = ByteStringSequenceSequenceOrByteStringByteStringRecord;
 
@@ -76,7 +85,7 @@ pub(crate) enum Guard {
 }
 
 impl Guard {
-    fn from_abi(guard: u8) -> Self {
+    pub(crate) fn from_abi(guard: u8) -> Self {
         match guard {
             0 => Self::Immutable,
             1 => Self::Request,
@@ -105,6 +114,28 @@ pub(crate) struct Headers {
 impl Wrappable for Headers {}
 
 impl Headers {
+    /// A new Headers object whose header list is the header list and whose guard is the guard.
+    pub(crate) fn create(vm: &Vm, header_list: CppHeaderList, guard: Guard) -> Ref<Self> {
+        allocate(vm, |_| Self {
+            header_list,
+            guard: Cell::new(guard),
+        })
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-headers-header-list
+    pub(crate) fn header_list(&self) -> &CppHeaderList {
+        &self.header_list
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-headers-guard
+    pub(crate) fn guard(&self) -> Guard {
+        self.guard.get()
+    }
+
+    pub(crate) fn set_guard(&self, guard: Guard) {
+        self.guard.set(guard);
+    }
+
     // https://fetch.spec.whatwg.org/#dom-headers
     pub(crate) fn construct(_: &mut CallContext, init: Option<HeadersInit>) -> WebIdlResult<Self> {
         // The new Headers(init) constructor steps are:
@@ -307,7 +338,7 @@ impl Headers {
     }
 
     // https://fetch.spec.whatwg.org/#concept-headers-fill
-    fn fill(&self, object: HeadersInit) -> WebIdlResult<()> {
+    pub(crate) fn fill(&self, object: HeadersInit) -> WebIdlResult<()> {
         // To fill a Headers object headers with a given object object, run these steps:
         match object {
             // 1. If object is a sequence, then for each header of object:
@@ -362,97 +393,4 @@ impl PairIterable for Headers {
             .map(|(name, value)| (ByteString::from_bytes(name), ByteString::from_bytes(value)))
             .collect::<Vec<_>>()
     }
-}
-
-/// A new Headers object whose header list is the header list, which LibWeb hands over a reference to, and whose guard
-/// is the guard.
-///
-/// # Safety
-///
-/// `header_list` must be a header list that LibWeb hands over a reference to.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_fetch_headers_create(vm: &Vm, header_list: *mut c_void, guard: u8) -> *mut c_void {
-    // SAFETY: The caller hands over a reference to the header list.
-    let header_list = unsafe { CppHeaderList::adopt(header_list) };
-    cell_into_abi(allocate(vm, |_| Headers {
-        header_list,
-        guard: Cell::new(Guard::from_abi(guard)),
-    }))
-}
-
-/// The header list of the Headers object, which C++ takes a reference to.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_fetch_headers_header_list(headers: &InterfaceCell) -> *mut c_void {
-    headers.object::<Headers>().header_list.as_ptr()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_fetch_headers_guard(headers: &InterfaceCell) -> u8 {
-    headers.object::<Headers>().guard.get() as u8
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_fetch_headers_set_guard(headers: &InterfaceCell, guard: u8) {
-    headers.object::<Headers>().guard.set(Guard::from_abi(guard));
-}
-
-/// Appends the header to the Headers object, https://fetch.spec.whatwg.org/#concept-headers-append, or throws what that
-/// throws in the realm.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_fetch_headers_append(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    headers: &InterfaceCell,
-    name: ak::Span<'_, u8>,
-    value: ak::Span<'_, u8>,
-) -> RawNativeFunctionResult {
-    let cx = CallContext::new(vm, realm);
-    let result = headers
-        .object::<Headers>()
-        .append_header(name.as_slice(), value.as_slice());
-    RawNativeFunctionResult::from_completion(
-        result
-            .map(|()| Value::UNDEFINED)
-            .map_err(|exception| exception.throw(&cx)),
-    )
-}
-
-/// One member of a HeadersInit that C++ converted: a header if `is_pair`, and a sequence whose size is not 2 otherwise.
-#[repr(C)]
-pub struct FfiHeadersInitEntry<'a> {
-    name: ak::Span<'a, u8>,
-    value: ak::Span<'a, u8>,
-    is_pair: bool,
-}
-
-/// Fills the Headers object with the HeadersInit that C++ converted, https://fetch.spec.whatwg.org/#concept-headers-fill,
-/// or throws what that throws in the realm.
-///
-/// # Safety
-///
-/// `entries` must point to `count` entries, whose bytes are lent for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_fetch_headers_fill(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    headers: &InterfaceCell,
-    entries: *const FfiHeadersInitEntry<'_>,
-    count: usize,
-) -> RawNativeFunctionResult {
-    let cx = CallContext::new(vm, realm);
-    let headers = headers.object::<Headers>();
-    // SAFETY: The caller passes `count` entries.
-    let entries = unsafe { ak::slice_from_raw_parts(entries, count) };
-    let result = entries.iter().try_for_each(|entry| {
-        // NB: A record converts to entries that are all pairs, so this is the sequence branch of the fill steps.
-        if !entry.is_pair {
-            return Err(Exception::type_error("Array must contain header key/value pair"));
-        }
-        headers.append_header(entry.name.as_slice(), entry.value.as_slice())
-    });
-    RawNativeFunctionResult::from_completion(
-        result
-            .map(|()| Value::UNDEFINED)
-            .map_err(|exception| exception.throw(&cx)),
-    )
 }

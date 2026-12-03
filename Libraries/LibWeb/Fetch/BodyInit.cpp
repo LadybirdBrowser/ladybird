@@ -29,6 +29,8 @@ struct BodyInitABI {
         FormData,
         URLSearchParams,
         String,
+        ReadableStream,
+        BufferSource,
     };
 
     Kind kind;
@@ -39,7 +41,7 @@ struct BodyInitABI {
 
 extern "C" {
 
-// Called by Bindings/Rust/src/fetch/body_init.rs.
+// Called by Bindings/Rust/src/fetch/body_init.rs, which checks a ReadableStream before it extracts it.
 Infrastructure::Body* web_fetch_safely_extract_body(void* realm, BodyInitABI const*, FlatPtr* out_type);
 
 // Defined in Bindings/Rust/src/html/form_submission.rs.
@@ -221,6 +223,10 @@ Infrastructure::Body* web_fetch_safely_extract_body(void* realm, BodyInitABI con
             return GC::Ref { *static_cast<DOMURL::URLSearchParams*>(object->cell) };
         case BodyInitABI::Kind::String:
             return Utf16String::from_raw(object->string);
+        case BodyInitABI::Kind::ReadableStream:
+            return GC::Ref { *static_cast<Streams::ReadableStream*>(object->cell) };
+        case BodyInitABI::Kind::BufferSource:
+            return WebIDL::BufferSource::from_object(*static_cast<JS::Object*>(object->cell)).downcast<BodyInitOrReadableBytes>();
         }
         VERIFY_NOT_REACHED();
     }();

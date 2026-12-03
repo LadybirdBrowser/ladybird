@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2022-2023, Linus Groh <linusg@serenityos.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
@@ -10,11 +11,12 @@
 #include <LibFetch/Fetch/Fetching/RefCountedFlag.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/PromiseCapability.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/AbortSignal.h>
-#include <LibWeb/Fetch/FetchMethod.h>
+#include <LibWeb/Fetch/BindingsGlue.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -31,6 +33,16 @@
 #include <LibWeb/WebIDL/Promise.h>
 
 namespace Web::Fetch {
+
+extern "C" {
+// Defined in Bindings/Rust/src/fetch/request.rs.
+WebIDL::Promise* web_rust_fetch_fetch(JSVM*, void* realm, JSValue input, JSValue init);
+
+// Called by Bindings/Rust/src/fetch/request.rs.
+void web_fetch_fetch(void* realm, WebIDL::Promise*, Request*);
+}
+
+static void abort_fetch(WebIDL::Promise const&, GC::Ref<Request>, GC::Ptr<Response>, JS::Value error);
 
 struct ResponseObjectHolder final : public JS::Cell {
     GC_CELL(ResponseObjectHolder, JS::Cell);
@@ -70,26 +82,10 @@ static JS::Value deserialize_serialized_abort_reason(JS::Realm& realm, Infrastru
 }
 
 // https://fetch.spec.whatwg.org/#dom-global-fetch
-GC::Ref<WebIDL::Promise> fetch(JS::Realm& realm, RequestInfo const& input, Bindings::RequestInit const& init)
+// NB: These are steps 3 and onward, which Bindings/Rust/src/fetch/request.rs runs once it has created p and
+//     requestObject in relevantRealm.
+static void fetch(JS::Realm& realm, GC::Ref<WebIDL::Promise> promise_capability, GC::Ref<Request> request_object)
 {
-    // NB: The bindings pass this's relevant realm.
-    // INTEROP: The spec creates p and requestObject in the current realm. We create them in this's relevant realm, so
-    //          that the request gets this's relevant settings object as its client. When fetch() comes from a removed
-    //          iframe, the global of the current realm runs no more tasks, so the fetch would never finish. Other
-    //          engines finish it.
-
-    // 1. Let p be a new promise.
-    auto promise_capability = WebIDL::create_promise(realm);
-
-    // 2. Let requestObject be the result of invoking the initial value of Request as constructor with input and init
-    //    as arguments. If this throws an exception, reject p with it and return p.
-    auto exception_or_request_object = Request::create_with_settings(HTML::principal_realm_settings_object(realm), input, init);
-    if (exception_or_request_object.is_exception()) {
-        WebIDL::reject_promise_with_exception(promise_capability, exception_or_request_object.release_error());
-        return promise_capability;
-    }
-    auto request_object = exception_or_request_object.release_value();
-
     // 3. Let request be requestObject’s request.
     auto request = request_object->request();
 
@@ -99,7 +95,7 @@ GC::Ref<WebIDL::Promise> fetch(JS::Realm& realm, RequestInfo const& input, Bindi
         abort_fetch(*promise_capability, request_object, nullptr, request_object->signal()->reason());
 
         // 2. Return p.
-        return promise_capability;
+        return;
     }
 
     // 5. Let globalObject be request’s client’s global object.
@@ -170,7 +166,7 @@ GC::Ref<WebIDL::Promise> fetch(JS::Realm& realm, RequestInfo const& input, Bindi
     fetch_algorithms_input.process_response = process_response;
     // AD-HOC: Request holds its body's source and length, and requestObject its stream, which fetching reads. Its
     //         reader is acquired here, not when fetching reads the stream, so that script cannot lock the stream first.
-    if (auto body = request_object->body_impl())
+    if (auto body = request_object->body())
         fetch_algorithms_input.request_body_reader = Infrastructure::FetchAlgorithms::RequestBodyReader { *body, MUST(body->stream()->get_a_reader()) };
     controller_holder->set_controller(Fetching::fetch(realm, request, Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))));
 
@@ -195,12 +191,16 @@ GC::Ref<WebIDL::Promise> fetch(JS::Realm& realm, RequestInfo const& input, Bindi
     }));
 
     // 13. Return p.
-    return promise_capability;
+}
+
+void web_fetch_fetch(void* realm, WebIDL::Promise* promise, Request* request_object)
+{
+    fetch(*static_cast<JS::Realm*>(realm), *promise, *request_object);
 }
 
 // https://fetch.spec.whatwg.org/#abort-fetch
 // NB: request is given as the Request object holding its body's stream.
-void abort_fetch(WebIDL::Promise const& promise, GC::Ref<Request> request_object, GC::Ptr<Response> response_object, JS::Value error)
+static void abort_fetch(WebIDL::Promise const& promise, GC::Ref<Request> request_object, GC::Ptr<Response> response_object, JS::Value error)
 {
     dbgln_if(WEB_FETCH_DEBUG, "Fetch: Aborting fetch with: request @ {}, error = {}", request_object->request().ptr(), error);
 
@@ -209,7 +209,7 @@ void abort_fetch(WebIDL::Promise const& promise, GC::Ref<Request> request_object
     WebIDL::reject_promise(promise, error);
 
     // 2. If request’s body is non-null and is readable, then cancel request’s body with error.
-    if (auto body = request_object->body_impl(); body && body->stream()->is_readable()) {
+    if (auto body = request_object->body(); body && body->stream()->is_readable()) {
         // NOTE: Cancel here is different than the cancel method of stream and refers to https://streams.spec.whatwg.org/#readablestream-cancel
         body->stream()->cancel(error);
     }
@@ -228,6 +228,15 @@ void abort_fetch(WebIDL::Promise const& promise, GC::Ref<Request> request_object
             stream->error(error);
         }
     }
+}
+
+}
+
+namespace Web::Bindings {
+
+WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> fetch(JS::Realm& realm, HTML::WindowOrWorkerGlobalScopeMixin&, JS::Value input, Optional<JS::Value> const& init)
+{
+    return GC::Ref { *Fetch::web_rust_fetch_fetch(JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::value_to_abi(input), JS::HostABI::value_to_abi(init.value_or(JS::js_undefined()))) };
 }
 
 }

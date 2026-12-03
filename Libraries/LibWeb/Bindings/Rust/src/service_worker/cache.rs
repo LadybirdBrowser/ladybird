@@ -13,36 +13,28 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, JSObject, MarkedVec, Object, PropertyKey,
-    RawNativeFunctionResult, Realm, Trace, Value, Vm, object_from_abi,
+    Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, PropertyKey, Realm, Trace,
+    Value, Vm,
 };
 
-use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::interface::{
-    Ref, Wrappable, cell_from_abi, cell_into_abi, with_temporary_execution_context_and_callbacks,
-};
+use crate::bindings::interface::{Ref, Wrappable, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{
     TaskSource, WebIdlPromise, create_promise, create_resolved_promise, deferred_invoke, exception_value,
     get_promise_for_wait_for_all, promise_from_abi, queue_a_task, react_to_promise, reject_promise,
     reject_promise_with_exception, resolve_promise,
 };
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
+use crate::dom::abort_signal::AbortSignal;
+use crate::fetch::headers::Guard;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::requests::CppRequest;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
-use crate::fetch::request::RequestInfo;
+use crate::fetch::request::{Request, RequestInfo, RequestInit};
+use crate::fetch::response::Response;
 use crate::streams::readable_stream::{ReadableStream, is_readable_stream_locked};
 
 unsafe extern "C" {
-    fn web_service_worker_request_of(request_object: *mut c_void) -> *mut c_void;
-    fn web_service_worker_construct_request(
-        vm: *mut c_void,
-        realm: *mut c_void,
-        request_object: *mut c_void,
-        string: usize,
-        out_request: *mut *mut c_void,
-    ) -> RawNativeFunctionResult;
     fn web_service_worker_request_method_is_get(request: *mut c_void) -> bool;
     fn web_service_worker_request_url_is_http_or_https(request: *mut c_void) -> bool;
     fn web_service_worker_request_urls_equal(query: *mut c_void, cached: *mut c_void, ignore_search: bool) -> bool;
@@ -51,19 +43,13 @@ unsafe extern "C" {
         query: *mut c_void,
         name: ak::Span<'_, u8>,
     ) -> bool;
-    fn web_service_worker_request_clone(request: *mut c_void) -> *mut c_void;
     fn web_service_worker_request_opt_out_of_service_workers_if_needed(request: *mut c_void);
-    fn web_service_worker_create_request_object(realm: *mut c_void, request: *mut c_void) -> *mut JSObject;
-    fn web_service_worker_response_of(response_object: *mut c_void) -> *mut c_void;
-    fn web_service_worker_response_clone(realm: *mut c_void, response: *mut c_void) -> *mut c_void;
     fn web_service_worker_response_for_each_vary_header(
         response: *mut c_void,
         context: *mut c_void,
         callback: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>) -> bool,
     ) -> bool;
-    fn web_service_worker_response_body_stream(response: *mut c_void) -> *mut c_void;
     fn web_service_worker_read_all_bytes(reader: *mut c_void) -> *mut c_void;
-    fn web_service_worker_create_response_object(realm: *mut c_void, response: *mut c_void) -> *mut JSObject;
     fn web_service_worker_fetch(realm: *mut c_void, request: *mut c_void, fetch: *mut c_void) -> *mut c_void;
 }
 
@@ -75,33 +61,11 @@ pub(crate) struct CacheQueryOptions {
     pub(crate) ignore_vary: bool,
 }
 
-/// The request of a Request object.
-fn request_of(request_object: CppInterface) -> CppRequest {
-    // SAFETY: The cell is a live Request object, and LibWeb hands over a reference to its request.
-    unsafe { CppRequest::adopt(web_service_worker_request_of(request_object.cell().as_ptr())) }
-}
-
 /// The associated request of the result of invoking the initial value of Request as constructor with the request info
 /// as its argument, or what that throws.
-fn construct_request(vm: &Vm, realm: Gc<Realm>, request_info: RequestInfo) -> WebIdlResult<CppRequest> {
-    let (request_object, string) = match request_info {
-        RequestInfo::Request(request_object) => (request_object.cell().as_ptr(), 0),
-        RequestInfo::USVString(string) => (core::ptr::null_mut(), Utf16String::from(string).into_raw()),
-    };
-    let mut request = core::ptr::null_mut();
-    // SAFETY: The realm and the Request object are live, LibWeb adopts the string, and the request outlives the call.
-    unsafe {
-        web_service_worker_construct_request(
-            (vm as *const Vm).cast_mut().cast(),
-            realm.as_ptr().cast(),
-            request_object,
-            string,
-            &raw mut request,
-        )
-    }
-    .into_completion()?;
-    // SAFETY: LibWeb hands over a reference to the request when it does not throw.
-    Ok(unsafe { CppRequest::adopt(request) })
+fn construct_request(vm: &Vm, realm: Gc<Realm>, request_info: &RequestInfo) -> WebIdlResult<CppRequest> {
+    Request::new_object(vm, realm, request_info, RequestInit::default())
+        .map(|request_object| request_object.request().clone())
 }
 
 fn method_is_get(request: &CppRequest) -> bool {
@@ -112,23 +76,6 @@ fn method_is_get(request: &CppRequest) -> bool {
 fn url_is_http_or_https(request: &CppRequest) -> bool {
     // SAFETY: The request is live.
     unsafe { web_service_worker_request_url_is_http_or_https(request.as_ptr()) }
-}
-
-/// A copy of the request, https://fetch.spec.whatwg.org/#concept-request-clone
-fn clone_request(request: &CppRequest) -> CppRequest {
-    // SAFETY: The request is live, and LibWeb hands over a reference to its clone.
-    unsafe { CppRequest::adopt(web_service_worker_request_clone(request.as_ptr())) }
-}
-
-/// A copy of the response, https://fetch.spec.whatwg.org/#concept-response-clone
-fn clone_response(realm: Gc<Realm>, response: &CppResponseView) -> CppResponseView {
-    // SAFETY: The realm and the response are live, and LibWeb returns a live clone.
-    unsafe {
-        CppResponseView::from_raw(web_service_worker_response_clone(
-            realm.as_ptr().cast(),
-            response.as_ptr(),
-        ))
-    }
 }
 
 /// Runs the callback on each field-value of the Vary headers of the response until it returns false, and says whether
@@ -146,19 +93,16 @@ fn for_each_vary_header<F: FnMut(&[u8]) -> bool>(response: &CppResponseView, mut
 
 /// The stream of the body of the response, if it has a body.
 fn body_stream(response: &CppResponseView) -> Option<Ref<ReadableStream>> {
-    // SAFETY: The response is live, and LibWeb returns null or the live stream of its body.
-    let stream = unsafe { web_service_worker_response_body_stream(response.as_ptr()) };
-    // SAFETY: A stream that LibWeb returns is a live ReadableStream.
-    (!stream.is_null()).then(|| unsafe { cell_from_abi::<ReadableStream>(stream) })
+    response.body().map(|body| body.stream())
 }
 
 /// Resolves the promise with an array of new Response objects for the responses, whose headers are immutable.
 fn resolve_cache_response_list(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, responses: &[CppResponseView]) {
+    let cx = CallContext::new(vm, realm);
     let response_list = MarkedVec::with_capacity(vm, responses.len());
     for response in responses {
-        // SAFETY: The realm and the response are live, and LibWeb returns the wrapper of a new Response object.
-        let object = unsafe { web_service_worker_create_response_object(realm.as_ptr().cast(), response.as_ptr()) };
-        response_list.push(object_value(object));
+        let response_object = Response::create(vm, response.clone(), Guard::Immutable);
+        response_list.push(Value::from_object(wrap(&cx, response_object)));
     }
     let array = Array::create_from_list(vm, realm, &response_list);
     resolve_promise(vm, promise, Value::from_object(array.upcast::<Object>()));
@@ -166,21 +110,14 @@ fn resolve_cache_response_list(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise
 
 /// Resolves the promise with an array of new Request objects for the requests, whose headers are immutable.
 fn resolve_cache_request_list(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, requests: &[CppRequest]) {
+    let cx = CallContext::new(vm, realm);
     let request_list = MarkedVec::with_capacity(vm, requests.len());
     for request in requests {
-        let request = core::mem::ManuallyDrop::new(request.clone());
-        // SAFETY: The realm is live, LibWeb adopts the reference to the request, and it returns the wrapper of a new
-        //         Request object.
-        let object = unsafe { web_service_worker_create_request_object(realm.as_ptr().cast(), request.as_ptr()) };
-        request_list.push(object_value(object));
+        let request_object = Request::create(vm, request.clone(), Guard::Immutable, AbortSignal::create(vm));
+        request_list.push(Value::from_object(wrap(&cx, request_object)));
     }
     let array = Array::create_from_list(vm, realm, &request_list);
     resolve_promise(vm, promise, Value::from_object(array.upcast::<Object>()));
-}
-
-fn object_value(object: *mut JSObject) -> Value {
-    // SAFETY: LibWeb returns a live object.
-    Value::from_object(unsafe { object_from_abi(object) })
 }
 
 fn empty_array(vm: &Vm, realm: Gc<Realm>) -> Value {
@@ -424,7 +361,7 @@ impl Cache {
             // 1. If request is a Request object, then:
             Some(RequestInfo::Request(request)) => {
                 // 1. Set r to request’s request.
-                let inner_request = request_of(request);
+                let inner_request = request.request().clone();
 
                 // 2. If r’s method is not `GET` and options.ignoreMethod is false, return a promise resolved with an
                 //    empty array.
@@ -440,7 +377,7 @@ impl Cache {
                 // 1. Set r to the associated request of the result of invoking the initial value of Request as
                 //    constructor with request as its argument. If this throws an exception, return a promise rejected
                 //    with that exception.
-                match construct_request(vm, realm, request) {
+                match construct_request(vm, realm, &request) {
                     Ok(inner_request) => Some(inner_request),
                     Err(exception) => {
                         reject_promise_with_exception(vm, promise, exception);
@@ -470,7 +407,7 @@ impl Cache {
                         // 1. For each requestResponse of the relevant request response list:
                         for request_response in request_response_list.0.borrow().iter() {
                             // 1. Add a copy of requestResponse’s response to responses.
-                            let response = clone_response(realm, &request_response.response);
+                            let response = request_response.response.clone_response(realm);
                             responses.responses.borrow_mut(vm).push(response);
                         }
                     }
@@ -579,7 +516,7 @@ impl Cache {
         for request in requests.values().iter() {
             if let RequestInfo::Request(request) = request {
                 // 1. Let r be request’s request.
-                let inner_request = request_of(*request);
+                let inner_request = request.request().clone();
 
                 // 2. If r’s url’s scheme is not one of "http" and "https", or r’s method is not `GET`, return a
                 //    promise rejected with a TypeError.
@@ -609,7 +546,7 @@ impl Cache {
             // 1. Let r be the associated request of the result of invoking the initial value of Request as constructor
             //    with request as its argument. If this throws an exception, return a promise rejected with that
             //    exception.
-            let inner_request = match construct_request(vm, realm, request) {
+            let inner_request = match construct_request(vm, realm, &request) {
                 Ok(inner_request) => inner_request,
                 Err(exception) => {
                     reject_promise_with_exception(vm, promise, exception);
@@ -736,7 +673,7 @@ impl Cache {
         cx: &mut CallContext,
         promise: WebIdlPromise,
         request: RequestInfo,
-        response: CppInterface,
+        response: Ref<Response>,
     ) -> WebIdlResult<()> {
         let vm = cx.vm();
         let realm = cx.realm();
@@ -744,12 +681,12 @@ impl Cache {
         // 1. Let innerRequest be null.
         let inner_request = match request {
             // 2. If request is a Request object, then set innerRequest to request’s request.
-            RequestInfo::Request(request) => request_of(request),
+            RequestInfo::Request(request) => request.request().clone(),
             // 3. Else:
             request @ RequestInfo::USVString(_) => {
                 // 1. Let requestObj be the result of invoking Request’s constructor with request as its argument. If
                 //    this throws an exception, return a promise rejected with exception.
-                match construct_request(vm, realm, request) {
+                match construct_request(vm, realm, &request) {
                     Ok(inner_request) => inner_request,
                     Err(exception) => {
                         reject_promise_with_exception(vm, promise, exception);
@@ -771,9 +708,7 @@ impl Cache {
         }
 
         // 5. Let innerResponse be response’s response.
-        // SAFETY: The cell is a live Response object, and LibWeb returns its live response.
-        let inner_response =
-            unsafe { CppResponseView::from_raw(web_service_worker_response_of(response.cell().as_ptr())) };
+        let inner_response = response.response().clone();
 
         // 6. If innerResponse’s status is 206, return a promise rejected with a TypeError.
         if inner_response.status() == 206 {
@@ -807,7 +742,7 @@ impl Cache {
         }
 
         // 9. Let clonedResponse be a clone of innerResponse.
-        let cloned_response = clone_response(realm, &inner_response);
+        let cloned_response = inner_response.clone_response(realm);
 
         // 10. Let bodyReadPromise be a promise resolved with undefined.
         // 11. If innerResponse’s body is non-null, run these substeps:
@@ -882,7 +817,7 @@ impl Cache {
             // 2. If request is a Request object, then:
             RequestInfo::Request(request) => {
                 // 1. Set r to request’s request.
-                let inner_request = request_of(request);
+                let inner_request = request.request().clone();
 
                 // 2. If r’s method is not `GET` and options.ignoreMethod is false, return a promise resolved with
                 //    false.
@@ -898,7 +833,7 @@ impl Cache {
                 // 1. Set r to the associated request of the result of invoking the initial value of Request as
                 //    constructor with request as its argument. If this throws an exception, return a promise rejected
                 //    with that exception.
-                match construct_request(vm, realm, request) {
+                match construct_request(vm, realm, &request) {
                     Ok(inner_request) => inner_request,
                     Err(exception) => {
                         reject_promise_with_exception(vm, promise, exception);
@@ -951,7 +886,7 @@ impl Cache {
             // 1. If request is a Request object, then:
             Some(RequestInfo::Request(request)) => {
                 // 1. Set r to request’s request.
-                let inner_request = request_of(request);
+                let inner_request = request.request().clone();
 
                 // 2. If r’s method is not `GET` and options.ignoreMethod is false, return a promise resolved with an
                 //    empty array.
@@ -967,7 +902,7 @@ impl Cache {
                 // 1. Set r to the associated request of the result of invoking the initial value of Request as
                 //    constructor with request as its argument. If this throws an exception, return a promise rejected
                 //    with that exception.
-                match construct_request(vm, realm, request) {
+                match construct_request(vm, realm, &request) {
                     Ok(inner_request) => Some(inner_request),
                     Err(exception) => {
                         reject_promise_with_exception(vm, promise, exception);
@@ -1019,7 +954,7 @@ impl Cache {
                         request_responses
                             .values()
                             .iter()
-                            .map(|request_response| clone_request(&request_response.request))
+                            .map(|request_response| request_response.request.clone_request())
                             .collect()
                     }
                 };
@@ -1312,10 +1247,10 @@ fn query_cache<'vm>(
             }
 
             // 1. Let requestCopy be a copy of cachedRequest.
-            let request_copy = clone_request(cached_request);
+            let request_copy = cached_request.clone_request();
 
             // 2. Let responseCopy be a copy of cachedResponse.
-            let response_copy = clone_response(realm, cached_response);
+            let response_copy = cached_response.clone_response(realm);
 
             // 3. Add requestCopy/responseCopy to resultList.
             result_list.push(allocate_request_response(vm, request_copy, response_copy));
