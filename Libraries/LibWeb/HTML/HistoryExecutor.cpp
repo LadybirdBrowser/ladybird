@@ -78,7 +78,8 @@ void HistoryExecutor::visit_edges(Cell::Visitor& visitor)
         visitor.visit(operation.value.on_complete);
         for (auto& job : operation.value.changing_navigable_jobs) {
             visitor.visit(job.value.continuation);
-            visitor.visit(job.value.continue_population);
+            visitor.visit(job.value.populating_navigable);
+            visitor.visit(job.value.after_document_populated);
         }
     }
 }
@@ -267,10 +268,11 @@ bool HistoryExecutor::resume_history_navigation_population(CrossProcessId operat
     if (!operation)
         return false;
     auto job = operation->changing_navigable_jobs.get(population.navigable_id);
-    if (!job.has_value() || !job->continue_population)
+    if (!job.has_value() || !job->after_document_populated)
         return false;
-    GC::Ref continue_population = *exchange(job->continue_population, nullptr);
-    continue_population->function()(move(population));
+    GC::Ref navigable = *exchange(job->populating_navigable, nullptr);
+    GC::Ref after_document_populated = *exchange(job->after_document_populated, nullptr);
+    run_population_steps(navigable, move(population), after_document_populated);
     return true;
 }
 
@@ -306,27 +308,25 @@ GC::Ref<HistoryExecutor::AfterDocumentPopulated> HistoryExecutor::after_document
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
 // NB: The steps from step 5 on, for the navigation params the UI process obtained, with completionSteps queuing
 //     afterDocumentPopulated.
-GC::Ref<GC::Function<void(NavigationPopulation)>> HistoryExecutor::population_steps(GC::Ref<LocalNavigable> navigable, GC::Ref<AfterDocumentPopulated> after_document_populated)
+void HistoryExecutor::run_population_steps(GC::Ref<LocalNavigable> navigable, NavigationPopulation population, GC::Ref<AfterDocumentPopulated> after_document_populated)
 {
-    return GC::create_function(heap(), GC::captures(navigable, after_document_populated), [](auto& navigable, auto& after_document_populated, NavigationPopulation population) {
-        if (navigable->has_been_destroyed() || !navigable->active_window() || !navigable->can_reuse_window_for_population(population)) {
-            after_document_populated->function()(nullptr);
-            return;
-        }
-        auto prepared = navigable->prepare_navigation_population(move(population));
-        if (prepared.is_error()) {
-            after_document_populated->function()(nullptr);
-            return;
-        }
-        auto document = prepared.release_value();
-        queue_apply_history_step_task(*navigable, GC::create_function(navigable->heap(), GC::captures(after_document_populated, document), [](auto& after_document_populated, auto& document) {
-            after_document_populated->function()(document);
-        }),
-            GC::create_function(navigable->heap(), GC::captures(document), [](auto& document) {
-                if (document)
-                    document->discard();
-            }));
-    });
+    if (navigable->has_been_destroyed() || !navigable->active_window() || !navigable->can_reuse_window_for_population(population)) {
+        after_document_populated->function()(nullptr);
+        return;
+    }
+    auto prepared = navigable->prepare_navigation_population(move(population));
+    if (prepared.is_error()) {
+        after_document_populated->function()(nullptr);
+        return;
+    }
+    auto document = prepared.release_value();
+    queue_apply_history_step_task(*navigable, GC::create_function(navigable->heap(), GC::captures(after_document_populated, document), [](auto& after_document_populated, auto& document) {
+        after_document_populated->function()(document);
+    }),
+        GC::create_function(navigable->heap(), GC::captures(document), [](auto& document) {
+            if (document)
+                document->discard();
+        }));
 }
 
 // Steps 8.1 and 8.2 of apply the history step, and the ongoing navigation step 8.4 gives navigable, as the UI process ran
@@ -494,11 +494,12 @@ void HistoryExecutor::run_ui_changing_navigable_history_job(CrossProcessId opera
         // 8. If targetEntry's document is null, or targetEntry's document state's reload pending is true, then:
         // NB: The UI process decides this, and runs the substeps but for step 4's snapshot of navigable's active document.
         if (needs_population) {
-            auto continue_population = self.population_steps(*navigable, after_document_populated);
             auto* operation = self.find_history_operation(operation_id);
             if (!operation)
                 return;
-            operation->changing_navigable_jobs.ensure(navigable->id()).continue_population = continue_population;
+            auto& job = operation->changing_navigable_jobs.ensure(navigable->id());
+            job.populating_navigable = navigable;
+            job.after_document_populated = after_document_populated;
 
             // 4. If potentiallyTargetSpecificSourceSnapshotParams is null, then set it to the result of snapshotting source snapshot params given navigable's active document.
             // NB: The UI process holds sourceSnapshotParams, and takes this snapshot if that is null.
@@ -539,7 +540,7 @@ void HistoryExecutor::populate_ui_history_entry_document(CrossProcessId operatio
     changing_navigable_continuation->navigation_type = navigation_type;
     changing_navigable_continuation->user_involvement = population.user_involvement;
 
-    population_steps(*navigable, after_document_populated_steps(operation_id, *changing_navigable_continuation, on_complete))->function()(move(population));
+    run_population_steps(*navigable, move(population), after_document_populated_steps(operation_id, *changing_navigable_continuation, on_complete));
 }
 
 // Step 5.2 of deactivate a document for a cross-document navigation: set navigable's ongoing navigation to null.
