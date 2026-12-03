@@ -215,26 +215,6 @@ WebIDL::ExceptionOr<GC::Ref<ImageBitmap>> OffscreenCanvas::transfer_to_image_bit
     return image;
 }
 
-void OffscreenCanvas::set_oncontextlost(GC::Ptr<WebIDL::CallbackType> event_handler)
-{
-    set_event_handler_attribute(HTML::EventNames::contextlost, event_handler);
-}
-
-GC::Ptr<WebIDL::CallbackType> OffscreenCanvas::oncontextlost()
-{
-    return event_handler_attribute(HTML::EventNames::contextlost);
-}
-
-void OffscreenCanvas::set_oncontextrestored(GC::Ptr<WebIDL::CallbackType> event_handler)
-{
-    set_event_handler_attribute(HTML::EventNames::contextrestored, event_handler);
-}
-
-GC::Ptr<WebIDL::CallbackType> OffscreenCanvas::oncontextrestored()
-{
-    return event_handler_attribute(HTML::EventNames::contextrestored);
-}
-
 WebGL::WebGLRenderingContextBase* OffscreenCanvas::canvas_webgl_context() const
 {
     return m_context.visit(

@@ -2,14 +2,16 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 
-# The event handler IDL attributes of the node interfaces and of Window, which the Rust bindings implement without the
-# IDL saying so: https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
+# The event handler IDL attributes of the event target interfaces implemented in C++, which the Rust bindings implement
+# without the IDL saying so: https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
 #
-# Every event handler IDL attribute of such an interface implemented in C++ whose shape the Rust bindings handle is
-# one. Its getter and setter get and set the event handler of the C++ EventTarget, as the C++ implementations of the
-# mixins and interfaces did. The Rust bindings number the attributes in the order of the modules and of the attributes
-# of each interface, and the C++ bindings define each on its interface prototype object, or on the global object for
-# Window, through one entry point that takes that number, at the place of the attribute.
+# Every event handler IDL attribute of such an interface whose shape the Rust bindings handle is one. Its getter and
+# setter get and set the event handler of the C++ EventTarget, as the C++ implementations of the mixins and interfaces
+# did. The Rust bindings number the attributes in the order of the modules and of the attributes of each interface,
+# and the C++ bindings define each on its interface prototype object, or on the global object for a global interface,
+# through one entry point that takes that number, at the place of the attribute. For an interface that is neither a
+# node interface nor a global interface, it also takes the wrapper host class of the interface, by which the getter
+# and the setter check the this value.
 
 from typing import Dict
 from typing import List
@@ -19,7 +21,9 @@ from typing import Tuple
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.rust_reflection import is_element_interface
 from Generators.libweb_bindings.rust_reflection import rust_string_literal
+from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
 from Generators.libweb_bindings.rust_types import node_class_name
+from Generators.libweb_bindings.wrappers import wrapper_host_class_name
 from Utils.webidl_parser import Attribute
 from Utils.webidl_parser import Interface
 
@@ -59,7 +63,35 @@ def is_event_handler_in_rust(interface: Interface, attribute: Attribute, context
         return False
     if interface.extended_attributes.get("ImplementedIn") == "Rust":
         return False
-    return interface.name == "Window" or node_class_name(interface, context) is not None
+    return is_event_target_interface(interface, context)
+
+
+def is_event_target_interface(interface: Interface, context: GenerationContext) -> bool:
+    ancestor: Optional[Interface] = interface
+    while ancestor is not None:
+        if ancestor.name == "EventTarget":
+            return True
+        ancestor = context.interfaces.get(ancestor.parent_name)
+    return False
+
+
+def checks_host_class(interface: Interface, context: GenerationContext) -> bool:
+    """Whether the getter and the setter of the event handler IDL attributes of an interface check the this value by
+    the wrapper host class of the interface, which the C++ bindings pass when they define the attribute."""
+    return node_class_name(interface, context) is None and global_scope_event_target_flag(interface) is None
+
+
+def define_event_handler_attribute_call(interface: Interface, attribute: Attribute, context: GenerationContext) -> str:
+    """The C++ call that defines an event handler IDL attribute on `object`."""
+    number = event_handler_attribute_number(interface, attribute, context)
+    host_class = f"&{wrapper_host_class_name(interface)}" if checks_host_class(interface, context) else "nullptr"
+    return f"{DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT}(&vm, &realm, &object, {number}, {host_class});"
+
+
+DEFINE_EVENT_HANDLER_ATTRIBUTE_DECLARATION = (
+    f'extern "C" void {DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT}(void* vm, void* realm, void* object, size_t number, '
+    "JSHostClass const* host_class);\n\n"
+)
 
 
 def event_type(interface: Interface, attribute: Attribute) -> str:
@@ -85,6 +117,8 @@ def event_handler_owner(interface: Interface, attribute: Attribute, context: Gen
         context, "WindowEventHandlers"
     ):
         return "BodyOrFrameSet"
+    if interface.name == "DedicatedWorkerGlobalScope" and attribute.name == "onmessage":
+        return "DedicatedWorkerGlobalScopeMessage"
     return "Object"
 
 
@@ -123,7 +157,15 @@ def write_rust_event_handler_attributes(out, context: GenerationContext) -> None
     lines = []
     for number, (interface, attribute) in enumerate(_event_handler_attributes_of(context)[0]):
         class_name = node_class_name(interface, context)
-        receiver = f"Node(C::{class_name})" if class_name is not None else "Window"
+        flag = global_scope_event_target_flag(interface)
+        if class_name is not None:
+            receiver = f"Node(C::{class_name})"
+        elif interface.name == "Window":
+            receiver = "Window"
+        elif flag is not None:
+            receiver = f"GlobalScope(F::{flag})"
+        else:
+            receiver = "Object"
         arguments = [
             receiver,
             rust_string_literal(interface.namespaced_name),
@@ -138,12 +180,13 @@ def write_rust_event_handler_attributes(out, context: GenerationContext) -> None
 
     out.write(
         """
-/// The event handler IDL attributes of the node interfaces and of Window, by the numbers by which the C++ bindings
-/// define them (see bindings/event_handlers.rs).
+/// The event handler IDL attributes of the event target interfaces implemented in C++, by the numbers by which the C++
+/// bindings define them (see bindings/event_handlers.rs).
 pub(crate) mod event_handler_attributes {
     use crate::bindings::event_handlers::EventHandlerAttribute as E;
     use crate::bindings::event_handlers::EventHandlerOwner as O;
-    use crate::bindings::event_handlers::EventHandlerReceiver::{Node, Window};
+    use crate::bindings::event_handlers::EventHandlerReceiver::{GlobalScope, Node, Object, Window};
+    use libweb_rust::dom::event_target as F;
     use crate::bindings::event_handlers::event_handler_attributes;
     use libweb_rust::dom::node_class::NodeClassId as C;
 

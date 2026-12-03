@@ -75,11 +75,6 @@ public:
 
     WebIDL::ExceptionOr<GC::Ref<ImageBitmap>> transfer_to_image_bitmap();
 
-    void set_oncontextlost(GC::Ptr<WebIDL::CallbackType>);
-    GC::Ptr<WebIDL::CallbackType> oncontextlost();
-    void set_oncontextrestored(GC::Ptr<WebIDL::CallbackType>);
-    GC::Ptr<WebIDL::CallbackType> oncontextrestored();
-
     void set_placeholder_link(Compositor::PlaceholderCanvasLink);
     void commit_to_placeholder();
 

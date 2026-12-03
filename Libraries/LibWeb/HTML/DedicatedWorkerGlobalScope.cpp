@@ -190,11 +190,6 @@ WebIDL::ExceptionOr<void> DedicatedWorkerGlobalScope::post_message(JS::Realm& re
     return m_internal_port->post_message(realm, message, transfer);
 }
 
-WebIDL::CallbackType* DedicatedWorkerGlobalScope::onmessage()
-{
-    return event_handler_attribute(EventNames::message);
-}
-
 void DedicatedWorkerGlobalScope::set_onmessage(WebIDL::CallbackType* callback)
 {
     set_event_handler_attribute(EventNames::message, callback);
@@ -205,26 +200,6 @@ void DedicatedWorkerGlobalScope::set_onmessage(WebIDL::CallbackType* callback)
     // The first time a MessagePort object's onmessage IDL attribute is set, the port's port message queue must be enabled,
     // as if the start() method had been called.
     m_internal_port->enable();
-}
-
-void DedicatedWorkerGlobalScope::set_onmessageerror(WebIDL::CallbackType* callback)
-{
-    set_event_handler_attribute(EventNames::messageerror, callback);
-}
-
-WebIDL::CallbackType* DedicatedWorkerGlobalScope::onmessageerror()
-{
-    return event_handler_attribute(EventNames::messageerror);
-}
-
-WebIDL::CallbackType* DedicatedWorkerGlobalScope::onrtctransform()
-{
-    return event_handler_attribute(EventNames::rtctransform);
-}
-
-void DedicatedWorkerGlobalScope::set_onrtctransform(WebIDL::CallbackType* callback)
-{
-    set_event_handler_attribute(EventNames::rtctransform, callback);
 }
 
 }

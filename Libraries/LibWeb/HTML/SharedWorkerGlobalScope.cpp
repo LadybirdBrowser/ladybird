@@ -36,17 +36,4 @@ void SharedWorkerGlobalScope::close()
     page()->client().page_did_close_shared_worker();
 }
 
-#define __ENUMERATE(attribute_name, event_name)                                     \
-    void SharedWorkerGlobalScope::set_##attribute_name(WebIDL::CallbackType* value) \
-    {                                                                               \
-        set_event_handler_attribute(event_name, move(value));                       \
-    }                                                                               \
-                                                                                    \
-    WebIDL::CallbackType* SharedWorkerGlobalScope::attribute_name()                 \
-    {                                                                               \
-        return event_handler_attribute(event_name);                                 \
-    }
-ENUMERATE_SHARED_WORKER_GLOBAL_SCOPE_EVENT_HANDLERS(__ENUMERATE)
-#undef __ENUMERATE
-
 }

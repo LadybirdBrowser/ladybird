@@ -2229,20 +2229,4 @@ void RTCPeerConnection::on_remote_data_channel_received(u64 channel_id, String l
     dispatch_event(*web_rust_rtc_data_channel_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, channel.ptr()));
 }
 
-#define EVENT_HANDLER(name, event_name)                                                                                             \
-    void RTCPeerConnection::set_##name(WebIDL::CallbackType* cb) { set_event_handler_attribute(HTML::EventNames::event_name, cb); } \
-    WebIDL::CallbackType* RTCPeerConnection::name() { return event_handler_attribute(HTML::EventNames::event_name); }
-
-EVENT_HANDLER(onnegotiationneeded, negotiationneeded)
-EVENT_HANDLER(onicecandidate, icecandidate)
-EVENT_HANDLER(onicecandidateerror, icecandidateerror)
-EVENT_HANDLER(onsignalingstatechange, signalingstatechange)
-EVENT_HANDLER(oniceconnectionstatechange, iceconnectionstatechange)
-EVENT_HANDLER(onicegatheringstatechange, icegatheringstatechange)
-EVENT_HANDLER(onconnectionstatechange, connectionstatechange)
-EVENT_HANDLER(ontrack, track)
-EVENT_HANDLER(ondatachannel, datachannel)
-
-#undef EVENT_HANDLER
-
 }

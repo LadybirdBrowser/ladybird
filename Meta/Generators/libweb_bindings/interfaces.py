@@ -23,7 +23,7 @@ from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
 from Generators.libweb_bindings.named_and_indexed_properties import legacy_platform_object_info_functions
 from Generators.libweb_bindings.overload_resolution import parameter_list_length
-from Generators.libweb_bindings.rust_event_handlers import DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT
+from Generators.libweb_bindings.rust_event_handlers import DEFINE_EVENT_HANDLER_ATTRIBUTE_DECLARATION
 from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
 from Generators.libweb_bindings.rust_reflection import DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
@@ -339,9 +339,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::constr
             f'extern "C" void {DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT}(void* vm, void* realm, void* prototype, size_t number);\n\n'
         )
     if any(is_event_handler_in_rust(interface, attribute, context) for attribute in interface.regular_attributes):
-        out.write(
-            f'extern "C" void {DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT}(void* vm, void* realm, void* object, size_t number);\n\n'
-        )
+        out.write(DEFINE_EVENT_HANDLER_ATTRIBUTE_DECLARATION)
 
     rust_members = rust_implemented_members(interface)
     if rust_members is not None:

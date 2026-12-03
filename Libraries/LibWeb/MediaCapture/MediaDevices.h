@@ -69,9 +69,6 @@ public:
     void enumerate_devices(GC::Ref<WebIDL::Promise>);
     void get_user_media(Optional<MediaStreamConstraints> const& constraints, GC::Ref<WebIDL::Promise>);
 
-    void set_ondevicechange(WebIDL::CallbackType* event_handler);
-    WebIDL::CallbackType* ondevicechange();
-
 private:
     struct StoredDevice final {
         Utf16String dom_device_id;

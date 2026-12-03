@@ -198,19 +198,6 @@ GC::Ref<WorkerNavigator> WorkerGlobalScope::navigator() const
     return *m_navigator;
 }
 
-#undef __ENUMERATE
-#define __ENUMERATE(attribute_name, event_name)                               \
-    void WorkerGlobalScope::set_##attribute_name(WebIDL::CallbackType* value) \
-    {                                                                         \
-        set_event_handler_attribute(event_name, move(value));                 \
-    }                                                                         \
-    WebIDL::CallbackType* WorkerGlobalScope::attribute_name()                 \
-    {                                                                         \
-        return event_handler_attribute(event_name);                           \
-    }
-ENUMERATE_WORKER_GLOBAL_SCOPE_EVENT_HANDLERS(__ENUMERATE)
-#undef __ENUMERATE
-
 GC::Ref<CSS::FontFaceSet> WorkerGlobalScope::fonts()
 {
     if (!m_fonts) {
