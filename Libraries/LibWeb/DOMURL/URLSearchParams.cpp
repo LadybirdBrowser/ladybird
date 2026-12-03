@@ -26,19 +26,6 @@ String url_encode(Vector<QueryParam> const& tuples, StringView encoding)
     return output;
 }
 
-// https://url.spec.whatwg.org/#concept-urlencoded-parser
-Vector<QueryParam> url_decode(StringView input)
-{
-    Vector<QueryParam> output;
-    URL::FFI::rust_url_form_urlencoded_parse({ reinterpret_cast<u8 const*>(input.characters_without_null_termination()), input.length() }, &output, [](void* ctx, URL::FFI::RustUrlByteSlice name, URL::FFI::RustUrlByteSlice value) {
-        auto utf16_from_ffi = [](URL::FFI::RustUrlByteSlice string) {
-            return Utf16String::from_utf8({ reinterpret_cast<char const*>(string.data), string.length });
-        };
-        static_cast<Vector<QueryParam>*>(ctx)->empend(utf16_from_ffi(name), utf16_from_ffi(value));
-    });
-    return output;
-}
-
 extern "C" {
 
 // Defined in Bindings/Rust/src/domurl/exports.rs.

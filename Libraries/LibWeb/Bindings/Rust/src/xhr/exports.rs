@@ -111,22 +111,6 @@ pub extern "C" fn web_form_data_entry(cell: &InterfaceCell, index: usize) -> Ent
     EntryAbi::from_entry(&form_data.entry_list()[index])
 }
 
-/// The value of the first entry named `name`, a raw AK::Utf16String that C++ hands over. C++ owns the string of the
-/// value.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_form_data_value_named(
-    cell: &InterfaceCell,
-    name: Utf16String,
-    out_value: &mut EntryValueAbi,
-) -> bool {
-    let (form_data, name): (Ref<FormData>, _) = (cell.object(), name);
-    let Some(value) = form_data.value_named(&UsvString::from_utf16_string(&name)) else {
-        return false;
-    };
-    *out_value = EntryValueAbi::from_value(&value);
-    true
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_xhr_create(vm: &Vm, realm: Gc<Realm>) -> *mut c_void {
     cell_into_abi(XMLHttpRequest::create(vm, realm))
