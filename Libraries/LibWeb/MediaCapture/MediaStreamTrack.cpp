@@ -215,8 +215,20 @@ void MediaStreamTrack::set_enabled(bool enabled)
     // silence (for audio) or black frames (for video). The source itself keeps running so
     // that re-enabling the track is cheap.
     update_audio_silence_state();
-    if (is_video() && was_enabled != enabled)
+    if (is_video() && was_enabled != enabled) {
         video_enabled_state_changed();
+        notify_video_sinks_of_output_change();
+    }
+}
+
+void MediaStreamTrack::notify_video_sinks_of_output_change()
+{
+    // A sink may remove itself, or add another, while it hears of the change.
+    auto sinks = m_video_sinks;
+    for (auto const& sink : sinks) {
+        if (sink->on_output_change)
+            sink->on_output_change();
+    }
 }
 
 // Whenever a MediaStreamTrack is muted or disabled (or both) the consumer gets zero-information-content, which means
@@ -288,6 +300,8 @@ void MediaStreamTrack::stop()
     // NB: A track ends only once, so its callbacks are let go of as they are called.
     for (auto& [_, callback] : exchange(m_ended_callbacks, {}))
         callback();
+    if (is_video())
+        notify_video_sinks_of_output_change();
 }
 
 MediaStreamTrack::EndedCallbackId MediaStreamTrack::add_ended_callback(Function<void()> callback)
@@ -312,6 +326,8 @@ void MediaStreamTrack::set_muted(bool muted)
     // 2. Set track.[[Muted]] to newState.
     m_muted = muted;
     update_audio_silence_state();
+    if (is_video())
+        notify_video_sinks_of_output_change();
 
     // 3. If newState is true let eventName be mute, otherwise unmute.
     // 4. Fire an event named eventName on track.

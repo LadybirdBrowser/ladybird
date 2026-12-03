@@ -118,6 +118,8 @@ struct VideoFrameSink final : public RefCounted<VideoFrameSink> {
     // The codec the sink takes frames in, from a track that encodes for its sinks; any, if there is none. Set before
     // the sink is added to a track. A track that carries frames as its source encoded them gives every sink those.
     Optional<Media::CodecID> codec;
+    // Called when the track's output is enabled or disabled, or it is muted, unmuted or ended.
+    Function<void()> on_output_change;
 };
 
 // Spec: https://w3c.github.io/mediacapture-main/#mediastreamtrack
@@ -141,6 +143,9 @@ public:
     bool muted() const { return m_muted; }
     // For the track's source to say whether it has media to give at the moment.
     void set_muted(bool);
+    // https://w3c.github.io/webrtc-pc/#dom-rtcrtpsender-track
+    // the track's output is disabled, i.e. the track is disabled and/or muted
+    bool output_is_disabled() const { return !m_enabled || m_muted; }
 
     MediaStreamTrackState track_ready_state() const { return m_state; }
 
@@ -237,6 +242,7 @@ private:
     Vector<NonnullRefPtr<VideoFrameSink>> m_video_sinks;
 
     void video_enabled_state_changed();
+    void notify_video_sinks_of_output_change();
     void start_black_video_for_encoded_source();
     // A picture that the source has just given is stamped with when it was captured, and one given again with now.
     void encode_last_video_picture(Optional<MonotonicTime> captured_at = {});

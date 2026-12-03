@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// https://w3c.github.io/webrtc-pc/#dom-rtcrtpsender-track
+// A sender whose track is disabled sends no audio, and sends it again once the track is enabled.
+asyncTest(async done => {
+    await internals.setPermission("microphone", "granted");
+    const a = new RTCPeerConnection();
+    const b = new RTCPeerConnection();
+    a.onicecandidate = event => event.candidate && b.addIceCandidate(event.candidate).catch(() => {});
+    b.onicecandidate = event => event.candidate && a.addIceCandidate(event.candidate).catch(() => {});
+    internals.grantTransientActivation();
+    const context = new AudioContext();
+    const oscillator = context.createOscillator();
+    const destination = context.createMediaStreamDestination();
+    oscillator.connect(destination);
+    oscillator.start();
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const packetsReceived = async () => {
+        for (const entry of (await b.getStats()).values()) {
+            if (entry.type === "inbound-rtp" && entry.kind === "audio")
+                return entry.packetsReceived ?? 0;
+        }
+        return 0;
+    };
+    const packetsArrive = async () => {
+        const start = await packetsReceived();
+        for (let attempt = 0; attempt < 100; ++attempt) {
+            await sleep(50);
+            if (await packetsReceived() > start)
+                return true;
+        }
+        return false;
+    };
+    try {
+        const sent = destination.stream.getAudioTracks()[0];
+        a.addTrack(sent, destination.stream);
+        await a.setLocalDescription(await a.createOffer());
+        await b.setRemoteDescription(a.localDescription);
+        await b.setLocalDescription(await b.createAnswer());
+        await a.setRemoteDescription(b.localDescription);
+        println(`packets arrive: ${await packetsArrive()}`);
+
+        sent.enabled = false;
+        // What was on its way when the track was disabled arrives first.
+        await sleep(300);
+        const whileDisabled = await packetsReceived();
+        await sleep(500);
+        println(`packets arrive while disabled: ${await packetsReceived() > whileDisabled}`);
+
+        sent.enabled = true;
+        println(`packets arrive once enabled again: ${await packetsArrive()}`);
+    } catch (error) {
+        println(`FAIL: ${error.name}: ${error.message}`);
+    } finally {
+        oscillator.stop();
+        a.close(); b.close(); context.close(); done();
+    }
+});
+</script>
