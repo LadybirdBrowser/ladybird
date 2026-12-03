@@ -89,6 +89,8 @@ SUPPORTED_OPERATION_EXTENDED_ATTRIBUTES = {
     "NavigatorCompatibilityMode",
     "NeedsCallerRealm",
     "NewObject",
+    # NB: The implementation returns the JS value of the result, as it does for an attribute.
+    "ReturnsJSValue",
     "SameObject",
     "SecureContext",
     # NB: The C++ bindings define @@unscopables on the interface prototype object, whichever language implements the

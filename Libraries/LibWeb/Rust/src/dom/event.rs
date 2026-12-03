@@ -25,6 +25,8 @@ use crate::stage::MainThread;
 
 /// Where DOM::Event embeds its core, in bytes from the start of the event's cell, which Event.cpp asserts.
 pub const EVENT_CORE_OFFSET: usize = 32;
+/// Where DOM::Event keeps the GC::Member that names its target, in bytes from the start of the event's cell.
+pub const EVENT_TARGET_MEMBER_OFFSET: usize = EVENT_CORE_OFFSET + offset_of!(EventCore, target);
 
 /// The values of the eventPhase attribute, which C++ names DOM::Event::Phase.
 /// https://dom.spec.whatwg.org/#dom-event-eventphase
@@ -384,8 +386,18 @@ impl EventCore {
     }
 
     #[inline(always)]
+    pub(super) fn event_phase(&self) -> u8 {
+        self.event_phase.get()
+    }
+
+    #[inline(always)]
     pub(super) fn bubbles(&self) -> bool {
         self.bubbles.get()
+    }
+
+    #[inline(always)]
+    pub(super) fn cancelable(&self) -> bool {
+        self.cancelable.get()
     }
 
     #[inline(always)]

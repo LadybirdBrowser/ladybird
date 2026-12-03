@@ -22,6 +22,7 @@ pub(crate) mod async_iterable;
 pub(crate) mod callback;
 pub(crate) mod conversions;
 pub(crate) mod cpp_cell;
+pub(crate) mod dom_event;
 pub(crate) mod dom_event_target;
 pub(crate) mod dom_node;
 pub(crate) mod dom_range;

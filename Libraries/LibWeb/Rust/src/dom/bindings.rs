@@ -42,6 +42,8 @@ use super::clone::{CloneError, Cloning, clone_a_node};
 use super::collection::CollectionCell;
 pub use super::collection::CollectionFilter;
 use super::collection::cached_collection;
+pub use super::event::EventCell;
+use super::event::EventRef;
 use super::event_listeners::callback_object_identity;
 use super::event_listeners::contains_matching_event_listener;
 use super::event_listeners::default_passive_value_of_type;
@@ -218,6 +220,66 @@ pub const NODE_PREVIOUS_SIBLING_OFFSET: usize =
 pub const NODE_NEXT_SIBLING_OFFSET: usize = core::mem::offset_of!(NodePrefix, core) + NodeCore::NEXT_SIBLING_OFFSET;
 /// The offset of the GC::Member that names the element of an Attr node.
 pub const ATTR_OWNER_ELEMENT_OFFSET: usize = core::mem::offset_of!(AttrPrefix, core) + AttrCore::OWNER_ELEMENT_OFFSET;
+
+/// The offset of the GC::Member that names the target of an event.
+pub const EVENT_TARGET_OFFSET: usize = crate::dom::event::EVENT_TARGET_MEMBER_OFFSET;
+
+/// The booleans of an event that its cancelBubble, bubbles, cancelable, returnValue, defaultPrevented and composed
+/// attributes return.
+#[derive(Clone, Copy)]
+pub enum EventBoolean {
+    /// https://dom.spec.whatwg.org/#dom-event-cancelbubble
+    CancelBubble,
+    /// https://dom.spec.whatwg.org/#dom-event-bubbles
+    Bubbles,
+    /// https://dom.spec.whatwg.org/#dom-event-cancelable
+    Cancelable,
+    /// https://dom.spec.whatwg.org/#dom-event-returnvalue
+    ReturnValue,
+    /// https://dom.spec.whatwg.org/#dom-event-defaultprevented
+    DefaultPrevented,
+    /// https://dom.spec.whatwg.org/#dom-event-composed
+    Composed,
+}
+
+/// The boolean `which` of `this`, an event.
+///
+/// # Safety
+///
+/// The event must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn event_boolean(this: &EventCell, which: EventBoolean) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let core = event.core();
+    match which {
+        // The cancelBubble getter steps are to return true if this's stop propagation flag is set; otherwise false.
+        EventBoolean::CancelBubble => core.stop_propagation(),
+        EventBoolean::Bubbles => core.bubbles(),
+        EventBoolean::Cancelable => core.cancelable(),
+        // The returnValue getter steps are to return false if this's canceled flag is set; otherwise true.
+        EventBoolean::ReturnValue => !core.canceled(),
+        // The defaultPrevented getter steps are to return true if this's canceled flag is set; otherwise false.
+        EventBoolean::DefaultPrevented => core.canceled(),
+        EventBoolean::Composed => core.composed(),
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-event-eventphase
+///
+/// # Safety
+///
+/// The event must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn event_phase(this: &EventCell) -> u16 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    u16::from(event.core().event_phase())
+}
 
 /// The offset of the GC::Member that names the start node of a range.
 pub const ABSTRACT_RANGE_START_CONTAINER_OFFSET: usize = RANGE_CORE_OFFSET + RangeCore::START_CONTAINER_OFFSET;
