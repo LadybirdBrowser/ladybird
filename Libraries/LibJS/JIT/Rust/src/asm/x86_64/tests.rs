@@ -462,6 +462,7 @@ mod macro_assembler {
     fn compares_move_with_the_branches_they_fuse_with() {
         let (mut code, work) = (crate::asm::test_code(), crate::asm::test_work());
         let mut masm = MacroAssembler::new(&mut code, &work);
+        masm.assembler.pad_branches = true;
         let label = masm.new_label();
         masm.assembler.nops(26);
         masm.branch32_imm(Condition::Equal, RAX, 1000, label);
@@ -482,6 +483,7 @@ mod macro_assembler {
         let compressed = crate::asm::relocation::CellId::from_address(0x2_0000_1000).compressed();
         let (mut code, work) = (crate::asm::test_code(), crate::asm::test_work());
         let mut masm = MacroAssembler::new(&mut code, &work);
+        masm.assembler.pad_branches = true;
         let label = masm.new_label();
         masm.assembler.nops(26);
         masm.branch_group(|m| m.branch32_cell(Condition::Equal, RAX, compressed, label));

@@ -176,6 +176,9 @@ pub struct Assembler<'a> {
     /// Whether a group of instructions that ends in a branch is being emitted (see `BranchGroups::branch_group()`), whose
     /// branches leave keeping it within a branch window to the group.
     in_branch_group: bool,
+    /// Whether branches are kept within branch windows (see `BranchGroups::branch_group()`). A raw instruction encoder
+    /// always keeps them there; host code generation only does where the CPU has the JCC erratum.
+    pad_branches: bool,
 }
 
 /// The windows of code that branches stay within (see `BranchGroups::branch_group()`).
@@ -190,7 +193,8 @@ pub trait BranchGroups<'a>: Sized {
     ///
     /// OPTIMIZATION: Skylake-derived cores (with the microcode for their JCC erratum) keep no 32-byte window of code
     /// with such a branch in their micro-op cache, and decode it again every time it runs, at a fraction of the rate.
-    /// Other cores only run the NOPs where code falls through to the padded branch.
+    /// Other cores would only run the NOPs where code falls through to the padded branch, so an assembler for a host
+    /// without the erratum (see `CpuFeatures::jcc_erratum`) emits no padding.
     ///
     /// NB: `emit` runs again after the padding, so it may not bind labels or have other effects.
     fn branch_group(&mut self, emit: impl Fn(&mut Self)) {
@@ -205,7 +209,7 @@ pub trait BranchGroups<'a>: Sized {
         let assembler = self.branch_assembler();
         let (start, end) = (checkpoint.offset(), assembler.offset());
         let crosses = start / BRANCH_WINDOW != (end - 1) / BRANCH_WINDOW || end.is_multiple_of(BRANCH_WINDOW);
-        if end > start && end - start < BRANCH_WINDOW && crosses {
+        if assembler.pad_branches && end > start && end - start < BRANCH_WINDOW && crosses {
             assembler.buffer.rewind(checkpoint);
             assembler.nops(start.next_multiple_of(BRANCH_WINDOW) - start);
             emit(self);
@@ -227,6 +231,7 @@ impl<'a> Assembler<'a> {
             buffer: CodeBuffer::new(code, work),
             cpu_features: None,
             in_branch_group: false,
+            pad_branches: true,
         }
     }
 
@@ -238,6 +243,7 @@ impl<'a> Assembler<'a> {
     pub fn with_cpu_features(cpu_features: CpuFeatures, code: &'a mut Column<u8>, work: &'a Zone) -> Self {
         Self {
             cpu_features: Some(cpu_features),
+            pad_branches: cpu_features.jcc_erratum,
             ..Self::new(code, work)
         }
     }
