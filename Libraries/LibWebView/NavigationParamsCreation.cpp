@@ -844,7 +844,7 @@ void NavigationParamsCreation::finish()
         .origin = *m_response_origin,
         .policy_container = result_policy_container->serialize(),
         .final_sandboxing_flag_set = m_final_sandbox_flags,
-        .iframe_element_referrer_policy = Web::ReferrerPolicy::ReferrerPolicy::EmptyString,
+        .iframe_element_referrer_policy = m_population_request.target_snapshot_params.iframe_element_referrer_policy,
         .opener_policy = m_response_coop,
         .navigation_timing_type = m_population_request.navigation_timing_type,
         .about_base_url = m_population_request.history_entry.document_state.about_base_url,

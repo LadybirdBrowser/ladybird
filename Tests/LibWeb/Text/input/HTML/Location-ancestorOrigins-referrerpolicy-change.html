@@ -1,0 +1,70 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A cross-site frame is created with referrerpolicy="no-referrer", so its ancestor origins mask this page. The
+    // attribute is then removed, and the frame creates a child of this page's site. That child is hosted in this
+    // process, where the cross-site frame is hosted by another process. The child's list must still mask this page,
+    // as the list of its parent does.
+    const crossSiteServer = new HTTPTestServer(`http://127.0.0.1:${internals.getEchoServerPort()}`);
+
+    async function echo(server, path, body) {
+        return server.createEcho("GET", `/Location-ancestorOrigins-referrerpolicy-change/${path}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body,
+        });
+    }
+
+    promiseTest(async () => {
+        const crossSiteOrigin = new URL(crossSiteServer.baseURL).origin;
+        const label = origin =>
+            origin === location.origin ? "this page" : origin === crossSiteOrigin ? "the cross-site frame" : origin;
+
+        const childURL = await echo(
+            httpTestServer(),
+            "child.html",
+            `<!DOCTYPE html><script>
+                top.postMessage({ name: "child", origins: [...location.ancestorOrigins] }, "*");
+            <\/script>`
+        );
+        const frameURL = await echo(
+            crossSiteServer,
+            "frame.html",
+            `<!DOCTYPE html><script>
+                addEventListener("message", event => {
+                    const iframe = document.createElement("iframe");
+                    iframe.src = event.data;
+                    document.body.appendChild(iframe);
+                });
+                top.postMessage({ name: "frame", origins: [...location.ancestorOrigins] }, "*");
+            <\/script>`
+        );
+
+        const reports = {};
+        const reported = name =>
+            new Promise(resolve => {
+                addEventListener("message", function listener(event) {
+                    if (event.data.name !== name) return;
+                    removeEventListener("message", listener);
+                    reports[name] = event.data.origins;
+                    resolve();
+                });
+            });
+
+        const frameReported = reported("frame");
+        const iframe = document.createElement("iframe");
+        iframe.referrerPolicy = "no-referrer";
+        iframe.src = frameURL;
+        document.body.appendChild(iframe);
+        await frameReported;
+        println(`cross-site frame: ${JSON.stringify(reports.frame.map(label))}`);
+        println(`Cross-site frame is in another process: ${remoteFrameCount() > 0}`);
+
+        iframe.removeAttribute("referrerpolicy");
+
+        const childReported = reported("child");
+        iframe.contentWindow.postMessage(childURL, "*");
+        await childReported;
+        println(`child of the cross-site frame: ${JSON.stringify(reports.child.map(label))}`);
+    });
+</script>

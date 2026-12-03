@@ -1,0 +1,83 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // Each frame tells the origins of its ancestors, nearest first. The cross-site frame is hosted by another
+    // process, and so is the parent of the frame nested in it.
+    const crossSiteServer = new HTTPTestServer(`http://127.0.0.1:${internals.getEchoServerPort()}`);
+
+    function reportingPage(name, nested = "") {
+        return `<!DOCTYPE html><script>
+            top.postMessage({ name: "${name}", origins: [...location.ancestorOrigins] }, "*");
+        <\/script>${nested}`;
+    }
+
+    async function echo(server, path, body) {
+        return server.createEcho("GET", `/Location-ancestorOrigins/${path}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body,
+        });
+    }
+
+    promiseTest(async () => {
+        const crossSiteOrigin = new URL(crossSiteServer.baseURL).origin;
+        const label = origin =>
+            origin === location.origin ? "this page" : origin === crossSiteOrigin ? "the cross-site frame" : origin;
+
+        println(`top: ${JSON.stringify([...location.ancestorOrigins])}`);
+
+        const nestedURL = await echo(
+            httpTestServer(),
+            "nested.html",
+            reportingPage("frame nested in the cross-site frame")
+        );
+        const urls = {
+            "same-origin frame": await echo(httpTestServer(), "same-origin.html", reportingPage("same-origin frame")),
+            "frame with no-referrer": await echo(
+                httpTestServer(),
+                "no-referrer.html",
+                reportingPage("frame with no-referrer")
+            ),
+            "cross-site frame": await echo(
+                crossSiteServer,
+                "cross-site.html",
+                reportingPage("cross-site frame", `<iframe src="${nestedURL}"></iframe>`)
+            ),
+        };
+
+        const reports = new Map();
+        const allReported = new Promise(resolve =>
+            addEventListener("message", event => {
+                reports.set(event.data.name, event.data.origins);
+                if (reports.size === 4) resolve();
+            })
+        );
+        for (const [name, url] of Object.entries(urls)) {
+            const iframe = document.createElement("iframe");
+            iframe.id = name;
+            if (name === "frame with no-referrer") iframe.referrerPolicy = "no-referrer";
+            iframe.src = url;
+            document.body.appendChild(iframe);
+        }
+        await allReported;
+
+        for (const name of [...Object.keys(urls), "frame nested in the cross-site frame"])
+            println(`${name}: ${JSON.stringify(reports.get(name).map(label))}`);
+        println(`Cross-site frame is in another process: ${remoteFrameCount() > 0}`);
+
+        try {
+            document.getElementById("cross-site frame").contentWindow.location.ancestorOrigins;
+            println("cross-origin access: allowed");
+        } catch (error) {
+            println(`cross-origin access: ${error.name}`);
+        }
+
+        // The Location of a removed frame has no relevant Document, so it returns its empty list.
+        const sameOriginFrame = document.getElementById("same-origin frame");
+        const keptLocation = sameOriginFrame.contentWindow.location;
+        sameOriginFrame.remove();
+        const listAfterRemoval = keptLocation.ancestorOrigins;
+        println(`removed frame: ${JSON.stringify([...listAfterRemoval])}`);
+        println(`removed frame returns the same list again: ${listAfterRemoval === keptLocation.ancestorOrigins}`);
+    });
+</script>

@@ -505,6 +505,11 @@ NonnullRefPtr<CanonicalDocument> CanonicalNavigable::create_and_initialize_a_doc
     document->set_embedder_policy(navigation_params.embedder_policy);
     document->set_permissions_policy(permissions_policy.release_value());
 
+    // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
+    //     objects list creation steps given document and navigationParams's iframe element referrer policy.
+    // NB: The process hosting the document runs those steps. Other processes rebuild the list from this policy.
+    document->set_iframe_referrer_policy(navigation_params.iframe_element_referrer_policy);
+
     // 22. Return document.
     return document;
 }
@@ -1219,6 +1224,9 @@ void CanonicalNavigable::did_create_populated_document_with_an_origin_of_its_own
         .opener_policy = {},
         .embedder_policy = {},
         .final_sandboxing_flag_set = sandboxing_flags,
+        // NB: A document for inline content is created with the empty string as its iframe element referrer policy. The
+        //     PDF viewer keeps the one of the navigation params.
+        .iframe_element_referrer_policy = is_inline_content ? Web::ReferrerPolicy::ReferrerPolicy::EmptyString : populated_document->document->iframe_referrer_policy(),
         .environment_id = environment_id,
         .document_id = document_id,
     };
@@ -1433,6 +1441,7 @@ Optional<Web::HTML::ReplicatedNavigableState> CanonicalNavigable::replicated_sta
         .active_document_url = active_document_url(),
         .active_document_origin = active_document().origin(),
         .active_document_sandboxing_flag_set = active_document().active_sandboxing_flag_set(),
+        .active_document_iframe_referrer_policy = active_document().iframe_referrer_policy(),
         .active_document_is_fully_active = hosted_state.active_document_is_fully_active,
         .active_window_has_sticky_activation = active_document().relevant_global_object().has_sticky_activation(),
         .top_level_creation_url = active_document().relevant_global_object().relevant_settings_object().top_level_creation_url().value(),

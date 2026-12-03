@@ -21,6 +21,7 @@
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CrossOrigin/AbstractOperations.h>
+#include <LibWeb/HTML/DOMStringList.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Location.h>
 #include <LibWeb/HTML/Navigation.h>
@@ -71,6 +72,7 @@ void Location::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     m_window.visit([&](auto const& window) { visitor.visit(window); });
+    visitor.visit(m_empty_dom_string_list);
 }
 
 }
@@ -430,6 +432,41 @@ WebIDL::ExceptionOr<void> Location::set_member(DOM::RustFFI::LocationMember memb
         return navigate(move(copy_url));
     }
     VERIFY_NOT_REACHED();
+}
+
+// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-ancestororigins
+WebIDL::ExceptionOr<GC::Ref<DOMStringList>> Location::ancestor_origins() const
+{
+    // NB: A window hosted by another process is always cross-origin, so step 2 would throw for it.
+    if (remote_window())
+        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
+
+    // 1. If this's relevant Document is null, then return this's empty DOMStringList.
+    // INTEROP: Browsers discard the navigables of a removed navigable container right away, while the spec only
+    //          destroys their documents in a later task. So we treat the relevant Document of a navigable in a
+    //          destroyed subtree as null, except while it is being unloaded, as Window's top and parent getters do.
+    auto const relevant_document = this->relevant_document();
+    auto const has_been_discarded = [&] {
+        auto navigable = relevant_document->navigable();
+        return navigable && navigable->is_in_a_destroyed_subtree() && relevant_document->unload_counter() == 0;
+    };
+    if (!relevant_document || has_been_discarded()) {
+        if (!m_empty_dom_string_list)
+            m_empty_dom_string_list = DOMStringList::create({});
+        return GC::Ref { *m_empty_dom_string_list };
+    }
+
+    // 2. If this's relevant Document's origin is not same origin-domain with the entry settings object's origin, then
+    //    throw a "SecurityError" DOMException.
+    if (!relevant_document->origin().is_same_origin_domain(entry_settings_object().origin()))
+        return WebIDL::SecurityError::create("Location's relevant document is not same origin-domain with the entry settings object's origin"_utf16);
+
+    // 3. Assert: this's relevant Document's ancestor origins list is not null.
+    auto ancestor_origins_list = relevant_document->ancestor_origins_list();
+    VERIFY(ancestor_origins_list);
+
+    // 4. Otherwise, return this's relevant Document's ancestor origins list.
+    return GC::Ref { *ancestor_origins_list };
 }
 
 // https://html.spec.whatwg.org/multipage/history.html#dom-location-protocol

@@ -70,6 +70,7 @@ public:
         // The embedder policy of navigationParams's policy container.
         Web::HTML::EmbedderPolicy embedder_policy;
         Web::HTML::SandboxingFlagSet final_sandboxing_flag_set {};
+        Web::ReferrerPolicy::ReferrerPolicy iframe_element_referrer_policy { Web::ReferrerPolicy::ReferrerPolicy::EmptyString };
         // The id of the navigation params' reserved environment, or of the window environment a process created the
         // document with before the UI process heard of it.
         Optional<Web::HTML::EnvironmentId> environment_id;

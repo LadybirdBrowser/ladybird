@@ -13,7 +13,7 @@ Same-origin Location
 [[Set]] expando: 2
 [[Delete]] expando: true
 [[Delete]] valueOf: false
-[[OwnPropertyKeys]]: href, origin, protocol, host, hostname, port, pathname, search, hash, assign, replace, reload, toString, valueOf, Symbol(Symbol.toPrimitive)
+[[OwnPropertyKeys]]: href, origin, protocol, host, hostname, port, pathname, search, hash, ancestorOrigins, assign, replace, reload, toString, valueOf, Symbol(Symbol.toPrimitive)
 Cross-origin Location
 [[GetPrototypeOf]]: null
 [[SetPrototypeOf]] to null: true
