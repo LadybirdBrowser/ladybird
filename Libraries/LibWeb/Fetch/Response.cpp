@@ -79,8 +79,7 @@ GC::Ref<Response> Response::create(GC::Ref<Infrastructure::ResponseView> respons
     auto response_object = create(response);
 
     // 3. Set responseObject’s headers to a new Headers object with realm, whose headers list is response’s headers list and guard is guard.
-    response_object->m_headers = Headers::create(response->header_list());
-    response_object->m_headers->set_guard(guard);
+    response_object->m_headers = Headers::create(response->header_list(), guard);
 
     // 4. Return responseObject.
     return response_object;
@@ -104,8 +103,7 @@ static bool is_valid_status_text(String const& status_text)
 WebIDL::ExceptionOr<GC::Ref<Response>> Response::create_with_body(ResponseInit const& init, Optional<Infrastructure::BodyWithType> const& body)
 {
     auto response = Infrastructure::Response::create();
-    auto headers = Headers::create(response->header_list());
-    headers->set_guard(Headers::Guard::Response);
+    auto headers = Headers::create(response->header_list(), Headers::Guard::Response);
 
     // 1. If init["status"] is not in the range 200 to 599, inclusive, then throw a RangeError.
     if (init.status < 200 || init.status > 599)
