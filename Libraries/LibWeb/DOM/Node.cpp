@@ -1645,15 +1645,6 @@ Node const* Node::parent_or_shadow_host_node() const
     return parent();
 }
 
-Slottable Node::as_slottable()
-{
-    VERIFY(is_slottable());
-
-    if (is_element())
-        return GC::Ref { static_cast<Element&>(*this) };
-    return GC::Ref { static_cast<Text&>(*this) };
-}
-
 GC::Ref<NodeList> Node::child_nodes()
 {
     auto& child_nodes = ensure_rare_data().child_nodes;

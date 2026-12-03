@@ -6,19 +6,11 @@
 
 #pragma once
 
-#include <AK/Utf16String.h>
-#include <AK/Vector.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/URLSearchParams.h>
 #include <LibWeb/Export.h>
 
 namespace Web::DOMURL {
-
-struct QueryParam {
-    Utf16String name;
-    Utf16String value;
-};
-String url_encode(Vector<QueryParam> const&, StringView encoding = "UTF-8"sv);
 
 class WEB_API URLSearchParams final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(URLSearchParams, url_search_params)

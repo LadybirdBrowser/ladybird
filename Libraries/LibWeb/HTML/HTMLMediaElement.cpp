@@ -1538,11 +1538,6 @@ void HTMLMediaElement::stop_suspending_the_download_after_a_track_change()
     stop_suspending_the_download_after_first_frame();
 }
 
-void HTMLMediaElement::promote_current_resource_selection_to_explicit()
-{
-    set_media_flag(DOM::RustFFI::MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT, true);
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
 void HTMLMediaElement::load_remote_resource(ByteRange const& byte_range)
 {

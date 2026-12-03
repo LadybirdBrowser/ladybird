@@ -5,26 +5,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibURL/RustFFI.h>
-#include <LibURL/RustIntegration.h>
 #include <LibWeb/DOMURL/URLSearchParams.h>
 
 namespace Web::DOMURL {
-
-// https://url.spec.whatwg.org/#concept-urlencoded-serializer
-String url_encode(Vector<QueryParam> const& tuples, StringView encoding)
-{
-    Vector<URL::FFI::FfiFormTuple> ffi_tuples;
-    ffi_tuples.ensure_capacity(tuples.size());
-    for (auto const& tuple : tuples)
-        ffi_tuples.unchecked_append({ URL::RustIntegration::rust_url_input(tuple.name.utf16_view()), URL::RustIntegration::rust_url_input(tuple.value.utf16_view()) });
-
-    String output;
-    URL::FFI::rust_url_form_urlencoded_serialize(ffi_tuples.data(), ffi_tuples.size(), { reinterpret_cast<u8 const*>(encoding.characters_without_null_termination()), encoding.length() }, &output, [](void* ctx, URL::FFI::RustUrlByteSlice serialization) {
-        *static_cast<String*>(ctx) = String::from_ascii_without_validation({ serialization.data, serialization.length });
-    });
-    return output;
-}
 
 extern "C" {
 

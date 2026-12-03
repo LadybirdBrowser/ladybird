@@ -441,11 +441,6 @@ GC::Ref<Promise> create_rejected_promise_from_exception(JS::Realm& realm, Except
     return WebIDL::create_rejected_promise(realm, throw_completion.value());
 }
 
-GC::Ref<Promise> create_rejected_promise_from_exception_for(HTML::EnvironmentSettingsObject& settings_object, Exception exception)
-{
-    return create_rejected_promise_from_exception(settings_object.realm(), move(exception));
-}
-
 void reject_promise_with_exception(JS::Realm& realm, Promise const& promise, Exception exception)
 {
     HTML::TemporaryExecutionContext execution_context { realm };

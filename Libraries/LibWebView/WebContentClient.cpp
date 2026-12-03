@@ -1431,11 +1431,6 @@ bool WebContentClient::page_permits_capture(WebContentPage const& page, Web::Per
     return page.hosts_a_document_allowed_to_use(feature);
 }
 
-bool WebContentClient::page_may_capture_audio(WebContentPage const& page) const
-{
-    return page_may_capture(page, Web::Permissions::PermissionName::Microphone, m_audio_capture_grants);
-}
-
 bool WebContentClient::page_permits_audio_capture(WebContentPage const& page) const
 {
     return page_permits_capture(page, Web::Permissions::PermissionName::Microphone, Web::PermissionsPolicy::PolicyControlledFeature::Microphone, m_audio_capture_grants);
