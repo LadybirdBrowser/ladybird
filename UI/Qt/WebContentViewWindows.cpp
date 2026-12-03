@@ -189,7 +189,7 @@ void WebContentView::update_whether_view_hosts_remote_layer()
         });
         return true;
     }();
-    auto should_host = window()->internalWinId() != 0 && isVisible() && !has_visible_child_over_page() && FloatingSurfaceLayer::are_available() && !m_vertical_tabs_overlay_page;
+    auto should_host = window()->internalWinId() != 0 && isVisible() && !has_visible_child_over_page() && FloatingSurfaceLayer::are_available();
     if (m_hosts_remote_layer == should_host)
         return;
     m_hosts_remote_layer = should_host;

@@ -418,8 +418,6 @@ private:
         RefPtr<Gfx::Bitmap const> bitmap;
     };
     mutable FrameReadFromGpu m_frame_read_from_gpu;
-
-    bool m_vertical_tabs_overlay_page { false };
 #endif
 
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
