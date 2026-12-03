@@ -11,3 +11,4 @@
 mod harness;
 
 mod content_coding_retry;
+mod site_binding;

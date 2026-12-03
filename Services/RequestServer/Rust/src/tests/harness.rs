@@ -19,8 +19,8 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
-    HTTP_Header, RequestServer_IsPrivate, RequestServer_SiteBinding, URL_URL, request_client, request_server,
-    request_server_control, request_server_control_client,
+    HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_IsPrivate, RequestServer_SiteBinding, URL_URL, request_client,
+    request_server, request_server_control, request_server_control_client,
 };
 use crate::server::{self, Options};
 use crate::tls;
@@ -199,6 +199,30 @@ impl TestService {
         self.connection.wait_until_closed().await;
     }
 
+    /// Lets a bound client make requests for documents of a frame site under a top-level site.
+    pub async fn bind_client_to_site(
+        &mut self,
+        client_id: i32,
+        top_level_site: &str,
+        frame_site: Option<&str>,
+        may_be_without_cross_site_ancestor: bool,
+        may_be_same_site: bool,
+    ) {
+        self.post(request_server_control::messages::BindClientToSite {
+            client_id,
+            top_level_site: top_level_site.into(),
+            frame_site: frame_site.map(Into::into),
+            may_be_without_cross_site_ancestor,
+            may_be_same_site,
+        });
+        self.connection
+            .wait_for(|received| match received {
+                Received::Response(request_server_control::Message::BindClientToSiteResponse(_)) => Some(()),
+                _ => None,
+            })
+            .await;
+    }
+
     /// Connects a client, as the UI process does for each of its helper processes.
     pub async fn connect_client(&mut self, site_binding: RequestServer_SiteBinding) -> TestClient {
         self.connect_client_with_privacy(site_binding, RequestServer_IsPrivate::No)
@@ -266,6 +290,18 @@ pub fn start_request(request_id: u64, url: &str) -> request_server::messages::St
     }
 }
 
+/// The network isolation key of a document of a frame site under a top-level site, which claims no cross-site
+/// ancestor.
+pub fn network_isolation_key(top_level_site: &str, frame_site: Option<&str>) -> HTTP_NetworkIsolationKey {
+    HTTP_NetworkIsolationKey {
+        top_level_site: top_level_site.into(),
+        frame_site: frame_site.map(Into::into),
+        is_subframe_document: false,
+        is_cross_site_main_frame_navigation: false,
+        has_cross_site_ancestor: false,
+    }
+}
+
 pub fn wire_url(url: &str) -> URL_URL {
     URL_URL {
         serialized: ByteString(url.as_bytes().to_vec()),
@@ -309,6 +345,15 @@ impl TestClient {
                 Received::Response(response) => select(response),
             })
             .await
+    }
+
+    /// Waits for the service to say that a request has finished.
+    pub async fn wait_for_request_finished(&mut self, request_id: u64) -> request_client::messages::RequestFinished {
+        self.wait_for(|message| match message {
+            request_client::Message::RequestFinished(finished) if finished.request_id == request_id => Some(finished),
+            _ => None,
+        })
+        .await
     }
 
     /// Waits for the service to disconnect the client.
