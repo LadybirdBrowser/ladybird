@@ -2215,12 +2215,7 @@ bool LocalNavigable::take_text_directive_user_activation()
 
 void LocalNavigable::run_navigation_unload_check(Utf16String const& navigation_id, UnloadPromptShown unload_prompt_shown, GC::Ref<GC::Function<void(bool)>> completion_steps)
 {
-    if (has_been_destroyed() || !active_window()) {
-        completion_steps->function()(false);
-        return;
-    }
-
-    if (!has_navigation_parked_for_population(navigation_id)) {
+    if (has_been_destroyed() || !active_window() || !has_navigation_parked_for_population(navigation_id)) {
         completion_steps->function()(false);
         return;
     }
@@ -2236,8 +2231,7 @@ void LocalNavigable::run_navigation_unload_check(Utf16String const& navigation_i
             }
 
             // 2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
-            // NB: The UI process learns of the canceled check from the population-failure report and ends the
-            //     recorded load itself.
+            // NB: The UI process runs these steps once this process reports the result.
             if (unload_prompt_canceled != CheckIfUnloadingIsCanceledResult::Continue) {
                 self.stop_delaying_load_events_for_navigation(navigation_id);
                 // AD-HOC: Step 2 ends with 'Abort these steps.', which leaves navigable's ongoing navigation as

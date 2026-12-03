@@ -503,18 +503,14 @@ void PageClient::run_navigation_unload_check(Web::HTML::CrossProcessId navigable
 {
     auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr());
     if (!navigable) {
-        client().async_did_fail_navigation_population(m_id, navigable_id, navigation_id, Web::HTML::ResponseBodyAdopted::No);
+        client().async_did_complete_navigation_unload_check(m_id, navigable_id, navigation_id, false);
         return;
     }
 
     navigable->run_navigation_unload_check(navigation_id, unload_prompt_shown, GC::create_function(navigable->heap(), GC::captures(*this, GC::Ref { *navigable }, navigable_id, navigation_id), [](auto& self, auto& navigable, auto& navigable_id, auto& navigation_id, bool should_continue) {
-        // The UI process retained the pending entry at admission; a passed check only needs the signal.
-        if (!should_continue) {
+        if (!should_continue)
             navigable->cancel_navigation_parked_for_population(navigation_id);
-            self.client().async_did_fail_navigation_population(self.m_id, navigable_id, navigation_id, Web::HTML::ResponseBodyAdopted::No);
-            return;
-        }
-        self.client().async_did_complete_navigation_unload_check(self.m_id, navigable_id, navigation_id);
+        self.client().async_did_complete_navigation_unload_check(self.m_id, navigable_id, navigation_id, should_continue);
     }));
 }
 
