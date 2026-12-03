@@ -1439,16 +1439,29 @@ def write_rust_attributes(
 def cpp_getter_call(context: GenerationContext, interface: Interface, attribute: RustAttribute) -> str:
     """The call of a [CppGetter] getter, which gets the object that the attribute's C++ getter returns through the
     export of the C++ bindings, see is_cpp_getter()."""
-    type_interface = context.interfaces.get(attribute.attribute.type.name)
+    attribute_type = attribute.attribute.type
+    type_interface = context.interfaces.get(attribute_type.name)
     # NB: The bindings write the members of an interface implemented in C++ from the interface with only its Rust
     #     members, which inherits from nothing.
     interface = context.interfaces[interface.name]
-    if node_class_name(interface, context) is None or not is_implemented_in_rust(type_interface):
+    if node_class_name(interface, context) is None or type_interface is None or type_interface.is_namespace:
         raise UnsupportedByRustBindings(
             f"{interface.path}: {interface.name}.{attribute.attribute.name} is [CppGetter], which only an attribute of "
-            "a node interface whose type is an interface implemented in Rust can be"
+            "a node interface whose type is an interface can be"
         )
-    assert type_interface is not None
+    if is_implemented_in_rust(type_interface):
+        # SAFETY: See below.
+        object = f"crate::bindings::interface::cell_from_abi::<{rust_interface_path(type_interface)}>(cell)"
+        object = f"core::ptr::NonNull::new(cell).map(|_| unsafe {{ {object} }})"
+    elif node_class_name(type_interface, context) is not None:
+        object = (
+            "core::ptr::NonNull::new(cell).map(|cell| unsafe { "
+            "crate::bindings::dom_node::DomNode::from_cell(cell.cast().as_ref()) })"
+        )
+    else:
+        object = "unsafe { crate::bindings::dom_node::wrapped_cpp_object(&cx, cell) }"
+    if not attribute_type.nullable:
+        object = f'{object}.expect("the C++ getter returns an object")'
     # NB: The number of the attribute among the [CppGetter] attributes of the interface, which the export switches on.
     number = [other.name for other in cpp_getter_attributes(interface)].index(attribute.attribute.name)
     export = cpp_getter_export(interface)
@@ -1456,14 +1469,11 @@ def cpp_getter_call(context: GenerationContext, interface: Interface, attribute:
             unsafe extern "C" {{
                 fn {export}(node: *mut core::ffi::c_void, attribute: u8) -> *mut core::ffi::c_void;
             }}
-            // SAFETY: The node is a live node of the interface, and LibWeb returns the live cell of the object that the
-            //         C++ getter returns, which the node keeps alive.
-            crate::bindings::WebIdlResult::Ok(unsafe {{
-                crate::bindings::interface::cell_from_abi::<{rust_interface_path(type_interface)}>({export}(
-                    implementation.as_ptr(),
-                    {number},
-                ))
-            }})
+            // SAFETY: The node is a live node of the interface, and LibWeb returns null or the start of the live cell of
+            //         the object that the C++ getter returns, of the attribute's type, which the node keeps alive.
+            let cell = unsafe {{ {export}(implementation.as_ptr(), {number}) }};
+            #[allow(unused_unsafe)]
+            crate::bindings::WebIdlResult::Ok({object})
         }}"""
 
 

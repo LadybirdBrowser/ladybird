@@ -6,5 +6,5 @@ interface HTMLProgressElement : HTMLElement {
     [CEReactions, ImplementedIn=Rust] attribute double value;
     [CEReactions, ImplementedIn=Rust] attribute double max;
     [ImplementedIn=Rust] readonly attribute double position;
-    readonly attribute NodeList labels;
+    [ImplementedIn=Rust, CppGetter] readonly attribute NodeList labels;
 };

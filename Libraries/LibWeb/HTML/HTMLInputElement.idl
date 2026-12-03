@@ -13,22 +13,22 @@ interface HTMLInputElement : HTMLElement {
     [CEReactions, Reflect] attribute DOMString accept;
     [CEReactions, Reflect] attribute boolean alpha;
     [CEReactions, Reflect] attribute DOMString alt;
-    [CEReactions] attribute DOMString autocomplete;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString autocomplete;
     [CEReactions, Reflect=checked] attribute boolean defaultChecked;
-    attribute boolean checked;
+    [ImplementedIn=Rust] attribute boolean checked;
     [CEReactions, Reflect=colorspace, Enumerated=ColorSpaceAttribute] attribute DOMString colorSpace;
     [CEReactions, Reflect=dirname] attribute DOMString dirName;
     [CEReactions, Reflect] attribute boolean disabled;
     [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
-    attribute FileList? files;
+    [ImplementedIn=Rust] attribute FileList? files;
     [CEReactions, ImplementedIn=Rust] attribute USVString formAction;
     [CEReactions, Reflect=formenctype, Enumerated=FormEnctypeAttribute] attribute DOMString formEnctype;
     [CEReactions, Reflect=formmethod, Enumerated=FormMethodAttribute] attribute DOMString formMethod;
     [CEReactions, Reflect=formnovalidate] attribute boolean formNoValidate;
     [CEReactions, Reflect=formtarget] attribute DOMString formTarget;
-    [CEReactions] attribute unsigned long height;
-    attribute boolean indeterminate;
-    readonly attribute HTMLDataListElement? list;
+    [CEReactions, ImplementedIn=Rust] attribute unsigned long height;
+    [ImplementedIn=Rust] attribute boolean indeterminate;
+    [ImplementedIn=Rust, CppGetter] readonly attribute HTMLDataListElement? list;
     [CEReactions, Reflect] attribute DOMString max;
     [CEReactions, Reflect=maxlength, ReflectNonNegative] attribute long maxLength;
     [CEReactions, Reflect] attribute DOMString min;
@@ -44,12 +44,12 @@ interface HTMLInputElement : HTMLElement {
     [CEReactions, Reflect] attribute DOMString step;
     // https://whatpr.org/html-attr-input-switch/9546/input.html#the-input-element:dom-input-switch
     [CEReactions, Reflect] attribute boolean switch;
-    [CEReactions] attribute DOMString type;
+    [CEReactions, ImplementedIn=Rust] attribute [FlyString] DOMString type;
     [CEReactions, Reflect=value] attribute DOMString defaultValue;
     [CEReactions, LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString value;
     [ImplementedIn=Rust] attribute object? valueAsDate;
     [ImplementedIn=Rust] attribute unrestricted double valueAsNumber;
-    [CEReactions] attribute unsigned long width;
+    [CEReactions, ImplementedIn=Rust] attribute unsigned long width;
 
     [ImplementedIn=Rust] undefined stepUp(optional long n = 1);
     [ImplementedIn=Rust] undefined stepDown(optional long n = 1);
@@ -61,7 +61,7 @@ interface HTMLInputElement : HTMLElement {
     [ImplementedIn=Rust] boolean reportValidity();
     [ImplementedIn=Rust] undefined setCustomValidity(DOMString error);
 
-    readonly attribute NodeList? labels;
+    [ImplementedIn=Rust, CppGetter] readonly attribute NodeList? labels;
 
     [ImplementedIn=Rust] undefined select();
     [ImplementedIn=Rust] attribute unsigned long? selectionStart;
@@ -71,7 +71,7 @@ interface HTMLInputElement : HTMLElement {
     [ImplementedIn=Rust, ImplementedAs=set_range_text_in_range] undefined setRangeText(DOMString replacement, unsigned long start, unsigned long end, optional SelectionMode selectionMode = "preserve");
     [ImplementedIn=Rust] undefined setSelectionRange(unsigned long start, unsigned long end, optional DOMString direction);
 
-    undefined showPicker();
+    [ImplementedIn=Rust] undefined showPicker();
 
     // Obsolete
     [CEReactions, Reflect] attribute DOMString align;

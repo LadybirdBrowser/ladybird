@@ -181,8 +181,8 @@ def is_stringifier_implemented_in_rust(interface: Interface) -> bool:
 
 def is_cpp_getter(attribute) -> bool:
     """Whether an [ImplementedIn=Rust] attribute of an interface implemented in C++ is [CppGetter]: its getter returns
-    the object of an interface implemented in Rust that the C++ getter of the attribute returns, through an export
-    that the C++ bindings generate, so its Rust bindings need no Rust implementation."""
+    the object that the C++ getter of the attribute returns, through an export that the C++ bindings generate, so its
+    Rust bindings need no Rust implementation."""
     return "CppGetter" in attribute.extended_attributes
 
 
