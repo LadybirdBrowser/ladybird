@@ -4,10 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Random.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
+#include <LibWebCommon/HTML/SerializationRecords.h>
 
 namespace Web::HTML {
 
@@ -50,13 +52,16 @@ Optional<String> remove_the_fragment_directive(URL::URL& url)
     return fragment_directive;
 }
 
+static Utf16String generate_a_random_uuid()
+{
+    auto uuid = generate_random_uuid();
+    return Utf16String::from_ascii_without_validation(uuid.bytes());
+}
+
 NavigationPopulationRequest create_navigation_population_request(NavigationStartRequest start_request, CrossProcessId document_state_id)
 {
     auto url = start_request.url;
-    auto directive_state_id = start_request.directive_state_id;
     auto directive_state_value = start_request.directive_state_value;
-    if (directive_state_id.namespace_id == 0 || directive_state_id.local_id == 0)
-        directive_state_id = document_state_id;
     if (auto fragment_directive = remove_the_fragment_directive(url); fragment_directive.has_value())
         directive_state_value = move(fragment_directive);
 
@@ -98,13 +103,13 @@ NavigationPopulationRequest create_navigation_population_request(NavigationStart
     PendingSessionHistoryEntryDescriptor history_entry {
         .url = move(url),
         .document_state = move(document_state),
-        .classic_history_api_state = move(start_request.classic_history_api_state),
-        .navigation_api_state = move(start_request.navigation_api_state),
-        .navigation_api_key = move(start_request.navigation_api_key),
-        .navigation_api_id = move(start_request.navigation_api_id),
+        .classic_history_api_state = storage_serialization_record_for_null(),
+        .navigation_api_state = storage_serialization_record_for_undefined(),
+        .navigation_api_key = generate_a_random_uuid(),
+        .navigation_api_id = generate_a_random_uuid(),
         .scroll_restoration_mode = ScrollRestorationMode::Auto,
         .scroll_position_data = {},
-        .directive_state_id = directive_state_id,
+        .directive_state_id = document_state_id,
         .directive_state_value = move(directive_state_value),
     };
 
@@ -143,11 +148,6 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationStartRequest const& 
     TRY(encoder.encode(request.history_handling));
     TRY(encoder.encode(request.user_involvement));
     TRY(encoder.encode(request.navigation_id));
-    TRY(encoder.encode(request.classic_history_api_state));
-    TRY(encoder.encode(request.navigation_api_state));
-    TRY(encoder.encode(request.navigation_api_key));
-    TRY(encoder.encode(request.navigation_api_id));
-    TRY(encoder.encode(request.directive_state_id));
     TRY(encoder.encode(request.directive_state_value));
     return {};
 }
@@ -173,11 +173,6 @@ ErrorOr<Web::HTML::NavigationStartRequest> decode(Decoder& decoder)
         .history_handling = TRY(decoder.decode<Web::HTML::HistoryHandlingBehavior>()),
         .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
         .navigation_id = TRY(decoder.decode<Utf16String>()),
-        .classic_history_api_state = TRY(decoder.decode<Web::HTML::StorageSerializationRecord>()),
-        .navigation_api_state = TRY(decoder.decode<Web::HTML::StorageSerializationRecord>()),
-        .navigation_api_key = TRY(decoder.decode<Utf16String>()),
-        .navigation_api_id = TRY(decoder.decode<Utf16String>()),
-        .directive_state_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
         .directive_state_value = TRY(decoder.decode<Optional<String>>()),
     };
 }

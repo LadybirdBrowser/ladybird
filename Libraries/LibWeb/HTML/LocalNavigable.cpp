@@ -2173,9 +2173,6 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
     source_snapshot.browsing_context_group_has_multiple_contexts = active_document.browsing_context_group_has_multiple_contexts();
     source_snapshot.browsing_context_group_has_remote_contexts = active_document.browsing_context_group_has_remote_contexts();
 
-    // Session history entry state is structured-serialized in WebContent, where the JavaScript VM lives. The UI
-    // process owns the pending entry and document state created from these initial values.
-    auto entry_defaults = SessionHistoryEntry::create();
     auto stripped_url = url;
     auto directive_state_value = remove_the_fragment_directive(stripped_url);
     auto start_request = NavigationStartRequest {
@@ -2193,11 +2190,6 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         .history_handling = to_history_handling_behavior(history_handling),
         .user_involvement = user_involvement,
         .navigation_id = navigation_id,
-        .classic_history_api_state = entry_defaults->classic_history_api_state(),
-        .navigation_api_state = entry_defaults->navigation_api_state(),
-        .navigation_api_key = entry_defaults->navigation_api_key(),
-        .navigation_api_id = entry_defaults->navigation_api_id(),
-        .directive_state_id = entry_defaults->directive_state()->cross_process_id(),
         .directive_state_value = move(directive_state_value),
     };
     park_navigation_for_population(navigation_id);

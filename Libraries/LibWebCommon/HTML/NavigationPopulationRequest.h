@@ -42,11 +42,6 @@ struct NavigationStartRequest {
     HistoryHandlingBehavior history_handling;
     UserNavigationInvolvement user_involvement;
     Utf16String navigation_id;
-    StorageSerializationRecord classic_history_api_state;
-    StorageSerializationRecord navigation_api_state;
-    Utf16String navigation_api_key;
-    Utf16String navigation_api_id;
-    CrossProcessId directive_state_id;
     Optional<String> directive_state_value;
 };
 
