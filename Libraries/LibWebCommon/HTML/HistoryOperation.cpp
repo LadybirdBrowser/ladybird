@@ -181,6 +181,18 @@ ErrorOr<Web::FinalizeSameDocumentNavigationHistoryOperationParameters> IPC::deco
 }
 
 template<>
+ErrorOr<void> IPC::encode(Encoder&, Web::NavigationAPITraversalRejected const&)
+{
+    return {};
+}
+
+template<>
+ErrorOr<Web::NavigationAPITraversalRejected> IPC::decode(Decoder&)
+{
+    return Web::NavigationAPITraversalRejected {};
+}
+
+template<>
 ErrorOr<void> IPC::encode(Encoder&, Web::CloseTopLevelTraversableHistoryOperationParameters const&)
 {
     return {};

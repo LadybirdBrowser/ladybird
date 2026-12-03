@@ -368,11 +368,15 @@ void web_html_navigation_request_traversal(void* navigation, DOM::Document* docu
     // 12. Append the following session history traversal steps to traversable:
     // NB: The UI process runs these steps. This process rejects apiMethodTracker's finished promise when they say to.
     auto& navigation_cell = *static_cast<Bindings::RustInterfaceCell*>(navigation);
-    auto on_rejected = GC::create_function(GC::Heap::the(), GC::captures(navigation_cell, *api_method_tracker), [](Bindings::RustInterfaceCell& navigation, NavigationAPIMethodTracker& api_method_tracker) {
-        web_rust_navigation_traversal_rejected(vm_abi(), &navigation, &api_method_tracker);
-    });
-    auto on_apply_history_step_complete = GC::create_function<void(HistoryStepResult)>(GC::Heap::the(), GC::captures(navigation_cell, *api_method_tracker), [](Bindings::RustInterfaceCell& navigation, NavigationAPIMethodTracker& api_method_tracker, HistoryStepResult result) {
-        web_rust_navigation_traversal_completed(vm_abi(), &navigation, &api_method_tracker, to_underlying(result));
+    auto on_complete = GC::create_function<void(HistoryOperationOutcome)>(GC::Heap::the(), GC::captures(navigation_cell, *api_method_tracker), [](Bindings::RustInterfaceCell& navigation, NavigationAPIMethodTracker& api_method_tracker, HistoryOperationOutcome outcome) {
+        outcome.visit(
+            [](Empty) { },
+            [&](HistoryStepResult result) {
+                web_rust_navigation_traversal_completed(vm_abi(), &navigation, &api_method_tracker, to_underlying(result));
+            },
+            [&](NavigationAPITraversalRejected) {
+                web_rust_navigation_traversal_rejected(vm_abi(), &navigation, &api_method_tracker);
+            });
     });
 
     // 4. Let result be the result of applying the traverse history step given by targetSHE's step to traversable,
@@ -384,10 +388,7 @@ void web_html_navigation_request_traversal(void* navigation, DOM::Document* docu
             .source_snapshot_params = create_navigation_source_snapshot(*source_snapshot_params),
             .user_involvement = UserNavigationInvolvement::None,
         },
-        {
-            .on_apply_history_step_complete = on_apply_history_step_complete,
-            .on_navigation_api_traversal_rejected = on_rejected,
-        });
+        { .on_complete = on_complete });
 }
 
 void web_html_navigation_revoke_history_operation(Window* window, u64 namespace_id, u64 local_id)

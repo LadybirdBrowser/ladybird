@@ -136,7 +136,7 @@ void NavigableContainer::create_new_child_navigable()
         {
             .local_target_navigable_id = navigable->id(),
             .local_target_entry = history_entry,
-            .on_complete = GC::create_function(heap(), GC::captures(*this, navigable), [](auto& self, auto& navigable) {
+            .on_complete = GC::create_function(heap(), GC::captures(*this, navigable), [](auto& self, auto& navigable, HistoryOperationOutcome) {
                 if (navigable->has_been_destroyed() || self.content_navigable() != navigable)
                     return;
                 navigable->set_has_session_history_entry_and_ready_for_navigation();
