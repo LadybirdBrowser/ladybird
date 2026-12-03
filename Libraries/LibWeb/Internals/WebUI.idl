@@ -1,4 +1,4 @@
-[Exposed=Nobody]
+[Exposed=Nobody, RustBindings]
 interface WebUI {
     undefined sendMessage(DOMString name, optional any data = null);
 };
