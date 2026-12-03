@@ -1633,6 +1633,28 @@ TEST_CASE(av1_metadata_obus_give_the_mastering_display_and_content_light_levels)
     }
 }
 
+TEST_CASE(av1_configuration_obus_give_the_content_light_levels_to_frames_without_their_own)
+{
+    // clang-format off
+    auto configuration = to_array<u8>({
+        0x81, 0x08, 0x0c, 0x00, // av1C: version 1, main profile, level 4.0, 8-bit 4:2:0
+        0x2a, 0x06, // metadata
+        0x01, 0x03, 0xed, 0x01, 0x3b, // HDR_CLL: 1005 and 315
+        0x80, // trailing bits
+    });
+    // clang-format on
+    Media::Codecs::HighDynamicRangeMetadataTracker tracker { Media::CodecID::AV1, configuration };
+
+    auto timestamp = AK::Duration::zero();
+    Media::CodedFrame frame(Media::CodecID::AV1, timestamp, timestamp, AK::Duration::from_milliseconds(33), Media::FrameFlags::Keyframe, MUST(FixedArray<u8>::create(to_array<u8>({ 0x12, 0x00 }).span())));
+    auto const& metadata = tracker.apply_coded_frame(frame);
+    EXPECT(metadata.content_light_level_information.has_value());
+    if (metadata.content_light_level_information.has_value()) {
+        EXPECT_EQ(metadata.content_light_level_information->maximum_content_light_level, 1005);
+        EXPECT_EQ(metadata.content_light_level_information->maximum_frame_average_light_level, 315);
+    }
+}
+
 TEST_CASE(av1_metadata_obu_running_into_its_trailing_bits_is_ignored)
 {
     // An HDR_CLL missing its last byte, which the trailing bits would otherwise complete.

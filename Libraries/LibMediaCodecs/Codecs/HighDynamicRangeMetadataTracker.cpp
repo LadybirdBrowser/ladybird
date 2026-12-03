@@ -34,6 +34,12 @@ void HighDynamicRangeMetadataTracker::apply_configuration(ReadonlyBytes configur
         if (auto sets = H265::parse_parameter_sets_from_configuration_record(configuration); sets.has_value())
             m_nal_unit_length_size = sets->nal_unit_length_size;
         break;
+    case CodecID::AV1: {
+        static constexpr size_t fixed_fields_size = 4;
+        if (configuration.size() > fixed_fields_size)
+            take_bitstream_metadata(AV1::high_dynamic_range_metadata_of_obus(configuration.slice(fixed_fields_size)));
+        break;
+    }
     default:
         break;
     }
