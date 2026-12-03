@@ -86,9 +86,9 @@ ALLOWED_REALM_MENTIONS = {
     "Infra": (2, 13, "JSON parse/serialization helpers still expose JS values in selected realms"),
     "Internals": (1, 1, "test-only internals still expose JS-facing helper objects and promises"),
     "MediaCapture": (
-        2,
-        5,
-        "the C++ glue of the Rust MediaStreamTrackEvent creates it and wraps tracks in a given realm",
+        1,
+        3,
+        "the C++ glue of the Rust MediaStreamTrackEvent wraps tracks in a given realm",
     ),
     "PictureInPicture": (
         2,
@@ -111,8 +111,8 @@ ALLOWED_REALM_MENTIONS = {
         "the agent cluster of one",
     ),
     "WebAudio": (
-        7,
-        27,
+        5,
+        22,
         "the Worklet, event loop, and media services still wrap C++ values or report exceptions in the caller's realm; "
         "the port passes that realm explicitly across the Rust boundary",
     ),
