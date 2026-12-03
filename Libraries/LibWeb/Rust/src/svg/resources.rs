@@ -77,6 +77,9 @@ fn marker_orientation(element: Element<'_>) -> SvgMarkerOrientation {
     if units_equal_ascii(value.units(), "auto") {
         return SvgMarkerOrientation::Auto;
     }
+    if units_equal_ascii(value.units(), "auto-start-reverse") {
+        return SvgMarkerOrientation::AutoStartReverse;
+    }
     let value = code_units(value.units());
     match parse_svg_presentation_attribute_as_css_type(VALUE_TYPE_ANGLE, &value).as_deref() {
         Some(angle @ StyleValueData::Angle { .. }) => SvgMarkerOrientation::Angle {
