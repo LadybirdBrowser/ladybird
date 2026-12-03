@@ -14,21 +14,9 @@ namespace Web::WebIDL {
 
 GC_DEFINE_ALLOCATOR(DOMException);
 
-GC::Ref<DOMException> DOMException::create(FlyString name, Utf16String const& message)
-{
-    return GC::Heap::the().allocate<DOMException>(move(name), message);
-}
-
 GC::Ref<DOMException> DOMException::create(Utf16FlyString name, Utf16String const& message)
 {
     return GC::Heap::the().allocate<DOMException>(move(name), message);
-}
-
-DOMException::DOMException(FlyString name, Utf16String const& message)
-    : m_error_data(JS::ErrorDataCell::capture(JS::VM::the()))
-    , m_name(Utf16FlyString::from_fly_string(name))
-    , m_message(message)
-{
 }
 
 DOMException::DOMException(Utf16FlyString name, Utf16String const& message)

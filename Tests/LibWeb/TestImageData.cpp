@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/FlyString.h>
+#include <AK/Utf16FlyString.h>
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibJS/Runtime/Realm.h>
@@ -61,7 +61,7 @@ TEST_CASE(construct_rejects_detached_uint8_clamped_array)
     EXPECT(thrown.is_object());
     auto* exception = Web::Bindings::impl_from<Web::WebIDL::DOMException>(&thrown.as_object());
     EXPECT(exception);
-    EXPECT_EQ(exception->name(), "InvalidStateError"_fly_string);
+    EXPECT_EQ(exception->name(), "InvalidStateError"_utf16_fly_string);
 }
 
 TEST_CASE(construct_views_the_pixels_of_its_data)

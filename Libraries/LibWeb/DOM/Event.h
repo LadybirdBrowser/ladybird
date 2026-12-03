@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/FlyString.h>
 #include <AK/Utf16FlyString.h>
 #include <LibJS/Forward.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -47,34 +46,16 @@ public:
     // FIXME: These need explicit marking somehow.
     using TouchTargetList = Vector<GC::Ptr<EventTarget>>;
 
-    [[nodiscard]] static GC::Ref<Event> create(JS::Object const& relevant_global_object, FlyString const& event_name, EventInit const& event_init = {});
     [[nodiscard]] static GC::Ref<Event> create(JS::Object const& relevant_global_object, Utf16FlyString const& event_name, EventInit const& event_init = {});
-    [[nodiscard]] static GC::Ref<Event> create(FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
     [[nodiscard]] static GC::Ref<Event> create(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
-    [[nodiscard]] static GC::Ref<Event> create_bubbling_composed(FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
     [[nodiscard]] static GC::Ref<Event> create_bubbling_composed(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
-    [[nodiscard]] static GC::Ref<Event> create(FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
     [[nodiscard]] static GC::Ref<Event> create(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
-    [[nodiscard]] static GC::Ref<Event> create_for_constructor(FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
-    [[nodiscard]] static GC::Ref<Event> create_for_constructor(FlyString const& event_name, Bindings::EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
+    [[nodiscard]] static GC::Ref<Event> create_for_constructor(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
+    [[nodiscard]] static GC::Ref<Event> create_for_constructor(Utf16FlyString const& event_name, Bindings::EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
     [[nodiscard]] static GC::Ref<Event> create_for_constructor(Utf16String const& event_name, Bindings::EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
 
-    Event(FlyString const& type, HighResolutionTime::DOMHighResTimeStamp);
     Event(Utf16FlyString const& type, HighResolutionTime::DOMHighResTimeStamp);
-    Event(FlyString const& type, EventInit const&, HighResolutionTime::DOMHighResTimeStamp);
-    template<typename EventInitLike>
-    Event(FlyString const& type, EventInitLike const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-        : Bindings::GCAllocatedWrappable()
-        , m_type(Utf16FlyString::from_utf8(type))
-        , m_time_stamp(time_stamp)
-    {
-        m_event_core.bubbles = event_init.bubbles;
-        m_event_core.cancelable = event_init.cancelable;
-        m_event_core.composed = event_init.composed;
-        m_event_core.initialized = true;
-        m_event_core.is_trusted = true;
-    }
-
+    Event(Utf16FlyString const& type, EventInit const&, HighResolutionTime::DOMHighResTimeStamp);
     template<typename EventInitLike>
     Event(Utf16FlyString const& type, EventInitLike const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
         : Bindings::GCAllocatedWrappable()

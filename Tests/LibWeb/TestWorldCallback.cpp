@@ -94,7 +94,7 @@ TEST_CASE(extension_world_event_listener_wraps_arguments_in_listener_realm)
     auto listener = Web::DOM::IDLEventListener::create(*callback);
     event_target->add_event_listener("world-callback-test"_utf16_fly_string, listener, {});
 
-    auto event = Web::DOM::Event::create("world-callback-test"_fly_string, 0);
+    auto event = Web::DOM::Event::create("world-callback-test"_utf16_fly_string, 0);
     EXPECT(event_target->dispatch_event(*event));
     EXPECT(listener_was_called->value);
 

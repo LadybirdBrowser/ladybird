@@ -16,7 +16,7 @@ namespace Web::WebIDL {
 GC_DEFINE_ALLOCATOR(QuotaExceededError);
 
 QuotaExceededError::QuotaExceededError(Utf16String const& message)
-    : DOMException("QuotaExceededError"_fly_string, message)
+    : DOMException("QuotaExceededError"_utf16_fly_string, message)
 {
 }
 

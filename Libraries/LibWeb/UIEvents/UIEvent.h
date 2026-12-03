@@ -22,8 +22,8 @@ class WEB_API UIEvent : public DOM::Event {
     GC_DECLARE_ALLOCATOR(UIEvent);
 
 public:
-    [[nodiscard]] static GC::Ref<UIEvent> create(FlyString const& type, HighResolutionTime::DOMHighResTimeStamp);
-    [[nodiscard]] static GC::Ref<UIEvent> create(FlyString const& type, UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
+    [[nodiscard]] static GC::Ref<UIEvent> create(Utf16FlyString const& type, HighResolutionTime::DOMHighResTimeStamp);
+    [[nodiscard]] static GC::Ref<UIEvent> create(Utf16FlyString const& type, UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
     [[nodiscard]] static GC::Ref<UIEvent> create(Utf16String const& type, UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
 
     virtual ~UIEvent() override;
@@ -49,8 +49,7 @@ public:
     }
 
 protected:
-    UIEvent(FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
-    UIEvent(FlyString const& event_name, UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
+    UIEvent(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
     UIEvent(Utf16FlyString const& event_name, UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
