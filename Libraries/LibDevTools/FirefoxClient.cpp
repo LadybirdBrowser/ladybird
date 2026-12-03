@@ -147,10 +147,8 @@ static bool flatpak_firefox_is_installed(LexicalPath const& flatpak)
             "info"sv,
             "org.mozilla.firefox"sv,
         },
-        .file_actions = {
-            Core::FileAction::OpenFile { "/dev/null", Core::File::OpenMode::Write, STDOUT_FILENO },
-            Core::FileAction::OpenFile { "/dev/null", Core::File::OpenMode::Write, STDERR_FILENO },
-        },
+        .standard_output = Core::StandardStream::null_device(),
+        .standard_error = Core::StandardStream::null_device(),
     });
     if (process.is_error())
         return false;

@@ -53,15 +53,6 @@ private:
     OwnPtr<Core::File> m_stdout_file;
 };
 
-static int descriptor_for_child(Core::Handle const& handle)
-{
-#if defined(AK_OS_WINDOWS)
-    return to_fd(handle.native());
-#else
-    return handle.fd();
-#endif
-}
-
 ErrorOr<void> HttpEchoServerFixture::setup(WebView::WebContentOptions& web_content_options)
 {
     auto const script_path = LexicalPath::join(s_fixtures_path, m_script_path);
@@ -83,10 +74,9 @@ ErrorOr<void> HttpEchoServerFixture::setup(WebView::WebContentOptions& web_conte
         .executable = Application::the().python_executable_path,
         .search_for_executable_in_path = true,
         .arguments = arguments,
-        .file_actions = {
-            Core::FileAction::DupFd { descriptor_for_child(stdin_pipe[0]), STDIN_FILENO },
-            Core::FileAction::DupFd { stderr_file->fd(), STDERR_FILENO },
-            Core::FileAction::DupFd { descriptor_for_child(stdout_pipe[1]), STDOUT_FILENO } }
+        .standard_input = Core::StandardStream::handle(stdin_pipe[0]),
+        .standard_output = Core::StandardStream::handle(stdout_pipe[1]),
+        .standard_error = Core::StandardStream::handle(stderr_file->handle()),
     };
 
     TRY(Core::Directory::create(downloads_directory, Core::Directory::CreateDirectories::Yes));

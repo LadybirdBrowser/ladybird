@@ -307,46 +307,21 @@ static void apply_helper_spawn_options([[maybe_unused]] ProcessType type, Core::
     // A helper on the console of the Browser could read what is typed into that console, and type into it, whatever
     // its sandbox keeps it from. The shell that started the Browser reads its commands from there.
     spawn_options.without_console = true;
-#else
-    // Helpers must not read the terminal or pipe that the Browser was started from.
-    spawn_options.file_actions.append(Core::FileAction::OpenFile { .path = "/dev/null", .mode = Core::File::OpenMode::Read, .fd = STDIN_FILENO });
 #endif
+
+    // Helpers must not read the terminal or pipe that the Browser was started from.
+    spawn_options.standard_input = Core::StandardStream::null_device();
 }
 
 #if defined(AK_OS_WINDOWS)
-// Gives a helper the standard streams that its launcher has not given it already. A helper has no console, so it can
-// only print to a console of the Browser through the Browser.
-// NB: Where the Browser has no standard streams of its own, a spawn tells them apart by the order they are given in:
-//     output, error, input. So this goes after whatever else redirects them, gives them in that order, and gives
-//     every one of them: a stream that was left out would have the next one take its place.
+// Gives a helper the standard output and error that its launcher has not given it already. A helper has no console, so
+// it can only print to a console of the Browser through the Browser.
 static void give_helper_its_other_standard_streams(Core::ProcessSpawnOptions& spawn_options)
 {
-    auto is_given = [&](int fd) {
-        return any_of(spawn_options.file_actions, [&](auto const& file_action) {
-            return file_action.visit(
-                [&](Core::FileAction::DupFd const& action) { return action.fd == fd; },
-                [](auto const&) { return false; });
-        });
-    };
-
-    auto output_is_given = is_given(STDOUT_FILENO);
-    auto error_is_given = is_given(STDERR_FILENO);
-    // What a helper prints goes nowhere if the Browser has nowhere for it to go.
-    if (!output_is_given) {
-        if (auto stream = Application::helper_output_relay().stream_for_helpers(HelperOutputRelay::Stream::Output); stream.has_value())
-            spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = *stream, .fd = STDOUT_FILENO });
-        else
-            spawn_options.file_actions.append(Core::FileAction::OpenFile { .path = "NUL", .mode = Core::File::OpenMode::Write, .fd = STDOUT_FILENO });
-    }
-    if (!error_is_given) {
-        if (auto stream = Application::helper_output_relay().stream_for_helpers(HelperOutputRelay::Stream::Error); stream.has_value())
-            spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = *stream, .fd = STDERR_FILENO });
-        else
-            spawn_options.file_actions.append(Core::FileAction::OpenFile { .path = "NUL", .mode = Core::File::OpenMode::Write, .fd = STDERR_FILENO });
-    }
-
-    // Helpers must not read the pipe that the Browser was started from.
-    spawn_options.file_actions.append(Core::FileAction::OpenFile { .path = "NUL", .mode = Core::File::OpenMode::Read, .fd = STDIN_FILENO });
+    if (spawn_options.standard_output.is_inherited())
+        spawn_options.standard_output = Application::helper_output_relay().stream_for_helpers(HelperOutputRelay::Stream::Output);
+    if (spawn_options.standard_error.is_inherited())
+        spawn_options.standard_error = Application::helper_output_relay().stream_for_helpers(HelperOutputRelay::Stream::Error);
 }
 #endif
 
@@ -394,9 +369,9 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
         stderr_pipe = TRY(Core::System::pipe2(O_CLOEXEC));
 
         // The write ends stay close-on-exec, so no other process that is spawned meanwhile inherits them. The child
-        // gets its copies from these file actions.
-        spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = descriptor_for_child(stdout_pipe[1]), .fd = STDOUT_FILENO });
-        spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = descriptor_for_child(stderr_pipe[1]), .fd = STDERR_FILENO });
+        // gets its copies from the spawn.
+        spawn_options.standard_output = Core::StandardStream::handle(stdout_pipe[1]);
+        spawn_options.standard_error = Core::StandardStream::handle(stderr_pipe[1]);
     }
 #if defined(AK_OS_WINDOWS)
     give_helper_its_other_standard_streams(spawn_options);

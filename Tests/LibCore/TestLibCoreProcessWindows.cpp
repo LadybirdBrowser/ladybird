@@ -32,7 +32,7 @@ static ByteString run_child_and_read_output(Vector<ByteString> const& arguments,
         .executable = child_path(),
         .arguments = arguments,
         .environment = move(environment),
-        .file_actions = { Core::FileAction::DupFd { .write_fd = to_fd(pipe[1].native()), .fd = STDOUT_FILENO } },
+        .standard_output = Core::StandardStream::handle(pipe[1]),
     };
     auto process = MUST(Core::Process::spawn(options));
     pipe[1].close();
