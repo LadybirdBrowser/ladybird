@@ -278,7 +278,6 @@ set(SOURCES
     Geometry/DOMRectList.cpp
     Geometry/DOMRectReadOnly.cpp
     HighResolutionTime/TimeOrigin.cpp
-    HTML/AbstractWorker.cpp
     HTML/BitmapDecodedImageData.cpp
     HTML/AnimationFrameCallbackDriver.cpp
     HTML/AttributeNames.cpp
