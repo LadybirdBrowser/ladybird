@@ -1,0 +1,89 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 4;
+        canvas.height = 4;
+        const gl = canvas.getContext("webgl2");
+
+        function errorName() {
+            const error = gl.getError();
+            for (const name of ["NO_ERROR", "INVALID_ENUM", "INVALID_VALUE", "INVALID_OPERATION"]) {
+                if (gl[name] === error) return name;
+            }
+            return `0x${error.toString(16)}`;
+        }
+
+        function clearDrawingBuffer() {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.clearColor(1, 0, 0, 1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+        }
+
+        // Each texel of the layer, as "R" for red, "." for transparent black, or its four bytes otherwise.
+        function readLayer(texture, layer) {
+            const framebuffer = gl.createFramebuffer();
+            gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+            gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, texture, 0, layer);
+            const pixels = new Uint8Array(4 * 4 * 4);
+            gl.readPixels(0, 0, 4, 4, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.deleteFramebuffer(framebuffer);
+            const rows = [];
+            for (let y = 3; y >= 0; --y) {
+                let row = "";
+                for (let x = 0; x < 4; ++x) {
+                    const texel = pixels.subarray((y * 4 + x) * 4, (y * 4 + x) * 4 + 4).join(",");
+                    row += texel === "255,0,0,255" ? "R" : texel === "0,0,0,0" ? "." : `[${texel}]`;
+                }
+                rows.push(row);
+            }
+            return rows.join(" ");
+        }
+
+        function createTexture(target) {
+            const texture = gl.createTexture();
+            gl.bindTexture(target, texture);
+            gl.texStorage3D(target, 1, gl.RGBA8, 4, 4, 3);
+            return texture;
+        }
+
+        for (const [name, target] of [
+            ["TEXTURE_2D_ARRAY", gl.TEXTURE_2D_ARRAY],
+            ["TEXTURE_3D", gl.TEXTURE_3D],
+        ]) {
+            const texture = createTexture(target);
+            clearDrawingBuffer();
+            gl.bindTexture(target, texture);
+            gl.copyTexSubImage3D(target, 0, 1, 1, 2, 0, 0, 2, 2);
+            println(`${name}: copy of a 2x2 area to (1, 1) of layer 2: ${errorName()}`);
+            println(`    layer 2: ${readLayer(texture, 2)}`);
+            println(`    layer 1: ${readLayer(texture, 1)}`);
+            gl.deleteTexture(texture);
+        }
+
+        let texture = createTexture(gl.TEXTURE_2D_ARRAY);
+        clearDrawingBuffer();
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+        gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, -2, -2, 4, 4);
+        println(`Source area partly outside the drawing buffer: ${errorName()}`);
+        println(`    layer 0: ${readLayer(texture, 0)}`);
+
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+        gl.copyTexSubImage3D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, 0, 1, 1);
+        println(`TEXTURE_2D target: ${errorName()}`);
+        gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 3, 0, 0, 1, 1);
+        println(`zoffset past the last layer: ${errorName()}`);
+        gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 3, 3, 0, 0, 0, 2, 2);
+        println(`Area past the texture's edge: ${errorName()}`);
+
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, texture, 0, 1);
+        gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 1, 0, 0, 1, 1);
+        println(`Copy from the layer the framebuffer reads: ${errorName()}`);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.deleteFramebuffer(framebuffer);
+    });
+</script>

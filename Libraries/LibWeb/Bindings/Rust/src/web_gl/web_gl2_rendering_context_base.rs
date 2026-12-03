@@ -489,6 +489,23 @@ impl RenderingContext<WebGL2> {
         Ok(())
     }
 
+    pub(crate) fn copy_tex_sub_image3d(
+        &self,
+        _: &mut CallContext,
+        target: u32,
+        level: i32,
+        xoffset: i32,
+        yoffset: i32,
+        zoffset: i32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> WebIdlResult<()> {
+        self.proxy
+            .copy_tex_sub_image3d(target, level, xoffset, yoffset, zoffset, x, y, width, height);
+        Ok(())
+    }
     pub(crate) fn compressed_tex_image3d(
         &self,
         _: &mut CallContext,
