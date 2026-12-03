@@ -156,7 +156,8 @@ impl EcmaScriptRegex {
     }
 
     /// Find all non-overlapping matches. Returns number of matches found, or a negative number when the step limit
-    /// was exceeded.
+    /// was exceeded. A single search goes on at the next start position instead, and may still find a match, so
+    /// callers fall back to searching one match at a time.
     /// Access results via find_all_match(i) after calling.
     pub fn find_all(&self, input: Utf16View<'_>, start_position: usize) -> i32 {
         let mut find_all_buffer = self.find_all_buffer.borrow_mut();

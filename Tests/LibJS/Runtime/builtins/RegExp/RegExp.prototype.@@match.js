@@ -31,3 +31,39 @@ describe("seek pattern with global flags", () => {
         expect("1234\nabcdefg\n1234".match(/.*b(cd)/g)).toEqual(["abcd"]);
     });
 });
+
+describe("global match on an unmodified RegExp", () => {
+    test("returns every match and resets lastIndex", () => {
+        const regexp = /a(b)?/g;
+        regexp.lastIndex = 5;
+        expect("xab a ab".match(regexp)).toEqual(["ab", "a", "ab"]);
+        expect(regexp.lastIndex).toBe(0);
+    });
+
+    test("leaves the legacy static properties at the last match", () => {
+        "xab a ab".match(/a(b)?/g);
+        expect(RegExp.lastMatch).toBe("ab");
+        expect(RegExp.$1).toBe("b");
+        expect(RegExp.leftContext).toBe("xab a ");
+        expect(RegExp.rightContext).toBe("");
+    });
+
+    test("advances past empty matches", () => {
+        expect("aaa".match(/(?:)/g)).toEqual(["", "", "", ""]);
+    });
+
+    test("returns null without a match", () => {
+        expect("abc".match(/x/g)).toBeNull();
+        expect("".match(/x/g)).toBeNull();
+    });
+
+    test("calls an own exec", () => {
+        const regexp = /a/g;
+        regexp.exec = () => null;
+        expect("aaa".match(regexp)).toBeNull();
+    });
+
+    test("finds a match after a start position that runs out of backtracking steps", () => {
+        expect(("x" + "a".repeat(32) + "!z").match(/x(?:(a|aa)+)+b|z/g)).toEqual(["z"]);
+    });
+});
