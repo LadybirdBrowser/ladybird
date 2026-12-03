@@ -49,7 +49,6 @@ namespace Web::Bindings {
 
 class WrapperWorld;
 
-struct IdleRequestOptions;
 struct WindowPostMessageOptions;
 
 WEB_API HTML::Window* window_from_global_object(JS::Object&);
@@ -60,9 +59,6 @@ WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&
 WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&, JS::Realm&);
 WEB_API WebIDL::ExceptionOr<void> post_message(JS::Realm&, HTML::Window&, JS::Value, WindowPostMessageOptions const&);
 WEB_API WebIDL::ExceptionOr<void> post_message(JS::Realm&, HTML::RemoteWindow&, JS::Value, WindowPostMessageOptions const&);
-WEB_API WebIDL::UnsignedLong request_animation_frame(HTML::Window&, WebIDL::CallbackType&);
-WEB_API WebIDL::ExceptionOr<WebIDL::UnsignedLong> request_animation_frame(HTML::DedicatedWorkerGlobalScope&, WebIDL::CallbackType&);
-WEB_API WebIDL::UnsignedLong request_idle_callback(HTML::Window&, WebIDL::CallbackType&, IdleRequestOptions const&);
 WEB_API void define_internals_property(JS::Realm&, HTML::Window&, JS::Object& global_object);
 WEB_API JS::Value window_named_item_value(WrapperWorld&, JS::Realm&, HTML::Window const&, Utf16FlyString const&);
 
@@ -264,8 +260,7 @@ public:
     WebIDL::UnsignedLong request_animation_frame(AnimationFrameCallbackHandler);
     void cancel_animation_frame(WebIDL::UnsignedLong handle);
 
-    using IdleRequestOptions = Bindings::IdleRequestOptions;
-    u32 request_idle_callback(IdleCallbackHandler, IdleRequestOptions const&);
+    u32 request_idle_callback(IdleCallbackHandler, Optional<u32> timeout);
     void cancel_idle_callback(u32 handle);
 
     GC::Ptr<Selection::Selection> get_selection() const;

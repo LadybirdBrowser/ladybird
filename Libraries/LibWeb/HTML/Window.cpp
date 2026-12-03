@@ -22,7 +22,6 @@
 #include <LibTextCodec/Decoder.h>
 #include <LibURL/Origin.h>
 #include <LibURL/RustIntegration.h>
-#include <LibWeb/Bindings/IdleRequest.h>
 #include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
@@ -207,37 +206,6 @@ WebIDL::ExceptionOr<void> post_message(JS::Realm& realm, HTML::Window& window, J
 WebIDL::ExceptionOr<void> post_message(JS::Realm& realm, HTML::RemoteWindow& window, JS::Value message, WindowPostMessageOptions const& options)
 {
     return window.post_message(realm, message, window_post_message_options_from_bindings(options));
-}
-
-WebIDL::UnsignedLong request_animation_frame(HTML::Window& window, WebIDL::CallbackType& callback)
-{
-    // NB: The handler captures the callback as a plain GC reference, not a GC::Root: the driver that stores the
-    //     handler belongs to the window, so the callback lives exactly as long as the window's document. A root here
-    //     would keep a callback that never runs (a hidden document gets no animation frames) alive for the life of
-    //     the process, and with it the window, its document, and everything the document holds.
-    auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { callback }), [](GC::Ref<WebIDL::CallbackType>& callback, double now) {
-        auto& callback_realm = callback->callback->shape().realm();
-        auto result = WebIDL::invoke_callback(*callback, {}, { { JS::Value(now) } });
-        if (result.is_error())
-            HTML::report_exception(result, callback_realm);
-    });
-    return window.request_animation_frame(handler);
-}
-
-WebIDL::ExceptionOr<WebIDL::UnsignedLong> request_animation_frame(HTML::DedicatedWorkerGlobalScope& scope, WebIDL::CallbackType& callback)
-{
-    return scope.request_animation_frame(GC::Ref { callback });
-}
-
-WebIDL::UnsignedLong request_idle_callback(HTML::Window& window, WebIDL::CallbackType& callback, IdleRequestOptions const& options)
-{
-    // NB: A plain GC reference rather than a GC::Root, for the same reason as in request_animation_frame() above: the
-    //     window's idle callback lists trace the handler, so the callback lives exactly as long as the window's document.
-    auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { callback }), [](GC::Ref<WebIDL::CallbackType>& callback, GC::Ref<RequestIdleCallback::IdleDeadline> deadline) -> JS::Completion {
-        auto& callback_realm = callback->callback->shape().realm();
-        return WebIDL::invoke_callback(*callback, {}, { { wrap(host_defined_wrapper_world(callback_realm), callback_realm, deadline) } });
-    });
-    return window.request_idle_callback(handler, options);
 }
 
 void define_internals_property(JS::Realm& realm, HTML::Window& window, JS::Object& global_object)
@@ -2014,7 +1982,7 @@ bool Window::has_animation_frame_callbacks()
 }
 
 // https://w3c.github.io/requestidlecallback/#dom-window-requestidlecallback
-u32 Window::request_idle_callback(IdleCallbackHandler callback, IdleRequestOptions const& options)
+u32 Window::request_idle_callback(IdleCallbackHandler callback, Optional<u32> timeout)
 {
     // 1. Let window be this Window object.
 
@@ -2032,9 +2000,9 @@ u32 Window::request_idle_callback(IdleCallbackHandler callback, IdleRequestOptio
     // 5. Return handle and then continue running this algorithm asynchronously.
 
     // 6. If the timeout property is present in options and has a positive value:
-    if (options.timeout.has_value() && *options.timeout > 0) {
+    if (timeout.has_value() && *timeout > 0) {
         // 1. Wait for timeout milliseconds.
-        auto timeout_timer_id = run_steps_after_a_timeout(*options.timeout, GC::create_function(GC::Heap::the(), GC::captures(*this, handle), [](Window& self, u32 handle) {
+        auto timeout_timer_id = run_steps_after_a_timeout(*timeout, GC::create_function(GC::Heap::the(), GC::captures(*this, handle), [](Window& self, u32 handle) {
             // FIXME: 2. Wait until all invocations of this algorithm, whose timeout added to their posted time occurred before this one's, have completed.
             // FIXME: 3. Optionally, wait a further user-agent defined length of time.
 

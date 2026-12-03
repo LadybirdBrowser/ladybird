@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame" sandbox srcdoc="<p>sandboxed</p>"></iframe>
+<script>
+    function attempt(description, steps) {
+        try {
+            const result = steps();
+            println(`${description}: ${result === undefined ? "undefined" : typeof result}`);
+        } catch (error) {
+            println(`${description}: ${error.name}`);
+        }
+    }
+
+    promiseTest(async () => {
+        // NB: The load event of the window waits for the iframe to load.
+        await new Promise(resolve => window.addEventListener("load", resolve));
+
+        const other = frame.contentWindow;
+        const getter = name => Object.getOwnPropertyDescriptor(window, name).get;
+        const setter = name => Object.getOwnPropertyDescriptor(window, name).set;
+
+        // The sandboxed document has an opaque origin, so its Window fails the security check.
+        for (const name of ["innerWidth", "scrollX", "pageXOffset", "name", "navigator", "localStorage", "origin", "onclick", "onmouseenter", "onmessage"])
+            attempt(`get ${name}`, () => getter(name).call(other));
+        for (const name of ["name", "status", "onclick", "onmouseenter", "onmouseleave", "screenX"])
+            attempt(`set ${name}`, () => setter(name).call(other, null));
+        for (const name of ["setTimeout", "btoa", "matchMedia", "requestAnimationFrame", "alert"])
+            attempt(`call ${name}`, () => window[name].call(other, "x"));
+
+        // The operations that return a promise reject it.
+        for (const name of ["fetch", "scrollTo"])
+            println(`call ${name}: ${await window[name].call(other, "x").then(() => "fulfilled", error => error.name)}`);
+
+        // Members that cross-origin access allows.
+        attempt("get closed", () => getter("closed").call(other));
+        attempt("get length", () => getter("length").call(other));
+
+        // [LegacyLenientThis] lets a this value that is no Window through the setter, but not the security check.
+        attempt("set onmouseenter on a plain object", () => setter("onmouseenter").call({}, null));
+    });
+</script>

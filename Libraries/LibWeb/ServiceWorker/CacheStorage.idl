@@ -14,5 +14,5 @@ dictionary MultiCacheQueryOptions : CacheQueryOptions {
 
 // https://w3c.github.io/ServiceWorker/#self-caches
 partial interface mixin WindowOrWorkerGlobalScope {
-    [SecureContext, SameObject] readonly attribute CacheStorage caches;
+    [SecureContext, SameObject, ImplementedIn=Rust, ReturnsJSValue] readonly attribute CacheStorage caches;
 };

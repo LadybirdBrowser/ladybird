@@ -14,25 +14,39 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, Realm, Trace, Value, Vm, is_host_instance_of,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, RawNativeFunctionResult, Realm, Trace, Value,
+    Vm, is_host_instance_of,
 };
 use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
 
+use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::window_proxy_from_object;
+use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
+use crate::bindings::interface::cell_from_abi;
 use crate::bindings::interface::{Interface, Ref, implementation_of, with_temporary_execution_context_and_callbacks};
+use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::css::css::ScrollToOptions;
+use crate::css::media_query_list::MediaQueryList;
 use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use crate::html::message_port::MessagePort;
 use crate::html::mime_type::MimeType;
 use crate::html::plugin::Plugin;
 use crate::html::structured_serialize::transfer_record::{TransferRecord, TransferRecordRef};
 use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
+use crate::html::window_or_worker_global_scope::{
+    GlobalScopeBoolean, GlobalScopeObject, GlobalScopeString, global_scope_boolean, global_scope_object,
+    global_scope_string,
+};
+use crate::request_idle_callback::idle_request::IdleRequestOptions;
+use crate::selection::selection::Selection;
 
 type ReceiveOrigin = unsafe extern "C" fn(*mut c_void, *const FfiOrigin);
 
@@ -360,4 +374,468 @@ pub(crate) fn with_pdf_viewer_mime_type_objects<R>(
         }
     }
     steps(&data.pdf_viewer_mime_type_objects.borrow())
+}
+
+/// The Window that a binding runs on, as LibWeb's exports for the bindings take it: the start of its cell.
+#[inline(always)]
+fn window_cell(this: &DomEventTarget) -> *mut c_void {
+    core::ptr::from_ref(this.cell()).cast_mut().cast()
+}
+
+/// The layout and viewport metrics of a Window that web_html_window_metric() reads.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum WindowMetric {
+    InnerWidth = 0,
+    InnerHeight = 1,
+    ScrollX = 2,
+    ScrollY = 3,
+    ScreenX = 4,
+    ScreenY = 5,
+    OuterWidth = 6,
+    OuterHeight = 7,
+    DevicePixelRatio = 8,
+}
+
+/// The steps of web_html_window_move_or_resize().
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum WindowMoveOrResize {
+    MoveTo = 0,
+    MoveBy = 1,
+    ResizeTo = 2,
+    ResizeBy = 3,
+}
+
+unsafe extern "C" {
+    fn web_html_window_metric(window: *mut c_void, metric: WindowMetric) -> f64;
+    fn web_html_window_move_or_resize(window: *mut c_void, kind: WindowMoveOrResize, x: i32, y: i32);
+}
+
+#[inline(always)]
+fn metric(this: &DomEventTarget, metric: WindowMetric) -> f64 {
+    // SAFETY: The Window is live.
+    unsafe { web_html_window_metric(window_cell(this), metric) }
+}
+
+#[inline(always)]
+fn integer_metric(this: &DomEventTarget, which: WindowMetric) -> WebIdlResult<i32> {
+    // NB: LibWeb answers an integer metric as a double that holds it exactly.
+    Ok(metric(this, which) as i32)
+}
+
+fn move_or_resize(this: &DomEventTarget, kind: WindowMoveOrResize, x: i32, y: i32) -> WebIdlResult<()> {
+    // SAFETY: The Window is live.
+    unsafe { web_html_window_move_or_resize(window_cell(this), kind, x, y) };
+    Ok(())
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-innerwidth
+pub(crate) fn inner_width(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<i32> {
+    integer_metric(this, WindowMetric::InnerWidth)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-innerheight
+pub(crate) fn inner_height(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<i32> {
+    integer_metric(this, WindowMetric::InnerHeight)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-scrollx
+pub(crate) fn scroll_x(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<f64> {
+    Ok(metric(this, WindowMetric::ScrollX))
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-scrolly
+pub(crate) fn scroll_y(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<f64> {
+    Ok(metric(this, WindowMetric::ScrollY))
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-screenx
+pub(crate) fn screen_x(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<i32> {
+    integer_metric(this, WindowMetric::ScreenX)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-screeny
+pub(crate) fn screen_y(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<i32> {
+    integer_metric(this, WindowMetric::ScreenY)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-outerwidth
+pub(crate) fn outer_width(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<i32> {
+    integer_metric(this, WindowMetric::OuterWidth)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-outerheight
+pub(crate) fn outer_height(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<i32> {
+    integer_metric(this, WindowMetric::OuterHeight)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-devicepixelratio
+pub(crate) fn device_pixel_ratio(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<f64> {
+    Ok(metric(this, WindowMetric::DevicePixelRatio))
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-moveto
+pub(crate) fn move_to(this: &DomEventTarget, _: &mut CallContext, x: i32, y: i32) -> WebIdlResult<()> {
+    move_or_resize(this, WindowMoveOrResize::MoveTo, x, y)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-moveby
+pub(crate) fn move_by(this: &DomEventTarget, _: &mut CallContext, x: i32, y: i32) -> WebIdlResult<()> {
+    move_or_resize(this, WindowMoveOrResize::MoveBy, x, y)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-resizeto
+pub(crate) fn resize_to(this: &DomEventTarget, _: &mut CallContext, width: i32, height: i32) -> WebIdlResult<()> {
+    move_or_resize(this, WindowMoveOrResize::ResizeTo, width, height)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-resizeby
+pub(crate) fn resize_by(this: &DomEventTarget, _: &mut CallContext, x: i32, y: i32) -> WebIdlResult<()> {
+    move_or_resize(this, WindowMoveOrResize::ResizeBy, x, y)
+}
+
+pub(crate) use crate::html::window_or_worker_global_scope::{
+    atob, btoa, caches, cancel_animation_frame, clear_interval, clear_timeout, cross_origin_isolated, crypto, fetch,
+    indexed_db, is_secure_context, origin, performance, queue_microtask, report_error, request_animation_frame,
+    set_interval, set_timeout, structured_clone_member as structured_clone, trusted_types_member as trusted_types,
+};
+
+/// The steps of web_html_window_scroll() and web_html_window_scroll_to_coordinates().
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum WindowScroll {
+    Scroll = 0,
+    ScrollBy = 1,
+}
+
+unsafe extern "C" {
+    fn web_html_global_scope_set_string(window: *mut c_void, which: GlobalScopeString, value: usize);
+    fn web_html_window_stop(window: *mut c_void);
+    fn web_html_window_print(window: *mut c_void);
+    fn web_html_window_alert(window: *mut c_void, message: usize);
+    fn web_html_window_confirm(window: *mut c_void, message: usize) -> bool;
+    fn web_html_window_prompt(window: *mut c_void, message: usize, default: usize, result: *mut usize) -> bool;
+    fn web_html_window_find(window: *mut c_void, string: usize) -> bool;
+    fn web_html_window_open(
+        window: *mut c_void,
+        realm: *mut c_void,
+        url: usize,
+        target: usize,
+        features: usize,
+    ) -> RawNativeFunctionResult;
+    fn web_html_window_match_media(window: *mut c_void, query: usize) -> *mut c_void;
+    fn web_html_window_get_selection(window: *mut c_void) -> *mut c_void;
+    fn web_html_window_scroll(
+        window: *mut c_void,
+        kind: WindowScroll,
+        behavior: u8,
+        has_left: bool,
+        left: f64,
+        has_top: bool,
+        top: f64,
+        promise: *mut c_void,
+    );
+    fn web_html_window_scroll_to_coordinates(
+        window: *mut c_void,
+        kind: WindowScroll,
+        x: f64,
+        y: f64,
+        promise: *mut c_void,
+    );
+    fn web_html_window_request_idle_callback(
+        window: *mut c_void,
+        callback: *mut c_void,
+        has_timeout: bool,
+        timeout: u32,
+    ) -> u32;
+    fn web_html_window_cancel_idle_callback(window: *mut c_void, handle: u32);
+}
+
+fn set_string(this: &DomEventTarget, which: GlobalScopeString, value: &Utf16String) {
+    // SAFETY: The Window is live, and the value is lent for the call.
+    unsafe { web_html_global_scope_set_string(window_cell(this), which, value.raw_identity()) };
+}
+
+macro_rules! object_attributes {
+    ($($(#[$documentation:meta])* $name:ident => $object:ident,)*) => {
+        $(
+            $(#[$documentation])*
+            pub(crate) fn $name(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+                global_scope_object(this, cx, GlobalScopeObject::$object)
+            }
+        )*
+    };
+}
+
+object_attributes! {
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history
+    history => History,
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation
+    navigation => Navigation,
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-window-customelements
+    custom_elements => CustomElements,
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-locationbar
+    locationbar => Locationbar,
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-menubar
+    menubar => Menubar,
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-personalbar
+    personalbar => Personalbar,
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-scrollbars
+    scrollbars => Scrollbars,
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-statusbar
+    statusbar => Statusbar,
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-toolbar
+    toolbar => Toolbar,
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-frameelement
+    frame_element => FrameElement,
+    /// https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator
+    navigator => Navigator,
+    /// https://cookiestore.spec.whatwg.org/#dom-window-cookiestore
+    cookie_store => CookieStore,
+    /// https://drafts.csswg.org/cssom-view/#dom-window-screen
+    screen => Screen,
+    /// https://drafts.csswg.org/cssom-view/#dom-window-visualviewport
+    visual_viewport => VisualViewport,
+    /// https://dom.spec.whatwg.org/#dom-window-event
+    event => Event,
+    /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-external
+    external => External,
+    /// https://wicg.github.io/speech-api/#dom-window-speechsynthesis
+    speech_synthesis => SpeechSynthesis,
+    /// https://html.spec.whatwg.org/multipage/webstorage.html#dom-localstorage
+    local_storage => LocalStorage,
+    /// https://html.spec.whatwg.org/multipage/webstorage.html#dom-sessionstorage
+    session_storage => SessionStorage,
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-name
+pub(crate) fn name(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(global_scope_string(this, GlobalScopeString::WindowName))
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-name
+pub(crate) fn set_name(this: &DomEventTarget, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_string(this, GlobalScopeString::WindowName, &value);
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-status
+pub(crate) fn status(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    Ok(global_scope_string(this, GlobalScopeString::WindowStatus))
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-status
+pub(crate) fn set_status(this: &DomEventTarget, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_string(this, GlobalScopeString::WindowStatus, &value);
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/browsers.html#dom-originagentcluster
+pub(crate) fn origin_agent_cluster(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<bool> {
+    Ok(global_scope_boolean(this, GlobalScopeBoolean::OriginAgentCluster))
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-stop
+pub(crate) fn stop(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<()> {
+    // SAFETY: The Window is live.
+    unsafe { web_html_window_stop(window_cell(this)) };
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-open
+pub(crate) fn open(
+    this: &DomEventTarget,
+    cx: &mut CallContext,
+    url: UsvString,
+    target: Utf16String,
+    features: Utf16String,
+) -> WebIdlResult<Option<CppInterface>> {
+    // SAFETY: The Window and the realm are live, and the strings are lent for the call.
+    let result = unsafe {
+        web_html_window_open(
+            window_cell(this),
+            cx.realm().as_ptr().cast(),
+            url.as_utf16_string().raw_identity(),
+            target.raw_identity(),
+            features.raw_identity(),
+        )
+    };
+    let window_proxy = result.into_completion()?;
+    // SAFETY: LibWeb returns null or a WindowProxy.
+    Ok((!window_proxy.is_null()).then(|| unsafe { CppInterface::from_wrapper(window_proxy.as_object()) }))
+}
+
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-alert
+pub(crate) fn alert(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<()> {
+    alert_with_message(this, cx, Utf16String::from_ascii(b""))
+}
+
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-alert
+pub(crate) fn alert_with_message(this: &DomEventTarget, _: &mut CallContext, message: Utf16String) -> WebIdlResult<()> {
+    // SAFETY: The Window is live, and the message is lent for the call.
+    unsafe { web_html_window_alert(window_cell(this), message.raw_identity()) };
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-confirm
+pub(crate) fn confirm(this: &DomEventTarget, _: &mut CallContext, message: Utf16String) -> WebIdlResult<bool> {
+    // SAFETY: The Window is live, and the message is lent for the call.
+    Ok(unsafe { web_html_window_confirm(window_cell(this), message.raw_identity()) })
+}
+
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-prompt
+pub(crate) fn prompt(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    message: Utf16String,
+    default: Utf16String,
+) -> WebIdlResult<Option<Utf16String>> {
+    let mut result = 0;
+    // SAFETY: The Window is live, and the strings are lent for the call.
+    let answered = unsafe {
+        web_html_window_prompt(
+            window_cell(this),
+            message.raw_identity(),
+            default.raw_identity(),
+            &raw mut result,
+        )
+    };
+    // SAFETY: LibWeb writes an owned string where the prompt was answered.
+    Ok(answered.then(|| unsafe { Utf16String::from_raw_owned(result) }))
+}
+
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-print
+pub(crate) fn print(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<()> {
+    // SAFETY: The Window is live.
+    unsafe { web_html_window_print(window_cell(this)) };
+    Ok(())
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-matchmedia
+pub(crate) fn match_media(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    query: Utf16String,
+) -> WebIdlResult<Ref<MediaQueryList>> {
+    // SAFETY: The Window is live, the query is lent for the call, and LibWeb returns the cell of a live MediaQueryList.
+    Ok(unsafe { cell_from_abi(web_html_window_match_media(window_cell(this), query.raw_identity())) })
+}
+
+/// https://w3c.github.io/selection-api/#dom-window-getselection
+pub(crate) fn get_selection(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<Option<Ref<Selection>>> {
+    // SAFETY: The Window is live.
+    let selection = unsafe { web_html_window_get_selection(window_cell(this)) };
+    // SAFETY: LibWeb returns null or the cell of a live Selection.
+    Ok((!selection.is_null()).then(|| unsafe { cell_from_abi(selection) }))
+}
+
+fn scroll_with_options(this: &DomEventTarget, kind: WindowScroll, options: &ScrollToOptions, promise: WebIdlPromise) {
+    // SAFETY: The Window and the promise are live.
+    unsafe {
+        web_html_window_scroll(
+            window_cell(this),
+            kind,
+            options.parent.behavior as u8,
+            options.left.is_some(),
+            options.left.unwrap_or_default(),
+            options.top.is_some(),
+            options.top.unwrap_or_default(),
+            promise.as_ptr().cast(),
+        );
+    }
+}
+
+fn scroll_with_coordinates(this: &DomEventTarget, kind: WindowScroll, x: f64, y: f64, promise: WebIdlPromise) {
+    // SAFETY: The Window and the promise are live.
+    unsafe { web_html_window_scroll_to_coordinates(window_cell(this), kind, x, y, promise.as_ptr().cast()) };
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-scroll
+pub(crate) fn scroll(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    promise: WebIdlPromise,
+    options: ScrollToOptions,
+) -> WebIdlResult<()> {
+    scroll_with_options(this, WindowScroll::Scroll, &options, promise);
+    Ok(())
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-scroll
+pub(crate) fn scroll_coordinates(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    promise: WebIdlPromise,
+    x: f64,
+    y: f64,
+) -> WebIdlResult<()> {
+    scroll_with_coordinates(this, WindowScroll::Scroll, x, y, promise);
+    Ok(())
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-scrollby
+pub(crate) fn scroll_by(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    promise: WebIdlPromise,
+    options: ScrollToOptions,
+) -> WebIdlResult<()> {
+    scroll_with_options(this, WindowScroll::ScrollBy, &options, promise);
+    Ok(())
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-window-scrollby
+pub(crate) fn scroll_by_coordinates(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    promise: WebIdlPromise,
+    x: f64,
+    y: f64,
+) -> WebIdlResult<()> {
+    scroll_with_coordinates(this, WindowScroll::ScrollBy, x, y, promise);
+    Ok(())
+}
+
+/// https://w3c.github.io/requestidlecallback/#dom-window-requestidlecallback
+pub(crate) fn request_idle_callback(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    callback: CallbackFunction,
+    options: IdleRequestOptions,
+) -> WebIdlResult<u32> {
+    // SAFETY: The Window and the callback are live.
+    Ok(unsafe {
+        web_html_window_request_idle_callback(
+            window_cell(this),
+            callback.as_ptr(),
+            options.timeout.is_some(),
+            options.timeout.unwrap_or_default(),
+        )
+    })
+}
+
+/// https://w3c.github.io/requestidlecallback/#dom-window-cancelidlecallback
+pub(crate) fn cancel_idle_callback(this: &DomEventTarget, _: &mut CallContext, handle: u32) -> WebIdlResult<()> {
+    // SAFETY: The Window is live.
+    unsafe { web_html_window_cancel_idle_callback(window_cell(this), handle) };
+    Ok(())
+}
+
+/// AD-HOC: Window.find(), which other browsers implement.
+pub(crate) fn find(this: &DomEventTarget, _: &mut CallContext, string: Utf16String) -> WebIdlResult<bool> {
+    // SAFETY: The Window is live, and the string is lent for the call.
+    Ok(unsafe { web_html_window_find(window_cell(this), string.raw_identity()) })
+}
+
+/// https://html.spec.whatwg.org/multipage/obsolete.html#dom-window-captureevents
+pub(crate) fn capture_events(_: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<()> {
+    // Do nothing.
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/obsolete.html#dom-window-releaseevents
+pub(crate) fn release_events(_: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<()> {
+    // Do nothing.
+    Ok(())
 }

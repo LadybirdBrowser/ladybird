@@ -58,6 +58,8 @@ SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES = {
     "NeedsCallerRealm",
     "NewObject",
     "PutForwards",
+    # NB: The setter of a read only [Replaceable] attribute defines an own data property on the this value.
+    "Replaceable",
     "ReturnsJSValue",
     "SameObject",
     "SecureContext",
@@ -144,6 +146,12 @@ class RustAttribute:
         return self.attribute.extended_attributes.get("PutForwards")
 
     @property
+    def is_replaceable(self) -> bool:
+        """Whether the setter of the read only attribute replaces it with an own data property of the this value:
+        [Replaceable], https://webidl.spec.whatwg.org/#Replaceable"""
+        return self.attribute.readonly and "Replaceable" in self.attribute.extended_attributes
+
+    @property
     def is_cached(self) -> bool:
         """Whether the getter returns the same value for as long as the object lives, which the engine then caches on
         the object: [CachedAccessor]."""
@@ -159,10 +167,11 @@ class RustAttribute:
 
     @property
     def function_stem(self) -> str:
-        """What the generated native functions are named after. [AttributeCallbackName] tells apart the attributes that
-        name the same methods."""
+        """What the generated native functions are named after: the identifier of the attribute, which several
+        attributes that name the same method with [ImplementedAs] do not share. [AttributeCallbackName] tells apart the
+        attributes whose identifiers are the same Rust identifier."""
         callback_name = self.attribute.extended_attributes.get("AttributeCallbackName")
-        return callback_name or generated_function_stem(self.getter_method)
+        return callback_name or generated_function_stem(rust_identifier(self.attribute.name))
 
     @property
     def getter_function(self) -> str:
@@ -199,7 +208,12 @@ class RustOperation:
         """The generated function of the steps of the operation, when the operation is one of several overloads that
         the function of the prototype chooses between."""
         suffix = f"_{len(self.operation.parameters)}" if self.omitted_parameter is not None else ""
-        return f"{generated_function_stem(self.method)}{suffix}_steps"
+        stem = generated_function_stem(rust_identifier(self.operation.name))
+        method_stem = generated_function_stem(self.method)
+        # NB: The overloads of several operations can name the same methods with [ImplementedAs].
+        if not method_stem.startswith(stem):
+            method_stem = f"{stem}_as_{method_stem}"
+        return f"{method_stem}{suffix}_steps"
 
 
 @dataclass
@@ -763,11 +777,18 @@ def rust_members(interface: Interface) -> RustMembers:
         attribute.setter_method for attribute in members.attributes if attribute.setter_method is not None
     )
     methods = sorted(attribute_methods)
-    methods.extend(
-        method
-        for operation_set in members.operation_sets + members.static_operation_sets
-        for method in {overload.method for overload in operation_set.overloads if not overload.is_default_to_json}
-    )
+    # NB: An operation that acts as another, like Window.scrollTo() and scroll(), names its methods with [ImplementedAs].
+    for sets in (members.operation_sets, members.static_operation_sets):
+        methods.extend(
+            sorted(
+                {
+                    overload.method
+                    for operation_set in sets
+                    for overload in operation_set.overloads
+                    if not overload.is_default_to_json
+                }
+            )
+        )
     if members.stringifier is not None and members.stringifier.defines_method:
         methods.append(members.stringifier.method)
     if members.indexed_property_getter is not None:

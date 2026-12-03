@@ -1,9 +1,9 @@
 // https://html.spec.whatwg.org/multipage/workers.html#sharedworkerglobalscope
 [Global=(Worker,SharedWorker),Exposed=SharedWorker]
 interface SharedWorkerGlobalScope : WorkerGlobalScope {
-    [Replaceable] readonly attribute DOMString name;
+    [Replaceable, ImplementedIn=Rust] readonly attribute DOMString name;
 
-    undefined close();
+    [ImplementedIn=Rust] undefined close();
 
     attribute EventHandler onconnect;
 };

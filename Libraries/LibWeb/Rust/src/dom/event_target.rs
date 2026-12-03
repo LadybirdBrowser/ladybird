@@ -75,6 +75,14 @@ pub const EVENT_TARGET_IS_WINDOW: u8 = 1 << 1;
 /// Whether the target's class overrides event_listener_list_changed(), which C++ runs as a listener is added to the
 /// target's event listener list or removed from it.
 pub const EVENT_TARGET_HAS_EVENT_LISTENER_LIST_CHANGED_STEPS: u8 = 1 << 2;
+/// Whether the target is a WorkerGlobalScope object.
+pub const EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE: u8 = 1 << 3;
+/// Whether the target is a DedicatedWorkerGlobalScope object.
+pub const EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE: u8 = 1 << 4;
+/// Whether the target is a SharedWorkerGlobalScope object.
+pub const EVENT_TARGET_IS_SHARED_WORKER_GLOBAL_SCOPE: u8 = 1 << 5;
+/// Whether the target is a ServiceWorkerGlobalScope object.
+pub const EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE: u8 = 1 << 6;
 
 /// The flag of the embedder flags of the cell of an event target that is no node, which C++ sets as it constructs the
 /// target, so that the bindings can tell an event target from any other wrappable without calling into C++. The

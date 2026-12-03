@@ -23,6 +23,7 @@ from Generators.libweb_bindings.operations import write_regular_operations_for_r
 from Generators.libweb_bindings.operations import write_stringifier
 from Generators.libweb_bindings.rust_event_handlers import DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT
 from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
+from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.wrappers import cross_origin_property_function_declarations
 from Utils.webidl_parser import Interface
 
@@ -62,7 +63,11 @@ private:
         out.write("\n")
     declared_callbacks: set[str] = set()
     for attribute in interface.regular_attributes:
-        if "FIXME" in attribute.extended_attributes or is_event_handler_in_rust(interface, attribute, context):
+        if (
+            "FIXME" in attribute.extended_attributes
+            or is_member_implemented_in_rust(attribute)
+            or is_event_handler_in_rust(interface, attribute, context)
+        ):
             continue
         getter_callback = attribute_getter_callback_name(attribute)
         if getter_callback not in declared_callbacks:
@@ -151,7 +156,11 @@ void {interface.name}GlobalMixin::define_unforgeable_attributes(JS::Realm& realm
 
     defined_callbacks: set[str] = set()
     for attribute in interface.regular_attributes:
-        if "FIXME" in attribute.extended_attributes or is_event_handler_in_rust(interface, attribute, context):
+        if (
+            "FIXME" in attribute.extended_attributes
+            or is_member_implemented_in_rust(attribute)
+            or is_event_handler_in_rust(interface, attribute, context)
+        ):
             continue
         getter_callback = attribute_getter_callback_name(attribute)
         if getter_callback not in defined_callbacks:

@@ -50,40 +50,40 @@ dictionary ScrollToOptions : ScrollOptions {
 };
 
 partial interface Window {
-    [NewObject] MediaQueryList matchMedia(CSSOMString query);
-    [SameObject, Replaceable] readonly attribute Screen screen;
-    [SameObject, Replaceable] readonly attribute VisualViewport? visualViewport;
+    [NewObject, ImplementedIn=Rust] MediaQueryList matchMedia(CSSOMString query);
+    [SameObject, Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Screen screen;
+    [SameObject, Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute VisualViewport? visualViewport;
 
     // browsing context
-    undefined moveTo(long x, long y);
-    undefined moveBy(long x, long y);
-    undefined resizeTo(long width, long height);
-    undefined resizeBy(long x, long y);
+    [ImplementedIn=Rust] undefined moveTo(long x, long y);
+    [ImplementedIn=Rust] undefined moveBy(long x, long y);
+    [ImplementedIn=Rust] undefined resizeTo(long width, long height);
+    [ImplementedIn=Rust] undefined resizeBy(long x, long y);
 
     // viewport
-    [Replaceable] readonly attribute long innerWidth;
-    [Replaceable] readonly attribute long innerHeight;
+    [Replaceable, ImplementedIn=Rust] readonly attribute long innerWidth;
+    [Replaceable, ImplementedIn=Rust] readonly attribute long innerHeight;
 
     // viewport scrolling
-    [Replaceable] readonly attribute double scrollX;
-    [Replaceable, ImplementedAs=scroll_x] readonly attribute double pageXOffset;
-    [Replaceable] readonly attribute double scrollY;
-    [Replaceable, ImplementedAs=scroll_y] readonly attribute double pageYOffset;
-    [CreatesPromise] Promise<undefined> scroll(optional ScrollToOptions options = {});
-    [CreatesPromise] Promise<undefined> scroll(unrestricted double x, unrestricted double y);
-    [ImplementedAs=scroll, CreatesPromise] Promise<undefined> scrollTo(optional ScrollToOptions options = {});
-    [ImplementedAs=scroll, CreatesPromise] Promise<undefined> scrollTo(unrestricted double x, unrestricted double y);
-    [CreatesPromise] Promise<undefined> scrollBy(optional ScrollToOptions options = {});
-    [CreatesPromise] Promise<undefined> scrollBy(unrestricted double x, unrestricted double y);
+    [Replaceable, ImplementedIn=Rust] readonly attribute double scrollX;
+    [Replaceable, ImplementedIn=Rust, ImplementedAs=scroll_x] readonly attribute double pageXOffset;
+    [Replaceable, ImplementedIn=Rust] readonly attribute double scrollY;
+    [Replaceable, ImplementedIn=Rust, ImplementedAs=scroll_y] readonly attribute double pageYOffset;
+    [CreatesPromise, ImplementedIn=Rust, ImplementedAs=scroll] Promise<undefined> scroll(optional ScrollToOptions options = {});
+    [CreatesPromise, ImplementedIn=Rust, ImplementedAs=scroll_coordinates] Promise<undefined> scroll(unrestricted double x, unrestricted double y);
+    [CreatesPromise, ImplementedIn=Rust, ImplementedAs=scroll] Promise<undefined> scrollTo(optional ScrollToOptions options = {});
+    [CreatesPromise, ImplementedIn=Rust, ImplementedAs=scroll_coordinates] Promise<undefined> scrollTo(unrestricted double x, unrestricted double y);
+    [CreatesPromise, ImplementedIn=Rust, ImplementedAs=scroll_by] Promise<undefined> scrollBy(optional ScrollToOptions options = {});
+    [CreatesPromise, ImplementedIn=Rust, ImplementedAs=scroll_by_coordinates] Promise<undefined> scrollBy(unrestricted double x, unrestricted double y);
 
     // client
-    [Replaceable] readonly attribute long screenX;
-    [Replaceable, ImplementedAs=screen_x] readonly attribute long screenLeft;
-    [Replaceable] readonly attribute long screenY;
-    [Replaceable, ImplementedAs=screen_y] readonly attribute long screenTop;
-    [Replaceable] readonly attribute long outerWidth;
-    [Replaceable] readonly attribute long outerHeight;
-    [Replaceable] readonly attribute double devicePixelRatio;
+    [Replaceable, ImplementedIn=Rust] readonly attribute long screenX;
+    [Replaceable, ImplementedIn=Rust, ImplementedAs=screen_x] readonly attribute long screenLeft;
+    [Replaceable, ImplementedIn=Rust] readonly attribute long screenY;
+    [Replaceable, ImplementedIn=Rust, ImplementedAs=screen_y] readonly attribute long screenTop;
+    [Replaceable, ImplementedIn=Rust] readonly attribute long outerWidth;
+    [Replaceable, ImplementedIn=Rust] readonly attribute long outerHeight;
+    [Replaceable, ImplementedIn=Rust] readonly attribute double devicePixelRatio;
 };
 
 // https://drafts.csswg.org/cssom-view/#extensions-to-the-document-interface

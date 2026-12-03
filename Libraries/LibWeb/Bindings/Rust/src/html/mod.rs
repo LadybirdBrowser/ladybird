@@ -78,6 +78,8 @@ pub(crate) mod data_transfer_item;
 #[cfg(not(test))]
 pub(crate) mod data_transfer_item_list;
 #[cfg(not(test))]
+pub(crate) mod dedicated_worker_global_scope;
+#[cfg(not(test))]
 pub(crate) mod dom_string_list;
 #[cfg(not(test))]
 pub(crate) mod dom_string_map;
@@ -240,6 +242,8 @@ pub(crate) mod session_history_entry;
 #[cfg(not(test))]
 pub(crate) mod shared_worker;
 #[cfg(not(test))]
+pub(crate) mod shared_worker_global_scope;
+#[cfg(not(test))]
 pub(crate) mod storage;
 #[cfg(not(test))]
 pub(crate) mod storage_event;
@@ -285,6 +289,8 @@ pub(crate) mod window;
 pub(crate) mod window_or_worker_global_scope;
 #[cfg(not(test))]
 pub(crate) mod worker;
+#[cfg(not(test))]
+pub(crate) mod worker_global_scope;
 #[cfg(not(test))]
 pub(crate) mod worker_location;
 #[cfg(not(test))]

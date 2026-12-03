@@ -29,6 +29,19 @@ from Utils.webidl_parser import Interface
 from Utils.webidl_parser import Module
 
 
+def types_named_by_rust_members(interface: Interface) -> List[IDLType]:
+    """Every type that the members of an interface implemented in C++ that are marked [ImplementedIn=Rust] name."""
+    types = []
+    for attribute in interface.regular_attributes + interface.static_attributes:
+        if is_member_implemented_in_rust(attribute):
+            types.append(attribute.type)
+    for operation in interface.regular_operations + interface.static_operations:
+        if is_member_implemented_in_rust(operation):
+            types.append(operation.return_type)
+            types.extend(parameter.type for parameter in operation.parameters)
+    return types
+
+
 def types_named_by_interface(interface: Interface, with_unimplemented_members: bool = True) -> List[IDLType]:
     """Every type that the members of the interface name. The bindings of the interface convert them, except those of
     the members marked [FIXME], which they only record as not implemented."""
@@ -242,6 +255,10 @@ class DefinitionUsage:
         for module in self.context.modules:
             if not is_implemented_in_rust(module.interface):
                 name(self.types_named_by_cpp_module(module, with_unimplemented_members=False))
+                # NB: LibWeb wraps the objects that the members of such an interface marked [ImplementedIn=Rust] pass
+                #     around, as it did when the C++ bindings converted them.
+                if module.interface is not None:
+                    name(types_named_by_rust_members(module.interface))
             for dictionary in self.cpp_dictionaries(module):
                 name(member.type for member in dictionary.members)
 

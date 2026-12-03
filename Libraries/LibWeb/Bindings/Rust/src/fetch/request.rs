@@ -11,13 +11,11 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libhttp_rust::http::{is_forbidden_method, is_method, normalize_method};
-use libjs_rust::api::{Gc, Realm, ThrowCompletionOr, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
 
-#[cfg(web_idl_bindings)]
-use crate::bindings::conversions::FromJs;
 use crate::bindings::conversions::{ByteString, UsvString};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::promise::{WebIdlPromise, create_promise, create_rejected_promise, reject_promise_with_exception};
+use crate::bindings::promise::{WebIdlPromise, create_promise, reject_promise_with_exception};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::fetch::body::{self, ConsumeBodyType};
@@ -744,38 +742,9 @@ impl Request {
     }
 }
 
-/// fetch(input, init) on a global whose relevant realm is the realm, https://fetch.spec.whatwg.org/#dom-global-fetch.
-/// The C++ bindings of the global pass the arguments unconverted.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_fetch_fetch(vm: &Vm, realm: Gc<Realm>, input: Value, init: Value) -> *mut c_void {
-    // NB: An exception that converting the arguments throws rejects a new promise in the current realm, as for any
-    //     operation with a promise type, https://webidl.spec.whatwg.org/#dfn-create-operation-function
-    // NB: The generated bindings convert the arguments, which a build of the crate on its own leaves out.
-    #[cfg(web_idl_bindings)]
-    let arguments = (|| -> ThrowCompletionOr<(RequestInfo, RequestInit)> {
-        let input = RequestInfo::from_js(vm, input)?;
-        let init = if init.is_undefined() {
-            RequestInit::default()
-        } else {
-            RequestInit::from_js(vm, init)?
-        };
-        Ok((input, init))
-    })();
-    #[cfg(not(web_idl_bindings))]
-    let arguments: ThrowCompletionOr<(RequestInfo, RequestInit)> = {
-        let _ = (input, init);
-        unreachable!("only a build with the generated bindings calls fetch()")
-    };
-    let (input, init) = match arguments {
-        Ok(arguments) => arguments,
-        Err(throw) => {
-            let current_realm = vm.current_realm().unwrap_or(realm);
-            return create_rejected_promise(vm, current_realm, throw.value())
-                .as_ptr()
-                .cast();
-        }
-    };
-
+/// The steps of fetch(input, init) on a global whose relevant realm is the realm,
+/// https://fetch.spec.whatwg.org/#dom-global-fetch
+pub(crate) fn fetch_steps(vm: &Vm, realm: Gc<Realm>, input: &RequestInfo, init: RequestInit) -> WebIdlPromise {
     // INTEROP: The spec creates p and requestObject in the current realm. We create them in this's relevant realm, so
     //          that the request gets this's relevant settings object as its client. When fetch() comes from a removed
     //          iframe, the global of the current realm runs no more tasks, so the fetch would never finish. Other
@@ -786,11 +755,11 @@ pub extern "C" fn web_rust_fetch_fetch(vm: &Vm, realm: Gc<Realm>, input: Value, 
 
     // 2. Let requestObject be the result of invoking the initial value of Request as constructor with input and init
     //    as arguments. If this throws an exception, reject p with it and return p.
-    let request_object = match Request::new_object(vm, realm, &input, init) {
+    let request_object = match Request::new_object(vm, realm, input, init) {
         Ok(request_object) => allocate(vm, |_| request_object),
         Err(exception) => {
             reject_promise_with_exception(vm, promise, exception);
-            return promise.as_ptr().cast();
+            return promise;
         }
     };
 
@@ -802,7 +771,7 @@ pub extern "C" fn web_rust_fetch_fetch(vm: &Vm, realm: Gc<Realm>, input: Value, 
             cell_into_abi(request_object),
         );
     }
-    promise.as_ptr().cast()
+    promise
 }
 
 /// The request of the Request object, which C++ takes a reference to.

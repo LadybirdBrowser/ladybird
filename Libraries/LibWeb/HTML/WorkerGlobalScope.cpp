@@ -59,6 +59,7 @@ WorkerGlobalScope::WorkerGlobalScope(GC::Ref<Web::Page> page)
     : DOM::EventTarget()
     , m_page(page)
 {
+    set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE);
 }
 
 WorkerGlobalScope::~WorkerGlobalScope() = default;

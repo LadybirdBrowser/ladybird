@@ -1,0 +1,26 @@
+get innerWidth: SecurityError
+get scrollX: SecurityError
+get pageXOffset: SecurityError
+get name: SecurityError
+get navigator: SecurityError
+get localStorage: SecurityError
+get origin: SecurityError
+get onclick: SecurityError
+get onmouseenter: SecurityError
+get onmessage: SecurityError
+set name: SecurityError
+set status: SecurityError
+set onclick: SecurityError
+set onmouseenter: SecurityError
+set onmouseleave: SecurityError
+set screenX: SecurityError
+call setTimeout: SecurityError
+call btoa: SecurityError
+call matchMedia: SecurityError
+call requestAnimationFrame: SecurityError
+call alert: SecurityError
+call fetch: SecurityError
+call scrollTo: SecurityError
+get closed: boolean
+get length: number
+set onmouseenter on a plain object: undefined

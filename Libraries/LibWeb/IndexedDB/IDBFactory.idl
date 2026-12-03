@@ -1,6 +1,6 @@
 // https://w3c.github.io/IndexedDB/#factory-interface
 partial interface mixin WindowOrWorkerGlobalScope {
-    [SameObject] readonly attribute IDBFactory indexedDB;
+    [SameObject, ImplementedIn=Rust, ReturnsJSValue] readonly attribute IDBFactory indexedDB;
 };
 
 // https://w3c.github.io/IndexedDB/#idbfactory

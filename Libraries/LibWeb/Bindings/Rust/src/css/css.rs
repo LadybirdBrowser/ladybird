@@ -55,6 +55,27 @@ fn optional_style_value(pointer: *const c_void) -> Option<RetainedStyleValue> {
     (!pointer.is_null()).then(|| unsafe { RetainedStyleValue::from_raw(pointer) })
 }
 
+/// https://drafts.csswg.org/cssom-view/#enumdef-scrollbehavior
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(crate) enum ScrollBehavior {
+    Auto = 0,
+    Instant = 1,
+    Smooth = 2,
+}
+
+/// https://drafts.csswg.org/cssom-view/#dictdef-scrolloptions
+pub(crate) struct ScrollOptions {
+    pub(crate) behavior: ScrollBehavior,
+}
+
+/// https://drafts.csswg.org/cssom-view/#dictdef-scrolltooptions
+pub(crate) struct ScrollToOptions {
+    pub(crate) parent: ScrollOptions,
+    pub(crate) left: Option<f64>,
+    pub(crate) top: Option<f64>,
+}
+
 // https://www.w3.org/TR/cssom-1/#namespacedef-css
 #[allow(clippy::upper_case_acronyms)]
 pub(crate) struct CSS;

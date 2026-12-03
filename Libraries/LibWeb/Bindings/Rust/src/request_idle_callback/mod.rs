@@ -7,3 +7,4 @@
 //! Cooperative Scheduling of Background Tasks, https://w3c.github.io/requestidlecallback/
 
 pub(crate) mod idle_deadline;
+pub(crate) mod idle_request;

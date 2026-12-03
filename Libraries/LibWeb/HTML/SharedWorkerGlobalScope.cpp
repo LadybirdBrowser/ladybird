@@ -14,6 +14,7 @@ GC_DEFINE_ALLOCATOR(SharedWorkerGlobalScope);
 SharedWorkerGlobalScope::SharedWorkerGlobalScope(GC::Ref<Web::Page> page)
     : WorkerGlobalScope(page)
 {
+    set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_IS_SHARED_WORKER_GLOBAL_SCOPE);
 }
 
 SharedWorkerGlobalScope::~SharedWorkerGlobalScope() = default;
