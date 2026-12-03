@@ -62,8 +62,8 @@ ALLOWED_REALM_MENTIONS = {
         "the C++ glue of the Rust CustomEvent creates it in a given realm",
     ),
     "Fetch": (
-        22,
-        51,
+        20,
+        47,
         "Fetch bodies, headers, requests, responses, response views, and controllers still materialize JS values/streams; "
         "a fetch controller keeps the realm that started its fetch, in which its agent runs the rest of a response's "
         "handover; BodyStreamPullSource creates body streams and materializes their pulls and errors on the consumer side, "

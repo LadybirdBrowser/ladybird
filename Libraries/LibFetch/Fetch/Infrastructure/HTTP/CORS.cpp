@@ -18,8 +18,11 @@ namespace Web::Fetch::Infrastructure {
 // https://fetch.spec.whatwg.org/#cors-safelisted-request-header
 bool is_cors_safelisted_request_header(HTTP::Header const& header)
 {
-    auto const& [name, value] = header;
+    return is_cors_safelisted_request_header(header.name, header.value);
+}
 
+bool is_cors_safelisted_request_header(StringView name, StringView value)
+{
     // 1. If value’s length is greater than 128, then return false.
     if (value.length() > 128)
         return false;
@@ -192,14 +195,14 @@ bool is_no_cors_safelisted_request_header_name(StringView header_name)
 }
 
 // https://fetch.spec.whatwg.org/#no-cors-safelisted-request-header
-bool is_no_cors_safelisted_request_header(HTTP::Header const& header)
+bool is_no_cors_safelisted_request_header(StringView name, StringView value)
 {
     // 1. If name is not a no-CORS-safelisted request-header name, then return false.
-    if (!is_no_cors_safelisted_request_header_name(header.name))
+    if (!is_no_cors_safelisted_request_header_name(name))
         return false;
 
     // 2. Return whether (name, value) is a CORS-safelisted request-header.
-    return is_cors_safelisted_request_header(header);
+    return is_cors_safelisted_request_header(name, value);
 }
 
 }

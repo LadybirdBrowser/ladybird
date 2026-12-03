@@ -7,6 +7,15 @@
 //! The Fetch Standard, https://fetch.spec.whatwg.org/
 
 pub(crate) mod body_init;
+#[cfg_attr(
+    not(web_idl_bindings),
+    allow(dead_code, reason = "only the generated bindings use the interfaces")
+)]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the bindings call every attribute and operation as one that can throw"
+)]
+pub(crate) mod headers;
 pub(crate) mod infrastructure;
 
 use core::ffi::c_void;

@@ -267,8 +267,7 @@ GC::Ref<Request> Request::create(NonnullRefPtr<Infrastructure::Request> request,
     auto request_object = create(request);
 
     // 3. Set requestObject’s headers to a new Headers object with realm, whose headers list is request’s headers list and guard is guard.
-    request_object->m_headers = Headers::create(request->header_list());
-    request_object->m_headers->set_guard(guard);
+    request_object->m_headers = Headers::create(request->header_list(), guard);
 
     // 4. Set requestObject’s signal to signal.
     request_object->m_signal = signal;
@@ -582,8 +581,7 @@ WebIDL::ExceptionOr<GC::Ref<Request>> Request::create_with_settings(HTML::Enviro
     request_object->m_signal = TRY(DOM::AbortSignal::create_dependent_abort_signal(signals));
 
     // 31. Set this’s headers to a new Headers object with this’s relevant Realm, whose header list is request’s header list and guard is "request".
-    request_object->m_headers = Headers::create(request->header_list());
-    request_object->m_headers->set_guard(Headers::Guard::Request);
+    request_object->m_headers = Headers::create(request->header_list(), Headers::Guard::Request);
 
     // 32. If this’s request’s mode is "no-cors", then:
     if (request_object->request()->mode() == Infrastructure::Request::Mode::NoCORS) {

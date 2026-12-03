@@ -94,3 +94,48 @@ pub fn collect_an_http_quoted_string_extracting_the_value<T: Copy + PartialEq + 
     // 6. If the extract-value flag is set, then return value.
     HttpQuotedString { value, closed }
 }
+
+// https://fetch.spec.whatwg.org/#http-newline-byte
+// An HTTP newline byte is 0x0A (LF) or 0x0D (CR).
+fn is_http_newline_byte(byte: u8) -> bool {
+    matches!(byte, 0x0A | 0x0D)
+}
+
+// https://fetch.spec.whatwg.org/#header-name
+pub fn is_header_name(header_name: &[u8]) -> bool {
+    // A header name is a byte sequence that matches the field-name token production.
+    !header_name.is_empty() && header_name.iter().all(|&byte| is_http_token_code_point(byte))
+}
+
+// https://fetch.spec.whatwg.org/#header-value
+pub fn is_header_value(header_value: &[u8]) -> bool {
+    // A header value is a byte sequence that matches the following conditions:
+    // - Has no leading or trailing HTTP tab or space bytes.
+    // - Contains no 0x00 (NUL) or HTTP newline bytes.
+    let (Some(&first_byte), Some(&last_byte)) = (header_value.first(), header_value.last()) else {
+        return true;
+    };
+
+    if is_http_tab_or_space(first_byte) || is_http_tab_or_space(last_byte) {
+        return false;
+    }
+
+    !header_value
+        .iter()
+        .any(|&byte| byte == 0x00 || is_http_newline_byte(byte))
+}
+
+// https://fetch.spec.whatwg.org/#concept-header-value-normalize
+pub fn normalize_header_value(potential_value: &[u8]) -> &[u8] {
+    // To normalize a byte sequence potentialValue, remove any leading and trailing HTTP whitespace bytes from
+    // potentialValue.
+    let start = potential_value
+        .iter()
+        .position(|&byte| !is_http_whitespace(byte))
+        .unwrap_or(potential_value.len());
+    let end = potential_value
+        .iter()
+        .rposition(|&byte| !is_http_whitespace(byte))
+        .map_or(start, |position| position + 1);
+    potential_value.get(start..end).unwrap_or_default()
+}

@@ -150,10 +150,8 @@ StringView normalize_header_value(StringView potential_value)
 }
 
 // https://fetch.spec.whatwg.org/#forbidden-header-name
-bool is_forbidden_request_header(Header const& header)
+bool is_forbidden_request_header(StringView name, StringView value)
 {
-    auto const& [name, value] = header;
-
     // 1. If name is a byte-case-insensitive match for one of:
     // [...]
     // then return true.
