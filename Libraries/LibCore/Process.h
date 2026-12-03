@@ -20,6 +20,7 @@
 #include <AK/Vector.h>
 #include <LibCore/Export.h>
 #include <LibCore/File.h>
+#include <LibCore/InheritedHandles.h>
 
 #if defined(AK_OS_WINDOWS)
 #    include <AK/AtomicRefCounted.h>
@@ -112,6 +113,8 @@ struct ProcessSpawnOptions {
     // The child's whole environment, as NAME=value strings. Without it, the child inherits the environment of this
     // process.
     Optional<Vector<ByteString>> environment {};
+
+    Vector<InheritedHandle> inherited_handles {};
 
     using FileActionType = Variant<FileAction::OpenFile, FileAction::CloseFile, FileAction::DupFd>;
     Vector<FileActionType> file_actions {};
