@@ -72,11 +72,30 @@ pub(super) fn append_elliptical_arc(
         return;
     }
 
-    let start = geometry.last_point();
-    let (mut radius_x, mut radius_y) = (f64::from(radii.0.abs()), f64::from(radii.1.abs()));
-    if start == end || radius_x == 0.0 || radius_y == 0.0 {
+    let Some(arc) = resolve_elliptical_arc(geometry.last_point(), end, radii, x_axis_rotation, large_arc, sweep) else {
         geometry.contour_line_to(end);
         return;
+    };
+    append_conics(geometry, &arc.ellipse, arc.start_on_circle, arc.sweep_angle, end);
+}
+
+struct ResolvedArc {
+    ellipse: Ellipse,
+    start_on_circle: (f64, f64),
+    sweep_angle: f64,
+}
+
+fn resolve_elliptical_arc(
+    start: FloatPoint,
+    end: FloatPoint,
+    radii: (f32, f32),
+    x_axis_rotation: f32,
+    large_arc: bool,
+    sweep: bool,
+) -> Option<ResolvedArc> {
+    let (mut radius_x, mut radius_y) = (f64::from(radii.0.abs()), f64::from(radii.1.abs()));
+    if start == end || radius_x == 0.0 || radius_y == 0.0 {
+        return None;
     }
 
     let (sin_rotation, cos_rotation) = sine_and_cosine_of_rotation(x_axis_rotation);
@@ -140,8 +159,7 @@ pub(super) fn append_elliptical_arc(
         && center_x.is_finite()
         && center_y.is_finite())
     {
-        geometry.contour_line_to(end);
-        return;
+        return None;
     }
 
     let ellipse = Ellipse {
@@ -152,7 +170,11 @@ pub(super) fn append_elliptical_arc(
         sin_rotation,
         cos_rotation,
     };
-    append_conics(geometry, &ellipse, start_on_circle, sweep_angle, end);
+    Some(ResolvedArc {
+        ellipse,
+        start_on_circle,
+        sweep_angle,
+    })
 }
 
 /// An arc of the ellipse with the given center, radii and rotation, from the last point of the path, which is on the
