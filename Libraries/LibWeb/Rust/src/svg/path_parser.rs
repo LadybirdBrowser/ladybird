@@ -94,6 +94,33 @@ impl PathInstruction {
             | PathInstruction::EllipticalArc { absolute, .. } => !absolute,
         }
     }
+
+    fn segment_direction(self, start: FloatPoint, end: FloatPoint) -> Option<SegmentDirection> {
+        let bezier_directions = |controls: &[FloatPoint]| {
+            let start_direction = controls.iter().find_map(|&point| line_direction(start, point));
+            let end_direction = controls.iter().rev().find_map(|&point| line_direction(point, end));
+            let chord = || line_direction(start, end);
+            Some(SegmentDirection {
+                start: start_direction.or_else(chord)?,
+                end: end_direction.or_else(chord)?,
+            })
+        };
+        match self {
+            Self::LineTo { .. } | Self::HorizontalLineTo { .. } | Self::VerticalLineTo { .. } | Self::ClosePath => {
+                line_direction(start, end).map(SegmentDirection::uniform)
+            }
+            Self::CurveTo {
+                control_point_1,
+                control_point_2,
+                ..
+            } => bezier_directions(&[float_point(control_point_1), float_point(control_point_2)]),
+            Self::QuadraticBezierCurveTo { control_point, .. } => bezier_directions(&[float_point(control_point)]),
+            Self::EllipticalArc { .. } => line_direction(start, end).map(SegmentDirection::uniform),
+            Self::MoveTo { .. } | Self::SmoothCurveTo { .. } | Self::SmoothQuadraticBezierCurveTo { .. } => {
+                unreachable!("expected an expanded drawing command")
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -301,7 +328,7 @@ impl ParsedPath {
         let mut vertices = Vec::with_capacity(self.instructions.len());
         let mut segments = Vec::new();
         let mut previous_closepath_direction = None;
-        let mut commands = self.resolved_instructions().filter(has_vertex).peekable();
+        let mut commands = self.expanded_instructions().filter(has_vertex).peekable();
         while commands.peek().is_some() {
             let move_to = commands.next_if(|(command, ..)| matches!(command, PathInstruction::MoveTo { .. }));
             if let Some((_, _, end)) = move_to {
@@ -316,7 +343,7 @@ impl ParsedPath {
                 };
                 let end = float_point(end);
                 vertices.push(MarkerVertex::unoriented(end));
-                segments.push(line_direction(float_point(start), end).map(SegmentDirection::uniform));
+                segments.push(command.segment_direction(float_point(start), end));
                 if matches!(command, PathInstruction::ClosePath) {
                     break true;
                 }
