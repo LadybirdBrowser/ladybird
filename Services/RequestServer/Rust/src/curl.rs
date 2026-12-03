@@ -70,6 +70,13 @@ unsafe extern "C" fn on_timeout(_: *mut CURLM, timeout_in_milliseconds: c_long, 
     0
 }
 
+pub fn error_string(result: c_int) -> String {
+    // SAFETY: libcurl returns a string that lives as long as the process for any result.
+    unsafe { std::ffi::CStr::from_ptr(curl_easy_strerror(result)) }
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// Whether the socket is ready for what it is watched for, without waiting.
 fn is_still_ready(socket: RawFd, events: libc::c_short) -> bool {
     let mut poll_fd = libc::pollfd {

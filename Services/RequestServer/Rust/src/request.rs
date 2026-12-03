@@ -283,7 +283,7 @@ pub fn port_or_default(url: &Url) -> u16 {
 }
 
 /// Let Fetch authorize credentials; otherwise curl sends URL credentials itself.
-fn url_without_credentials(url: &Url) -> String {
+pub fn url_without_credentials(url: &Url) -> String {
     let mut url = url.clone();
     url.set_username("");
     url.set_password("");

@@ -30,18 +30,23 @@ use tokio::sync::oneshot;
 use crate::aia::clear_aia_state;
 use crate::alternative_services::AlternativeServiceCache;
 use crate::certificate_exceptions::add_certificate_exception;
-use crate::client::{Client, post};
+use crate::client::{Client, PendingWebSocket, post};
 use crate::curl::Multi;
 use crate::curl_sys::CURL;
 use crate::dns::{DnsSettings, Resolver};
 use crate::ipc_types::{
-    HTTP_Header, HTTP_Proxy, HTTP_ProxyType, IPC_TransportHandle, RequestServer_IsPrivate, RequestServer_RequestType,
-    RequestServer_SiteBinding, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL, request_client,
-    request_server, request_server_control, request_server_control_client,
+    HTTP_Cookie_IncludeCredentials, HTTP_Cookie_PartitionContext, HTTP_Header, HTTP_Proxy, HTTP_ProxyType,
+    IPC_TransportHandle, RequestServer_IsPrivate, RequestServer_RequestType, RequestServer_SiteBinding,
+    Requests_NetworkError, Requests_RequestTimingInfo, URL_URL, request_client, request_server, request_server_control,
+    request_server_control_client,
 };
 use crate::request::{FetchParameters, Request, RequestRef, TransferLeaseKey, build_curl_resolve_list};
 use crate::resource_substitution::ResourceSubstitutionMap;
+use crate::websocket::WebSocket;
+use libwebsocket_rust::{CloseStatusCode, Error as WebSocketError, Message as WebSocketMessage, ReadyState};
 
+const MAX_WEBSOCKETS_PER_CLIENT: usize = 256;
+const MAX_WEBSOCKETS: usize = 1024;
 const MAXIMUM_CONNECTIONS_PER_HOST: c_long = 6;
 
 pub struct Options {
@@ -113,6 +118,7 @@ pub enum Transfer {
     Request(Weak<RefCell<Request>>),
     /// A fetch of an intermediate certificate that the client makes for its requests.
     AiaFetch(Weak<Client>),
+    WebSocket(Weak<WebSocket>),
 }
 
 pub struct Server {
@@ -236,16 +242,19 @@ impl Server {
         enum Owner {
             Request(RequestRef),
             AiaFetch(Rc<Client>),
+            WebSocket(Rc<WebSocket>),
         }
 
         let owner = match self.transfers.borrow().get(&easy) {
             Some(Transfer::Request(request)) => request.upgrade().map(Owner::Request),
             Some(Transfer::AiaFetch(client)) => client.upgrade().map(Owner::AiaFetch),
+            Some(Transfer::WebSocket(websocket)) => websocket.upgrade().map(Owner::WebSocket),
             None => None,
         };
         match owner {
             Some(Owner::Request(request)) => request.borrow_mut().notify_fetch_complete(result),
             Some(Owner::AiaFetch(client)) => client.complete_aia_fetch(self, easy, result),
+            Some(Owner::WebSocket(websocket)) => websocket.connect_finished(result),
             None => {}
         }
     }
@@ -283,13 +292,19 @@ impl Server {
                 };
                 let client_id = self.allocate_client_id();
 
-                let multi = Multi::new(MAXIMUM_CONNECTIONS_PER_HOST);
-                let weak_server = self.this.clone();
-                multi.set_on_done(move |easy, result| {
-                    if let Some(server) = weak_server.upgrade() {
-                        server.transfer_done(easy, result);
-                    }
-                });
+                let make_multi = |maximum_connections_per_host| {
+                    let multi = Multi::new(maximum_connections_per_host);
+                    let weak_server = self.this.clone();
+                    multi.set_on_done(move |easy, result| {
+                        if let Some(server) = weak_server.upgrade() {
+                            server.transfer_done(easy, result);
+                        }
+                    });
+                    multi
+                };
+                let multi = make_multi(MAXIMUM_CONNECTIONS_PER_HOST);
+                // NB: Each WebSocket has a connection of its own, however many there are to a host.
+                let websocket_multi = make_multi(0);
 
                 let is_private = new_client.is_private == RequestServer_IsPrivate::Yes;
                 if is_private {
@@ -301,6 +316,7 @@ impl Server {
                     new_client.site_binding,
                     is_private,
                     multi,
+                    websocket_multi,
                     self.resolver_for(is_private),
                 );
                 read_messages(
@@ -374,8 +390,19 @@ impl Server {
                 };
                 match retrieved.request_type {
                     RequestServer_RequestType::Fetch | RequestServer_RequestType::Imported => {}
-                    // FIXME: Background revalidations and WebSockets retrieve cookies too.
-                    RequestServer_RequestType::BackgroundRevalidation | RequestServer_RequestType::WebSocket => return,
+                    RequestServer_RequestType::WebSocket => {
+                        if !client.websocket_retrieved_http_cookie(
+                            self,
+                            retrieved.request_id,
+                            retrieved.cookie_request_id,
+                            retrieved.cookie.as_bytes(),
+                        ) {
+                            self.control_did_misbehave("Duplicate or unexpected HTTP cookie response");
+                        }
+                        return;
+                    }
+                    // FIXME: Background revalidations retrieve cookies too.
+                    RequestServer_RequestType::BackgroundRevalidation => return,
                     RequestServer_RequestType::Connect => {
                         self.control_did_misbehave("HTTP cookie response has an invalid request type");
                         return;
@@ -613,8 +640,173 @@ impl Server {
                     host: request.host,
                 });
             }
+            Message::WebsocketConnect(connect) => self.websocket_connect(&client, connect),
+            Message::WebsocketSend(send) => {
+                let websocket = client.websockets.borrow().get(&send.websocket_id).cloned();
+                if let Some(websocket) = websocket
+                    && websocket.ready_state() == ReadyState::Open
+                {
+                    websocket.send(&WebSocketMessage::new(send.data, send.is_text));
+                }
+            }
+            Message::WebsocketSendShared(send) => {
+                let websocket = client.websockets.borrow().get(&send.websocket_id).cloned();
+                let Some(websocket) = websocket.filter(|websocket| websocket.ready_state() == ReadyState::Open) else {
+                    return;
+                };
+                let Some((size, file)) = send.data.shared_memory else {
+                    websocket.send(&WebSocketMessage::new(Vec::new(), send.is_text));
+                    return;
+                };
+
+                // Bound client-controlled allocations for copying and framing the message.
+                let size = usize::try_from(size)
+                    .ok()
+                    .filter(|&size| size <= libipc_rust::MAX_MESSAGE_PAYLOAD_SIZE);
+                let Some(size) = size else {
+                    ak::warnln!("websocket_send_shared: refusing to send a message that is too big");
+                    websocket.close(CloseStatusCode::MessageTooBig as u16, b"Message too big");
+                    return;
+                };
+                let mut data = vec![0; size];
+                let file = std::fs::File::from(file.0);
+                if let Err(error) = std::os::unix::fs::FileExt::read_exact_at(&file, &mut data, 0) {
+                    ak::warnln!("websocket_send_shared: failed to copy {size} bytes from shared memory: {error}");
+                    return;
+                }
+                websocket.send(&WebSocketMessage::new(data, send.is_text));
+            }
+            Message::WebsocketClose(close) => {
+                client
+                    .websocket_cookie_requests
+                    .borrow_mut()
+                    .remove(&close.websocket_id);
+                if client.pending_websockets.borrow_mut().remove(&close.websocket_id) {
+                    client.fail_websocket(close.websocket_id, WebSocketError::CouldNotEstablishConnection);
+                    return;
+                }
+                let websocket = client.websockets.borrow().get(&close.websocket_id).cloned();
+                if let Some(websocket) = websocket
+                    && websocket.ready_state() != ReadyState::Closed
+                {
+                    websocket.close(close.code, &close.reason.0);
+                }
+            }
             // FIXME: Implement the rest of the endpoint.
             _ => {}
+        }
+    }
+
+    fn websocket_connect(self: &Rc<Self>, client: &Rc<Client>, connect: request_server::messages::WebsocketConnect) {
+        let websocket_id = connect.websocket_id;
+
+        if client.pending_websockets.borrow().contains(&websocket_id)
+            || client.websockets.borrow().contains_key(&websocket_id)
+        {
+            client.did_misbehave("reused live WebSocket ID");
+            return;
+        }
+
+        // The origin, protocols and extensions all become header values in the handshake.
+        if !are_valid_headers(&connect.additional_request_headers)
+            || !is_header_value(&connect.origin.0)
+            || !connect.protocols.iter().all(|protocol| is_header_value(&protocol.0))
+            || !connect.extensions.iter().all(|extension| is_header_value(&extension.0))
+        {
+            client.did_misbehave("invalid WebSocket handshake header");
+            return;
+        }
+
+        let fail = || client.fail_websocket(websocket_id, WebSocketError::CouldNotEstablishConnection);
+
+        // https://websockets.spec.whatwg.org/#concept-websocket-establish
+        // 1. Let requestURL be a copy of url, with its scheme set to "http", if url’s scheme is "ws"; otherwise to
+        //    "https".
+        // The fetch of requestURL then blocks bad ports like any other.
+        let url = parse_url(&connect.url).filter(|url| {
+            matches!(url.scheme(), "ws" | "wss")
+                && url.serialized_host().is_some()
+                && !url.port().is_some_and(is_bad_port)
+        });
+        let Some(url) = url else {
+            return fail();
+        };
+
+        // Bound shared descriptor usage, including pending WebSockets.
+        let total_websocket_count: usize = self
+            .clients
+            .borrow()
+            .values()
+            .map(|client| client.websocket_count())
+            .sum();
+        if client.websocket_count() >= MAX_WEBSOCKETS_PER_CLIENT || total_websocket_count >= MAX_WEBSOCKETS {
+            ak::warnln!(
+                "WebSocketConnect: Refusing WebSocket beyond the limit of {MAX_WEBSOCKETS_PER_CLIENT} per client and {MAX_WEBSOCKETS} overall"
+            );
+            return fail();
+        }
+
+        let mut network_isolation_key = connect.network_isolation_key;
+        let mut same_site_context = connect.same_site_context;
+        if let Some(key) = &mut network_isolation_key {
+            if !client.may_use_network_isolation_key(key, self.process_top_level_site.borrow().as_ref()) {
+                ak::warnln!(
+                    "RequestServer: Client {} is not bound to the network isolation key of its WebSocket for {}",
+                    client.id,
+                    url.as_str()
+                );
+                return fail();
+            }
+            client.restrict_to_the_grants_of_its_bindings(key, &mut same_site_context);
+        }
+
+        // The handshake carries the user's cookies for the URL, which we retrieve from the UI process ourselves. The
+        // client does not get to choose them.
+        let headers = connect
+            .additional_request_headers
+            .into_iter()
+            .filter(|header| !header.name.0.eq_ignore_ascii_case(b"Cookie"))
+            .map(|header| Header::new(header.name.0, header.value.0))
+            .collect();
+
+        let pending = PendingWebSocket {
+            url,
+            origin: connect.origin.0,
+            protocols: connect.protocols.into_iter().map(|protocol| protocol.0).collect(),
+            extensions: connect.extensions.into_iter().map(|extension| extension.0).collect(),
+            headers,
+        };
+
+        client.pending_websockets.borrow_mut().insert(websocket_id);
+
+        // NB: A WebSocket of the browser itself can be to a service that must not learn who the user is.
+        if connect.include_credentials == HTTP_Cookie_IncludeCredentials::No {
+            client.connect_websocket(self, websocket_id, pending);
+            return;
+        }
+
+        let cookie_request_id = self.allocate_cookie_request_id();
+        client
+            .websocket_cookie_requests
+            .borrow_mut()
+            .insert(websocket_id, (cookie_request_id, pending));
+
+        let is_sent = self.post_to_control(request_server_control_client::messages::RetrieveHttpCookie {
+            client_id: client.id,
+            request_id: websocket_id,
+            request_type: RequestServer_RequestType::WebSocket,
+            cookie_request_id,
+            url: connect.url,
+            partition_context: network_isolation_key.map(|key| HTTP_Cookie_PartitionContext {
+                top_level_site: key.top_level_site,
+                has_cross_site_ancestor: key.has_cross_site_ancestor,
+            }),
+            same_site_context,
+        });
+        if !is_sent {
+            client.websocket_cookie_requests.borrow_mut().remove(&websocket_id);
+            client.pending_websockets.borrow_mut().remove(&websocket_id);
+            fail();
         }
     }
 
@@ -820,6 +1012,10 @@ impl Server {
         // NB: Requests that other clients adopted may still need the multi handle of this one, which they keep alive.
         let requests = std::mem::take(&mut *client.requests.borrow_mut());
         drop(requests);
+        client.pending_websockets.borrow_mut().clear();
+        client.websocket_cookie_requests.borrow_mut().clear();
+        let websockets = std::mem::take(&mut *client.websockets.borrow_mut());
+        drop(websockets);
         client.cancel_aia_fetches(self);
         client.pending_known_hsts_host_lookups.borrow_mut().clear();
         client.transport.close();
