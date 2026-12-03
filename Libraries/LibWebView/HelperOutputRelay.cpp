@@ -36,7 +36,7 @@ public:
                 CloseHandle(read_event);
             return error;
         }
-        return adopt_own(*new Pipe(console, ends[0].release(), to_fd(ends[1].release()), stop_event, read_event));
+        return adopt_own(*new Pipe(console, ends[0].release(), move(ends[1]), stop_event, read_event));
     }
 
     ~Pipe()
@@ -44,18 +44,17 @@ public:
         SetEvent(m_stop_event);
         (void)m_thread->join();
         CloseHandle(m_read_end);
-        CloseHandle(to_handle(m_write_end));
         CloseHandle(m_stop_event);
         CloseHandle(m_read_event);
     }
 
-    int write_end() const { return m_write_end; }
+    Core::Handle const& write_end() const { return m_write_end; }
 
 private:
-    Pipe(HANDLE console, HANDLE read_end, int write_end, HANDLE stop_event, HANDLE read_event)
+    Pipe(HANDLE console, HANDLE read_end, Core::Handle write_end, HANDLE stop_event, HANDLE read_event)
         : m_console(console)
         , m_read_end(read_end)
-        , m_write_end(write_end)
+        , m_write_end(move(write_end))
         , m_stop_event(stop_event)
         , m_read_event(read_event)
         , m_thread(Threading::Thread::construct("Helper output"sv, [this] { return relay(); }))
@@ -128,7 +127,7 @@ private:
 
     HANDLE m_console { nullptr };
     HANDLE m_read_end { nullptr };
-    int m_write_end { -1 };
+    Core::Handle m_write_end;
     HANDLE m_stop_event { nullptr };
     HANDLE m_read_event { nullptr };
     NonnullRefPtr<Threading::Thread> m_thread;
@@ -142,16 +141,16 @@ NonnullOwnPtr<HelperOutputRelay> HelperOutputRelay::create()
 HelperOutputRelay::HelperOutputRelay() = default;
 HelperOutputRelay::~HelperOutputRelay() = default;
 
-Optional<int> HelperOutputRelay::stream_for_helpers(Stream stream)
+Core::StandardStream HelperOutputRelay::stream_for_helpers(Stream stream)
 {
     auto* own_stream = GetStdHandle(stream == Stream::Output ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
     if (!own_stream || own_stream == INVALID_HANDLE_VALUE)
-        return {};
+        return Core::StandardStream::null_device();
 
     // NB: Only a console has a console mode. A helper can write to a file or a pipe of ours as it is.
     DWORD console_mode = 0;
     if (!GetConsoleMode(own_stream, &console_mode))
-        return to_fd(own_stream);
+        return Core::StandardStream::inherited();
 
     auto index = to_underlying(stream);
     if (!m_was_asked_for[index]) {
@@ -162,8 +161,8 @@ Optional<int> HelperOutputRelay::stream_for_helpers(Stream stream)
             m_pipes[index] = pipe.release_value();
     }
     if (!m_pipes[index])
-        return {};
-    return m_pipes[index]->write_end();
+        return Core::StandardStream::null_device();
+    return Core::StandardStream::handle(m_pipes[index]->write_end());
 }
 
 }

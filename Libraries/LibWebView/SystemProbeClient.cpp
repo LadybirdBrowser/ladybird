@@ -26,12 +26,7 @@ static ErrorOr<Core::Process> spawn_probe(Optional<Gfx::GpuDeviceIdentity> const
 
     Core::ProcessSpawnOptions options { .name = "ladybird-probe"sv };
     options.arguments = arguments;
-#if defined(AK_OS_WINDOWS)
-    auto output_fd = to_fd(output.native());
-#else
-    auto output_fd = output.fd();
-#endif
-    options.file_actions.append(Core::FileAction::DupFd { .write_fd = output_fd, .fd = STDOUT_FILENO });
+    options.standard_output = Core::StandardStream::handle(output);
 
     for (auto const& path : TRY(get_paths_for_helper_process("ladybird-probe"sv))) {
         if (!FileSystem::exists(path))

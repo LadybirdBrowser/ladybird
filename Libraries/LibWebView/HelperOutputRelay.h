@@ -14,6 +14,7 @@
 #include <AK/OwnPtr.h>
 #include <AK/Platform.h>
 #include <AK/kmalloc.h>
+#include <LibCore/Process.h>
 #include <LibWebView/Forward.h>
 
 #if !defined(AK_OS_WINDOWS)
@@ -43,8 +44,8 @@ public:
     ~HelperOutputRelay();
 
     // What a helper gets as the given standard stream: the pipe where the Browser's own is a console, the Browser's own
-    // where it is a file or a pipe, and nothing where the Browser has none.
-    Optional<int> stream_for_helpers(Stream);
+    // where it is a file or a pipe, and the null device where the Browser has none.
+    Core::StandardStream stream_for_helpers(Stream);
 
 private:
     HelperOutputRelay();
