@@ -1,0 +1,5 @@
+Ladybird’s compiled code now leaves code-unit reads of strings of 2^31
+code units or more to the slow path. No other engine makes strings that
+long: V8 caps their length at 2^29 - 24 (v8::String::kMaxLength),
+SpiderMonkey at 2^30 - 2 (JS::MaxStringLength), and JSC at 2^31 - 1, a
+code unit short of it (StringImpl::MaxLength).
