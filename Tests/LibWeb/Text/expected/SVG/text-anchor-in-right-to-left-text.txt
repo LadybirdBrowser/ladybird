@@ -1,0 +1,9 @@
+rtl-start: left edge left of x, right edge at x
+rtl-middle: left edge left of x, right edge right of x
+rtl-end: left edge at x, right edge right of x
+rtl-start-latin: left edge left of x, right edge at x
+ltr-start-hebrew: left edge at x, right edge right of x
+rtl-start-ltr-tspan: left edge left of x, right edge at x
+rtl-inherited: left edge left of x, right edge at x
+rtl-end-chunks, chunk at 100: left edge at x, right edge right of x
+rtl-end-chunks, chunk at 300: left edge at x, right edge right of x

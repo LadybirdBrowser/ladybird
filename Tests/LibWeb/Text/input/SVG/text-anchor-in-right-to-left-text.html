@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<svg width="400" height="250" font-family="sans-serif" font-size="20">
+    <text id="rtl-start" x="200" y="30" direction="rtl" text-anchor="start">שלום עולם</text>
+    <text id="rtl-middle" x="200" y="60" direction="rtl" text-anchor="middle">שלום עולם</text>
+    <text id="rtl-end" x="200" y="90" direction="rtl" text-anchor="end">שלום עולם</text>
+    <text id="rtl-start-latin" x="200" y="120" direction="rtl" text-anchor="start">hello world</text>
+    <text id="ltr-start-hebrew" x="200" y="150" direction="ltr" text-anchor="start">שלום עולם</text>
+    <text id="rtl-start-ltr-tspan" x="200" y="180" direction="rtl" text-anchor="start">שלום<tspan direction="ltr" text-anchor="end"> עולם</tspan></text>
+    <text id="rtl-end-chunks" y="210" direction="rtl" text-anchor="end"><tspan x="100">שלום</tspan><tspan x="300">עולם</tspan></text>
+</svg>
+<div dir="rtl">
+    <svg width="400" height="40" font-family="sans-serif" font-size="20"><text id="rtl-inherited" x="200" y="30" text-anchor="start">שלום עולם</text></svg>
+</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const side = offset => (offset < -2 ? "left of x" : offset > 2 ? "right of x" : "at x");
+        for (const id of ["rtl-start", "rtl-middle", "rtl-end", "rtl-start-latin", "ltr-start-hebrew", "rtl-start-ltr-tspan", "rtl-inherited"]) {
+            const box = document.getElementById(id).getBBox();
+            println(`${id}: left edge ${side(box.x - 200)}, right edge ${side(box.x + box.width - 200)}`);
+        }
+        for (const tspan of document.getElementById("rtl-end-chunks").children) {
+            const x = Number(tspan.getAttribute("x"));
+            const box = tspan.getBBox();
+            println(`rtl-end-chunks, chunk at ${x}: left edge ${side(box.x - x)}, right edge ${side(box.x + box.width - x)}`);
+        }
+    });
+</script>

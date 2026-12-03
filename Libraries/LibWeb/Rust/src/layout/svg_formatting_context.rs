@@ -1075,6 +1075,24 @@ struct SvgTextChunkMeasurement {
     anchor: u8,
 }
 
+// https://svgwg.org/svg2-draft/text.html#TextLayoutAlgorithm
+// Adjust shift based on the value of text-anchor and direction of the element the character at index i is in:
+//   (start, ltr) or (end, rtl): Set shift = shift − a.
+//   (start, rtl) or (end, ltr): Set shift = shift − b.
+//   (middle, ltr) or (middle, rtl): Set shift = shift − (a + b) / 2.
+// NB: This returns the anchor that the chunk's extents are measured against as if the text were left-to-right.
+fn svg_text_anchor_in_direction(style: StyleValues<'_>) -> u8 {
+    let anchor = style.inherited_svg().text_anchor;
+    if style.direction() != direction::RTL {
+        return anchor;
+    }
+    match anchor {
+        text_anchor::START => text_anchor::END,
+        text_anchor::END => text_anchor::START,
+        _ => anchor,
+    }
+}
+
 impl Default for SvgTextChunkMeasurement {
     fn default() -> Self {
         Self {
@@ -2561,7 +2579,7 @@ impl<'pass> SvgFormattingContext<'pass> {
                             }
                             chunk_start = Some((current, index));
                             chunk = SvgTextChunkMeasurement {
-                                anchor: self.style(text_box).inherited_svg().text_anchor,
+                                anchor: svg_text_anchor_in_direction(self.style(text_box)),
                                 ..SvgTextChunkMeasurement::default()
                             };
                             glyph_scale = run_scale;
