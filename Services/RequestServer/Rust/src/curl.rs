@@ -150,14 +150,17 @@ impl Multi {
         // SAFETY: Both handles are alive.
         let result = unsafe { curl_multi_add_handle(self.handle, easy) };
         assert_eq!(result, CURLM_OK, "libcurl adds an easy handle");
-        self.after_libcurl_ran();
+        self.update_watches();
     }
 
+    /// Takes an easy handle out, whether its transfer is done or not.
+    // NB: Neither this nor `add` reports the transfers that are done, as whoever calls them may be in the middle of
+    //     handling one. They are reported the next time that libcurl runs.
     pub fn remove(&self, easy: *mut CURL) {
         // SAFETY: Both handles are alive.
         let result = unsafe { curl_multi_remove_handle(self.handle, easy) };
         assert_eq!(result, CURLM_OK, "libcurl removes an easy handle");
-        self.after_libcurl_ran();
+        self.update_watches();
     }
 
     /// Acts on what libcurl told its callbacks while something else called into it, such as unpausing a transfer.

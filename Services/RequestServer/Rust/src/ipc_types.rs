@@ -497,6 +497,69 @@ pub enum Requests_CacheState {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Encode, Decode)]
 pub struct Requests_CertificateError(pub u8);
 
+impl Requests_CertificateError {
+    pub const NONE: Self = Self(0);
+    /// The certificate is self-signed, or its chain ends at a self-signed root that isn't trusted.
+    pub const SELF_SIGNED: Self = Self(1 << 0);
+    pub const UNKNOWN_ISSUER: Self = Self(1 << 1);
+    pub const EXPIRED: Self = Self(1 << 2);
+    pub const NOT_YET_VALID: Self = Self(1 << 3);
+    pub const NAME_MISMATCH: Self = Self(1 << 4);
+    pub const OTHER: Self = Self(1 << 5);
+
+    pub const fn is_none(self) -> bool {
+        self.0 == 0
+    }
+
+    /// Whether every error of `flags` is among these errors.
+    pub const fn has_flag(self, flags: Self) -> bool {
+        self.0 & flags.0 == flags.0
+    }
+
+    /// Whether any error of `flags` is among these errors.
+    pub const fn has_any_flag(self, flags: Self) -> bool {
+        self.0 & flags.0 != 0
+    }
+
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// These errors without those of `other`.
+    pub const fn difference(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+
+    pub const fn insert(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+
+    // NB: Devices on a local network often come with a self-signed certificate for another name, such as localhost.
+    pub const fn is_only_self_signed(self) -> bool {
+        self.has_flag(Self::SELF_SIGNED) && self.difference(Self::SELF_SIGNED.union(Self::NAME_MISMATCH)).is_none()
+    }
+
+    /// The network error that a request fails with when the certificate of its server has these errors.
+    pub const fn network_error(self) -> Requests_NetworkError {
+        if self.is_only_self_signed() {
+            return Requests_NetworkError::SSLSelfSignedCertificate;
+        }
+        if self.has_flag(Self::EXPIRED) {
+            return Requests_NetworkError::SSLCertificateExpired;
+        }
+        if self.has_flag(Self::NOT_YET_VALID) {
+            return Requests_NetworkError::SSLCertificateNotYetValid;
+        }
+        if self.has_any_flag(Self::SELF_SIGNED.union(Self::UNKNOWN_ISSUER)) {
+            return Requests_NetworkError::SSLCertificateUnknownIssuer;
+        }
+        if self.has_flag(Self::NAME_MISMATCH) {
+            return Requests_NetworkError::SSLCertificateNameMismatch;
+        }
+        Requests_NetworkError::SSLCertificateInvalid
+    }
+}
+
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum Requests_NetworkError {

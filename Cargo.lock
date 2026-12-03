@@ -3088,10 +3088,13 @@ dependencies = [
  "ak",
  "ladybird_allocator",
  "libc",
+ "libcrypto_rust",
+ "libdns_rust",
  "libhttp_rust",
  "libipc_rust",
  "liburl_rust",
  "rustc-demangle",
+ "serde_json",
  "tokio",
 ]
 

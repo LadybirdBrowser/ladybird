@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The part of libcurl's C interface that the service uses. CurlConstants.cpp checks the constants against curl.h.
+//! The part of libcurl's C interface that the service uses.
 
 #![allow(non_camel_case_types, clippy::upper_case_acronyms)]
 
@@ -37,7 +37,27 @@ pub struct CURLMsg {
 pub type curl_write_callback = unsafe extern "C" fn(*mut c_char, usize, usize, *mut c_void) -> usize;
 pub type curl_socket_callback =
     unsafe extern "C" fn(*mut CURL, curl_socket_t, c_int, *mut c_void, *mut c_void) -> c_int;
+pub type curl_xferinfo_callback =
+    unsafe extern "C" fn(*mut c_void, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> c_int;
 pub type curl_multi_timer_callback = unsafe extern "C" fn(*mut CURLM, c_long, *mut c_void) -> c_int;
+pub type curl_ssl_ctx_callback = unsafe extern "C" fn(*mut CURL, *mut c_void, *mut c_void) -> c_int;
+
+/// The start of what libcurl says about itself, which is all of it that the service reads.
+#[repr(C)]
+pub struct curl_version_info_data {
+    pub age: c_int,
+    pub version: *const c_char,
+    pub version_num: core::ffi::c_uint,
+    pub host: *const c_char,
+    pub features: c_int,
+    pub ssl_version: *const c_char,
+}
+
+pub const CURLVERSION_NOW: c_int = 11;
+pub const CURL_VERSION_LIBZ: c_int = 1 << 3;
+pub const CURL_VERSION_HTTPS_PROXY: c_int = 1 << 21;
+pub const CURL_VERSION_BROTLI: c_int = 1 << 23;
+pub const CURL_VERSION_ZSTD: c_int = 1 << 26;
 
 pub const CURL_GLOBAL_DEFAULT: c_long = 3;
 
@@ -47,6 +67,7 @@ pub const CURLE_COULDNT_RESOLVE_PROXY: c_int = 5;
 pub const CURLE_COULDNT_RESOLVE_HOST: c_int = 6;
 pub const CURLE_COULDNT_CONNECT: c_int = 7;
 pub const CURLE_PARTIAL_FILE: c_int = 18;
+pub const CURLE_AGAIN: c_int = 81;
 pub const CURLE_OPERATION_TIMEDOUT: c_int = 28;
 pub const CURLE_SSL_CONNECT_ERROR: c_int = 35;
 pub const CURLE_TOO_MANY_REDIRECTS: c_int = 47;
@@ -58,26 +79,48 @@ pub const CURLM_OK: c_int = 0;
 pub const CURLOPT_WRITEDATA: c_int = 10001;
 pub const CURLOPT_URL: c_int = 10002;
 pub const CURLOPT_PORT: c_int = 3;
+pub const CURLOPT_TIMEOUT: c_int = 13;
+pub const CURLOPT_HTTP_VERSION: c_int = 84;
+pub const CURLOPT_PIPEWAIT: c_int = 237;
+pub const CURLOPT_CONNECT_TO: c_int = 10243;
+pub const CURLOPT_MAXFILESIZE_LARGE: c_int = 30117;
 pub const CURLOPT_PROXY: c_int = 10004;
 pub const CURLOPT_POSTFIELDS: c_int = 10015;
 pub const CURLOPT_HTTPHEADER: c_int = 10023;
 pub const CURLOPT_HEADERDATA: c_int = 10029;
 pub const CURLOPT_CUSTOMREQUEST: c_int = 10036;
+pub const CURLOPT_NOPROGRESS: c_int = 43;
 pub const CURLOPT_NOBODY: c_int = 44;
 pub const CURLOPT_FOLLOWLOCATION: c_int = 52;
+pub const CURLOPT_XFERINFODATA: c_int = 10057;
 pub const CURLOPT_CAINFO: c_int = 10065;
 pub const CURLOPT_CONNECTTIMEOUT: c_int = 78;
+pub const CURLOPT_SSL_VERIFYHOST: c_int = 81;
+pub const CURLOPT_SSL_CIPHER_LIST: c_int = 10083;
 pub const CURLOPT_NOSIGNAL: c_int = 99;
 pub const CURLOPT_ACCEPT_ENCODING: c_int = 10102;
+pub const CURLOPT_SSL_CTX_DATA: c_int = 10109;
+pub const CURLOPT_CONNECT_ONLY: c_int = 141;
+pub const CURLOPT_HTTP_CONTENT_DECODING: c_int = 158;
 pub const CURLOPT_RESOLVE: c_int = 10203;
+pub const CURLOPT_PROXY_SSL_CIPHER_LIST: c_int = 10259;
 pub const CURLOPT_SUPPRESS_CONNECT_HEADERS: c_int = 265;
+pub const CURLOPT_TLS13_CIPHERS: c_int = 10276;
+pub const CURLOPT_PROXY_TLS13_CIPHERS: c_int = 10277;
 pub const CURLOPT_DISALLOW_USERNAME_IN_URL: c_int = 278;
 pub const CURLOPT_PROTOCOLS_STR: c_int = 10318;
 pub const CURLOPT_REDIR_PROTOCOLS_STR: c_int = 10319;
 pub const CURLOPT_WRITEFUNCTION: c_int = 20011;
 pub const CURLOPT_HEADERFUNCTION: c_int = 20079;
+pub const CURLOPT_SSL_CTX_FUNCTION: c_int = 20108;
+pub const CURLOPT_XFERINFOFUNCTION: c_int = 20219;
 pub const CURLOPT_POSTFIELDSIZE_LARGE: c_int = 30120;
 
+pub const CURLOPT_SSL_OPTIONS: c_int = 216;
+pub const CURLOPT_SSL_ENABLE_ALPN: c_int = 226;
+pub const CURLSSLOPT_NATIVE_CA: c_long = 1 << 4;
+
+pub const CURLINFO_ACTIVESOCKET: c_int = 0x50_002c;
 pub const CURLINFO_RESPONSE_CODE: c_int = 0x20_0002;
 pub const CURLINFO_HTTP_VERSION: c_int = 0x20_002e;
 pub const CURLINFO_SIZE_DOWNLOAD_T: c_int = 0x60_0008;
@@ -93,6 +136,7 @@ pub const CURL_HTTP_VERSION_1_0: c_long = 1;
 pub const CURL_HTTP_VERSION_1_1: c_long = 2;
 pub const CURL_HTTP_VERSION_2_0: c_long = 3;
 pub const CURL_HTTP_VERSION_3: c_long = 30;
+pub const CURL_HTTP_VERSION_3ONLY: c_long = 31;
 
 pub const CURLMOPT_SOCKETFUNCTION: c_int = 20001;
 pub const CURLMOPT_SOCKETDATA: c_int = 10002;
@@ -104,6 +148,7 @@ pub const CURL_POLL_IN: c_int = 1;
 pub const CURL_POLL_OUT: c_int = 2;
 pub const CURL_POLL_INOUT: c_int = 3;
 
+pub const CURL_SOCKET_BAD: curl_socket_t = -1;
 pub const CURL_SOCKET_TIMEOUT: curl_socket_t = -1;
 pub const CURL_CSELECT_IN: c_int = 1;
 pub const CURL_CSELECT_OUT: c_int = 2;
@@ -117,6 +162,7 @@ pub const CURL_WRITEFUNC_ERROR: usize = 0xFFFF_FFFF;
 
 unsafe extern "C" {
     pub fn curl_global_init(flags: c_long) -> c_int;
+    pub fn curl_version_info(age: c_int) -> *const curl_version_info_data;
 
     pub fn curl_easy_init() -> *mut CURL;
     pub fn curl_easy_cleanup(handle: *mut CURL);
@@ -124,6 +170,8 @@ unsafe extern "C" {
     pub fn curl_easy_getinfo(handle: *mut CURL, info: c_int, ...) -> c_int;
     pub fn curl_easy_pause(handle: *mut CURL, bitmask: c_int) -> c_int;
     pub fn curl_easy_strerror(code: c_int) -> *const c_char;
+    pub fn curl_easy_recv(handle: *mut CURL, buffer: *mut c_void, buffer_length: usize, received: *mut usize) -> c_int;
+    pub fn curl_easy_send(handle: *mut CURL, buffer: *const c_void, buffer_length: usize, sent: *mut usize) -> c_int;
 
     pub fn curl_slist_append(list: *mut curl_slist, string: *const c_char) -> *mut curl_slist;
     pub fn curl_slist_free_all(list: *mut curl_slist);

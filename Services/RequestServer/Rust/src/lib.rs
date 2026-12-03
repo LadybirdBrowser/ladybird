@@ -18,11 +18,29 @@ mod rust_panic;
 pub mod ipc_types;
 
 #[cfg(all(unix, not(target_vendor = "apple")))]
+mod aia;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+mod alternative_services;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+mod certificate_exceptions;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+mod client;
+#[cfg(all(unix, not(target_vendor = "apple")))]
 mod curl;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod curl_sys;
 #[cfg(all(unix, not(target_vendor = "apple")))]
+mod dns;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+mod openssl_sys;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+mod request;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+mod resource_substitution;
+#[cfg(all(unix, not(target_vendor = "apple")))]
 mod server;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+mod tls;
 
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod entry {
@@ -34,7 +52,9 @@ mod entry {
     use libipc_rust::transport::Transport;
 
     use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
+    use crate::resource_substitution::ResourceSubstitutionMap;
     use crate::server::{self, Options};
+    use crate::tls;
 
     /// Takes over the connection to the UI process, which it hands over as an inherited socket that
     /// `SOCKET_TAKEOVER=ipc:<fd>` names.
@@ -69,6 +89,9 @@ mod entry {
         }
     }
 
+    /// Guesses the MIME type of a file from its name, returning bytes that live as long as the process.
+    type GuessMimeType = unsafe extern "C" fn(path: FfiBytes) -> FfiBytes;
+
     type ApplySandbox = unsafe extern "C" fn(
         context: *mut c_void,
         substituted_files: *const FfiBytes,
@@ -86,6 +109,8 @@ mod entry {
         cache_path: FfiBytes,
         stats_log_directory: FfiBytes,
         is_test_mode: bool,
+        curl_wakes_all_pending_transfers: bool,
+        guess_mime_type: Option<GuessMimeType>,
         apply_sandbox: Option<ApplySandbox>,
         sandbox_context: *mut c_void,
     }
@@ -128,11 +153,41 @@ mod entry {
     unsafe fn run(ffi_options: &FfiOptions) -> Result<(), String> {
         // SAFETY: The caller promises that the bytes are readable.
         let certificate_path = unsafe { ffi_options.certificate_path.to_string() };
+        // SAFETY: The caller promises that the bytes are readable.
+        let resource_map_path = unsafe { ffi_options.resource_map_path.to_string() };
+        let resource_substitutions = (!resource_map_path.is_empty())
+            .then(|| ResourceSubstitutionMap::load_from_file(&resource_map_path))
+            .and_then(|map| {
+                map.inspect_err(|error| {
+                    ak::warnln!("Unable to load resource substitution map from '{resource_map_path}': {error}");
+                })
+                .ok()
+            });
+        let substituted_files = resource_substitutions
+            .as_ref()
+            .map(ResourceSubstitutionMap::file_paths)
+            .unwrap_or_default();
+
+        let guess_mime_type = ffi_options.guess_mime_type;
         let options = Options {
             certificate_path: (!certificate_path.is_empty())
                 .then(|| CString::new(certificate_path).ok())
                 .flatten(),
             is_test_mode: ffi_options.is_test_mode,
+            resource_substitutions,
+            curl_wakes_all_pending_transfers: ffi_options.curl_wakes_all_pending_transfers,
+            guess_mime_type: Box::new(move |path| {
+                let Some(guess_mime_type) = guess_mime_type else {
+                    return "application/octet-stream".to_owned();
+                };
+                let path = FfiBytes {
+                    data: path.as_ptr(),
+                    length: path.len(),
+                };
+                // SAFETY: The entry point gave a function that reads the path during the call, and returns bytes that
+                //         stay readable.
+                unsafe { guess_mime_type(path).to_string() }
+            }),
         };
 
         // SAFETY: No other thread is running yet, which is when libcurl may be initialized.
@@ -140,9 +195,11 @@ mod entry {
             return Err("could not initialize libcurl".to_owned());
         }
 
+        tls::initialize();
+
         // NB: The sandbox goes in before the runtime starts its threads, since Landlock only confines threads that
         //     start after it is applied.
-        apply_sandbox(ffi_options, &[], None)?;
+        apply_sandbox(ffi_options, &substituted_files, None)?;
 
         let transport = take_over_transport()?;
         let runtime = tokio::runtime::Builder::new_current_thread()
