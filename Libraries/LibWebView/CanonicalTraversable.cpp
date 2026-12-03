@@ -947,27 +947,6 @@ bool CanonicalTraversable::prepare_to_reload(CanonicalNavigable const& navigable
     return true;
 }
 
-Optional<i32> CanonicalTraversable::append_nested_history(CanonicalNavigable const& parent_navigable, CanonicalDocumentState& parent_document_state, Web::HTML::CrossProcessId child_navigable_id)
-{
-    VERIFY(&parent_navigable.top_level_traversable() == this);
-
-    auto child_navigable = find(child_navigable_id);
-    if (!child_navigable.has_value() || child_navigable->parent() != &parent_navigable)
-        return {};
-    // https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
-    // 10. Let historyEntry be navigable's active session history entry.
-    // NB: Read at the steps' queue position: the entry that initializing the navigable created is still its active
-    //     entry, as a synchronous navigation of the navigable finalizes only once its nested history exists.
-    auto target_step = m_session_history.append_nested_history(parent_navigable, parent_document_state, child_navigable_id, *child_navigable->active_session_history_entry());
-    if (!target_step.has_value())
-        return {};
-
-    // The navigable has a session history entry from now on, which its replicated state tells its container.
-    child_navigable->send_replicated_state();
-    session_history_changed();
-    return target_step;
-}
-
 bool CanonicalTraversable::remove_nested_history(CanonicalNavigable const& parent_navigable, Web::HTML::CrossProcessId parent_document_state_id, Web::HTML::CrossProcessId child_navigable_id)
 {
     VERIFY(&parent_navigable.top_level_traversable() == this);
@@ -2477,6 +2456,57 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
     apply_the_push_or_replace_history_step(operation, *target_step, request.history_handling, request.user_involvement);
 }
 
+// https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
+// NB: The session history traversal steps that step 12 appends.
+void CanonicalTraversable::create_a_new_child_navigable(HistoryOperation& operation, Web::NavigableCreationHistoryOperationParameters const& parameters)
+{
+    auto parent_navigable = find(parameters.parent_navigable_id);
+    auto child_navigable = find(parameters.navigable_id);
+    if (!parent_navigable.has_value() || !child_navigable.has_value() || child_navigable->parent() != &*parent_navigable) {
+        finish_history_operation(operation.operation_id);
+        return;
+    }
+
+    // NB: A child created by a document repopulated for its entry already has the nested history that entry kept.
+    if (!m_session_history.get_session_history_entries(*child_navigable).has_value()) {
+        // 1. Let parentDocState be parentNavigable's active session history entry's document state.
+        auto& parent_document_state = *parent_navigable->active_session_history_entry()->document_state;
+
+        // 2. Let parentNavigableEntries be the result of getting session history entries for parentNavigable.
+        auto parent_navigable_entries = m_session_history.get_session_history_entries(*parent_navigable);
+        if (!parent_navigable_entries.has_value()) {
+            finish_history_operation(operation.operation_id);
+            return;
+        }
+
+        // 3. Let targetStepSHE be the first session history entry in parentNavigableEntries whose document state equals parentDocState.
+        auto target_step_entry = parent_navigable_entries->find_if([&](auto const& entry) {
+            return entry->document_state.ptr() == &parent_document_state;
+        });
+        if (target_step_entry == parent_navigable_entries->end()) {
+            finish_history_operation(operation.operation_id);
+            return;
+        }
+
+        // NB: Step 10's historyEntry, which is still navigable's active session history entry at this queue position.
+        NonnullRefPtr history_entry = *child_navigable->active_session_history_entry();
+
+        // 4. Set historyEntry's step to targetStepSHE's step.
+        history_entry->step = (*target_step_entry)->step;
+
+        // 5. Let nestedHistory be a new nested history whose id is navigable's id and entries list is « historyEntry ».
+        // 6. Append nestedHistory to parentDocState's nested histories.
+        parent_document_state.nested_histories.append({ .id = parameters.navigable_id, .entries = { move(history_entry) } });
+
+        // NB: The navigable has a session history entry from now on, which its replicated state tells its container.
+        child_navigable->send_replicated_state();
+        session_history_changed();
+    }
+
+    // 7. Update for navigable creation/destruction given traversable.
+    update_for_navigable_creation_or_destruction(operation);
+}
+
 void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
 {
     if (operation.requesting_page)
@@ -2503,36 +2533,7 @@ void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
             finalize_a_same_document_navigation(operation, request);
         },
         [&](Web::NavigableCreationHistoryOperationParameters const& parameters) {
-            auto parent_navigable = find(parameters.parent_navigable_id);
-            auto child_navigable = find(parameters.navigable_id);
-            if (!parent_navigable.has_value() || !child_navigable.has_value()) {
-                finish_history_operation(operation.operation_id);
-                return;
-            }
-
-            // A navigable created by a document repopulated for its entry already has the nested history that entry
-            // kept. Updating for its creation populates the entry the history holds for it at the current step.
-            if (m_session_history.get_the_target_history_entry(*child_navigable, m_session_history.current_step())) {
-                update_for_navigable_creation_or_destruction(operation);
-                return;
-            }
-
-            // https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
-            // 1. Let parentDocState be parentNavigable's active session history entry's document state.
-            auto& parent_document_state = *parent_navigable->active_session_history_entry()->document_state;
-
-            // 2. Let parentNavigableEntries be the result of getting session history entries for parentNavigable.
-            // 3. Let targetStepSHE be the first session history entry in parentNavigableEntries whose document state equals parentDocState.
-            // 4. Set historyEntry's step to targetStepSHE's step.
-            // 5. Let nestedHistory be a new nested history whose id is navigable's id and entries list is « historyEntry ».
-            // 6. Append nestedHistory to parentDocState's nested histories.
-            if (!append_nested_history(*parent_navigable, parent_document_state, parameters.navigable_id).has_value()) {
-                finish_history_operation(operation.operation_id);
-                return;
-            }
-
-            // 7. Update for navigable creation/destruction given traversable.
-            update_for_navigable_creation_or_destruction(operation);
+            create_a_new_child_navigable(operation, parameters);
         },
         [&](Web::NavigableDestructionHistoryOperationParameters const&) {
             update_for_navigable_creation_or_destruction(operation);

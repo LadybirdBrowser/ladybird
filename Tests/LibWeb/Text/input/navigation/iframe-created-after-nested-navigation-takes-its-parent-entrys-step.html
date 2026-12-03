@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const first = document.createElement("iframe");
+        const firstLoaded = new Promise(resolve => first.addEventListener("load", resolve, { once: true }));
+        first.srcdoc = "first";
+        document.body.appendChild(first);
+        await firstLoaded;
+        const hashChange = frame => new Promise(resolve => frame.contentWindow.addEventListener("hashchange", resolve, { once: true }));
+
+        let changed = hashChange(first);
+        first.contentWindow.location.hash = "one";
+        await changed;
+
+        const second = document.createElement("iframe");
+        const secondLoaded = new Promise(resolve => second.addEventListener("load", resolve, { once: true }));
+        second.srcdoc = "second";
+        document.body.appendChild(second);
+        await secondLoaded;
+
+        changed = hashChange(second);
+        second.contentWindow.location.hash = "two";
+        await changed;
+
+        changed = Promise.all([hashChange(first), hashChange(second)]);
+        history.go(-2);
+        await changed;
+
+        println(`First frame: "${first.contentWindow.location.hash}"`);
+        println(`Second frame: "${second.contentWindow.location.hash}"`);
+        done();
+    });
+</script>
