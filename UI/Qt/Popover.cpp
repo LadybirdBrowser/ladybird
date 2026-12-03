@@ -24,6 +24,7 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmap>
 #include <QPushButton>
 #include <QScreen>
@@ -45,6 +46,9 @@ namespace Ladybird {
 static constexpr int POPOVER_ANCHOR_GAP = 4;
 // NB: The popovers' shadow falls downward, so it needs less room above the card.
 static constexpr QMargins POPOVER_SHADOW_MARGINS { 60, 36, 60, 90 };
+
+// The style sheets of the popovers round their cards' corners this much.
+static constexpr qreal POPOVER_CARD_CORNER_RADIUS = 12;
 
 // The window is transparent around a card that casts its own shadow. The window has no shadow of its own, which would
 // not follow the card's rounded corners.
@@ -355,8 +359,9 @@ void Popover::fade_out(AfterFadingOut after_fading_out)
 }
 #endif
 
-// The window reaches well past the card, to make room for its shadow. A press there is outside the popover as far as
-// anyone can see, so it closes the popover like a press anywhere else outside it.
+// The window reaches well past the card, to make room for its shadow. A press there, or in the corners that the card's
+// rounding leaves empty, is outside the popover as far as anyone can see, so it closes the popover like a press anywhere
+// else outside it.
 void Popover::mousePressEvent(QMouseEvent* event)
 {
 #if !defined(AK_OS_MACOS)
@@ -366,7 +371,9 @@ void Popover::mousePressEvent(QMouseEvent* event)
         return;
     }
 #endif
-    if (!m_card->geometry().contains(event->position().toPoint())) {
+    QPainterPath card_shape;
+    card_shape.addRoundedRect(QRectF(m_card->geometry()), POPOVER_CARD_CORNER_RADIUS, POPOVER_CARD_CORNER_RADIUS);
+    if (!card_shape.contains(event->position())) {
         close();
         event->accept();
         return;
