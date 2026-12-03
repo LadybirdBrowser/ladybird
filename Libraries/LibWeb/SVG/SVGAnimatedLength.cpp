@@ -4,38 +4,31 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/SVG/SVGAnimatedLength.h>
+#include <LibWeb/SVG/SVGElement.h>
 
 namespace Web::SVG {
 
-GC_DEFINE_ALLOCATOR(SVGAnimatedLength);
-
-GC::Ref<SVGAnimatedLength> SVGAnimatedLength::create(GC::Ref<SVGLength> base_val, GC::Ref<SVGLength> anim_val)
-{
-    return GC::Heap::the().allocate<SVGAnimatedLength>(base_val, anim_val);
+extern "C" {
+// Defined in Bindings/Rust/src/svg/svg_animated_length.rs.
+SVGAnimatedLength* web_rust_svg_animated_length_create(JSVM*, SVGElement*, size_t reflected_attribute, SVGLength::Directionality, SVGLengthValue::Kind default_kind, CSS::LengthUnit default_unit, double default_value);
+bool web_rust_svg_animated_length_base_val_value(SVGAnimatedLength const*, float* out_value);
 }
 
-SVGAnimatedLength::SVGAnimatedLength(GC::Ref<SVGLength> base_val, GC::Ref<SVGLength> anim_val)
-    : m_base_val(base_val)
-    , m_anim_val(anim_val)
+GC::Ref<SVGAnimatedLength> SVGAnimatedLength::create(SVGElement& element, Utf16FlyString const& reflected_attribute, SVGLength::Directionality directionality, SVGLengthValue default_value)
 {
-    // The object referenced by animVal will always be distinct from the one referenced by baseVal, even when the
-    // attribute is not animated.
-    VERIFY(m_base_val.ptr() != m_anim_val.ptr());
-
-    // https://svgwg.org/svg2-draft/types.html#InterfaceSVGLength
-    // SVGLength objects reflected through the animVal IDL attribute are always read only.
-    VERIFY(m_anim_val->read_only() == SVGLength::ReadOnly::Yes);
+    auto default_unit = default_value.kind() == SVGLengthValue::Kind::Length ? default_value.unit() : CSS::LengthUnit::Px;
+    return *web_rust_svg_animated_length_create(JS::HostABI::vm_to_abi(JS::VM::the()), &element, reflected_attribute.to_utf16_string().into_raw(),
+        directionality, default_value.kind(), default_unit, default_value.value());
 }
 
-SVGAnimatedLength::~SVGAnimatedLength() = default;
-
-void SVGAnimatedLength::visit_edges(Visitor& visitor)
+Optional<float> SVGAnimatedLength::base_val_value() const
 {
-    Base::visit_edges(visitor);
-    visitor.visit(m_base_val);
-    visitor.visit(m_anim_val);
+    float value = 0;
+    if (!web_rust_svg_animated_length_base_val_value(this, &value))
+        return {};
+    return value;
 }
 
 }

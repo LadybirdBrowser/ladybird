@@ -12,7 +12,6 @@
 #include <LibWeb/SVG/SVGAnimatedLengthList.h>
 #include <LibWeb/SVG/SVGAnimatedNumberList.h>
 #include <LibWeb/SVG/SVGLength.h>
-#include <LibWeb/SVG/SVGLengthList.h>
 #include <LibWeb/SVG/SVGTextPositioningElement.h>
 
 namespace Web::SVG {
@@ -58,10 +57,10 @@ SVGTextPositioningElement::ParsedTextPositioning SVGTextPositioningElement::pars
     // https://svgwg.org/svg2-draft/text.html#TSpanAttributes
     // FIXME: Implement support for the rotate attribute.
     return {
-        .x = SVGLengthList::parse(get_attribute_value(AttributeNames::x)),
-        .y = SVGLengthList::parse(get_attribute_value(AttributeNames::y)),
-        .dx = SVGLengthList::parse(get_attribute_value(AttributeNames::dx)),
-        .dy = SVGLengthList::parse(get_attribute_value(AttributeNames::dy)),
+        .x = SVGLength::parse_list(get_attribute_value(AttributeNames::x)),
+        .y = SVGLength::parse_list(get_attribute_value(AttributeNames::y)),
+        .dx = SVGLength::parse_list(get_attribute_value(AttributeNames::dx)),
+        .dy = SVGLength::parse_list(get_attribute_value(AttributeNames::dy)),
     };
 }
 

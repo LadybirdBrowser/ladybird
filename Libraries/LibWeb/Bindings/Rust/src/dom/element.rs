@@ -61,6 +61,11 @@ impl CppElement {
         Self(unsafe { CppCell::from_raw(element) })
     }
 
+    /// The pointer to the element, for C++.
+    pub(crate) fn as_ptr(&self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+
     fn cell(&self) -> &NodeCell {
         // SAFETY: The cell is a live Element, which is a node.
         unsafe { &*self.0.as_ptr().cast::<NodeCell>() }

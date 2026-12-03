@@ -4,41 +4,26 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/SVG/SVGAnimatedLengthList.h>
+#include <LibWeb/SVG/SVGElement.h>
 
 namespace Web::SVG {
 
-GC_DEFINE_ALLOCATOR(SVGAnimatedLengthList);
-
-// https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedLengthList
-GC::Ref<SVGAnimatedLengthList> SVGAnimatedLengthList::create(GC::Ref<SVGElement> element, Utf16FlyString reflected_attribute, SVGLength::Directionality directionality)
-{
-    // On getting baseVal or animVal, an SVGLengthList object is returned that reflects the base value of the reflected
-    // attribute.
-    // NB: List interface objects reflected through the animVal IDL attribute are always read only.
-    auto base_val = SVGLengthList::create(element, reflected_attribute, directionality, ReadOnlyList::No);
-    auto anim_val = SVGLengthList::create(element, move(reflected_attribute), directionality, ReadOnlyList::Yes);
-    return GC::Heap::the().allocate<SVGAnimatedLengthList>(base_val, anim_val);
+extern "C" {
+// Defined in Bindings/Rust/src/svg/svg_animated_length_list.rs.
+SVGAnimatedLengthList* web_rust_svg_animated_length_list_create(JSVM*, SVGElement*, size_t reflected_attribute, SVGLength::Directionality);
+void web_rust_svg_animated_length_list_synchronize(JSVM*, SVGAnimatedLengthList*);
 }
 
-SVGAnimatedLengthList::SVGAnimatedLengthList(GC::Ref<SVGLengthList> base_val, GC::Ref<SVGLengthList> anim_val)
-    : m_base_val(base_val)
-    , m_anim_val(anim_val)
+GC::Ref<SVGAnimatedLengthList> SVGAnimatedLengthList::create(SVGElement& element, Utf16FlyString const& reflected_attribute, SVGLength::Directionality directionality)
 {
-}
-
-void SVGAnimatedLengthList::visit_edges(Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_base_val);
-    visitor.visit(m_anim_val);
+    return *web_rust_svg_animated_length_list_create(JS::HostABI::vm_to_abi(JS::VM::the()), &element, reflected_attribute.to_utf16_string().into_raw(), directionality);
 }
 
 void SVGAnimatedLengthList::synchronize()
 {
-    m_base_val->synchronize();
-    m_anim_val->synchronize();
+    web_rust_svg_animated_length_list_synchronize(JS::HostABI::vm_to_abi(JS::VM::the()), this);
 }
 
 }
