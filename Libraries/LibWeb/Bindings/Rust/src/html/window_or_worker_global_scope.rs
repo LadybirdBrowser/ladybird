@@ -128,6 +128,7 @@ pub(crate) enum GlobalScopeObject {
     WorkerLocation = 24,
     WorkerNavigator = 25,
     ServiceWorkerCookieStore = 26,
+    Document = 27,
 }
 
 /// The strings of a Window or a worker global scope that web_html_global_scope_string() reads.

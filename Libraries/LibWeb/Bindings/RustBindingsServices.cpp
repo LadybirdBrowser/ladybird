@@ -11,6 +11,7 @@
 #include <LibJS/Runtime/Realm.h>
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/DOMException.h>
+#include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/RustSerialization.h>
@@ -93,6 +94,7 @@ extern "C" {
 void* web_bindings_wrapper_world(void* realm, bool* is_main_world);
 JSObject* web_bindings_rust_wrapper_for(void* realm, void* cell);
 void web_bindings_set_rust_wrapper(void* realm, void* cell, JSObject* wrapper);
+JSObject* web_bindings_ensure_web_unforgeable_function(void* realm, u8 const* interface, size_t interface_length, u8 const* attribute, size_t attribute_length, JS::NativeFunctionPointer behaviour, bool is_setter);
 void web_bindings_queue_a_microtask(void* realm, JSObject* function);
 void web_bindings_deferred_invoke(void* cell, void (*steps)(JSVM*, void*));
 void web_bindings_run_in_parallel(void* realm, void* cell, void (*steps)(JSVM*, void*));
@@ -227,6 +229,15 @@ JSObject* web_bindings_rust_wrapper_for(void* realm, void* cell)
     auto& js_realm = *static_cast<JS::Realm*>(realm);
     auto wrapper = host_defined_wrapper_world(js_realm).rust_wrapper_for(*static_cast<RustInterfaceCell*>(cell), js_realm);
     return JS::HostABI::object_to_abi(wrapper.ptr());
+}
+
+JSObject* web_bindings_ensure_web_unforgeable_function(void* realm, u8 const* interface, size_t interface_length, u8 const* attribute, size_t attribute_length, JS::NativeFunctionPointer behaviour, bool is_setter)
+{
+    auto interface_name = Utf16FlyString::from_utf8_without_validation({ interface, interface_length });
+    auto attribute_name = Utf16FlyString::from_utf8_without_validation({ attribute, attribute_length });
+    // NB: The runtime calls a raw native function of either language the same way, see native_function_to_abi().
+    auto function = host_defined_intrinsics(*static_cast<JS::Realm*>(realm)).ensure_web_unforgeable_function(interface_name, attribute_name, behaviour, is_setter ? UnforgeableKey::Type::Setter : UnforgeableKey::Type::Getter);
+    return JS::HostABI::object_to_abi(function.ptr());
 }
 
 void web_bindings_set_rust_wrapper(void* realm, void* cell, JSObject* wrapper)

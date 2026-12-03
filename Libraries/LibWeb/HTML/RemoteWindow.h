@@ -30,6 +30,10 @@ public:
     virtual ~RemoteWindow() override;
 
     GC::Ptr<RemoteNavigable> navigable() const;
+
+    // The navigable whose Window this stands for, even once it has been destroyed, which the window post message steps
+    // send a message to.
+    GC::Ref<RemoteNavigable> post_message_target() const { return m_navigable; }
     URL::Origin const& origin() const;
 
     GC::Ref<WindowProxy> window() const;
@@ -44,8 +48,6 @@ public:
     void close();
     void focus();
     void blur();
-    WebIDL::ExceptionOr<void> post_message(JS::Realm&, JS::Value message, Utf16String const& target_origin, GC::RootVector<GC::Ref<JS::Object>> const& transfer);
-    WebIDL::ExceptionOr<void> post_message(JS::Realm&, JS::Value message, Window::PostMessageOptions const&);
 
     Vector<GC::Root<Navigable>> document_tree_child_navigables();
     GC::OrderedRootHashMap<Utf16FlyString, GC::Ref<Navigable>> document_tree_child_navigable_target_name_property_set();

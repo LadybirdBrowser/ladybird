@@ -74,6 +74,46 @@ def window_member_is_cross_origin_accessible(interface: Interface, identifier: s
     return entry is not None and entry[1]
 
 
+def window_cross_origin_functions() -> list[tuple[str, str]]:
+    """The functions of the cross-origin properties of a Window, as the identifier of each with "getter", "setter" or
+    "method", which the Rust bindings implement and LibWeb/HTML/Window.cpp names by their numbers in this list,
+    WindowCrossOriginFunction."""
+    functions = []
+    for identifier, entry in CROSS_ORIGIN_WINDOW_PROPERTIES.items():
+        if entry is None:
+            functions.append((identifier, "method"))
+            continue
+        if entry[0]:
+            functions.append((identifier, "getter"))
+        if entry[1]:
+            functions.append((identifier, "setter"))
+    return functions
+
+
+def window_cross_origin_function_enumerator(identifier: str, kind: str) -> str:
+    """The enumerator of WindowCrossOriginFunction that names a function of a cross-origin property of a Window."""
+    name = identifier[0].upper() + identifier[1:]
+    return name if kind == "method" else f"{name}{kind.capitalize()}"
+
+
+def write_window_cross_origin_function_declarations(out) -> None:
+    """The functions of the cross-origin properties of a Window, which the Rust bindings implement, as LibWeb's C++
+    names them."""
+    enumerators = "".join(
+        f"    {window_cross_origin_function_enumerator(identifier, kind)},\n"
+        for identifier, kind in window_cross_origin_functions()
+    )
+    out.write(
+        f"""enum class WindowCrossOriginFunction : u8 {{
+{enumerators}}};
+
+// NB: The runtime calls a raw native function of either language the same way, see native_function_to_abi().
+extern "C" JS::NativeFunctionPointer web_rust_window_cross_origin_function(WindowCrossOriginFunction);
+
+"""
+    )
+
+
 def the_remote_window(includes: GeneratedIncludes, js_value: str) -> str:
     # NOTE: A WindowProxy's [[Window]] may be a RemoteWindow standing for a Window hosted by another process. The
     #       security check only lets a cross-origin accessible member through for it, and RemoteWindow declares that

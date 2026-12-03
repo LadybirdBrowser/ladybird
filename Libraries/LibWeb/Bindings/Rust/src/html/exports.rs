@@ -28,7 +28,7 @@ use super::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use super::message_port::MessagePort;
 use super::storage::{Storage, StorageType};
 use super::storage_event::{StorageEvent, StorageEventInit};
-use super::window::{PostedMessage, queue_posted_message, window_post_message_steps};
+use super::window::{PostedMessage, queue_posted_message};
 use crate::bindings::CallContext;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -471,28 +471,6 @@ pub unsafe extern "C" fn web_rust_html_create_message_event(
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_html_create_message_event_for_create_event(vm: &Vm, realm: Gc<Realm>) -> *mut c_void {
     MessageEvent::create_for_create_event(vm, realm).event().as_ptr()
-}
-
-/// # Safety
-///
-/// The VM, the realm, the target and the transferred objects must be live, and the target must be a Window if remote
-/// is false and a RemoteNavigable otherwise. The target origin string is handed over, and the transfer list is lent.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_window_post_message(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    target: &LentCppCell<cpp_class::Cell>,
-    remote: bool,
-    message: Value,
-    target_origin: Utf16String,
-    transfer: *const *mut c_void,
-    count: usize,
-) -> RawNativeFunctionResult {
-    let cx = CallContext::new(vm, realm);
-    // SAFETY: The caller lends the live target, message and transferred objects, and hands over the string.
-    let (target, transfer) = unsafe { (CppCell::from_lent(target), objects_from_abi(vm, transfer, count)) };
-    let result = window_post_message_steps(&cx, target, remote, message, &target_origin, &transfer.values());
-    RawNativeFunctionResult::from_completion(result.map(|()| Value::UNDEFINED).map_err(|error| error.throw(&cx)))
 }
 
 /// # Safety

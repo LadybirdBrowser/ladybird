@@ -2,11 +2,11 @@
 [Global=Window, Exposed=Window, LegacyUnenumerableNamedProperties]
 interface Window : EventTarget {
     // the current browsing context
-    [LegacyUnforgeable] readonly attribute WindowProxy window;
-    [Replaceable] readonly attribute WindowProxy self;
-    [LegacyUnforgeable, CachedAttribute] readonly attribute Document document;
+    [LegacyUnforgeable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy window;
+    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy self;
+    [LegacyUnforgeable, CachedAttribute, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Document document;
     [ImplementedIn=Rust] attribute DOMString name;
-    [PutForwards=href, LegacyUnforgeable] readonly attribute Location location;
+    [PutForwards=href, LegacyUnforgeable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Location location;
     [ImplementedIn=Rust, ReturnsJSValue] readonly attribute History history;
     [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Navigation navigation;
     [ImplementedIn=Rust, ReturnsJSValue] readonly attribute CustomElementRegistry customElements;
@@ -17,18 +17,18 @@ interface Window : EventTarget {
     [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute BarProp statusbar;
     [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute BarProp toolbar;
     [ImplementedIn=Rust] attribute DOMString status;
-    undefined close();
-    readonly attribute boolean closed;
+    [ImplementedIn=Rust] undefined close();
+    [ImplementedIn=Rust, ReturnsJSValue] readonly attribute boolean closed;
     [ImplementedIn=Rust] undefined stop();
-    undefined focus();
-    undefined blur();
+    [ImplementedIn=Rust] undefined focus();
+    [ImplementedIn=Rust] undefined blur();
 
     // other browsing contexts
-    [Replaceable] readonly attribute WindowProxy frames;
-    [Replaceable] readonly attribute unsigned long length;
-    [LegacyUnforgeable] readonly attribute WindowProxy? top;
-    attribute any opener;
-    [Replaceable] readonly attribute WindowProxy? parent;
+    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy frames;
+    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute unsigned long length;
+    [LegacyUnforgeable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy? top;
+    [ImplementedIn=Rust, ReturnsJSValue] attribute any opener;
+    [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy? parent;
     [ImplementedIn=Rust, ReturnsJSValue] readonly attribute Element? frameElement;
     [ImplementedIn=Rust] WindowProxy? open(optional USVString url = "", optional DOMString target = "_blank", optional [LegacyNullToEmptyString] DOMString features = "");
 
@@ -49,8 +49,8 @@ interface Window : EventTarget {
     [ImplementedIn=Rust] DOMString? prompt(optional DOMString message = "", optional DOMString default = "");
     [ImplementedIn=Rust] undefined print();
 
-    [NeedsCallerRealm] undefined postMessage(any message, USVString targetOrigin, optional sequence<object> transfer = []);
-    [NeedsCallerRealm, ImplementedInBindings] undefined postMessage(any message, optional WindowPostMessageOptions options = {});
+    [NeedsCallerRealm, ImplementedIn=Rust, ImplementedAs=post_message] undefined postMessage(any message, USVString targetOrigin, optional sequence<object> transfer = []);
+    [NeedsCallerRealm, ImplementedIn=Rust, ImplementedAs=post_message_with_options] undefined postMessage(any message, optional WindowPostMessageOptions options = {});
 
     // also has obsolete members
 };
