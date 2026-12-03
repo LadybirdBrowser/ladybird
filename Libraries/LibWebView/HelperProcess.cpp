@@ -117,16 +117,8 @@ static ErrorOr<CPUProfiler> launch_cpu_profiler(StringView server_name, pid_t pi
 #elif defined(AK_OS_LINUX)
     auto output = configured_output.value_or(ByteString::formatted("perf.data.{}", pid));
 
-    Array<int, 2> control_socket;
-    Array<int, 2> acknowledgement_socket;
-    TRY(Core::System::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, control_socket.data()));
-    TRY(Core::System::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, acknowledgement_socket.data()));
-    ScopeGuard close_sockets = [&] {
-        for (auto fd : control_socket)
-            (void)Core::System::close(fd);
-        for (auto fd : acknowledgement_socket)
-            (void)Core::System::close(fd);
-    };
+    auto control_socket = TRY(Core::System::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    auto acknowledgement_socket = TRY(Core::System::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
 
     Vector<ByteString> arguments {
         "record"sv,
@@ -135,21 +127,19 @@ static ErrorOr<CPUProfiler> launch_cpu_profiler(StringView server_name, pid_t pi
         "--output"sv,
         output,
         "--delay=-1"sv,
-        ByteString::formatted("--control=fd:{},{}", control_socket[1], acknowledgement_socket[1]),
+        ByteString::formatted("--control=fd:{},{}", control_socket[1].fd(), acknowledgement_socket[1].fd()),
     };
     auto profiler = TRY(Core::Process::spawn({
         .executable = "perf"sv,
         .search_for_executable_in_path = true,
         .arguments = arguments,
         .file_actions = {
-            Core::FileAction::DupFd { .write_fd = control_socket[1], .fd = control_socket[1] },
-            Core::FileAction::DupFd { .write_fd = acknowledgement_socket[1], .fd = acknowledgement_socket[1] },
+            Core::FileAction::DupFd { .write_fd = control_socket[1].fd(), .fd = control_socket[1].fd() },
+            Core::FileAction::DupFd { .write_fd = acknowledgement_socket[1].fd(), .fd = acknowledgement_socket[1].fd() },
         },
     }));
-    TRY(Core::System::close(control_socket[1]));
-    control_socket[1] = -1;
-    TRY(Core::System::close(acknowledgement_socket[1]));
-    acknowledgement_socket[1] = -1;
+    control_socket[1].close();
+    acknowledgement_socket[1].close();
     ArmedScopeGuard stop_profiler = [&] {
         (void)Core::System::kill(profiler.pid(), SIGINT);
         (void)profiler.wait_for_termination();
@@ -157,14 +147,14 @@ static ErrorOr<CPUProfiler> launch_cpu_profiler(StringView server_name, pid_t pi
 
     // perf acknowledges this command only after it has attached and configured its events.
     static constexpr Array<u8, 7> enable_command { 'e', 'n', 'a', 'b', 'l', 'e', '\n' };
-    auto sent = TRY(Core::System::send(control_socket[0], enable_command.span(), MSG_NOSIGNAL));
+    auto sent = TRY(Core::System::send(control_socket[0].fd(), enable_command.span(), MSG_NOSIGNAL));
     if (sent != enable_command.size())
         return Error::from_string_literal("Unable to enable perf profiling");
 
     Array<u8, 4> acknowledgement;
     size_t received = 0;
     while (received < acknowledgement.size()) {
-        auto bytes_read = TRY(Core::System::read(acknowledgement_socket[0], acknowledgement.span().slice(received)));
+        auto bytes_read = TRY(Core::System::read(acknowledgement_socket[0].fd(), acknowledgement.span().slice(received)));
         if (bytes_read == 0)
             return Error::from_string_literal("perf exited before profiling started");
         received += bytes_read;
@@ -173,8 +163,7 @@ static ErrorOr<CPUProfiler> launch_cpu_profiler(StringView server_name, pid_t pi
         return Error::from_string_literal("perf returned an invalid startup acknowledgement");
 
     // Keep the control socket open until perf exits. Some perf versions incorrectly abort the recording on POLLHUP.
-    auto controller = TRY(Core::File::adopt_fd(control_socket[0], Core::File::OpenMode::Write));
-    control_socket[0] = -1;
+    auto controller = TRY(Core::File::adopt_fd(control_socket[0].release(), Core::File::OpenMode::Write));
 
     dbgln("Launched {} process under perf; writing {}", server_name, output);
     stop_profiler.disarm();

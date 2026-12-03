@@ -13,6 +13,7 @@
 #include <LibCore/EventReceiver.h>
 #include <LibCore/Export.h>
 #include <LibCore/Forward.h>
+#include <LibCore/Handle.h>
 #include <LibCore/SocketAddress.h>
 
 namespace Core {
@@ -33,7 +34,7 @@ public:
     Optional<IPv4Address> local_address() const;
     Optional<u16> local_port() const;
 
-    int fd() const { return m_fd; }
+    SocketHandle const& handle() const { return m_socket; }
 
     Function<void()> on_ready_to_receive;
 
@@ -41,7 +42,7 @@ protected:
     UDPServer();
 
 private:
-    int m_fd { -1 };
+    SocketHandle m_socket;
     bool m_bound { false };
     RefPtr<Notifier> m_notifier;
 };

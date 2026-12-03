@@ -17,7 +17,7 @@ class CORE_API LocalServer : public EventReceiver {
 public:
     virtual ~LocalServer() override;
 
-    ErrorOr<void> take_over_fd(int socket_fd);
+    ErrorOr<void> take_over_socket(SocketHandle);
     bool is_listening() const { return m_listening; }
     bool listen(ByteString const& address);
 
@@ -31,7 +31,7 @@ private:
 
     void setup_notifier();
 
-    int m_fd { -1 };
+    SocketHandle m_socket;
     bool m_listening { false };
     RefPtr<Notifier> m_notifier;
 };

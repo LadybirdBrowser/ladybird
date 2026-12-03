@@ -24,20 +24,17 @@ namespace Core {
 UDPServer::UDPServer()
 {
 #ifdef SOCK_NONBLOCK
-    m_fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    m_socket = SocketHandle::adopt(socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
 #else
-    m_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    m_socket = SocketHandle::adopt(socket(AF_INET, SOCK_DGRAM, 0));
     int option = 1;
-    ioctl(m_fd, FIONBIO, &option);
-    fcntl(m_fd, F_SETFD, FD_CLOEXEC);
+    ioctl(m_socket.fd(), FIONBIO, &option);
+    fcntl(m_socket.fd(), F_SETFD, FD_CLOEXEC);
 #endif
-    VERIFY(m_fd >= 0);
+    VERIFY(m_socket.is_valid());
 }
 
-UDPServer::~UDPServer()
-{
-    ::close(m_fd);
-}
+UDPServer::~UDPServer() = default;
 
 bool UDPServer::bind(IPv4Address const& address, u16 port)
 {
@@ -47,14 +44,14 @@ bool UDPServer::bind(IPv4Address const& address, u16 port)
     auto saddr = SocketAddress(address, port);
     auto in = saddr.to_sockaddr_in();
 
-    if (::bind(m_fd, (sockaddr const*)&in, sizeof(in)) != 0) {
+    if (::bind(m_socket.fd(), (sockaddr const*)&in, sizeof(in)) != 0) {
         perror("UDPServer::bind");
         return false;
     }
 
     m_bound = true;
 
-    m_notifier = Notifier::construct(m_fd, Notifier::Type::Read);
+    m_notifier = Notifier::construct(m_socket, Notifier::Type::Read);
     m_notifier->on_activation = [this] {
         if (on_ready_to_receive)
             on_ready_to_receive();
@@ -66,7 +63,7 @@ ErrorOr<ByteBuffer> UDPServer::receive(size_t size, sockaddr_in& in)
 {
     auto buf = TRY(ByteBuffer::create_uninitialized(size));
     socklen_t in_len = sizeof(in);
-    auto bytes_received = TRY(Core::System::recvfrom(m_fd, buf, 0, (sockaddr*)&in, &in_len));
+    auto bytes_received = TRY(Core::System::recvfrom(m_socket.fd(), buf, 0, (sockaddr*)&in, &in_len));
     buf.resize(bytes_received);
     return buf;
 }
@@ -79,12 +76,12 @@ ErrorOr<ByteBuffer> UDPServer::receive(size_t size)
 
 Optional<IPv4Address> UDPServer::local_address() const
 {
-    if (m_fd == -1)
+    if (!m_socket.is_valid())
         return {};
 
     sockaddr_in address;
     socklen_t len = sizeof(address);
-    if (getsockname(m_fd, (sockaddr*)&address, &len) != 0)
+    if (getsockname(m_socket.fd(), (sockaddr*)&address, &len) != 0)
         return {};
 
     return IPv4Address(address.sin_addr.s_addr);
@@ -92,12 +89,12 @@ Optional<IPv4Address> UDPServer::local_address() const
 
 Optional<u16> UDPServer::local_port() const
 {
-    if (m_fd == -1)
+    if (!m_socket.is_valid())
         return {};
 
     sockaddr_in address;
     socklen_t len = sizeof(address);
-    if (getsockname(m_fd, (sockaddr*)&address, &len) != 0)
+    if (getsockname(m_socket.fd(), (sockaddr*)&address, &len) != 0)
         return {};
 
     return ntohs(address.sin_port);
@@ -105,10 +102,10 @@ Optional<u16> UDPServer::local_port() const
 
 ErrorOr<size_t> UDPServer::send(ReadonlyBytes buffer, sockaddr_in const& to)
 {
-    if (m_fd < 0)
+    if (!m_socket.is_valid())
         return Error::from_errno(EBADF);
 
-    return System::sendto(m_fd, buffer, 0, (sockaddr const*)&to, sizeof(to));
+    return System::sendto(m_socket.fd(), buffer, 0, (sockaddr const*)&to, sizeof(to));
 }
 
 }

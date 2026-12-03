@@ -29,9 +29,7 @@ static Array<Core::Handle, 2> create_pipe()
 
 static Array<Core::SocketHandle, 2> create_socket_pair()
 {
-    int fds[2] {};
-    MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0, fds));
-    return { Core::SocketHandle::adopt(fds[0]), Core::SocketHandle::adopt(fds[1]) };
+    return MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
 }
 
 static bool is_open(Core::Handle::NativeType native)

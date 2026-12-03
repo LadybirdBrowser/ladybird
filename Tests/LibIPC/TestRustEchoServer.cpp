@@ -51,10 +51,9 @@ extern "C" void rust_echo_server_serve(int socket_fd);
 
 static NonnullOwnPtr<IPC::Transport> start_server()
 {
-    int fds[2] {};
-    MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0, fds));
-    rust_echo_server_serve(fds[1]);
-    return MUST(IPC::Transport::adopt_fd(fds[0]));
+    auto sockets = MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    rust_echo_server_serve(sockets[1].release());
+    return MUST(IPC::Transport::adopt_fd(sockets[0].release()));
 }
 #endif
 

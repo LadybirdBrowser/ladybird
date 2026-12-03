@@ -991,16 +991,16 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
         }
         auto process = spawned_process.release_value();
 #    else
-        int socket_fds[2] {};
-        TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0, socket_fds));
+        auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
 
-        spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = socket_fds[1], .fd = socket_fds[1] });
-        TRY(Core::Environment::set("SOCKET_TAKEOVER"sv, ByteString::formatted("ipc:{}", socket_fds[1]), Core::Environment::Overwrite::Yes));
+        auto child_socket = static_cast<int>(sockets[1].native());
+        spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = child_socket, .fd = child_socket });
+        TRY(Core::Environment::set("SOCKET_TAKEOVER"sv, ByteString::formatted("ipc:{}", child_socket), Core::Environment::Overwrite::Yes));
         auto process = TRY(Core::Process::spawn(spawn_options));
         TRY(Core::Environment::unset("SOCKET_TAKEOVER"sv));
-        TRY(Core::System::close(socket_fds[1]));
+        sockets[1].close();
 
-        auto transport = TRY(IPC::Transport::adopt_fd(socket_fds[0]));
+        auto transport = TRY(IPC::Transport::adopt_fd(sockets[0].release()));
 #    endif
         m_hub_connection = adopt_ref(*new HubConnection(move(transport)));
 

@@ -43,7 +43,7 @@ ErrorOr<void> close(int handle)
     return {};
 }
 
-ErrorOr<void> set_socket_blocking(int socket, bool enabled)
+ErrorOr<void> set_socket_blocking(SocketHandle::NativeType socket, bool enabled)
 {
     u_long value = enabled ? 0 : 1;
     if (::ioctlsocket(socket, FIONBIO, &value) == SOCKET_ERROR)
@@ -148,36 +148,36 @@ bool is_socket(int handle)
     return ::getsockopt(static_cast<SOCKET>(handle), SOL_SOCKET, SO_TYPE, reinterpret_cast<char*>(&type), &length) == 0;
 }
 
-ErrorOr<void> bind(int sockfd, struct sockaddr const* name, socklen_t name_size)
+ErrorOr<void> bind(SocketHandle::NativeType sockfd, struct sockaddr const* name, socklen_t name_size)
 {
     if (::bind(sockfd, name, name_size) == SOCKET_ERROR)
         return Error::from_windows_error();
     return {};
 }
 
-ErrorOr<void> listen(int sockfd, int backlog)
+ErrorOr<void> listen(SocketHandle::NativeType sockfd, int backlog)
 {
     if (::listen(sockfd, backlog) == SOCKET_ERROR)
         return Error::from_windows_error();
     return {};
 }
 
-ErrorOr<int> accept(int sockfd, struct sockaddr* addr, socklen_t* addr_size)
+ErrorOr<SocketHandle> accept(SocketHandle::NativeType sockfd, struct sockaddr* addr, socklen_t* addr_size)
 {
-    auto fd = ::accept(sockfd, addr, addr_size);
-    if (fd == INVALID_SOCKET)
+    auto socket = ::accept(sockfd, addr, addr_size);
+    if (socket == INVALID_SOCKET)
         return Error::from_windows_error();
-    return fd;
+    return SocketHandle::adopt(socket);
 }
 
-ErrorOr<void> connect(int sockfd, struct sockaddr const* address, socklen_t address_length)
+ErrorOr<void> connect(SocketHandle::NativeType sockfd, struct sockaddr const* address, socklen_t address_length)
 {
     if (::connect(sockfd, address, address_length) == SOCKET_ERROR)
         return Error::from_windows_error();
     return {};
 }
 
-ErrorOr<size_t> send(int sockfd, ReadonlyBytes data, int flags)
+ErrorOr<size_t> send(SocketHandle::NativeType sockfd, ReadonlyBytes data, int flags)
 {
     auto sent = ::send(sockfd, reinterpret_cast<char const*>(data.data()), static_cast<int>(data.size()), flags);
 
@@ -192,7 +192,7 @@ ErrorOr<size_t> send(int sockfd, ReadonlyBytes data, int flags)
     return sent;
 }
 
-ErrorOr<size_t> sendto(int sockfd, ReadonlyBytes data, int flags, struct sockaddr const* destination, socklen_t destination_length)
+ErrorOr<size_t> sendto(SocketHandle::NativeType sockfd, ReadonlyBytes data, int flags, struct sockaddr const* destination, socklen_t destination_length)
 {
     auto sent = ::sendto(sockfd, reinterpret_cast<char const*>(data.data()), static_cast<int>(data.size()), flags, destination, destination_length);
     if (sent == SOCKET_ERROR)
@@ -200,7 +200,7 @@ ErrorOr<size_t> sendto(int sockfd, ReadonlyBytes data, int flags, struct sockadd
     return sent;
 }
 
-ErrorOr<size_t> recv(int sockfd, Bytes buffer, int flags)
+ErrorOr<size_t> recv(SocketHandle::NativeType sockfd, Bytes buffer, int flags)
 {
     auto received = ::recv(sockfd, reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), flags);
 
@@ -215,7 +215,7 @@ ErrorOr<size_t> recv(int sockfd, Bytes buffer, int flags)
     return received;
 }
 
-ErrorOr<size_t> recvfrom(int sockfd, Bytes buffer, int flags, struct sockaddr* address, socklen_t* address_length)
+ErrorOr<size_t> recvfrom(SocketHandle::NativeType sockfd, Bytes buffer, int flags, struct sockaddr* address, socklen_t* address_length)
 {
     auto received = ::recvfrom(sockfd, reinterpret_cast<char*>(buffer.data()), static_cast<int>(buffer.size()), flags, address, address_length);
     if (received == SOCKET_ERROR)
@@ -223,21 +223,21 @@ ErrorOr<size_t> recvfrom(int sockfd, Bytes buffer, int flags, struct sockaddr* a
     return received;
 }
 
-ErrorOr<void> getsockname(int sockfd, struct sockaddr* name, socklen_t* name_size)
+ErrorOr<void> getsockname(SocketHandle::NativeType sockfd, struct sockaddr* name, socklen_t* name_size)
 {
     if (::getsockname(sockfd, name, name_size) == SOCKET_ERROR)
         return Error::from_windows_error();
     return {};
 }
 
-ErrorOr<void> setsockopt(int sockfd, int level, int option, void const* value, socklen_t value_size)
+ErrorOr<void> setsockopt(SocketHandle::NativeType sockfd, int level, int option, void const* value, socklen_t value_size)
 {
     if (::setsockopt(sockfd, level, option, static_cast<char const*>(value), value_size) == SOCKET_ERROR)
         return Error::from_windows_error();
     return {};
 }
 
-ErrorOr<void> socketpair(int domain, int type, int protocol, int sv[2])
+ErrorOr<Array<SocketHandle, 2>> socketpair(int domain, int type, int protocol)
 {
     if (domain != AF_LOCAL || type != SOCK_STREAM || protocol != 0)
         return Error::from_string_literal("Unsupported argument value");
@@ -246,9 +246,7 @@ ErrorOr<void> socketpair(int domain, int type, int protocol, int sv[2])
     if (windows_socketpair(socks, true))
         return Error::from_windows_error();
 
-    sv[0] = socks[0];
-    sv[1] = socks[1];
-    return {};
+    return Array<SocketHandle, 2> { SocketHandle::adopt(socks[0]), SocketHandle::adopt(socks[1]) };
 }
 
 // A security descriptor that admits only the user this process runs as, where the default would let every user on
@@ -391,6 +389,13 @@ ErrorOr<void> set_close_on_exec(int handle, bool enabled)
     return {};
 }
 
+ErrorOr<void> set_close_on_exec(SocketHandle const& socket, bool enabled)
+{
+    if (!SetHandleInformation(reinterpret_cast<HANDLE>(socket.native()), HANDLE_FLAG_INHERIT, enabled ? 0 : HANDLE_FLAG_INHERIT))
+        return Error::from_windows_error();
+    return {};
+}
+
 ErrorOr<Array<int, 2>> pipe2(int flags, PipeReadEnd read_end)
 {
     SECURITY_ATTRIBUTES sa = {};
@@ -468,12 +473,12 @@ ErrorOr<void> enable_ansi_escape_sequence_processing(int fd)
     return {};
 }
 
-ErrorOr<int> socket(int domain, int type, int protocol)
+ErrorOr<SocketHandle> socket(int domain, int type, int protocol)
 {
     auto socket = ::socket(domain, type, protocol);
     if (socket == INVALID_SOCKET)
         return Error::from_windows_error();
-    return socket;
+    return SocketHandle::adopt(socket);
 }
 
 ErrorOr<AddressInfoVector> getaddrinfo(char const* nodename, char const* servname, struct addrinfo const& hints)
@@ -492,7 +497,7 @@ ErrorOr<AddressInfoVector> getaddrinfo(char const* nodename, char const* servnam
     return AddressInfoVector { move(addresses), results };
 }
 
-ErrorOr<size_t> transfer_file_through_socket(int source_fd, int target_fd, size_t source_offset, size_t source_length)
+ErrorOr<size_t> transfer_file_through_socket(int source_fd, SocketHandle::NativeType target_socket, size_t source_offset, size_t source_length)
 {
     // FIXME: We could use TransmitFile (https://learn.microsoft.com/en-us/windows/win32/api/mswsock/nf-mswsock-transmitfile)
     //        here. But in order to transmit a subset of the file, we have to use overlapped IO.
@@ -501,7 +506,7 @@ ErrorOr<size_t> transfer_file_through_socket(int source_fd, int target_fd, size_
         return Error::from_errno(EOVERFLOW);
 
     auto mapped_file = TRY(MappedFile::map_from_fd_range_and_close(TRY(dup(source_fd)), {}, static_cast<off_t>(source_offset), source_length));
-    return send(target_fd, mapped_file->bytes(), 0);
+    return send(target_socket, mapped_file->bytes(), 0);
 }
 
 }

@@ -89,9 +89,9 @@ ErrorOr<Transport::Paired> Transport::create_paired()
 #    if defined(AK_OS_WINDOWS)
     auto fds = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::Duplex));
 #    else
-    int fds[2] {};
     // NB: Close-on-exec from the start. Another thread could spawn a process between creating the pair and marking it.
-    TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0, fds));
+    auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    int fds[2] { sockets[0].release(), sockets[1].release() };
 #    endif
     auto remote_handle = TransportHandle { File::adopt_fd(fds[1]) };
     return Paired {
@@ -105,7 +105,7 @@ ErrorOr<NonnullOwnPtr<Transport>> Transport::from_socket(NonnullOwnPtr<Core::Loc
     // NB: The transport watches the socket itself. A notifier of the socket's own would outlive the descriptor in the Qt
     //     UI, which defers destroying a QSocketNotifier, and warns about one whose descriptor was closed.
     socket->set_notifications_enabled(false);
-    return adopt_fd(TRY(socket->release_fd()));
+    return adopt_fd(static_cast<int>(TRY(socket->release_socket()).release()));
 }
 
 static bool all_descriptors_are_valid(Vector<Attachment> const& attachments)

@@ -24,6 +24,16 @@ File File::adopt_fd(int fd)
     return File(fd);
 }
 
+File File::adopt_socket(Core::SocketHandle socket)
+{
+    return File(static_cast<int>(socket.release()));
+}
+
+Core::SocketHandle File::take_socket() const
+{
+    return Core::SocketHandle::adopt(static_cast<Core::SocketHandle::NativeType>(take_fd()));
+}
+
 ErrorOr<File> File::clone_fd(int fd)
 {
     int new_fd = TRY(Core::System::dup(fd));

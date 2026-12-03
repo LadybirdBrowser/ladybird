@@ -22,7 +22,7 @@ NonnullRefPtr<Connection> Connection::create(NonnullOwnPtr<Core::TCPSocket> sock
 
 Connection::Connection(NonnullOwnPtr<Core::TCPSocket> socket)
     : m_socket(move(socket))
-    , m_write_notifier(Core::Notifier::construct(Core::Notifier::Kind::Socket, m_socket->fd(), Core::Notifier::Type::Write))
+    , m_write_notifier(Core::Notifier::construct(m_socket->handle(), Core::Notifier::Type::Write))
 {
     (void)m_socket->set_blocking(false);
 

@@ -92,15 +92,14 @@ TEST_CASE(a_thread_that_read_a_response_body_can_exit)
             finished = true;
         });
 
-        int body_fds[2] {};
-        MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0, body_fds));
-        MUST(Core::System::set_socket_blocking(body_fds[0], false));
+        auto body_sockets = MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
+        MUST(Core::System::set_socket_blocking(body_sockets[0].native(), false));
         auto body = "body"sv;
-        MUST(Core::System::send(body_fds[1], body.bytes(), MSG_NOSIGNAL));
-        MUST(Core::System::close(body_fds[1]));
+        MUST(Core::System::send(body_sockets[1].native(), body.bytes(), MSG_NOSIGNAL));
+        body_sockets[1].close();
 
         auto send = [&](IPC::MessageBuffer message) { MUST(message.transfer_message(*request_server)); };
-        send(MUST(Messages::RequestClient::RequestStarted::static_encode(request->id(), IPC::File::adopt_fd(body_fds[0]))));
+        send(MUST(Messages::RequestClient::RequestStarted::static_encode(request->id(), IPC::File::adopt_socket(move(body_sockets[0])))));
         send(MUST(Messages::RequestClient::HeadersBecameAvailable::static_encode(request->id(), URL::about_blank(), Vector<HTTP::Header> {}, 200, Optional<String> {}, Requests::CacheState::NotCached, ByteString {})));
         send(MUST(Messages::RequestClient::RequestFinished::static_encode(request->id(), body.length(), Requests::RequestTimingInfo {}, Optional<Requests::NetworkError> {})));
 

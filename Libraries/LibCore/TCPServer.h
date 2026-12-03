@@ -37,9 +37,9 @@ public:
     Function<void()> on_ready_to_accept;
 
 private:
-    explicit TCPServer(int fd);
+    explicit TCPServer(SocketHandle);
 
-    int m_fd { -1 };
+    SocketHandle m_socket;
     bool m_listening { false };
     RefPtr<Notifier> m_notifier;
 };

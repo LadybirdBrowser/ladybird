@@ -477,10 +477,10 @@ ErrorOr<void> BrowserProcess::connect_as_server()
 #else
 ErrorOr<void> BrowserProcess::connect_as_server(ByteString const& socket_path)
 {
-    auto socket_fd = TRY(Process::create_ipc_socket(socket_path));
+    auto socket = TRY(Process::create_ipc_socket(socket_path));
     m_socket_path = socket_path;
     m_local_server = Core::LocalServer::construct();
-    TRY(m_local_server->take_over_fd(socket_fd));
+    TRY(m_local_server->take_over_socket(move(socket)));
 
     m_local_server->on_accept = [this](auto client_socket) {
         auto transport = IPC::Transport::from_socket(move(client_socket));

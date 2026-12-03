@@ -39,7 +39,7 @@ static Optional<Core::ImmutableBytes> map_body_file(int fd, u64 offset, u64 size
 ErrorOr<NonnullOwnPtr<ReadStream>> ReadStream::create(int reader_fd)
 {
 #if defined(AK_OS_WINDOWS)
-    auto local_socket = TRY(Core::LocalSocket::adopt_fd(reader_fd));
+    auto local_socket = TRY(Core::LocalSocket::adopt(Core::SocketHandle::adopt(reader_fd)));
     auto notifier = local_socket->notifier();
     VERIFY(notifier);
     return adopt_own(*new ReadStream(move(local_socket), notifier.release_nonnull()));

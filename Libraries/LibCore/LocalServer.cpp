@@ -21,18 +21,14 @@ namespace Core {
 
 LocalServer::LocalServer() = default;
 
-LocalServer::~LocalServer()
-{
-    if (m_fd >= 0)
-        ::close(m_fd);
-}
+LocalServer::~LocalServer() = default;
 
-ErrorOr<void> LocalServer::take_over_fd(int socket_fd)
+ErrorOr<void> LocalServer::take_over_socket(SocketHandle socket)
 {
     if (m_listening)
         return Error::from_string_literal("Core::LocalServer: Can't perform socket takeover when already listening");
 
-    m_fd = socket_fd;
+    m_socket = move(socket);
     m_listening = true;
     setup_notifier();
     return {};
@@ -40,7 +36,7 @@ ErrorOr<void> LocalServer::take_over_fd(int socket_fd)
 
 void LocalServer::setup_notifier()
 {
-    m_notifier = Notifier::construct(m_fd, Notifier::Type::Read);
+    m_notifier = Notifier::construct(m_socket, Notifier::Type::Read);
     m_notifier->on_activation = [this] {
         auto protector = NonnullRefPtr { *this };
         if (on_accept) {
@@ -65,16 +61,16 @@ bool LocalServer::listen(ByteString const& address)
     int rc;
 
 #ifdef SOCK_NONBLOCK
-    m_fd = socket(AF_LOCAL, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    m_socket = SocketHandle::adopt(socket(AF_LOCAL, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
 #else
-    m_fd = socket(AF_LOCAL, SOCK_STREAM, 0);
+    m_socket = SocketHandle::adopt(socket(AF_LOCAL, SOCK_STREAM, 0));
     int option = 1;
-    ioctl(m_fd, FIONBIO, &option);
-    fcntl(m_fd, F_SETFD, FD_CLOEXEC);
+    ioctl(m_socket.fd(), FIONBIO, &option);
+    fcntl(m_socket.fd(), F_SETFD, FD_CLOEXEC);
 #endif
-    VERIFY(m_fd >= 0);
+    VERIFY(m_socket.is_valid());
 #if !defined(AK_OS_MACOS) && !defined(AK_OS_IOS)
-    rc = fchmod(m_fd, 0600);
+    rc = fchmod(m_socket.fd(), 0600);
     if (rc < 0) {
         perror("fchmod");
         VERIFY_NOT_REACHED();
@@ -88,13 +84,13 @@ bool LocalServer::listen(ByteString const& address)
         return false;
     }
     auto un = un_optional.value();
-    rc = ::bind(m_fd, (sockaddr const*)&un, sizeof(un));
+    rc = ::bind(m_socket.fd(), (sockaddr const*)&un, sizeof(un));
     if (rc < 0) {
         perror("bind");
         return false;
     }
 
-    rc = ::listen(m_fd, 5);
+    rc = ::listen(m_socket.fd(), 5);
     if (rc < 0) {
         perror("listen");
         return false;
@@ -111,9 +107,9 @@ ErrorOr<NonnullOwnPtr<LocalSocket>> LocalServer::accept()
     sockaddr_un un;
     socklen_t un_size = sizeof(un);
 #if !defined(AK_OS_MACOS) && !defined(AK_OS_IOS) && !defined(AK_OS_HAIKU)
-    int accepted_fd = ::accept4(m_fd, (sockaddr*)&un, &un_size, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    int accepted_fd = ::accept4(m_socket.fd(), (sockaddr*)&un, &un_size, SOCK_NONBLOCK | SOCK_CLOEXEC);
 #else
-    int accepted_fd = ::accept(m_fd, (sockaddr*)&un, &un_size);
+    int accepted_fd = ::accept(m_socket.fd(), (sockaddr*)&un, &un_size);
 #endif
     if (accepted_fd < 0) {
         return Error::from_syscall("accept"sv, errno);
@@ -121,11 +117,11 @@ ErrorOr<NonnullOwnPtr<LocalSocket>> LocalServer::accept()
 
 #if defined(AK_OS_MACOS) || defined(AK_OS_IOS) || defined(AK_OS_HAIKU)
     int option = 1;
-    ioctl(m_fd, FIONBIO, &option);
+    ioctl(m_socket.fd(), FIONBIO, &option);
     (void)fcntl(accepted_fd, F_SETFD, FD_CLOEXEC);
 #endif
 
-    return LocalSocket::adopt_fd(accepted_fd);
+    return LocalSocket::adopt(SocketHandle::adopt(accepted_fd));
 }
 
 }

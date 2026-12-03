@@ -177,7 +177,7 @@ public:
             auto message = MUST(RequestClientEndpoint::decode_message(raw_message.bytes.bytes(), raw_message.attachments));
             if (message->message_id() == Messages::RequestClient::RequestStarted::static_message_id()) {
                 auto& started = static_cast<Messages::RequestClient::RequestStarted&>(*message);
-                auto socket = MUST(Core::LocalSocket::adopt_fd(started.fd().take_fd()));
+                auto socket = MUST(Core::LocalSocket::adopt(started.fd().take_socket()));
                 socket->set_notifications_enabled(false);
                 MUST(socket->set_blocking(false));
                 m_response_sockets.set(started.request_id(), move(socket));

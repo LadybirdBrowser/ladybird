@@ -12,7 +12,7 @@
 
 namespace Core {
 
-ErrorOr<int> Socket::create_fd(SocketDomain domain, SocketType type)
+ErrorOr<SocketHandle> Socket::create_socket(SocketDomain domain, SocketType type)
 {
     int socket_domain;
     switch (domain) {
@@ -45,9 +45,9 @@ ErrorOr<int> Socket::create_fd(SocketDomain domain, SocketType type)
 #ifdef SOCK_CLOEXEC
     return System::socket(socket_domain, socket_type | SOCK_CLOEXEC, 0);
 #else
-    auto fd = TRY(System::socket(socket_domain, socket_type, 0));
-    TRY(System::fcntl(fd, F_SETFD, FD_CLOEXEC));
-    return fd;
+    auto socket = TRY(System::socket(socket_domain, socket_type, 0));
+    TRY(System::fcntl(socket.fd(), F_SETFD, FD_CLOEXEC));
+    return socket;
 #endif
 }
 
@@ -113,21 +113,20 @@ ErrorOr<Vector<Variant<IPv4Address, IPv6Address>>> Socket::resolve_host(ByteStri
 // Connecting a datagram socket sends nothing, but has the system choose the local address it would send from.
 bool Socket::is_ipv6_globally_reachable()
 {
-    auto fd_or_error = create_fd(SocketDomain::Inet6, SocketType::Datagram);
-    if (fd_or_error.is_error())
+    auto socket_or_error = create_socket(SocketDomain::Inet6, SocketType::Datagram);
+    if (socket_or_error.is_error())
         return false;
-    auto fd = fd_or_error.release_value();
-    ScopeGuard close_fd = [fd] { (void)System::close(fd); };
+    auto socket = socket_or_error.release_value();
 
     // 2001:4860:4860::8888, a public DNS server.
     static constexpr Array<u16, 8> probe_address { 0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8888 };
     auto destination = SocketAddress { IPv6Address { probe_address }, 443 }.to_sockaddr_in6();
-    if (System::connect(fd, bit_cast<struct sockaddr const*>(&destination), sizeof(destination)).is_error())
+    if (System::connect(socket.native(), bit_cast<struct sockaddr const*>(&destination), sizeof(destination)).is_error())
         return false;
 
     struct sockaddr_in6 local_socket_address {};
     socklen_t local_socket_address_size = sizeof(local_socket_address);
-    if (System::getsockname(fd, bit_cast<struct sockaddr*>(&local_socket_address), &local_socket_address_size).is_error())
+    if (System::getsockname(socket.native(), bit_cast<struct sockaddr*>(&local_socket_address), &local_socket_address_size).is_error())
         return false;
     IPv6Address local_address { local_socket_address.sin6_addr.s6_addr };
 
@@ -140,7 +139,7 @@ bool Socket::is_ipv6_globally_reachable()
     return true;
 }
 
-ErrorOr<void> Socket::connect_local(int fd, ByteString const& path)
+ErrorOr<void> Socket::connect_local(SocketHandle const& socket, ByteString const& path)
 {
     auto address = SocketAddress::local(path);
     auto maybe_sockaddr = address.to_sockaddr_un();
@@ -150,17 +149,17 @@ ErrorOr<void> Socket::connect_local(int fd, ByteString const& path)
     }
 
     auto addr = maybe_sockaddr.release_value();
-    return System::connect(fd, bit_cast<struct sockaddr*>(&addr), sizeof(addr));
+    return System::connect(socket.native(), bit_cast<struct sockaddr*>(&addr), sizeof(addr));
 }
 
-ErrorOr<void> Socket::connect_inet(int fd, SocketAddress const& address)
+ErrorOr<void> Socket::connect_inet(SocketHandle const& socket, SocketAddress const& address)
 {
     if (address.type() == SocketAddress::Type::IPv6) {
         auto addr = address.to_sockaddr_in6();
-        return System::connect(fd, bit_cast<struct sockaddr*>(&addr), sizeof(addr));
+        return System::connect(socket.native(), bit_cast<struct sockaddr*>(&addr), sizeof(addr));
     } else {
         auto addr = address.to_sockaddr_in();
-        return System::connect(fd, bit_cast<struct sockaddr*>(&addr), sizeof(addr));
+        return System::connect(socket.native(), bit_cast<struct sockaddr*>(&addr), sizeof(addr));
     }
 }
 
@@ -170,7 +169,7 @@ ErrorOr<Bytes> PosixSocketHelper::read(Bytes buffer, int flags)
         return Error::from_errno(ENOTCONN);
     }
 
-    auto nread = TRY(System::recv(m_fd, buffer, flags));
+    auto nread = TRY(System::recv(m_socket.native(), buffer, flags));
     if (nread == 0)
         did_reach_eof_on_read();
 
@@ -194,7 +193,7 @@ ErrorOr<size_t> PosixSocketHelper::write(ReadonlyBytes buffer, int flags)
         return Error::from_errno(ENOTCONN);
     }
 
-    return System::send(m_fd, buffer, flags);
+    return System::send(m_socket.native(), buffer, flags);
 }
 
 void PosixSocketHelper::close()
@@ -206,18 +205,18 @@ void PosixSocketHelper::close()
     if (m_notifier)
         m_notifier->set_enabled(false);
 
+    auto fd = m_socket.release();
     ErrorOr<void> result;
     do {
-        result = System::close(m_fd);
+        result = System::close(fd);
     } while (result.is_error() && result.error().code() == EINTR);
 
     VERIFY(!result.is_error());
-    m_fd = -1;
 }
 
 ErrorOr<bool> PosixSocketHelper::can_read_without_blocking(int timeout) const
 {
-    struct pollfd the_fd = { .fd = m_fd, .events = POLLIN, .revents = 0 };
+    struct pollfd the_fd = { .fd = m_socket.fd(), .events = POLLIN, .revents = 0 };
 
     ErrorOr<int> result { 0 };
     do {
@@ -234,24 +233,24 @@ ErrorOr<bool> PosixSocketHelper::can_read_without_blocking(int timeout) const
 ErrorOr<void> PosixSocketHelper::set_blocking(bool enabled)
 {
     int value = enabled ? 0 : 1;
-    return System::ioctl(m_fd, FIONBIO, &value);
+    return System::ioctl(m_socket.fd(), FIONBIO, &value);
 }
 
 ErrorOr<void> PosixSocketHelper::set_close_on_exec(bool enabled)
 {
-    return System::set_close_on_exec(m_fd, enabled);
+    return System::set_close_on_exec(m_socket, enabled);
 }
 
 ErrorOr<void> PosixSocketHelper::set_receive_timeout(AK::Duration timeout)
 {
     auto timeout_spec = timeout.to_timespec();
-    return System::setsockopt(m_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout_spec, sizeof(timeout_spec));
+    return System::setsockopt(m_socket.native(), SOL_SOCKET, SO_RCVTIMEO, &timeout_spec, sizeof(timeout_spec));
 }
 
 void PosixSocketHelper::setup_notifier()
 {
     if (!m_notifier)
-        m_notifier = Core::Notifier::construct(m_fd, Core::Notifier::Type::Read);
+        m_notifier = Core::Notifier::construct(m_socket, Core::Notifier::Type::Read);
 }
 
 ErrorOr<NonnullOwnPtr<TCPSocket>> TCPSocket::connect(ByteString const& host, u16 port)
@@ -273,23 +272,22 @@ ErrorOr<NonnullOwnPtr<TCPSocket>> TCPSocket::connect(SocketAddress const& addres
     if (address.type() == SocketAddress::Type::IPv4)
         socket_domain = SocketDomain::Inet;
 
-    auto fd = TRY(create_fd(socket_domain, SocketType::Stream));
-    socket->m_helper.set_fd(fd);
+    socket->m_helper.set_socket(TRY(create_socket(socket_domain, SocketType::Stream)));
 
-    TRY(connect_inet(fd, address));
+    TRY(connect_inet(socket->m_helper.socket(), address));
 
     socket->setup_notifier();
     return socket;
 }
 
-ErrorOr<NonnullOwnPtr<TCPSocket>> TCPSocket::adopt_fd(int fd)
+ErrorOr<NonnullOwnPtr<TCPSocket>> TCPSocket::adopt(SocketHandle socket_handle)
 {
-    if (fd < 0) {
+    if (!socket_handle.is_valid()) {
         return Error::from_errno(EBADF);
     }
 
     auto socket = TRY(adopt_nonnull_own_or_enomem(new (nothrow) TCPSocket()));
-    socket->m_helper.set_fd(fd);
+    socket->m_helper.set_socket(move(socket_handle));
     socket->setup_notifier();
     return socket;
 }
@@ -301,7 +299,7 @@ ErrorOr<size_t> PosixSocketHelper::pending_bytes() const
     }
 
     int value;
-    TRY(System::ioctl(m_fd, FIONREAD, &value));
+    TRY(System::ioctl(m_socket.fd(), FIONREAD, &value));
     return static_cast<size_t>(value);
 }
 
@@ -324,13 +322,12 @@ ErrorOr<NonnullOwnPtr<UDPSocket>> UDPSocket::connect(SocketAddress const& addres
     if (address.type() == SocketAddress::Type::IPv4)
         socket_domain = SocketDomain::Inet;
 
-    auto fd = TRY(create_fd(socket_domain, SocketType::Datagram));
-    socket->m_helper.set_fd(fd);
+    socket->m_helper.set_socket(TRY(create_socket(socket_domain, SocketType::Datagram)));
     if (timeout.has_value()) {
         TRY(socket->m_helper.set_receive_timeout(timeout.value()));
     }
 
-    TRY(connect_inet(fd, address));
+    TRY(connect_inet(socket->m_helper.socket(), address));
 
     socket->setup_notifier();
 
@@ -356,25 +353,29 @@ ErrorOr<NonnullOwnPtr<LocalSocket>> LocalSocket::connect(ByteString const& path,
 {
     auto socket = TRY(adopt_nonnull_own_or_enomem(new (nothrow) LocalSocket(prevent_sigpipe)));
 
-    auto fd = TRY(create_fd(SocketDomain::Local, SocketType::Stream));
-    socket->m_helper.set_fd(fd);
+    socket->m_helper.set_socket(TRY(create_socket(SocketDomain::Local, SocketType::Stream)));
 
-    TRY(connect_local(fd, path));
+    TRY(connect_local(socket->m_helper.socket(), path));
 
+    socket->setup_notifier();
+    return socket;
+}
+
+ErrorOr<NonnullOwnPtr<LocalSocket>> LocalSocket::adopt(SocketHandle socket_handle, PreventSIGPIPE prevent_sigpipe)
+{
+    if (!socket_handle.is_valid()) {
+        return Error::from_errno(EBADF);
+    }
+
+    auto socket = TRY(adopt_nonnull_own_or_enomem(new (nothrow) LocalSocket(prevent_sigpipe)));
+    socket->m_helper.set_socket(move(socket_handle));
     socket->setup_notifier();
     return socket;
 }
 
 ErrorOr<NonnullOwnPtr<LocalSocket>> LocalSocket::adopt_fd(int fd, PreventSIGPIPE prevent_sigpipe)
 {
-    if (fd < 0) {
-        return Error::from_errno(EBADF);
-    }
-
-    auto socket = TRY(adopt_nonnull_own_or_enomem(new (nothrow) LocalSocket(prevent_sigpipe)));
-    socket->m_helper.set_fd(fd);
-    socket->setup_notifier();
-    return socket;
+    return adopt(SocketHandle::adopt(fd), prevent_sigpipe);
 }
 
 ErrorOr<size_t> LocalSocket::send_message(ReadonlyBytes data, int flags, Vector<int, 1> fds)
@@ -463,15 +464,13 @@ Optional<int> LocalSocket::fd() const
     return m_helper.fd();
 }
 
-ErrorOr<int> LocalSocket::release_fd()
+ErrorOr<SocketHandle> LocalSocket::release_socket()
 {
     if (!is_open()) {
         return Error::from_errno(ENOTCONN);
     }
 
-    auto fd = m_helper.fd();
-    m_helper.set_fd(-1);
-    return fd;
+    return m_helper.release_socket();
 }
 
 }

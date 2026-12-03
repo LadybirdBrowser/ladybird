@@ -162,7 +162,7 @@ private:
 
             if (message->message_id() == Messages::RequestClient::RequestStarted::static_message_id()) {
                 auto& started = static_cast<Messages::RequestClient::RequestStarted&>(*message);
-                auto response_socket = MUST(Core::LocalSocket::adopt_fd(started.fd().take_fd()));
+                auto response_socket = MUST(Core::LocalSocket::adopt(started.fd().take_socket()));
                 response_socket->set_notifications_enabled(false);
                 m_response_sockets.set(started.request_id(), move(response_socket));
             }
