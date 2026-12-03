@@ -429,7 +429,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn new<'a>(code: &'a mut Column<u8>, work: &'a Zone) -> MacroAssembler<'a> {
         MacroAssembler {
-            assembler: Assembler::new(code, work),
+            assembler: Assembler::for_host(code, work),
             constants: ZoneMap::new_in(work),
             constants128: ZoneMap::new_in(work),
             cell_constants: ZoneMap::new_in(work),

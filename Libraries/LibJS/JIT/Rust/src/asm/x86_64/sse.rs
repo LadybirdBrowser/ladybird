@@ -12,13 +12,15 @@ use crate::asm::{Address, Width};
 
 /// Optional instructions beyond the SSE4.2/POPCNT baseline. These are independent CPU features: AVX2 alone does
 /// not imply BMI or LZCNT, and AVX detection must also account for OS support for saving the extended registers.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CpuFeatures {
     pub avx: bool,
     pub avx2: bool,
     pub bmi1: bool,
     pub bmi2: bool,
     pub lzcnt: bool,
+    /// True on Intel Skylake-derived microarchitectures affected by the JCC erratum.
+    pub jcc_erratum: bool,
 }
 
 impl CpuFeatures {
@@ -28,6 +30,7 @@ impl CpuFeatures {
         bmi1: false,
         bmi2: false,
         lzcnt: false,
+        jcc_erratum: true,
     };
     pub const X86_64_V3: Self = Self {
         avx: true,
@@ -35,6 +38,7 @@ impl CpuFeatures {
         bmi1: true,
         bmi2: true,
         lzcnt: true,
+        jcc_erratum: true,
     };
 
     pub fn host() -> Self {
@@ -61,7 +65,43 @@ mod host {
     const BMI1: u8 = 1 << 2;
     const BMI2: u8 = 1 << 3;
     const LZCNT: u8 = 1 << 4;
+    const JCC_ERRATUM: u8 = 1 << 5;
     const KNOWN: u8 = 1 << 7;
+
+    /// Whether the host is one of the processors that Intel's "Mitigations for Jump Conditional Code Erratum" (document
+    /// 341810-001) lists as affected, whose microcode keeps no 32-byte window of code with a branch that crosses or ends
+    /// at its end in the micro-op cache.
+    fn detect_jcc_erratum() -> bool {
+        let vendor = core::arch::x86_64::__cpuid(0);
+        // "GenuineIntel": ebx="Genu", edx="ineI", ecx="ntel"
+        if vendor.ebx != 0x756e_6547 || vendor.edx != 0x4965_6e69 || vendor.ecx != 0x6c65_746e {
+            return false;
+        }
+        let info = core::arch::x86_64::__cpuid(1).eax;
+        let base_family = (info >> 8) & 0xf;
+        let ext_family = (info >> 20) & 0xff;
+        let family = if base_family == 0xf {
+            base_family + ext_family
+        } else {
+            base_family
+        };
+        if family != 6 {
+            return false;
+        }
+        let base_model = (info >> 4) & 0xf;
+        let ext_model = (info >> 16) & 0xf;
+        let model = (ext_model << 4) | base_model;
+        let stepping = info & 0xf;
+        match model {
+            0x4e | 0x5e => stepping == 0x3,
+            0x55 => matches!(stepping, 0x4 | 0x7),
+            0x8e => matches!(stepping, 0x9..=0xc),
+            0x9e => matches!(stepping, 0x9 | 0xa | 0xb | 0xd),
+            0xa6 => stepping == 0x0,
+            0xae => stepping == 0xa,
+            _ => false,
+        }
+    }
 
     /// The features of the host, with `KNOWN` set once they are detected.
     static FEATURES: AtomicU8 = AtomicU8::new(0);
@@ -75,7 +115,8 @@ mod host {
                 | bit(std::arch::is_x86_feature_detected!("avx2"), AVX2)
                 | bit(std::arch::is_x86_feature_detected!("bmi1"), BMI1)
                 | bit(std::arch::is_x86_feature_detected!("bmi2"), BMI2)
-                | bit(std::arch::is_x86_feature_detected!("lzcnt"), LZCNT);
+                | bit(std::arch::is_x86_feature_detected!("lzcnt"), LZCNT)
+                | bit(detect_jcc_erratum(), JCC_ERRATUM);
             // NB: Each thread that detects the features gets the same bits, so a race does no harm.
             FEATURES.store(bits, Ordering::Relaxed);
         }
@@ -85,6 +126,7 @@ mod host {
             bmi1: bits & BMI1 != 0,
             bmi2: bits & BMI2 != 0,
             lzcnt: bits & LZCNT != 0,
+            jcc_erratum: bits & JCC_ERRATUM != 0,
         }
     }
 }
