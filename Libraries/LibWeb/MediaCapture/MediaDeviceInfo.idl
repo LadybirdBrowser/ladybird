@@ -6,7 +6,7 @@ enum MediaDeviceKind {
 };
 
 // https://w3c.github.io/mediacapture-main/#mediadeviceinfo
-[Exposed=Window, SecureContext]
+[Exposed=Window, SecureContext, ImplementedIn=Rust]
 interface MediaDeviceInfo {
     readonly attribute DOMString deviceId;
     readonly attribute MediaDeviceKind kind;
