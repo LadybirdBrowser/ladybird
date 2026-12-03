@@ -5,7 +5,8 @@
  */
 
 // What TestLibCoreProcessWindows spawns. It prints its arguments as its C runtime read them, one to a line, or its
-// environment when asked for that, so that the test can tell what a spawn handed its child.
+// environment when asked for that, so that the test can tell what a spawn handed its child. It can also exit with a
+// given code, or sleep until it is ended.
 
 #include <fcntl.h>
 #include <io.h>
@@ -46,6 +47,11 @@ int wmain(int argc, wchar_t** argv)
 
     if (argc == 3 && wcscmp(argv[1], L"--exit-with") == 0)
         return _wtoi(argv[2]);
+
+    if (argc == 2 && wcscmp(argv[1], L"--sleep") == 0) {
+        Sleep(INFINITE);
+        return 0;
+    }
 
     for (int index = 1; index < argc; ++index)
         print_line(argv[index]);

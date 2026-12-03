@@ -22,22 +22,9 @@
 
 namespace Core {
 
-Process::Process(Process&& other)
-    : m_handle(exchange(other.m_handle, nullptr))
-{
-}
-
-Process& Process::operator=(Process&& other)
-{
-    m_handle = exchange(other.m_handle, nullptr);
-    return *this;
-}
-
-Process::~Process()
-{
-    if (m_handle)
-        CloseHandle(m_handle);
-}
+Process::Process(Process&& other) = default;
+Process& Process::operator=(Process&& other) = default;
+Process::~Process() = default;
 
 static ErrorOr<HANDLE> duplicate_inheritable_handle(HANDLE handle)
 {
@@ -345,7 +332,7 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
         end_child.disarm();
     }
 
-    return Process(process_info.hProcess);
+    return Process(Handle::adopt(process_info.hProcess));
 }
 
 ErrorOr<Process> Process::spawn(StringView path, ReadonlySpan<ByteString> arguments)
@@ -377,23 +364,27 @@ void Process::terminate_immediately(int status)
     VERIFY_NOT_REACHED();
 }
 
+static ErrorOr<void> ask_windows_of_process_to_close(pid_t pid)
+{
+    // There is no SIGTERM equivalent on Windows; the closest honest approximation is
+    // asking every top-level window of the process to close. Console or windowless
+    // processes will not observe this.
+    if (!EnumWindows([](HWND hwnd, LPARAM l_param) -> BOOL {
+            DWORD window_pid = 0;
+            GetWindowThreadProcessId(hwnd, &window_pid);
+            if (window_pid == static_cast<DWORD>(l_param))
+                PostMessage(hwnd, WM_CLOSE, 0, 0);
+            return TRUE;
+        },
+            pid))
+        return Error::from_windows_error();
+    return {};
+}
+
 ErrorOr<void> Process::terminate_process(pid_t pid, TerminationMode mode)
 {
-    if (mode == TerminationMode::Graceful) {
-        // There is no SIGTERM equivalent on Windows; the closest honest approximation is
-        // asking every top-level window of the process to close. Console or windowless
-        // processes will not observe this.
-        if (!EnumWindows([](HWND hwnd, LPARAM l_param) -> BOOL {
-                DWORD window_pid = 0;
-                GetWindowThreadProcessId(hwnd, &window_pid);
-                if (window_pid == static_cast<DWORD>(l_param))
-                    PostMessage(hwnd, WM_CLOSE, 0, 0);
-                return TRUE;
-            },
-                pid))
-            return Error::from_windows_error();
-        return {};
-    }
+    if (mode == TerminationMode::Graceful)
+        return ask_windows_of_process_to_close(pid);
 
     HANDLE handle = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid));
     if (!handle)
@@ -447,17 +438,30 @@ void Process::wait_for_debugger_and_break()
 
 pid_t Process::pid() const
 {
-    return GetProcessId(m_handle);
+    return GetProcessId(m_handle.native());
+}
+
+ErrorOr<void> Process::terminate(TerminationMode mode) const
+{
+    if (mode == TerminationMode::Graceful)
+        return ask_windows_of_process_to_close(pid());
+
+    if (TerminateProcess(m_handle.native(), 1))
+        return {};
+    auto error = Error::from_windows_error();
+    if (WaitForSingleObject(m_handle.native(), 0) == WAIT_OBJECT_0)
+        return {};
+    return error;
 }
 
 ErrorOr<int> Process::wait_for_termination() const
 {
-    auto result = WaitForSingleObject(m_handle, INFINITE);
+    auto result = WaitForSingleObject(m_handle.native(), INFINITE);
     if (result == WAIT_FAILED)
         return Error::from_windows_error();
 
     DWORD exit_code = 0;
-    if (!GetExitCodeProcess(m_handle, &exit_code))
+    if (!GetExitCodeProcess(m_handle.native(), &exit_code))
         return Error::from_windows_error();
 
     return exit_code;
