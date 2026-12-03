@@ -62,11 +62,8 @@ GC::Ref<SVGAnimatedEnumeration> SVGMarkerElement::orient_type()
 // https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__orientAngle
 GC::Ref<SVGAnimatedAngle> SVGMarkerElement::orient_angle()
 {
-    if (!m_orient_angle) {
-        auto base_val = SVGAngle::create_reflected_attribute(*this, AttributeNames::orient, SVGAngle::ReadOnly::No);
-        auto anim_val = SVGAngle::create_reflected_attribute(*this, AttributeNames::orient, SVGAngle::ReadOnly::Yes);
-        m_orient_angle = SVGAnimatedAngle::create(base_val, anim_val);
-    }
+    if (!m_orient_angle)
+        m_orient_angle = SVGAnimatedAngle::create_for_orient(*this);
     return *m_orient_angle;
 }
 

@@ -6,30 +6,23 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Bindings/SVGAnimatedAngle.h>
+#include <LibWeb/Forward.h>
 #include <LibWeb/SVG/SVGAngle.h>
 
 namespace Web::SVG {
 
+class SVGMarkerElement;
+
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedAngle
-class SVGAnimatedAngle final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(SVGAnimatedAngle, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(SVGAnimatedAngle);
+// SVGAnimatedAngle is implemented in Bindings/Rust/src/svg/svg_animated_angle.rs.
+class SVGAnimatedAngle final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(SVGAnimatedAngle, svg_animated_angle)
 
 public:
-    [[nodiscard]] static GC::Ref<SVGAnimatedAngle> create(GC::Ref<SVGAngle> base_val, GC::Ref<SVGAngle> anim_val);
-    virtual ~SVGAnimatedAngle() override;
-
-    GC::Ref<SVGAngle> base_val() const { return m_base_val; }
-    GC::Ref<SVGAngle> anim_val() const { return m_anim_val; }
-
-private:
-    SVGAnimatedAngle(GC::Ref<SVGAngle> base_val, GC::Ref<SVGAngle> anim_val);
-
-    virtual void visit_edges(Cell::Visitor&) override;
-
-    GC::Ref<SVGAngle> m_base_val;
-    GC::Ref<SVGAngle> m_anim_val;
+    // The SVGAnimatedAngle whose base and animated values reflect the orient attribute of the marker element.
+    [[nodiscard]] static GC::Ref<SVGAnimatedAngle> create_for_orient(SVGMarkerElement&);
 };
 
 }

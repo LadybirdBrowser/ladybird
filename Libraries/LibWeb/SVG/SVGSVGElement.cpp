@@ -408,7 +408,7 @@ GC::Ref<SVGNumber> SVGSVGElement::create_svg_number() const
 GC::Ref<SVGAngle> SVGSVGElement::create_svg_angle() const
 {
     // A new, detached SVGAngle object whose value is the unitless <number> 0.
-    return SVGAngle::create_detached({}, SVGAngle::ReadOnly::No);
+    return SVGAngle::create_detached();
 }
 
 GC::Ref<SVGLength> SVGSVGElement::create_svg_length() const
