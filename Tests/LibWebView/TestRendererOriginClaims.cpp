@@ -103,7 +103,6 @@ TEST_CASE(renderer_origin_claims)
             .history_handling = Web::HTML::HistoryHandlingBehavior::Replace,
             .user_involvement = Web::HTML::UserNavigationInvolvement::None,
             .navigation_id = navigation_id,
-            .directive_state_value = {},
         };
         stub.did_request_navigation_start(page_id, traversable.id(), Web::NavigationTarget::TopLevel, url, navigation_id, move(request));
         return traversable.navigation_with_id(navigation_id);
@@ -166,7 +165,6 @@ TEST_CASE(renderer_download_permission_claims)
         .history_handling = Web::HTML::HistoryHandlingBehavior::Replace,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
         .navigation_id = navigation_id,
-        .directive_state_value = {},
     };
     stub.did_request_navigation_start(page_id, traversable.id(), Web::NavigationTarget::TopLevel, url, navigation_id, move(request));
 

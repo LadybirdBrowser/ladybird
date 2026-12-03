@@ -2173,11 +2173,9 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
     source_snapshot.browsing_context_group_has_multiple_contexts = active_document.browsing_context_group_has_multiple_contexts();
     source_snapshot.browsing_context_group_has_remote_contexts = active_document.browsing_context_group_has_remote_contexts();
 
-    auto stripped_url = url;
-    auto directive_state_value = remove_the_fragment_directive(stripped_url);
     auto start_request = NavigationStartRequest {
         .navigable_id = id(),
-        .url = stripped_url,
+        .url = url,
         .document_resource = document_resource,
         .request_referrer = Fetch::Infrastructure::Request::Referrer::Client,
         .request_referrer_policy = referrer_policy,
@@ -2189,12 +2187,11 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         .history_handling = to_history_handling_behavior(history_handling),
         .user_involvement = user_involvement,
         .navigation_id = navigation_id,
-        .directive_state_value = move(directive_state_value),
     };
     park_navigation_for_population(navigation_id);
 
     auto target = is_top_level_traversable() ? NavigationTarget::TopLevel : NavigationTarget::IFrame;
-    active_browsing_context()->page().client().request_navigation_start(*this, target, stripped_url, navigation_id, move(start_request));
+    active_browsing_context()->page().client().request_navigation_start(*this, target, url, navigation_id, move(start_request));
     return;
 }
 

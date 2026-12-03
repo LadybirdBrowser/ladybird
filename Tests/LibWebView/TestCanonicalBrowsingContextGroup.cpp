@@ -38,7 +38,6 @@ static Web::HTML::NavigationStartRequest start_request_for_testing(Utf16String c
         .history_handling = Web::HTML::HistoryHandlingBehavior::Push,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
         .navigation_id = navigation_id,
-        .directive_state_value = {},
     };
 }
 

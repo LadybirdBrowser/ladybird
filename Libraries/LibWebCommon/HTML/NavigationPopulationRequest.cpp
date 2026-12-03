@@ -61,9 +61,7 @@ static Utf16String generate_a_random_uuid()
 NavigationPopulationRequest create_navigation_population_request(NavigationStartRequest start_request, CrossProcessId document_state_id, Utf16String navigable_target_name)
 {
     auto url = start_request.url;
-    auto directive_state_value = start_request.directive_state_value;
-    if (auto fragment_directive = remove_the_fragment_directive(url); fragment_directive.has_value())
-        directive_state_value = move(fragment_directive);
+    auto directive_state_value = remove_the_fragment_directive(url);
 
     // 4. Let documentState be a new document state with
     //    request referrer policy: referrerPolicy
@@ -147,7 +145,6 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationStartRequest const& 
     TRY(encoder.encode(request.history_handling));
     TRY(encoder.encode(request.user_involvement));
     TRY(encoder.encode(request.navigation_id));
-    TRY(encoder.encode(request.directive_state_value));
     return {};
 }
 
@@ -171,7 +168,6 @@ ErrorOr<Web::HTML::NavigationStartRequest> decode(Decoder& decoder)
         .history_handling = TRY(decoder.decode<Web::HTML::HistoryHandlingBehavior>()),
         .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
         .navigation_id = TRY(decoder.decode<Utf16String>()),
-        .directive_state_value = TRY(decoder.decode<Optional<String>>()),
     };
 }
 
