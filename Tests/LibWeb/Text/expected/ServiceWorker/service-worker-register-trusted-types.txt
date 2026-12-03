@@ -1,0 +1,2 @@
+register() returned a Promise: true
+register() rejected with: TypeError

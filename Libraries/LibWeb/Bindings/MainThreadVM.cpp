@@ -78,7 +78,6 @@
 #include <LibWeb/Platform/ThreadPoolWork.h>
 #include <LibWeb/ServiceWorker/Job.h>
 #include <LibWeb/ServiceWorker/Registration.h>
-#include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/TrustedTypes/TrustedScript.h>
 #include <LibWeb/WebAssembly/WebAssembly.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
@@ -865,7 +864,6 @@ void shut_down_agent()
     // What the agent keeps outside its heap refers to cells in it, so that goes while the heap is alive.
     Platform::discard_thread_pool_completions();
     Fetch::Fetching::disarm_all_body_stream_wakes();
-    ServiceWorker::clear_service_worker_container_ready_promise_caches();
     FileAPI::forget_blob_url_store_of_this_agent();
     Fetch::Fetching::clear_http_memory_cache();
     ServiceWorker::forget_job_queues_of_this_agent();

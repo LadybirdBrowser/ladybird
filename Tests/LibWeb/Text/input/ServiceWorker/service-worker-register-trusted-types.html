@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        setTimeout(() => {
+            spoofCurrentURL("https://example.com/service-worker-register-trusted-types.html");
+
+            const promise = navigator.serviceWorker.register("service-worker.js");
+            println(`register() returned a Promise: ${promise instanceof Promise}`);
+            promise
+                .then(() => println("register() resolved"))
+                .catch(error => println(`register() rejected with: ${error.name}`))
+                .finally(done);
+        }, 0);
+    });
+</script>

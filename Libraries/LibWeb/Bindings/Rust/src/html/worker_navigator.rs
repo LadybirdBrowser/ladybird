@@ -18,23 +18,16 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWorkerGlobalScope;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::css::css_rule::wrap_cpp_cell;
 use crate::html::navigator_mixins;
 use crate::media_capabilities_api::media_capabilities::{self, MediaCapabilities};
 use crate::permissions_api::permissions::Permissions;
+use crate::service_worker::service_worker_container::ServiceWorkerContainer;
 use crate::storage_api::storage_manager::StorageManager;
 use crate::web_locks::lock_manager::LockManager;
-
-unsafe extern "C" {
-    /// A new ServiceWorkerContainer of the settings object.
-    fn web_html_create_service_worker_container(settings: *mut c_void) -> *mut c_void;
-}
 
 // https://html.spec.whatwg.org/multipage/workers.html#workernavigator
 #[derive(Trace)]
@@ -44,7 +37,7 @@ pub(crate) struct WorkerNavigator {
     // https://w3c.github.io/media-capabilities/#dom-workernavigator-mediacapabilities
     media_capabilities: OnceCell<Ref<MediaCapabilities>>,
 
-    service_worker_container: OnceCell<CppCell>,
+    service_worker_container: OnceCell<Ref<ServiceWorkerContainer>>,
 
     // https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
     permissions: OnceCell<Ref<Permissions>>,
@@ -65,12 +58,10 @@ impl WorkerNavigator {
             .get_or_init(|| media_capabilities::create(cx.vm())))
     }
 
-    pub(crate) fn service_worker(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
-        let service_worker_container = self.service_worker_container.get_or_init(|| {
-            // SAFETY: The settings object is live, and LibWeb returns a live ServiceWorkerContainer.
-            unsafe { CppCell::from_raw(web_html_create_service_worker_container(Self::settings(cx).as_ptr())) }
-        });
-        Ok(wrap_cpp_cell(cx, service_worker_container))
+    pub(crate) fn service_worker(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ServiceWorkerContainer>> {
+        Ok(*self
+            .service_worker_container
+            .get_or_init(|| ServiceWorkerContainer::create(cx.vm(), Self::settings(cx))))
     }
 
     pub(crate) fn permissions(&self, cx: &mut CallContext) -> WebIdlResult<Ref<Permissions>> {
