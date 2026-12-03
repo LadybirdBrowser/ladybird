@@ -514,8 +514,6 @@ set(SOURCES
     MediaCapture/VideoPictureSource.cpp
     MediaCapture/VideoTrackEncoder.cpp
     MediaSession/ActiveMediaSessionTracker.cpp
-    MediaSession/ChapterInformation.cpp
-    MediaSession/MediaMetadata.cpp
     MediaSession/MediaSession.cpp
     MediaSourceExtensions/MediaSource.cpp
     MediaSourceExtensions/MediaSourceHandle.cpp

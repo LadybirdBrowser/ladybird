@@ -72,6 +72,7 @@ from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_dom_node_handle_union
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_promise_type
+from Generators.libweb_bindings.rust_types import is_sequence_of_cells
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import range_interface_name
 from Generators.libweb_bindings.rust_types import rust_implemented_members
@@ -85,6 +86,7 @@ from Generators.libweb_bindings.wrappers import wrapper_host_class_name
 from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Attribute
+from Utils.webidl_parser import IDLParameterizedType
 from Utils.webidl_parser import Interface
 from Utils.webidl_parser import Module
 from Utils.webidl_parser import OperationParameter
@@ -875,6 +877,9 @@ def implementation_method_signatures(
             )
         if attribute.setter_method is not None:
             attribute_type = rust_type(attribute.attribute.type, context, what)
+            if is_sequence_of_cells(attribute.attribute.type, context):
+                assert isinstance(attribute.attribute.type, IDLParameterizedType)
+                attribute_type = f"MarkedVec<'_, {rust_type(attribute.attribute.type.parameters[0], context, what)}>"
             signatures.append(
                 f"fn {attribute.setter_method}(&self, cx: &mut CallContext, value: {attribute_type}) -> "
                 "WebIdlResult<()>"
@@ -2522,7 +2527,13 @@ def write_rust_attribute_setter(
     name = attribute.attribute.name
     what = f"{interface.name}.{name}"
     conversion = rust_to_idl_value(
-        attribute.attribute.type, attribute.attribute.extended_attributes, "value", name, context, what
+        attribute.attribute.type,
+        attribute.attribute.extended_attributes,
+        "value",
+        name,
+        context,
+        what,
+        keeps_cells_alive=is_sequence_of_cells(attribute.attribute.type, context),
     )
     if context.enumeration(attribute.attribute.type) is not None:
         # NB: The setter of an attribute of an enumeration type ignores a value that is not one of the enumeration's,

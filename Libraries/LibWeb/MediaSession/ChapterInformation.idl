@@ -1,5 +1,5 @@
 // https://w3c.github.io/mediasession/#chapterinformation
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface ChapterInformation {
     readonly attribute DOMString title;
     readonly attribute double startTime;

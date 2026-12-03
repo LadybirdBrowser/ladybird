@@ -4,127 +4,114 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
 #include <LibWeb/MediaSession/MediaMetadata.h>
 #include <LibWeb/MediaSession/MediaSession.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/WebIDL/CallbackType.h>
-#include <math.h>
 
 namespace Web::MediaSession {
 
-GC_DEFINE_ALLOCATOR(MediaSession);
+extern "C" {
+// Defined in Bindings/Rust/src/media_session/.
+MediaSession* web_rust_media_session_create(JSVM*, HTML::Window*);
+MediaMetadata* web_rust_media_session_metadata(MediaSession const*);
+Bindings::MediaSessionPlaybackState web_rust_media_session_playback_state(MediaSession const*);
+bool web_rust_media_session_position_state(MediaSession const*, double* duration, double* playback_rate, double* position, i64* last_position_updated_time);
+WebIDL::CallbackType* web_rust_media_session_action_handler(MediaSession const*, Bindings::MediaSessionAction);
+u32 web_rust_media_session_supported_actions(MediaSession const*);
+size_t web_rust_media_metadata_title(MediaMetadata const*);
+size_t web_rust_media_metadata_artist(MediaMetadata const*);
+size_t web_rust_media_metadata_album(MediaMetadata const*);
+u64 web_rust_media_metadata_artwork_version(MediaMetadata const*);
+void web_rust_media_metadata_for_each_artwork_image(MediaMetadata const*, void* context, void (*callback)(void*, size_t src, size_t sizes));
+
+// Called by Bindings/Rust/src/media_session/media_session.rs.
+void web_media_session_state_changed(HTML::Window*);
+i64 web_media_session_monotonic_now();
+}
+
+void web_media_session_state_changed(HTML::Window* window)
+{
+    window->page().active_media_session_tracker().mark_dirty();
+}
+
+i64 web_media_session_monotonic_now()
+{
+    return MonotonicTime::now().nanoseconds();
+}
 
 GC::Ref<MediaSession> MediaSession::create(HTML::Window& window)
 {
-    return GC::Heap::the().allocate<MediaSession>(window);
+    return *web_rust_media_session_create(JS::HostABI::vm_to_abi(window.vm()), &window);
 }
 
-MediaSession::MediaSession(HTML::Window& window)
-    : m_window(window)
+GC::Ptr<MediaMetadata> MediaSession::metadata() const
 {
+    return web_rust_media_session_metadata(this);
 }
 
-void MediaSession::state_changed()
+Bindings::MediaSessionPlaybackState MediaSession::playback_state() const
 {
-    m_window->page().active_media_session_tracker().mark_dirty();
+    return web_rust_media_session_playback_state(this);
 }
 
-void MediaSession::visit_edges(GC::Cell::Visitor& visitor)
+Optional<MediaSessionPositionState> MediaSession::position_state() const
 {
-    Base::visit_edges(visitor);
-    visitor.visit(m_window);
-    visitor.visit(m_metadata);
-    visitor.visit(m_action_handlers);
-}
-
-// https://w3c.github.io/mediasession/#dom-mediasession-metadata
-void MediaSession::set_metadata(GC::Ptr<MediaMetadata> value)
-{
-    // 1. If the MediaSession's metadata is not null, set its media session to null.
-    if (m_metadata)
-        m_metadata->set_media_session(nullptr);
-
-    // 2. Set the MediaSession's metadata to value.
-    m_metadata = value;
-
-    // 3. If the MediaSession's metadata is not null, set its media session to the current MediaSession.
-    if (m_metadata)
-        m_metadata->set_media_session(this);
-
-    // 4. In parallel, run the update metadata algorithm.
-    state_changed();
-}
-
-// https://w3c.github.io/mediasession/#dom-mediasession-playbackstate
-void MediaSession::set_playback_state(Bindings::MediaSessionPlaybackState value)
-{
-    // On setting, the user agent MUST set the IDL attribute to the new value if it is a valid
-    // MediaSessionPlaybackState value.
-    m_playback_state = value;
-
-    // Setting playbackState may cause the actual playback state to change and run the media session actions
-    // update algorithm.
-    state_changed();
-}
-
-// https://w3c.github.io/mediasession/#update-action-handler-algorithm
-void MediaSession::set_action_handler(Bindings::MediaSessionAction action, GC::Ptr<WebIDL::CallbackType> handler)
-{
-    // 1. If handler is null, remove action from the supported media session actions for MediaSession
-    //    and abort these steps.
-    if (!handler) {
-        m_action_handlers.remove(action);
-        state_changed();
-        return;
-    }
-
-    // 2. Add action to the supported media session actions for MediaSession and associate to it the handler.
-    m_action_handlers.set(action, handler);
-
-    state_changed();
-}
-
-// https://w3c.github.io/mediasession/#dom-mediasession-setpositionstate
-WebIDL::ExceptionOr<void> MediaSession::set_position_state(Bindings::MediaPositionState state)
-{
-    // 1. If state is an empty dictionary, clear the position state and abort these steps.
-    if (!state.duration.has_value() && !state.position.has_value() && !state.playback_rate.has_value()) {
-        m_position_state.clear();
-        state_changed();
+    double duration = 0;
+    double playback_rate = 0;
+    double position = 0;
+    i64 last_position_updated_time = 0;
+    if (!web_rust_media_session_position_state(this, &duration, &playback_rate, &position, &last_position_updated_time))
         return {};
+    return MediaSessionPositionState { duration, playback_rate, position, MonotonicTime {} + AK::Duration::from_nanoseconds(last_position_updated_time) };
+}
+
+GC::Ptr<WebIDL::CallbackType> MediaSession::action_handler(Bindings::MediaSessionAction action) const
+{
+    return web_rust_media_session_action_handler(this, action);
+}
+
+Vector<Bindings::MediaSessionAction> MediaSession::supported_actions() const
+{
+    Vector<Bindings::MediaSessionAction> actions;
+    auto mask = web_rust_media_session_supported_actions(this);
+    for (u8 action = 0; action < 32; ++action) {
+        if (mask & (1u << action))
+            actions.append(static_cast<Bindings::MediaSessionAction>(action));
     }
+    return actions;
+}
 
-    // 2. If state's duration is not present, throw a TypeError.
-    if (!state.duration.has_value())
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Position state requires a duration"_utf16 };
+Utf16String MediaMetadata::title() const
+{
+    return Utf16String::adopt_raw(web_rust_media_metadata_title(this));
+}
 
-    // 3. If state's duration is negative or NaN, throw a TypeError.
-    if (*state.duration < 0 || isnan(*state.duration))
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Position state duration must be non-negative and not NaN"_utf16 };
+Utf16String MediaMetadata::artist() const
+{
+    return Utf16String::adopt_raw(web_rust_media_metadata_artist(this));
+}
 
-    // 4. If state's position is not present, set it to zero.
-    if (!state.position.has_value())
-        state.position = 0;
+Utf16String MediaMetadata::album() const
+{
+    return Utf16String::adopt_raw(web_rust_media_metadata_album(this));
+}
 
-    // 5. If state's position is negative or greater than duration, throw a TypeError.
-    if (*state.position < 0 || *state.position > *state.duration)
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Position must be between zero and duration"_utf16 };
+u64 MediaMetadata::artwork_version() const
+{
+    return web_rust_media_metadata_artwork_version(this);
+}
 
-    // 6. If state's playbackRate is not present, set it to 1.0.
-    if (!state.playback_rate.has_value())
-        state.playback_rate = 1.0;
-
-    // 7. If state's playbackRate is zero, throw a TypeError.
-    if (*state.playback_rate == 0)
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Position state playback rate must be nonzero"_utf16 };
-
-    // 8. Update the position state and last position updated time.
-    m_position_state = MediaSessionPositionState { *state.duration, *state.playback_rate, *state.position, MonotonicTime::now() };
-    state_changed();
-    return {};
+Vector<ArtworkImage> MediaMetadata::artwork_images() const
+{
+    Vector<ArtworkImage> images;
+    web_rust_media_metadata_for_each_artwork_image(this, &images, [](void* context, size_t src, size_t sizes) {
+        static_cast<Vector<ArtworkImage>*>(context)->append({ Utf16String::adopt_raw(src), Utf16String::adopt_raw(sizes) });
+    });
+    return images;
 }
 
 }

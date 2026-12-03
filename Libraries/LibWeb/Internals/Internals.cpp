@@ -39,6 +39,7 @@
 #include <LibJS/Runtime/Intrinsics.h>
 #include <LibJS/Runtime/Object.h>
 #include <LibJS/Runtime/VM.h>
+#include <LibJS/Runtime/ValueInlines.h>
 #include <LibMedia/Demuxer.h>
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
@@ -2958,29 +2959,48 @@ GC::Ref<WebIDL::Promise> Internals::wait_for_media_session_artwork()
     return promise;
 }
 
-static WebIDL::ExceptionOr<Bindings::MediaSessionActionDetails> media_session_action_details(HTML::Window& window, Bindings::MediaSessionAction action, GC::Ptr<JS::Object> details)
+struct MediaSessionActionDetails {
+    Optional<double> seek_offset;
+    Optional<double> seek_time;
+    Optional<bool> fast_seek;
+};
+
+// The members of a MediaSessionActionDetails dictionary that the details have, converted as the dictionary converts them.
+static WebIDL::ExceptionOr<MediaSessionActionDetails> media_session_action_details(HTML::Window& window, GC::Ptr<JS::Object> details)
 {
-    auto& realm = HTML::relevant_realm(window);
+    MediaSessionActionDetails converted;
+    if (!details)
+        return converted;
     auto& vm = window.vm();
-    auto dictionary = JS::Object::create(realm, nullptr);
-    dictionary->define_direct_property("action"_utf16_fly_string, JS::PrimitiveString::create(vm, Bindings::idl_enum_to_string(action)), JS::default_attributes);
-    if (details) {
-        for (auto const& name : { "seekOffset"_utf16_fly_string, "seekTime"_utf16_fly_string, "fastSeek"_utf16_fly_string })
-            dictionary->define_direct_property(name, TRY(details->get(name)), JS::default_attributes);
-    }
-    return TRY(Bindings::convert_to_idl_value_for_media_session_action_details(vm, dictionary));
+    auto seek_offset = TRY(details->get("seekOffset"_utf16_fly_string));
+    auto seek_time = TRY(details->get("seekTime"_utf16_fly_string));
+    auto fast_seek = TRY(details->get("fastSeek"_utf16_fly_string));
+    if (!fast_seek.is_undefined())
+        converted.fast_seek = fast_seek.to_boolean();
+    auto to_double = [&](JS::Value value, Optional<double>& member) -> WebIDL::ExceptionOr<void> {
+        if (value.is_undefined())
+            return {};
+        auto number = TRY(value.to_double(vm));
+        if (!isfinite(number))
+            return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "MediaSessionActionDetails member is not a finite number"_utf16 };
+        member = number;
+        return {};
+    };
+    TRY(to_double(seek_offset, converted.seek_offset));
+    TRY(to_double(seek_time, converted.seek_time));
+    return converted;
 }
 
 WebIDL::ExceptionOr<void> Internals::trigger_media_session_action(Bindings::MediaSessionAction action, GC::Ptr<JS::Object> details)
 {
-    auto converted = TRY(media_session_action_details(window(), action, details));
+    auto converted = TRY(media_session_action_details(window(), details));
     window().page().handle_media_session_action(action, converted.seek_offset, converted.seek_time, converted.fast_seek);
     return {};
 }
 
 WebIDL::ExceptionOr<void> Internals::trigger_now_playing_action_for_testing(Bindings::MediaSessionAction action, GC::Ptr<JS::Object> details)
 {
-    auto converted = TRY(media_session_action_details(window(), action, details));
+    auto converted = TRY(media_session_action_details(window(), details));
     window().page().client().page_did_trigger_now_playing_action_for_testing(action, converted.seek_offset, converted.seek_time, converted.fast_seek);
     return {};
 }

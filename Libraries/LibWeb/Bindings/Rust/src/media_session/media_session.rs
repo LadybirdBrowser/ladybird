@@ -1,0 +1,304 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! MediaSession, https://w3c.github.io/mediasession/#mediasession
+
+use core::cell::Cell;
+use core::ffi::c_void;
+
+use libjs_rust::api::{GcRefCell, Trace, Vm};
+
+use crate::bindings::callback::CallbackFunction;
+use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, implementation_of};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::media_session::media_metadata::MediaMetadata;
+
+unsafe extern "C" {
+    /// Tells the active media session tracker of the page of the Window that a media session of it changed.
+    fn web_media_session_state_changed(window: *mut c_void);
+
+    /// The current monotonic time, in nanoseconds.
+    fn web_media_session_monotonic_now() -> i64;
+}
+
+// https://w3c.github.io/mediasession/#enumdef-mediasessionplaybackstate
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MediaSessionPlaybackState {
+    None,
+    Paused,
+    Playing,
+}
+
+// https://w3c.github.io/mediasession/#enumdef-mediasessionaction
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MediaSessionAction {
+    Play,
+    Pause,
+    Seekbackward,
+    Seekforward,
+    Previoustrack,
+    Nexttrack,
+    Skipad,
+    Stop,
+    Seekto,
+    Togglemicrophone,
+    Togglecamera,
+    Togglescreenshare,
+    Hangup,
+    Previousslide,
+    Nextslide,
+    Enterpictureinpicture,
+    Voiceactivity,
+}
+
+// https://w3c.github.io/mediasession/#dictdef-mediapositionstate
+pub(crate) struct MediaPositionState {
+    pub(crate) duration: Option<f64>,
+    pub(crate) playback_rate: Option<f64>,
+    pub(crate) position: Option<f64>,
+}
+
+// https://w3c.github.io/mediasession/#position-state
+#[derive(Clone, Copy)]
+struct PositionState {
+    duration: f64,
+    playback_rate: f64,
+    position: f64,
+    // https://w3c.github.io/mediasession/#last-position-updated-time
+    last_position_updated_time: i64,
+}
+
+#[derive(Trace)]
+struct ActionHandler {
+    #[gc(untraced)]
+    action: MediaSessionAction,
+    handler: CallbackFunction,
+}
+
+// https://w3c.github.io/mediasession/#mediasession
+#[derive(Trace)]
+pub(crate) struct MediaSession {
+    window: CppCell,
+    metadata: GcRefCell<Option<Ref<MediaMetadata>>>,
+    #[gc(untraced)]
+    playback_state: Cell<MediaSessionPlaybackState>,
+    // https://w3c.github.io/mediasession/#supported-media-session-actions
+    action_handlers: GcRefCell<Vec<ActionHandler>>,
+    #[gc(untraced)]
+    position_state: Cell<Option<PositionState>>,
+}
+
+impl Wrappable for MediaSession {}
+
+impl MediaSession {
+    pub(crate) fn state_changed(&self) {
+        // SAFETY: The cell keeps the Window alive.
+        unsafe { web_media_session_state_changed(self.window.as_ptr()) };
+    }
+
+    // https://w3c.github.io/mediasession/#dom-mediasession-metadata
+    pub(crate) fn metadata(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<MediaMetadata>>> {
+        Ok(*self.metadata.borrow())
+    }
+
+    pub(crate) fn set_metadata(&self, cx: &mut CallContext, value: Option<Ref<MediaMetadata>>) -> WebIdlResult<()> {
+        let vm = cx.vm();
+
+        // 1. If the MediaSession's metadata is not null, set its media session to null.
+        if let Some(metadata) = *self.metadata.borrow() {
+            metadata.set_media_session(vm, None);
+        }
+
+        // 2. Set the MediaSession's metadata to value.
+        *self.metadata.borrow_mut(vm) = value;
+
+        // 3. If the MediaSession's metadata is not null, set its media session to the current MediaSession.
+        if let Some(metadata) = value {
+            metadata.set_media_session(vm, Some(implementation_of::<MediaSession>(vm.this_value().as_object())));
+        }
+
+        // 4. In parallel, run the update metadata algorithm.
+        self.state_changed();
+        Ok(())
+    }
+
+    // https://w3c.github.io/mediasession/#dom-mediasession-playbackstate
+    pub(crate) fn playback_state(&self, _: &mut CallContext) -> WebIdlResult<MediaSessionPlaybackState> {
+        Ok(self.playback_state.get())
+    }
+
+    pub(crate) fn set_playback_state(&self, _: &mut CallContext, value: MediaSessionPlaybackState) -> WebIdlResult<()> {
+        // On setting, the user agent MUST set the IDL attribute to the new value if it is a valid
+        // MediaSessionPlaybackState value.
+        self.playback_state.set(value);
+
+        // Setting playbackState may cause the actual playback state to change and run the media session actions
+        // update algorithm.
+        self.state_changed();
+        Ok(())
+    }
+
+    // https://w3c.github.io/mediasession/#update-action-handler-algorithm
+    pub(crate) fn set_action_handler(
+        &self,
+        cx: &mut CallContext,
+        action: MediaSessionAction,
+        handler: Option<CallbackFunction>,
+    ) -> WebIdlResult<()> {
+        let mut action_handlers = self.action_handlers.borrow_mut(cx.vm());
+
+        // 1. If handler is null, remove action from the supported media session actions for MediaSession
+        //    and abort these steps.
+        let Some(handler) = handler else {
+            action_handlers.retain(|entry| entry.action != action);
+            drop(action_handlers);
+            self.state_changed();
+            return Ok(());
+        };
+
+        // 2. Add action to the supported media session actions for MediaSession and associate to it the handler.
+        match action_handlers.iter_mut().find(|entry| entry.action == action) {
+            Some(entry) => entry.handler = handler,
+            None => action_handlers.push(ActionHandler { action, handler }),
+        }
+        drop(action_handlers);
+
+        self.state_changed();
+        Ok(())
+    }
+
+    // https://w3c.github.io/mediasession/#dom-mediasession-setpositionstate
+    pub(crate) fn set_position_state(&self, _: &mut CallContext, state: MediaPositionState) -> WebIdlResult<()> {
+        // 1. If state is an empty dictionary, clear the position state and abort these steps.
+        if state.duration.is_none() && state.position.is_none() && state.playback_rate.is_none() {
+            self.position_state.set(None);
+            self.state_changed();
+            return Ok(());
+        }
+
+        // 2. If state's duration is not present, throw a TypeError.
+        let Some(duration) = state.duration else {
+            return Err(Exception::type_error("Position state requires a duration"));
+        };
+
+        // 3. If state's duration is negative or NaN, throw a TypeError.
+        if duration < 0.0 || duration.is_nan() {
+            return Err(Exception::type_error(
+                "Position state duration must be non-negative and not NaN",
+            ));
+        }
+
+        // 4. If state's position is not present, set it to zero.
+        let position = state.position.unwrap_or(0.0);
+
+        // 5. If state's position is negative or greater than duration, throw a TypeError.
+        if position < 0.0 || position > duration {
+            return Err(Exception::type_error("Position must be between zero and duration"));
+        }
+
+        // 6. If state's playbackRate is not present, set it to 1.0.
+        let playback_rate = state.playback_rate.unwrap_or(1.0);
+
+        // 7. If state's playbackRate is zero, throw a TypeError.
+        if playback_rate == 0.0 {
+            return Err(Exception::type_error("Position state playback rate must be nonzero"));
+        }
+
+        // 8. Update the position state and last position updated time.
+        // SAFETY: The function has no preconditions.
+        let last_position_updated_time = unsafe { web_media_session_monotonic_now() };
+        self.position_state.set(Some(PositionState {
+            duration,
+            playback_rate,
+            position,
+            last_position_updated_time,
+        }));
+        self.state_changed();
+        Ok(())
+    }
+}
+
+/// A new MediaSession of the Window.
+///
+/// # Safety
+///
+/// `window` must be a live Window.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_media_session_create(vm: &Vm, window: *mut c_void) -> *mut c_void {
+    // SAFETY: The caller passes a live Window.
+    let window = unsafe { CppCell::from_raw(window) };
+    cell_into_abi(allocate(vm, |_| MediaSession {
+        window,
+        metadata: GcRefCell::new(None),
+        playback_state: Cell::new(MediaSessionPlaybackState::None),
+        action_handlers: GcRefCell::new(Vec::new()),
+        position_state: Cell::new(None),
+    }))
+}
+
+/// The metadata of the MediaSession that `session` is, or null.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_media_session_metadata(session: &InterfaceCell) -> *mut c_void {
+    match *session.implementation::<MediaSession>().metadata.borrow() {
+        Some(metadata) => cell_into_abi(metadata),
+        None => core::ptr::null_mut(),
+    }
+}
+
+/// The declared playback state of the MediaSession that `session` is.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_media_session_playback_state(session: &InterfaceCell) -> MediaSessionPlaybackState {
+    session.implementation::<MediaSession>().playback_state.get()
+}
+
+/// Whether the MediaSession that `session` is has a position state, which goes to the out-parameters if so.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_media_session_position_state(
+    session: &InterfaceCell,
+    duration: &mut f64,
+    playback_rate: &mut f64,
+    position: &mut f64,
+    last_position_updated_time: &mut i64,
+) -> bool {
+    let Some(state) = session.implementation::<MediaSession>().position_state.get() else {
+        return false;
+    };
+    *duration = state.duration;
+    *playback_rate = state.playback_rate;
+    *position = state.position;
+    *last_position_updated_time = state.last_position_updated_time;
+    true
+}
+
+/// The WebIDL::CallbackType of the handler of the action in the MediaSession that `session` is, or null.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_media_session_action_handler(
+    session: &InterfaceCell,
+    action: MediaSessionAction,
+) -> *mut c_void {
+    session
+        .implementation::<MediaSession>()
+        .action_handlers
+        .borrow()
+        .iter()
+        .find(|entry| entry.action == action)
+        .map_or(core::ptr::null_mut(), |entry| entry.handler.as_ptr())
+}
+
+/// The supported media session actions of the MediaSession that `session` is, as a mask of the bits that the actions
+/// are the indices of.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_media_session_supported_actions(session: &InterfaceCell) -> u32 {
+    session
+        .implementation::<MediaSession>()
+        .action_handlers
+        .borrow()
+        .iter()
+        .fold(0, |mask, entry| mask | (1 << entry.action as u32))
+}

@@ -6,49 +6,30 @@
 
 #pragma once
 
-#include <AK/HashMap.h>
 #include <AK/Optional.h>
-#include <AK/Time.h>
+#include <AK/Vector.h>
 #include <LibWeb/Bindings/MediaSession.h>
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/MediaSession/MediaSessionState.h>
 
 namespace Web::MediaSession {
 
 // https://w3c.github.io/mediasession/#mediasession
-class MediaSession final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(MediaSession, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(MediaSession);
+// MediaSession is implemented in Bindings/Rust/src/media_session/media_session.rs.
+class MediaSession final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(MediaSession, media_session)
 
 public:
-    static GC::Ref<MediaSession> create(HTML::Window&);
-    virtual ~MediaSession() override = default;
+    [[nodiscard]] static GC::Ref<MediaSession> create(HTML::Window&);
 
-    GC::Ptr<MediaMetadata> metadata() const { return m_metadata; }
-    void set_metadata(GC::Ptr<MediaMetadata>);
-
-    Bindings::MediaSessionPlaybackState playback_state() const { return m_playback_state; }
-    void set_playback_state(Bindings::MediaSessionPlaybackState);
-
-    void set_action_handler(Bindings::MediaSessionAction, GC::Ptr<WebIDL::CallbackType>);
-    WebIDL::ExceptionOr<void> set_position_state(Bindings::MediaPositionState);
-
-    Optional<MediaSessionPositionState> const& position_state() const { return m_position_state; }
-    auto const& action_handlers() const { return m_action_handlers; }
-    void state_changed();
-
-private:
-    explicit MediaSession(HTML::Window&);
-    virtual void visit_edges(GC::Cell::Visitor&) override;
-
-    GC::Ref<HTML::Window> m_window;
-    GC::Ptr<MediaMetadata> m_metadata;
-    Bindings::MediaSessionPlaybackState m_playback_state { Bindings::MediaSessionPlaybackState::None };
-    HashMap<Bindings::MediaSessionAction, GC::Ptr<WebIDL::CallbackType>> m_action_handlers;
-
-    Optional<MediaSessionPositionState> m_position_state;
+    GC::Ptr<MediaMetadata> metadata() const;
+    Bindings::MediaSessionPlaybackState playback_state() const;
+    Optional<MediaSessionPositionState> position_state() const;
+    // The handler of the action in the supported media session actions, if any.
+    GC::Ptr<WebIDL::CallbackType> action_handler(Bindings::MediaSessionAction) const;
+    // The actions of the supported media session actions.
+    Vector<Bindings::MediaSessionAction> supported_actions() const;
 };
 
 }
