@@ -1472,6 +1472,11 @@ void TabBar::paintEvent(QPaintEvent*)
                 // NB: Round up, so the image covers all of the fade at a fractional pixel ratio. It is clipped to it.
                 QImage fade_image(QSize(ceil(fade_rect.width() * device_pixel_ratio), ceil(fade_rect.height() * device_pixel_ratio)), QImage::Format_ARGB32_Premultiplied);
                 fade_image.setDevicePixelRatio(device_pixel_ratio);
+                // NB: An image takes Qt's default DPI, which can differ from this tab bar's, and a painter lays static
+                //     text out again for a font of another DPI. Give the image this tab bar's DPI, or the glyphs of the
+                //     fading end land at other places than those of the rest of the title.
+                fade_image.setDotsPerMeterX(qRound(logicalDpiX() / 0.0254));
+                fade_image.setDotsPerMeterY(qRound(logicalDpiY() / 0.0254));
                 fade_image.fill(Qt::transparent);
                 {
                     QPainter fade_painter(&fade_image);
