@@ -14,7 +14,7 @@
 
 namespace IPC {
 
-// A Mach port name and its disposition on Apple, and a descriptor elsewhere.
+// A Mach port name and its disposition on Apple, a handle and its Attachment::Kind on Windows, and a descriptor elsewhere.
 struct RawAttachment {
     int value;
     u32 disposition;

@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Memory::{
     UnmapViewOfFile,
 };
 
-use crate::windows_descriptor::{OwnedDescriptor, descriptor_of_handle, handle_of};
+use crate::windows_descriptor::{DescriptorKind, OwnedDescriptor, descriptor_of_handle, handle_of};
 
 struct View(MEMORY_MAPPED_VIEW_ADDRESS);
 
@@ -53,7 +53,7 @@ pub(crate) fn copy_payload_to_section(payload: &[u8]) -> io::Result<OwnedDescrip
     if handle.is_null() {
         return Err(io::Error::last_os_error());
     }
-    let section = unsafe { OwnedDescriptor::from_raw(descriptor_of_handle(handle)) };
+    let section = unsafe { OwnedDescriptor::from_raw(descriptor_of_handle(handle), DescriptorKind::Handle) };
     if !payload.is_empty() {
         let view = View::map(&section, FILE_MAP_WRITE, payload.len())?;
         unsafe { std::ptr::copy_nonoverlapping(payload.as_ptr(), view.as_ptr(), payload.len()) };

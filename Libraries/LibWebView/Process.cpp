@@ -437,7 +437,7 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
 
     process = TRY(Core::Process::spawn(spawn_options));
 
-    auto transport = TRY(IPC::Transport::adopt_fd(to_fd(channel[0].release())));
+    auto transport = TRY(IPC::Transport::adopt_pipe(move(channel[0])));
 
     // A helper in a sandbox may be kept from opening anything by name, and then the broker opens what its sandbox
     // lets it read.
@@ -460,7 +460,7 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
 
     process = TRY(Core::Process::spawn(spawn_options));
 
-    auto transport = TRY(IPC::Transport::adopt_fd(sockets[0].release()));
+    auto transport = TRY(IPC::Transport::adopt_socket(move(sockets[0])));
 #endif
 
     if (capture_output) {

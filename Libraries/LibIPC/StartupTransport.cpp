@@ -57,7 +57,7 @@ ErrorOr<int> take_over_startup_descriptor()
 ErrorOr<NonnullOwnPtr<Transport>> take_over_startup_transport(StringView)
 {
 #    if defined(AK_OS_WINDOWS)
-    return Transport::adopt_fd(TRY(take_over_startup_descriptor()));
+    return Transport::adopt_pipe(Core::Handle::adopt(to_handle(TRY(take_over_startup_descriptor())), Core::Handle::IO::Overlapped));
 #    else
     auto socket = TRY(Core::take_over_socket_from_system_server("ipc"));
     return Transport::from_socket(move(socket));

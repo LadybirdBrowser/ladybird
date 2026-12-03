@@ -8,12 +8,9 @@
 #include <LibIPC/RustHandleBroker.h>
 #include <LibIPC/StartupTransport.h>
 
-bool ipc_handle_broker_park(u64 channel, int const* descriptors, size_t count, u64* token)
+bool ipc_handle_broker_park(u64 channel, IPC::RawAttachment const* raw_attachments, size_t count, u64* token)
 {
-    Vector<IPC::Attachment> attachments;
-    attachments.ensure_capacity(count);
-    for (size_t i = 0; i < count; ++i)
-        attachments.unchecked_append(IPC::Attachment::from_fd(descriptors[i]));
+    auto attachments = IPC::adopt_raw_attachments({ raw_attachments, count });
 
     auto parked = IPC::HandleBroker::the().park(channel, move(attachments));
     if (parked.is_error()) {
@@ -24,13 +21,14 @@ bool ipc_handle_broker_park(u64 channel, int const* descriptors, size_t count, u
     return true;
 }
 
-bool ipc_handle_broker_redeem(u64 token, size_t expected_count, int* descriptors)
+bool ipc_handle_broker_redeem(u64 token, size_t expected_count, IPC::RawAttachment* raw_attachments)
 {
     auto attachments = IPC::HandleBroker::the().redeem(token);
     if (attachments.is_error() || attachments.value().size() != expected_count)
         return false;
+    auto raw = IPC::release_raw_attachments(attachments.release_value());
     for (size_t i = 0; i < expected_count; ++i)
-        descriptors[i] = attachments.value()[i].to_fd();
+        raw_attachments[i] = raw[i];
     return true;
 }
 

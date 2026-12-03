@@ -822,7 +822,7 @@ impl RasterHost {
         #[cfg(unix)]
         let descriptor = std::os::fd::IntoRawFd::into_raw_fd(file.0);
         #[cfg(windows)]
-        let descriptor = file.0.into_raw();
+        let (descriptor, _) = file.0.into_raw();
         let mut data = std::ptr::null_mut();
         let mut mapped_size = 0;
         // SAFETY: The host outlives this, and takes the descriptor over.

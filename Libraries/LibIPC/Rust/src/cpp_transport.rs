@@ -106,18 +106,22 @@ pub unsafe extern "C" fn ipc_transport_create_from_socket(
 
 /// # Safety
 ///
-/// The caller must hand over two descriptors, each open or -1.
+/// The caller must hand over two descriptors, each open or -1, the first of the kind it names.
 #[cfg(windows)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ipc_transport_create_from_handle(
     handle: c_int,
+    handle_kind: u32,
     read_notification_pipe: c_int,
     unprocessed_bytes: ak::Span<'_, u8>,
 ) -> *mut RustTransport {
-    use crate::transport_windows::{OwnedDescriptor, PipeHandle};
+    use crate::transport_windows::{DescriptorKind, OwnedDescriptor, PipeHandle};
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
 
-    let descriptor = (handle != -1).then(|| unsafe { OwnedDescriptor::from_raw(handle) });
+    let Some(kind) = DescriptorKind::from_raw(handle_kind) else {
+        return core::ptr::null_mut();
+    };
+    let descriptor = (handle != -1).then(|| unsafe { OwnedDescriptor::from_raw(handle, kind) });
     let read_notification_pipe = (read_notification_pipe != -1)
         .then(|| unsafe { OwnedHandle::from_raw_handle(read_notification_pipe as isize as *mut c_void) });
     let (Some(descriptor), Some(read_notification_pipe)) = (descriptor, read_notification_pipe) else {
@@ -407,7 +411,8 @@ pub struct RustBlockingChannel(crate::transport_windows::BlockingChannel);
 #[cfg(windows)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ipc_blocking_channel_create(descriptor: c_int) -> *mut RustBlockingChannel {
-    let descriptor = unsafe { crate::transport_windows::OwnedDescriptor::from_raw(descriptor) };
+    use crate::transport_windows::{DescriptorKind, OwnedDescriptor};
+    let descriptor = unsafe { OwnedDescriptor::from_raw(descriptor, DescriptorKind::OverlappedHandle) };
     match crate::transport_windows::BlockingChannel::new(descriptor) {
         Ok(channel) => Box::into_raw(Box::new(RustBlockingChannel(channel))),
         Err(error) => {
@@ -454,15 +459,17 @@ pub unsafe extern "C" fn ipc_blocking_channel_exchange(
 pub unsafe extern "C" fn ipc_transport_release_handle_for_transfer(
     transport: &RustTransport,
     context: *mut c_void,
-    on_released: unsafe extern "C" fn(*mut c_void, c_int, ak::Span<'_, u8>),
+    on_released: unsafe extern "C" fn(*mut c_void, c_int, u32, ak::Span<'_, u8>),
 ) -> bool {
     let Ok(handle) = transport.0.release_for_transfer() else {
         return false;
     };
+    let (descriptor, kind) = handle.descriptor.into_raw();
     unsafe {
         on_released(
             context,
-            handle.descriptor.into_raw(),
+            descriptor,
+            kind as u32,
             ak::Span::new(&handle.unprocessed_bytes),
         );
     }

@@ -25,7 +25,7 @@ namespace IPC {
 static NeverDestroyed<Mutex> s_installed_broker_mutex;
 static NeverDestroyed<OwnPtr<HandleBroker>> s_installed_broker;
 
-static constexpr size_t MAX_HANDLE_BROKER_MESSAGE_SIZE = sizeof(HandleBrokerOperation) + sizeof(HandleBrokerToken) + sizeof(HandleBrokerChannel) + sizeof(u32) + MAX_MESSAGE_FD_COUNT_WITH_SHARED_MEMORY * sizeof(u64) + sizeof(HandleBroker::Pipe) + sizeof(u32) + MAX_HANDLE_BROKER_PATH_SIZE + sizeof(Core::AccessBroker::File);
+static constexpr size_t MAX_HANDLE_BROKER_MESSAGE_SIZE = sizeof(HandleBrokerOperation) + sizeof(HandleBrokerToken) + sizeof(HandleBrokerChannel) + sizeof(u32) + MAX_MESSAGE_FD_COUNT_WITH_SHARED_MEMORY * (sizeof(u64) + sizeof(u32)) + sizeof(HandleBroker::Pipe) + sizeof(u32) + MAX_HANDLE_BROKER_PATH_SIZE + sizeof(Core::AccessBroker::File);
 static_assert(MAX_HANDLE_BROKER_MESSAGE_SIZE <= MAX_INLINE_PAYLOAD_SIZE_ON_WINDOWS);
 
 HandleBroker& HandleBroker::the()
@@ -43,25 +43,32 @@ void HandleBroker::install(NonnullOwnPtr<HandleBroker> broker)
     *s_installed_broker = move(broker);
 }
 
-static ErrorOr<void> encode_handle_values(Encoder& encoder, Vector<u64> const& handle_values)
+static ErrorOr<void> encode_handles(Encoder& encoder, Vector<HandleBrokerHandle> const& handles)
 {
-    TRY(encoder.encode(static_cast<u32>(handle_values.size())));
-    for (auto value : handle_values)
-        TRY(encoder.encode(value));
+    TRY(encoder.encode(static_cast<u32>(handles.size())));
+    for (auto const& handle : handles) {
+        TRY(encoder.encode(handle.value));
+        TRY(encoder.encode(to_underlying(handle.kind)));
+    }
     return {};
 }
 
-static ErrorOr<Vector<u64>> decode_handle_values(Decoder& decoder)
+static ErrorOr<Vector<HandleBrokerHandle>> decode_handles(Decoder& decoder)
 {
     auto count = TRY(decoder.decode<u32>());
     if (count > MAX_MESSAGE_FD_COUNT_WITH_SHARED_MEMORY)
         return Error::from_string_literal("Handle broker message names too many handles");
 
-    Vector<u64> handle_values;
-    TRY(handle_values.try_ensure_capacity(count));
-    for (u32 i = 0; i < count; ++i)
-        handle_values.unchecked_append(TRY(decoder.decode<u64>()));
-    return handle_values;
+    Vector<HandleBrokerHandle> handles;
+    TRY(handles.try_ensure_capacity(count));
+    for (u32 i = 0; i < count; ++i) {
+        auto value = TRY(decoder.decode<u64>());
+        auto kind = TRY(decoder.decode<u32>());
+        if (kind > to_underlying(Attachment::Kind::OverlappedHandle))
+            return Error::from_string_literal("Handle broker message names a handle of an unknown kind");
+        handles.unchecked_append({ value, static_cast<Attachment::Kind>(kind) });
+    }
+    return handles;
 }
 
 static ErrorOr<HandleBrokerOperation> decode_operation(Decoder& decoder)
@@ -94,7 +101,7 @@ ErrorOr<void> encode(Encoder& encoder, HandleBrokerRequest const& request)
     TRY(encoder.encode(to_underlying(request.operation)));
     TRY(encoder.encode(request.token));
     TRY(encoder.encode(request.channel));
-    TRY(encode_handle_values(encoder, request.handle_values));
+    TRY(encode_handles(encoder, request.handles));
     TRY(encoder.encode(to_underlying(request.pipe)));
     TRY(encoder.encode(request.path));
     return encoder.encode(to_underlying(request.file));
@@ -107,7 +114,7 @@ ErrorOr<HandleBrokerRequest> decode(Decoder& decoder)
     request.operation = TRY(decode_operation(decoder));
     request.token = TRY(decoder.decode<HandleBrokerToken>());
     request.channel = TRY(decoder.decode<HandleBrokerChannel>());
-    request.handle_values = TRY(decode_handle_values(decoder));
+    request.handles = TRY(decode_handles(decoder));
     request.pipe = TRY(decode_pipe(decoder));
     request.path = TRY(decoder.decode<ByteString>());
     if (request.path.length() > MAX_HANDLE_BROKER_PATH_SIZE)
@@ -122,7 +129,7 @@ ErrorOr<void> encode(Encoder& encoder, HandleBrokerResponse const& response)
     TRY(encoder.encode(to_underlying(response.operation)));
     TRY(encoder.encode(response.error));
     TRY(encoder.encode(response.token));
-    return encode_handle_values(encoder, response.handle_values);
+    return encode_handles(encoder, response.handles);
 }
 
 template<>
@@ -132,7 +139,7 @@ ErrorOr<HandleBrokerResponse> decode(Decoder& decoder)
     response.operation = TRY(decode_operation(decoder));
     response.error = TRY(decoder.decode<i32>());
     response.token = TRY(decoder.decode<HandleBrokerToken>());
-    response.handle_values = TRY(decode_handle_values(decoder));
+    response.handles = TRY(decode_handles(decoder));
     return response;
 }
 
@@ -223,9 +230,9 @@ ErrorOr<HandleBrokerToken> HandleBrokerClient::park(HandleBrokerChannel channel,
     HandleBrokerRequest request;
     request.operation = HandleBrokerOperation::Park;
     request.channel = channel;
-    TRY(request.handle_values.try_ensure_capacity(attachments.size()));
+    TRY(request.handles.try_ensure_capacity(attachments.size()));
     for (auto const& attachment : attachments)
-        request.handle_values.unchecked_append(static_cast<u64>(attachment.fd()));
+        request.handles.unchecked_append({ attachment.native(), attachment.kind() });
 
     // The attachments stay open until the response confirms that the Browser holds copies of them.
     auto response = TRY(exchange(request));
@@ -240,9 +247,9 @@ ErrorOr<Vector<Attachment>> HandleBrokerClient::redeem(HandleBrokerToken token)
     auto response = TRY(exchange(request));
 
     Vector<Attachment> attachments;
-    TRY(attachments.try_ensure_capacity(response.handle_values.size()));
-    for (auto value : response.handle_values)
-        attachments.unchecked_append(Attachment::from_fd(static_cast<int>(value)));
+    TRY(attachments.try_ensure_capacity(response.handles.size()));
+    for (auto const& handle : response.handles)
+        attachments.unchecked_append(TRY(Attachment::adopt_native(handle.value, to_underlying(handle.kind))));
     return attachments;
 }
 
@@ -276,23 +283,23 @@ ErrorOr<Array<Core::Handle, 2>> HandleBrokerClient::make_pipe(Pipe pipe)
     request.pipe = pipe;
     auto response = TRY(exchange(request));
 
-    if (response.handle_values.size() != 2) {
-        for (auto value : response.handle_values)
-            (void)adopt_handle_value(value);
+    if (response.handles.size() != 2) {
+        for (auto const& handle : response.handles)
+            (void)adopt_handle_value(handle.value);
         return Error::from_string_literal("The handle broker did not answer with the two ends of a pipe");
     }
     auto write_end_io = pipe == Pipe::Duplex ? Core::Handle::IO::Overlapped : Core::Handle::IO::Synchronous;
-    return Array<Core::Handle, 2> { adopt_handle_value(response.handle_values[0], Core::Handle::IO::Overlapped), adopt_handle_value(response.handle_values[1], write_end_io) };
+    return Array<Core::Handle, 2> { adopt_handle_value(response.handles[0].value, Core::Handle::IO::Overlapped), adopt_handle_value(response.handles[1].value, write_end_io) };
 }
 
 ErrorOr<Core::Handle> HandleBrokerClient::take_the_one_handle(HandleBrokerResponse const& response, Core::Handle::IO io)
 {
-    if (response.handle_values.size() != 1) {
-        for (auto value : response.handle_values)
-            (void)adopt_handle_value(value);
+    if (response.handles.size() != 1) {
+        for (auto const& handle : response.handles)
+            (void)adopt_handle_value(handle.value);
         return Error::from_string_literal("The handle broker did not answer with one handle");
     }
-    return adopt_handle_value(response.handle_values[0], io);
+    return adopt_handle_value(response.handles[0].value, io);
 }
 
 // The path as it reads from the root of a drive or a share. The Browser cannot tell where any other path starts, as that

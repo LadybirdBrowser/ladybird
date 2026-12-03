@@ -44,7 +44,7 @@ static NonnullOwnPtr<IPC::Transport> start_server()
 {
     auto handles = MUST(Core::System::duplex_pipe());
     rust_echo_server_serve(to_fd(handles[1].release()));
-    return MUST(IPC::Transport::adopt_fd(to_fd(handles[0].release())));
+    return MUST(IPC::Transport::adopt_pipe(move(handles[0])));
 }
 #else
 extern "C" void rust_echo_server_serve(int socket_fd);
@@ -226,7 +226,7 @@ TEST_CASE(cpp_decoder_accepts_unused_attachments)
     auto pipe = MUST(Core::System::pipe2(O_CLOEXEC));
     Queue<IPC::Attachment> attachments;
 #if defined(AK_OS_WINDOWS)
-    attachments.enqueue(IPC::Attachment::from_fd(to_fd(pipe[1].release())));
+    attachments.enqueue(IPC::Attachment::from_handle(move(pipe[1])));
 #else
     attachments.enqueue(IPC::Attachment::from_fd(pipe[1].release()));
 #endif

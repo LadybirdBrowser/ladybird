@@ -134,7 +134,16 @@ TransportHandle::TransportHandle(File file, ByteBuffer unprocessed_bytes, Vector
 
 ErrorOr<NonnullOwnPtr<Transport>> TransportHandle::create_transport() const
 {
+#    if defined(AK_OS_WINDOWS)
+    auto attachment = m_file.take_attachment();
+    if (attachment.is_socket())
+        return Transport::adopt_socket(attachment.release_socket(), move(m_unprocessed_bytes), move(m_unprocessed_attachments));
+    if (!m_unprocessed_attachments.is_empty())
+        return Error::from_string_literal("Transport: A Windows transport hands over no attachments");
+    return Transport::adopt_pipe(attachment.release_handle(), move(m_unprocessed_bytes));
+#    else
     return Transport::adopt_fd(m_file.take_fd(), move(m_unprocessed_bytes), move(m_unprocessed_attachments));
+#    endif
 }
 
 ErrorOr<TransportHandlePair> TransportHandle::create_pair()

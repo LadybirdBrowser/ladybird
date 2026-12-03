@@ -23,8 +23,8 @@ use crate::transport::{
     IncomingMessageObserver, IoThreadMembership, IoThreadState, MonotonicDeadline, OutgoingPayload, SharesIoThread,
     is_shared_io_thread, lock, release_unused_allocator_memory, start_shared_io_thread, wait_for,
 };
-pub use crate::windows_descriptor::OwnedDescriptor;
-use crate::windows_descriptor::{handle_of, is_socket, socket_of, start_winsock};
+pub use crate::windows_descriptor::{DescriptorKind, OwnedDescriptor};
+use crate::windows_descriptor::{handle_of, socket_of, start_winsock};
 use crate::windows_io::{
     CompletionPort, Event, OverlappedSlot, ReadStart, WaitPacket, WriteStart, cancel_and_wait, finished_transfer,
     is_end_of_stream, means_peer_hung_up, peek_available, read_available, select_socket_events, set_socket_nonblocking,
@@ -1019,7 +1019,7 @@ impl TransportWindows {
             descriptor,
             unprocessed_bytes,
         } = handle;
-        let is_socket = is_socket(descriptor.as_raw());
+        let is_socket = descriptor.is_socket();
         if is_socket {
             set_socket_nonblocking(socket_of(descriptor.as_raw()))?;
         }

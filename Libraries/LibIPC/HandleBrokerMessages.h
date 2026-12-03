@@ -33,11 +33,16 @@ enum class HandleBrokerOperation : u8 {
 static constexpr size_t MAX_HANDLE_BROKER_PATH_SIZE = 32767 * 3;
 
 // A handle is named by its value in the requester's process; the Browser copies it out of or into that process.
+struct HandleBrokerHandle {
+    u64 value { 0 };
+    Attachment::Kind kind { Attachment::Kind::Handle };
+};
+
 struct HandleBrokerRequest {
     HandleBrokerOperation operation { HandleBrokerOperation::Park };
     HandleBrokerToken token { 0 };
     HandleBrokerChannel channel { 0 };
-    Vector<u64> handle_values;
+    Vector<HandleBrokerHandle> handles;
     // The pipe that MakePipe makes.
     HandleBroker::Pipe pipe { HandleBroker::Pipe::Duplex };
     // What OpenFile opens, and what for.
@@ -50,7 +55,7 @@ struct HandleBrokerResponse {
     // An errno value, or zero.
     i32 error { 0 };
     HandleBrokerToken token { 0 };
-    Vector<u64> handle_values;
+    Vector<HandleBrokerHandle> handles;
 };
 
 template<>
