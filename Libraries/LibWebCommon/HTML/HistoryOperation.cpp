@@ -39,6 +39,8 @@ template<>
 ErrorOr<void> IPC::encode(Encoder& encoder, Web::ReloadHistoryOperationParameters const& parameters)
 {
     TRY(encoder.encode(parameters.navigable_id));
+    TRY(encoder.encode(parameters.entry));
+    TRY(encoder.encode(parameters.navigation_api_state));
     TRY(encoder.encode(parameters.user_involvement));
     return {};
 }
@@ -48,6 +50,8 @@ ErrorOr<Web::ReloadHistoryOperationParameters> IPC::decode(Decoder& decoder)
 {
     return Web::ReloadHistoryOperationParameters {
         .navigable_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
+        .entry = TRY(decoder.decode<Web::HTML::SessionHistoryEntryIdentity>()),
+        .navigation_api_state = TRY(decoder.decode<Optional<Web::HTML::StorageSerializationRecord>>()),
         .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
     };
 }

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const page = await server.createEcho("GET", `/navigation-reload-state-${uniqueID()}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>
+                parent.postMessage(String(navigation.currentEntry.getState()), "*");
+                addEventListener("message", () => navigation.reload({ state: "reloaded" }));
+            <\/script>`,
+        });
+
+        const frame = document.createElement("iframe");
+        const nextMessage = () => new Promise(resolve => {
+            addEventListener("message", function listener(event) {
+                if (event.source !== frame.contentWindow)
+                    return;
+                removeEventListener("message", listener);
+                resolve(event.data);
+            });
+        });
+
+        let message = nextMessage();
+        frame.src = page;
+        document.body.append(frame);
+        println(`State before the reload: ${await message}`);
+
+        message = nextMessage();
+        frame.contentWindow.postMessage("reload", "*");
+        println(`State after the reload: ${await message}`);
+    });
+</script>
