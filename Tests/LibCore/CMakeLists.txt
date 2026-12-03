@@ -7,6 +7,7 @@ set(TEST_SOURCES
     TestLibCoreDirectory.cpp
     TestLibCoreEventLoop.cpp
     TestLibCoreGeolocationAuthorization.cpp
+    TestLibCoreHandle.cpp
     TestLibCoreImmutableBytes.cpp
     TestLibCoreMappedFile.cpp
     TestLibCoreMimeType.cpp
