@@ -1146,8 +1146,9 @@ static void publish_element_selector_features(StyleEngine& style_engine, DOM::El
     auto& custom_states = publication.custom_states();
     auto custom_states_before = custom_states.size();
     if (auto states = element.custom_state_set()) {
-        for (auto const& state : states->states())
+        states->for_each_state([&](Utf16FlyString const& state) {
             custom_states.append(style_engine.intern_atom(state).value());
+        });
     }
     auto custom_state_count = custom_states.size() - custom_states_before;
     // NB: Reading the attribute list also writes a style attribute whose declarations changed since, so that the
@@ -1988,8 +1989,9 @@ void record_element_custom_states_changed(DOM::Element& element)
 
     Vector<StyleAtomID> atoms;
     if (auto states = element.custom_state_set()) {
-        for (auto const& state : states->states())
+        states->for_each_state([&](Utf16FlyString const& state) {
             atoms.append(style_engine->intern_atom(state));
+        });
     }
     StyleEngineFFI::style_engine_set_element_custom_states(style_engine->host(), element.style_node_id(), atoms);
 }
