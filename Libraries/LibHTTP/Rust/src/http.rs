@@ -139,3 +139,27 @@ pub fn normalize_header_value(potential_value: &[u8]) -> &[u8] {
         .map_or(start, |position| position + 1);
     potential_value.get(start..end).unwrap_or_default()
 }
+
+// https://fetch.spec.whatwg.org/#concept-method
+pub fn is_method(method: &[u8]) -> bool {
+    // A method is a byte sequence that matches the method token production.
+    !method.is_empty() && method.iter().all(|&byte| is_http_token_code_point(byte))
+}
+
+// https://fetch.spec.whatwg.org/#forbidden-method
+pub fn is_forbidden_method(method: &[u8]) -> bool {
+    // A forbidden method is a method that is a byte-case-insensitive match for `CONNECT`, `TRACE`, or `TRACK`.
+    [b"CONNECT".as_slice(), b"TRACE", b"TRACK"]
+        .iter()
+        .any(|forbidden_method| method.eq_ignore_ascii_case(forbidden_method))
+}
+
+// https://fetch.spec.whatwg.org/#concept-method-normalize
+pub fn normalize_method(method: &[u8]) -> &[u8] {
+    // To normalize a method, if it is a byte-case-insensitive match for `DELETE`, `GET`, `HEAD`, `OPTIONS`, `POST`,
+    // or `PUT`, byte-uppercase it.
+    [b"DELETE".as_slice(), b"GET", b"HEAD", b"OPTIONS", b"POST", b"PUT"]
+        .into_iter()
+        .find(|normalized_method| method.eq_ignore_ascii_case(normalized_method))
+        .unwrap_or(method)
+}

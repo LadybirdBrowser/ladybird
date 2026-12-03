@@ -544,7 +544,6 @@ class PerformanceEventTiming;
 
 namespace Web::Fetch {
 
-class BodyMixin;
 class Headers;
 class Request;
 class Response;

@@ -41,6 +41,12 @@ impl UsvString {
         Self(Utf16String::from_ascii(string))
     }
 
+    /// The string, which is ASCII, such as the serialization of a URL.
+    pub(crate) fn from_ascii_string(string: Utf16String) -> Self {
+        debug_assert!(matches!(string.as_units(), Utf16StringUnits::Ascii(_)));
+        Self(string)
+    }
+
     pub(crate) fn units(&self) -> Utf16StringUnits<'_> {
         self.0.as_units()
     }

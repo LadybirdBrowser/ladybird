@@ -361,7 +361,7 @@ def rust_numeric_literal(literal: Optional[str], idl_type_name: str) -> Optional
 
 def rust_string_literal(default_value: Optional[str], idl_type_name: str, what: str) -> Optional[str]:
     """The Rust expression of a string of the IDL, if the default value is one, as a value of the string type."""
-    if idl_type_name not in STRING_TYPES or idl_type_name == "ByteString":
+    if idl_type_name not in STRING_TYPES:
         return None
     if default_value is None or not default_value.startswith('"'):
         return None
@@ -370,6 +370,8 @@ def rust_string_literal(default_value: Optional[str], idl_type_name: str, what: 
         raise UnsupportedByRustBindings(f"{what} has the default value {default_value}")
     if idl_type_name == "USVString":
         return f'UsvString::from_ascii(b"{string}")'
+    if idl_type_name == "ByteString":
+        return f'ByteString::from_bytes(b"{string}".to_vec())'
     return f'Utf16String::from_ascii(b"{string}")'
 
 

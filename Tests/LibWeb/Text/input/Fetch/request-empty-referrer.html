@@ -1,0 +1,8 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const request = new Request("https://example.com/", { referrer: "" });
+        println(`Empty referrer: ${JSON.stringify(request.referrer)}`);
+    });
+</script>

@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2022-2023, Linus Groh <linusg@serenityos.org>
  * Copyright (c) 2024, Jamie Mansfield <jmansfield@cadixdev.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
@@ -8,6 +9,8 @@
 #include <AK/GenericLexer.h>
 #include <AK/TypeCasts.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibHTTP/HTTP.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibJS/HostClassBuilder.h>
@@ -20,6 +23,7 @@
 #include <LibWeb/DOMURL/URLSearchParams.h>
 #include <LibWeb/Fetch/Body.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
+#include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/FileAPI/File.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
@@ -32,17 +36,23 @@
 
 namespace Web::Fetch {
 
-extern "C" void* web_rust_body_text_stream(JSVM*, void* realm, void* stream);
+extern "C" {
+// Called by Bindings/Rust/src/fetch/body.rs.
+void web_fetch_consume_body(WebIDL::Promise*, Infrastructure::Body*, u8 type, Infrastructure::Request*, Infrastructure::ResponseView*);
+Streams::ReadableStream* web_fetch_body_stream(Infrastructure::Body*);
+}
 
 // convertBytesToJSValue is an algorithm that takes a byte sequence and returns a JavaScript value or throws an exception
 using ConvertBytesToJSValueCallback = GC::Ref<GC::Function<WebIDL::ExceptionOr<JS::Value>(ByteBuffer bytes)>>;
 
 // https://fetch.spec.whatwg.org/#concept-body-consume-body
-static void consume_body(BodyMixin const& object, GC::Ref<WebIDL::Promise> promise, ConvertBytesToJSValueCallback convert_bytes_to_js_value)
+static void consume_body(GC::Ref<WebIDL::Promise> promise, GC::Ptr<Infrastructure::Body> body, ConvertBytesToJSValueCallback convert_bytes_to_js_value)
 {
     auto& realm = WebIDL::promise_realm(*promise);
     // 1. If object is unusable, then return a promise rejected with a TypeError.
-    if (object.is_unusable()) {
+    // NB: An object including the Body interface mixin is said to be unusable if its body is non-null and its body’s
+    //     stream is disturbed or locked.
+    if (body && (body->stream()->is_disturbed() || body->stream()->is_locked())) {
         WebIDL::reject_promise(promise, JS::TypeError::create(realm, "Body is unusable"sv));
         return;
     }
@@ -79,7 +89,6 @@ static void consume_body(BodyMixin const& object, GC::Ref<WebIDL::Promise> promi
     });
 
     // 5. If object’s body is null, then run successSteps with an empty byte sequence.
-    auto const& body = object.body_impl();
     if (!body) {
         success_steps->function()(ByteBuffer {});
     }
@@ -89,147 +98,122 @@ static void consume_body(BodyMixin const& object, GC::Ref<WebIDL::Promise> promi
     }
 }
 
-BodyMixin::~BodyMixin() = default;
-
-// https://fetch.spec.whatwg.org/#body-unusable
-bool BodyMixin::is_unusable() const
+// https://fetch.spec.whatwg.org/#concept-body-mime-type
+static Optional<MimeSniff::MimeType> mime_type_of(RefPtr<Infrastructure::Request> const& request, GC::Ptr<Infrastructure::ResponseView> response)
 {
-    // An object including the Body interface mixin is said to be unusable if its body is non-null and its body’s stream is disturbed or locked.
-    auto const& body = body_impl();
-    return body && (body->stream()->is_disturbed() || body->stream()->is_locked());
+    // Objects including the Body interface mixin need to define an associated MIME type algorithm which takes no arguments and returns failure or a MIME type.
+    // A Request object’s MIME type is to return the result of extracting a MIME type from its request’s header list.
+    if (request)
+        return Infrastructure::extract_mime_type(request->header_list());
+    // A Response object’s MIME type is to return the result of extracting a MIME type from its response’s header list.
+    return Infrastructure::extract_mime_type(response->header_list());
 }
 
-// https://fetch.spec.whatwg.org/#dom-body-body
-GC::Ptr<Streams::ReadableStream> BodyMixin::body() const
-{
-    // The body getter steps are to return null if this’s body is null; otherwise this’s body’s stream.
-    auto const& body = body_impl();
-    return body ? body->stream().ptr() : nullptr;
-}
-
-// https://fetch.spec.whatwg.org/#dom-body-bodyused
-bool BodyMixin::body_used() const
-{
-    // The bodyUsed getter steps are to return true if this’s body is non-null and this’s body’s stream is disturbed; otherwise false.
-    auto const& body = body_impl();
-    return body && body->stream()->is_disturbed();
-}
-
-// https://fetch.spec.whatwg.org/#dom-body-arraybuffer
-void BodyMixin::array_buffer(GC::Ref<WebIDL::Promise> promise) const
+void consume_body(GC::Ref<WebIDL::Promise> promise, GC::Ptr<Infrastructure::Body> body, ConsumeBodyType type, RefPtr<Infrastructure::Request> request, GC::Ptr<Infrastructure::ResponseView> response)
 {
     auto& realm = WebIDL::promise_realm(*promise);
-    // The arrayBuffer() method steps are to return the result of running consume body with this and
-    // the following step given a byte sequence bytes:
-    consume_body(*this, promise, GC::create_function(GC::Heap::the(), GC::captures(realm), [](auto& realm, ByteBuffer bytes) -> WebIDL::ExceptionOr<JS::Value> {
-        // return the result of creating an ArrayBuffer from bytes in this’s relevant realm.
-        // NOTE: The above method can reject with a RangeError.
-        return JS::ArrayBuffer::create(realm, move(bytes));
-    }));
-}
+    switch (type) {
+    // https://fetch.spec.whatwg.org/#dom-body-arraybuffer
+    case ConsumeBodyType::ArrayBuffer:
+        // The arrayBuffer() method steps are to return the result of running consume body with this and
+        // the following step given a byte sequence bytes:
+        consume_body(promise, body, GC::create_function(GC::Heap::the(), GC::captures(realm), [](auto& realm, ByteBuffer bytes) -> WebIDL::ExceptionOr<JS::Value> {
+            // return the result of creating an ArrayBuffer from bytes in this’s relevant realm.
+            // NOTE: The above method can reject with a RangeError.
+            return JS::ArrayBuffer::create(realm, move(bytes));
+        }));
+        return;
+    // https://fetch.spec.whatwg.org/#dom-body-blob
+    case ConsumeBodyType::Blob:
+        // The blob() method steps are to return the result of running consume body with this and
+        // the following step given a byte sequence bytes:
+        consume_body(promise, body, GC::create_function(GC::Heap::the(), GC::captures(realm, move(request), response), [](auto& realm, auto& request, auto& response, ByteBuffer bytes) -> WebIDL::ExceptionOr<JS::Value> {
+            // return a Blob whose contents are bytes and whose type attribute is the result of get the MIME type with this.
+            // NOTE: If extracting the mime type returns failure, other browsers set it to an empty string - not sure if that's spec'd.
+            auto mime_type = mime_type_of(request, response);
+            auto mime_type_string = mime_type.has_value() ? mime_type->serialized() : String {};
+            auto blob = FileAPI::Blob::create(move(bytes), move(mime_type_string));
+            return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, blob);
+        }));
+        return;
+    // https://fetch.spec.whatwg.org/#dom-body-bytes
+    case ConsumeBodyType::Bytes:
+        // The bytes() method steps are to return the result of running consume body with this and
+        // the following step given a byte sequence bytes:
+        consume_body(promise, body, GC::create_function(GC::Heap::the(), GC::captures(realm), [](auto& realm, ByteBuffer bytes) -> WebIDL::ExceptionOr<JS::Value> {
+            // return the result of creating a Uint8Array from bytes in this’s relevant realm.
+            // NOTE: The above method can reject with a RangeError.
+            auto bytes_length = bytes.size();
+            auto array_buffer = JS::ArrayBuffer::create(realm, move(bytes));
+            return JS::Uint8Array::create(realm, bytes_length, *array_buffer);
+        }));
+        return;
+    // https://fetch.spec.whatwg.org/#dom-body-formdata
+    case ConsumeBodyType::FormData:
+        // The formData() method steps are to return the result of running consume body with this and
+        // the following steps given a byte sequence bytes:
+        consume_body(promise, body, GC::create_function(GC::Heap::the(), GC::captures(realm, move(request), response), [](auto& realm, auto& request, auto& response, ByteBuffer bytes) -> WebIDL::ExceptionOr<JS::Value> {
+            // 1. Let mimeType be the result of get the MIME type with this.
+            auto mime_type = mime_type_of(request, response);
 
-// https://fetch.spec.whatwg.org/#dom-body-blob
-void BodyMixin::blob(GC::Ref<WebIDL::Promise> promise) const
-{
-    auto& realm = WebIDL::promise_realm(*promise);
-    // The blob() method steps are to return the result of running consume body with this and
-    // the following step given a byte sequence bytes:
-    consume_body(*this, promise, GC::create_function(GC::Heap::the(), GC::captures(realm, this_impl()), [](auto& realm, auto& object, ByteBuffer bytes) -> WebIDL::ExceptionOr<JS::Value> {
-        // return a Blob whose contents are bytes and whose type attribute is the result of get the MIME type with this.
-        // NOTE: If extracting the mime type returns failure, other browsers set it to an empty string - not sure if that's spec'd.
-        auto mime_type = as<BodyMixin>(object).mime_type_impl();
-        auto mime_type_string = mime_type.has_value() ? mime_type->serialized() : String {};
-        auto blob = FileAPI::Blob::create(move(bytes), move(mime_type_string));
-        return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, blob);
-    }));
-}
+            // 2. If mimeType is non-null, then switch on mimeType’s essence and run the corresponding steps:
+            if (mime_type.has_value()) {
+                // -> "multipart/form-data"
+                if (mime_type->essence() == "multipart/form-data"sv) {
+                    // 1. Parse bytes, using the value of the `boundary` parameter from mimeType, per the rules set forth in Returning Values from Forms: multipart/form-data. [RFC7578]
+                    auto error_or_entry_list = parse_multipart_form_data(bytes, mime_type.value());
 
-// https://fetch.spec.whatwg.org/#dom-body-bytes
-void BodyMixin::bytes(GC::Ref<WebIDL::Promise> promise) const
-{
-    auto& realm = WebIDL::promise_realm(*promise);
-    // The bytes() method steps are to return the result of running consume body with this and
-    // the following step given a byte sequence bytes:
-    consume_body(*this, promise, GC::create_function(GC::Heap::the(), GC::captures(realm), [](auto& realm, ByteBuffer bytes) -> WebIDL::ExceptionOr<JS::Value> {
-        // return the result of creating a Uint8Array from bytes in this’s relevant realm.
-        // NOTE: The above method can reject with a RangeError.
-        auto bytes_length = bytes.size();
-        auto array_buffer = JS::ArrayBuffer::create(realm, move(bytes));
-        return JS::Uint8Array::create(realm, bytes_length, *array_buffer);
-    }));
-}
+                    // 2. If that fails for some reason, then throw a TypeError.
+                    if (error_or_entry_list.is_error())
+                        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::formatted("Failed to parse multipart form data: {}", error_or_entry_list.release_error().message) };
 
-// https://fetch.spec.whatwg.org/#dom-body-formdata
-void BodyMixin::form_data(GC::Ref<WebIDL::Promise> promise) const
-{
-    auto& realm = WebIDL::promise_realm(*promise);
-    // The formData() method steps are to return the result of running consume body with this and
-    // the following steps given a byte sequence bytes:
-    consume_body(*this, promise, GC::create_function(GC::Heap::the(), GC::captures(realm, this_impl()), [](auto& realm, auto& object, ByteBuffer bytes) -> WebIDL::ExceptionOr<JS::Value> {
-        // 1. Let mimeType be the result of get the MIME type with this.
-        auto mime_type = as<BodyMixin>(object).mime_type_impl();
+                    // 3. Return a new FormData object, appending each entry, resulting from the parsing operation, to its entry list.
+                    auto form_data = XHR::FormData::create(error_or_entry_list.release_value());
+                    return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, form_data);
+                }
+                // -> "application/x-www-form-urlencoded"
+                if (mime_type->essence() == "application/x-www-form-urlencoded"sv) {
+                    // 1. Let entries be the result of parsing bytes.
+                    auto entries = DOMURL::url_decode(StringView { bytes });
 
-        // 2. If mimeType is non-null, then switch on mimeType’s essence and run the corresponding steps:
-        if (mime_type.has_value()) {
-            // -> "multipart/form-data"
-            if (mime_type->essence() == "multipart/form-data"sv) {
-                // 1. Parse bytes, using the value of the `boundary` parameter from mimeType, per the rules set forth in Returning Values from Forms: multipart/form-data. [RFC7578]
-                auto error_or_entry_list = parse_multipart_form_data(bytes, mime_type.value());
-
-                // 2. If that fails for some reason, then throw a TypeError.
-                if (error_or_entry_list.is_error())
-                    return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::formatted("Failed to parse multipart form data: {}", error_or_entry_list.release_error().message) };
-
-                // 3. Return a new FormData object, appending each entry, resulting from the parsing operation, to its entry list.
-                auto form_data = XHR::FormData::create(error_or_entry_list.release_value());
-                return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, form_data);
+                    // 2. Return a new FormData object whose entry list is entries.
+                    auto form_data = XHR::FormData::create(move(entries));
+                    return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, form_data);
+                }
             }
-            // -> "application/x-www-form-urlencoded"
-            if (mime_type->essence() == "application/x-www-form-urlencoded"sv) {
-                // 1. Let entries be the result of parsing bytes.
-                auto entries = DOMURL::url_decode(StringView { bytes });
 
-                // 2. Return a new FormData object whose entry list is entries.
-                auto form_data = XHR::FormData::create(move(entries));
-                return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, form_data);
-            }
-        }
-
-        // 3. Throw a TypeError.
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'"_utf16 };
-    }));
+            // 3. Throw a TypeError.
+            return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'"_utf16 };
+        }));
+        return;
+    // https://fetch.spec.whatwg.org/#dom-body-json
+    case ConsumeBodyType::JSON:
+        // The json() method steps are to return the result of running consume body with this and parse JSON from bytes.
+        // NOTE: The above method can reject with a SyntaxError.
+        consume_body(promise, body, GC::create_function(GC::Heap::the(), GC::captures(realm), [](auto& realm, ByteBuffer bytes) -> WebIDL::ExceptionOr<JS::Value> {
+            return Infra::parse_json_bytes_to_javascript_value(realm, bytes);
+        }));
+        return;
+    // https://fetch.spec.whatwg.org/#dom-body-text
+    case ConsumeBodyType::Text:
+        // The text() method steps are to return the result of running consume body with this and UTF-8 decode.
+        consume_body(promise, body, GC::create_function(GC::Heap::the(), GC::captures(realm), [](auto& realm, ByteBuffer bytes) -> WebIDL::ExceptionOr<JS::Value> {
+            auto text = MUST(TextCodec::utf8_decode_to_utf16(bytes));
+            return JS::PrimitiveString::create(realm.vm(), move(text));
+        }));
+        return;
+    }
+    VERIFY_NOT_REACHED();
 }
 
-// https://fetch.spec.whatwg.org/#dom-body-json
-void BodyMixin::json(GC::Ref<WebIDL::Promise> promise) const
+void web_fetch_consume_body(WebIDL::Promise* promise, Infrastructure::Body* body, u8 type, Infrastructure::Request* request, Infrastructure::ResponseView* response)
 {
-    auto& realm = WebIDL::promise_realm(*promise);
-    // The json() method steps are to return the result of running consume body with this and parse JSON from bytes.
-    // NOTE: The above method can reject with a SyntaxError.
-    consume_body(*this, promise, GC::create_function(GC::Heap::the(), GC::captures(realm), [](auto& realm, ByteBuffer bytes) -> WebIDL::ExceptionOr<JS::Value> {
-        return Infra::parse_json_bytes_to_javascript_value(realm, bytes);
-    }));
+    consume_body(*promise, body, static_cast<ConsumeBodyType>(type), request, response);
 }
 
-// https://fetch.spec.whatwg.org/#dom-body-text
-void BodyMixin::text(GC::Ref<WebIDL::Promise> promise) const
+Streams::ReadableStream* web_fetch_body_stream(Infrastructure::Body* body)
 {
-    auto& realm = WebIDL::promise_realm(*promise);
-    // The text() method steps are to return the result of running consume body with this and UTF-8 decode.
-    consume_body(*this, promise, GC::create_function(GC::Heap::the(), GC::captures(realm), [](auto& realm, ByteBuffer bytes) -> WebIDL::ExceptionOr<JS::Value> {
-        auto text = MUST(TextCodec::utf8_decode_to_utf16(bytes));
-        return JS::PrimitiveString::create(realm.vm(), move(text));
-    }));
-}
-
-// https://fetch.spec.whatwg.org/#dom-body-textstream
-WebIDL::ExceptionOr<GC::Ref<Streams::ReadableStream>> BodyMixin::text_stream(JS::Realm& realm) const
-{
-    // 1. If this is unusable, then throw a TypeError.
-    if (is_unusable())
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Body is unusable"_utf16 };
-
-    return GC::Ref { *static_cast<Streams::ReadableStream*>(web_rust_body_text_stream(JS::HostABI::vm_to_abi(realm.vm()), &realm, body().ptr())) };
+    return body->stream().ptr();
 }
 
 // https://andreubotella.github.io/multipart-form-data/#parse-a-multipart-form-data-name

@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2022-2023, Linus Groh <linusg@serenityos.org>
  * Copyright (c) 2024, Jamie Mansfield <jmansfield@cadixdev.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
@@ -10,6 +11,7 @@
 #include <AK/Forward.h>
 #include <AK/HashMap.h>
 #include <AK/Optional.h>
+#include <AK/RefPtr.h>
 #include <AK/String.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Forward.h>
@@ -34,28 +36,19 @@ struct MultipartParsingError {
 template<typename T>
 using MultipartParsingErrorOr = ErrorOr<T, MultipartParsingError>;
 
-// https://fetch.spec.whatwg.org/#body-mixin
-class BodyMixin {
-public:
-    virtual ~BodyMixin();
-
-    virtual GC::Cell const& this_impl() const = 0;
-    virtual Optional<MimeSniff::MimeType> mime_type_impl() const = 0;
-    virtual GC::Ptr<Infrastructure::Body> body_impl() = 0;
-    virtual GC::Ptr<Infrastructure::Body const> body_impl() const = 0;
-
-    [[nodiscard]] bool is_unusable() const;
-    [[nodiscard]] GC::Ptr<Streams::ReadableStream> body() const;
-    [[nodiscard]] bool body_used() const;
-
-    void array_buffer(GC::Ref<WebIDL::Promise>) const;
-    void blob(GC::Ref<WebIDL::Promise>) const;
-    void bytes(GC::Ref<WebIDL::Promise>) const;
-    void form_data(GC::Ref<WebIDL::Promise>) const;
-    void json(GC::Ref<WebIDL::Promise>) const;
-    void text(GC::Ref<WebIDL::Promise>) const;
-    WebIDL::ExceptionOr<GC::Ref<Streams::ReadableStream>> text_stream(JS::Realm&) const;
+// What consuming a body converts its bytes to, which a member of the Body interface mixin picks.
+enum class ConsumeBodyType : u8 {
+    ArrayBuffer,
+    Blob,
+    Bytes,
+    FormData,
+    JSON,
+    Text,
 };
+
+// https://fetch.spec.whatwg.org/#concept-body-consume-body
+// NB: The object is given as its body and as the request or the response whose header list gives its MIME type.
+void consume_body(GC::Ref<WebIDL::Promise>, GC::Ptr<Infrastructure::Body>, ConsumeBodyType, RefPtr<Infrastructure::Request>, GC::Ptr<Infrastructure::ResponseView>);
 
 [[nodiscard]] MultipartParsingErrorOr<GC::RootVector<XHR::FormDataEntry>> parse_multipart_form_data(StringView input, MimeSniff::MimeType const& mime_type);
 

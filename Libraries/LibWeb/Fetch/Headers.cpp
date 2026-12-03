@@ -6,31 +6,13 @@
  */
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/CORS.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
+#include <LibHTTP/Header.h>
+#include <LibHTTP/HeaderList.h>
 #include <LibWeb/Fetch/Headers.h>
 
 namespace Web::Fetch {
 
-namespace {
-
-struct HeadersInitEntryABI {
-    ReadonlyBytes name;
-    ReadonlyBytes value;
-    bool is_pair;
-};
-
-}
-
 extern "C" {
-// Defined in Bindings/Rust/src/fetch/headers.rs.
-Headers* web_rust_fetch_headers_create(JSVM*, HTTP::HeaderList*, u8 guard);
-HTTP::HeaderList* web_rust_fetch_headers_header_list(Headers const*);
-u8 web_rust_fetch_headers_guard(Headers const*);
-void web_rust_fetch_headers_set_guard(Headers*, u8 guard);
-JSCompletion web_rust_fetch_headers_append(JSVM*, void* realm, Headers*, ReadonlyBytes name, ReadonlyBytes value);
-JSCompletion web_rust_fetch_headers_fill(JSVM*, void* realm, Headers*, HeadersInitEntryABI const* entries, size_t count);
-
 // Declared in Bindings/Rust/src/fetch/infrastructure/http/header_list.rs.
 HTTP::HeaderList* web_fetch_header_list_create();
 void web_fetch_header_list_unref(HTTP::HeaderList*);
@@ -41,6 +23,9 @@ void web_fetch_header_list_append(HTTP::HeaderList*, ReadonlyBytes name, Readonl
 void web_fetch_header_list_delete(HTTP::HeaderList*, ReadonlyBytes name);
 void web_fetch_header_list_set(HTTP::HeaderList*, ReadonlyBytes name, ReadonlyBytes value);
 void web_fetch_header_list_sort_and_combine(HTTP::HeaderList const*, void* headers, void (*on_header)(void*, ReadonlyBytes name, ReadonlyBytes value));
+HTTP::HeaderList* web_fetch_header_list_take(HTTP::HeaderList*);
+void web_fetch_header_list_clear(HTTP::HeaderList*);
+bool web_fetch_header_list_for_each(HTTP::HeaderList const*, void* context, bool (*on_header)(void*, ReadonlyBytes name, ReadonlyBytes value));
 
 // Declared in Bindings/Rust/src/fetch/headers.rs.
 bool web_fetch_is_forbidden_request_header(ReadonlyBytes name, ReadonlyBytes value);
@@ -48,70 +33,6 @@ bool web_fetch_is_forbidden_response_header_name(ReadonlyBytes name);
 bool web_fetch_is_no_cors_safelisted_request_header_name(ReadonlyBytes name);
 bool web_fetch_is_privileged_no_cors_request_header_name(ReadonlyBytes name);
 bool web_fetch_is_no_cors_safelisted_request_header(ReadonlyBytes name, ReadonlyBytes value);
-}
-
-static JSVM* vm_abi()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
-}
-
-GC::Ref<Headers> Headers::create(NonnullRefPtr<HTTP::HeaderList> header_list, Guard guard)
-{
-    return *web_rust_fetch_headers_create(vm_abi(), &header_list.leak_ref(), to_underlying(guard));
-}
-
-NonnullRefPtr<HTTP::HeaderList> Headers::header_list() const
-{
-    return *web_rust_fetch_headers_header_list(this);
-}
-
-Headers::Guard Headers::guard() const
-{
-    return static_cast<Guard>(web_rust_fetch_headers_guard(this));
-}
-
-void Headers::set_guard(Guard guard)
-{
-    web_rust_fetch_headers_set_guard(this, to_underlying(guard));
-}
-
-WebIDL::ExceptionOr<void> Headers::append(HTTP::Header const& header)
-{
-    auto& realm = *JS::VM::the().current_realm();
-    TRY(JS::HostABI::completion_from_abi<void>(web_rust_fetch_headers_append(vm_abi(), &realm, this, header.name.bytes(), header.value.bytes())));
-    return {};
-}
-
-WebIDL::ExceptionOr<void> Headers::fill(HeadersInit const& object)
-{
-    // NB: The bytes of the headers are the isomorphic encodings of the strings, which Rust fills this with.
-    Vector<HTTP::Header> headers;
-    Vector<HeadersInitEntryABI> entries;
-    object.visit(
-        [&](Vector<Vector<String>> const& object) {
-            headers.ensure_capacity(object.size());
-            entries.ensure_capacity(object.size());
-            for (auto const& entry : object) {
-                if (entry.size() != 2) {
-                    entries.unchecked_append({ {}, {}, false });
-                    continue;
-                }
-                headers.unchecked_append(HTTP::Header::isomorphic_encode(entry[0], entry[1]));
-                entries.unchecked_append({ headers.last().name.bytes(), headers.last().value.bytes(), true });
-            }
-        },
-        [&](OrderedHashMap<String, String> const& object) {
-            headers.ensure_capacity(object.size());
-            entries.ensure_capacity(object.size());
-            for (auto const& entry : object) {
-                headers.unchecked_append(HTTP::Header::isomorphic_encode(entry.key, entry.value));
-                entries.unchecked_append({ headers.last().name.bytes(), headers.last().value.bytes(), true });
-            }
-        });
-
-    auto& realm = *JS::VM::the().current_realm();
-    TRY(JS::HostABI::completion_from_abi<void>(web_rust_fetch_headers_fill(vm_abi(), &realm, this, entries.data(), entries.size())));
-    return {};
 }
 
 HTTP::HeaderList* web_fetch_header_list_create()
@@ -165,6 +86,29 @@ void web_fetch_header_list_sort_and_combine(HTTP::HeaderList const* header_list,
 {
     for (auto const& header : header_list->sort_and_combine())
         on_header(headers, header.name.bytes(), header.value.bytes());
+}
+
+// A new header list with the headers of the header list, which this empties.
+HTTP::HeaderList* web_fetch_header_list_take(HTTP::HeaderList* header_list)
+{
+    auto taken = HTTP::HeaderList::create(header_list->headers());
+    header_list->clear();
+    return &taken.leak_ref();
+}
+
+void web_fetch_header_list_clear(HTTP::HeaderList* header_list)
+{
+    header_list->clear();
+}
+
+// Calls on_header with each header, until it returns false. Returns whether it got every header.
+bool web_fetch_header_list_for_each(HTTP::HeaderList const* header_list, void* context, bool (*on_header)(void*, ReadonlyBytes name, ReadonlyBytes value))
+{
+    for (auto const& header : *header_list) {
+        if (!on_header(context, header.name.bytes(), header.value.bytes()))
+            return false;
+    }
+    return true;
 }
 
 bool web_fetch_is_forbidden_request_header(ReadonlyBytes name, ReadonlyBytes value)

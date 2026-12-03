@@ -37,7 +37,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/EventTiming/PerformanceEventTiming.h>
 #include <LibWeb/Fetch/BindingsGlue.h>
-#include <LibWeb/Fetch/FetchMethod.h>
 #include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
@@ -1532,16 +1531,6 @@ bool WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(EnvironmentSe
     auto origin = settings.creation_url.origin();
     auto top_level_origin = settings.top_level_origin.value_or(origin);
     return current_loader_config()->config.exposes_experimental_interface(top_level_origin, origin, name);
-}
-
-}
-
-namespace Web::Bindings {
-
-WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> fetch(JS::Realm& realm, HTML::WindowOrWorkerGlobalScopeMixin& global_scope, Fetch::RequestInfo const& input, RequestInit const& init)
-{
-    (void)global_scope;
-    return Fetch::fetch(realm, input, init);
 }
 
 }

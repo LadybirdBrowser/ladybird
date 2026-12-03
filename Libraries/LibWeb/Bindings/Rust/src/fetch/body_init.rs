@@ -7,13 +7,15 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm};
+use libjs_rust::api::{Gc, Object, Realm};
 
-use crate::bindings::conversions::UsvString;
+use crate::bindings::conversions::{BufferSource, UsvString};
 use crate::bindings::interface::{Ref, cell_into_abi};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::domurl::url_search_params::URLSearchParams;
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::file_api::blob::AnyBlob;
+use crate::streams::readable_stream::{ReadableStream, is_readable_stream_locked};
 use crate::xhr::form_data::FormData;
 
 #[repr(u8)]
@@ -23,6 +25,8 @@ enum BodyInitKind {
     FormData = 2,
     URLSearchParams = 3,
     String = 4,
+    ReadableStream = 5,
+    BufferSource = 6,
 }
 
 #[repr(C)]
@@ -50,6 +54,17 @@ pub(crate) enum XMLHttpRequestBodyInit {
     String(UsvString),
 }
 
+/// https://fetch.spec.whatwg.org/#bodyinit
+#[derive(Clone)]
+pub(crate) enum BodyInit {
+    ReadableStream(Ref<ReadableStream>),
+    Blob(AnyBlob),
+    BufferSource(BufferSource),
+    FormData(Ref<FormData>),
+    URLSearchParams(Ref<URLSearchParams>),
+    USVString(UsvString),
+}
+
 /// https://fetch.spec.whatwg.org/#body-with-type
 pub(crate) struct BodyWithType {
     pub(crate) body: CppBody,
@@ -58,12 +73,7 @@ pub(crate) struct BodyWithType {
 
 /// https://fetch.spec.whatwg.org/#bodyinit-safely-extract
 pub(crate) fn safely_extract_body(realm: Gc<Realm>, object: &XMLHttpRequestBodyInit) -> BodyWithType {
-    let mut abi = BodyInitAbi {
-        kind: BodyInitKind::Bytes,
-        cell: core::ptr::null_mut(),
-        bytes: ak::Span::new(&[]),
-        string: 0,
-    };
+    let mut abi = empty_abi();
     match object {
         XMLHttpRequestBodyInit::Blob(blob) => {
             abi.kind = BodyInitKind::Blob;
@@ -83,13 +93,78 @@ pub(crate) fn safely_extract_body(realm: Gc<Realm>, object: &XMLHttpRequestBodyI
             abi.string = string.as_utf16_string().raw_identity();
         }
     }
+    extract_abi(realm, &abi)
+}
+
+fn empty_abi() -> BodyInitAbi<'static> {
+    BodyInitAbi {
+        kind: BodyInitKind::Bytes,
+        cell: core::ptr::null_mut(),
+        bytes: ak::Span::new(&[]),
+        string: 0,
+    }
+}
+
+/// https://fetch.spec.whatwg.org/#concept-bodyinit-extract
+pub(crate) fn extract_body(realm: Gc<Realm>, object: &BodyInit, keepalive: bool) -> WebIdlResult<BodyWithType> {
+    let mut abi = empty_abi();
+    match object {
+        BodyInit::ReadableStream(stream) => {
+            // NB: These are the steps of extracting a ReadableStream that can throw, which run before LibWeb extracts
+            //     it. Nothing can observe that they run first.
+            // If keepalive is true, then throw a TypeError.
+            if keepalive {
+                return Err(Exception::type_error(
+                    "Cannot extract body from stream when keepalive is set",
+                ));
+            }
+
+            // If object is disturbed or locked, then throw a TypeError.
+            if stream.disturbed() || is_readable_stream_locked(*stream) {
+                return Err(Exception::type_error(
+                    "Cannot extract body from disturbed or locked stream",
+                ));
+            }
+
+            abi.kind = BodyInitKind::ReadableStream;
+            abi.cell = cell_into_abi(*stream);
+        }
+        BodyInit::Blob(blob) => {
+            abi.kind = BodyInitKind::Blob;
+            abi.cell = blob.clone().cell_into_abi();
+        }
+        BodyInit::BufferSource(buffer_source) => {
+            abi.kind = BodyInitKind::BufferSource;
+            abi.cell = match buffer_source {
+                BufferSource::ArrayBuffer(buffer) => buffer.upcast::<Object>().as_ptr().cast(),
+                BufferSource::DataView(view) => view.upcast::<Object>().as_ptr().cast(),
+                BufferSource::TypedArray(typed_array) => typed_array.upcast::<Object>().as_ptr().cast(),
+            };
+        }
+        BodyInit::FormData(form_data) => {
+            abi.kind = BodyInitKind::FormData;
+            abi.cell = cell_into_abi(*form_data);
+        }
+        BodyInit::URLSearchParams(url_search_params) => {
+            abi.kind = BodyInitKind::URLSearchParams;
+            abi.cell = cell_into_abi(*url_search_params);
+        }
+        BodyInit::USVString(string) => {
+            abi.kind = BodyInitKind::String;
+            abi.string = string.as_utf16_string().raw_identity();
+        }
+    }
+    Ok(extract_abi(realm, &abi))
+}
+
+fn extract_abi(realm: Gc<Realm>, abi: &BodyInitAbi<'_>) -> BodyWithType {
     let mut r#type = 0;
     // SAFETY: The realm and the object are live, the object is lent for the call, and LibWeb returns a live body and
     //         hands over 0 or the type.
     unsafe {
         let body = CppBody::from_raw(web_fetch_safely_extract_body(
             realm.as_ptr().cast(),
-            &raw const abi,
+            abi,
             &raw mut r#type,
         ));
         BodyWithType {

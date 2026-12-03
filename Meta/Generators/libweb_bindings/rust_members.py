@@ -204,11 +204,14 @@ class RustOperationSet:
 
     name: str
     overloads: List[RustOperation]
+    # NB: A static operation can share its identifier with a regular one, so its function is named apart.
+    is_static: bool = False
 
     @property
     def function(self) -> str:
-        """The generated native function that the prototype holds."""
-        return f"{generated_function_stem(rust_identifier(self.name))}_function"
+        """The generated native function that the prototype or the interface object holds."""
+        prefix = "static_" if self.is_static else ""
+        return f"{prefix}{generated_function_stem(rust_identifier(self.name))}_function"
 
     @property
     def length(self) -> int:
@@ -725,7 +728,7 @@ def rust_members(interface: Interface) -> RustMembers:
                     overload.omitted_parameter = long_parameters[index]
                     overload.omitted_parameter_index = index
                     overload.implementation_parameters = long_parameters
-            sets.append(RustOperationSet(name, overloads))
+            sets.append(RustOperationSet(name, overloads, is_static=static))
         if static and any("FIXME" in operation.extended_attributes for operation in operations_of_interface):
             fail("it has static operations marked [FIXME], which the Rust bindings do not record yet")
         if not static:
