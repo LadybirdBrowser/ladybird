@@ -807,19 +807,19 @@ GC::Ref<ServiceWorker::ServiceWorkerRegistration> EnvironmentSettingsObject::get
         // 3. Set registrationObject’s installing attribute to null.
         // 4. Set registrationObject’s waiting attribute to null.
         // 5. Set registrationObject’s active attribute to null.
-        auto registration_object = ServiceWorker::ServiceWorkerRegistration::create(registration);
-
         // 6. If registration’s installing worker is not null, then set registrationObject’s installing attribute to the result of getting the service worker object that represents registration’s installing worker in environment.
-        if (registration.installing_worker())
-            registration_object->set_installing(get_service_worker_object(registration.installing_worker()));
-
         // 7. If registration’s waiting worker is not null, then set registrationObject’s waiting attribute to the result of getting the service worker object that represents registration’s waiting worker in environment.
-        if (registration.waiting_worker())
-            registration_object->set_waiting(get_service_worker_object(registration.waiting_worker()));
-
         // 8. If registration’s active worker is not null, then set registrationObject’s active attribute to the result of getting the service worker object that represents registration’s active worker in environment.
-        if (registration.active_worker())
-            registration_object->set_active(get_service_worker_object(registration.active_worker()));
+        // NB: The object is made with its attributes, once the objects of the workers are got.
+        auto get_worker_object = [&](ServiceWorker::ServiceWorkerRecord* worker) -> GC::Ptr<ServiceWorker::ServiceWorker> {
+            if (!worker)
+                return nullptr;
+            return get_service_worker_object(worker);
+        };
+        auto installing = get_worker_object(registration.installing_worker());
+        auto waiting = get_worker_object(registration.waiting_worker());
+        auto active = get_worker_object(registration.active_worker());
+        auto registration_object = ServiceWorker::ServiceWorkerRegistration::create(*this, registration, installing, waiting, active);
 
         // 9. Set objectMap[registration] to registrationObject.
         object_map.set(&registration, registration_object);
@@ -837,10 +837,8 @@ GC::Ref<ServiceWorker::ServiceWorker> EnvironmentSettingsObject::get_service_wor
     // 2. If objectMap[serviceWorker] does not exist, then:
     if (!object_map.contains(service_worker)) {
         // 1. Let serviceWorkerObj be a new ServiceWorker in environment’s Realm, and associate it with serviceWorker.
-        auto service_worker_obj = ServiceWorker::ServiceWorker::create(service_worker);
-
         // 2. Set serviceWorkerObj’s state to serviceWorker’s state.
-        service_worker_obj->set_service_worker_state(service_worker->state);
+        auto service_worker_obj = ServiceWorker::ServiceWorker::create(*this, *service_worker);
 
         // 3. Set objectMap[serviceWorker] to serviceWorkerObj.
         object_map.set(service_worker, service_worker_obj);

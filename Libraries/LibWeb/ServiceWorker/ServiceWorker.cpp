@@ -1,51 +1,32 @@
 /*
  * Copyright (c) 2024, Andrew Kaster <andrew@ladybird.org>
+ * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
-#include <LibWeb/HTML/EventNames.h>
+#include <LibJS/HostClassBuilder.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
+#include <LibWeb/ServiceWorker/ServiceWorkerRecord.h>
 
 namespace Web::ServiceWorker {
 
-GC_DEFINE_ALLOCATOR(ServiceWorker);
+extern "C" {
+// Declared in Bindings/Rust/src/service_worker/service_worker.rs.
+ServiceWorker* web_rust_service_worker_create(JSVM*, void* realm, ServiceWorkerRecord*, Bindings::ServiceWorkerState);
 
-ServiceWorker::ServiceWorker(ServiceWorkerRecord* service_worker_record)
-    : DOM::EventTarget()
-    , m_service_worker_record(service_worker_record)
-{
+FlatPtr web_service_worker_record_script_url(ServiceWorkerRecord*);
 }
 
-ServiceWorker::~ServiceWorker() = default;
-
-GC::Ref<ServiceWorker> ServiceWorker::create(ServiceWorkerRecord* service_worker_record)
+GC::Ref<ServiceWorker> ServiceWorker::create(HTML::EnvironmentSettingsObject& environment, ServiceWorkerRecord& service_worker)
 {
-    return GC::Heap::the().allocate<ServiceWorker>(service_worker_record);
+    return *web_rust_service_worker_create(JS::HostABI::vm_to_abi(environment.realm().vm()), &environment.realm(), &service_worker, service_worker.state);
 }
 
-// https://w3c.github.io/ServiceWorker/#dom-serviceworker-scripturl
-Utf16String ServiceWorker::script_url() const
+FlatPtr web_service_worker_record_script_url(ServiceWorkerRecord* service_worker)
 {
-    if (!m_service_worker_record)
-        return {};
-
-    auto serialized_url = m_service_worker_record->script_url.serialize();
-    return Utf16String::from_ascii_without_validation(serialized_url.bytes());
+    return Utf16String::from_ascii_without_validation(service_worker->script_url.serialize().bytes()).into_raw();
 }
-
-#undef __ENUMERATE
-#define __ENUMERATE(attribute_name, event_name)                           \
-    void ServiceWorker::set_##attribute_name(WebIDL::CallbackType* value) \
-    {                                                                     \
-        set_event_handler_attribute(event_name, value);                   \
-    }                                                                     \
-    WebIDL::CallbackType* ServiceWorker::attribute_name()                 \
-    {                                                                     \
-        return event_handler_attribute(event_name);                       \
-    }
-ENUMERATE_SERVICE_WORKER_EVENT_HANDLERS(__ENUMERATE)
-#undef __ENUMERATE
 
 }
