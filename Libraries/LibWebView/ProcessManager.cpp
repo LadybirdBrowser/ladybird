@@ -144,9 +144,9 @@ ErrorOr<void> ProcessManager::terminate_child(u64 child_id, Core::Process::Termi
     auto process = child_id != 0 ? find_child(child_id) : OptionalNone {};
     if (!process.has_value())
         return Error::from_errno(ESRCH);
-    // NB: The process is still in the table, so its exit has not been handled yet. On POSIX it has not been reaped,
-    //     and on Windows its Process keeps the handle open, so its PID cannot belong to another process yet.
-    return Core::Process::terminate_process(process->pid(), mode);
+    // NB: The process is still in the table, so its exit has not been handled yet. On POSIX it has not been reaped, so
+    //     its PID cannot belong to another process yet. On Windows it is ended through the handle that its record holds.
+    return process->terminate(mode);
 }
 
 void ProcessManager::for_each_process(Function<void(Process&)> callback)

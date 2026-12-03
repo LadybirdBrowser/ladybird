@@ -2815,7 +2815,7 @@ ErrorOr<void> Application::RestartCommand::run()
             if (result == hub->pid() || (result < 0 && errno != EINTR))
                 break;
             if (MonotonicTime::now() >= deadline) {
-                (void)Core::Process::terminate_process(hub->pid(), Core::Process::TerminationMode::Forceful);
+                (void)hub->terminate(Core::Process::TerminationMode::Forceful);
                 TRY(hub->wait_for_termination());
                 break;
             }
