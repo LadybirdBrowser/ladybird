@@ -122,22 +122,6 @@ def ak_refptr_summary(valobj, internal_dict):
     return hex(ptr_value)
 
 
-def ak_singlylinkedlist_summary(valobj, internal_dict):
-    valobj = valobj.GetNonSyntheticValue()
-    m_head = valobj.GetChildMemberWithName("m_head")
-
-    size = 0
-    node = m_head
-    while node.GetValueAsUnsigned() != 0:
-        size += 1
-        next_ptr = node.Dereference().GetChildMemberWithName("next")
-        node = next_ptr
-        if size > 10000:
-            break
-
-    return f"size={size}"
-
-
 def ak_string_summary(valobj, internal_dict):
     valobj = valobj.GetNonSyntheticValue()
     process = valobj.GetProcess()
@@ -402,46 +386,6 @@ class AKIntrusiveListSyntheticProvider:
         return None
 
 
-class AKSinglyLinkedListSyntheticProvider:
-    def __init__(self, valobj, internal_dict):
-        self.valobj = valobj
-        self.update()
-
-    def update(self):
-        self.val = self.valobj.GetNonSyntheticValue()
-        self.head = self.val.GetChildMemberWithName("m_head")
-
-    def has_children(self):
-        return self.head.GetValueAsUnsigned() != 0
-
-    def num_children(self):
-        count = 0
-        node = self.head
-        while node.GetValueAsUnsigned() != 0:
-            count += 1
-            node = node.GetChildMemberWithName("next")
-        return count
-
-    def get_child_at_index(self, index):
-        node = self.head
-        i = 0
-        while node.GetValueAsUnsigned() != 0:
-            if i == index:
-                val = node.GetChildMemberWithName("value")
-                return val.Clone(f"[{i}]")
-            node = node.GetChildMemberWithName("next")
-            i += 1
-        return None
-
-    def get_child_index(self, name):
-        if name.startswith("[") and name.endswith("]"):
-            try:
-                return int(name[1:-1])
-            except (ValueError, TypeError):
-                return -1
-        return -1
-
-
 class AKVariantSyntheticProvider:
     def __init__(self, valobj, internal_dict):
         self.valobj = valobj
@@ -546,14 +490,12 @@ def __lldb_init_module(debugger, internal_dict):
         'type summary add -x "^AK::OwnPtr(<.*>)?$" -F AK.ak_ownptr_summary',
         'type summary add -x "^AK::RefCounted(<.*>)?$" -F AK.ak_refcounted_summary',
         'type summary add -x "^AK::RefPtr(<.*>)?$" -F AK.ak_refptr_summary',
-        'type summary add -x "^AK::SinglyLinkedList(<.*>)?$" -F AK.ak_singlylinkedlist_summary',
         'type summary add -x "^AK::String(<.*>)?$" -F AK.ak_string_summary',
         'type summary add -x "^AK::StringView(<.*>)?$" -F AK.ak_stringview_summary',
         'type summary add -x "^AK::Variant(<.*>)?$" -F AK.ak_variant_summary',
         'type summary add -x "^AK::Vector(<.*>)?$" -F AK.ak_vector_summary',
         'type synthetic add -x "^AK::Variant(<.*>)?$" -l AK.AKVariantSyntheticProvider',
         'type synthetic add -x "^AK::Vector(<.*>)?$" -l AK.AKVectorSynthProvider',
-        'type synthetic add -x "^AK::SinglyLinkedList(<.*>)?$" -l AK.AKSinglyLinkedListSyntheticProvider',
     ]
 
     for cmd in commands:

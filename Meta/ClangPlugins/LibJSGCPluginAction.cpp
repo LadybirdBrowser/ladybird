@@ -1536,7 +1536,6 @@ static bool is_container_with_heap_storage(std::string const& template_name)
         "AK::HashMap",
         "AK::HashTable",
         "AK::Queue",
-        "AK::SinglyLinkedList",
         "AK::Vector",
     };
     return template_names.contains(template_name);

@@ -8,7 +8,6 @@
 
 #include <AK/IntrusiveList.h>
 #include <AK/OwnPtr.h>
-#include <AK/SinglyLinkedList.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 

@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/SinglyLinkedList.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/WeakContainer.h>
 #include <LibJS/Export.h>
