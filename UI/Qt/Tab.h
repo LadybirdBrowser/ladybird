@@ -215,7 +215,6 @@ private:
     void show_zoom_popover(QAction& zoom_level);
     void show_translation_menu();
 
-    void recreate_location_edit_icons();
     void update_chrome_style();
     void update_tab_title();
     void leave_report_review();
@@ -238,7 +237,6 @@ private:
     Optional<URL::Origin> m_site_settings_popover_origin;
     QTimer* m_content_blocking_update_timer { nullptr };
     QPointer<Popover> m_zoom_popover;
-    QPointer<QAction> m_translate_action;
     QPointer<QMenu> m_translation_menu;
     QPointer<BookmarkPopover> m_bookmark_popover;
     QPointer<Tab> m_tab_to_activate_on_close;

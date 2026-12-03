@@ -23,15 +23,22 @@
 #include <LibWebView/URL.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
-#include <UI/Qt/ContextMenus.h>
+#include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/Icon.h>
+#include <UI/Qt/Menu.h>
 #include <UI/Qt/RemoteView.h>
+#include <UI/Qt/StringUtils.h>
+#include <UI/Qt/Theme.h>
+
+#include <QMenu>
 
 namespace Ladybird {
 
 static HashMap<u64, RemoteView*> s_views;
 
-RemoteView::RemoteView(Optional<u64> view_id, Hub::View::InitialState initial_state)
+RemoteView::RemoteView(QWidget& widget, Optional<u64> view_id, Hub::View::InitialState initial_state)
     : BookmarkStoreObserver(Application::bookmark_store())
+    , m_widget(widget)
     , m_is_private(initial_state.is_private)
     , m_device_pixel_ratio(initial_state.device_pixel_ratio)
     , m_display_id(initial_state.display_id)
@@ -68,24 +75,25 @@ RemoteView::RemoteView(Optional<u64> view_id, Hub::View::InitialState initial_st
     m_state = m_view->current_state();
 #endif
 
-    m_navigate_back_action = Action::create("Back"sv, ActionID::NavigateBack, [this] {
+    m_navigate_back_action = create_action(m_action_owner, "Back"sv, [this] {
         traverse_the_history_by_delta(-1);
     });
-    m_navigate_forward_action = Action::create("Forward"sv, ActionID::NavigateForward, [this] {
+    m_navigate_forward_action = create_action(m_action_owner, "Forward"sv, [this] {
         traverse_the_history_by_delta(+1);
     });
-    m_toggle_bookmark_action = Action::create("Toggle Bookmark"sv, ActionID::ToggleBookmarkViaToolbar, [] {
-        Application::the().show_bookmark_popover();
-    });
-    m_reset_zoom_action = Action::create("100%"sv, ActionID::ResetZoomViaToolbar, [this] {
+    set_shortcut_hint(*m_navigate_back_action, *Application::the().navigate_back_action());
+    set_shortcut_hint(*m_navigate_forward_action, *Application::the().navigate_forward_action());
+    m_toggle_bookmark_action = create_action(m_action_owner, "Toggle Bookmark"sv);
+    m_reset_zoom_action = create_action(m_action_owner, "100%"sv, [this] {
         reset_zoom();
     });
-    m_reset_zoom_action->set_tooltip("Reset zoom level"sv);
-    m_copy_link_to_highlight_action = Action::create("Copy Link to Highlight"sv, ActionID::CopyLinkToHighlight, [this] {
+    m_reset_zoom_action->setToolTip(QStringLiteral("Reset zoom level"));
+    m_copy_link_to_highlight_action = create_action(m_action_owner, "Copy Link to Highlight"sv, [this] {
         if (m_link_to_highlight.has_value())
             Application::the().set_clipboard_text(MUST(String::from_byte_string(WebView::url_text_to_copy(*m_link_to_highlight))));
     });
     create_translation_actions();
+    update_translation_icon();
 
     update_view_actions();
     update_bookmark_action();
@@ -116,8 +124,11 @@ RemoteView::~RemoteView()
 void RemoteView::update_bookmark_action()
 {
     auto is_bookmarked = Application::bookmark_store().is_bookmarked(url());
-    m_toggle_bookmark_action->set_tooltip(is_bookmarked ? "Remove bookmark"sv : "Bookmark this page"sv);
-    m_toggle_bookmark_action->set_engaged(is_bookmarked);
+    auto tooltip = is_bookmarked ? QStringLiteral("Remove bookmark") : QStringLiteral("Bookmark this page");
+    if (tooltip != m_toggle_bookmark_action->toolTip()) {
+        m_toggle_bookmark_action->setToolTip(tooltip);
+        update_bookmark_icon(is_bookmarked);
+    }
     Application::bookmarks().update_toggle_bookmark_action();
 }
 
@@ -300,6 +311,14 @@ NonnullRefPtr<Core::Promise<ByteString>> RemoteView::selected_text()
     m_pending_selected_text.set(request_id, promise);
     HubConnection::the().async_view_request_selected_text(view_id(), request_id);
     return promise;
+}
+
+void RemoteView::copy_selection()
+{
+    selected_text()->when_resolved([](ByteString const& text) {
+        if (!text.is_empty())
+            Application::the().set_clipboard_text(MUST(String::from_byte_string(text)));
+    });
 }
 
 void RemoteView::did_get_selected_text(u64 request_id, Optional<ByteString> text)
@@ -571,45 +590,71 @@ static String language_display_name(StringView language)
 
 void RemoteView::create_translation_actions()
 {
-    m_translate_action = Action::create("Translate"sv, ActionID::TranslatePage, [] { });
+    m_translate_action = create_action(m_action_owner, "Translate"sv);
 
-    m_translation_menu = Menu::create("Translation"sv);
     for (size_t index = 0; index < WebView::PageTranslation::MAXIMUM_OFFERED_LANGUAGES; ++index) {
-        auto translate_to_action = Action::create_checkable("Translate"sv, ActionID::TranslateTo, [this, index] {
+        auto translate_to_action = create_action(m_action_owner, "Translate"sv, [this, index] {
             if (index < m_state.translation_targets.size() && !m_state.translation_targets[index].needs_download)
                 HubConnection::the().async_view_translate_to(view_id(), m_state.translation_targets[index].language);
             // NB: The check mark shows the language the page is in, which activating an action doesn't change by itself.
             update_view_actions();
         });
-        translate_to_action->set_visible(false);
-        m_translation_menu->add_action(translate_to_action);
-        m_translate_to_actions.append(move(translate_to_action));
+        translate_to_action->setCheckable(true);
+        translate_to_action->setVisible(false);
+        m_translate_to_actions.append(translate_to_action);
 
-        auto download_languages_action = Action::create("Download"sv, ActionID::DownloadTranslationLanguages, [this, index] {
+        auto download_languages_action = create_action(m_action_owner, "Download"sv, [this, index] {
             if (index < m_state.translation_targets.size())
                 HubConnection::the().async_view_download_translation_languages(view_id(), m_state.translation_targets[index].language);
         });
-        download_languages_action->set_visible(false);
-        m_translation_menu->add_action(download_languages_action);
-        m_download_languages_actions.append(move(download_languages_action));
+        download_languages_action->setVisible(false);
+        m_download_languages_actions.append(download_languages_action);
     }
-    m_show_original_action = Action::create("Show Original"sv, ActionID::ShowOriginal, [this] {
+    m_show_original_action = create_action(m_action_owner, "Show Original"sv, [this] {
         HubConnection::the().async_view_show_original(view_id());
     });
-    m_translation_menu->add_action(*m_show_original_action);
-    m_translation_menu->add_separator();
-    m_prefer_higher_quality_action = Action::create_checkable("Use Higher-Quality Models"sv, ActionID::PreferHigherQualityTranslation, [this] {
+    m_prefer_higher_quality_action = create_action(m_action_owner, "Use Higher-Quality Models"sv, [this] {
         HubConnection::the().async_view_prefer_higher_quality_translation(view_id(), !m_state.translation_prefers_higher_quality);
         // NB: The check mark shows the saved choice, which the Hub sends back with the view's state.
         update_view_actions();
     });
-    m_prefer_higher_quality_action->set_visible(false);
-    m_translation_menu->add_action(*m_prefer_higher_quality_action);
-    m_translation_menu->add_action(Action::create("Preferred Languages…"sv, ActionID::EditPreferredLanguages, [] {
+    m_prefer_higher_quality_action->setCheckable(true);
+    m_prefer_higher_quality_action->setVisible(false);
+    m_edit_preferred_languages_action = create_action(m_action_owner, "Preferred Languages…"sv, [] {
         auto url = URL::about_settings();
         url.set_fragment("editLanguages"sv);
         Application::the().activate_or_open_tab_with_url(url);
-    }));
+    });
+}
+
+void RemoteView::populate_translation_menu(QMenu& menu) const
+{
+    menu.clear();
+    for (size_t index = 0; index < m_translate_to_actions.size(); ++index) {
+        menu.addAction(m_translate_to_actions[index]);
+        menu.addAction(m_download_languages_actions[index]);
+    }
+    menu.addAction(m_show_original_action);
+    menu.addSeparator();
+    menu.addAction(m_prefer_higher_quality_action);
+    menu.addAction(m_edit_preferred_languages_action);
+}
+
+void RemoteView::update_action_icons()
+{
+    update_bookmark_icon(Application::bookmark_store().is_bookmarked(url()));
+    update_translation_icon();
+}
+
+void RemoteView::update_bookmark_icon(bool is_bookmarked)
+{
+    auto star = is_bookmarked ? ChromeIcon::StarFilled : ChromeIcon::Star;
+    m_toggle_bookmark_action->setIcon(create_chrome_icon(star, Theme::chrome_palette(m_widget), ChromeStyle::window_activity(m_widget)));
+}
+
+void RemoteView::update_translation_icon()
+{
+    m_translate_action->setIcon(create_translate_icon(Theme::chrome_palette(m_widget), m_state.is_translated));
 }
 
 void RemoteView::update_translation_actions()
@@ -617,23 +662,25 @@ void RemoteView::update_translation_actions()
     auto const& targets = m_state.translation_targets;
     // The platform's settings run a download and don't say how far along it is — so the button pulses until it ends.
     auto downloading = any_of(targets, [](auto const& target) { return target.downloading; });
-    m_translate_action->set_visible(m_state.translation_offered);
-    m_translate_action->set_engaged(m_state.is_translated);
-    m_translate_action->set_busy(downloading);
+    m_translate_action->setVisible(m_state.translation_offered);
+    if (m_translate_action->property(BUSY_ACTION_PROPERTY).toBool() != downloading) {
+        m_translate_action->setProperty(BUSY_ACTION_PROPERTY, downloading);
+        Q_EMIT m_translate_action->changed();
+    }
     if (m_state.is_translated)
-        m_translate_action->set_tooltip("Showing translation"sv);
+        m_translate_action->setToolTip(QStringLiteral("Showing translation"));
     else if (downloading)
-        m_translate_action->set_tooltip("Downloading a language to translate this page"sv);
+        m_translate_action->setToolTip(QStringLiteral("Downloading a language to translate this page"));
     else
-        m_translate_action->set_tooltip("Translate this page"sv);
+        m_translate_action->setToolTip(QStringLiteral("Translate this page"));
 
     auto const& target_language = m_state.translation_target_language;
     for (size_t index = 0; index < m_translate_to_actions.size(); ++index) {
         auto& translate_to_action = m_translate_to_actions[index];
         auto& download_languages_action = m_download_languages_actions[index];
         if (index >= targets.size()) {
-            translate_to_action->set_visible(false);
-            download_languages_action->set_visible(false);
+            translate_to_action->setVisible(false);
+            download_languages_action->setVisible(false);
             continue;
         }
 
@@ -655,30 +702,30 @@ void RemoteView::update_translation_actions()
                 download_target = MUST(String::formatted(" to {}", name));
         }
 
-        translate_to_action->set_text(MUST(String::formatted("Translate to {}", name)));
-        translate_to_action->set_checked(target_language.has_value() && WebView::is_same_language(*target_language, target.language));
-        translate_to_action->set_visible(!target.needs_download);
+        translate_to_action->setText(qformatted("Translate to {}", name));
+        translate_to_action->setChecked(target_language.has_value() && WebView::is_same_language(*target_language, target.language));
+        translate_to_action->setVisible(!target.needs_download);
 
         if (target.needs_download && target.downloading)
-            download_languages_action->set_text(MUST(String::formatted("Downloading {} to Translate{}…", download_names, download_target)));
+            download_languages_action->setText(qformatted("Downloading {} to Translate{}…", download_names, download_target));
         else if (target.needs_download)
-            download_languages_action->set_text(MUST(String::formatted("Download {} to Translate{}…", download_names, download_target)));
+            download_languages_action->setText(qformatted("Download {} to Translate{}…", download_names, download_target));
         else if (target.downloading)
-            download_languages_action->set_text(MUST(String::formatted("Downloading {} for Faster Translation{}…", download_names, download_target)));
+            download_languages_action->setText(qformatted("Downloading {} for Faster Translation{}…", download_names, download_target));
         else
-            download_languages_action->set_text(MUST(String::formatted("Download {} for Faster Translation{}…", download_names, download_target)));
-        download_languages_action->set_enabled(!target.downloading);
-        download_languages_action->set_visible(target.needs_download || target.faster_after_download);
+            download_languages_action->setText(qformatted("Download {} for Faster Translation{}…", download_names, download_target));
+        download_languages_action->setEnabled(!target.downloading);
+        download_languages_action->setVisible(target.needs_download || target.faster_after_download);
     }
 
-    m_show_original_action->set_enabled(m_state.is_translated);
+    m_show_original_action->setEnabled(m_state.is_translated);
 
     auto* translator = Application::the().translator();
     auto higher_quality_models_name = translator ? translator->higher_quality_models_name() : Optional<StringView> {};
     if (higher_quality_models_name.has_value())
-        m_prefer_higher_quality_action->set_text(MUST(String::formatted("Use {} (Slower)", *higher_quality_models_name)));
-    m_prefer_higher_quality_action->set_checked(m_state.translation_prefers_higher_quality);
-    m_prefer_higher_quality_action->set_visible(higher_quality_models_name.has_value() && any_of(targets, [](auto const& target) { return target.higher_quality_available; }));
+        m_prefer_higher_quality_action->setText(qformatted("Use {} (Slower)", *higher_quality_models_name));
+    m_prefer_higher_quality_action->setChecked(m_state.translation_prefers_higher_quality);
+    m_prefer_higher_quality_action->setVisible(higher_quality_models_name.has_value() && any_of(targets, [](auto const& target) { return target.higher_quality_available; }));
 }
 
 void RemoteView::update_view_actions()
@@ -687,28 +734,31 @@ void RemoteView::update_view_actions()
     if (!m_navigate_back_action)
         return;
 
-    m_navigate_back_action->set_enabled(m_state.can_navigate_back);
-    m_navigate_forward_action->set_enabled(m_state.can_navigate_forward);
+    m_navigate_back_action->setEnabled(m_state.can_navigate_back);
+    m_navigate_forward_action->setEnabled(m_state.can_navigate_forward);
     if (m_state.zoom_level != 1.0) {
-        m_reset_zoom_action->set_text(MUST(String::formatted("{}%", round_to<int>(m_state.zoom_level * 100))));
-        m_reset_zoom_action->set_visible(true);
+        m_reset_zoom_action->setText(qformatted("{}%", round_to<int>(m_state.zoom_level * 100)));
+        m_reset_zoom_action->setVisible(true);
     } else {
-        m_reset_zoom_action->set_visible(false);
+        m_reset_zoom_action->setVisible(false);
     }
     update_translation_actions();
 }
 
-void RemoteView::did_request_context_menu(WebView::ContextMenuRequest const& request)
+void RemoteView::set_state(Hub::ViewState state)
 {
-    // NB: The menu has to outlive this call, since the view may show it later.
-    m_context_menu = create_context_menu(*this, request);
-    show_context_menu(*m_context_menu, request.widget_position);
+    auto previous_state = exchange(m_state, move(state));
+    if (m_translate_action && m_state.is_translated != previous_state.is_translated)
+        update_translation_icon();
+    update_view_actions();
+    if (on_state_change)
+        on_state_change(previous_state);
 }
 
 void RemoteView::did_make_link_to_highlight(Optional<URL::URL> url)
 {
     m_link_to_highlight = move(url);
-    m_copy_link_to_highlight_action->set_enabled(m_link_to_highlight.has_value());
+    m_copy_link_to_highlight_action->setEnabled(m_link_to_highlight.has_value());
 }
 
 void RemoteView::load_from_user_input(URL::URL const& url)

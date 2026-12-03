@@ -497,32 +497,7 @@ void BrowserWindow::initialize_application_actions()
     auto& application = Application::the();
 
     // Add all actions to the window itself. This allows shortcuts to activate when the system menu bar is not visible.
-    addAction(application.new_tab_action());
-    addAction(application.new_window_action());
-    addAction(application.new_private_window_action());
-    addAction(application.reopen_recently_closed_tab_action());
-    addAction(application.close_current_tab_action());
-    addAction(application.open_next_tab_action());
-    addAction(application.open_previous_tab_action());
-    addAction(application.search_tabs_action());
-    addAction(application.move_focus_action());
-    addAction(application.open_file_action());
-    addAction(application.open_settings_action());
-    addAction(application.open_downloads_action());
-    addAction(application.toggle_bookmark_bar_action());
-    addAction(application.toggle_sidebar_action());
-    addAction(application.open_location_action());
-    addAction(application.navigate_back_action());
-    addAction(application.navigate_forward_action());
-    addAction(application.reload_action());
-    addAction(application.reload_bypassing_cache_action());
-    addAction(application.find_in_page_action());
-    addAction(application.find_next_action());
-    addAction(application.find_previous_action());
-    addAction(application.zoom_in_action());
-    addAction(application.zoom_out_action());
-    addAction(application.reset_zoom_action());
-    addAction(application.quit_action());
+    application.add_global_application_actions(*this);
 
     // On Linux, Alt+number is the conventional shortcut for selecting a tab.
     Vector<Qt::KeyboardModifier, 2> tab_selection_modifiers { Qt::ControlModifier };
@@ -594,18 +569,10 @@ void BrowserWindow::initialize_ladybird_menu()
 
     m_ladybird_menu->addMenu(application.history_menu());
     m_ladybird_menu->addMenu(application.bookmarks_menu());
-    auto* downloads_action = m_ladybird_menu->addAction("Downloads");
-    downloads_action->setShortcutVisibleInContextMenu(true);
-    // NB: The application's own downloads action owns the shortcut. This item only shows it.
-#if defined(AK_OS_MACOS)
-    downloads_action->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L));
-#else
-    downloads_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_J));
-#endif
-    downloads_action->setShortcutContext(Qt::WidgetShortcut);
-    QObject::connect(downloads_action, &QAction::triggered, this, [this] {
+    auto* downloads_action = add_menu_action(*m_ladybird_menu, "Downloads"sv, [this] {
         toolbar().show_downloads_popover();
     });
+    set_shortcut_hint(*downloads_action, *application.open_downloads_action());
     m_ladybird_menu->addSeparator();
 
     m_ladybird_menu_zoom_row = new MenuZoomRow(*m_ladybird_menu, *application.zoom_out_action(), *application.reset_zoom_action(), *application.zoom_in_action(), toolbar().zoom_level_action());
@@ -722,7 +689,7 @@ void BrowserWindow::toggle_sidebar()
 {
     m_sidebar_expanded = !m_sidebar_expanded;
     m_tabs_container->set_vertical_tabs_expanded(m_sidebar_expanded);
-    ApplicationActions::the().update_vertical_tabs_action();
+    Application::the().update_vertical_tabs_action();
 
     auto tab_settings = Application::settings().tab_settings();
     tab_settings.vertical_tabs_expanded = m_sidebar_expanded;

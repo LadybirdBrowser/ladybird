@@ -6,15 +6,15 @@
 
 #pragma once
 
-#include <AK/NonnullRefPtr.h>
 #include <LibWebView/ContextMenuRequest.h>
-#include <UI/Qt/Actions.h>
+
+class QMenu;
 
 namespace Ladybird {
 
-class RemoteView;
+class WebContentView;
 
 // Makes the menu for what the user asked a context menu on in a view.
-NonnullRefPtr<Menu> create_context_menu(RemoteView&, WebView::ContextMenuRequest const&);
+QMenu& create_context_menu(WebContentView&, WebView::ContextMenuRequest const&);
 
 }

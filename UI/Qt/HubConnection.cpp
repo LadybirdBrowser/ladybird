@@ -10,7 +10,6 @@
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <UI/Qt/Application.h>
-#include <UI/Qt/ApplicationActions.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/RemoteDownloads.h>
@@ -951,7 +950,7 @@ void HubConnection::view_state_changed(u64 view_id, Hub::ViewState state)
             view->update_bookmark_action();
         // NB: The application actions follow the active view only, and background tabs change state often.
         if (auto* tab = Application::the().active_tab(); tab && tab->is_loaded() && &tab->view() == view)
-            ApplicationActions::the().update_for_active_view();
+            Application::the().update_actions_for_active_view();
     }
 }
 

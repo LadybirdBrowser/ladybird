@@ -170,13 +170,12 @@ private:
     QToolButton* m_maximize_window_button { nullptr };
     QToolButton* m_close_window_button { nullptr };
 
-    ActionBinding m_navigate_back_action { *this, IncludeActionIcon::No };
-    ActionBinding m_navigate_forward_action { *this, IncludeActionIcon::No };
-    ActionBinding m_zoom_level_action { *this, IncludeActionIcon::No };
+    ActionBinding m_navigate_back_action { *this };
+    ActionBinding m_navigate_forward_action { *this };
+    ActionBinding m_zoom_level_action { *this };
     QAction* m_reload_action { nullptr };
     QAction* m_reload_bypassing_cache_action { nullptr };
     QAction* m_stop_action { nullptr };
-    QAction* m_open_downloads_page_action { nullptr };
     ReloadButton* m_reload_button { nullptr };
 
     DownloadsButton* m_downloads_button { nullptr };

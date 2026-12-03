@@ -6,7 +6,6 @@
 
 #include <AK/ScopeGuard.h>
 #include <LibGfx/SharedImageBuffer.h>
-#include <UI/Qt/Actions.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/MacWindow.h>
 #include <UI/Qt/Motion.h>
@@ -207,8 +206,7 @@ void WebContentView::track_scroll_gesture_as_swipe(Web::MouseEvent const& wheel_
 
     // The step the page answered for says which way the swipe goes, as the fingers may have turned around since.
     bool swipes_back = wheel_event.wheel_delta_x < 0;
-    auto* navigate_action = swipes_back ? &navigate_back_action() : &navigate_forward_action();
-    if (!navigate_action->enabled())
+    if (swipes_back ? !can_navigate_back() : !can_navigate_forward())
         return;
 
     // AppKit keeps the rest of the gesture's scroll events to itself, so nothing else ends the gesture for the
@@ -247,7 +245,7 @@ void WebContentView::track_scroll_gesture_as_swipe(Web::MouseEvent const& wheel_
                                     fingers_lifted = true;
                                     if (progress == 1) {
                                         view->confirm_swipe_indicator();
-                                        navigate_action->activate();
+                                        view->traverse_the_history_by_delta(swipes_back ? -1 : 1);
                                     } else {
                                         view->hide_swipe_indicator(swipes_back);
                                     }

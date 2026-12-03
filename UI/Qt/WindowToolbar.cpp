@@ -13,7 +13,6 @@
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/WebCompatReport.h>
 #include <UI/Qt/Application.h>
-#include <UI/Qt/ApplicationActions.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
@@ -1220,7 +1219,7 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
     , m_is_private(is_private)
     , m_window_controls_on_left(window_controls_on_left())
 {
-    auto& application = ApplicationActions::the();
+    auto& application = Application::the();
 
     setObjectName("LadybirdToolbarContainer");
     // NB: The style sheet paints the toolbar's background, which a QWidget subclass only draws when asked to.
@@ -1252,21 +1251,18 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
         });
     }
 
-    m_navigate_back_action.action().setEnabled(false);
-    m_navigate_forward_action.action().setEnabled(false);
     // NB: The application's reload actions own the shortcuts, so the window and its View menu share one action for each.
     //     The window also stays shown while a page is full screen, which the toolbar doesn't.
-    m_reload_action = create_application_action(*this, application.reload_action());
-    m_reload_action->setShortcuts({});
-    m_reload_bypassing_cache_action = create_application_action(*this, application.reload_bypassing_cache_action());
-    m_reload_bypassing_cache_action->setShortcuts({});
+    m_reload_action = new QAction(application.reload_action()->text(), this);
+    QObject::connect(m_reload_action, &QAction::triggered, application.reload_action(), &QAction::trigger);
+    m_reload_bypassing_cache_action = new QAction(application.reload_bypassing_cache_action()->text(), this);
+    QObject::connect(m_reload_bypassing_cache_action, &QAction::triggered, application.reload_bypassing_cache_action(), &QAction::trigger);
     m_stop_action = new QAction("Stop", this);
     m_stop_action->setToolTip("Stop loading this page");
     QObject::connect(m_stop_action, &QAction::triggered, this, [this] {
         if (m_tab && m_tab->is_loaded())
             m_tab->view().stop_loading();
     });
-    m_open_downloads_page_action = create_application_action(*this, application.open_downloads_page_action());
 
     m_window_controls_separator = new QWidget(m_toolbar);
     m_window_controls_separator->setObjectName("LadybirdToolbarWindowControlsSeparator");
@@ -1773,6 +1769,9 @@ void WindowToolbar::bind(Tab* tab)
 
     // A tab that hasn't loaded has no page yet, so it is shown once it has one.
     if (!tab || !tab->is_loaded()) {
+        m_navigate_back_action.bind(nullptr);
+        m_navigate_forward_action.bind(nullptr);
+        m_zoom_level_action.bind(nullptr);
         show_location_edit(nullptr);
         m_reload_button->show_loading_at_once(false);
         if (tab)
@@ -1789,12 +1788,9 @@ void WindowToolbar::show_tab(Tab& tab)
         m_location_edit_layout->addWidget(&location_edit);
     show_location_edit(&location_edit);
 
-    m_navigate_back_action.bind(tab.view().navigate_back_action());
-    m_navigate_forward_action.bind(tab.view().navigate_forward_action());
-    // NB: The History menu's Back and Forward actions own the shortcuts.
-    m_navigate_back_action.action().setShortcuts({});
-    m_navigate_forward_action.action().setShortcuts({});
-    m_zoom_level_action.bind(tab.view().reset_zoom_action());
+    m_navigate_back_action.bind(&tab.view().navigate_back_action());
+    m_navigate_forward_action.bind(&tab.view().navigate_forward_action());
+    m_zoom_level_action.bind(&tab.view().reset_zoom_action());
     m_reload_button->show_loading_at_once(tab.is_loading());
     m_performance_monitor->set_stats(tab.performance_stats());
 
@@ -2155,7 +2151,7 @@ void WindowToolbar::show_downloads_popover()
 {
     auto downloads = RemoteDownloads::the().downloads_of_session(m_is_private);
     if (!downloads_button_state(downloads).has_downloads) {
-        m_open_downloads_page_action->trigger();
+        Application::the().open_downloads_action()->trigger();
         return;
     }
     browser_window().acknowledge_failed_downloads();
@@ -2190,7 +2186,7 @@ void WindowToolbar::show_downloads_popover()
         m_downloads_popover->on_open_all_downloads = [this] {
             if (m_downloads_popover)
                 m_downloads_popover->close();
-            m_open_downloads_page_action->trigger();
+            Application::the().open_downloads_action()->trigger();
         };
     }
 

@@ -20,7 +20,6 @@
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentClient.h>
 #include <UI/Qt/Application.h>
-#include <UI/Qt/ApplicationActions.h>
 #include <UI/Qt/BookmarkPopover.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
@@ -255,17 +254,15 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     // The star bookmarks the page, then shows the bookmark to name it or file it, rather than toggling it.
-    auto* bookmark_action = create_application_action(*m_location_edit, view().toggle_bookmark_action());
-    QObject::disconnect(bookmark_action, &QAction::triggered, nullptr, nullptr);
+    auto* bookmark_action = &view().toggle_bookmark_action();
     QObject::connect(bookmark_action, &QAction::triggered, this, [this] { show_bookmark_popover(); });
     m_location_edit->set_trailing_action(bookmark_action);
 
-    auto* zoom_level = create_application_action(*m_location_edit, view().reset_zoom_action(), IncludeActionIcon::No);
+    auto* zoom_level = &view().reset_zoom_action();
     m_location_edit->set_zoom_action(zoom_level);
 
     // The translate button shows the page's translation menu, rather than translating the page at once.
-    m_translate_action = create_application_action(*m_location_edit, view().translate_action());
-    m_location_edit->set_translate_action(m_translate_action);
+    m_location_edit->set_translate_action(&view().translate_action());
 
     view().on_performance_stats = [this](WebView::TabPerformanceStats const& stats) {
         m_performance_stats = stats;
@@ -275,7 +272,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
         m_compositor_layers = layers;
     };
 
-    recreate_location_edit_icons();
+    view().update_action_icons();
     update_chrome_style();
 
     m_location_edit->on_site_settings_requested = [this] {
@@ -953,14 +950,11 @@ void Tab::initialize(Optional<u64> hub_view_id)
 void Tab::create_tab_context_menu()
 {
     // The application's reload action reloads the current tab, so this one is the tab's own, showing the same shortcuts.
-    auto* reload_tab_action = new QAction("Reload", this);
-    reload_tab_action->setShortcuts(Application::the().reload_action()->shortcuts());
-    reload_tab_action->setShortcutContext(Qt::WidgetShortcut);
-    reload_tab_action->setShortcutVisibleInContextMenu(true);
-    QObject::connect(reload_tab_action, &QAction::triggered, this, [this]() {
+    auto* reload_tab_action = create_action(*this, "Reload"sv, [this]() {
         if (is_loaded())
             view().reload();
     });
+    set_shortcut_hint(*reload_tab_action, *Application::the().reload_action());
 
     auto* duplicate_tab_action = new QAction("&Duplicate Tab", this);
     QObject::connect(duplicate_tab_action, &QAction::triggered, this, [this]() {
@@ -1182,7 +1176,7 @@ void Tab::set_window(BrowserWindow& window)
     }
 
     m_window = &window;
-    recreate_location_edit_icons();
+    view().update_action_icons();
 
     // The tab's pages hold the geometry of the window that hosted them until now.
     m_view->set_window_position({ window.x(), window.y() });
@@ -1303,7 +1297,7 @@ void Tab::tab_settings_changed()
     if (!is_loaded())
         return;
 
-    recreate_location_edit_icons();
+    view().update_action_icons();
 }
 
 void Tab::config_variable_changed(WebView::ConfigVariableID variable)
@@ -1545,13 +1539,13 @@ bool Tab::event(QEvent* event)
 {
     if ((event->type() == QEvent::WindowActivate || event->type() == QEvent::WindowDeactivate) && is_loaded()) {
         // An inactive window's toolbar icons drop to the muted color.
-        recreate_location_edit_icons();
+        view().update_action_icons();
         update_permission_prompts();
     }
 
     if (event->type() == QEvent::PaletteChange && is_loaded()) {
         update_chrome_style();
-        recreate_location_edit_icons();
+        view().update_action_icons();
         if (m_is_loading)
             update_tab_icon();
         return QWidget::event(event);
@@ -1593,20 +1587,11 @@ void Tab::update_chrome_style()
     m_is_updating_chrome_style = false;
 }
 
-void Tab::recreate_location_edit_icons()
-{
-    if (auto* action = m_location_edit->trailing_action()) {
-        auto engaged = view().toggle_bookmark_action().engaged();
-        action->setIcon(create_chrome_icon(engaged ? ChromeIcon::StarFilled : ChromeIcon::Star, Theme::chrome_palette(*this), ChromeStyle::window_activity(*this)));
-    }
-    if (m_translate_action)
-        m_translate_action->setIcon(create_translate_icon(Theme::chrome_palette(*this), view().is_translated()));
-}
-
 void Tab::show_translation_menu()
 {
     if (!m_translation_menu) {
-        m_translation_menu = create_application_menu(*this, view().translation_menu());
+        m_translation_menu = new QMenu("Translation", this);
+        view().populate_translation_menu(*m_translation_menu);
         m_location_edit->follow_translation_menu(*m_translation_menu);
     }
     auto& button = m_location_edit->translate_button();
@@ -1709,7 +1694,7 @@ void Tab::show_site_settings_popover()
             m_window->new_tab_from_url(URL::Parser::basic_parse("about:settings#permissions"sv).release_value(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
         };
         m_site_settings_popover->on_report_broken_site = [] {
-            ApplicationActions::the().report_website_issue_action().activate();
+            Application::the().report_website_issue_action()->trigger();
         };
         m_site_settings_popover->on_open_filter_lists = [this] {
             m_window->new_tab_from_url(URL::Parser::basic_parse("about:settings#blocking"sv).release_value(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_current_tab());
