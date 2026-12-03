@@ -8,8 +8,6 @@
 #include <LibWeb/SVG/AttributeNames.h>
 #include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGComponentTransferFunctionElement.h>
-#include <LibWeb/SVG/SVGNumber.h>
-#include <LibWeb/SVG/SVGNumberList.h>
 
 namespace Web::SVG {
 
@@ -86,7 +84,7 @@ GC::Ref<SVGAnimatedNumberList> SVGComponentTransferFunctionElement::table_values
 GC::Ref<SVGAnimatedNumber> SVGComponentTransferFunctionElement::slope()
 {
     if (!m_slope)
-        m_slope = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::slope, {}, {} }, 1.f);
+        m_slope = SVGAnimatedNumber::create(*this, AttributeNames::slope, 1.f);
     return *m_slope;
 }
 
@@ -95,7 +93,7 @@ GC::Ref<SVGAnimatedNumber> SVGComponentTransferFunctionElement::slope()
 GC::Ref<SVGAnimatedNumber> SVGComponentTransferFunctionElement::intercept()
 {
     if (!m_intercept)
-        m_intercept = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::intercept, {}, {} }, 0.f);
+        m_intercept = SVGAnimatedNumber::create(*this, AttributeNames::intercept, 0.f);
     return *m_intercept;
 }
 
@@ -104,7 +102,7 @@ GC::Ref<SVGAnimatedNumber> SVGComponentTransferFunctionElement::intercept()
 GC::Ref<SVGAnimatedNumber> SVGComponentTransferFunctionElement::amplitude()
 {
     if (!m_amplitude)
-        m_amplitude = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::amplitude, {}, {} }, 1.f);
+        m_amplitude = SVGAnimatedNumber::create(*this, AttributeNames::amplitude, 1.f);
     return *m_amplitude;
 }
 
@@ -113,7 +111,7 @@ GC::Ref<SVGAnimatedNumber> SVGComponentTransferFunctionElement::amplitude()
 GC::Ref<SVGAnimatedNumber> SVGComponentTransferFunctionElement::exponent()
 {
     if (!m_exponent)
-        m_exponent = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::exponent, {}, {} }, 1.f);
+        m_exponent = SVGAnimatedNumber::create(*this, AttributeNames::exponent, 1.f);
     return *m_exponent;
 }
 
@@ -122,7 +120,7 @@ GC::Ref<SVGAnimatedNumber> SVGComponentTransferFunctionElement::exponent()
 GC::Ref<SVGAnimatedNumber> SVGComponentTransferFunctionElement::offset()
 {
     if (!m_offset)
-        m_offset = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::offset, {}, {} }, 0.f);
+        m_offset = SVGAnimatedNumber::create(*this, AttributeNames::offset, 0.f);
     return *m_offset;
 }
 
@@ -133,12 +131,7 @@ SVGComponentTransferFunctionElement::Type SVGComponentTransferFunctionElement::t
 
 Vector<float> SVGComponentTransferFunctionElement::table_float_values()
 {
-    Vector<float> values;
-    auto table_numbers = table_values()->base_val()->items();
-    values.ensure_capacity(table_numbers.size());
-    for (auto& svg_number : table_numbers)
-        values.unchecked_append(svg_number->value());
-    return values;
+    return table_values()->base_val_values();
 }
 
 // https://drafts.fxtf.org/filter-effects/#element-attrdef-fecomponenttransfer-type

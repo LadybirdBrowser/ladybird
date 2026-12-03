@@ -7,16 +7,17 @@
 
 #pragma once
 
-#include <AK/StringView.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/SVG/SVGElement.h>
+#include <AK/Utf16FlyString.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Bindings/SVGAnimatedNumber.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::SVG {
 
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedNumber
-class SVGAnimatedNumber final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(SVGAnimatedNumber, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(SVGAnimatedNumber);
+// SVGAnimatedNumber is implemented in Bindings/Rust/src/svg/svg_animated_number.rs.
+class SVGAnimatedNumber final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(SVGAnimatedNumber, svg_animated_number)
 
 public:
     enum class SupportsSecondValue : u8 {
@@ -27,40 +28,20 @@ public:
         First,
         Second,
     };
-
     enum class AcceptsPercentage : u8 {
         Yes,
         No,
     };
 
     [[nodiscard]] static GC::Ref<SVGAnimatedNumber> create(
-        GC::Ref<SVGElement>,
-        DOM::QualifiedName reflected_attribute,
+        SVGElement&,
+        Utf16FlyString const& reflected_attribute,
         float initial_value,
         SupportsSecondValue = SupportsSecondValue::No,
         ValueRepresented = ValueRepresented::First,
         AcceptsPercentage = AcceptsPercentage::No);
-    virtual ~SVGAnimatedNumber() override;
 
     float base_val() const;
-    void set_base_val(float);
-
-    float anim_val() const;
-
-private:
-    SVGAnimatedNumber(GC::Ref<SVGElement>, DOM::QualifiedName, float, SupportsSecondValue, ValueRepresented, AcceptsPercentage);
-
-    virtual void visit_edges(GC::Cell::Visitor&) override;
-
-    float parse_value_or_initial(Utf16View) const;
-    float get_base_or_anim_value() const;
-
-    GC::Ref<SVGElement> m_element;
-    DOM::QualifiedName m_reflected_attribute;
-    float m_initial_value;
-    SupportsSecondValue m_supports_second_value;
-    ValueRepresented m_value_represented;
-    AcceptsPercentage m_accepts_percentage;
 };
 
 }

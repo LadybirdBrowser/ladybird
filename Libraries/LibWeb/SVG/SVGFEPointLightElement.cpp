@@ -26,7 +26,7 @@ void SVGFEPointLightElement::visit_edges(Cell::Visitor& visitor)
 GC::Ref<SVGAnimatedNumber> SVGFEPointLightElement::x()
 {
     if (!m_x)
-        m_x = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::x, OptionalNone {}, OptionalNone {} }, 0.f);
+        m_x = SVGAnimatedNumber::create(*this, AttributeNames::x, 0.f);
     return *m_x;
 }
 
@@ -34,7 +34,7 @@ GC::Ref<SVGAnimatedNumber> SVGFEPointLightElement::x()
 GC::Ref<SVGAnimatedNumber> SVGFEPointLightElement::y()
 {
     if (!m_y)
-        m_y = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::y, OptionalNone {}, OptionalNone {} }, 0.f);
+        m_y = SVGAnimatedNumber::create(*this, AttributeNames::y, 0.f);
     return *m_y;
 }
 
@@ -42,7 +42,7 @@ GC::Ref<SVGAnimatedNumber> SVGFEPointLightElement::y()
 GC::Ref<SVGAnimatedNumber> SVGFEPointLightElement::z()
 {
     if (!m_z)
-        m_z = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::z, OptionalNone {}, OptionalNone {} }, 0.f);
+        m_z = SVGAnimatedNumber::create(*this, AttributeNames::z, 0.f);
     return *m_z;
 }
 

@@ -470,11 +470,51 @@ pub unsafe extern "C" fn rust_parse_svg_transform(
     true
 }
 
-/// The indices of the alignment and of the meet-or-slice keywords of a ‘preserveAspectRatio’ value, as SVG parses it.
-pub fn parse_svg_preserve_aspect_ratio(input: ak::Utf16StringUnits<'_>) -> Option<(u8, u8)> {
-    parse_preserve_aspect_ratio(match input {
+fn units_input(input: ak::Utf16StringUnits<'_>) -> Input<'_> {
+    match input {
         ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => Input::Latin1(units),
         ak::Utf16StringUnits::Utf16(units) => Input::Utf16(units),
+    }
+}
+
+/// The indices of the alignment and of the meet-or-slice keywords of a ‘preserveAspectRatio’ value, as SVG parses it.
+pub fn parse_svg_preserve_aspect_ratio(input: ak::Utf16StringUnits<'_>) -> Option<(u8, u8)> {
+    parse_preserve_aspect_ratio(units_input(input))
+}
+
+/// The value of a <number>, as SVG parses it.
+pub fn parse_svg_number(input: ak::Utf16StringUnits<'_>) -> Option<f32> {
+    parse_number(units_input(input))
+}
+
+/// The first number of a <number-optional-number> and its second number, if it has one, as SVG parses them.
+pub fn parse_svg_number_optional_number(input: ak::Utf16StringUnits<'_>) -> Option<(f32, Option<f32>)> {
+    parse_number_optional_number(units_input(input))
+}
+
+/// The value of a <number> or <percentage>, and whether it is a percentage, as SVG parses it.
+pub fn parse_svg_number_percentage(input: ak::Utf16StringUnits<'_>) -> Option<(f32, bool)> {
+    parse_number_percentage(units_input(input)).map(|value| (value.value, value.is_percentage))
+}
+
+/// The points of a ‘points’ value, as SVG parses it.
+pub fn parse_svg_points(input: ak::Utf16StringUnits<'_>) -> Vec<[f32; 2]> {
+    parse_points(units_input(input))
+}
+
+/// The numbers of a list of numbers like ‘tableValues’, as SVG parses it.
+pub fn parse_svg_table_values(input: ak::Utf16StringUnits<'_>) -> Vec<f32> {
+    parse_table_values(units_input(input))
+}
+
+/// The transform functions of a ‘transform’ value, each as one of the TRANSFORM_* kinds and its arguments, as SVG parses
+/// it.
+pub fn parse_svg_transform(input: ak::Utf16StringUnits<'_>) -> Option<Vec<(u8, [f32; 6])>> {
+    parse_transform(units_input(input)).map(|transforms| {
+        transforms
+            .into_iter()
+            .map(|transform| (transform.kind, transform.values))
+            .collect()
     })
 }
 

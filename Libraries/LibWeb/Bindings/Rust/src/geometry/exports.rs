@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The C ABI through which LibWeb's C++ creates the geometry objects that it returns to script, and reads and changes
-//! the matrices of CSS Typed OM, which the headers in Libraries/LibWeb/Geometry declare. A cell is the cell of an
-//! object of the interface that the name of the function says; a DOMMatrixReadOnly cell can be that of a DOMMatrix.
+//! The C ABI through which LibWeb's C++ creates the geometry objects that it returns to script, and reads the matrices
+//! of SVG, which the headers in Libraries/LibWeb/Geometry declare. A cell is the cell of an object of the interface
+//! that the name of the function says; a DOMMatrixReadOnly cell can be that of a DOMMatrix.
 
 use core::ffi::c_void;
 
@@ -33,18 +33,6 @@ fn matrix_from_abi(cell: &InterfaceCell) -> &DOMMatrixReadOnly {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_point_read_only_create(vm: &Vm, x: f64, y: f64, z: f64, w: f64) -> *mut c_void {
     cell_into_abi(allocate(vm, |_| DOMPointReadOnly::new(x, y, z, w)))
-}
-
-/// Stores the coordinates x, y, z and w of the point, in that order.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_point_coordinates(point: &InterfaceCell, out_coordinates: &mut [f64; 4]) {
-    *out_coordinates = point.object::<DOMPoint>().parent().coordinates();
-}
-
-/// Sets the x and y coordinates of the point.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_point_set_x_and_y(point: &InterfaceCell, x: f64, y: f64) {
-    point.object::<DOMPoint>().set_x_and_y(x, y);
 }
 
 #[unsafe(no_mangle)]
@@ -87,14 +75,6 @@ pub extern "C" fn web_dom_matrix_create(vm: &Vm, elements: &[f64; 16], is_2d: bo
     cell_into_abi(allocate(vm, |_| DOMMatrix::from_read_only(matrix)))
 }
 
-/// A new DOMMatrix initialized to the values of the matrix.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_matrix_create_from_read_only(vm: &Vm, matrix: &InterfaceCell) -> *mut c_void {
-    let matrix = matrix_from_abi(matrix);
-    let copy = DOMMatrixReadOnly::new(matrix.matrix(), matrix.is_2d());
-    cell_into_abi(allocate(vm, |_| DOMMatrix::from_read_only(copy)))
-}
-
 /// Stores the elements m11, m12, m13, m14, m21, ..., m44 of the matrix, in that order.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_matrix_read_only_elements(matrix: &InterfaceCell, out_elements: &mut [f64; 16]) {
@@ -104,38 +84,4 @@ pub extern "C" fn web_dom_matrix_read_only_elements(matrix: &InterfaceCell, out_
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_matrix_read_only_is_2d(matrix: &InterfaceCell) -> bool {
     matrix_from_abi(matrix).is_2d()
-}
-
-/// Stores the stringification of the matrix, an AK::Utf16String that the caller adopts, unless an element of the
-/// matrix is not finite, which has none.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_matrix_read_only_to_string(matrix: &InterfaceCell, out_string: &mut usize) -> bool {
-    let Some(string) = matrix_from_abi(matrix).stringify() else {
-        return false;
-    };
-    *out_string = string.into_raw();
-    true
-}
-
-/// Sets the elements m11, m12, m13, m14, m21, ..., m44 of the matrix, in that order, and whether it is 2D.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_matrix_set_elements(matrix: &InterfaceCell, elements: &[f64; 16], is_2d: bool) {
-    let matrix = matrix.implementation::<DOMMatrix>().parent();
-    matrix.set_matrix(Matrix4::from_column_major(*elements));
-    matrix.set_is_2d(is_2d);
-}
-
-/// Post-multiplies the other matrix to the matrix, as multiplySelf() does with the DOMMatrix of a dictionary.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_matrix_multiply_self(matrix: &InterfaceCell, other: &InterfaceCell) {
-    let (matrix, other) = (matrix.object::<DOMMatrix>(), matrix_from_abi(other));
-    matrix.parent().multiply_self_steps(other);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_matrix_rotate_axis_angle_self(matrix: &InterfaceCell, x: f64, y: f64, z: f64, angle: f64) {
-    matrix
-        .object::<DOMMatrix>()
-        .parent()
-        .rotate_axis_angle_self_steps(x, y, z, angle);
 }

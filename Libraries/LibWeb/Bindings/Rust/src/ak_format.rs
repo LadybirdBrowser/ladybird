@@ -16,6 +16,15 @@ pub(crate) fn ak_formatted(number: impl LowerExp) -> String {
         Some(magnitude) => ("-", magnitude),
         None => ("", scientific.as_str()),
     };
+    // NB: AK writes negative zero as zero.
+    let sign = if scientific == "0e0" { "" } else { sign };
+    // NB: Infinity and NaN have no exponent. AK writes them as "inf" and "nan".
+    if scientific == "inf" {
+        return format!("{sign}inf");
+    }
+    if scientific == "NaN" {
+        return String::from("nan");
+    }
     let (mantissa, exponent) = scientific
         .split_once('e')
         .expect("a number in scientific notation has an exponent");
@@ -70,6 +79,11 @@ mod tests {
         for (number, formatted) in floats {
             assert_eq!(ak_formatted(number), formatted);
         }
+        assert_eq!(ak_formatted(f32::INFINITY), "inf");
+        assert_eq!(ak_formatted(f32::NEG_INFINITY), "-inf");
+        assert_eq!(ak_formatted(f32::NAN), "nan");
+        assert_eq!(ak_formatted(-0.0_f32), "0");
+        assert_eq!(ak_formatted(0.0_f32), "0");
         let doubles: [(f64, &str); 10] = [
             (-1.0, "-1"),
             (-0.1, "-0.1"),

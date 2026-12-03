@@ -1206,12 +1206,31 @@ pub unsafe fn element_get_attribute_ns(
 ///
 /// The element must be live, and the call must be made on the main thread.
 pub unsafe fn element_get_attribute(element: &NodeCell, qualified_name: &ak::Utf16String) -> Option<ak::Utf16String> {
+    // SAFETY: Guaranteed by the caller, who lends the string for the call.
+    unsafe { element_get_attribute_by_raw_name(element, qualified_name.raw_identity()) }
+}
+
+/// The value of the element's attribute whose qualified name is the fly string `qualified_name`, as
+/// element_get_attribute() gives it.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+pub unsafe fn element_get_attribute_by_fly_name(
+    element: &NodeCell,
+    qualified_name: &ak::Utf16FlyString,
+) -> Option<ak::Utf16String> {
+    // SAFETY: Guaranteed by the caller, who lends the string for the call.
+    unsafe { element_get_attribute_by_raw_name(element, qualified_name.raw_identity()) }
+}
+
+unsafe fn element_get_attribute_by_raw_name(element: &NodeCell, qualified_name: usize) -> Option<ak::Utf16String> {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     // SAFETY: The caller lends the string for the call.
-    let qualified_name = unsafe { BorrowedString::from_raw(qualified_name.raw_identity()) };
+    let qualified_name = unsafe { BorrowedString::from_raw(qualified_name) };
     // 1. Let attr be the result of getting an attribute given qualifiedName and this.
     // 2. If attr is null, return null.
     let index = get_an_attribute_by_name(&mut main_thread, element, qualified_name)?;

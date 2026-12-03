@@ -7,19 +7,17 @@
 #pragma once
 
 #include <AK/Utf16FlyString.h>
-#include <AK/Utf16String.h>
-#include <LibWeb/Bindings/Wrappable.h>
+#include <AK/Vector.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Bindings/SVGStringList.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/SVG/SVGList.h>
 
 namespace Web::SVG {
 
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGStringList
-class SVGStringList final
-    : public Bindings::GCAllocatedWrappable
-    , public SVGList<Utf16String> {
-    WEB_WRAPPABLE(SVGStringList, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(SVGStringList);
+// SVGStringList is implemented in Bindings/Rust/src/svg/svg_string_list.rs.
+class SVGStringList final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(SVGStringList, svg_string_list)
 
 public:
     // How the reflected attribute separates its strings.
@@ -28,25 +26,12 @@ public:
         Whitespace,
     };
 
-    [[nodiscard]] static GC::Ref<SVGStringList> create(GC::Ref<SVGElement>, Utf16FlyString reflected_attribute, Separator);
-    virtual ~SVGStringList() override = default;
+    [[nodiscard]] static GC::Ref<SVGStringList> create(SVGElement&, Utf16FlyString const& reflected_attribute, Separator);
 
-    static Vector<Utf16String> parse(Utf16View, Separator);
+    static Vector<Utf16String> parse(Utf16String const&, Separator);
 
     // https://svgwg.org/svg2-draft/types.html#TermSynchronizeList
     void synchronize();
-
-private:
-    SVGStringList(GC::Ref<SVGElement>, Utf16FlyString reflected_attribute, Separator);
-
-    virtual void visit_edges(Visitor&) override;
-
-    virtual void reserialize_reflected_attribute() override;
-
-    GC::Ref<SVGElement> m_element;
-    Utf16FlyString m_reflected_attribute;
-    Separator m_separator;
-    bool m_is_reserializing { false };
 };
 
 }

@@ -17,7 +17,6 @@ namespace Web::SVG {
 
 extern "C" {
 // Defined in Bindings/Rust/src/svg/.
-SVGAngle* web_rust_svg_angle_create_detached(JSVM*);
 size_t web_rust_svg_angle_value_as_string(SVGAngle const*);
 SVGAnimatedAngle* web_rust_svg_animated_angle_create_for_orient(JSVM*, SVGMarkerElement*);
 
@@ -48,11 +47,6 @@ bool web_svg_angle_parse(size_t input, float* out_factor, u8* out_unit)
     *out_factor = value->factor;
     *out_unit = value->unit.has_value() ? to_underlying(*value->unit) + 1 : 0;
     return true;
-}
-
-GC::Ref<SVGAngle> SVGAngle::create_detached()
-{
-    return *web_rust_svg_angle_create_detached(JS::HostABI::vm_to_abi(JS::VM::the()));
 }
 
 Utf16String SVGAngle::value_as_string() const

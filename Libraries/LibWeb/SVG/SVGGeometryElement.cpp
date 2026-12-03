@@ -263,7 +263,7 @@ Optional<float> SVGGeometryElement::author_path_length() const
 GC::Ref<SVGAnimatedNumber> SVGGeometryElement::path_length()
 {
     if (!m_path_length)
-        m_path_length = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::pathLength, OptionalNone {}, OptionalNone {} }, 0.f);
+        m_path_length = SVGAnimatedNumber::create(*this, AttributeNames::pathLength, 0.f);
     return *m_path_length;
 }
 

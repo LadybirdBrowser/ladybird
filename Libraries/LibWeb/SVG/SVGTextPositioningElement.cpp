@@ -13,8 +13,6 @@
 #include <LibWeb/SVG/SVGAnimatedNumberList.h>
 #include <LibWeb/SVG/SVGLength.h>
 #include <LibWeb/SVG/SVGLengthList.h>
-#include <LibWeb/SVG/SVGNumber.h>
-#include <LibWeb/SVG/SVGNumberList.h>
 #include <LibWeb/SVG/SVGTextPositioningElement.h>
 
 namespace Web::SVG {

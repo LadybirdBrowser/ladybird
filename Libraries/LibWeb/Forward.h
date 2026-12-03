@@ -1049,8 +1049,6 @@ class SVGLineElement;
 class SVGMaskElement;
 class SVGMetadataElement;
 class SVGMPathElement;
-class SVGNumber;
-class SVGNumberList;
 class SVGPathElement;
 class SVGPatternElement;
 class SVGPolygonElement;
@@ -1063,7 +1061,6 @@ class SVGSVGElement;
 class SVGSwitchElement;
 class SVGSymbolElement;
 class SVGTitleElement;
-class SVGTransformList;
 class SVGUseElement;
 class SVGViewElement;
 

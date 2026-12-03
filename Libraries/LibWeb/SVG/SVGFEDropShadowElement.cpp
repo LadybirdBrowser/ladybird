@@ -56,7 +56,7 @@ GC::Ref<SVGAnimatedNumber> SVGFEDropShadowElement::dx()
     // Corresponds to attribute dx on the given feDropShadow element.
     // The initial value for dx is 2.
     if (!m_dx)
-        m_dx = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::dx, {}, {} }, 2);
+        m_dx = SVGAnimatedNumber::create(*this, AttributeNames::dx, 2);
     return *m_dx;
 }
 
@@ -67,7 +67,7 @@ GC::Ref<SVGAnimatedNumber> SVGFEDropShadowElement::dy()
     // Corresponds to attribute dy on the given feDropShadow element.
     // The initial value for dy is 2.
     if (!m_dy)
-        m_dy = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::dy, {}, {} }, 2);
+        m_dy = SVGAnimatedNumber::create(*this, AttributeNames::dy, 2);
     return *m_dy;
 }
 
@@ -78,7 +78,7 @@ GC::Ref<SVGAnimatedNumber> SVGFEDropShadowElement::std_deviation_x()
     // Corresponds to attribute stdDeviation on the given feDropShadow element. Contains the X component of attribute stdDeviation.
     // The initial value for stdDeviation is 2.
     if (!m_std_deviation_x)
-        m_std_deviation_x = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::stdDeviation, {}, {} }, 2,
+        m_std_deviation_x = SVGAnimatedNumber::create(*this, AttributeNames::stdDeviation, 2,
             SVGAnimatedNumber::SupportsSecondValue::Yes, SVGAnimatedNumber::ValueRepresented::First);
 
     return *m_std_deviation_x;
@@ -91,7 +91,7 @@ GC::Ref<SVGAnimatedNumber> SVGFEDropShadowElement::std_deviation_y()
     // Corresponds to attribute stdDeviation on the given feDropShadow element. Contains the Y component of attribute stdDeviation.
     // The initial value for stdDeviation is 2.
     if (!m_std_deviation_y)
-        m_std_deviation_y = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::stdDeviation, {}, {} }, 2,
+        m_std_deviation_y = SVGAnimatedNumber::create(*this, AttributeNames::stdDeviation, 2,
             SVGAnimatedNumber::SupportsSecondValue::Yes, SVGAnimatedNumber::ValueRepresented::Second);
     return *m_std_deviation_y;
 }

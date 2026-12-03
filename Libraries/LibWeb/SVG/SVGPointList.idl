@@ -1,5 +1,5 @@
 // https://svgwg.org/svg2-draft/shapes.html#InterfaceSVGPointList
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface SVGPointList {
 
     readonly attribute unsigned long length;
