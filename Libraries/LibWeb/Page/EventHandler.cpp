@@ -4024,7 +4024,6 @@ Optional<Painting::CaretPosition> EventHandler::caret_position_for_mouse_selecti
     return caret_position;
 }
 
-#if defined(AK_OS_MACOS)
 bool EventHandler::select_word_for_dictionary_lookup(CSSPixelPoint visual_viewport_position)
 {
     auto document = m_navigable->active_document();
@@ -4061,7 +4060,6 @@ bool EventHandler::select_word_for_dictionary_lookup(CSSPixelPoint visual_viewpo
 
     return select_word_at_position(read, *document, visual_viewport_position);
 }
-#endif
 
 static bool form_control_selection_contains_position(InputEventsTarget& target, Painting::CaretPosition const& caret_position)
 {
@@ -4107,7 +4105,6 @@ static bool selection_contains_position(DOM::Document& document, Painting::Caret
     return contains_position.value();
 }
 
-#if defined(AK_OS_MACOS)
 bool EventHandler::select_word_at_position(Layout::BegunRead const& read, DOM::Document& document, CSSPixelPoint visual_viewport_position)
 {
     auto caret_position = prepare_mouse_selection(document, visual_viewport_position);
@@ -4131,6 +4128,7 @@ bool EventHandler::select_word_at_position(Layout::BegunRead const& read, DOM::D
     return false;
 }
 
+#if defined(AK_OS_MACOS)
 void EventHandler::start_selection_from_preserved_mousedown(Layout::BegunRead const& read, DOM::Document& document)
 {
     m_mousedown_preserved_selection = false;

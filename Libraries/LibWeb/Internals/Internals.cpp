@@ -4227,6 +4227,12 @@ static Utf16String context_menu_kind_to_string(Page::ContextMenuRequest::Kind ki
     VERIFY_NOT_REACHED();
 }
 
+bool Internals::select_word_for_dictionary_lookup(double x, double y)
+{
+    auto& page = this->page();
+    return page.select_word_for_dictionary_lookup(page.css_to_device_point({ x, y }));
+}
+
 GC::Ptr<JS::Object> Internals::take_context_menu_request()
 {
     auto request = page().take_context_menu_request();
