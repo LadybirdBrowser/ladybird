@@ -44,7 +44,7 @@ bool UDPServer::bind(IPv4Address const& address, u16 port)
 
     m_bound = true;
 
-    m_notifier = Notifier::construct(m_fd, Notifier::Type::Read);
+    m_notifier = Notifier::construct(Notifier::Kind::Socket, m_fd, Notifier::Type::Read);
     m_notifier->on_activation = [this] {
         if (on_ready_to_receive)
             on_ready_to_receive();

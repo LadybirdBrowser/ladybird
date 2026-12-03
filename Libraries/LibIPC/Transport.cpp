@@ -193,7 +193,7 @@ Transport::~Transport()
 void Transport::set_up_read_hook(Function<void()> hook)
 {
     m_on_read_hook = move(hook);
-    m_read_hook_notifier = Core::Notifier::construct(m_notify_hook_read_fd.fd(), Core::NotificationType::Read);
+    m_read_hook_notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, m_notify_hook_read_fd.fd(), Core::NotificationType::Read);
     m_read_hook_notifier->on_activation = [this] {
 #if defined(AK_OS_WINDOWS)
         FFI::ipc_drain_read_notification_pipe(m_notify_hook_read_fd.fd());

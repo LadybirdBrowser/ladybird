@@ -27,7 +27,7 @@ ErrorOr<NonnullOwnPtr<Direct3DCompletionFence>> Direct3DCompletionFence::create(
     }
 
     auto completion_fence = adopt_own(*new Direct3DCompletionFence(move(direct3d_context), fence, event));
-    completion_fence->m_notifier = Core::Notifier::construct(to_fd(event), Core::Notifier::Type::Read);
+    completion_fence->m_notifier = Core::Notifier::construct(Core::Notifier::Kind::WaitableObject, reinterpret_cast<uintptr_t>(event), Core::Notifier::Type::Read);
     completion_fence->m_notifier->on_activation = move(on_completion);
     return completion_fence;
 }

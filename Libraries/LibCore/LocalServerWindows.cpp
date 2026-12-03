@@ -36,7 +36,7 @@ ErrorOr<void> LocalServer::take_over_fd(int socket_fd)
 
 void LocalServer::setup_notifier()
 {
-    m_notifier = Notifier::construct(m_fd, Notifier::Type::Read);
+    m_notifier = Notifier::construct(Notifier::Kind::Socket, m_fd, Notifier::Type::Read);
     m_notifier->on_activation = [this] {
         auto protector = NonnullRefPtr { *this };
         if (on_accept) {

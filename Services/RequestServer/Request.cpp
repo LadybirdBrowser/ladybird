@@ -1836,7 +1836,7 @@ ErrorOr<Requests::ExportedRequest> Request::export_response()
 
     m_export = Export {};
     m_export->status_fd = status_fds[0];
-    m_export->notifier = Core::Notifier::construct(status_fds[0], Core::NotificationType::Read);
+    m_export->notifier = Core::Notifier::construct(Core::Notifier::Kind::Socket, status_fds[0], Core::NotificationType::Read);
     m_export->notifier->on_activation = weak_callback(*this, [](auto& self) { self.importer_went_away(); });
 
     Requests::ExportedRequest exported {
@@ -1922,9 +1922,9 @@ void Request::handle_read_imported_state()
     (void)Core::System::set_socket_blocking(m_import->body_fd, false);
     (void)Core::System::set_socket_blocking(m_import->status_fd, false);
 
-    m_import->body_notifier = Core::Notifier::construct(m_import->body_fd, Core::NotificationType::Read);
+    m_import->body_notifier = Core::Notifier::construct(Core::Notifier::Kind::Socket, m_import->body_fd, Core::NotificationType::Read);
     m_import->body_notifier->on_activation = weak_callback(*this, [](auto& self) { self.read_imported_body(); });
-    m_import->status_notifier = Core::Notifier::construct(m_import->status_fd, Core::NotificationType::Read);
+    m_import->status_notifier = Core::Notifier::construct(Core::Notifier::Kind::Socket, m_import->status_fd, Core::NotificationType::Read);
     m_import->status_notifier->on_activation = weak_callback(*this, [](auto& self) { self.read_imported_status(); });
 }
 
@@ -2371,7 +2371,7 @@ void Request::close_disk_cache_entry(DiskCacheEntryOutcome outcome)
 ErrorOr<void> Request::write_queued_bytes_without_blocking()
 {
     if (!m_client_writer_notifier) {
-        m_client_writer_notifier = Core::Notifier::construct(m_client_request_pipe->writer_fd(), Core::NotificationType::Write);
+        m_client_writer_notifier = Core::Notifier::construct(Core::Notifier::Kind::Socket, m_client_request_pipe->writer_fd(), Core::NotificationType::Write);
         m_client_writer_notifier->set_enabled(false);
 
         m_client_writer_notifier->on_activation = weak_callback(*this, [](auto& self) {

@@ -69,7 +69,7 @@ class PipeNotifier final : public QWinEventNotifier {
 public:
     explicit PipeNotifier(Core::Notifier& notifier)
         : QWinEventNotifier(CreateEvent(nullptr, FALSE, FALSE, nullptr))
-        , m_pipe(to_handle(notifier.fd()))
+        , m_pipe(reinterpret_cast<::HANDLE>(notifier.native_handle()))
     {
         VERIFY(handle());
         QObject::connect(this, &QWinEventNotifier::activated, this, [self = QPointer<PipeNotifier>(this), weak_notifier = notifier.make_weak_ptr()] {
@@ -430,7 +430,7 @@ static NonnullOwnPtr<QObject> make_socket_notifier(Core::Notifier& notifier)
         TODO();
     }
 
-    auto socket_notifier = make<QSocketNotifier>(notifier.fd(), type);
+    auto socket_notifier = make<QSocketNotifier>(static_cast<qintptr>(notifier.native_handle()), type);
     QObject::connect(socket_notifier, &QSocketNotifier::activated, [weak_notifier = notifier.make_weak_ptr()] {
         if (auto notifier = weak_notifier.strong_ref())
             qt_notifier_activated(static_cast<Core::Notifier&>(*notifier));
@@ -442,12 +442,19 @@ void EventLoopManagerQt::register_notifier(Core::Notifier& notifier)
 {
     NonnullOwnPtr<QObject> qt_notifier = [&]() -> NonnullOwnPtr<QObject> {
 #if defined(AK_OS_WINDOWS)
-        if (!Core::System::is_socket(notifier.fd()) && GetFileType(to_handle(notifier.fd())) == FILE_TYPE_PIPE) {
+        switch (notifier.kind()) {
+        case Core::Notifier::Kind::Socket:
+            return make_socket_notifier(notifier);
+        case Core::Notifier::Kind::Pipe:
             VERIFY(notifier.type() == Core::Notifier::Type::Read);
             return make<PipeNotifier>(notifier);
+        case Core::Notifier::Kind::WaitableObject:
+            TODO();
         }
-#endif
+        VERIFY_NOT_REACHED();
+#else
         return make_socket_notifier(notifier);
+#endif
     }();
 
     {

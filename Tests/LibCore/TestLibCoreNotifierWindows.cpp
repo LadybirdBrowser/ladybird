@@ -35,7 +35,7 @@ TEST_CASE(notifier_activates_once_for_each_signal_of_an_auto_reset_event)
     HANDLE event = create_event(false, false);
 
     IGNORE_USE_IN_ESCAPING_LAMBDA int activations = 0;
-    RefPtr<Core::Notifier> notifier = Core::Notifier::construct(to_fd(event), Core::Notifier::Type::Read);
+    RefPtr<Core::Notifier> notifier = Core::Notifier::construct(Core::Notifier::Kind::WaitableObject, reinterpret_cast<uintptr_t>(event), Core::Notifier::Type::Read);
     notifier->on_activation = [&] { ++activations; };
 
     event_loop.pump(Core::EventLoop::WaitMode::PollForEvents);
@@ -59,7 +59,7 @@ TEST_CASE(notifier_keeps_activating_while_a_manual_reset_event_is_set)
     HANDLE event = create_event(true, true);
 
     IGNORE_USE_IN_ESCAPING_LAMBDA int activations = 0;
-    RefPtr<Core::Notifier> notifier = Core::Notifier::construct(to_fd(event), Core::Notifier::Type::Read);
+    RefPtr<Core::Notifier> notifier = Core::Notifier::construct(Core::Notifier::Kind::WaitableObject, reinterpret_cast<uintptr_t>(event), Core::Notifier::Type::Read);
     notifier->on_activation = [&] {
         if (++activations == 3)
             VERIFY(ResetEvent(event));
@@ -88,7 +88,7 @@ TEST_CASE(notifier_disabled_after_a_signal_does_not_activate)
     HANDLE event = create_event(false, false);
 
     IGNORE_USE_IN_ESCAPING_LAMBDA int activations = 0;
-    RefPtr<Core::Notifier> notifier = Core::Notifier::construct(to_fd(event), Core::Notifier::Type::Read);
+    RefPtr<Core::Notifier> notifier = Core::Notifier::construct(Core::Notifier::Kind::WaitableObject, reinterpret_cast<uintptr_t>(event), Core::Notifier::Type::Read);
     notifier->on_activation = [&] { ++activations; };
 
     set_event_from_another_thread(event);
@@ -116,7 +116,7 @@ TEST_CASE(notifier_disabled_by_its_own_activation_does_not_activate_again)
     HANDLE event = create_event(true, true);
 
     IGNORE_USE_IN_ESCAPING_LAMBDA int activations = 0;
-    IGNORE_USE_IN_ESCAPING_LAMBDA RefPtr<Core::Notifier> notifier = Core::Notifier::construct(to_fd(event), Core::Notifier::Type::Read);
+    IGNORE_USE_IN_ESCAPING_LAMBDA RefPtr<Core::Notifier> notifier = Core::Notifier::construct(Core::Notifier::Kind::WaitableObject, reinterpret_cast<uintptr_t>(event), Core::Notifier::Type::Read);
     notifier->on_activation = [&] {
         ++activations;
         notifier->set_enabled(false);
