@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+        height: 6000px;
+    }
+
+    .strip {
+        width: 300px;
+        height: 100px;
+        overflow-x: auto;
+        overflow-y: hidden;
+    }
+
+    .strip > div {
+        width: 3000px;
+        height: 100px;
+    }
+
+    #contained, #blocking {
+        overscroll-behavior: contain;
+    }
+
+    #blocking > div {
+        width: 100px;
+    }
+</style>
+<div class="strip" id="strip"><div></div></div>
+<div class="strip" id="contained"><div></div></div>
+<div class="strip" id="blocking"><div></div></div>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => document.readyState === "complete" ? resolve() : addEventListener("load", resolve));
+        const frames = async count => {
+            for (let i = 0; i < count; i++) {
+                await new Promise(resolve => setTimeout(resolve, 50));
+                await animationFrame();
+            }
+        };
+        async function drag(strip, dx, dy) {
+            scrollTo(0, 0);
+            strip.scrollLeft = 0;
+            await animationFrame();
+            const rect = strip.getBoundingClientRect();
+            const [x, y] = [rect.left + 50, rect.top + 50];
+            internals.mouseDown(x, y, 1, internals.BUTTON_MIDDLE);
+            internals.mouseUp(x, y, internals.BUTTON_MIDDLE);
+            internals.mouseMove(x + dx, y + dy);
+            await frames(3);
+            const result = { page: scrollY, strip: strip.scrollLeft };
+            internals.mouseDown(x + dx, y + dy, 1, internals.BUTTON_LEFT);
+            internals.mouseUp(x + dx, y + dy, internals.BUTTON_LEFT);
+            await frames(1);
+            return result;
+        }
+
+        let result = await drag(strip, 0, 150);
+        println(`dragging down over a sideways strip scrolls the page: ${result.page > 0}`);
+        println(`and leaves the strip where it was: ${result.strip === 0}`);
+
+        result = await drag(strip, 150, 0);
+        println(`dragging sideways over it scrolls the strip: ${result.strip > 0}`);
+        println(`and leaves the page where it was: ${result.page === 0}`);
+
+        result = await drag(contained, 0, 150);
+        println(`a strip that keeps its scrolls to itself passes no vertical scroll on: ${result.page === 0 && result.strip === 0}`);
+
+        result = await drag(blocking, 0, 150);
+        println(`a box with nothing to scroll that keeps its scrolls to itself scrolls nothing: ${result.page === 0}`);
+    });
+</script>

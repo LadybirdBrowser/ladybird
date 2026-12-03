@@ -3779,8 +3779,8 @@ void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, 
         }
 
         if (auto* hit_layout_node = hit->layout_node(read)) {
-            if (auto container = MiddleButtonScrollHandler::find_scrollable_ancestor(document, *hit_layout_node)) {
-                m_middle_button_scroll_handler = make<MiddleButtonScrollHandler>(*container, visual_viewport_position, screen_position);
+            if (auto scrollers = MiddleButtonScrollHandler::find_scrollers(document, *hit_layout_node); scrollers.has_value()) {
+                m_middle_button_scroll_handler = make<MiddleButtonScrollHandler>(document, *scrollers, visual_viewport_position, screen_position);
                 m_navigable->page().set_middle_button_scrolling_navigable({}, m_navigable);
             }
         }

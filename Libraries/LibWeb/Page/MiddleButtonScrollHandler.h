@@ -19,12 +19,18 @@ class MiddleButtonScrollHandler {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    MiddleButtonScrollHandler(DOM::Element& container, CSSPixelPoint origin, CSSPixelPoint screen_origin);
+    // The elements a middle button scroll scrolls horizontally and vertically, either of which can be missing.
+    struct Scrollers {
+        GC::Ptr<DOM::Element> horizontal;
+        GC::Ptr<DOM::Element> vertical;
+    };
+
+    MiddleButtonScrollHandler(DOM::Document&, Scrollers, CSSPixelPoint origin, CSSPixelPoint screen_origin);
     ~MiddleButtonScrollHandler();
 
     void visit_edges(JS::Cell::Visitor&) const;
 
-    static GC::Ptr<DOM::Element> find_scrollable_ancestor(DOM::Document&, Layout::Node&);
+    static Optional<Scrollers> find_scrollers(DOM::Document&, Layout::Node&);
 
     void update_mouse_screen_position(CSSPixelPoint screen_position);
     void perform_tick(double frame_timestamp);
@@ -34,7 +40,8 @@ public:
     bool mouse_has_moved_beyond_dead_zone() const { return m_mouse_has_moved_beyond_dead_zone; }
 
 private:
-    GC::Ref<DOM::Element> m_container_element;
+    GC::Ref<DOM::Document> m_document;
+    Scrollers m_scrollers;
     CSSPixelPoint m_origin;
 
     // The speed follows the pointer's distance from where the scroll started, measured on the screen: Wherever the
@@ -43,7 +50,9 @@ private:
     CSSPixelPoint m_mouse_screen_position;
     Optional<double> m_last_frame_time;
     CSSPixelPoint m_fractional_delta;
-    OwnPtr<HTML::UserScrollGestureHold> m_scroll_gesture_hold;
+    // One hold for each axis's scroller, since the two can be in different documents.
+    OwnPtr<HTML::UserScrollGestureHold> m_horizontal_scroll_gesture_hold;
+    OwnPtr<HTML::UserScrollGestureHold> m_vertical_scroll_gesture_hold;
     bool m_mouse_has_moved_beyond_dead_zone { false };
 };
 

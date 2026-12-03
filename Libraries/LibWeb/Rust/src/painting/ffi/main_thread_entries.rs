@@ -320,6 +320,26 @@ pub extern "C" fn render_state_first_wheel_scrollable_box_in_containing_block_ch
     })
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_first_wheel_scrollable_box_along_axis_in_containing_block_chain(
+    host: &crate::render_state::DocumentHost,
+    start: NodeSlotId,
+    vertical: bool,
+    chain_passes_scrolls_on_out: &mut bool,
+) -> NodeSlotId {
+    let (node, chain_passes_scrolls_on) =
+        read_arena(host, node_read(), (start, vertical), |arena, (start, vertical)| {
+            arena.settle_scrollable_overflow();
+            crate::painting::scroll_chain::first_wheel_scrollable_box_along_axis_in_containing_block_chain(
+                &arena.paintable_rows(),
+                start,
+                vertical,
+            )
+        });
+    *chain_passes_scrolls_on_out = chain_passes_scrolls_on;
+    node
+}
+
 /// Brings the paint and hit testing properties of `host`'s document up to date, for an entry of this module that hands
 /// the host what they are prepared into.
 ///
