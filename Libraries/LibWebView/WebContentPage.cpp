@@ -3361,7 +3361,8 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
     auto source = move(checking->source);
     auto population_request = Web::HTML::create_navigation_population_request(
         move(checking->start_request),
-        Application::the().allocate_ui_process_cross_process_id());
+        Application::the().allocate_ui_process_cross_process_id(),
+        navigable->target_name());
     population_request.target_snapshot_params.sandboxing_flags |= navigable->snapshot_target_snapshot_params().sandboxing_flags;
     ongoing_navigation->history_entry = MUST(CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_session_history_entry_descriptor(population_request.history_entry, 0)));
     ongoing_navigation->history_change = CanonicalNavigation::HistoryChange {

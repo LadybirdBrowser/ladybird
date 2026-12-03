@@ -58,7 +58,7 @@ static Utf16String generate_a_random_uuid()
     return Utf16String::from_ascii_without_validation(uuid.bytes());
 }
 
-NavigationPopulationRequest create_navigation_population_request(NavigationStartRequest start_request, CrossProcessId document_state_id)
+NavigationPopulationRequest create_navigation_population_request(NavigationStartRequest start_request, CrossProcessId document_state_id, Utf16String navigable_target_name)
 {
     auto url = start_request.url;
     auto directive_state_value = start_request.directive_state_value;
@@ -85,7 +85,7 @@ NavigationPopulationRequest create_navigation_population_request(NavigationStart
         // A navigation with no source document is one the user agent supplied the URL for — and only that one is
         // "browser UI" (steps 5 and 6 of navigate).
         .user_agent_initiated = start_request.user_involvement == UserNavigationInvolvement::BrowserUI ? UserAgentInitiated::Yes : UserAgentInitiated::No,
-        .navigable_target_name = move(start_request.navigable_target_name),
+        .navigable_target_name = move(navigable_target_name),
         .nested_histories = {},
     };
 
@@ -140,7 +140,6 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationStartRequest const& 
     TRY(encoder.encode(request.request_referrer_policy));
     TRY(encoder.encode(request.initiator_origin));
     TRY(encoder.encode(request.initiator_base_url));
-    TRY(encoder.encode(request.navigable_target_name));
     TRY(encoder.encode(request.source_snapshot_params));
     TRY(encoder.encode(request.target_snapshot_params.sandboxing_flags));
     TRY(encoder.encode(request.target_snapshot_params.iframe_element_referrer_policy));
@@ -163,7 +162,6 @@ ErrorOr<Web::HTML::NavigationStartRequest> decode(Decoder& decoder)
         .request_referrer_policy = TRY(decoder.decode<Web::ReferrerPolicy::ReferrerPolicy>()),
         .initiator_origin = TRY(decoder.decode<URL::Origin>()),
         .initiator_base_url = TRY(decoder.decode<Optional<URL::URL>>()),
-        .navigable_target_name = TRY(decoder.decode<Utf16String>()),
         .source_snapshot_params = TRY(decoder.decode<Web::HTML::NavigationSourceSnapshot>()),
         .target_snapshot_params = {
             .sandboxing_flags = TRY(decoder.decode<Web::HTML::SandboxingFlagSet>()),
