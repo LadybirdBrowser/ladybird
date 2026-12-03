@@ -14,6 +14,8 @@ namespace Gfx {
     X(Luminance8)                   \
     X(LuminanceAlpha88)             \
     X(Alpha8)                       \
+    X(Red8)                         \
+    X(RG88)                         \
     X(RGB565)                       \
     X(RGBA5551)                     \
     X(RGBA4444)                     \
@@ -22,6 +24,8 @@ namespace Gfx {
     X(Luminance32F)                 \
     X(LuminanceAlpha32F)            \
     X(Alpha32F)                     \
+    X(Red32F)                       \
+    X(RG32F)                        \
     X(RGB32F)                       \
     X(RGBA32F)
 

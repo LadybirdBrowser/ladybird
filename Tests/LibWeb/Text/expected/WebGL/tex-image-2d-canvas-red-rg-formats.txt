@@ -1,0 +1,4 @@
+R8: white 255,0,0,255 | orange 200,0,0,255 | half-transparent white 255,0,0,255 | transparent 0,0,0,255 | error 0 | subImage 40,0,0,255 | error 0
+RG8: white 255,255,0,255 | orange 200,100,0,255 | half-transparent white 255,255,0,255 | transparent 0,0,0,255 | error 0 | subImage 40,180,0,255 | error 0
+R32F: white 255,0,0,255 | orange 200,0,0,255 | half-transparent white 255,0,0,255 | transparent 0,0,0,255 | error 0 | subImage 40,0,0,255 | error 0
+RG32F: white 255,255,0,255 | orange 200,100,0,255 | half-transparent white 255,255,0,255 | transparent 0,0,0,255 | error 0 | subImage 40,180,0,255 | error 0
