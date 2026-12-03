@@ -1,0 +1,463 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use libhttp_rust::header::Header;
+
+use crate::{CloseStatusCode, ConnectionInfo, Error, Event, Message, ReadyState, WebSocket};
+
+/// A WebSocket whose random bytes are the ones given, over and over.
+fn websocket_with_random_bytes(connection: ConnectionInfo, random_bytes: &'static [u8]) -> WebSocket {
+    WebSocket::with_random_source(
+        connection,
+        Box::new(move |bytes| {
+            for (byte, random_byte) in bytes.iter_mut().zip(random_bytes.iter().cycle()) {
+                *byte = *random_byte;
+            }
+        }),
+    )
+}
+
+fn open_websocket() -> WebSocket {
+    let mut websocket = websocket_with_random_bytes(ConnectionInfo::new("localhost", "/"), &[1, 2, 3, 4]);
+    websocket.transport_connected_and_upgraded();
+    assert_eq!(websocket.ready_state(), ReadyState::Open);
+    assert_eq!(websocket.poll_event(), Some(Event::ReadyStateChange(ReadyState::Open)));
+    assert_eq!(websocket.poll_event(), Some(Event::Open));
+    assert_eq!(websocket.poll_event(), None);
+    websocket
+}
+
+#[derive(Default)]
+struct ReceiveResult {
+    messages: Vec<Message>,
+    transmitted: u64,
+    error: Option<Error>,
+    close_code: u16,
+    close_reason: Vec<u8>,
+    closed_cleanly: bool,
+    closed: bool,
+    sent_bytes: Vec<u8>,
+}
+
+impl ReceiveResult {
+    fn update(&mut self, websocket: &mut WebSocket) {
+        while let Some(event) = websocket.poll_event() {
+            match event {
+                Event::Message(message) => self.messages.push(message),
+                Event::MessageBytesTransmitted(byte_count) => self.transmitted += byte_count,
+                Event::Error(error) => self.error = Some(error),
+                Event::Close {
+                    code,
+                    reason,
+                    was_clean,
+                } => {
+                    self.close_code = code;
+                    self.close_reason = reason;
+                    self.closed_cleanly = was_clean;
+                }
+                Event::ReadyStateChange(_) | Event::Subprotocol(_) | Event::Open => {}
+            }
+        }
+        self.sent_bytes.extend(websocket.take_outgoing_bytes());
+        self.closed = websocket.ready_state() == ReadyState::Closed;
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum CloseConnection {
+    No,
+    Yes,
+}
+
+fn receive_chunks(chunks: &[&[u8]], close_connection: CloseConnection) -> ReceiveResult {
+    let mut websocket = open_websocket();
+    for chunk in chunks {
+        websocket.transport_received(chunk);
+    }
+    if close_connection == CloseConnection::Yes {
+        websocket.transport_closed();
+    }
+    let mut result = ReceiveResult::default();
+    result.update(&mut websocket);
+    result
+}
+
+fn receive_frame(frame: &[u8]) -> ReceiveResult {
+    receive_chunks(&[frame], CloseConnection::No)
+}
+
+fn receive_ping(payload_size: usize) -> ReceiveResult {
+    let mut frame = vec![0x89];
+    if payload_size > 125 {
+        frame.push(126);
+        frame.extend_from_slice(&(payload_size as u16).to_be_bytes());
+    } else {
+        frame.push(payload_size as u8);
+    }
+    frame.resize(frame.len() + payload_size, b'P');
+    receive_frame(&frame)
+}
+
+fn assert_protocol_error(result: &ReceiveResult) {
+    assert!(result.messages.is_empty());
+    assert_eq!(result.error, Some(Error::ServerClosedSocket));
+    assert_eq!(result.close_code, CloseStatusCode::ProtocolError as u16);
+    assert!(result.closed);
+}
+
+fn assert_received_text(result: &ReceiveResult) {
+    assert_eq!(result.messages.len(), 1);
+    assert!(result.messages[0].is_text);
+    assert_eq!(result.error, None);
+    assert!(!result.closed);
+}
+
+#[test]
+fn reserved_opcode_fails_connection() {
+    let result = receive_frame(&[0x83, 0, 0x81, 1, b'A']);
+    assert_protocol_error(&result);
+
+    let control = receive_frame(&[0x8a, 0, 0x81, 1, b'A']);
+    assert_received_text(&control);
+}
+
+#[test]
+fn frame_length_with_most_significant_bit_set_fails_connection() {
+    // 2^64 - 10 is the smallest length that, added to the 10 header bytes already consumed, wraps around to 0.
+    let wrapping = receive_frame(&[0x82, 127, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xf6]);
+    assert_protocol_error(&wrapping);
+
+    // 2^63 is the smallest length with the bit set.
+    let smallest = receive_frame(&[0x82, 127, 0x80, 0, 0, 0, 0, 0, 0, 0]);
+    assert_protocol_error(&smallest);
+}
+
+#[test]
+fn frame_length_over_maximum_fails_connection() {
+    // 2^63 - 1 is the longest length the protocol allows.
+    let longest = receive_frame(&[0x82, 127, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    assert!(longest.messages.is_empty());
+    assert_eq!(longest.error, Some(Error::ServerClosedSocket));
+    assert_eq!(longest.close_code, CloseStatusCode::MessageTooBig as u16);
+    assert!(longest.closed);
+
+    // 2^31 is the shortest length over the maximum.
+    let shortest = receive_frame(&[0x82, 127, 0, 0, 0, 0, 0x80, 0, 0, 0]);
+    assert!(shortest.messages.is_empty());
+    assert_eq!(shortest.error, Some(Error::ServerClosedSocket));
+    assert_eq!(shortest.close_code, CloseStatusCode::MessageTooBig as u16);
+    assert!(shortest.closed);
+
+    // 2^31 - 1 is the maximum itself, so the connection stays open and waits for the payload.
+    let control = receive_frame(&[0x82, 127, 0, 0, 0, 0, 0x7f, 0xff, 0xff, 0xff]);
+    assert!(control.messages.is_empty());
+    assert_eq!(control.error, None);
+    assert!(!control.closed);
+}
+
+#[test]
+fn fragmented_message_over_maximum_fails_connection() {
+    // A 1-byte first fragment and then a continuation frame of the maximum length make a message that's 1 byte over.
+    let over = receive_frame(&[0x02, 1, 0xaa, 0x80, 127, 0, 0, 0, 0, 0x7f, 0xff, 0xff, 0xff]);
+    assert!(over.messages.is_empty());
+    assert_eq!(over.error, Some(Error::ServerClosedSocket));
+    assert_eq!(over.close_code, CloseStatusCode::MessageTooBig as u16);
+    assert!(over.closed);
+
+    // With a continuation frame that's 1 byte shorter, the message is the maximum itself, so the connection stays open
+    // and waits for the payload.
+    let control = receive_frame(&[0x02, 1, 0xaa, 0x80, 127, 0, 0, 0, 0, 0x7f, 0xff, 0xff, 0xfe]);
+    assert!(control.messages.is_empty());
+    assert_eq!(control.error, None);
+    assert!(!control.closed);
+}
+
+#[test]
+fn frame_split_across_reads_is_delivered_intact() {
+    // A 300-byte binary frame: the first read ends inside the extended length, and the second inside the payload.
+    let mut frame = vec![0x82, 126];
+    frame.extend_from_slice(&300u16.to_be_bytes());
+    frame.extend((0..300).map(|i| i as u8));
+
+    let result = receive_chunks(&[&frame[..3], &frame[3..104], &frame[104..]], CloseConnection::No);
+    assert_eq!(result.error, None);
+    assert!(!result.closed);
+    assert_eq!(result.messages, [Message::binary(&frame[4..])]);
+}
+
+#[test]
+fn frame_header_split_after_first_byte_is_delivered_intact() {
+    // The first read ends 1 byte into the frame's header.
+    let frame = [0x81, 1, b'A'];
+    let result = receive_chunks(&[&frame[..1], &frame[1..]], CloseConnection::No);
+    assert_eq!(result.error, None);
+    assert!(!result.closed);
+    assert_eq!(result.messages.len(), 1);
+
+    // The first read holds a whole frame, and 1 byte of the next frame's header.
+    let frames = [0x81, 1, b'A', 0x81, 1, b'B'];
+    let result = receive_chunks(&[&frames[..4], &frames[4..]], CloseConnection::No);
+    assert_eq!(result.error, None);
+    assert!(!result.closed);
+    assert_eq!(result.messages.len(), 2);
+}
+
+#[test]
+fn server_closing_connection_closes_websocket() {
+    let result = receive_chunks(&[], CloseConnection::Yes);
+    assert!(result.closed);
+    assert!(result.closed_cleanly);
+    assert_eq!(result.close_code, CloseStatusCode::NoStatusReceived as u16);
+
+    // The server closes the connection 1 byte into a frame's header.
+    let result = receive_chunks(&[&[0x81]], CloseConnection::Yes);
+    assert!(result.messages.is_empty());
+    assert!(result.closed);
+    assert!(result.closed_cleanly);
+    assert_eq!(result.close_code, CloseStatusCode::NoStatusReceived as u16);
+}
+
+#[test]
+fn everything_received_at_once_is_read() {
+    // Four 60 KiB binary frames that the transport received in one piece.
+    const PAYLOAD_SIZE: usize = 60 * 1024;
+    let mut frames = Vec::new();
+    for _ in 0..4 {
+        frames.extend_from_slice(&[0x82, 126]);
+        frames.extend_from_slice(&(PAYLOAD_SIZE as u16).to_be_bytes());
+        frames.resize(frames.len() + PAYLOAD_SIZE, 0);
+    }
+
+    let result = receive_frame(&frames);
+    assert_eq!(result.error, None);
+    assert!(!result.closed);
+    assert_eq!(result.messages.len(), 4);
+}
+
+#[test]
+fn ping_is_answered_only_while_open() {
+    let mut websocket = open_websocket();
+
+    let ping = [0x89, 0];
+    websocket.transport_received(&ping);
+    assert_eq!(websocket.take_outgoing_bytes(), [0x8a, 0x80, 1, 2, 3, 4]);
+
+    websocket.close(1000, b"");
+    assert_eq!(websocket.ready_state(), ReadyState::Closing);
+    assert_eq!(websocket.take_outgoing_bytes()[0], 0x88);
+
+    // A ping that arrives before the server's reply to our Close frame.
+    websocket.transport_received(&ping);
+    assert_eq!(websocket.ready_state(), ReadyState::Closing);
+    assert!(!websocket.has_outgoing_bytes());
+}
+
+#[test]
+fn only_message_bytes_count_as_transmitted() {
+    let mut websocket = open_websocket();
+    let mut result = ReceiveResult::default();
+
+    // A 5-byte message after a 2-byte header and a 4-byte mask, a 7-byte pong, and a 200-byte message after a 4-byte
+    // header and the mask.
+    websocket.send(&Message::text("hello"));
+    websocket.transport_received(&[0x89, 1, b'P']);
+    websocket.send(&Message::text([b'x'; 200]));
+
+    websocket.transport_wrote(6);
+    result.update(&mut websocket);
+    assert_eq!(result.transmitted, 0);
+    websocket.transport_wrote(3);
+    result.update(&mut websocket);
+    assert_eq!(result.transmitted, 3);
+    websocket.transport_wrote(2 + 7 + 8);
+    result.update(&mut websocket);
+    assert_eq!(result.transmitted, 5);
+    websocket.transport_wrote(150);
+    result.update(&mut websocket);
+    assert_eq!(result.transmitted, 155);
+    websocket.transport_wrote(50);
+    result.update(&mut websocket);
+    assert_eq!(result.transmitted, 205);
+    assert_eq!(result.sent_bytes.len(), 11 + 7 + 208);
+}
+
+#[test]
+fn oversized_ping_fails_connection() {
+    let result = receive_ping(126);
+    assert!(result.sent_bytes.is_empty());
+    assert_protocol_error(&result);
+
+    let control = receive_ping(125);
+    assert!(!control.sent_bytes.is_empty());
+    assert_eq!(control.error, None);
+    assert!(!control.closed);
+}
+
+#[test]
+fn masked_server_frame_fails_connection() {
+    let result = receive_frame(&[0x81, 0x81, 1, 2, 3, 4, b'A' ^ 1]);
+    assert_protocol_error(&result);
+
+    let control = receive_frame(&[0x81, 1, b'A']);
+    assert_received_text(&control);
+}
+
+#[test]
+fn reserved_frame_bit_fails_connection() {
+    let result = receive_frame(&[0xc1, 1, b'A']);
+    assert_protocol_error(&result);
+
+    let control = receive_frame(&[0x81, 1, b'A']);
+    assert_received_text(&control);
+}
+
+#[test]
+fn invalid_close_reason_fails_connection() {
+    let result = receive_frame(&[0x88, 3, 0x03, 0xe8, 0xff]);
+    assert_eq!(result.error, Some(Error::ServerClosedSocket));
+    assert_eq!(result.close_code, CloseStatusCode::InvalidPayload as u16);
+    assert!(result.close_reason.is_empty());
+
+    // The connection drops after the server's Close frame, which makes for a clean close.
+    let mut websocket = open_websocket();
+    websocket.transport_received(&[0x88, 3, 0x03, 0xe8, b'A']);
+    assert_eq!(websocket.ready_state(), ReadyState::Closing);
+    websocket.transport_failed();
+    let mut control = ReceiveResult::default();
+    control.update(&mut websocket);
+    assert_eq!(control.error, None);
+    assert_eq!(control.close_code, CloseStatusCode::Normal as u16);
+    assert_eq!(control.close_reason, b"A");
+    assert!(control.closed_cleanly);
+}
+
+#[test]
+fn nonminimal_frame_length_fails_connection() {
+    let result = receive_frame(&[0x81, 127, 0, 0, 0, 0, 0, 0, 0, 1, b'A']);
+    assert_protocol_error(&result);
+
+    let control = receive_frame(&[0x81, 1, b'A']);
+    assert_received_text(&control);
+}
+
+#[test]
+fn close_reason_with_lone_surrogate_fails_connection() {
+    // ED A0 80 is what U+D800 would come out as, but UTF-8 has no encoding for a surrogate.
+    let result = receive_frame(&[0x88, 5, 0x03, 0xe8, 0xed, 0xa0, 0x80]);
+    assert_eq!(result.error, Some(Error::ServerClosedSocket));
+    assert_eq!(result.close_code, CloseStatusCode::InvalidPayload as u16);
+    assert!(result.closed);
+
+    // U+FFFD takes 3 bytes too, and it's valid.
+    let control = receive_frame(&[0x88, 5, 0x03, 0xe8, 0xef, 0xbf, 0xbd]);
+    assert_eq!(control.error, None);
+    assert!(!control.closed);
+}
+
+#[test]
+fn client_empty_close_preserves_status_and_masks_its_reply() {
+    let result = receive_chunks(&[&[0x88, 0]], CloseConnection::Yes);
+    assert_eq!(result.close_code, 1000);
+    let reply = &result.sent_bytes;
+    assert_eq!(reply[0], 0x88);
+    assert_eq!(reply[1], 0x82);
+    assert_eq!(reply[6] ^ reply[2], 0x03);
+    assert_eq!(reply[7] ^ reply[3], 0xe8);
+}
+
+fn connection_for_handshake() -> ConnectionInfo {
+    let mut connection = ConnectionInfo::new("example.test:8080", "/chat?room=1");
+    connection.origin = b"https://example.test".to_vec();
+    connection.protocols = vec![b"chat".to_vec(), b"superchat".to_vec()];
+    connection.headers = vec![Header::new("User-Agent", "Ladybird"), Header::new("X-Empty", "")];
+    connection
+}
+
+#[test]
+fn opening_handshake_upgrades_connection() {
+    // NB: This is the nonce of the example in section 1.3, and the response below answers it.
+    let mut websocket = websocket_with_random_bytes(connection_for_handshake(), b"the sample nonce");
+    websocket.transport_connected();
+    assert_eq!(websocket.ready_state(), ReadyState::Connecting);
+    assert_eq!(websocket.poll_event(), None);
+    assert_eq!(
+        String::from_utf8(websocket.take_outgoing_bytes()).unwrap(),
+        "GET /chat?room=1 HTTP/1.1\r\n\
+         Host: example.test:8080\r\n\
+         Accept: */*\r\n\
+         Upgrade: websocket\r\n\
+         Connection: Upgrade\r\n\
+         Sec-WebSocket-Version: 13\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Origin: https://example.test\r\n\
+         User-Agent: Ladybird\r\n\
+         X-Empty:\r\n\
+         Sec-WebSocket-Protocol: chat,superchat\r\n\
+         \r\n"
+    );
+
+    // The response arrives in two pieces, and a frame follows it in the second one.
+    let response = b"HTTP/1.1 101 Switching Protocols\r\n\
+        upgrade: WebSocket\r\n\
+        Connection: keep-alive, Upgrade\r\n\
+        Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\
+        Sec-WebSocket-Protocol: superchat\r\n\
+        \r\n\x81\x01A";
+    websocket.transport_received(&response[..40]);
+    assert_eq!(websocket.poll_event(), None);
+    websocket.transport_received(&response[40..]);
+    assert_eq!(websocket.poll_event(), Some(Event::Subprotocol(b"superchat".to_vec())));
+    assert_eq!(websocket.poll_event(), Some(Event::ReadyStateChange(ReadyState::Open)));
+    assert_eq!(websocket.poll_event(), Some(Event::Open));
+    assert_eq!(websocket.poll_event(), Some(Event::Message(Message::text("A"))));
+    assert_eq!(websocket.poll_event(), None);
+    assert_eq!(websocket.subprotocol_in_use(), b"superchat");
+}
+
+#[test]
+fn invalid_opening_handshake_response_fails_connection() {
+    const ACCEPT: &str = "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=";
+    let responses: [(&str, &[&str]); 5] = [
+        ("200 OK", &[]),
+        ("101 Switching Protocols", &["Connection: Upgrade", ACCEPT]),
+        ("101 Switching Protocols", &["Upgrade: websocket", ACCEPT]),
+        (
+            "101 Switching Protocols",
+            &[
+                "Upgrade: websocket",
+                "Connection: Upgrade",
+                "Sec-WebSocket-Accept: AAAA",
+            ],
+        ),
+        (
+            "101 Switching Protocols",
+            &[
+                "Upgrade: websocket",
+                "Connection: Upgrade",
+                ACCEPT,
+                "Sec-WebSocket-Protocol: other",
+            ],
+        ),
+    ];
+    for (status, headers) in responses {
+        let mut response = format!("HTTP/1.1 {status}\r\n");
+        for header in headers {
+            response.push_str(header);
+            response.push_str("\r\n");
+        }
+        response.push_str("\r\n");
+
+        let mut websocket = websocket_with_random_bytes(connection_for_handshake(), b"the sample nonce");
+        websocket.transport_connected();
+        websocket.transport_received(response.as_bytes());
+        let mut result = ReceiveResult::default();
+        result.update(&mut websocket);
+        assert_eq!(result.error, Some(Error::ConnectionUpgradeFailed));
+        assert_eq!(result.close_code, CloseStatusCode::AbnormalClosure as u16);
+        assert!(!result.closed_cleanly);
+        assert!(result.closed);
+    }
+}

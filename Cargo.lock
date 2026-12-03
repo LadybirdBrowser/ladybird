@@ -2286,6 +2286,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "libwebsocket_rust"
+version = "0.1.0"
+dependencies = [
+ "libcrypto_rust",
+ "libhttp_rust",
+]
+
+[[package]]
 name = "libwebview_rust"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,701 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use crate::connection_info::ConnectionInfo;
+use crate::handshake;
+use crate::message::Message;
+
+// NB: The WebSocket protocol is defined by RFC 6455, found at https://datatracker.ietf.org/doc/html/rfc6455
+//     In this file, section numbers refer to RFC 6455.
+
+/// How long the peer gets to answer our Close frame. Whoever drives a [`WebSocket`] starts a timer of this length when
+/// its ready state becomes [`ReadyState::Closing`], stops it when the ready state changes again, and calls
+/// [`WebSocket::closing_handshake_timed_out`] when it fires.
+pub const CLOSING_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The longest message we accept, in a single frame or in fragments.
+const MAXIMUM_MESSAGE_SIZE: u64 = i32::MAX as u64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum ReadyState {
+    Connecting = 0,
+    Open = 1,
+    Closing = 2,
+    Closed = 3,
+}
+
+// https://datatracker.ietf.org/doc/html/rfc6455#section-7.4.1
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u16)]
+pub enum CloseStatusCode {
+    Normal = 1000,
+    GoingAway = 1001,
+    ProtocolError = 1002,
+    UnsupportedData = 1003,
+    NoStatusReceived = 1005,
+    AbnormalClosure = 1006,
+    InvalidPayload = 1007,
+    PolicyViolation = 1008,
+    MessageTooBig = 1009,
+    MissingExtension = 1010,
+    UnexpectedCondition = 1011,
+}
+
+/// Why a connection failed. Clients of the service receive these as integers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Error {
+    CouldNotEstablishConnection = 0,
+    ConnectionUpgradeFailed = 1,
+    ServerClosedSocket = 2,
+}
+
+/// What a [`WebSocket`] reports to whoever drives it, in the order that it happened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    ReadyStateChange(ReadyState),
+    /// The server chose this subprotocol in the opening handshake.
+    Subprotocol(Vec<u8>),
+    Open,
+    Message(Message),
+    /// This many bytes of sent messages have been written to the transport, frame headers aside.
+    MessageBytesTransmitted(u64),
+    Error(Error),
+    /// The connection is over, and the transport is to be discarded once the outgoing bytes that remain have been
+    /// offered to it.
+    Close {
+        code: u16,
+        reason: Vec<u8>,
+        was_clean: bool,
+    },
+}
+
+/// Fills the whole buffer with bytes that whoever provides the data of messages cannot predict.
+pub type RandomSource = Box<dyn FnMut(&mut [u8]) + Send>;
+
+// As defined in section 5.2
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum OpCode {
+    Continuation = 0x0,
+    Text = 0x1,
+    Binary = 0x2,
+    ConnectionClose = 0x8,
+    Ping = 0x9,
+    Pong = 0xA,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InternalState {
+    EstablishingProtocolConnection,
+    WaitingForServerHandshake,
+    Open,
+    Closing,
+    Closed,
+    Errored,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FrameResult {
+    /// A frame was taken out of the buffered data.
+    Processed,
+    /// The rest of the frame has not arrived yet.
+    Incomplete,
+    /// The frame made the connection fail.
+    Failed,
+}
+
+/// Where the bytes of a sent message lie among all the bytes passed to the transport, until they are written.
+struct MessageBytes {
+    start: u64,
+    end: u64,
+}
+
+pub struct WebSocket {
+    state: InternalState,
+    connection: ConnectionInfo,
+    random_source: RandomSource,
+
+    websocket_key: String,
+    subprotocol_in_use: Vec<u8>,
+
+    last_close_code: u16,
+    last_close_message: Vec<u8>,
+
+    unwritten_message_bytes: VecDeque<MessageBytes>,
+    bytes_passed_to_connection: u64,
+    bytes_written: u64,
+
+    buffered_data: Vec<u8>,
+    buffered_data_offset: usize,
+    fragmented_data_buffer: Vec<u8>,
+    initial_fragment_opcode: OpCode,
+    has_fragmented_message: bool,
+
+    outgoing_bytes: Vec<u8>,
+    events: VecDeque<Event>,
+}
+
+impl WebSocket {
+    /// Creates a WebSocket that is waiting for its transport to connect. It takes its random bytes from the operating
+    /// system.
+    pub fn new(connection: ConnectionInfo) -> Self {
+        Self::with_random_source(
+            connection,
+            Box::new(|bytes| libcrypto_rust::fill_with_random(bytes).expect("the platform CSPRNG fills buffers")),
+        )
+    }
+
+    pub fn with_random_source(connection: ConnectionInfo, random_source: RandomSource) -> Self {
+        Self {
+            state: InternalState::EstablishingProtocolConnection,
+            connection,
+            random_source,
+            websocket_key: String::new(),
+            subprotocol_in_use: Vec::new(),
+            last_close_code: CloseStatusCode::NoStatusReceived as u16,
+            last_close_message: Vec::new(),
+            unwritten_message_bytes: VecDeque::new(),
+            bytes_passed_to_connection: 0,
+            bytes_written: 0,
+            buffered_data: Vec::new(),
+            buffered_data_offset: 0,
+            fragmented_data_buffer: Vec::new(),
+            initial_fragment_opcode: OpCode::Continuation,
+            has_fragmented_message: false,
+            outgoing_bytes: Vec::new(),
+            events: VecDeque::new(),
+        }
+    }
+
+    pub fn connection(&self) -> &ConnectionInfo {
+        &self.connection
+    }
+
+    pub fn ready_state(&self) -> ReadyState {
+        match self.state {
+            InternalState::EstablishingProtocolConnection | InternalState::WaitingForServerHandshake => {
+                ReadyState::Connecting
+            }
+            InternalState::Open => ReadyState::Open,
+            InternalState::Closing => ReadyState::Closing,
+            InternalState::Closed | InternalState::Errored => ReadyState::Closed,
+        }
+    }
+
+    pub fn subprotocol_in_use(&self) -> &[u8] {
+        &self.subprotocol_in_use
+    }
+
+    /// The next thing that happened, if any. Call this until it returns nothing after every other call.
+    pub fn poll_event(&mut self) -> Option<Event> {
+        self.events.pop_front()
+    }
+
+    /// The bytes to write to the transport, in order, since the last call. Report how many of them the transport took
+    /// with [`Self::transport_wrote`], which may be later and in pieces.
+    pub fn take_outgoing_bytes(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.outgoing_bytes)
+    }
+
+    pub fn has_outgoing_bytes(&self) -> bool {
+        !self.outgoing_bytes.is_empty()
+    }
+
+    /// The transport is connected to the server, which is waiting for our opening handshake.
+    pub fn transport_connected(&mut self) {
+        if self.state != InternalState::EstablishingProtocolConnection {
+            return;
+        }
+
+        // 7. The request MUST include a header field with the name |Sec-WebSocket-Key|. The value of this header field
+        //    MUST be a nonce consisting of a randomly selected 16-byte value that has been base64-encoded.
+        let mut nonce = [0; 16];
+        (self.random_source)(&mut nonce);
+        self.websocket_key = handshake::key_for_nonce(&nonce);
+
+        let request = handshake::build_request(&self.connection, &self.websocket_key);
+        self.set_state(InternalState::WaitingForServerHandshake);
+        self.send_bytes(&request, 0);
+    }
+
+    /// The transport is connected to the server, and has completed the opening handshake with it by itself.
+    pub fn transport_connected_and_upgraded(&mut self) {
+        if self.state != InternalState::EstablishingProtocolConnection {
+            return;
+        }
+        self.set_state(InternalState::Open);
+        self.notify_open();
+    }
+
+    /// The transport received these bytes from the server.
+    pub fn transport_received(&mut self, bytes: &[u8]) {
+        match self.state {
+            // NB: Nothing is expected from the server before our opening handshake, nor after the connection is over.
+            InternalState::EstablishingProtocolConnection | InternalState::Closed | InternalState::Errored => {}
+            InternalState::WaitingForServerHandshake => {
+                self.buffered_data.extend_from_slice(bytes);
+                self.read_server_handshake();
+                // Process any bytes that followed the opening handshake.
+                self.read_frames();
+            }
+            InternalState::Open | InternalState::Closing => {
+                // Compact once per read, rather than copying the remaining buffer after every small frame.
+                if self.buffered_data_offset != 0 {
+                    self.buffered_data.drain(..self.buffered_data_offset);
+                    self.buffered_data_offset = 0;
+                }
+                self.buffered_data.extend_from_slice(bytes);
+                self.read_frames();
+            }
+        }
+    }
+
+    /// The transport wrote this many of the outgoing bytes to the connection, in order.
+    pub fn transport_wrote(&mut self, byte_count: usize) {
+        let written_before = self.bytes_written;
+        self.bytes_written += byte_count as u64;
+
+        let mut message_byte_count = 0;
+        while let Some(message_bytes) = self.unwritten_message_bytes.front() {
+            let start = message_bytes.start.max(written_before);
+            let end = message_bytes.end.min(self.bytes_written);
+            if end > start {
+                message_byte_count += end - start;
+            }
+            if message_bytes.end > self.bytes_written {
+                break;
+            }
+            self.unwritten_message_bytes.pop_front();
+        }
+
+        if message_byte_count > 0 {
+            self.events
+                .push_back(Event::MessageBytesTransmitted(message_byte_count));
+        }
+    }
+
+    /// The server closed the connection, and everything it sent before that has been passed to
+    /// [`Self::transport_received`].
+    pub fn transport_closed(&mut self) {
+        match self.state {
+            InternalState::Closed | InternalState::Errored => {}
+            // NB: A server that closes the connection instead of answering the opening handshake did not establish one.
+            InternalState::EstablishingProtocolConnection | InternalState::WaitingForServerHandshake => {
+                self.transport_failed();
+            }
+            InternalState::Open | InternalState::Closing => {
+                // The connection got closed by the server
+                self.set_state(InternalState::Closed);
+                self.notify_close(self.last_close_code, self.last_close_message.clone(), true);
+            }
+        }
+    }
+
+    /// The transport failed to connect, to read or to write.
+    pub fn transport_failed(&mut self) {
+        if matches!(self.state, InternalState::Closed | InternalState::Errored) {
+            return;
+        }
+        if self.state == InternalState::Closing {
+            // If the connection drops while we are waiting for the server's close frame, check if we actually received
+            // one in the last read. If we did, we can consider this a clean close.
+            let was_clean = self.last_close_code != CloseStatusCode::NoStatusReceived as u16;
+            self.set_state(if was_clean {
+                InternalState::Closed
+            } else {
+                InternalState::Errored
+            });
+            if !was_clean {
+                self.notify_error(Error::ServerClosedSocket);
+            }
+            self.notify_close(self.last_close_code, self.last_close_message.clone(), was_clean);
+            return;
+        }
+        self.fail_connection(
+            CloseStatusCode::AbnormalClosure,
+            Error::CouldNotEstablishConnection,
+            "Connection error (underlying socket)",
+        );
+    }
+
+    /// The ready state has been [`ReadyState::Closing`] for [`CLOSING_HANDSHAKE_TIMEOUT`].
+    pub fn closing_handshake_timed_out(&mut self) {
+        if self.state != InternalState::Closing {
+            return;
+        }
+        self.fail_connection(
+            CloseStatusCode::AbnormalClosure,
+            Error::ServerClosedSocket,
+            "Timed out waiting for the peer's close frame",
+        );
+    }
+
+    /// This can only be used if the ready state is [`ReadyState::Open`].
+    pub fn send(&mut self, message: &Message) {
+        // Calling send on a socket that is not opened is not allowed
+        assert!(self.state == InternalState::Open);
+        if message.is_text {
+            self.send_frame(OpCode::Text, &message.data, true);
+        } else {
+            self.send_frame(OpCode::Binary, &message.data, true);
+        }
+    }
+
+    /// Starts the closing handshake, or fails a connection that is not established yet. A `code` of
+    /// [`CloseStatusCode::NoStatusReceived`] sends a Close frame that has neither a status code nor a reason.
+    pub fn close(&mut self, code: u16, reason: &[u8]) {
+        // Section 3.1: close(code, reason): https://websockets.spec.whatwg.org/#the-websocket-interface
+        match self.state {
+            // "If this's ready state is CLOSING (2) or CLOSED (3)
+            // Do nothing."
+            InternalState::Closed | InternalState::Errored | InternalState::Closing => {}
+            InternalState::EstablishingProtocolConnection | InternalState::WaitingForServerHandshake => {
+                // "If the WebSocket connection is not yet established [WSP]
+                // Fail the WebSocket connection and set this's ready state to CLOSING (2)."
+                self.set_state(InternalState::Closing);
+                self.fail_connection(
+                    CloseStatusCode::AbnormalClosure,
+                    Error::CouldNotEstablishConnection,
+                    "Closing connection that's not yet established",
+                );
+            }
+            InternalState::Open => {
+                // "If the WebSocket closing handshake has not yet been started [WSP]
+                // Start the WebSocket closing handshake and set this's ready state to CLOSING (2)."
+                let mut close_payload = Vec::new();
+                if code != CloseStatusCode::NoStatusReceived as u16 {
+                    // Section 5.5.1:
+                    // > If there is a body, the first two bytes of the body MUST be a 2-byte unsigned integer (in
+                    // > network byte order) representing a status code with value /code/ defined in Section 7.4.
+                    close_payload.extend_from_slice(&code.to_be_bytes());
+                    close_payload.extend_from_slice(reason);
+                }
+                self.send_frame(OpCode::ConnectionClose, &close_payload, true);
+                self.set_state(InternalState::Closing);
+            }
+        }
+    }
+
+    fn read_server_handshake(&mut self) {
+        match handshake::parse_response(&self.buffered_data, &self.connection, &self.websocket_key) {
+            // If needed, we will keep reading the handshake when more bytes arrive.
+            handshake::Response::Incomplete => {}
+            handshake::Response::Accepted { length, subprotocol } => {
+                self.buffered_data.drain(..length);
+                if let Some(subprotocol) = subprotocol {
+                    self.subprotocol_in_use.clone_from(&subprotocol);
+                    self.events.push_back(Event::Subprotocol(subprotocol));
+                }
+                self.set_state(InternalState::Open);
+                self.notify_open();
+            }
+            handshake::Response::Rejected(reason) => {
+                self.fail_connection(CloseStatusCode::AbnormalClosure, Error::ConnectionUpgradeFailed, reason);
+            }
+        }
+    }
+
+    fn read_frames(&mut self) {
+        while !self.buffered_data.is_empty() && matches!(self.state, InternalState::Open | InternalState::Closing) {
+            if self.read_frame() != FrameResult::Processed {
+                break;
+            }
+        }
+    }
+
+    fn read_frame(&mut self) -> FrameResult {
+        let mut cursor = self.buffered_data_offset;
+
+        // NB: Fewer than 2 bytes buffered only means the rest of the header hasn't arrived yet. It is
+        //     transport_closed() that notices the server closing the connection.
+        let Some(&[first_byte, second_byte]) = self.buffered_bytes(&mut cursor, 2) else {
+            return FrameResult::Incomplete;
+        };
+
+        let op_code = match first_byte & 0x0f {
+            0x0 => OpCode::Continuation,
+            0x1 => OpCode::Text,
+            0x2 => OpCode::Binary,
+            0x8 => OpCode::ConnectionClose,
+            0x9 => OpCode::Ping,
+            0xa => OpCode::Pong,
+            _ => {
+                return self.fail_frame(CloseStatusCode::ProtocolError, "Server sent a reserved opcode");
+            }
+        };
+
+        if first_byte & 0x70 != 0 {
+            return self.fail_frame(CloseStatusCode::ProtocolError, "Server set a reserved frame bit");
+        }
+
+        let is_final_frame = first_byte & 0x80 != 0;
+        let is_control_frame = first_byte & 0x08 != 0;
+        let has_mask = second_byte & 0x80 != 0;
+        // Section 5.1: a server MUST NOT mask any frames that it sends to the client
+        if has_mask {
+            return self.fail_frame(CloseStatusCode::ProtocolError, "Peer sent a frame with invalid masking");
+        }
+
+        // Parse the payload length.
+        let payload_length_bits = second_byte & 0x7f;
+        let payload_length = if payload_length_bits == 127 {
+            // A code of 127 means that the next 8 bytes contains the payload length
+            let Some(actual_bytes) = self.buffered_bytes(&mut cursor, 8) else {
+                return FrameResult::Incomplete;
+            };
+            let full_payload_length =
+                u64::from_be_bytes(actual_bytes.try_into().expect("the extended payload length is 8 bytes"));
+
+            // https://datatracker.ietf.org/doc/html/rfc6455#section-5.2
+            // "If 127, the following 8 bytes interpreted as a 64-bit unsigned integer (the most significant bit MUST
+            // be 0) are the payload length."
+            if full_payload_length > i64::MAX as u64 {
+                return self.fail_frame(
+                    CloseStatusCode::ProtocolError,
+                    "Server sent a frame length with its most significant bit set",
+                );
+            }
+
+            if full_payload_length > MAXIMUM_MESSAGE_SIZE {
+                return self.fail_frame(CloseStatusCode::MessageTooBig, "Server sent a frame that's too long");
+            }
+
+            full_payload_length as usize
+        } else if payload_length_bits == 126 {
+            // A code of 126 means that the next 2 bytes contains the payload length
+            let Some(actual_bytes) = self.buffered_bytes(&mut cursor, 2) else {
+                return FrameResult::Incomplete;
+            };
+            usize::from(u16::from_be_bytes(
+                actual_bytes.try_into().expect("the extended payload length is 2 bytes"),
+            ))
+        } else {
+            usize::from(payload_length_bits)
+        };
+
+        if (payload_length_bits == 126 && payload_length < 126)
+            || (payload_length_bits == 127 && payload_length < 65536)
+        {
+            return self.fail_frame(CloseStatusCode::ProtocolError, "Server used a non-minimal frame length");
+        }
+
+        if is_control_frame && (!is_final_frame || payload_length > 125) {
+            return self.fail_frame(CloseStatusCode::ProtocolError, "Server sent an invalid control frame");
+        }
+
+        // A message that arrives in fragments gets the same limit as one that arrives in a single frame, so a server
+        // can't make the fragment buffer grow without bound.
+        if !is_control_frame && payload_length as u64 > MAXIMUM_MESSAGE_SIZE - self.fragmented_data_buffer.len() as u64
+        {
+            return self.fail_frame(CloseStatusCode::MessageTooBig, "Server sent a message that's too long");
+        }
+
+        // Wait until the whole payload has arrived before allocating anything for it, so a frame header on its own
+        // can't make us allocate.
+        let Some(payload_bytes) = self.buffered_bytes(&mut cursor, payload_length) else {
+            return FrameResult::Incomplete;
+        };
+        let mut payload = payload_bytes.to_vec();
+
+        self.buffered_data_offset = cursor;
+        if cursor == self.buffered_data.len() {
+            self.buffered_data.clear();
+            self.buffered_data_offset = 0;
+        }
+
+        if !is_control_frame && (op_code == OpCode::Continuation) != self.has_fragmented_message {
+            return self.fail_frame(CloseStatusCode::ProtocolError, "Peer sent an unexpected fragment");
+        }
+
+        match op_code {
+            OpCode::ConnectionClose => {
+                if payload.len() == 1 {
+                    return self.fail_frame(CloseStatusCode::ProtocolError, "Peer sent a one-byte close payload");
+                }
+                if payload.len() > 1 {
+                    self.last_close_code = u16::from_be_bytes([payload[0], payload[1]]);
+                    if self.last_close_code < 1000
+                        || self.last_close_code >= 5000
+                        || matches!(self.last_close_code, 1004..=1006)
+                        || (1015..3000).contains(&self.last_close_code)
+                    {
+                        return self
+                            .fail_frame(CloseStatusCode::ProtocolError, "Peer sent an invalid close status code");
+                    }
+                    let close_message = &payload[2..];
+                    // NB: UTF-8 has no encoding for a surrogate, so a reason that holds one isn't valid either.
+                    if str::from_utf8(close_message).is_err() {
+                        return self.fail_frame(CloseStatusCode::InvalidPayload, "");
+                    }
+                    self.last_close_message = close_message.to_vec();
+                } else {
+                    self.last_close_code = CloseStatusCode::Normal as u16;
+                    self.last_close_message.clear();
+                }
+                // NB: This answers the server's Close frame, unless it is the answer to ours. Either way, the server
+                //     is the one to close the connection.
+                let close_message = self.last_close_message.clone();
+                self.close(self.last_close_code, &close_message);
+                return FrameResult::Processed;
+            }
+            OpCode::Ping => {
+                // https://datatracker.ietf.org/doc/html/rfc6455#section-5.5.2
+                // "Upon receipt of a Ping frame, an endpoint MUST send a Pong frame in response, unless it already
+                // received a Close frame."
+                // AD-HOC: We also don't reply once we've sent a Close frame of our own.
+                if self.state == InternalState::Open {
+                    self.send_frame(OpCode::Pong, &payload, true);
+                }
+                return FrameResult::Processed;
+            }
+            OpCode::Pong => {
+                // We can safely ignore the pong
+                return FrameResult::Processed;
+            }
+            OpCode::Continuation | OpCode::Text | OpCode::Binary => {}
+        }
+
+        let mut op_code = op_code;
+        if !is_final_frame {
+            if op_code != OpCode::Continuation {
+                // First fragmented message
+                self.initial_fragment_opcode = op_code;
+                self.has_fragmented_message = true;
+            }
+            // First and next fragmented message
+            self.fragmented_data_buffer.extend_from_slice(&payload);
+            return FrameResult::Processed;
+        }
+        if op_code == OpCode::Continuation {
+            // Last fragmented message
+            self.fragmented_data_buffer.extend_from_slice(&payload);
+            op_code = self.initial_fragment_opcode;
+            payload = std::mem::take(&mut self.fragmented_data_buffer);
+            self.has_fragmented_message = false;
+        }
+        if op_code == OpCode::Text && str::from_utf8(&payload).is_err() {
+            return self.fail_frame(CloseStatusCode::InvalidPayload, "Peer sent invalid UTF-8 text");
+        }
+        // NB: Messages that arrive after we have sent a Close frame are dropped.
+        if self.state != InternalState::Closing {
+            self.events
+                .push_back(Event::Message(Message::new(payload, op_code == OpCode::Text)));
+        }
+        FrameResult::Processed
+    }
+
+    /// The next `count` buffered bytes after `cursor`, which then moves past them, if that many have arrived.
+    fn buffered_bytes(&self, cursor: &mut usize, count: usize) -> Option<&[u8]> {
+        // NB: The cursor never passes the end of the buffered data, so this subtraction can't wrap, whereas
+        //     cursor + count does, for a count near the top of the range of usize.
+        if count > self.buffered_data.len() - *cursor {
+            return None;
+        }
+        let bytes = &self.buffered_data[*cursor..*cursor + count];
+        *cursor += count;
+        Some(bytes)
+    }
+
+    fn fail_frame(&mut self, close_status_code: CloseStatusCode, reason: &str) -> FrameResult {
+        self.fail_connection(close_status_code, Error::ServerClosedSocket, reason);
+        FrameResult::Failed
+    }
+
+    fn send_frame(&mut self, op_code: OpCode, payload: &[u8], is_final: bool) {
+        assert!(self.state == InternalState::Open);
+
+        let mut frame = Vec::with_capacity(1 + 9 + 4 + payload.len());
+        frame.push(if is_final { 0x80 } else { 0x00 } | op_code as u8);
+
+        // Section 5.1: a client MUST mask all frames that it sends to the server
+        const MASK_BIT: u8 = 0x80;
+        if payload.len() > usize::from(u16::MAX) {
+            // Send (the 'mask' flag + 127) + the 8-byte payload length
+            frame.push(MASK_BIT | 127);
+            frame.extend_from_slice(&(payload.len() as u64).to_be_bytes());
+        } else if payload.len() >= 126 {
+            // Send (the 'mask' flag + 126) + the 2-byte payload length
+            frame.push(MASK_BIT | 126);
+            frame.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+        } else {
+            // Send the mask flag + the payload in a single byte
+            frame.push(MASK_BIT | payload.len() as u8);
+        }
+
+        // Section 10.3:
+        // > Clients MUST choose a new masking key for each frame, using an algorithm
+        // > that cannot be predicted by end applications that provide data
+        let mut masking_key = [0; 4];
+        (self.random_source)(&mut masking_key);
+        frame.extend_from_slice(&masking_key);
+        // Mask the payload
+        frame.extend(
+            payload
+                .iter()
+                .zip(masking_key.iter().cycle())
+                .map(|(byte, key_byte)| byte ^ key_byte),
+        );
+
+        let is_message_frame = matches!(op_code, OpCode::Text | OpCode::Binary | OpCode::Continuation);
+        self.send_bytes(&frame, if is_message_frame { payload.len() as u64 } else { 0 });
+    }
+
+    fn send_bytes(&mut self, bytes: &[u8], message_byte_count: u64) {
+        // A frame's message bytes come last.
+        let end = self.bytes_passed_to_connection + bytes.len() as u64;
+        if message_byte_count > 0 {
+            self.unwritten_message_bytes.push_back(MessageBytes {
+                start: end - message_byte_count,
+                end,
+            });
+        }
+        self.bytes_passed_to_connection = end;
+        self.outgoing_bytes.extend_from_slice(bytes);
+    }
+
+    fn fail_connection(&mut self, close_status_code: CloseStatusCode, error: Error, reason: &str) {
+        if matches!(self.state, InternalState::Closed | InternalState::Errored) {
+            return;
+        }
+        self.set_state(InternalState::Errored);
+        self.notify_error(error);
+        self.notify_close(close_status_code as u16, reason.as_bytes().to_vec(), false);
+    }
+
+    fn notify_open(&mut self) {
+        self.events.push_back(Event::Open);
+    }
+
+    fn notify_close(&mut self, code: u16, reason: Vec<u8>, was_clean: bool) {
+        self.events.push_back(Event::Close {
+            code,
+            reason,
+            was_clean,
+        });
+    }
+
+    fn notify_error(&mut self, error: Error) {
+        self.events.push_back(Event::Error(error));
+    }
+
+    fn set_state(&mut self, state: InternalState) {
+        if self.state == state {
+            return;
+        }
+        let old_ready_state = self.ready_state();
+        self.state = state;
+
+        let new_ready_state = self.ready_state();
+        if old_ready_state != new_ready_state {
+            self.events.push_back(Event::ReadyStateChange(new_ready_state));
+        }
+    }
+}
