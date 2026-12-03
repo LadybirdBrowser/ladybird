@@ -1,4 +1,4 @@
-[Exposed=Nobody]
+[Exposed=Nobody, RustBindings]
 interface Internals {
 
     // These members deliberately remain unimplemented to test [FIXME] binding generation.
