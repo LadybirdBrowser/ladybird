@@ -1,0 +1,4 @@
+Ladybird’s leave() now keeps the this register and the this value of
+a frame the same object, as its exits already did. Chrome 158,
+Firefox 151 and WebKit 26.5 (run with engine-compare) and Node 26 all
+print 42 for the issue’s script.
