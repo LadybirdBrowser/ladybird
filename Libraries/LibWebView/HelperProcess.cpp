@@ -253,7 +253,7 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
                 if (auto feature_process = feature_process_for(process_type); feature_process.has_value())
                     crash_report->set_platform_features_description(WebView::Application::the().describe_platform_features_for_report(*feature_process));
 #    if defined(AK_OS_WINDOWS)
-                options.file_actions.append(Core::FileAction::DupFd { .write_fd = crash_report->fd(), .fd = crash_report->fd() });
+                options.inherited_handles.append({ "crash-report"sv, crash_report->handle() });
                 process_arguments.append("--crash-report-fd"sv);
                 process_arguments.append(ByteString::number(crash_report->fd()));
 #    else

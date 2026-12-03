@@ -8,7 +8,7 @@
 //!
 //! The C++ entry point in main.cpp sandboxes the process and then calls `webrtc_client_run`. The Browser hands the
 //! other end of the transport to the WebContent process it serves: on Apple platforms through the Browser's Mach
-//! bootstrap server, elsewhere as an inherited socket or Windows pipe named by `SOCKET_TAKEOVER=ipc:<fd>`.
+//! bootstrap server, elsewhere as an inherited socket or Windows pipe that the process takes under the name `ipc`.
 
 #[cfg(feature = "allocator")]
 extern crate ladybird_allocator;
@@ -25,28 +25,21 @@ use ladybird_webrtc::service::{self, NetworkAccess};
 use std::time::Duration;
 
 #[cfg(all(unix, not(target_vendor = "apple")))]
-fn take_over_transport(_: &str) -> Result<Transport> {
-    use anyhow::{Context, anyhow};
-    use std::os::fd::{FromRawFd, RawFd};
+fn take_over_transport(_: &str, startup_socket: i32) -> Result<Transport> {
+    use anyhow::anyhow;
+    use std::os::fd::FromRawFd;
     use std::os::unix::net::UnixStream;
 
-    let takeover = std::env::var("SOCKET_TAKEOVER").context("SOCKET_TAKEOVER is not set")?;
-    let fd = takeover
-        .split(';')
-        .find_map(|entry| entry.strip_prefix("ipc:"))
-        .ok_or_else(|| anyhow!("SOCKET_TAKEOVER has no ipc entry: '{takeover}'"))?;
-    let fd: RawFd = fd
-        .parse()
-        .with_context(|| format!("invalid fd in SOCKET_TAKEOVER: '{takeover}'"))?;
-    // NB: Our children must not think that they were handed this socket too.
-    unsafe { std::env::remove_var("SOCKET_TAKEOVER") };
+    if startup_socket < 0 {
+        return Err(anyhow!("the Browser handed this process no transport"));
+    }
     // NB: The Browser gave this process its end of a connected socket, which nothing else here owns.
-    let socket = unsafe { UnixStream::from_raw_fd(fd) };
+    let socket = unsafe { UnixStream::from_raw_fd(startup_socket) };
     Ok(Transport::new(socket.into())?)
 }
 
 #[cfg(windows)]
-fn take_over_transport(_: &str) -> Result<Transport> {
+fn take_over_transport(_: &str, _: i32) -> Result<Transport> {
     use anyhow::anyhow;
     use libipc_rust::transport_windows::{DescriptorKind, OwnedDescriptor};
 
@@ -64,7 +57,7 @@ fn take_over_transport(_: &str) -> Result<Transport> {
 }
 
 #[cfg(target_vendor = "apple")]
-fn take_over_transport(server_name: &str) -> Result<Transport> {
+fn take_over_transport(server_name: &str, _: i32) -> Result<Transport> {
     use anyhow::{Context, anyhow};
     use libipc_rust::mach;
 
@@ -79,7 +72,7 @@ fn take_over_transport(server_name: &str) -> Result<Transport> {
     Ok(Transport::new(receive_right, send_right)?)
 }
 
-fn run(mach_server_name: &str, network_access: NetworkAccess) -> Result<()> {
+fn run(mach_server_name: &str, startup_socket: i32, network_access: NetworkAccess) -> Result<()> {
     // webrtc-rs warns about plenty of ordinary connection setup and teardown, so only its errors are shown by default.
     env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("error,ladybird_webrtc=warn,webrtcclient_service=warn"),
@@ -87,7 +80,7 @@ fn run(mach_server_name: &str, network_access: NetworkAccess) -> Result<()> {
     .target(env_logger::Target::Stderr)
     .init();
 
-    let transport = take_over_transport(mach_server_name)?;
+    let transport = take_over_transport(mach_server_name, startup_socket)?;
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     log::info!("WebRTCClient running");
     let result = runtime.block_on(service::run(transport, network_access));
@@ -100,10 +93,12 @@ fn run(mach_server_name: &str, network_access: NetworkAccess) -> Result<()> {
 ///
 /// # Safety
 /// `mach_server_name` must point to `mach_server_name_length` readable bytes, or be null with a length of zero.
+/// `startup_socket` must be a socket that nothing else in this process owns, or -1.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn webrtc_client_run(
     mach_server_name: *const u8,
     mach_server_name_length: usize,
+    startup_socket: i32,
     network_access_allowed: bool,
 ) -> i32 {
     // SAFETY: The caller promises that the bytes are readable. They come from the command line, so they are UTF-8 in
@@ -116,7 +111,7 @@ pub unsafe extern "C" fn webrtc_client_run(
     } else {
         NetworkAccess::Denied
     };
-    match run(mach_server_name, network_access) {
+    match run(mach_server_name, startup_socket, network_access) {
         Ok(()) => 0,
         Err(error) => {
             ak::warnln!("WebRTCClient: {error:#}");

@@ -7,7 +7,6 @@
 #include <AK/AnyOf.h>
 #include <AK/ByteString.h>
 #include <AK/LexicalPath.h>
-#include <AK/ScopeGuard.h>
 #include <LibCore/CrashReportData.h>
 #include <LibCore/File.h>
 #include <LibCore/Process.h>
@@ -60,8 +59,8 @@ static bool read_record(HANDLE file, void* data, size_t size, u64 offset)
 
 static ChildCrash run_child(StringView mode, StringView child = "TestLibCoreCrashHandlerChild"sv)
 {
-    auto* record = create_record_file();
-    ScopeGuard close_record = [&] { CloseHandle(record); };
+    auto record_handle = Core::Handle::adopt(create_record_file());
+    auto* record = record_handle.native();
     auto record_fd = to_fd(record);
 
     auto output_pipe = MUST(Core::System::pipe2(O_CLOEXEC));
@@ -69,11 +68,9 @@ static ChildCrash run_child(StringView mode, StringView child = "TestLibCoreCras
     Core::ProcessSpawnOptions options {
         .executable = child_path(child),
         .arguments = arguments,
-        .file_actions = {
-            Core::FileAction::DupFd { .write_fd = record_fd, .fd = record_fd },
-            Core::FileAction::DupFd { .write_fd = to_fd(output_pipe[1].native()), .fd = STDOUT_FILENO },
-            Core::FileAction::OpenFile { .path = "NUL", .mode = Core::File::OpenMode::Write, .fd = STDERR_FILENO },
-        },
+        .standard_output = Core::StandardStream::handle(output_pipe[1]),
+        .standard_error = Core::StandardStream::null_device(),
+        .inherited_handles = { { "crash-report"sv, record_handle } },
     };
     auto process = MUST(Core::Process::spawn(options));
     output_pipe[1].close();

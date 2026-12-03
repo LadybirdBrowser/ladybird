@@ -61,6 +61,10 @@ bool ipc_windows_take_over_startup_descriptor(int* descriptor)
         warnln("Rust IPC: {}", taken.error());
         return false;
     }
-    *descriptor = taken.value();
+    if (!taken.value().is_overlapped()) {
+        warnln("Rust IPC: The startup pipe was not opened for overlapped I/O");
+        return false;
+    }
+    *descriptor = to_fd(taken.value().release());
     return true;
 }
