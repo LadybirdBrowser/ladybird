@@ -1,0 +1,68 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="editor" contenteditable="true"></div>
+<script>
+    promiseTest(async () => {
+        const pasted = new Promise(resolve => {
+            editor.addEventListener(
+                "paste",
+                event => {
+                    event.preventDefault();
+                    const item = event.clipboardData.items[0];
+                    const entry = item.webkitGetAsEntry();
+                    println(`entry: ${Object.prototype.toString.call(entry)} isFile=${entry.isFile} isDirectory=${entry.isDirectory} name=${entry.name}`);
+                    let sync = true;
+                    entry.file(
+                        file => resolve(`${sync ? "sync" : "async"} ${Object.prototype.toString.call(file)} name=${file.name} type=${file.type} size=${file.size} same=${file === item.getAsFile()}`),
+                        error => resolve(`error ${error.name}`));
+                    sync = false;
+                },
+                { once: true }
+            );
+        });
+
+        internals.setClipboardFile("clipboard.png", "image/png", "native image payload");
+        internals.sendKey(editor, "V", internals.MOD_PLATFORM_CTRL);
+        println(`file(): ${await pasted}`);
+
+        // A chat composer that prefers an item's entry to its file, and so attaches nothing when the entry has no
+        // file().
+        const attached = new Promise(resolve => {
+            editor.addEventListener(
+                "paste",
+                async event => {
+                    event.preventDefault();
+                    const files = [];
+                    const promises = [...event.clipboardData.items].filter(item => item.kind === "file").map(item => {
+                        const entry = item.webkitGetAsEntry() || item.getAsFile();
+                        return new Promise(resolve => {
+                            if (entry instanceof File) {
+                                files.push(entry);
+                                resolve();
+                            } else if (entry.isFile) {
+                                entry.file(file => {
+                                    files.push(file);
+                                    resolve();
+                                }, resolve);
+                            }
+                        });
+                    });
+                    try {
+                        await Promise.all(promises);
+                        resolve(files.map(file => `${file.name} (${file.type}, ${file.size} bytes)`).join(", "));
+                    } catch (error) {
+                        resolve(`${error.name}`);
+                    }
+                },
+                { once: true }
+            );
+        });
+        internals.sendKey(editor, "V", internals.MOD_PLATFORM_CTRL);
+        println(`attached: ${await attached}`);
+
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(["hello"], "dropped.txt", { type: "text/plain" }));
+        const file = await new Promise(resolve => dataTransfer.items[0].webkitGetAsEntry().file(resolve));
+        println(`script-created file(): name=${file.name} type=${file.type} text=${await file.text()}`);
+    });
+</script>

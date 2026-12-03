@@ -7,3 +7,4 @@
 //! File and Directory Entries API, https://wicg.github.io/entries-api/
 
 pub(crate) mod file_system_entry;
+pub(crate) mod file_system_file_entry;

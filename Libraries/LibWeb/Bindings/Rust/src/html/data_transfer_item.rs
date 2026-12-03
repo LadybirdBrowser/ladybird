@@ -19,7 +19,7 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::entries_api::file_system_entry::FileSystemEntry;
+use crate::entries_api::file_system_entry::AnyFileSystemEntry;
 use crate::file_api::file::File;
 
 #[derive(Trace)]
@@ -134,7 +134,7 @@ impl DataTransferItem {
     }
 
     // https://wicg.github.io/entries-api/#dom-datatransferitem-webkitgetasentry
-    pub(crate) fn webkit_get_as_entry(&self, cx: &mut CallContext) -> WebIdlResult<Option<Ref<FileSystemEntry>>> {
+    pub(crate) fn webkit_get_as_entry(&self, cx: &mut CallContext) -> WebIdlResult<Option<AnyFileSystemEntry>> {
         // 1. Let store be this's DataTransfer object’s drag data store.
 
         // 2. If store’s drag data store mode is not read/write mode or read-only mode, return null and abort these steps
