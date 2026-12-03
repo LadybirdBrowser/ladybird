@@ -166,8 +166,8 @@ static HANDLE job_that_ends_with_this_process()
 
 ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
 {
-    // The child inherits only the handles listed for it, as posix_spawn's file actions give a child only the
-    // descriptors they name, so a handle passed to one child never reaches another spawned meanwhile.
+    // The child inherits only the handles listed for it, so a handle passed to one child never reaches another spawned
+    // meanwhile.
     Vector<HANDLE> inherited_handles;
     Vector<HANDLE> handles_to_make_uninheritable;
     Vector<HANDLE> duplicates_to_close;
@@ -210,47 +210,6 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
         TRY(standard_handle_for(options.standard_output, STD_OUTPUT_HANDLE, GENERIC_WRITE, null_devices_for_child[1])),
         TRY(standard_handle_for(options.standard_error, STD_ERROR_HANDLE, GENERIC_WRITE, null_devices_for_child[2])),
     };
-    // The standard descriptor numbers are this process's own standard handles, which all share one value where it has
-    // none, so an action takes the first matching stream that no earlier action took.
-    Array<int, 3> standard_fds { STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO };
-    Array<bool, 3> standard_handle_is_redirected { !options.standard_input.is_inherited(), !options.standard_output.is_inherited(), !options.standard_error.is_inherited() };
-    auto redirect_standard_stream = [&](int fd, HANDLE handle) {
-        for (size_t index : { 1uz, 2uz, 0uz }) {
-            if (fd != standard_fds[index] || standard_handle_is_redirected[index])
-                continue;
-            standard_handles[index] = handle;
-            standard_handle_is_redirected[index] = true;
-            return true;
-        }
-        return false;
-    };
-    // The files that are opened for the child, which stay open here until the child has its copies of them.
-    Vector<NonnullOwnPtr<File>> files_opened_for_child;
-    for (auto const& file_action : options.file_actions) {
-        TRY(file_action.visit(
-            [&](FileAction::DupFd const& action) -> ErrorOr<void> {
-                auto handle = to_handle(action.write_fd);
-                if (redirect_standard_stream(action.fd, handle))
-                    return {};
-                // A handle cannot be renumbered, but an inherited handle keeps its value in the child.
-                if (action.fd != action.write_fd)
-                    return Error::from_string_literal("A handle can only reach a child process under its own value");
-                return let_child_inherit(handle);
-            },
-            [&](FileAction::OpenFile const& action) -> ErrorOr<void> {
-                // A handle gets whatever value the system gives it, so only a standard stream, which the child finds by
-                // what it is for, can be opened for the child.
-                auto file = TRY(File::open(action.path, action.mode));
-                if (!redirect_standard_stream(action.fd, to_handle(file->fd())))
-                    return Error::from_string_literal("Only a standard stream can be opened for a child process on Windows");
-                TRY(files_opened_for_child.try_append(move(file)));
-                return {};
-            },
-            [](FileAction::CloseFile const&) -> ErrorOr<void> {
-                return Error::from_string_literal("This file action is not supported on Windows");
-            }));
-    }
-
     for (auto const& inherited_handle : options.inherited_handles) {
         TRY(let_child_inherit(inherited_handle.handle().visit(
             [](NonnullRawPtr<Handle const> handle) { return handle->native(); },
