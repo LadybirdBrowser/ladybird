@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/NonnullRefPtr.h>
+#include <AK/OwnPtr.h>
 #include <AK/Span.h>
 #include <LibCore/Forward.h>
 #include <LibCore/Handle.h>
@@ -40,10 +41,19 @@ public:
     bool reader_has_gone_away();
 
 private:
+#if defined(AK_OS_WINDOWS)
+    struct Writer;
+
+    RequestPipe(Core::Handle reader, NonnullOwnPtr<Writer> writer);
+
+    Core::Handle m_reader;
+    OwnPtr<Writer> m_writer;
+#else
     RequestPipe(Core::SocketHandle reader, Core::SocketHandle writer);
 
     Core::SocketHandle m_reader;
     Core::SocketHandle m_writer;
+#endif
 };
 
 }

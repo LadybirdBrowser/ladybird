@@ -10,10 +10,6 @@
 #include <LibCore/System.h>
 #include <RequestServer/RequestPipe.h>
 
-#if defined(AK_OS_WINDOWS)
-#    include <AK/Windows.h>
-#endif
-
 namespace RequestServer {
 
 RequestPipe::RequestPipe(Core::SocketHandle reader, Core::SocketHandle writer)
