@@ -34,5 +34,5 @@ partial interface Window {
 
 // https://w3c.github.io/selection-api/#dom-document-getselection
 partial interface Document {
-    Selection? getSelection();
+    [ImplementedIn=Rust] Selection? getSelection();
 };

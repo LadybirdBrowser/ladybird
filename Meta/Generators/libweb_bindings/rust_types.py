@@ -88,6 +88,7 @@ RUNTIME_UNION_TYPES = {"ArrayBufferView": "ArrayBufferView", "BufferSource": "Bu
 SHARED_UNNAMED_UNIONS = {
     "DOMStringOrDOMStringSequence": "crate::bindings::conversions",
     "NodeOrDOMString": "crate::bindings::dom_node",
+    "TrustedHTMLOrDOMString": "crate::trusted_types::trusted_html",
     "TrustedScriptURLOrUSVString": "crate::trusted_types::trusted_script_url",
 }
 
@@ -621,11 +622,12 @@ def rust_type(idl_type: IDLType, context: GenerationContext, what: str, is_resul
             return f"Vec<({rust_type(key_type, context, what)}, {rust_type(value_type, context, what)})>"
         raise UnsupportedByRustBindings(f"{what} has the type {idl_type}, which the Rust bindings do not convert yet")
     if "FlyString" in idl_type.extended_attributes:
+        if name != "DOMString":
+            raise UnsupportedByRustBindings(f"{what} is [FlyString], which only a DOMString may be")
         # NB: A [FlyString] string that the implementation returns converts through the VM's cache of JS strings for
-        #     interned strings, as in the C++ bindings.
-        if name != "DOMString" or not is_result:
-            raise UnsupportedByRustBindings(f"{what} is [FlyString], which only a DOMString result may be")
-        return "Utf16FlyString"
+        #     interned strings, as in the C++ bindings. One that it receives is a string like any other, which C++
+        #     interns where it keeps it.
+        return "Utf16FlyString" if is_result else "Utf16String"
     if name in PLAIN_DATA_TYPES:
         return PLAIN_DATA_TYPES[name]
     if name == "any":
@@ -658,8 +660,6 @@ def rust_type(idl_type: IDLType, context: GenerationContext, what: str, is_resul
     if dom_node_interface(idl_type, context) is not None:
         return "DomNode"
     if dom_range_interface(idl_type, context) is not None:
-        if is_result:
-            raise UnsupportedByRustBindings(f"{idl_type} is a range, which the Rust bindings do not return")
         return "DomRange"
     if (
         is_window_proxy(idl_type)

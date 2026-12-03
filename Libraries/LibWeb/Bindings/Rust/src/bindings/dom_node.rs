@@ -54,6 +54,22 @@ impl DomNode {
         unsafe { self.0.as_ref() }
     }
 
+    /// The start of the node's cell, the DOM::Node, which the engine functions of LibWeb take.
+    #[inline(always)]
+    pub(crate) fn as_ptr(&self) -> *mut c_void {
+        self.0.as_ptr().cast()
+    }
+
+    /// The node whose cell starts at `node`, if it is not null.
+    ///
+    /// # Safety
+    ///
+    /// `node` must be null or the start of a live node.
+    #[inline(always)]
+    pub(crate) unsafe fn from_ptr(node: *mut c_void) -> Option<Self> {
+        NonNull::new(node.cast()).map(Self)
+    }
+
     /// The node of the class `class`, or of one that descends from it, that the object wraps, if it is a wrapper of
     /// one.
     #[inline(always)]
@@ -181,6 +197,20 @@ pub(crate) unsafe fn wrap_wrappable(cx: &CallContext, wrappable: NonNull<c_void>
     }
     // SAFETY: Guaranteed by the caller.
     unsafe { wrap_wrappable_in_cpp(cx, wrappable) }
+}
+
+/// The object that LibWeb returned, a Bindings::GCAllocatedWrappable whose cell starts at `wrappable`, as its wrapper in
+/// the wrapper world of the realm of the call context, if it is not null.
+///
+/// # Safety
+///
+/// `wrappable` must be null or the start of the cell of a live Bindings::GCAllocatedWrappable that implements the
+/// interface that the IDL names where the value is used.
+#[inline(always)]
+pub(crate) unsafe fn wrapped_cpp_object(cx: &CallContext, wrappable: *mut c_void) -> Option<CppInterface> {
+    let wrappable = NonNull::new(wrappable)?;
+    // SAFETY: Guaranteed by the caller.
+    Some(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, wrappable)) })
 }
 
 #[inline(never)]

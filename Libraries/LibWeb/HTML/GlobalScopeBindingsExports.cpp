@@ -177,6 +177,7 @@ extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
 void web_html_window_move_or_resize(DOM::EventTarget*, WindowMoveOrResize, i32, i32);
 JSCompletion web_html_global_scope_object(DOM::EventTarget*, bool is_window, JS::Realm*, GlobalScopeObject);
+CSS::FontFaceSet* web_html_worker_global_scope_fonts(DOM::EventTarget*);
 FlatPtr web_html_global_scope_string(DOM::EventTarget*, bool is_window, GlobalScopeString);
 void web_html_global_scope_set_string(DOM::EventTarget*, GlobalScopeString, FlatPtr);
 bool web_html_global_scope_boolean(DOM::EventTarget*, bool is_window, GlobalScopeBoolean);
@@ -405,6 +406,11 @@ JSCompletion web_html_window_open(DOM::EventTarget* target, JS::Realm* realm, Fl
     if (result.is_exception())
         return completion_of(realm->vm(), result.release_error());
     return completion_of(realm->vm(), window_proxy_value(*realm, result.release_value()));
+}
+
+CSS::FontFaceSet* web_html_worker_global_scope_fonts(DOM::EventTarget* target)
+{
+    return as_worker_global_scope(target).fonts().ptr();
 }
 
 CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget* target, FlatPtr query)

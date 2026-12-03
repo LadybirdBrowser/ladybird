@@ -12,7 +12,9 @@ use libjs_rust::api::{RawNativeFunctionResult, Value};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_event_target::DomEventTarget;
+use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::css::font_face_set::FontFaceSet;
 use crate::html::window_or_worker_global_scope::{GlobalScopeObject, global_scope_cell, global_scope_object};
 pub(crate) use crate::html::window_or_worker_global_scope::{
     atob, btoa, caches, clear_interval, clear_timeout, cross_origin_isolated, crypto, fetch, indexed_db,
@@ -26,6 +28,7 @@ unsafe extern "C" {
         urls: *const usize,
         count: usize,
     ) -> RawNativeFunctionResult;
+    fn web_html_worker_global_scope_fonts(worker_global_scope: *mut c_void) -> *mut c_void;
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-self
@@ -53,4 +56,12 @@ pub(crate) fn import_scripts(this: &DomEventTarget, _: &mut CallContext, urls: V
         unsafe { web_html_worker_global_scope_import_scripts(global_scope_cell(this), urls.as_ptr(), urls.len()) };
     result.into_completion()?;
     Ok(())
+}
+
+/// https://drafts.csswg.org/css-font-loading/#dom-fontfacesource-fonts
+pub(crate) fn fonts(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<Ref<FontFaceSet>> {
+    // SAFETY: The global scope is a live WorkerGlobalScope, which keeps its FontFaceSet.
+    let fonts = unsafe { web_html_worker_global_scope_fonts(global_scope_cell(this)) };
+    // SAFETY: LibWeb returns the cell of a live FontFaceSet.
+    Ok(unsafe { cell_from_abi(fonts) })
 }

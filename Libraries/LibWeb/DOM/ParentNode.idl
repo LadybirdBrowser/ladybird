@@ -1,6 +1,6 @@
 // https://dom.spec.whatwg.org/#parentnode
 interface mixin ParentNode {
-    [SameObject] readonly attribute HTMLCollection children;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection children;
     [ImplementedIn=Rust] readonly attribute Element? firstElementChild;
     [ImplementedIn=Rust] readonly attribute Element? lastElementChild;
     [ImplementedIn=Rust] readonly attribute unsigned long childElementCount;
@@ -9,8 +9,8 @@ interface mixin ParentNode {
     [CEReactions, ImplementedIn=Rust, Unscopable] undefined append((Node or DOMString)... nodes);
     [CEReactions, ImplementedIn=Rust, Unscopable] undefined replaceChildren((Node or DOMString)... nodes);
 
-    [CEReactions] undefined moveBefore(Node node, Node? child);
+    [CEReactions, ImplementedIn=Rust] undefined moveBefore(Node node, Node? child);
 
-    Element? querySelector(DOMString selectors);
-    [NewObject] NodeList querySelectorAll(DOMString selectors);
+    [ImplementedIn=Rust] Element? querySelector(DOMString selectors);
+    [ImplementedIn=Rust, NewObject] NodeList querySelectorAll(DOMString selectors);
 };

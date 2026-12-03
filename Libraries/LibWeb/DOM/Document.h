@@ -719,12 +719,13 @@ public:
 
     HTML::EnvironmentSettingsObject& relevant_settings_object() const;
 
-    using ElementCreationOptions = Bindings::ElementCreationOptions;
+    // https://dom.spec.whatwg.org/#dictdef-elementcreationoptions
+    struct ElementCreationOptions {
+        Optional<GC::Ptr<HTML::CustomElementRegistry>> custom_element_registry {};
+        Optional<Utf16FlyString> is {};
+    };
     WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Utf16FlyString const& local_name, ElementCreationOptions const& options);
-    WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Utf16FlyString const& local_name, Variant<Utf16String, ElementCreationOptions> const& options);
     WebIDL::ExceptionOr<GC::Ref<Element>> create_element_ns(Optional<Utf16String> const& namespace_, Utf16String const& qualified_name, ElementCreationOptions const& options);
-    WebIDL::ExceptionOr<GC::Ref<Element>> create_element_ns(Optional<Utf16String> const& namespace_, Utf16String const& qualified_name, Variant<Utf16String, ElementCreationOptions> const& options);
-    WebIDL::ExceptionOr<GC::Ref<Element>> create_element_ns(Optional<Utf16FlyString> const& namespace_, Utf16String const& qualified_name, Variant<Utf16String, ElementCreationOptions> const& options);
     GC::Ref<DocumentFragment> create_document_fragment();
     GC::Ref<Text> create_text_node(Utf16String data);
     WebIDL::ExceptionOr<GC::Ref<CDATASection>> create_cdata_section(Utf16String data);
@@ -800,9 +801,12 @@ public:
     // https://dom.spec.whatwg.org/#xml-document
     bool is_xml_document() const { return document_type() == Type::XML; }
 
-    using ImportNodeOptions = Bindings::ImportNodeOptions;
+    // https://dom.spec.whatwg.org/#dictdef-importnodeoptions
+    struct ImportNodeOptions {
+        GC::Ptr<HTML::CustomElementRegistry> custom_element_registry {};
+        bool self_only { false };
+    };
     WebIDL::ExceptionOr<GC::Ref<Node>> import_node(GC::Ref<Node> node, ImportNodeOptions const&);
-    WebIDL::ExceptionOr<GC::Ref<Node>> import_node(GC::Ref<Node> node, Variant<bool, ImportNodeOptions> const&);
     void adopt_node_steps(Node&);
     void adopt_node_from_other_document(Node&, Document& old_document);
 

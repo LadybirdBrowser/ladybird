@@ -88,8 +88,8 @@ partial interface Window {
 
 // https://drafts.csswg.org/cssom-view/#extensions-to-the-document-interface
 partial interface Document {
-    Element? elementFromPoint(double x, double y);
-    sequence<Element> elementsFromPoint(double x, double y);
+    [ImplementedIn=Rust] Element? elementFromPoint(double x, double y);
+    [ImplementedIn=Rust] sequence<Element> elementsFromPoint(double x, double y);
     CaretPosition? caretPositionFromPoint(double x, double y, optional CaretPositionFromPointOptions options = {});
     [ImplementedIn=Rust] readonly attribute Element? scrollingElement;
 };
@@ -107,9 +107,9 @@ dictionary CaretPositionFromPointOptions {
 
 // https://drafts.csswg.org/cssom/#extensions-to-the-document-or-shadow-root-interface
 partial interface mixin DocumentOrShadowRoot {
-    [SameObject, ImplementedInBindings] readonly attribute StyleSheetList styleSheets;
+    [SameObject, ImplementedIn=Rust] readonly attribute StyleSheetList styleSheets;
     // FIXME: adoptedStyleSheets should be ObservableArray<CSSStyleSheet>.
-    [ImplementedInBindings] attribute any adoptedStyleSheets;
+    [ImplementedIn=Rust] attribute any adoptedStyleSheets;
 };
 
 // https://drafts.csswg.org/cssom-view/#extension-to-the-element-interface

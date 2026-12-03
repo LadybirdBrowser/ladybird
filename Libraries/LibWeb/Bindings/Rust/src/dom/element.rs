@@ -12,6 +12,7 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Gc, MarkedVec, Object, Trace};
 
+pub(crate) use super::document_or_shadow_root::{children, move_before, query_selector, query_selector_all};
 use super::node::node_of;
 pub(crate) use super::node::{
     after, append, before, child_element_count, first_element_child, last_element_child, next_element_sibling, prepend,
