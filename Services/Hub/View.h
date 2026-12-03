@@ -33,7 +33,7 @@ public:
 
     explicit View(InitialState);
 
-    void initialize(Optional<WebView::CanonicalTraversable&>);
+    ErrorOr<void> initialize(Optional<WebView::CanonicalTraversable&>);
     InitialState initial_state_for_related_view() const;
 
     ViewState current_state() const;

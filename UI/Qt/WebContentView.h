@@ -206,6 +206,7 @@ private:
     virtual void did_request_context_menu(WebView::ContextMenuRequest const&) override;
     virtual Optional<ScreenRects> screen_rects() const override;
     virtual void update_zoom() override;
+    virtual void did_open_view() override;
     virtual void did_accept_presented_backing_store(i32, Gfx::IntRect) override;
 
     Web::DevicePixelSize viewport_size() const;

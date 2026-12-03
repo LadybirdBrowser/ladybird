@@ -54,7 +54,8 @@ public:
     // The host is going away, and takes no more calls.
     void detach_from_host() { m_host = nullptr; }
 
-    View& create_view(View::InitialState, Optional<WebView::CanonicalTraversable&> = {});
+    View& create_view(View::InitialState, WebView::CanonicalTraversable&);
+    View* create_view_for_new_tab(View::InitialState);
     void destroy_view(u64 view_id);
     void destroy_all_views() { m_views.clear(); }
 
