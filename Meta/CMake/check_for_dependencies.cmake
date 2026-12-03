@@ -139,7 +139,6 @@ endif()
 
 if (WIN32)
     find_package(pthread REQUIRED)
-    find_package(mman REQUIRED)
 endif()
 
 find_package(Git REQUIRED)
