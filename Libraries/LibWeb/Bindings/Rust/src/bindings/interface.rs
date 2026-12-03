@@ -310,6 +310,45 @@ pub(crate) fn this_cpp_object(
     vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&name])
 }
 
+/// The wrapper that a member of an interface implemented in C++ runs on, if the this value is one of the host class, which
+/// only a wrapper of an object of the interface has, and the realm of the this value. A nullish this value stands for
+/// the global object of the current realm.
+#[inline(always)]
+pub(crate) fn this_object_of_host_class(
+    vm: &Vm,
+    host_class: &'static JSHostClass,
+    name: &str,
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<(Gc<Object>, Gc<Realm>)> {
+    let mut this_value = vm.this_value();
+    if this_value.is_nullish() {
+        let current_realm = vm.current_realm().expect("a native function runs in a realm");
+        this_value = Value::from_object(current_realm.global_object());
+    }
+    if this_value.is_object() {
+        let object = this_value.as_object();
+        if is_host_instance_of(&object, host_class) {
+            return Ok((object, object.shape().realm()));
+        }
+    }
+    this_is_no_object_of_host_class(vm, this_value, name, identifier, check_type)
+}
+
+#[cold]
+#[inline(never)]
+fn this_is_no_object_of_host_class(
+    vm: &Vm,
+    this_value: Value,
+    name: &str,
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<(Gc<Object>, Gc<Realm>)> {
+    // NB: This runs after the check above, which no Window or Location object passes.
+    perform_a_security_check(vm, this_value, identifier, check_type)?;
+    vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&name])
+}
+
 /// The object that a wrapper of exactly the interface wraps.
 pub(crate) fn implementation_of<T: Interface>(wrapper: Gc<Object>) -> Ref<T> {
     implementation_if(wrapper).expect("a wrapper holds the cell of its object")

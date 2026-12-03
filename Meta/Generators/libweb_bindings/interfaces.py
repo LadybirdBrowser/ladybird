@@ -29,6 +29,8 @@ from Generators.libweb_bindings.rust_reflection import DEFINE_REFLECTED_ATTRIBUT
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
+from Generators.libweb_bindings.rust_types import wrapper_host_class_checks_this
+from Generators.libweb_bindings.rust_types import wrapper_host_class_pointer_symbol
 from Generators.libweb_bindings.security_checks import interface_needs_security_check
 from Generators.libweb_bindings.wrappers import create_wrapper_function_name
 from Generators.libweb_bindings.wrappers import interface_and_inherited_interfaces
@@ -97,6 +99,15 @@ def write_wrapper_host_class(
 
 """
     )
+    if wrapper_host_class_checks_this(interface, context):
+        symbol = wrapper_host_class_pointer_symbol(interface)
+        out.write(
+            f"""// NB: The Rust bindings of the members of {interface.name} check their this value against the host class.
+extern "C" JSHostClass const* const {symbol};
+JSHostClass const* const {symbol} = &{wrapper_host_class_name(interface)};
+
+"""
+        )
 
 
 def write_create_wrapper_function(out: TextIO, context: GenerationContext, interface: Interface) -> None:

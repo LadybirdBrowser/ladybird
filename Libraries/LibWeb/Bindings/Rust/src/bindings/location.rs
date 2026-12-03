@@ -17,7 +17,7 @@ use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
 
 unsafe extern "C" {
     /// The host class of the wrappers of Location objects, which lives for as long as the program runs.
-    static web_html_location_wrapper_host_class: *const JSHostClass;
+    static web_bindings_location_wrapper_host_class: *const JSHostClass;
 }
 
 /// When the security check of a member of Location runs.
@@ -73,7 +73,7 @@ pub(crate) fn this_location(
     if this_value.is_object() {
         let object = this_value.as_object();
         // SAFETY: LibWeb defines the host class, which lives for as long as the program runs.
-        let host_class = unsafe { &*web_html_location_wrapper_host_class };
+        let host_class = unsafe { &*web_bindings_location_wrapper_host_class };
         if is_host_instance_of(&object, host_class) {
             // NB: Every Location object is one that the security check checks.
             let deferred_security_check = match security_check {

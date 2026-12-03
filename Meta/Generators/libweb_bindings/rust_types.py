@@ -242,6 +242,29 @@ def cpp_ancestor(interface: Interface, context: GenerationContext) -> Optional[I
     return ancestor
 
 
+def wrapper_host_class_checks_this(interface: Interface, context: GenerationContext) -> bool:
+    """Whether the Rust bindings of the members of an interface implemented in C++ that are [ImplementedIn=Rust] check
+    their this value against the host class of the interface's wrappers, without calling into C++: only a wrapper of an
+    object of the interface has that host class, as no interface inherits from it, and its object is no global object
+    or node or range, whose members check their this value as they do on every interface of their kind."""
+    return (
+        not is_implemented_in_rust(interface)
+        and rust_implemented_members(interface) is not None
+        and "Global" not in interface.extended_attributes
+        and global_scope_event_target_flag(interface) is None
+        and interface.name != "EventTarget"
+        and node_class_name(interface, context) is None
+        and range_interface_name(interface, context) is None
+        and not inheriting_interfaces(interface, context)
+    )
+
+
+def wrapper_host_class_pointer_symbol(interface: Interface) -> str:
+    """The C symbol through which the Rust bindings find the host class of an interface's wrappers, see
+    wrapper_host_class_checks_this()."""
+    return f"web_bindings_{title_case_to_snake_case(interface.name)}_wrapper_host_class"
+
+
 def node_class_name(interface: Optional[Interface], context: GenerationContext) -> Optional[str]:
     """The name of the DOM::NodeClassId of the nodes of the interface, if it is Node or inherits from it: the C++
     class of an interface's nodes has the interface's name (DOM/NodeClasses.json)."""
