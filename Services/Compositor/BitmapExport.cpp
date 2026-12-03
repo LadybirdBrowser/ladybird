@@ -35,8 +35,10 @@ static int bytes_per_pixel_for_export_format(ExportFormat format)
     switch (format) {
     case ExportFormat::Luminance8:
     case ExportFormat::Alpha8:
+    case ExportFormat::Red8:
         return 1;
     case ExportFormat::LuminanceAlpha88:
+    case ExportFormat::RG88:
     case ExportFormat::RGB565:
     case ExportFormat::RGBA5551:
     case ExportFormat::RGBA4444:
@@ -47,8 +49,10 @@ static int bytes_per_pixel_for_export_format(ExportFormat format)
         return 4;
     case ExportFormat::Luminance32F:
     case ExportFormat::Alpha32F:
+    case ExportFormat::Red32F:
         return sizeof(float);
     case ExportFormat::LuminanceAlpha32F:
+    case ExportFormat::RG32F:
         return 2 * sizeof(float);
     case ExportFormat::RGB32F:
         return 3 * sizeof(float);
@@ -70,11 +74,15 @@ static SkColorType export_format_to_skia_color_type(ExportFormat format)
         return SkColorType::kARGB_4444_SkColorType;
     case ExportFormat::Luminance8:
     case ExportFormat::LuminanceAlpha88:
+    case ExportFormat::Red8:
+    case ExportFormat::RG88:
     case ExportFormat::RGBA5551:
     case ExportFormat::RGB888:
     case ExportFormat::Luminance32F:
     case ExportFormat::LuminanceAlpha32F:
     case ExportFormat::Alpha32F:
+    case ExportFormat::Red32F:
+    case ExportFormat::RG32F:
     case ExportFormat::RGB32F:
         // These need to be converted manually because Skia has no color type for them.
         VERIFY_NOT_REACHED();
@@ -137,13 +145,17 @@ static ErrorOr<void> draw_bitmap_into_pixels(Bitmap const& bitmap, ColorSpace co
 // and then transferred to the WebGL implementation.
 static ReadonlySpan<size_t> float_components_to_pack(ExportFormat format)
 {
-    static constexpr Array<size_t, 1> luminance { 0 };
+    static constexpr Array<size_t, 1> red { 0 };
+    static constexpr Array<size_t, 2> rg { 0, 1 };
     static constexpr Array<size_t, 2> luminance_alpha { 0, 3 };
     static constexpr Array<size_t, 1> alpha { 3 };
     static constexpr Array<size_t, 3> rgb { 0, 1, 2 };
     switch (format) {
     case ExportFormat::Luminance32F:
-        return luminance.span();
+    case ExportFormat::Red32F:
+        return red.span();
+    case ExportFormat::RG32F:
+        return rg.span();
     case ExportFormat::LuminanceAlpha32F:
         return luminance_alpha.span();
     case ExportFormat::Alpha32F:
@@ -195,9 +207,10 @@ ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
                     destination += sizeof(float);
                 }
             }
-        } else if (format == ExportFormat::RGB888 || format == ExportFormat::RGBA5551 || format == ExportFormat::Luminance8 || format == ExportFormat::LuminanceAlpha88) {
-            // Skia has no color type for 24 bit RGB, for 16 bit RGBA with 1 bit of alpha, or for a luminance that's the
-            // red channel (its gray color type weighs all three channels), so we draw into 32 bit RGBA and pack that.
+        } else if (format == ExportFormat::RGB888 || format == ExportFormat::RGBA5551 || format == ExportFormat::Luminance8 || format == ExportFormat::LuminanceAlpha88 || format == ExportFormat::Red8 || format == ExportFormat::RG88) {
+            // Skia has no color type for 24 bit RGB, for 16 bit RGBA with 1 bit of alpha, for 8-bit red or RG, or for a
+            // luminance that's the red channel (its gray color type weighs all three channels), so we draw into 32 bit
+            // RGBA and pack that.
             Checked<size_t> rgba_pitch = width;
             rgba_pitch *= 4;
             if (rgba_pitch.has_overflow() || Checked<size_t>::multiplication_would_overflow(rgba_pitch.value(), height))
@@ -222,7 +235,12 @@ ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
                         break;
                     }
                     case ExportFormat::Luminance8:
+                    case ExportFormat::Red8:
                         destination_row[x] = source[0];
+                        break;
+                    case ExportFormat::RG88:
+                        destination_row[(x * 2ull) + 0] = source[0];
+                        destination_row[(x * 2ull) + 1] = source[1];
                         break;
                     case ExportFormat::LuminanceAlpha88:
                         destination_row[(x * 2ull) + 0] = source[0];
