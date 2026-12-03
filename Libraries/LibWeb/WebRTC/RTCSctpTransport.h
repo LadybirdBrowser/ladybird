@@ -6,23 +6,15 @@
 
 #pragma once
 
-#include <LibWeb/DOM/EventTarget.h>
+#include <LibWeb/Bindings/RTCSctpTransport.h>
+#include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::WebRTC {
 
-class RTCSctpTransport final : public DOM::EventTarget {
-    WEB_WRAPPABLE(RTCSctpTransport, DOM::EventTarget);
-    GC_DECLARE_ALLOCATOR(RTCSctpTransport);
-
-public:
-    [[nodiscard]] static GC::Ref<RTCSctpTransport> create();
-    virtual ~RTCSctpTransport() override;
-
-    void set_onstatechange(WebIDL::CallbackType*);
-    WebIDL::CallbackType* onstatechange();
-
-private:
-    RTCSctpTransport();
+// https://w3c.github.io/webrtc-pc/#rtcsctptransport-interface
+// RTCSctpTransport is implemented in Bindings/Rust/src/web_rtc/rtc_sctp_transport.rs.
+class RTCSctpTransport final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(RTCSctpTransport, rtc_sctp_transport)
 };
 
 }

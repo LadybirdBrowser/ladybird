@@ -5,6 +5,7 @@
  */
 
 #include <LibGC/Heap.h>
+#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebRTC/RTCPeerConnection.h>
@@ -17,6 +18,12 @@
 namespace Web::WebRTC {
 
 GC_DEFINE_ALLOCATOR(RTCRtpTransceiver);
+
+// Called by Bindings/Rust/src/web_rtc/rtc_track_event.rs.
+extern "C" RTCRtpTransceiver* web_rtc_rtp_transceiver_from_wrapper(JS::Object*);
+extern "C" JS::Object* web_rtc_rtp_transceiver_wrap(JS::Realm*, RTCRtpTransceiver*);
+RTCRtpTransceiver* web_rtc_rtp_transceiver_from_wrapper(JS::Object* object) { return Bindings::impl_from<RTCRtpTransceiver>(object); }
+JS::Object* web_rtc_rtp_transceiver_wrap(JS::Realm* realm, RTCRtpTransceiver* object) { return Bindings::wrap(Bindings::host_defined_wrapper_world(*realm), *realm, GC::Ref { *object }).ptr(); }
 
 GC::Ref<RTCRtpTransceiver> RTCRtpTransceiver::create(RTCPeerConnection& connection, GC::Ref<RTCRtpSender> sender, GC::Ref<RTCRtpReceiver> receiver, Bindings::RTCRtpTransceiverDirection direction, Bindings::MediaStreamTrackKind kind)
 {

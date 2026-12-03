@@ -1,7 +1,7 @@
 
 // https://w3c.github.io/webrtc-pc/#rtcdatachannelevent
 
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface RTCDataChannelEvent : Event {
     constructor(DOMString type, RTCDataChannelEventInit eventInitDict);
     readonly attribute RTCDataChannel channel;

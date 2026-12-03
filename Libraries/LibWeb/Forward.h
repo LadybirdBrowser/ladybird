@@ -175,22 +175,12 @@ class MediaStreamTrack;
 
 namespace Web::WebRTC {
 
-class KeyFrameRequestEvent;
 class RTCCertificate;
 class RTCDataChannel;
-class RTCDataChannelEvent;
-class RTCDTMFSender;
-class RTCDTMFToneChangeEvent;
-class RTCDtlsTransport;
 class RTCEncodedAudioFrame;
 class RTCEncodedVideoFrame;
 class RTCError;
-class RTCErrorEvent;
-class RTCIceCandidate;
-class RTCIceTransport;
 class RTCPeerConnection;
-class RTCPeerConnectionIceErrorEvent;
-class RTCPeerConnectionIceEvent;
 class RTCRtpReceiver;
 class RTCRtpScriptTransform;
 class RTCRtpScriptTransformer;
@@ -200,12 +190,6 @@ class RTCSctpTransport;
 class RTCSessionDescription;
 class RTCSFrameReceiverTransform;
 class RTCSFrameSenderTransform;
-class RTCStatsReport;
-class RTCTrackEvent;
-class RTCTransformEvent;
-class SFrameDecrypterStream;
-class SFrameEncrypterStream;
-class SFrameTransformErrorEvent;
 
 }
 

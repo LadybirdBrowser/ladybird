@@ -2,9 +2,9 @@
 
 // FIXME: spec is `SFrameEncrypterStream includes GenericTransformStream;` — that mixin
 // expects the implementation to actually back a TransformStream, which we don't here.
-[Exposed=(Window,DedicatedWorker)]
+[Exposed=(Window,DedicatedWorker), ImplementedIn=Rust]
 interface SFrameEncrypterStream : EventTarget {
-    [FIXME] constructor(SFrameTransformOptions options);
+    constructor(SFrameTransformOptions options);
     [FIXME] readonly attribute ReadableStream readable;
     [FIXME] readonly attribute WritableStream writable;
 };
