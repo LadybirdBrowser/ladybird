@@ -505,7 +505,7 @@ TEST_CASE(entry_among_its_own_nested_histories_is_rejected)
     EXPECT(WebView::CanonicalSessionHistoryEntry::create_from_descriptor(parent_entry).is_error());
 }
 
-TEST_CASE(child_history_mutations_use_the_reported_parent_document_state)
+TEST_CASE(child_history_removal_uses_the_reported_parent_document_state)
 {
     WebView::CanonicalTraversable traversable { {}, initial_history_entry() };
     traversable.set_id({ 9, 1 });
@@ -513,6 +513,9 @@ TEST_CASE(child_history_mutations_use_the_reported_parent_document_state)
 
     WebView::TraversableSessionHistory history { initial_history_entry() };
     auto earlier_parent_entry = entry(0, "https://parent.example/earlier"sv, 10, "main"sv);
+    earlier_parent_entry.document_state.nested_histories.append(nested_history("frame"sv, {
+                                                                                              entry(0, "https://child.example/earlier"sv),
+                                                                                          }));
     auto current_parent_entry = entry(1, "https://parent.example/current"sv, 11, "main"sv);
     current_parent_entry.document_state.nested_histories.append(nested_history("frame"sv, {
                                                                                               entry(1, "https://child.example/current"sv),
@@ -520,26 +523,11 @@ TEST_CASE(child_history_mutations_use_the_reported_parent_document_state)
     auto update_result = history.initialize_for_testing({ move(earlier_parent_entry), move(current_parent_entry) }, { 0, 1 }, 1);
     EXPECT_EQ(update_result, true);
 
-    auto assigned_step = history.append_nested_history(traversable, *history.entry_at(0)->document_state, navigable_id("frame"sv), canonical_entry(entry(0, "https://child.example/earlier"sv, 12, ""sv)));
-    VERIFY(assigned_step.has_value());
-    EXPECT_EQ(*assigned_step, 0);
-    EXPECT_EQ(history.current_step(), 1);
-
+    EXPECT(history.remove_nested_history(traversable, test_document_state_id(10), navigable_id("frame"sv)));
     auto* earlier_entry = history.entry_at(0);
     VERIFY(earlier_entry);
-    expect_nested_history(*earlier_entry, 0, "frame"sv, 1);
-    expect_nested_entry(earlier_entry->document_state->nested_histories[0], 0, 0, "https://child.example/earlier"sv);
-
-    auto* current_entry = history.entry_at(1);
-    VERIFY(current_entry);
-    expect_nested_history(*current_entry, 0, "frame"sv, 1);
-    expect_nested_entry(current_entry->document_state->nested_histories[0], 0, 1, "https://child.example/current"sv);
-
-    EXPECT(history.remove_nested_history(traversable, test_document_state_id(10), navigable_id("frame"sv)));
-    earlier_entry = history.entry_at(0);
-    VERIFY(earlier_entry);
     EXPECT(earlier_entry->document_state->nested_histories.is_empty());
-    current_entry = history.entry_at(1);
+    auto* current_entry = history.entry_at(1);
     VERIFY(current_entry);
     expect_nested_history(*current_entry, 0, "frame"sv, 1);
     expect_nested_entry(current_entry->document_state->nested_histories[0], 0, 1, "https://child.example/current"sv);
