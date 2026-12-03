@@ -31,18 +31,6 @@ namespace Core::System {
 
 int windows_socketpair(SOCKET socks[2], int make_overlapped);
 
-ErrorOr<void> close(int handle)
-{
-    if (is_socket(handle)) {
-        if (closesocket(handle))
-            return Error::from_windows_error();
-    } else {
-        if (!CloseHandle(to_handle(handle)))
-            return Error::from_windows_error();
-    }
-    return {};
-}
-
 ErrorOr<void> set_socket_blocking(SocketHandle::NativeType socket, bool enabled)
 {
     u_long value = enabled ? 0 : 1;
@@ -139,13 +127,6 @@ ErrorOr<int> dup(int handle)
     if (!DuplicateHandle(GetCurrentProcess(), to_handle(handle), GetCurrentProcess(), &new_handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
         return Error::from_windows_error();
     return to_fd(new_handle);
-}
-
-bool is_socket(int handle)
-{
-    int type = 0;
-    int length = sizeof(type);
-    return ::getsockopt(static_cast<SOCKET>(handle), SOL_SOCKET, SO_TYPE, reinterpret_cast<char*>(&type), &length) == 0;
 }
 
 ErrorOr<void> bind(SocketHandle::NativeType sockfd, struct sockaddr const* name, socklen_t name_size)

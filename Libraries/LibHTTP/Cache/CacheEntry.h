@@ -52,7 +52,7 @@ struct CacheFooter {
 };
 
 struct CacheEntryBodyFile {
-    int fd { -1 };
+    Core::Handle handle;
     u64 offset { 0 };
     u64 size { 0 };
 };

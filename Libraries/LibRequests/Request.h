@@ -144,8 +144,8 @@ public:
     void did_transfer(Badge<RequestClient>);
 
     void set_request_fd(Badge<RequestClient>, int fd);
-    void set_request_body_file(Badge<RequestClient>, int fd, u64 offset, u64 size);
-    void set_request_cached_body_file(Badge<RequestClient>, int fd, u64 offset, u64 size);
+    void set_request_body_file(Badge<RequestClient>, Core::Handle, u64 offset, u64 size);
+    void set_request_cached_body_file(Badge<RequestClient>, Core::Handle, u64 offset, u64 size);
 
 private:
     Request(RequestClient&, u64 request_id, Optional<RequestTransferLeaseKey>);

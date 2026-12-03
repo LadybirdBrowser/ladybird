@@ -250,12 +250,13 @@ void TestRunCapture::restore_stderr()
     (void)drain_capture_output(*m_stderr_capture.reader, true, [this, browser_pid](StringView message) {
         log_helper_message({ WebView::ProcessType::Browser, browser_pid }, m_stderr_capture.original_fd.value_or(STDERR_FILENO), message);
     });
-    auto original_stderr_fd = m_stderr_capture.original_fd.release_value();
-
 #ifndef AK_OS_WINDOWS
+    auto original_stderr_fd = m_stderr_capture.original_fd.release_value();
     (void)::dup2(original_stderr_fd, STDERR_FILENO);
-#endif
     MUST(Core::System::close(original_stderr_fd));
+#else
+    m_stderr_capture.original_fd.clear();
+#endif
 
     if (m_stderr_capture.notifier)
         m_stderr_capture.notifier->close();

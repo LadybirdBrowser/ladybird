@@ -257,15 +257,9 @@ ErrorOr<void> CacheEntryWriter::flush_impl(NonnullRefPtr<HeaderList> request_hea
     TRY(FileSystem::move_file(m_path->string(), m_temporary_path->string()));
     remove_temporary_file.disarm();
 
-    int body_fd = -1;
-    ArmedScopeGuard close_body_fd = [&] {
-        if (body_fd != -1)
-            (void)Core::System::close(body_fd);
-    };
     if (body_file) {
         auto opened_body_file = TRY(Core::File::open(m_path->string(), Core::File::OpenMode::Read));
-        body_fd = TRY(Core::System::dup(opened_body_file->fd()));
-        body_file->fd = body_fd;
+        body_file->handle = opened_body_file->leak_handle();
         body_file->offset = m_data_offset;
         body_file->size = m_cache_footer.data_size;
     }
@@ -281,7 +275,6 @@ ErrorOr<void> CacheEntryWriter::flush_impl(NonnullRefPtr<HeaderList> request_hea
     m_disk_cache.remove_entries_exceeding_cache_limit();
 
     dbgln_if(HTTP_DISK_CACHE_DEBUG, "\033[36m[disk]\033[0m \033[34;1mFinished caching\033[0m {} ({} bytes)", m_url, m_cache_footer.data_size);
-    close_body_fd.disarm();
     return {};
 }
 
@@ -426,11 +419,11 @@ ErrorOr<CacheEntryBodyFile> CacheEntryReader::take_body_file()
         return result.release_error();
     }
 
-    auto fd = TRY(Core::System::dup(m_fd));
+    auto handle = TRY(m_file->handle().duplicate());
     m_index.update_last_access_time(m_cache_key, m_vary_key);
 
     return CacheEntryBodyFile {
-        .fd = fd,
+        .handle = move(handle),
         .offset = m_data_offset,
         .size = m_data_size,
     };

@@ -138,13 +138,7 @@ public:
 
 private:
     struct TransferredBodyFile {
-        TransferredBodyFile() = default;
-        ~TransferredBodyFile();
-
-        TransferredBodyFile(TransferredBodyFile const&) = delete;
-        TransferredBodyFile& operator=(TransferredBodyFile const&) = delete;
-
-        int fd { -1 };
+        Core::Handle handle;
         u64 offset { 0 };
         u64 size { 0 };
     };

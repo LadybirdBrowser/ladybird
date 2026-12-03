@@ -184,8 +184,7 @@ TEST_CASE(revalidation_that_outgrows_entry_size_limit_removes_entry)
     EXPECT_EQ(reader->revalidation_type(), HTTP::CacheEntryReader::RevalidationType::MustRevalidate);
 
     reader->revalidation_succeeded(HTTP::HeaderList::create({ { "ETag"sv, "\"v1\""sv }, { "X-Large"sv, ByteString::repeated('x', 200) } }), UnixDateTime::now(), UnixDateTime::now());
-    if (auto body_file = reader->take_body_file(); !body_file.is_error())
-        MUST(Core::System::close(body_file.value().fd));
+    (void)reader->take_body_file();
 
     EXPECT(!open_cache_entry(disk_cache, request, url, *request_headers).has_value());
 }
@@ -308,7 +307,7 @@ TEST_CASE(flush_returns_mappable_body_file)
     TRY_OR_FAIL(writer.write_data("console.log('hello');"sv.bytes()));
 
     auto body_file = TRY_OR_FAIL(writer.flush_and_take_body_file(request_headers));
-    auto body = TRY_OR_FAIL(Core::ImmutableBytes::map_from_fd_range_and_close(body_file.fd, "cache body"sv, body_file.offset, body_file.size));
+    auto body = TRY_OR_FAIL(Core::ImmutableBytes::map_from_handle_range(move(body_file.handle), "cache body"sv, body_file.offset, body_file.size));
     EXPECT_EQ(body.bytes(), "console.log('hello');"sv.bytes());
 }
 
@@ -326,7 +325,7 @@ TEST_CASE(replacing_cache_entry_keeps_existing_body_mapping_stable)
     TRY_OR_FAIL(writer.write_data("console.log('old');"sv.bytes()));
 
     auto old_body_file = TRY_OR_FAIL(writer.flush_and_take_body_file(request_headers));
-    auto old_body = TRY_OR_FAIL(Core::ImmutableBytes::map_from_fd_range_and_close(old_body_file.fd, "old cache body"sv, old_body_file.offset, old_body_file.size));
+    auto old_body = TRY_OR_FAIL(Core::ImmutableBytes::map_from_handle_range(move(old_body_file.handle), "old cache body"sv, old_body_file.offset, old_body_file.size));
     EXPECT_EQ(old_body.bytes(), "console.log('old');"sv.bytes());
 
     auto replacement_request_headers = create_cacheable_request_headers();
@@ -467,7 +466,7 @@ TEST_CASE(legacy_disk_hash_collision_does_not_alias_responses)
         VERIFY(reader.has_value());
         EXPECT_EQ(reader->response_headers().get("X-Identity"sv), Optional<ByteString> { which == 0 ? "A" : "B" });
         auto file = TRY_OR_FAIL(reader->take_body_file());
-        auto body = TRY_OR_FAIL(Core::ImmutableBytes::map_from_fd_range_and_close(file.fd, "collision body"sv, file.offset, file.size));
+        auto body = TRY_OR_FAIL(Core::ImmutableBytes::map_from_handle_range(move(file.handle), "collision body"sv, file.offset, file.size));
         EXPECT_EQ(body.bytes(), expected.bytes());
     }
     disk_cache.invalidate(test_partition(), a);

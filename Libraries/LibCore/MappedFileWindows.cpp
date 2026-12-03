@@ -24,31 +24,37 @@ ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map(StringView path, Mode mode)
         ? File::OpenMode::Read
         : File::OpenMode::ReadWrite | File::OpenMode::DontCreate;
     auto file = TRY(File::open(path, open_mode));
-    return map_from_fd_and_close(file->leak_fd(), path, mode);
+    return map_from_handle(file->leak_handle(), path, mode);
 }
 
 ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_file(NonnullOwnPtr<Core::File> stream, StringView path)
 {
-    return map_from_fd_and_close(stream->leak_fd(), path);
+    return map_from_handle(stream->leak_handle(), path);
 }
 
 ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_fd_and_close(int fd, StringView path, Mode mode)
 {
-    return map_from_fd_range_and_close(fd, path, 0, to_end_of_file, mode);
+    return map_from_handle(Handle::adopt(fd < 0 ? nullptr : to_handle(fd)), path, mode);
 }
 
-ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_fd_range_and_close(int fd, StringView, off_t offset, size_t size, Mode mode)
+ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_fd_range_and_close(int fd, StringView path, off_t offset, size_t size, Mode mode)
 {
-    ScopeGuard fd_close_guard = [fd] {
-        (void)System::close(fd);
-    };
+    return map_from_handle_range(Handle::adopt(fd < 0 ? nullptr : to_handle(fd)), path, offset, size, mode);
+}
 
+ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_handle(Handle handle, StringView path, Mode mode)
+{
+    return map_from_handle_range(move(handle), path, 0, to_end_of_file, mode);
+}
+
+ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_handle_range(Handle handle, StringView, off_t offset, size_t size, Mode mode)
+{
     if (offset < 0 || !AK::is_within_range<size_t>(offset))
         return Error::from_errno(EINVAL);
 
     auto requested_offset = static_cast<size_t>(offset);
     LARGE_INTEGER large_file_size = {};
-    auto is_file_handle = GetFileSizeEx(to_handle(fd), &large_file_size);
+    auto is_file_handle = GetFileSizeEx(handle.native(), &large_file_size);
     if (is_file_handle) {
         auto file_size = static_cast<size_t>(large_file_size.QuadPart);
         if (requested_offset > file_size)
@@ -78,9 +84,9 @@ ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_fd_range_and_close(int f
 
     // Like the POSIX backend, read-only mappings are shared and writable mappings are copy-on-write, so writes through
     // a MappedFile never reach the underlying file. AnonymousBuffer descriptors already refer to a file mapping object.
-    HANDLE file_mapping = to_handle(fd);
+    HANDLE file_mapping = handle.native();
     if (is_file_handle) {
-        file_mapping = CreateFileMappingW(to_handle(fd), nullptr, mode == Mode::ReadOnly ? PAGE_READONLY : PAGE_WRITECOPY, 0, 0, nullptr);
+        file_mapping = CreateFileMappingW(handle.native(), nullptr, mode == Mode::ReadOnly ? PAGE_READONLY : PAGE_WRITECOPY, 0, 0, nullptr);
         if (!file_mapping)
             return Error::from_windows_error();
     }
