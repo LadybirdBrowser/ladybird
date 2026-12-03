@@ -17,6 +17,7 @@
 #include <LibCore/ImmutableBytes.h>
 #include <LibCore/Notifier.h>
 #include <LibHTTP/HeaderList.h>
+#include <LibIPC/File.h>
 #include <LibRequests/CacheState.h>
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/RequestTimingInfo.h>
@@ -62,7 +63,9 @@ class ReadStream {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static ErrorOr<NonnullOwnPtr<ReadStream>> create(int reader_fd);
+    static ErrorOr<NonnullOwnPtr<ReadStream>> create(IPC::File reader);
+
+    ~ReadStream();
 
     NonnullRefPtr<Core::Notifier> const& notifier() const { return m_notifier; }
 
@@ -93,7 +96,6 @@ public:
 
     u64 id() const { return m_request_id; }
     int request_server_client_id() const;
-    int fd() const { return m_fd; }
     ByteString const& http_version() const { return m_http_version; }
     // The URL that RequestServer requested, which is the response's URL, as RequestServer follows no redirects. It is
     // known once the response's headers have been received.
@@ -143,7 +145,7 @@ public:
     void did_receive_headers(Badge<RequestClient>, URL::URL url, NonnullRefPtr<HTTP::HeaderList> response_headers, Optional<u32> response_code, Optional<String> const& reason_phrase, CacheState cache_state, ByteString http_version);
     void did_transfer(Badge<RequestClient>);
 
-    void set_request_fd(Badge<RequestClient>, int fd);
+    void set_response_pipe(Badge<RequestClient>, IPC::File);
     void set_request_body_file(Badge<RequestClient>, Core::Handle, u64 offset, u64 size);
     void set_request_cached_body_file(Badge<RequestClient>, Core::Handle, u64 offset, u64 size);
 
@@ -161,8 +163,8 @@ private:
     WeakPtr<RequestClient> m_client;
     u64 m_request_id { 0 };
     Optional<RequestTransferLeaseKey> m_transfer_lease;
-    int m_fd { -1 };
-    bool m_fd_is_owned_by_read_stream { false };
+    Optional<IPC::File> m_response_pipe;
+    bool m_response_pipe_is_owned_by_read_stream { false };
 
     enum class Mode {
         Buffered,

@@ -211,8 +211,7 @@ void RequestClient::request_started(u64 request_id, IPC::File response_file)
         return;
     }
 
-    auto response_fd = response_file.take_fd();
-    request.value()->set_request_fd({}, response_fd);
+    request.value()->set_response_pipe({}, move(response_file));
 }
 
 void RequestClient::request_body_file_available(u64 request_id, IPC::File response_file, u64 offset, u64 size)

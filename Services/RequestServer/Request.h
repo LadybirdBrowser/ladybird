@@ -41,6 +41,12 @@
 
 struct curl_slist;
 
+namespace Requests {
+
+class ReadStream;
+
+}
+
 namespace RequestServer {
 
 class AIACollector;
@@ -100,7 +106,7 @@ public:
     virtual ~Request() override;
 
     // Hands the response over to another RequestServer. The body keeps flowing into the response pipe, and the outcome
-    // goes to the status socket instead of to a client. The exporting client is told the request was transferred.
+    // goes to the status pipe instead of to a client. The exporting client is told the request was transferred.
     ErrorOr<Requests::ExportedRequest> export_response();
 
     static void set_performance_monitor_enabled(bool);
@@ -422,7 +428,7 @@ private:
         ~Export();
         void close();
 
-        Core::SocketHandle status;
+        Optional<RequestPipe> status;
         RefPtr<Core::Notifier> notifier;
     };
     Optional<Export> m_export;
@@ -436,10 +442,10 @@ private:
         Import& operator=(Import&&);
         ~Import();
 
-        Core::SocketHandle body;
-        Core::SocketHandle status;
-        RefPtr<Core::Notifier> body_notifier;
-        RefPtr<Core::Notifier> status_notifier;
+        IPC::File body_pipe;
+        IPC::File status_pipe;
+        OwnPtr<Requests::ReadStream> body;
+        OwnPtr<Requests::ReadStream> status;
         bool body_ended { false };
         bool may_rely_on_certificate_exception { false };
         ByteBuffer status_bytes;

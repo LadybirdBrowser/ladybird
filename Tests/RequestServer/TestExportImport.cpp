@@ -12,6 +12,7 @@
 #include <LibHTTP/Cache/DiskCache.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibIPC/Transport.h>
+#include <LibRequests/Request.h>
 #include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Origin.h>
@@ -177,10 +178,9 @@ public:
             auto message = MUST(RequestClientEndpoint::decode_message(raw_message.bytes.bytes(), raw_message.attachments));
             if (message->message_id() == Messages::RequestClient::RequestStarted::static_message_id()) {
                 auto& started = static_cast<Messages::RequestClient::RequestStarted&>(*message);
-                auto socket = MUST(Core::LocalSocket::adopt(started.fd().take_socket()));
-                socket->set_notifications_enabled(false);
-                MUST(socket->set_blocking(false));
-                m_response_sockets.set(started.request_id(), move(socket));
+                auto stream = MUST(Requests::ReadStream::create(started.take_fd()));
+                stream->notifier()->set_enabled(false);
+                m_response_streams.set(started.request_id(), move(stream));
                 m_bodies.ensure(started.request_id());
             }
             m_messages.append(move(message));
@@ -194,16 +194,16 @@ public:
 
         u8 buffer[64 * KiB];
         Vector<u64> ended;
-        for (auto& [request_id, socket] : m_response_sockets) {
+        for (auto& [request_id, stream] : m_response_streams) {
             while (true) {
-                auto bytes = socket->read_some({ buffer, sizeof(buffer) });
+                auto bytes = stream->read_some({ buffer, sizeof(buffer) });
                 if (bytes.is_error()) {
-                    if (bytes.error().code() != EAGAIN && bytes.error().code() != EWOULDBLOCK)
+                    if (!bytes.error().is_errno() || (bytes.error().code() != EAGAIN && bytes.error().code() != EWOULDBLOCK))
                         ended.append(request_id);
                     break;
                 }
                 if (bytes.value().is_empty()) {
-                    if (socket->is_eof())
+                    if (stream->is_eof())
                         ended.append(request_id);
                     break;
                 }
@@ -211,7 +211,7 @@ public:
             }
         }
         for (auto request_id : ended) {
-            m_response_sockets.remove(request_id);
+            m_response_streams.remove(request_id);
             m_ended_bodies.set(request_id);
         }
     }
@@ -226,7 +226,7 @@ private:
     OwnPtr<IPC::Transport> m_remote_transport;
     RefPtr<RequestServer::ConnectionFromClient> m_connection;
     Vector<NonnullOwnPtr<IPC::Message>> m_messages;
-    HashMap<u64, NonnullOwnPtr<Core::LocalSocket>> m_response_sockets;
+    HashMap<u64, NonnullOwnPtr<Requests::ReadStream>> m_response_streams;
     HashMap<u64, ByteBuffer> m_bodies;
     HashTable<u64> m_ended_bodies;
 };
