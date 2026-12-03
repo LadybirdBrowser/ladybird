@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+
+    #target {
+        height: 50px;
+    }
+
+    #after {
+        height: 2000px;
+    }
+</style>
+<div id="above"></div>
+<div id="target">target</div>
+<div id="after"></div>
+<script>
+    document.addEventListener("DOMContentLoaded", () => {
+        document.getElementById("above").style.height = "300px";
+    });
+    window.addEventListener("load", () => {
+        setTimeout(() => parent.postMessage(document.getElementById("target").getBoundingClientRect().top, "*"));
+    });
+</script>
