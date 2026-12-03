@@ -41,6 +41,12 @@ ALLOWED_REALM_MENTIONS = {
         "host callbacks of the Rust animation code take the realm it selects to read the current high resolution time, "
         "find an animation's relevant global object and wrap elements",
     ),
+    "ARIA": (
+        1,
+        9,
+        "the exports for the Rust bindings of the reflected element reference attributes wrap elements and create "
+        "their frozen arrays in the realm of the this object",
+    ),
     "CSS": (
         7,
         11,

@@ -37,7 +37,6 @@ from Generators.libweb_bindings.to_idl_value import string_argument_to_idl_value
 from Generators.libweb_bindings.to_idl_value import to_idl_value
 from Generators.libweb_bindings.to_js_value import to_javascript_value
 from Utils.webidl_parser import Attribute
-from Utils.webidl_parser import IDLParameterizedType
 from Utils.webidl_parser import Interface
 
 
@@ -50,25 +49,10 @@ def attribute_has_setter(attribute: Attribute) -> bool:
     )
 
 
-def attribute_is_nullable_reflected_frozen_array_of_element(attribute: Attribute) -> bool:
-    return (
-        "Reflect" in attribute.extended_attributes
-        and attribute.type.nullable
-        and isinstance(attribute.type, IDLParameterizedType)
-        and attribute.type.name == "FrozenArray"
-        and len(attribute.type.parameters) == 1
-        and attribute.type.parameters[0].name == "Element"
-    )
-
-
-def attribute_is_nullable_reflected_element(attribute: Attribute) -> bool:
-    return "Reflect" in attribute.extended_attributes and attribute.type.nullable and attribute.type.name == "Element"
-
-
 def attribute_uses_cached_js_value(attribute: Attribute) -> bool:
     return (
         "CachedAttribute" in attribute.extended_attributes and "LegacyUnforgeable" not in attribute.extended_attributes
-    ) or attribute_is_nullable_reflected_frozen_array_of_element(attribute)
+    )
 
 
 def validate_direct_getter(context: GenerationContext, interface: Interface, attribute: Attribute) -> None:
@@ -400,27 +384,12 @@ def write_attribute_getter(
         includes.add("LibWeb/WebIDL/Promise.h")
 
     getter_prelude = ""
-    getter_cache_check = ""
     getter_realm_argument = member_realm_expr(attribute, interface=interface)
     getter_steps = f"auto R = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {implementation_attribute_getter_call(interface, attribute, getter_realm_argument)}; }}));"
-    is_reflected = "Reflect" in attribute.extended_attributes
-    content_attribute_declaration = (
-        static_utf16_fly_string("content_attribute", reflected_attribute_name(attribute)) if is_reflected else ""
-    )
 
     if "ImplementedInBindings" in attribute.extended_attributes:
         includes.add(bindings_glue_header_for_interface(interface))
         getter_steps = f"auto R = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {bindings_attribute_getter_call(attribute, getter_realm_argument)}; }}));"
-    elif attribute_is_nullable_reflected_element(attribute):
-        includes.add("AK/Utf16FlyString.h")
-        getter_steps = f"""{content_attribute_declaration}
-
-    auto R = idl_object->get_the_attribute_associated_element(content_attribute, TRY(WebIDL::throw_dom_exception_if_needed(vm, *vm.current_realm(), [&] {{ return idl_object->{idl_implementation_cpp_name(attribute)}(); }})));"""
-    elif attribute_is_nullable_reflected_frozen_array_of_element(attribute):
-        includes.add("AK/Utf16FlyString.h")
-        getter_steps = f"""{content_attribute_declaration}
-
-    auto R = idl_object->get_the_attribute_associated_elements(content_attribute, TRY(WebIDL::throw_dom_exception_if_needed(vm, *vm.current_realm(), [&] {{ return idl_object->{idl_implementation_cpp_name(attribute)}(); }})));"""
 
     if "CachedAttribute" in attribute.extended_attributes and "LegacyUnforgeable" not in attribute.extended_attributes:
         includes.add("LibWeb/Bindings/WrapperWorld.h")
@@ -430,29 +399,12 @@ def write_attribute_getter(
         return JS::Value(cached_value.ptr());
 
 """
-    if attribute_is_nullable_reflected_frozen_array_of_element(attribute):
-        includes.add("LibWeb/DOM/Element.h")
-        includes.add("LibWeb/Bindings/WrapperWorld.h")
-        getter_prelude = f"""    auto& wrapper_world = host_defined_wrapper_world({getter_realm_argument});
-
-"""
-        getter_cache_check = """    if (auto cached_value = cached_reflected_element_array(*idl_object, wrapper_world, content_attribute); cached_reflected_element_array_contains_same_elements(cached_value, R))
-        return JS::Value(cached_value.ptr());
-
-"""
     cached_return_value = None
     if attribute_uses_cached_js_value(attribute):
         cached_value = "&js_value.as_object()"
-        if attribute_is_nullable_reflected_frozen_array_of_element(attribute):
-            includes.add("LibJS/Runtime/Array.h")
-            cached_value = "&as<JS::Array>(js_value.as_object())"
         cache_setter = f"idl_object->set_cached_{idl_implementation_cpp_name(attribute)}({cached_value});"
         if "CachedAttribute" in attribute.extended_attributes:
             cache_setter = f"Bindings::set_cached_{idl_implementation_cpp_name(attribute)}(*idl_object, wrapper_world, {cached_value});"
-        elif attribute_is_nullable_reflected_frozen_array_of_element(attribute):
-            cache_setter = (
-                f"set_cached_reflected_element_array(*idl_object, wrapper_world, content_attribute, {cached_value});"
-            )
         cached_return_value = f"""[&]() -> JS::Value {{
         JS::Value js_value = {to_javascript_value(attribute.type, "R", includes, context, getter_realm_argument)};
         if (js_value.is_object())
@@ -466,7 +418,7 @@ def write_attribute_getter(
     )
 
     if attribute_type_is_promise:
-        if getter_prelude or getter_cache_check:
+        if getter_prelude:
             raise RuntimeError(f"Unsupported cached promise attribute '{attribute.name}' on '{interface.name}'")
         out.write(
             f"""JS_DEFINE_NATIVE_FUNCTION({receiver_class}::{attribute_getter_callback_name(attribute)})
@@ -544,7 +496,6 @@ def write_attribute_getter(
 
 {getter_prelude}
     {getter_steps}
-{getter_cache_check}
     return {cached_return_value or return_value};
 }}
 
@@ -678,61 +629,10 @@ def write_attribute_setter(
     out.write("    [[maybe_unused]] auto& this_object_realm = js_value.as_object().shape().realm();\n\n")
     setter_realm_argument = member_realm_expr(attribute, interface=interface)
     setter_steps = f"TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {implementation_attribute_setter_call(context, interface, attribute, setter_realm_argument)}; }}));\n    return {{}};"
-    is_reflected = "Reflect" in attribute.extended_attributes
-    content_attribute_declaration = (
-        static_utf16_fly_string("content_attribute", reflected_attribute_name(attribute)) if is_reflected else ""
-    )
-
-    # ElementInternals deletes entries from its internal content attribute map.
-    delete_content_attribute = (
-        "idl_object->remove_attribute(content_attribute);"
-        if interface.name == "ElementInternals"
-        else "idl_object->remove_attribute_ns({}, content_attribute);"
-    )
 
     if "ImplementedInBindings" in attribute.extended_attributes:
         includes.add(bindings_glue_header_for_interface(interface))
         setter_steps = f"TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {bindings_attribute_setter_call(context, attribute, setter_realm_argument)}; }}));\n    return {{}};"
-    elif attribute_is_nullable_reflected_element(attribute):
-        includes.add("AK/Utf16FlyString.h")
-        setter_steps = f"""{content_attribute_declaration}
-
-    if (!idl_value) {{
-        idl_object->set_{idl_implementation_cpp_name(attribute)}({{}});
-        {delete_content_attribute}
-        return {{}};
-    }}
-
-    idl_object->set_attribute_value(content_attribute, Utf16String {{}});
-
-    idl_object->set_{idl_implementation_cpp_name(attribute)}(*idl_value);
-    return {{}};"""
-    elif attribute_is_nullable_reflected_frozen_array_of_element(attribute):
-        includes.add("LibWeb/DOM/Element.h")
-        includes.add("AK/Utf16FlyString.h")
-        includes.add("LibWeb/Bindings/WrapperWorld.h")
-        includes.add("LibGC/Weak.h")
-        setter_steps = f"""auto& wrapper_world = host_defined_wrapper_world(this_object_realm);
-
-    {content_attribute_declaration}
-    set_cached_reflected_element_array(*idl_object, wrapper_world, content_attribute, nullptr);
-
-    if (!idl_value.has_value()) {{
-        idl_object->set_{idl_implementation_cpp_name(attribute)}({{}});
-        {delete_content_attribute}
-        return {{}};
-    }}
-
-    idl_object->set_attribute_value(content_attribute, Utf16String {{}});
-
-    Vector<GC::Weak<DOM::Element>> elements;
-    elements.ensure_capacity(idl_value->size());
-
-    for (auto const& element : *idl_value)
-        elements.unchecked_append(*element);
-
-    idl_object->set_{idl_implementation_cpp_name(attribute)}(move(elements));
-    return {{}};"""
     out.write(
         """    auto original_steps = [&]() -> JS::ThrowCompletionOr<JS::Value> {
 """

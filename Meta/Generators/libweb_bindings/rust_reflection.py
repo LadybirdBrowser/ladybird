@@ -21,6 +21,7 @@ from typing import Tuple
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.rust_types import UnsupportedByRustBindings
 from Utils.webidl_parser import Attribute
+from Utils.webidl_parser import IDLParameterizedType
 from Utils.webidl_parser import IDLType
 from Utils.webidl_parser import Interface
 
@@ -80,6 +81,12 @@ def is_reflected_in_rust(interface: Interface, attribute: Attribute, context: Ge
         return False
     if attribute.readonly or set(extended_attributes) - SUPPORTED_EXTENDED_ATTRIBUTES:
         return False
+    # NB: The Rust bindings reflect the Element? and FrozenArray<Element>? attributes of the element interfaces and of
+    #     ElementInternals, which reflect element references.
+    if element_reference_function(attribute) is not None:
+        if set(extended_attributes) - {"CEReactions", "Reflect"}:
+            return False
+        return interface.name == "ElementInternals" or is_element_interface(interface, context)
     # NB: The only nullable reflected attributes that the Rust bindings handle are enumerated ones and DOMString ones.
     if (
         attribute.type.nullable
@@ -139,6 +146,26 @@ def _reflected_attributes_of(
     return _reflected_attributes[1], _reflected_attributes[2]
 
 
+def element_reference_function(attribute: Attribute) -> Optional[str]:
+    """The ReflectedAttribute constructor of a reflected attribute of type Element? or FrozenArray<Element>?, if it has
+    one of these types."""
+    idl_type = attribute.type
+    if not idl_type.nullable or idl_type.extended_attributes:
+        return None
+    if isinstance(idl_type, IDLParameterizedType):
+        parameters = idl_type.parameters
+        if (
+            idl_type.name == "FrozenArray"
+            and len(parameters) == 1
+            and parameters[0].name == "Element"
+            and not parameters[0].nullable
+            and not isinstance(parameters[0], IDLParameterizedType)
+        ):
+            return "elements"
+        return None
+    return "element" if idl_type.name == "Element" else None
+
+
 def reflected_attributes(context: GenerationContext) -> List[Tuple[Interface, Attribute]]:
     """The attributes that the Rust bindings reflect, in the order of their numbers."""
     return _reflected_attributes_of(context)[0]
@@ -188,7 +215,7 @@ def write_rust_reflected_attributes(out, context: GenerationContext) -> None:
     lines = []
     for number, (interface, attribute) in enumerate(attributes):
         extended_attributes = attribute.extended_attributes
-        function = REFLECTED_TYPES[attribute.type.name]
+        function = element_reference_function(attribute) or REFLECTED_TYPES[attribute.type.name]
         if attribute.type.nullable and attribute.type.name == "DOMString":
             function = "nullable_string"
         target = "T::ElementInternals" if interface.name == "ElementInternals" else f"T::Element(C::{interface.name})"
