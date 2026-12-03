@@ -10,12 +10,13 @@
 #
 # The IDL values travel in an array of 64-bit slots, which the Rust bindings fill and the export reads, each type in a
 # fixed number of slots: one for a boolean, a number, a string (its AK representation, which the Rust bindings lend for
-# the call), an enumeration value (its index), an object, the JS value of an any, or the object of an interface; two
-# for a ByteString and for a sequence (the start and the length of its elements, which stay where the Rust bindings
-# hold them); and the slots of its members, in order, for a dictionary. A nullable value, and that of an optional
-# parameter or dictionary member without a default value, has a slot before its own that says whether it is there.
-# The values whose slots point at memory or cells are the Rust bindings' own IDL values, which they keep alive until
-# the export returns.
+# the call), an enumeration value (its index), an object, the JS value of an any, the object of an interface, or the
+# WebIDL::CallbackType of a callback function; two for a ByteString and for a sequence (the start and the length of its
+# elements, which stay where the Rust bindings hold them); the slots of its members, in order, for a dictionary; and for
+# a union, a slot with the index of the member whose value it is, then as many slots as its member with the most take. A
+# nullable value, and that of an optional parameter or dictionary member without a default value, has a slot before its
+# own that says whether it is there. The values whose slots point at memory or cells are the Rust bindings' own IDL
+# values, which they keep alive until the export returns.
 
 import itertools
 
@@ -27,6 +28,8 @@ from typing import Tuple
 from typing import Union
 
 from Generators.libweb_bindings.arguments import operation_parameter_cpp_type
+from Generators.libweb_bindings.attributes import bindings_attribute_getter_call
+from Generators.libweb_bindings.attributes import bindings_attribute_setter_call
 from Generators.libweb_bindings.attributes import implementation_attribute_getter_call
 from Generators.libweb_bindings.attributes import implementation_attribute_setter_call
 from Generators.libweb_bindings.context import GenerationContext
@@ -37,7 +40,10 @@ from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interf
 from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.cpp_types import implementation_header_for_interface
 from Generators.libweb_bindings.cpp_types import is_optional_without_default
+from Generators.libweb_bindings.glue_headers import bindings_glue_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
+from Generators.libweb_bindings.operations import bindings_operation_call
+from Generators.libweb_bindings.operations import bindings_wrapper_header_for_operation
 from Generators.libweb_bindings.operations import implementation_operation_call
 from Generators.libweb_bindings.realms import member_realm_expr
 from Generators.libweb_bindings.rust_names import rust_identifier
@@ -49,6 +55,7 @@ from Generators.libweb_bindings.rust_types import cpp_interface
 from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
 from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
+from Generators.libweb_bindings.rust_types import is_promise_type
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import range_interface_name
@@ -56,6 +63,9 @@ from Generators.libweb_bindings.rust_types import runtime_union_type
 from Generators.libweb_bindings.rust_types import rust_enumeration_path
 from Generators.libweb_bindings.rust_types import rust_enumeration_variant
 from Generators.libweb_bindings.rust_types import rust_interface
+from Generators.libweb_bindings.rust_types import rust_union_path
+from Generators.libweb_bindings.rust_types import rust_union_variant
+from Generators.libweb_bindings.rust_types import union_member_types
 from Generators.libweb_bindings.to_js_value import to_javascript_value
 from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Attribute
@@ -191,11 +201,21 @@ def is_buffer_source(idl_type: IDLType, context: GenerationContext) -> bool:
     return runtime_union_type(idl_type, context) == "BufferSource"
 
 
+def is_plain_callback_function(idl_type: IDLType, context: GenerationContext) -> bool:
+    """Whether the type is a callback function whose return type is not a promise type, whose values are a
+    WebIDL::CallbackType in both languages."""
+    callback_function = context.callback_function(idl_type)
+    return callback_function is not None and not is_promise_type(callback_function.return_type)
+
+
 def core_slot_count(idl_type: IDLType, context: GenerationContext, what: str) -> int:
     if is_buffer_source(idl_type, context):
         return 1
     if isinstance(idl_type, IDLUnionType):
-        raise UnsupportedByRustBindings(f"{what} has the union type {idl_type}, which the C++ steps do not read yet")
+        # NB: A union has a slot with the index of its member, then the slots of the value of that member.
+        return 1 + max(
+            core_slot_count(member_type, context, what) for member_type in union_member_types(idl_type, context)
+        )
     if isinstance(idl_type, IDLParameterizedType):
         if idl_type.name == "sequence" and not idl_type.parameters[0].nullable:
             if idl_type.parameters[0].name in SEQUENCE_ELEMENT_WORDS:
@@ -262,6 +282,15 @@ def rust_core_slot_writes(
             f"slots[{offset}] = match {scrutinee} {{ BufferSource::ArrayBuffer(object) => object.as_ptr() as u64, "
             "BufferSource::DataView(object) => object.as_ptr() as u64, BufferSource::TypedArray(object) => object.as_ptr() as u64 };"
         ]
+    if isinstance(idl_type, IDLUnionType):
+        path = rust_union_path(idl_type, context, what)
+        arms = []
+        for index, member_type in enumerate(union_member_types(idl_type, context)):
+            binding = f"member_{offset}"
+            inner = rust_core_slot_writes(member_type, binding, offset + 1, interface, context, what, is_parameter)
+            body = " ".join([f"slots[{offset}] = {index};", *inner])
+            arms.append(f"    {path}::{rust_union_variant(member_type)}({binding}) => {{ {body} }}")
+        return [f"match {scrutinee} {{", *arms, "}"]
     if isinstance(idl_type, IDLParameterizedType):
         core_slot_count(idl_type, context, what)
         if is_parameter and is_sequence_of_cells(idl_type, context):
@@ -297,6 +326,8 @@ def rust_core_slot_writes(
     if name == "any":
         return [f"slots[{offset}] = {expression}.to_raw();"]
     if name == "object":
+        return [f"slots[{offset}] = {expression}.as_ptr() as u64;"]
+    if is_plain_callback_function(idl_type, context):
         return [f"slots[{offset}] = {expression}.as_ptr() as u64;"]
     enumeration = context.enumeration(idl_type)
     if enumeration is not None:
@@ -441,6 +472,19 @@ def cpp_core_slot_value(
     if is_buffer_source(idl_type, context):
         includes.add("LibWeb/WebIDL/Buffers.h")
         return f"WebIDL::BufferSource::from_object(*JS::HostABI::object_from_abi(reinterpret_cast<JSObject*>({slot})))"
+    if isinstance(idl_type, IDLUnionType):
+        union_cpp_type = cpp_type_for_idl_type(idl_type, context)
+        cases = "".join(
+            f"""
+                case {index}:
+                    return {union_cpp_type} {{ {cpp_core_slot_value(member_type, offset + 1, interface, context, includes, what)} }};"""
+            for index, member_type in enumerate(union_member_types(idl_type, context))
+        )
+        return f"""[&]() -> {union_cpp_type} {{
+                switch ({slot}) {{{cases}
+                }}
+                VERIFY_NOT_REACHED();
+            }}()"""
     if isinstance(idl_type, IDLParameterizedType):
         core_slot_count(idl_type, context, what)
         element_type = idl_type.parameters[0]
@@ -473,6 +517,9 @@ def cpp_core_slot_value(
             }}()"""
     if name == "object":
         return f"GC::Ref {{ *JS::HostABI::object_from_abi(reinterpret_cast<JSObject*>({slot})) }}"
+    if is_plain_callback_function(idl_type, context):
+        includes.add("LibWeb/WebIDL/CallbackType.h")
+        return f"GC::Ref {{ *reinterpret_cast<WebIDL::CallbackType*>({slot}) }}"
     enumeration = context.enumeration(idl_type)
     if enumeration is not None:
         return f"static_cast<{cpp_type_for_idl_type(idl_type, context)}>({slot})"
@@ -581,6 +628,9 @@ def write_cpp_steps_export(
         if entry.kind == "getter":
             assert isinstance(member, Attribute)
             call = implementation_attribute_getter_call(interface, member, realm_argument)
+            if "ImplementedInBindings" in member.extended_attributes:
+                includes.add(bindings_glue_header_for_interface(interface))
+                call = bindings_attribute_getter_call(member, realm_argument)
             result = (
                 "R"
                 if "ReturnsJSValue" in member.extended_attributes
@@ -600,6 +650,9 @@ def write_cpp_steps_export(
                 )
             )
             call = implementation_attribute_setter_call(context, interface, member, realm_argument)
+            if "ImplementedInBindings" in member.extended_attributes:
+                includes.add(bindings_glue_header_for_interface(interface))
+                call = bindings_attribute_setter_call(context, member, realm_argument)
             lines.append(f"TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {call}; }}));")
             lines.append("return JS::js_undefined();")
         else:
@@ -634,11 +687,12 @@ def write_cpp_steps_export(
                 lines.append(f"TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {call}; }}));")
                 lines.append("return promise->promise();")
             else:
-                if "ImplementedInBindings" in member.extended_attributes:
-                    raise UnsupportedByRustBindings(
-                        f"{what} is [ImplementedInBindings], which the C++ steps do not call yet"
-                    )
                 call = implementation_operation_call(interface, member, arguments, realm_argument)
+                if "ImplementedInBindings" in member.extended_attributes:
+                    includes.add(bindings_wrapper_header_for_operation(context, interface, member))
+                    call = bindings_operation_call(
+                        member, arguments, has_this_object=True, realm_argument=realm_argument
+                    )
                 lines.append(
                     f"[[maybe_unused]] auto R = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {call}; }}));"
                 )

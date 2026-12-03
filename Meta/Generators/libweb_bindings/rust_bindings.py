@@ -79,6 +79,8 @@ from Generators.libweb_bindings.rust_types import cpp_getter_export
 from Generators.libweb_bindings.rust_types import cpp_interface_name_constant
 from Generators.libweb_bindings.rust_types import dictionary_holds_sequence_of_cells
 from Generators.libweb_bindings.rust_types import dom_node_handles
+from Generators.libweb_bindings.rust_types import dom_node_interface
+from Generators.libweb_bindings.rust_types import dom_range_interface
 from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
 from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import holds_cells
@@ -100,6 +102,9 @@ from Generators.libweb_bindings.rust_types import rust_member_definition_entry_p
 from Generators.libweb_bindings.rust_types import rust_module_path
 from Generators.libweb_bindings.rust_types import rust_parameter_type
 from Generators.libweb_bindings.rust_types import rust_type
+from Generators.libweb_bindings.rust_types import rust_union_path
+from Generators.libweb_bindings.rust_types import rust_union_variant
+from Generators.libweb_bindings.rust_types import union_member_types
 from Generators.libweb_bindings.rust_types import wrapper_host_class_checks_this
 from Generators.libweb_bindings.rust_types import wrapper_host_class_pointer_symbol
 from Generators.libweb_bindings.rust_usage import DefinitionUsage
@@ -113,6 +118,7 @@ from Utils.webidl_parser import Attribute
 from Utils.webidl_parser import Dictionary
 from Utils.webidl_parser import Enumeration
 from Utils.webidl_parser import IDLParameterizedType
+from Utils.webidl_parser import IDLUnionType
 from Utils.webidl_parser import Interface
 from Utils.webidl_parser import Module
 from Utils.webidl_parser import OperationParameter
@@ -3000,6 +3006,10 @@ pub(crate) mod definitions {
         dictionary = context.dictionaries[name]
         if rust_dictionary_path(dictionary, context).startswith(f"{GENERATED_DEFINITIONS_MODULE}::"):
             write_generated_dictionary(out, context, dictionary)
+    for union_type in usage.rust_unions:
+        path = rust_union_path(union_type, context, f"the union {union_type}")
+        if path.startswith(f"{GENERATED_DEFINITIONS_MODULE}::"):
+            write_generated_union(out, context, union_type, path.removeprefix(f"{GENERATED_DEFINITIONS_MODULE}::"))
     for name, directions in usage.rust_dictionaries.items():
         dictionary = context.dictionaries[name]
         if directions.from_js:
@@ -3036,6 +3046,26 @@ def write_generated_enumeration(out: TextIO, enumeration: Enumeration) -> None:
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(crate) enum {enumeration.name} {{
 {variants}    }}
+"""
+    )
+
+
+def write_generated_union(out: TextIO, context: GenerationContext, union_type: IDLUnionType, name: str) -> None:
+    """The enum of a union whose type the bindings define, see rust_definition_is_generated()."""
+    what = f"the union {union_type}"
+    variants = []
+    for member_type in union_member_types(union_type, context):
+        if (
+            dom_node_interface(member_type, context) is not None
+            or dom_range_interface(member_type, context) is not None
+        ):
+            raise UnsupportedByRustBindings(f"{what} has a node or range member, which no generated enum holds yet")
+        variants.append(f"        {rust_union_variant(member_type)}({rust_type(member_type, context, what)}),\n")
+    out.write(
+        f"""
+    /// The union {union_type}, whose values the bindings hand to C++ steps.
+    pub(crate) enum {name} {{
+{"".join(variants)}    }}
 """
     )
 
