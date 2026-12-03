@@ -195,6 +195,21 @@ impl TestService {
             .await
     }
 
+    /// Hands each message that the service sends to `handle`, until `done` is.
+    pub async fn handle_messages_until<Output>(
+        &mut self,
+        done: impl Future<Output = Output>,
+        mut handle: impl FnMut(&Self, request_server_control_client::Message),
+    ) -> Output {
+        tokio::pin!(done);
+        loop {
+            tokio::select! {
+                output = &mut done => return output,
+                message = self.wait_for(Some) => handle(self, message),
+            }
+        }
+    }
+
     pub async fn wait_until_closed(&mut self) {
         self.connection.wait_until_closed().await;
     }
@@ -411,6 +426,10 @@ impl TestHttpServer {
             request_heads,
             accept_task,
         }
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
     }
 
     pub fn url(&self, path: &str) -> String {
