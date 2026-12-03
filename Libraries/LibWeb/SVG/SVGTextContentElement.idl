@@ -1,5 +1,5 @@
 // https://svgwg.org/svg2-draft/text.html#InterfaceSVGTextContentElement
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface SVGTextContentElement : SVGGraphicsElement {
 
     // lengthAdjust Types

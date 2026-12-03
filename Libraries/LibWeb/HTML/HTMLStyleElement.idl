@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/semantics.html#htmlstyleelement
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface HTMLStyleElement : HTMLElement {
     [HTMLConstructor] constructor();
 

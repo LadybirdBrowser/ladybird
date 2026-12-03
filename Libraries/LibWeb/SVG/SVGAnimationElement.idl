@@ -1,5 +1,5 @@
 // https://svgwg.org/specs/animations/#InterfaceSVGAnimationElement
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface SVGAnimationElement : SVGElement {
 
     readonly attribute SVGElement? targetElement;
