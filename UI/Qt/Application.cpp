@@ -81,10 +81,10 @@
 
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/ApplicationIcon.h>
+#    include <UI/Qt/CaptureAuthorizerMacOS.h>
 #    include <UI/Qt/DefaultBrowserMacOS.h>
 #    include <UI/Qt/LaunchURLsMacOS.h>
 #    include <UI/Qt/MacWindow.h>
-#    include <UI/Qt/MicrophoneAuthorizerMacOS.h>
 #    include <UI/Qt/ScrollbarPreferencesMac.h>
 #    include <UI/Qt/SpellCheckerMac.h>
 #endif
@@ -860,8 +860,10 @@ Hub::UIInfo Application::current_ui_info() const
     info.has_spell_checker = m_spell_checker != nullptr;
     info.spell_checker_learns_for_every_tag = m_spell_checker && m_spell_checker->learns_for_every_tag();
     info.spell_checker_can_suggest = m_spell_checker && m_spell_checker->can_suggest();
-    if (m_microphone_authorizer)
-        info.microphone_authorization = m_microphone_authorizer->authorization();
+    if (m_capture_authorizer) {
+        info.microphone_authorization = m_capture_authorizer->authorization(WebView::CaptureDevice::Microphone);
+        info.camera_authorization = m_capture_authorizer->authorization(WebView::CaptureDevice::Camera);
+    }
     info.supports_selection_clipboard = supports_clipboard_type(ClipboardType::Selection);
     info.supports_system_menu_bar = supports_system_menu_bar();
     info.supports_vertical_tabs = supports_vertical_tabs();
@@ -914,7 +916,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
 #    endif
 #    if defined(AK_OS_MACOS)
     m_spell_checker = create_platform_spell_checker();
-    m_microphone_authorizer = make<MicrophoneAuthorizerMacOS>();
+    m_capture_authorizer = make<CaptureAuthorizerMacOS>();
     m_default_browser = make<DefaultBrowserMacOS>();
 #    elif defined(AK_OS_LINUX)
     auto desktop_id = ByteString::formatted("{}.desktop", ak_byte_string_from_qstring(QGuiApplication::desktopFileName()));
@@ -1085,14 +1087,17 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     }
 #    endif
 
-    // NB: The user can give the browser the microphone in the system settings at any time, and comes back to the browser
-    //     after doing it.
-    if (m_microphone_authorizer) {
+    // NB: The user can give the browser the microphone or the camera in the system settings at any time, and comes back
+    //     to the browser after doing it.
+    if (m_capture_authorizer) {
         QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, [this](Qt::ApplicationState state) {
             if (state != Qt::ApplicationActive)
                 return;
-            if (auto* hub = HubConnection::the_if_connected())
-                hub->async_microphone_authorization_changed(m_microphone_authorizer->authorization());
+            auto* hub = HubConnection::the_if_connected();
+            if (!hub)
+                return;
+            for (auto device : { WebView::CaptureDevice::Microphone, WebView::CaptureDevice::Camera })
+                hub->async_capture_authorization_changed(device, m_capture_authorizer->authorization(device));
         });
     }
 

@@ -33,11 +33,11 @@
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
+#include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/IndexedDBRegistry.h>
-#include <LibWebView/MicrophoneAuthorizer.h>
 #include <LibWebView/NavigationLoader.h>
 #include <LibWebView/NavigationRequest.h>
 #include <LibWebView/NotificationManager.h>
@@ -1917,8 +1917,8 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
 
     // Allowing the site the microphone the system keeps from the browser would get it nothing, so the user is told why
     // instead of being asked. Nothing is decided for the site, which may ask again once the system relents.
-    if (*permission_name == Web::Permissions::PermissionName::Microphone && view().microphone_authorization() == MicrophoneAuthorization::Denied) {
-        view().show_microphone_denied_notice();
+    if (*permission_name == Web::Permissions::PermissionName::Microphone && view().capture_authorization(CaptureDevice::Microphone) == CaptureAuthorization::Denied) {
+        view().show_capture_denied_notice(CaptureDevice::Microphone);
         async_permission_request_completed(request_id, Web::Permissions::EffectiveState::Prompt);
         return;
     }
@@ -1935,7 +1935,7 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
         case Web::Permissions::PermissionName::Notifications:
             return NotificationManager::the().backend().os_authorization_is_undetermined();
         case Web::Permissions::PermissionName::Microphone:
-            return view().microphone_authorization() == MicrophoneAuthorization::NotDetermined;
+            return view().capture_authorization(CaptureDevice::Microphone) == CaptureAuthorization::NotDetermined;
         }
         VERIFY_NOT_REACHED();
     }();
@@ -1994,7 +1994,7 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
 
         // The system may only now ask the user for the microphone. If it keeps it from the browser, the site keeps the
         // user's answer for when it relents, but this request gets nothing.
-        page->view().ensure_microphone_authorization([page, request_id, document_id](bool authorized) {
+        page->view().ensure_capture_authorization(CaptureDevice::Microphone, [page, request_id, document_id](bool authorized) {
             if (!page->is_open())
                 return;
             // The user may have taken the permission away while the system asked.
@@ -2054,35 +2054,35 @@ void WebContentPage::set_paste_confirmation_answer_for_testing(String const& ans
         view().set_paste_confirmation_answer_for_testing(answer == "paste"sv, reads);
 }
 
-static Optional<MicrophoneAuthorization> microphone_authorization_from_string(StringView string)
+static Optional<CaptureAuthorization> capture_authorization_from_string(StringView string)
 {
     if (string == "not-determined"sv)
-        return MicrophoneAuthorization::NotDetermined;
+        return CaptureAuthorization::NotDetermined;
     if (string == "authorized"sv)
-        return MicrophoneAuthorization::Authorized;
+        return CaptureAuthorization::Authorized;
     if (string == "denied"sv)
-        return MicrophoneAuthorization::Denied;
+        return CaptureAuthorization::Denied;
     return {};
 }
 
 void WebContentPage::set_system_microphone_authorization_for_testing(String const& authorization, String const& answer, bool held)
 {
-    auto current = microphone_authorization_from_string(authorization);
-    auto answered = microphone_authorization_from_string(answer);
+    auto current = capture_authorization_from_string(authorization);
+    auto answered = capture_authorization_from_string(answer);
     if (current.has_value() && answered.has_value())
-        view().set_microphone_authorization_for_testing(*current, *answered, held);
+        view().set_capture_authorization_for_testing(CaptureDevice::Microphone, *current, *answered, held);
 }
 
 void WebContentPage::release_system_microphone_answer_for_testing()
 {
-    view().release_system_microphone_answer_for_testing();
+    view().release_system_capture_answer_for_testing(CaptureDevice::Microphone);
 }
 
 String WebContentPage::microphone_state_for_testing() const
 {
     JsonObject state;
-    state.set("noticesShown"sv, view().microphone_denied_notices_shown_for_testing());
-    state.set("systemRequests"sv, view().system_microphone_requests_for_testing());
+    state.set("noticesShown"sv, view().capture_denied_notices_shown_for_testing(CaptureDevice::Microphone));
+    state.set("systemRequests"sv, view().system_capture_requests_for_testing(CaptureDevice::Microphone));
     state.set("captureDecisions"sv, client().audio_capture_decision_count());
     state.set("captureRefusals"sv, client().audio_capture_refusal_count());
     state.set("dismissals"sv, view().session().permission_manager->dismissals_for_testing(Web::Permissions::PermissionName::Microphone, view().permission_origin()));
