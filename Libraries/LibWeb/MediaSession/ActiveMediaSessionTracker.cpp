@@ -207,11 +207,9 @@ void ActiveMediaSessionTracker::handle_action(Bindings::MediaSessionAction actio
     auto session = document->window()->navigator()->media_session();
 
     // 4. Let actions be session's supported media session actions.
-    auto const& actions = session->action_handlers();
-
     // 5. If actions does not contain the key action, abort these steps.
-    auto entry = actions.find(action);
-    if (entry == actions.end()) {
+    auto handler = session->action_handler(action);
+    if (!handler) {
         // AD-HOC: The spec aborts without a handler. OS media keys and Now Playing controls must also work on pages
         //         that never call setActionHandler, so apply the default action to the controlled elements.
         run_default_action(action, seek_offset, seek_time, fast_seek);
@@ -219,7 +217,6 @@ void ActiveMediaSessionTracker::handle_action(Bindings::MediaSessionAction actio
     }
 
     // 6. Let handler be the MediaSessionActionHandler associated with the key action in actions.
-    auto handler = entry->value;
     auto& realm = handler->associated_realm();
     HTML::TemporaryExecutionContext execution_context { realm };
     auto details = JS::Object::create(realm, realm.intrinsics().object_prototype());
@@ -345,7 +342,7 @@ void ActiveMediaSessionTracker::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_artwork_waiters);
 }
 
-static Vector<URL::URL> ranked_artwork_urls(Vector<Bindings::MediaImage> const& images)
+static Vector<URL::URL> ranked_artwork_urls(Vector<ArtworkImage> const& images)
 {
     struct Candidate {
         size_t index;
@@ -623,9 +620,9 @@ Optional<MediaSessionState> ActiveMediaSessionTracker::compute_state()
     // 3. Update the media metadata presented to the platform to match the metadata for the active media session.
     // NB: Empty strings and a null bitmap represent unset metadata.
     if (auto metadata = session->metadata()) {
-        state.title = MUST(metadata->title().utf16_view().to_utf8());
-        state.artist = MUST(metadata->artist().utf16_view().to_utf8());
-        state.album = MUST(metadata->album().utf16_view().to_utf8());
+        state.title = metadata->title().to_utf8();
+        state.artist = metadata->artist().to_utf8();
+        state.album = metadata->album().to_utf8();
         state.artwork = m_artwork;
     }
 
@@ -662,8 +659,7 @@ Optional<MediaSessionState> ActiveMediaSessionTracker::compute_state()
     // 1. Let available actions be an array of media session actions.
     // 3. Otherwise, set the available actions to the list of keys available in the active media session's supported
     //    media session actions.
-    for (auto const& entry : session->action_handlers())
-        state.supported_actions.append(entry.key);
+    state.supported_actions = session->supported_actions();
 
     // AD-HOC: The spec lists only registered handlers here. Include actions the user agent can perform on controlled
     //         elements too, so removing a handler restores the corresponding default control.

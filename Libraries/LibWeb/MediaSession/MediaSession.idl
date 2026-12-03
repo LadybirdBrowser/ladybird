@@ -36,7 +36,7 @@ enum MediaSessionEnterPictureInPictureReason {
 callback MediaSessionActionHandler = undefined(MediaSessionActionDetails details);
 
 // https://w3c.github.io/mediasession/#mediasession
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface MediaSession {
     attribute MediaMetadata? metadata;
     attribute MediaSessionPlaybackState playbackState;
