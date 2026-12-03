@@ -91,7 +91,7 @@ partial interface Document {
     Element? elementFromPoint(double x, double y);
     sequence<Element> elementsFromPoint(double x, double y);
     CaretPosition? caretPositionFromPoint(double x, double y, optional CaretPositionFromPointOptions options = {});
-    readonly attribute Element? scrollingElement;
+    [ImplementedIn=Rust] readonly attribute Element? scrollingElement;
 };
 
 // INTEROP: Chrome and Safari also expose these hit-testing methods on ShadowRoot.

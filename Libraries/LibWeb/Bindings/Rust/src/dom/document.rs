@@ -17,6 +17,7 @@ use libweb_rust::dom::bindings::{
     self as dom_bindings, AdoptNodeError, CollectionFilter, CreateCDATASectionError, CreateProcessingInstructionError,
     DocumentBodyColor, SetBodyError,
 };
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::web_animations::TimelineRecordRef;
 
 use super::node::node_of;
@@ -663,4 +664,128 @@ pub(crate) fn create_attribute_ns(
         Ok(attr) => Ok(node_of(attr)),
         Err(error) => Err(validate_and_extract_exception(error)),
     }
+}
+
+/// The strings of a document that web_dom_document_string() reads.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum DocumentString {
+    Url = 0,
+    CharacterSet = 1,
+    ContentType = 2,
+    Referrer = 3,
+    LastModified = 4,
+}
+
+/// The booleans of a document that web_dom_document_boolean() reads.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum DocumentBoolean {
+    Hidden = 0,
+    HasFocus = 1,
+    Fullscreen = 2,
+    FullscreenEnabled = 3,
+}
+
+/// The elements of a document that web_dom_document_element() reads.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum DocumentElement {
+    Head = 0,
+    ScrollingElement = 1,
+    RetargetedFullscreenElement = 2,
+}
+
+unsafe extern "C" {
+    fn web_dom_document_string(document: *mut c_void, which: DocumentString) -> usize;
+    fn web_dom_document_boolean(document: *mut c_void, which: DocumentBoolean) -> bool;
+    fn web_dom_document_element(document: *mut c_void, which: DocumentElement) -> *mut NodeCell;
+}
+
+/// The string of the document, which C++ keeps.
+fn document_string(this: &DomNode, which: DocumentString) -> WebIdlResult<Utf16String> {
+    // SAFETY: The node is a live document, the bindings run on the main thread, and LibWeb returns an owned string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_dom_document_string(
+            NonNull::from(this.cell()).cast().as_ptr(),
+            which,
+        ))
+    })
+}
+
+/// The boolean of the document, which C++ keeps.
+fn document_boolean(this: &DomNode, which: DocumentBoolean) -> WebIdlResult<bool> {
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    Ok(unsafe { web_dom_document_boolean(NonNull::from(this.cell()).cast().as_ptr(), which) })
+}
+
+/// The element of the document, which C++ finds.
+fn document_element_of(this: &DomNode, which: DocumentElement) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is a live document, the bindings run on the main thread, and LibWeb returns a live element or
+    //         null.
+    Ok(unsafe {
+        web_dom_document_element(NonNull::from(this.cell()).cast().as_ptr(), which)
+            .as_ref()
+            .map(|element| DomNode::from_cell(element))
+    })
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-url
+pub(crate) fn url(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    document_string(this, DocumentString::Url)
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-characterset
+pub(crate) fn character_set(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    document_string(this, DocumentString::CharacterSet)
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-contenttype
+pub(crate) fn content_type(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    document_string(this, DocumentString::ContentType)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
+pub(crate) fn referrer(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    document_string(this, DocumentString::Referrer)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-lastmodified
+pub(crate) fn last_modified(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+    document_string(this, DocumentString::LastModified)
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-hidden
+pub(crate) fn hidden(this: &DomNode, _: &mut CallContext) -> WebIdlResult<bool> {
+    document_boolean(this, DocumentBoolean::Hidden)
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-hasfocus
+pub(crate) fn has_focus(this: &DomNode, _: &mut CallContext) -> WebIdlResult<bool> {
+    document_boolean(this, DocumentBoolean::HasFocus)
+}
+
+/// https://fullscreen.spec.whatwg.org/#dom-document-fullscreen
+pub(crate) fn fullscreen(this: &DomNode, _: &mut CallContext) -> WebIdlResult<bool> {
+    document_boolean(this, DocumentBoolean::Fullscreen)
+}
+
+/// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenenabled
+pub(crate) fn fullscreen_enabled(this: &DomNode, _: &mut CallContext) -> WebIdlResult<bool> {
+    document_boolean(this, DocumentBoolean::FullscreenEnabled)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-head
+pub(crate) fn head(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    document_element_of(this, DocumentElement::Head)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
+pub(crate) fn scrolling_element(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    document_element_of(this, DocumentElement::ScrollingElement)
+}
+
+/// https://fullscreen.spec.whatwg.org/#dom-document-fullscreenelement
+pub(crate) fn fullscreen_element(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    document_element_of(this, DocumentElement::RetargetedFullscreenElement)
 }

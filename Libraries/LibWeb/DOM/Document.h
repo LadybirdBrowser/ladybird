@@ -460,7 +460,6 @@ public:
     void respond_to_base_url_changes(URL::URL const& old_document_url, URL::URL const& old_base_url);
 
     Utf16String url_string_for_bindings() const { return utf16_string_from_url_ascii(m_url.to_string()); }
-    Utf16String document_uri() const { return url_string_for_bindings(); }
 
     URL::Origin const& origin() const;
     void set_origin(URL::Origin const& origin);
@@ -911,8 +910,6 @@ public:
 
     // NOTE: These are intended for the JS bindings
     Utf16String character_set() const { return encoding_or_default(); }
-    Utf16String charset() const { return encoding_or_default(); }
-    Utf16String input_encoding() const { return encoding_or_default(); }
 
     bool ready_for_post_load_tasks() const { return m_ready_for_post_load_tasks; }
     void set_ready_for_post_load_tasks(bool ready);
