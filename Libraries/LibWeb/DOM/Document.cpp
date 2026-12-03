@@ -10988,14 +10988,25 @@ InputEventsTarget* Document::active_input_events_target(Node const* for_node)
     if (!focused_area)
         return nullptr;
 
+    auto* form_text_element = as_if<HTML::FormAssociatedTextControlElement>(*focused_area);
+    auto for_node_is_within_focused_area = [&] {
+        return !for_node || for_node->find_in_shadow_including_ancestry([&](Node const& it) { return &it == focused_area.ptr(); });
+    };
+
+    // NB: A focused text control edits its own value, even when it is also editable or an editing host (for example
+    //     <input contenteditable> or an <input> inside a contenteditable element). So we check for it first. Inputs
+    //     without a text editing cursor (such as checkboxes) leave editing to the editing host.
+    auto const* input_element = as_if<HTML::HTMLInputElement>(*focused_area);
+    bool const is_text_entry_control = form_text_element && (!input_element || input_element->can_have_text_editing_cursor());
+    if (is_text_entry_control && for_node_is_within_focused_area())
+        return form_text_element;
+
     if (focused_area->is_editable_or_editing_host()) {
         if (!for_node || m_editing_host_manager->is_within_active_contenteditable(*for_node))
             return m_editing_host_manager.ptr();
     }
-    if (auto* form_text_element = as_if<HTML::FormAssociatedTextControlElement>(*focused_area)) {
-        if (!for_node || for_node->find_in_shadow_including_ancestry([&](Node const& it) { return &it == focused_area.ptr(); }))
-            return form_text_element;
-    }
+    if (form_text_element && for_node_is_within_focused_area())
+        return form_text_element;
     return nullptr;
 }
 
