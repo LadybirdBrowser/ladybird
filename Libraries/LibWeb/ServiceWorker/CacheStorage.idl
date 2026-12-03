@@ -1,5 +1,5 @@
 // https://w3c.github.io/ServiceWorker/#cachestorage-interface
-[SecureContext, Exposed=(Window,Worker)]
+[SecureContext, Exposed=(Window,Worker), ImplementedIn=Rust]
 interface CacheStorage {
     [NewObject, CreatesPromise] Promise<(Response or undefined)> match(RequestInfo request, optional MultiCacheQueryOptions options = {});
     [NewObject, CreatesPromise] Promise<boolean> has(DOMString cacheName);

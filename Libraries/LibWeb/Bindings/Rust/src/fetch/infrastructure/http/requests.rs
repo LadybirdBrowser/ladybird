@@ -11,6 +11,7 @@ unsafe extern "C" {
     fn web_fetch_request_done(request: *mut c_void) -> bool;
     fn web_fetch_request_set_header(request: *mut c_void, name: ak::Span<'_, u8>, value: ak::Span<'_, u8>);
     fn web_fetch_request_delete_header(request: *mut c_void, name: ak::Span<'_, u8>);
+    fn web_fetch_request_ref(request: *mut c_void);
     fn web_fetch_request_unref(request: *mut c_void);
 }
 
@@ -45,6 +46,14 @@ impl CppRequest {
     pub(crate) fn delete_header(&self, name: &[u8]) {
         // SAFETY: This holds a reference to the request, and the name is lent for the call.
         unsafe { web_fetch_request_delete_header(self.0.as_ptr(), ak::Span::new(name)) };
+    }
+}
+
+impl Clone for CppRequest {
+    fn clone(&self) -> Self {
+        // SAFETY: This holds a reference to the request, so it is live.
+        unsafe { web_fetch_request_ref(self.0.as_ptr()) };
+        Self(self.0)
     }
 }
 
