@@ -15,10 +15,10 @@
 #include <LibRequests/RequestClient.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/GamepadManager.h>
-#include <LibWebView/MicrophoneAuthorizer.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/ProcessSnapshot.h>
 #include <LibWebView/ReportSubmission.h>
@@ -297,10 +297,12 @@ void ConnectionFromUI::geolocation_authorization_changed(Core::GeolocationAuthor
         provider->did_change_authorization(authorization);
 }
 
-void ConnectionFromUI::microphone_authorization_changed(WebView::MicrophoneAuthorization authorization)
+void ConnectionFromUI::capture_authorization_changed(WebView::CaptureDevice device, WebView::CaptureAuthorization authorization)
 {
-    if (auto* authorizer = MicrophoneAuthorizerInUI::the())
-        authorizer->did_change_authorization(authorization);
+    // The authorizer starts from what the UI reported when it connected, so it has to exist to take a change.
+    Application::the().capture_authorizer();
+    if (auto* authorizer = CaptureAuthorizerInUI::the())
+        authorizer->did_change_authorization(device, authorization);
 }
 
 void ConnectionFromUI::default_browser_status_changed(WebView::DefaultBrowserStatus status)

@@ -11,11 +11,11 @@
 #include <AK/RefCounted.h>
 #include <Hub/View.h>
 #include <LibCore/GeolocationProvider.h>
+#include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/ExternalURLHandler.h>
 #include <LibWebView/GamepadSource.h>
 #include <LibWebView/MediaSessionCoordinator.h>
-#include <LibWebView/MicrophoneAuthorizer.h>
 #include <LibWebView/NotificationBackend.h>
 #include <LibWebView/PictureInPictureWindow.h>
 #include <LibWebView/SpellChecker.h>
@@ -106,24 +106,32 @@ private:
     Core::GeolocationAuthorization m_authorization { Core::GeolocationAuthorization::Unknown };
 };
 
-// NB: The Hub never waits for the UI, so it keeps the last authorization the UI told it about.
-class MicrophoneAuthorizerInUI final : public WebView::MicrophoneAuthorizer {
+// NB: The Hub never waits for the UI, so it keeps the last authorization the UI told it about for each device.
+class CaptureAuthorizerInUI final : public WebView::CaptureAuthorizer {
 public:
-    explicit MicrophoneAuthorizerInUI(WebView::MicrophoneAuthorization);
-    virtual ~MicrophoneAuthorizerInUI() override;
+    CaptureAuthorizerInUI(WebView::CaptureAuthorization microphone, WebView::CaptureAuthorization camera);
+    virtual ~CaptureAuthorizerInUI() override;
 
-    static MicrophoneAuthorizerInUI* the();
+    static CaptureAuthorizerInUI* the();
 
-    void did_change_authorization(WebView::MicrophoneAuthorization);
+    void did_change_authorization(WebView::CaptureDevice, WebView::CaptureAuthorization);
 
 private:
-    virtual WebView::MicrophoneAuthorization authorization() const override { return m_authorization; }
-    virtual void request_authorization(Function<void(WebView::MicrophoneAuthorization)> on_complete) override;
-    // NB: The UI opens the system settings itself.
-    virtual void open_system_settings() override { }
+    struct Device {
+        WebView::CaptureAuthorization authorization;
+        Vector<Function<void(WebView::CaptureAuthorization)>> pending_requests {};
+    };
 
-    WebView::MicrophoneAuthorization m_authorization;
-    Vector<Function<void(WebView::MicrophoneAuthorization)>> m_pending_requests;
+    Device& device(WebView::CaptureDevice);
+    Device const& device(WebView::CaptureDevice) const;
+
+    virtual WebView::CaptureAuthorization authorization(WebView::CaptureDevice device) const override { return this->device(device).authorization; }
+    virtual void request_authorization(WebView::CaptureDevice, Function<void(WebView::CaptureAuthorization)> on_complete) override;
+    // NB: The UI opens the system settings itself.
+    virtual void open_system_settings(WebView::CaptureDevice) override { }
+
+    Device m_microphone;
+    Device m_camera;
 };
 
 class DefaultBrowserInUI final : public WebView::DefaultBrowser {

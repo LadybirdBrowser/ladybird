@@ -7,8 +7,8 @@
 #include <AK/JsonValue.h>
 #include <LibCore/Process.h>
 #include <LibGamepad/SDLGamepadSource.h>
+#include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CrashReportOutbox.h>
-#include <LibWebView/MicrophoneAuthorizer.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/ApplicationActions.h>
 #include <UI/Qt/Bookmarks.h>
@@ -640,15 +640,15 @@ void HubConnection::translator_open_language_download_settings()
         translator->open_language_download_settings();
 }
 
-void HubConnection::microphone_request_authorization()
+void HubConnection::capture_request_authorization(WebView::CaptureDevice device)
 {
-    auto* authorizer = Application::the().microphone_authorizer();
+    auto* authorizer = Application::the().capture_authorizer();
     if (!authorizer) {
-        async_microphone_authorization_changed(WebView::MicrophoneAuthorization::Authorized);
+        async_capture_authorization_changed(device, WebView::CaptureAuthorization::Authorized);
         return;
     }
-    authorizer->request_authorization([this](WebView::MicrophoneAuthorization authorization) {
-        async_microphone_authorization_changed(authorization);
+    authorizer->request_authorization(device, [this, device](WebView::CaptureAuthorization authorization) {
+        async_capture_authorization_changed(device, authorization);
     });
 }
 

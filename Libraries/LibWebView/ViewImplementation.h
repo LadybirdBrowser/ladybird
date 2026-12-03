@@ -71,13 +71,13 @@
 #include <LibWebCommon/WebView/ZoomLevel.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/ContentBlocking.h>
 #include <LibWebView/ContextMenuRequest.h>
 #include <LibWebView/DiscardBlockers.h>
 #include <LibWebView/ExternalURLHandler.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/HistoryVisitTransition.h>
-#include <LibWebView/MicrophoneAuthorizer.h>
 #include <LibWebView/PageBackingStores.h>
 #include <LibWebView/PasskeyPrompts.h>
 #include <LibWebView/PermissionManager.h>
@@ -92,7 +92,7 @@
 
 namespace WebView {
 
-class MicrophoneAuthorizerForTesting;
+class CaptureAuthorizerForTesting;
 
 struct GeolocationRequestKey {
     NonnullRefPtr<WebContentPage> page;
@@ -175,24 +175,24 @@ public:
     void reset_site_permissions(URL::Origin const&);
     void did_request_permission(Badge<WebContentPage>, Web::Permissions::PermissionName);
 
-    MicrophoneAuthorization microphone_authorization() const;
-    // Calls back with whether the system lets the browser use the microphone, once the system has asked the user if it
-    // never has. The user is told why when it doesn't.
-    void ensure_microphone_authorization(Function<void(bool authorized)>);
-    // Tells the user the system keeps the microphone from the browser, unless this tab has already shown them that for
-    // the site it shows.
-    void show_microphone_denied_notice();
+    CaptureAuthorization capture_authorization(CaptureDevice) const;
+    // Calls back with whether the system lets the browser use the device, once the system has asked the user if it never
+    // has. The user is told why when it doesn't.
+    void ensure_capture_authorization(CaptureDevice, Function<void(bool authorized)>);
+    // Tells the user the system keeps the device from the browser, unless this tab has already shown them that for the
+    // site it shows.
+    void show_capture_denied_notice(CaptureDevice);
     // The UI calls this each time a prompt comes up on screen.
     void did_show_permission_prompt(PermissionPromptRequest const&);
     // The user allowed the request with this one of the devices its prompt offered. Said ahead of the answer.
     void did_choose_permission_prompt_device(PermissionPromptRequest const&, ByteString const& device_id);
 
     // The system answers with answer when it's asked, which it is while authorization is NotDetermined. A held answer
-    // waits for release_system_microphone_answer_for_testing().
-    void set_microphone_authorization_for_testing(MicrophoneAuthorization authorization, MicrophoneAuthorization answer, bool held);
-    void release_system_microphone_answer_for_testing();
-    u64 system_microphone_requests_for_testing() const;
-    u64 microphone_denied_notices_shown_for_testing() const { return m_microphone_denied_notices_shown; }
+    // waits for release_system_capture_answer_for_testing().
+    void set_capture_authorization_for_testing(CaptureDevice, CaptureAuthorization authorization, CaptureAuthorization answer, bool held);
+    void release_system_capture_answer_for_testing(CaptureDevice);
+    u64 system_capture_requests_for_testing(CaptureDevice) const;
+    u64 capture_denied_notices_shown_for_testing(CaptureDevice device) const { return m_capture_denied_notices_shown.get(device).value_or(0); }
 
     // Ends every location request and watch whose document the user has since taken the permission away from.
     void revoke_geolocation_without_permission();
@@ -1343,11 +1343,11 @@ protected:
     Optional<u32> m_held_permission_prompt_release_waiters_for_testing;
     void release_held_permission_prompt_if_ready_for_testing();
 
-    MicrophoneAuthorizer& microphone_authorizer() const;
-    bool has_shown_microphone_denied_notice(URL::Origin const& top_level_origin) const;
-    OwnPtr<MicrophoneAuthorizerForTesting> m_microphone_authorizer_for_testing;
-    Vector<URL::Origin> m_sites_shown_microphone_denied_notice;
-    u64 m_microphone_denied_notices_shown { 0 };
+    CaptureAuthorizer& capture_authorizer() const;
+    bool has_shown_capture_denied_notice(CaptureDevice, URL::Origin const& top_level_origin) const;
+    OwnPtr<CaptureAuthorizerForTesting> m_capture_authorizer_for_testing;
+    HashMap<CaptureDevice, Vector<URL::Origin>> m_sites_shown_capture_denied_notice;
+    HashMap<CaptureDevice, u64> m_capture_denied_notices_shown;
 
     Core::AnonymousBuffer m_document_cookie_version_buffer;
     HashMap<String, Core::SharedVersionIndex> m_document_cookie_version_indices;

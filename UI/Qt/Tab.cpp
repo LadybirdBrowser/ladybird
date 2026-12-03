@@ -14,7 +14,7 @@
 #include <LibWakeLock/DisplaySleepInhibitor.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebView/Application.h>
-#include <LibWebView/MicrophoneAuthorizer.h>
+#include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/URL.h>
 #include <LibWebView/Utilities.h>
@@ -587,9 +587,9 @@ void Tab::initialize(Optional<u64> hub_view_id)
         popover->on_device_chosen = [this, request](ByteString const& device_id) {
             view().did_choose_permission_prompt_device(request, device_id);
         };
-        popover->on_open_settings = [] {
-            if (auto* authorizer = Application::the().microphone_authorizer())
-                authorizer->open_system_settings();
+        popover->on_open_settings = [device = WebView::capture_device_of(request.name)] {
+            if (auto* authorizer = Application::the().capture_authorizer(); authorizer && device.has_value())
+                authorizer->open_system_settings(*device);
         };
         return popover;
     };

@@ -94,7 +94,7 @@ public:
     bool shows_cpu_painting_bar() const { return !m_gpu_painting_enabled && !m_cpu_painting_bar_dismissed; }
     void dismiss_cpu_painting_bar();
     bool has_translator() const;
-    WebView::MicrophoneAuthorizer* microphone_authorizer() { return m_microphone_authorizer.ptr(); }
+    WebView::CaptureAuthorizer* capture_authorizer() { return m_capture_authorizer.ptr(); }
     WebView::DefaultBrowser* default_browser() { return m_default_browser.ptr(); }
     // The status to exit with right away, if the browser has nothing for this process to do.
     Optional<int> exit_status_if_done() const;
@@ -369,7 +369,7 @@ private:
 
     OwnPtr<WebView::Translator> m_translator;
     OwnPtr<WebView::SpellChecker> m_spell_checker;
-    OwnPtr<WebView::MicrophoneAuthorizer> m_microphone_authorizer;
+    OwnPtr<WebView::CaptureAuthorizer> m_capture_authorizer;
     OwnPtr<WebView::DefaultBrowser> m_default_browser;
     OwnPtr<WebView::Settings> m_settings;
 #if defined(LADYBIRD_HAS_SPARKLE)

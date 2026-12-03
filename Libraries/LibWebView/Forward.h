@@ -33,6 +33,7 @@ class CanonicalNavigable;
 class CanonicalSimilarOriginWindowAgent;
 class CanonicalTraversable;
 class CanonicalWindow;
+class CaptureAuthorizer;
 class CompositorClient;
 class CompositorPresentationClient;
 class CookieJar;
@@ -47,7 +48,11 @@ class HistoryStore;
 class HSTSStore;
 class ImageDecoderControlClient;
 class ImageDecoderManager;
+<<<<<<< HEAD
 class MicrophoneAuthorizer;
+=======
+class IndexedDBStore;
+>>>>>>> 79a6d613 (LibWebView+Hub+UI/Qt: Turn MicrophoneAuthorizer into CaptureAuthorizer)
 class NavigationLoader;
 class OutOfProcessWebView;
 class NotificationBackend;

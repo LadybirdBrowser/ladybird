@@ -60,8 +60,13 @@
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/HelperProcess.h>
 #include <LibWebView/ImageDecoderManager.h>
+<<<<<<< HEAD
+=======
+#include <LibWebView/IndexedDBRegistry.h>
+#include <LibWebView/IndexedDBStore.h>
+#include <LibWebView/NoOpCaptureAuthorizer.h>
+>>>>>>> 79a6d613 (LibWebView+Hub+UI/Qt: Turn MicrophoneAuthorizer into CaptureAuthorizer)
 #include <LibWebView/NoOpDefaultBrowser.h>
-#include <LibWebView/NoOpMicrophoneAuthorizer.h>
 #include <LibWebView/NoOpNotificationBackend.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
@@ -2651,9 +2656,9 @@ Core::EventLoop& Application::create_platform_event_loop()
     return Core::EventLoop::initialize_for_current_thread();
 }
 
-NonnullOwnPtr<MicrophoneAuthorizer> Application::create_microphone_authorizer()
+NonnullOwnPtr<CaptureAuthorizer> Application::create_capture_authorizer()
 {
-    return make<NoOpMicrophoneAuthorizer>();
+    return make<NoOpCaptureAuthorizer>();
 }
 
 NonnullOwnPtr<DefaultBrowser> Application::create_default_browser()
@@ -3385,11 +3390,11 @@ void Application::set_translator(OwnPtr<Translator> translator)
     };
 }
 
-MicrophoneAuthorizer& Application::microphone_authorizer()
+CaptureAuthorizer& Application::capture_authorizer()
 {
-    if (!m_microphone_authorizer)
-        m_microphone_authorizer = create_microphone_authorizer();
-    return *m_microphone_authorizer;
+    if (!m_capture_authorizer)
+        m_capture_authorizer = create_capture_authorizer();
+    return *m_capture_authorizer;
 }
 
 DefaultBrowser& Application::default_browser()
