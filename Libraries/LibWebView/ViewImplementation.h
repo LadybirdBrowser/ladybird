@@ -1239,6 +1239,7 @@ protected:
     Optional<NavigationToRetry> m_last_stopped_navigation;
 
     Optional<CertificateWarning> m_certificate_warning;
+    Optional<Web::HTML::CrossProcessId> m_error_document_to_retry_after_certificate_settings_change;
     Optional<BrowsingSession::CertificateException> m_declined_certificate;
 
     // A view that shows the source of a page offers no source of its own to view: Each view of the source of a source

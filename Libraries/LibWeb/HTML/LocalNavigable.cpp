@@ -21,6 +21,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibGC/RootVector.h>
+#include <LibJS/Runtime/NativeFunction.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/PropertyID.h>
@@ -37,6 +38,7 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
+#include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/StaticRange.h>
@@ -106,6 +108,7 @@
 #include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
+#include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWeb/XHR/FormData.h>
 #include <LibWebCommon/CSS/SystemColor.h>
@@ -1887,6 +1890,36 @@ static RejectedCertificateKind rejected_certificate_kind(LocalNavigable& navigab
     return RejectedCertificateKind::None;
 }
 
+// Script cannot tell whether to go back or open about:blank: history.length includes forward entries,
+// and the error page's opaque origin disables the Navigation API.
+static void add_go_back_listener(DOM::Document& document)
+{
+    auto button = document.get_element_by_id("go-back"_utf16);
+    if (!button)
+        return;
+    auto& realm = document.relevant_settings_object().realm();
+    auto function = JS::NativeFunction::create(
+        realm, GC::create_function(GC::Heap::the(), GC::captures(document), [](DOM::Document& document, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
+            auto navigable = document.navigable();
+            if (!navigable || !navigable->active_document_is(document))
+                return JS::js_undefined();
+            if (document.history()->index() > 0) {
+                document.page().history_executor().traverse_the_history_by_delta(-1, document);
+                return JS::js_undefined();
+            }
+            MUST(navigable->navigate({
+                .url = URL::about_blank(),
+                .source_document = document,
+                .history_handling = Bindings::NavigationHistoryBehavior::Replace,
+                .user_involvement = UserNavigationInvolvement::Activation,
+            }));
+            return JS::js_undefined();
+        }),
+        0, Utf16FlyString {}, &realm);
+    auto callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*function, realm);
+    button->add_event_listener("click"_utf16_fly_string, DOM::IDLEventListener::create(*callback), {});
+}
+
 static GC::Ref<DOM::Document> create_navigation_error_document(NavigationParams const& navigation_params, URL::URL const& url, Utf16String const& error_message)
 {
     auto const& page = navigation_params.navigable->page();
@@ -1901,15 +1934,16 @@ static GC::Ref<DOM::Document> create_navigation_error_document(NavigationParams 
     } else if (certificate_kind == RejectedCertificateKind::Invalid) {
         offer_to_trust_certificate = page.offers_to_trust_invalid_certificates();
         // This setting requires the self-signed certificate setting to be enabled.
-        if (!offer_to_trust_certificate && page.offers_to_trust_self_signed_certificates())
-            mention_certificate_setting = MentionCertificateSetting::Invalid;
+        if (!offer_to_trust_certificate)
+            mention_certificate_setting = page.offers_to_trust_self_signed_certificates() ? MentionCertificateSetting::Invalid : MentionCertificateSetting::Both;
     }
-    auto error_html = load_error_page(url, error_message.to_utf8(), mention_certificate_setting).release_value_but_fixme_should_propagate_errors();
+    auto error_html = load_error_page(url, error_message.to_utf8(), mention_certificate_setting, certificate_kind != RejectedCertificateKind::None).release_value_but_fixme_should_propagate_errors();
     auto document = create_document_for_inline_content(navigation_params, [&error_html, offer_to_trust_certificate, &url](auto& document) {
         auto scripting_mode = document.is_scripting_enabled() ? HTML::ParserScriptingMode::Normal : HTML::ParserScriptingMode::Disabled;
         auto parser = HTMLParser::create_from_byte_string(document, error_html, scripting_mode, "utf-8"sv);
         document.set_url(URL::about_error());
         parser->run();
+        add_go_back_listener(document);
 
         // FIXME: This should go in create_document_for_inline_content() instead.
         // FIXME: Directly calling parser->the_end results in a deadlock, because it waits for the warning image to load.

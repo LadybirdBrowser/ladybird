@@ -35,7 +35,7 @@
                 flex-direction: column;
                 align-items: center;
                 gap: 16px;
-                max-width: 640px;
+                max-width: min(100%, 720px);
             }
 
             header {
@@ -85,12 +85,18 @@
                 color: var(--secondary-text-color);
             }
 
+            details {
+                max-width: 100%;
+            }
+
             #fingerprint {
                 display: block;
                 margin-top: 4px;
                 font-family: monospace;
                 font-size: 12px;
-                overflow-wrap: anywhere;
+                white-space: nowrap;
+                overflow-x: auto;
+                text-align: start;
             }
 
             .buttons {
@@ -158,10 +164,11 @@
                 The form you submitted came from another site, so trusting won't submit it. Submit it again once the
                 page has loaded.
             </p>
-            <p class="secondary">
-                Server certificate SHA-256 fingerprint:
-                <span id="fingerprint"></span>
-            </p>
+            <details class="secondary">
+                <summary>Verify the server certificate</summary>
+                <p>Host: <strong class="host"></strong> On port: <span id="port"></span></p>
+                <p>Server certificate SHA-256 fingerprint: <code id="fingerprint" tabindex="0"></code></p>
+            </details>
             <div class="buttons">
                 <button id="reject" class="primary-button">Don't trust</button>
                 <button id="trust">Trust anyway</button>
@@ -210,6 +217,7 @@
                         return item;
                     })
                 );
+                document.getElementById("port").textContent = warning.port;
                 document.getElementById("fingerprint").textContent = formatFingerprint(warning.fingerprint);
                 document.getElementById("resends-form").hidden = !warning.resendsForm;
                 document.getElementById("form-not-resent").hidden = !warning.formIsNotResent;

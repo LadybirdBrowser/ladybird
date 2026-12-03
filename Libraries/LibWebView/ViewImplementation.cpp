@@ -1235,6 +1235,24 @@ void ViewImplementation::reload(BypassCache bypass_cache)
         return;
     }
 
+    if (m_certificate_warning.has_value() && url().equals(URL::URL::about("certificate"sv), URL::ExcludeFragment::Yes)) {
+        auto const& settings = Application::settings();
+        auto const& warning = *m_certificate_warning;
+        if (!settings.config_variable_as_bool(ConfigVariableID::OfferToTrustSelfSignedCertificates)
+            || (!Requests::is_only_self_signed(warning.certificate.errors) && !settings.config_variable_as_bool(ConfigVariableID::OfferToTrustInvalidCertificates))) {
+            load(traversable().prepare_navigation(warning.url, {}, Web::Bindings::NavigationHistoryBehavior::Replace));
+            return;
+        }
+    }
+
+    if (auto id = exchange(m_error_document_to_retry_after_certificate_settings_change, {}); id.has_value()) {
+        auto const& entry = traversable().session_history().current_entry();
+        if (entry.document_state->id == *id && !entry.document_state->resource.has<Web::HTML::POSTResource>()) {
+            load(traversable().prepare_navigation(entry.url, {}, Web::Bindings::NavigationHistoryBehavior::Replace));
+            return;
+        }
+    }
+
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
@@ -5533,8 +5551,12 @@ void ViewImplementation::global_privacy_control_changed()
 
 void ViewImplementation::config_variable_changed(ConfigVariableID id)
 {
-    if (id == ConfigVariableID::OfferToTrustSelfSignedCertificates || id == ConfigVariableID::OfferToTrustInvalidCertificates)
-        traversable().for_each_hosting_page(send_offers_to_trust_certificates);
+    if (id != ConfigVariableID::OfferToTrustSelfSignedCertificates && id != ConfigVariableID::OfferToTrustInvalidCertificates)
+        return;
+    traversable().for_each_hosting_page(send_offers_to_trust_certificates);
+    auto const& entry = traversable().session_history().current_entry();
+    if (entry.url.scheme() == "https"sv && traversable().active_document().creation_url() == URL::about_error())
+        m_error_document_to_retry_after_certificate_settings_change = entry.document_state->id;
 }
 
 Vector<SitePermissionRow> ViewImplementation::site_permission_rows() const

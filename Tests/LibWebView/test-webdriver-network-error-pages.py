@@ -7,6 +7,8 @@
 import argparse
 import http.server
 import runpy
+import shutil
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -33,10 +35,47 @@ class PageHandler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def start_server(port):
-    server = helpers["LocalHTTPServer"](("127.0.0.1", port), PageHandler)
+class PageServer(helpers["LocalHTTPServer"]):
+    # The browser drops a connection whose certificate it rejects, which fails the handshake.
+    def handle_error(self, request, client_address):
+        pass
+
+
+def start_server(port=0, tls_context=None):
+    server = PageServer(("127.0.0.1", port), PageHandler)
+    if tls_context is not None:
+        # Run handshakes in request threads so an unfinished handshake cannot block other requests.
+        server.socket = tls_context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
+
+
+def self_signed_tls_context(directory):
+    certificate = Path(directory) / "certificate.pem"
+    key = Path(directory) / "key.pem"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=127.0.0.1",
+            "-keyout",
+            str(key),
+            "-out",
+            str(certificate),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certificate, key)
+    return context
 
 
 class Session:
@@ -51,6 +90,9 @@ class Session:
 
     def navigate(self, url):
         self.command("POST", "url", {"url": url})
+
+    def back(self):
+        self.command("POST", "back", {})
 
     def page(self):
         return self.command("POST", "execute/sync", {"script": "return [document.URL, document.title];", "args": []})
@@ -69,6 +111,9 @@ class Session:
         element = self.command("POST", "element", {"using": "css selector", "value": selector})
         self.command("POST", f"element/{element[WEB_ELEMENT_IDENTIFIER]}/click", {})
 
+    def history_length(self):
+        return self.command("POST", "execute/sync", {"script": "return history.length;", "args": []})
+
 
 def check_try_again(session):
     port = helpers["unused_port"]()
@@ -85,12 +130,48 @@ def check_try_again(session):
     print("PASS: Try again on a network error page loads the page")
 
 
+def check_go_back(session, https_url, http_origin):
+    certificate_error = "Can’t connect securely to " + https_url.removeprefix("https://").removesuffix("/")
+
+    session.navigate(f"{http_origin}/before")
+    session.navigate(https_url)
+    session.wait_for_page("about:error", certificate_error)
+    session.click("#go-back")
+    session.wait_for_page(f"{http_origin}/before", "/before")
+    print("PASS: Go back on a certificate error page goes back to the previous page")
+
+    # A new window isolates history. Add a forward entry so history.length cannot identify the first entry.
+    window = session.command("POST", "window/new", {"type": "tab"})
+    session.command("POST", "window", {"handle": window["handle"]})
+    session.navigate(https_url)
+    session.wait_for_page("about:error", certificate_error)
+    session.navigate(f"{http_origin}/after")
+    session.wait_for_page(f"{http_origin}/after", "/after")
+    session.back()
+    session.wait_for_page("about:error", certificate_error)
+    assert session.history_length() == 2, session.history_length()
+    session.click("#go-back")
+    session.wait_for_page("about:blank")
+    print("PASS: Go back on a certificate error page with no page before it opens a blank page")
+
+
 def run_test(webdriver_binary):
+    if shutil.which("openssl") is None:
+        print("SKIP: openssl is needed to make a self-signed certificate")
+        return
+
     with tempfile.TemporaryDirectory() as directory:
+        https_server = start_server(tls_context=self_signed_tls_context(directory))
+        http_server = start_server()
         process, port = helpers["launch_webdriver"](webdriver_binary, "--headless", "--profile-path", directory)
         try:
             session = Session(port)
             check_try_again(session)
+            check_go_back(
+                session,
+                f"https://127.0.0.1:{https_server.server_port}/",
+                f"http://127.0.0.1:{http_server.server_port}",
+            )
             helpers["request"](port, "DELETE", f"/session/{session.id}")
         finally:
             process.terminate()
@@ -99,6 +180,9 @@ def run_test(webdriver_binary):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+            for server in (https_server, http_server):
+                server.shutdown()
+                server.server_close()
 
 
 def main():

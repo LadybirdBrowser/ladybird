@@ -78,6 +78,7 @@ void CertificateUI::load_certificate_warning()
     object.set("resendsForm"sv, warning.form_submission.has_value());
     object.set("formIsNotResent"sv, warning.form_is_not_resent);
     object.set("host"sv, MUST(String::from_byte_string(warning.certificate.host)));
+    object.set("port"sv, warning.certificate.port);
     object.set("fingerprint"sv, MUST(String::from_byte_string(warning.certificate.fingerprint)));
     object.set("reasons"sv, certificate_error_reasons(warning.certificate));
     async_send_message("loadCertificateWarning"sv, move(object));

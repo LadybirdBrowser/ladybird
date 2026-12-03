@@ -2,7 +2,7 @@
 <html lang="en">
     <head>
         <meta charset="UTF-8" />
-        <title>Can’t reach %failed_host%</title>
+        <title>%heading% %failed_host%</title>
         <style>
             :root {
                 color-scheme: light dark;
@@ -10,6 +10,8 @@
                     -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
                 font-size: 13px;
 
+                --danger: #b3261e;
+                --danger-tint: rgba(179, 38, 30, 0.08);
                 --page: #ffffff;
                 --text: #1d1d1f;
                 --body: #3a3a40;
@@ -23,6 +25,8 @@
             }
             @media (prefers-color-scheme: dark) {
                 :root {
+                    --danger: #ff9a8f;
+                    --danger-tint: rgba(255, 154, 143, 0.12);
                     --page: #1c1c1e;
                     --text: #f2f2f5;
                     --body: #dcdce1;
@@ -45,7 +49,7 @@
                 flex-direction: column;
                 align-items: center;
                 gap: 14px;
-                max-width: 560px;
+                max-width: 720px;
                 margin: 0 auto;
                 text-align: center;
             }
@@ -54,11 +58,37 @@
                 height: 40px;
                 color: var(--muted);
             }
+            .certificate-error .network-message,
+            .network-error .certificate-warning,
+            .certificate-error .network-icon,
+            .network-error .certificate-icon {
+                display: none;
+            }
+            .certificate-icon {
+                width: 64px;
+                height: 64px;
+                stroke: var(--danger);
+                fill: var(--danger-tint);
+            }
+            .certificate-error h1 {
+                color: var(--danger);
+            }
+            .certificate-warning {
+                align-self: stretch;
+                padding: 12px 16px;
+                border-inline-start: 4px solid var(--danger);
+                border-radius: 4px;
+                background: var(--danger-tint);
+            }
             h1 {
                 margin: 0;
                 font-size: 22px;
                 font-weight: 600;
                 overflow-wrap: anywhere;
+            }
+            h1,
+            p {
+                text-wrap: balance;
             }
             p {
                 margin: 0;
@@ -99,8 +129,13 @@
                 color: var(--text);
                 background: var(--control);
                 list-style: none;
+                user-select: none;
             }
             summary::-webkit-details-marker {
+                display: none;
+            }
+            details[open] .show-details,
+            details:not([open]) .hide-details {
                 display: none;
             }
             summary:hover {
@@ -129,9 +164,10 @@
             }
         </style>
     </head>
-    <body>
+    <body class="%page_class%">
         <main>
             <svg
+                class="network-icon"
                 viewBox="0 0 16 16"
                 fill="none"
                 stroke="currentColor"
@@ -142,18 +178,36 @@
             >
                 <path d="M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0M4.2 4.2l7.6 7.6" />
             </svg>
-            <h1>Can’t reach %failed_host%</h1>
-            <p>%error_message%</p>
+            <svg
+                class="certificate-icon"
+                viewBox="0 0 24 24"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+            >
+                <path d="M12 2.75 4.75 5.5v6c0 4.5 3.1 8.4 7.25 9.75 4.15-1.35 7.25-5.25 7.25-9.75v-6z" />
+                <path d="M12 8.5v4M12 15.75v.5" />
+            </svg>
+            <h1>%heading% %failed_host%</h1>
+            <p class="network-message">%error_message%</p>
+            <div class="certificate-warning">
+                <p>Ladybird blocked this connection because it couldn’t verify the site’s identity.</p>
+                <p>Someone could be trying to read your passwords or messages.</p>
+            </div>
             <div class="actions">
                 <details>
-                    <summary>Show details</summary>
+                    <summary>
+                        <span class="show-details">Show details</span><span class="hide-details">Hide details</span>
+                    </summary>
                     <div class="details">%failed_url%</div>
+                    <div class="details" %certificate_details_hidden%>%certificate_details%</div>
+                    <p class="hint" %certificate_setting_hidden%>%certificate_setting_hint%</p>
                 </details>
-                <button type="button" data-url="%failed_url%" onclick="location.href = this.dataset.url" autofocus>
-                    Try again
+                <button type="button" id="%action_id%" data-url="%failed_url%" onclick="%action_handler%" autofocus>
+                    %action_label%
                 </button>
             </div>
-            <p class="hint" %certificate_setting_hidden%>%certificate_setting_hint%</p>
         </main>
     </body>
 </html>
