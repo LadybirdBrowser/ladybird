@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/custom-elements.html#elementinternals
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface ElementInternals {
     // Shadow root access
     readonly attribute ShadowRoot? shadowRoot;
