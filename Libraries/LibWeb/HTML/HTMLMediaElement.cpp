@@ -79,8 +79,8 @@ namespace Web::HTML {
 
 // NB: The media elements are not to grow.
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLMediaElement) == 1112);
-static_assert(sizeof(HTMLAudioElement) == 1112);
+static_assert(sizeof(HTMLMediaElement) == 784);
+static_assert(sizeof(HTMLAudioElement) == 784);
 static_assert(sizeof(HTMLSourceElement) == 320);
 #endif
 
@@ -418,7 +418,7 @@ void HTMLMediaElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_playback_manager_failure_callback);
     if (m_remote_fetch_data)
         visitor.visit(m_remote_fetch_data->failure_callback);
-    if (m_controls.has_value())
+    if (m_controls)
         m_controls->visit_edges(visitor);
     if (m_screen_wake_lock.has_value())
         m_screen_wake_lock->visit_edges(visitor);
@@ -2520,7 +2520,7 @@ void HTMLMediaElement::set_up_playback_manager_for_remote()
     });
 
     m_playback_manager->on_seekable_ranges_change = GC::weak_callback(*this, [](auto& self) {
-        if (self.m_controls.has_value())
+        if (self.m_controls)
             self.m_controls->seekable_ranges_changed();
     });
 }
@@ -2608,7 +2608,7 @@ void HTMLMediaElement::set_up_playback_manager_for_local(GC::Ref<GC::Function<vo
     });
 
     m_playback_manager->on_seekable_ranges_change = GC::weak_callback(*this, [](auto& self) {
-        if (self.m_controls.has_value())
+        if (self.m_controls)
             self.m_controls->seekable_ranges_changed();
     });
 }
@@ -3091,15 +3091,15 @@ void HTMLMediaElement::update_controls()
         return;
     }
 
-    if (m_controls.has_value())
+    if (m_controls)
         m_controls->update_visibility();
     else
-        m_controls.emplace(*this, media_element_for_controls());
+        m_controls = make<MediaControls>(*this, media_element_for_controls());
 }
 
 void HTMLMediaElement::media_element_for_controls_changed()
 {
-    if (!m_controls.has_value())
+    if (!m_controls)
         return;
     m_controls.clear();
     update_controls();
@@ -3107,7 +3107,7 @@ void HTMLMediaElement::media_element_for_controls_changed()
 
 void HTMLMediaElement::set_picture_in_picture_window_controls_in_use(bool in_use)
 {
-    if (m_controls.has_value())
+    if (m_controls)
         m_controls->set_picture_in_picture_window_controls_in_use(in_use);
 }
 

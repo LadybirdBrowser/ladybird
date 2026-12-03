@@ -10,6 +10,7 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Vector.h>
 #include <AK/Weakable.h>
+#include <AK/kmalloc.h>
 #include <LibCore/Timer.h>
 #include <LibGC/Cell.h>
 #include <LibGC/Weak.h>
@@ -21,6 +22,8 @@ namespace Web::HTML {
 class HTMLMediaElement;
 
 class MediaControls : public Weakable<MediaControls> {
+    AK_ALLOC_WITH_KMALLOC;
+
 public:
     MediaControls(HTMLMediaElement& host, HTMLMediaElement& media_element);
     ~MediaControls();
