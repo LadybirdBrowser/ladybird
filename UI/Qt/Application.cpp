@@ -311,6 +311,7 @@ public:
         setQuitOnLastWindowClosed(false);
         install_appkit_event_capture();
         install_appkit_popup_attachment();
+        install_appkit_first_responder_repair();
 #endif
         installEventFilter(&m_plain_text_event_filter);
 
