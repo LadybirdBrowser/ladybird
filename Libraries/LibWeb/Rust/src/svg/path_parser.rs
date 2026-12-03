@@ -8,7 +8,7 @@ use super::marker::{MarkerVertex, SegmentDirection, line_direction, orient_subpa
 use super::parser::{Input, Parser as Lexer};
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::ffi_support::{FfiUtf16View, OwnedBox};
-use libgfx_rust::path::Path;
+use libgfx_rust::path::{Path, elliptical_arc_tangent_angles};
 use libgfx_rust::{FloatPoint, FloatSize};
 use std::ffi::c_void;
 use std::fmt::Write;
@@ -163,8 +163,21 @@ impl PathInstruction {
                 ..
             } => bezier_directions(&[float_point(control_point_1), float_point(control_point_2)]),
             Self::QuadraticBezierCurveTo { control_point, .. } => bezier_directions(&[float_point(control_point)]),
-            // FIXME: Use the tangents of the elliptical arc at its endpoints.
-            Self::EllipticalArc { .. } => line_direction(start, end).map(SegmentDirection::uniform),
+            Self::EllipticalArc {
+                radius,
+                x_axis_rotation,
+                large_arc,
+                sweep,
+                ..
+            } => elliptical_arc_tangent_angles(
+                start,
+                end,
+                radius.into(),
+                f64::from(x_axis_rotation).to_radians() as f32,
+                large_arc,
+                sweep,
+            )
+            .map(|[start, end]| SegmentDirection { start, end }),
             Self::MoveTo { .. } | Self::SmoothCurveTo { .. } | Self::SmoothQuadraticBezierCurveTo { .. } => {
                 unreachable!("expected an expanded drawing command")
             }
