@@ -85,6 +85,9 @@ from Generators.libweb_bindings.rust_types import rust_module_path
 from Generators.libweb_bindings.rust_types import rust_parameter_type
 from Generators.libweb_bindings.rust_types import rust_type
 from Generators.libweb_bindings.rust_usage import DefinitionUsage
+from Generators.libweb_bindings.security_checks import SecurityCheckType
+from Generators.libweb_bindings.security_checks import window_cross_origin_functions
+from Generators.libweb_bindings.security_checks import window_member_is_cross_origin_accessible
 from Generators.libweb_bindings.wrappers import wrapper_host_class_name
 from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.utils import title_case_to_snake_case
@@ -1242,7 +1245,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     use ak::{Utf16FlyString, Utf16String};
     use libjs_rust::api::{
         ArrayBuffer, DataView, EmbedderClass, ErrorKind, ErrorType, FunctionObject, Gc, JSHostClass, MarkedVec,
-        Object, PropertyKey, RawNativeFunctionResult, ShouldThrowExceptions, ThrowCompletionOr, TypedArrayBase, TypedArrayKind, Value, Vm,
+        Object, PropertyKey, RawNativeFunctionPointer, RawNativeFunctionResult, ShouldThrowExceptions, ThrowCompletionOr, TypedArrayBase, TypedArrayKind, Value, Vm,
         is_host_instance_of, raw_native,
     };
 
@@ -1262,7 +1265,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     use crate::bindings::interface::{
         Inherits, Interface, Ref, Wrapped, cell_class, construct_arguments, construct_wrapper, create_dictionary_object,
         define_attribute, define_cached_attribute, define_constants, define_direct_getter_attribute,
-        define_indexed_properties_iterator,
+        define_indexed_properties_iterator, define_unforgeable_attribute,
         define_interface_object_properties, define_operation, define_to_string_tag, define_unimplemented_property,
         define_value_iterator_properties, entry_point_arguments, implementation_if, implementation_of,
         navigator_compatibility_mode_is, NavigatorCompatibilityMode, SecurityCheckType, prototype_from_new_target, realm_exposes_experimental_member, realm_is_secure_context,
@@ -1279,7 +1282,10 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         values,
     };
     use crate::bindings::callback::{CallbackFunction, CallbackInterface, CallbackInterfaceObject, PromiseCallbackFunction};
-    use crate::bindings::dom_event_target::{DomEventTarget, this_event_target, this_global_scope, this_window};
+    use crate::bindings::dom_event_target::{
+        DomEventTarget, WindowOrRemoteWindow, this_event_target, this_global_scope, this_window,
+        this_window_or_remote_window,
+    };
     use libweb_rust::dom::event_target::{
         EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE, EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE,
         EVENT_TARGET_IS_SHARED_WORKER_GLOBAL_SCOPE, EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE,
@@ -1340,6 +1346,14 @@ def write_rust_operation_set(
         )
 
 
+def this_function(interface: Interface, identifier: str, type_: SecurityCheckType) -> str:
+    """The function of the module of an interface that checks the this value of a member: a member of Window that
+    cross-origin access allows also runs on the RemoteWindow that stands for a Window hosted by another process."""
+    if window_member_is_cross_origin_accessible(interface, identifier, type_):
+        return "this_cross_origin_implementation"
+    return "this_implementation"
+
+
 def write_rust_attributes(
     out: TextIO,
     context: GenerationContext,
@@ -1361,7 +1375,7 @@ def write_rust_attributes(
         call = f"Implementation::{attribute.getter_method}(&implementation, &mut cx)"
         if attribute.attribute.inherit:
             call = inherited_attribute_getter_call(context, interface, attribute)
-        this_check = f'this_implementation(vm, "{name}", SecurityCheckType::Getter)?'
+        this_check = f'{this_function(interface, name, "getter")}(vm, "{name}", SecurityCheckType::Getter)?'
         if is_promise_type(attribute.attribute.type) and not attribute.attribute.type.nullable:
             # https://webidl.spec.whatwg.org/#dfn-attribute-getter
             this_check = f"""match this_implementation(vm, "{name}", SecurityCheckType::Getter) {{
@@ -1391,7 +1405,7 @@ def write_rust_attributes(
         if attribute.setter_method is not None:
             write_rust_attribute_setter(out, context, interface, attribute)
         elif attribute.put_forwards is not None:
-            write_rust_put_forwards_setter(out, attribute, implementation_is_rust_interface)
+            write_rust_put_forwards_setter(out, interface, attribute, implementation_is_rust_interface)
         elif attribute.is_replaceable:
             write_rust_replaceable_setter(out, attribute, implementation_is_rust_interface)
         elif attribute.is_legacy_lenient_setter:
@@ -2571,7 +2585,7 @@ def write_rust_attribute_setter(
         f"""
     fn {attribute.setter_function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
         let value = vm.argument(0);
-        let {receiver} = this_implementation(vm, "{attribute.attribute.name}", SecurityCheckType::Setter)?;
+        let {receiver} = {this_function(interface, attribute.attribute.name, "setter")}(vm, "{attribute.attribute.name}", SecurityCheckType::Setter)?;
 {caller_realm_context}        {conversion}
         {call}
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
@@ -2582,7 +2596,7 @@ def write_rust_attribute_setter(
 
 
 def write_rust_put_forwards_setter(
-    out: TextIO, attribute: RustAttribute, implementation_is_rust_interface: bool
+    out: TextIO, interface: Interface, attribute: RustAttribute, implementation_is_rust_interface: bool
 ) -> None:
     """The native function of the setter of a [PutForwards] attribute, which sets the attribute that it names on the
     value of the attribute: https://webidl.spec.whatwg.org/#dfn-attribute-setter"""
@@ -2590,7 +2604,7 @@ def write_rust_put_forwards_setter(
     if not implementation_is_rust_interface:
         # NB: The this value of a member of an interface implemented in C++, or of a node, is a wrapper that passed the
         #     check, or the global object it stands for where it is nullish.
-        this_check = f"""this_implementation(vm, "{attribute.attribute.name}", SecurityCheckType::Setter)?;
+        this_check = f"""{this_function(interface, attribute.attribute.name, "setter")}(vm, "{attribute.attribute.name}", SecurityCheckType::Setter)?;
         let this_value = vm.this_value();
         let object = match this_value.is_nullish() {{
             true => vm.current_realm().expect("a native function runs in a realm").global_object(),
@@ -2676,12 +2690,12 @@ def write_rust_operation(
     steps = StringIO()
     if "NeedsCallerRealm" in operation.extended_attributes:
         steps.write(
-            f'        let (implementation, _) = this_implementation(vm, "{operation.name}", SecurityCheckType::Method)?;\n'
+            f'        let (implementation, _) = {this_function(interface, operation.name, "method")}(vm, "{operation.name}", SecurityCheckType::Method)?;\n'
             f"{CALLER_REALM_CONTEXT}"
         )
     else:
         steps.write(
-            f'        let (implementation, mut cx) = this_implementation(vm, "{operation.name}", SecurityCheckType::Method)?;\n'
+            f'        let (implementation, mut cx) = {this_function(interface, operation.name, "method")}(vm, "{operation.name}", SecurityCheckType::Method)?;\n'
         )
     write_argument_count_check(steps, name, overload.length)
     write_parameter_conversions(steps, what, operation.parameters, context)
@@ -2951,8 +2965,23 @@ def write_rust_members_of_cpp_interface_with_handles(
         this_type = "DomEventTarget"
     else:
         this_type = "CppInterface"
+    cross_origin_methods = set()
+    if interface.name == "Window":
+        attributes = {attribute.attribute.name: attribute for attribute in members.attributes}
+        operation_sets = {operation_set.name: operation_set for operation_set in members.operation_sets}
+        for name, kind in window_cross_origin_functions():
+            if kind == "getter":
+                cross_origin_methods.add(attributes[name].getter_method)
+            elif kind == "method":
+                cross_origin_methods.update(overload.method for overload in operation_sets[name].overloads)
+
+    def documented_signature(signature: str) -> str:
+        method = signature.removeprefix("fn ").split("(", 1)[0]
+        receiver_type = "WindowOrRemoteWindow" if method in cross_origin_methods else this_type
+        return signature.replace("&self", f"this: &{receiver_type}")
+
     method_documentation = "".join(
-        f"/// - `{signature.replace('&self', f'this: &{this_type}')}`\n"
+        f"/// - `{documented_signature(signature)}`\n"
         for signature in implementation_method_signatures(context, rust_members_of_interface, members)
     )
     if is_event_target:
@@ -2976,6 +3005,18 @@ def write_rust_members_of_cpp_interface_with_handles(
         check_type: SecurityCheckType,
     ) -> ThrowCompletionOr<(DomEventTarget, CallContext<'vm>)> {
         let (window, realm) = this_window(vm, identifier, check_type)?;
+        Ok((window, CallContext::new(vm, realm)))
+    }
+
+    /// The Window, or the RemoteWindow that stands for a Window hosted by another process, that an attribute or an
+    /// operation that cross-origin access allows runs on, and the context it runs in.
+    #[inline(always)]
+    fn this_cross_origin_implementation<'vm>(
+        vm: &'vm Vm,
+        identifier: &str,
+        check_type: SecurityCheckType,
+    ) -> ThrowCompletionOr<(WindowOrRemoteWindow, CallContext<'vm>)> {
+        let (window, realm) = this_window_or_remote_window(vm, identifier, check_type)?;
         Ok((window, CallContext::new(vm, realm)))
     }
 """
@@ -3057,6 +3098,15 @@ def write_rust_members_of_cpp_interface_with_handles(
                 f"libweb_rust::dom::bindings::{title_case_to_snake_case(interface.name).upper()}_{field.upper()}_OFFSET"
             )
             definition = f'define_direct_getter_attribute(vm, realm, prototype, "{name}", {getter}, {offset});'
+        elif "LegacyUnforgeable" in attribute.attribute.extended_attributes:
+            # NB: The C++ bindings call the entry point with the object that the attribute is unforgeable on, and the
+            #     realm keeps the functions of the accessor property for every object of the interface.
+            setter = f"raw_native!({attribute.setter_function})" if attribute.has_setter else "None"
+            cache = "CachedAttribute" in attribute.attribute.extended_attributes
+            definition = (
+                f'define_unforgeable_attribute(vm, realm, prototype, "{interface.namespaced_name}", "{name}", '
+                f"{getter}, {setter}, {'true' if cache else 'false'});"
+            )
         elif attribute.is_cached:
             definition = f'define_cached_attribute(vm, realm, prototype, "{name}", {getter});'
         else:
@@ -3102,6 +3152,8 @@ def write_rust_members_of_cpp_interface_with_handles(
     }}
 """
         )
+    if interface.name == "Window":
+        write_rust_window_cross_origin_functions(out, members)
     if members.stringifier is not None:
         write_rust_stringifier(out, members.stringifier.function, members.stringifier.method)
         out.write(
@@ -3124,6 +3176,33 @@ def write_rust_members_of_cpp_interface_with_handles(
 """
         )
     out.write("}\n")
+
+
+def write_rust_window_cross_origin_functions(out: TextIO, members) -> None:
+    """The entry point through which LibWeb/HTML/Window.cpp creates the functions of the cross-origin properties of a
+    Window, by their Web::Bindings::WindowCrossOriginFunction: https://html.spec.whatwg.org/multipage/nav-history-apis.html#crossoriginproperties-(-o-)"""
+    attributes = {attribute.attribute.name: attribute for attribute in members.attributes}
+    operation_sets = {operation_set.name: operation_set for operation_set in members.operation_sets}
+    arms = []
+    for number, (name, kind) in enumerate(window_cross_origin_functions()):
+        if kind == "method":
+            function = operation_sets[name].function
+        elif kind == "getter":
+            function = attributes[name].getter_function
+        else:
+            function = attributes[name].setter_function
+        arms.append(f"            {number} => raw_native!({function}),\n")
+    out.write(
+        f"""
+    /// The native function of a cross-origin property of a Window, by its WindowCrossOriginFunction.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn web_rust_window_cross_origin_function(function: u8) -> RawNativeFunctionPointer {{
+        match function {{
+{"".join(arms)}            _ => unreachable!("C++ passes a WindowCrossOriginFunction"),
+        }}
+    }}
+"""
+    )
 
 
 def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: DefinitionUsage) -> None:
@@ -3261,8 +3340,8 @@ def check_rust_members_of_interface(interface: Interface, context: GenerationCon
             fail(member.name, "the interface is a namespace")
         if "Global" in interface.extended_attributes and global_scope_event_target_flag(interface) is None:
             fail(member.name, "the Rust bindings implement no member of this global interface yet")
-        if "LegacyUnforgeable" in member.extended_attributes:
-            fail(member.name, "it is [LegacyUnforgeable]")
+        if "LegacyUnforgeable" in member.extended_attributes and not isinstance(member, Attribute):
+            fail(member.name, "it is a [LegacyUnforgeable] operation")
         if isinstance(member, Attribute) and has_default_to_json:
             fail(member.name, "the default toJSON() of the interface reads its attributes through the C++ bindings")
         if not isinstance(member, Attribute):

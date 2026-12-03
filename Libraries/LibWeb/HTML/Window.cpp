@@ -96,46 +96,55 @@
 
 namespace Web::Bindings {
 
+// NB: The Rust bindings implement the members of Window that cross-origin access allows.
+static JS::NativeFunctionPointer cross_origin_function(WindowCrossOriginFunction function)
+{
+    return web_rust_window_cross_origin_function(function);
+}
+
 GC::Ref<JS::NativeFunction> create_window_cross_origin_method(JS::Realm& realm, Utf16FlyString const& property)
 {
     if (property == u"close"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::close, 0, property);
+        return JS::NativeFunction::create(realm, cross_origin_function(WindowCrossOriginFunction::Close), 0, property);
     if (property == u"focus"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::focus, 0, property);
+        return JS::NativeFunction::create(realm, cross_origin_function(WindowCrossOriginFunction::Focus), 0, property);
     if (property == u"blur"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::blur, 0, property);
+        return JS::NativeFunction::create(realm, cross_origin_function(WindowCrossOriginFunction::Blur), 0, property);
     if (property == u"postMessage"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::post_message, 1, property);
+        return JS::NativeFunction::create(realm, cross_origin_function(WindowCrossOriginFunction::PostMessage), 1, property);
     VERIFY_NOT_REACHED();
 }
 
 GC::Ref<JS::NativeFunction> create_window_cross_origin_getter(JS::Realm& realm, Utf16FlyString const& property)
 {
+    auto getter = [&](WindowCrossOriginFunction function) {
+        return JS::NativeFunction::create(realm, cross_origin_function(function), 0, property, &realm, "get"sv);
+    };
     if (property == u"window"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::window_getter, 0, property, &realm, "get"sv);
+        return getter(WindowCrossOriginFunction::WindowGetter);
     if (property == u"self"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::self_getter, 0, property, &realm, "get"sv);
+        return getter(WindowCrossOriginFunction::SelfGetter);
     if (property == u"location"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::location_getter, 0, property, &realm, "get"sv);
+        return getter(WindowCrossOriginFunction::LocationGetter);
     if (property == u"closed"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::closed_getter, 0, property, &realm, "get"sv);
+        return getter(WindowCrossOriginFunction::ClosedGetter);
     if (property == u"frames"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::frames_getter, 0, property, &realm, "get"sv);
+        return getter(WindowCrossOriginFunction::FramesGetter);
     if (property == u"length"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::length_getter, 0, property, &realm, "get"sv);
+        return getter(WindowCrossOriginFunction::LengthGetter);
     if (property == u"top"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::top_getter, 0, property, &realm, "get"sv);
+        return getter(WindowCrossOriginFunction::TopGetter);
     if (property == u"opener"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::opener_getter, 0, property, &realm, "get"sv);
+        return getter(WindowCrossOriginFunction::OpenerGetter);
     if (property == u"parent"sv)
-        return JS::NativeFunction::create(realm, WindowGlobalMixin::parent_getter, 0, property, &realm, "get"sv);
+        return getter(WindowCrossOriginFunction::ParentGetter);
     VERIFY_NOT_REACHED();
 }
 
 GC::Ref<JS::NativeFunction> create_window_cross_origin_setter(JS::Realm& realm, Utf16FlyString const& property)
 {
     VERIFY(property == u"location"sv);
-    return JS::NativeFunction::create(realm, WindowGlobalMixin::location_setter, 1, property, &realm, "set"sv);
+    return JS::NativeFunction::create(realm, cross_origin_function(WindowCrossOriginFunction::LocationSetter), 1, property, &realm, "set"sv);
 }
 
 HTML::Window* window_from_global_object(JS::Object& object)
@@ -188,24 +197,6 @@ WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window,
         Bindings::define_internals_property(realm, window, global_object);
 
     return {};
-}
-
-static HTML::Window::PostMessageOptions window_post_message_options_from_bindings(WindowPostMessageOptions const& options)
-{
-    return {
-        .structured_serialize_options = { .transfer = options.transfer },
-        .target_origin = options.target_origin,
-    };
-}
-
-WebIDL::ExceptionOr<void> post_message(JS::Realm& realm, HTML::Window& window, JS::Value message, WindowPostMessageOptions const& options)
-{
-    return window.post_message(realm, message, window_post_message_options_from_bindings(options));
-}
-
-WebIDL::ExceptionOr<void> post_message(JS::Realm& realm, HTML::RemoteWindow& window, JS::Value message, WindowPostMessageOptions const& options)
-{
-    return window.post_message(realm, message, window_post_message_options_from_bindings(options));
 }
 
 void define_internals_property(JS::Realm& realm, HTML::Window& window, JS::Object& global_object)
@@ -1452,7 +1443,6 @@ Optional<Utf16String> Window::prompt(Optional<Utf16String> const& message, Optio
 }
 
 extern "C" {
-JSCompletion web_window_post_message(JSVM*, void* realm, void* target, bool remote, JSValue, FlatPtr target_origin, JSObject* const* transfer, size_t count);
 void web_window_queue_posted_message(JSVM*, Window*, SerializedTransferRecord*, URL::FFI::FfiOrigin const* target_origin, URL::FFI::FfiOrigin const* source_origin, WindowProxy* source);
 EnvironmentSettingsObject* web_window_post_message_incumbent_settings();
 void web_window_post_message_settings_origin(EnvironmentSettingsObject*, void*, void (*)(void*, URL::FFI::FfiOrigin const*));
@@ -1501,17 +1491,6 @@ void web_window_post_message_document_origin(Window* window, void* context, void
     URL::RustIntegration::lend_origin_to_ffi(window->document()->origin(), [&](auto const& origin) { receive(context, &origin); });
 }
 
-// https://html.spec.whatwg.org/multipage/web-messaging.html#window-post-message-steps
-WebIDL::ExceptionOr<void> Window::window_post_message_steps(JS::Realm& realm, Variant<GC::Ref<Window>, GC::Ref<RemoteNavigable>> target_window, JS::Value message, PostMessageOptions const& options)
-{
-    auto* target = target_window.visit([](auto target) -> void* { return target.ptr(); });
-    Vector<JSObject*> transfer;
-    for (auto const& object : options.structured_serialize_options.transfer)
-        transfer.append(JS::HostABI::object_to_abi(object.ptr()));
-    TRY(JS::HostABI::completion_from_abi<void>(web_window_post_message(JS::HostABI::vm_to_abi(realm.vm()), &realm, target, target_window.has<GC::Ref<RemoteNavigable>>(), JS::HostABI::value_to_abi(message), options.target_origin.to_raw_leaked(), transfer.data(), transfer.size())));
-    return {};
-}
-
 void Window::queue_posted_message(SerializedTransferRecord record, Variant<Utf16String, URL::Origin> const& target_origin, URL::Origin const& source_origin, GC::Ptr<WindowProxy> source)
 {
     URL::RustIntegration::lend_origin_to_ffi(source_origin, [&](auto const& source_origin) {
@@ -1523,22 +1502,6 @@ void Window::queue_posted_message(SerializedTransferRecord record, Variant<Utf16
         else
             queue(nullptr);
     });
-}
-
-// https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage-options
-WebIDL::ExceptionOr<void> Window::post_message(JS::Realm& realm, JS::Value message, PostMessageOptions const& options)
-{
-    // The Window interface's postMessage(message, options) method steps are to run the window post message steps given
-    // this, message, and options.
-    return window_post_message_steps(realm, GC::Ref { *this }, message, options);
-}
-
-// https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
-WebIDL::ExceptionOr<void> Window::post_message(JS::Realm& realm, JS::Value message, Utf16String const& target_origin, GC::RootVector<GC::Ref<JS::Object>> const& transfer)
-{
-    // The Window interface's postMessage(message, targetOrigin, transfer) method steps are to run the window post message
-    // steps given this, message, and «[ "targetOrigin" → targetOrigin, "transfer" → transfer ]».
-    return window_post_message_steps(realm, GC::Ref { *this }, message, PostMessageOptions { { .transfer = transfer }, target_origin });
 }
 
 // https://dom.spec.whatwg.org/#dom-window-event

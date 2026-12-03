@@ -777,6 +777,10 @@ def dictionary_holds_sequence_of_cells(
             member_dictionary, context, enclosing_dictionary_names | {dictionary.name}
         )
 
+    # NB: The struct of a dictionary holds that of the dictionary it inherits from, with its lifetime.
+    parent = context.dictionaries.get(dictionary.parent_name) if dictionary.parent_name else None
+    if parent is not None and dictionary_holds_sequence_of_cells(parent, context, enclosing_dictionary_names):
+        return True
     return any(
         is_sequence_of_cells(member.type, context)
         or union_holds_sequence_of_cells(member.type, context)

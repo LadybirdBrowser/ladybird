@@ -39,6 +39,9 @@ RUST_METHOD_NAME = re.compile(r"[a-z][a-z0-9_]*")
 SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES = {
     "AttributeCallbackName",
     "CachedAccessor",
+    # NB: Only an unforgeable attribute of an interface implemented in C++ can be [CachedAttribute], whose getter the
+    #     main world wrapper caches on itself.
+    "CachedAttribute",
     "CEReactions",
     # NB: The setter converts the value of an attribute of an integer type with [Clamp] or [EnforceRange] as it does a
     #     parameter with it.
@@ -53,6 +56,8 @@ SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES = {
     #     more for an interface implemented in Rust.
     "ImplementedIn",
     "LegacyNullToEmptyString",
+    # NB: An unforgeable attribute of an interface implemented in C++ is defined on the object itself.
+    "LegacyUnforgeable",
     # NB: The member is exposed only in that navigator compatibility mode.
     "NavigatorCompatibilityMode",
     "NeedsCallerRealm",
@@ -669,6 +674,14 @@ def rust_members(interface: Interface) -> RustMembers:
             continue
         if "CachedAccessor" in attribute.extended_attributes and not attribute.readonly:
             fail(f"its attribute {attribute.name} is [CachedAccessor] and not read only")
+        if "LegacyUnforgeable" in attribute.extended_attributes and is_implemented_in_rust(interface):
+            fail(
+                f"its attribute {attribute.name} is [LegacyUnforgeable], which only a member of a C++ interface can be"
+            )
+        if "CachedAttribute" in attribute.extended_attributes and (
+            "LegacyUnforgeable" not in attribute.extended_attributes or not attribute.readonly
+        ):
+            fail(f"its attribute {attribute.name} is [CachedAttribute] and not a read only [LegacyUnforgeable] one")
         if "PutForwards" in attribute.extended_attributes and not attribute.readonly:
             fail(f"its attribute {attribute.name} is [PutForwards] and not read only")
         if "Unscopable" in attribute.extended_attributes and is_implemented_in_rust(interface):

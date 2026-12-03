@@ -13,6 +13,7 @@
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/DOM/Utils.h>
+#include <LibWeb/HTML/RemoteWindow.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
@@ -401,6 +402,7 @@ DOM::EventTarget* web_bindings_event_retarget_against_current_target(DOM::Event*
 extern "C" {
 
 DOM::EventTarget* web_bindings_window_of_window_proxy(JSObject* object);
+DOM::EventTarget* web_bindings_window_or_remote_window_of_window_proxy(JSObject* object, HTML::RemoteWindow** remote_window);
 void web_bindings_append_event_listener(DOM::EventTarget*, size_t type, JSObject* callback, bool capture, bool passive, bool once, DOM::AbortSignal* signal);
 }
 
@@ -409,6 +411,19 @@ DOM::EventTarget* web_bindings_window_of_window_proxy(JSObject* object)
     auto* window_proxy = HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(object));
     if (!window_proxy)
         return nullptr;
+    return window_proxy->window().ptr();
+}
+
+DOM::EventTarget* web_bindings_window_or_remote_window_of_window_proxy(JSObject* object, HTML::RemoteWindow** remote_window)
+{
+    *remote_window = nullptr;
+    auto* window_proxy = HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(object));
+    if (!window_proxy)
+        return nullptr;
+    if (auto remote = window_proxy->remote_window()) {
+        *remote_window = remote.ptr();
+        return nullptr;
+    }
     return window_proxy->window().ptr();
 }
 

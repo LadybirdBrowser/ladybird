@@ -24,7 +24,8 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::window_proxy_from_object;
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::dom_event_target::DomEventTarget;
+use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::cell_from_abi;
@@ -34,9 +35,10 @@ use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css::ScrollToOptions;
+use crate::css::css_style_properties::CSSStyleProperties;
 use crate::css::media_query_list::MediaQueryList;
 use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
-use crate::html::message_port::MessagePort;
+use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::mime_type::MimeType;
 use crate::html::plugin::Plugin;
 use crate::html::structured_serialize::transfer_record::{TransferRecord, TransferRecordRef};
@@ -838,4 +840,225 @@ pub(crate) fn capture_events(_: &DomEventTarget, _: &mut CallContext) -> WebIdlR
 pub(crate) fn release_events(_: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<()> {
     // Do nothing.
     Ok(())
+}
+
+/// The dictionary WindowPostMessageOptions of HTML/Window.idl, whose members the bindings convert.
+pub(crate) struct WindowPostMessageOptions<'vm> {
+    pub(crate) parent: StructuredSerializeOptions<'vm>,
+    pub(crate) target_origin: UsvString,
+}
+
+/// The values of a Window, or of the RemoteWindow that stands for one, that web_html_window_cross_origin_value()
+/// reads, which cross-origin access allows.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum WindowCrossOriginValue {
+    Window = 0,
+    Self_ = 1,
+    Location = 2,
+    Closed = 3,
+    Frames = 4,
+    Length = 5,
+    Top = 6,
+    Opener = 7,
+    Parent = 8,
+}
+
+/// The steps of a Window, or of the RemoteWindow that stands for one, that web_html_window_cross_origin_steps() runs,
+/// which cross-origin access allows.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum WindowCrossOriginSteps {
+    Close = 0,
+    Focus = 1,
+    Blur = 2,
+}
+
+unsafe extern "C" {
+    fn web_html_window_cross_origin_value(
+        window: *mut c_void,
+        remote_window: *mut c_void,
+        realm: *mut c_void,
+        which: WindowCrossOriginValue,
+    ) -> Value;
+    fn web_html_window_cross_origin_steps(
+        window: *mut c_void,
+        remote_window: *mut c_void,
+        which: WindowCrossOriginSteps,
+    );
+    fn web_html_remote_window_navigable(remote_window: *mut c_void) -> *mut c_void;
+    fn web_html_window_set_opener(window: *mut c_void, realm: *mut c_void, value: Value) -> RawNativeFunctionResult;
+    fn web_html_window_get_computed_style(
+        window: *mut c_void,
+        element: *mut c_void,
+        has_pseudo_element: bool,
+        pseudo_element: usize,
+    ) -> *mut c_void;
+}
+
+/// The value of the Window or the RemoteWindow, in the realm of the call context.
+fn cross_origin_value(
+    this: &WindowOrRemoteWindow,
+    cx: &CallContext,
+    which: WindowCrossOriginValue,
+) -> WebIdlResult<Value> {
+    let (window, remote_window) = this.to_abi();
+    // SAFETY: The Window or the RemoteWindow and the realm are live.
+    Ok(unsafe { web_html_window_cross_origin_value(window, remote_window, cx.realm().as_ptr().cast(), which) })
+}
+
+fn cross_origin_steps(this: &WindowOrRemoteWindow, which: WindowCrossOriginSteps) -> WebIdlResult<()> {
+    let (window, remote_window) = this.to_abi();
+    // SAFETY: The Window or the RemoteWindow is live.
+    unsafe { web_html_window_cross_origin_steps(window, remote_window, which) };
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window
+pub(crate) fn window(this: &WindowOrRemoteWindow, cx: &mut CallContext) -> WebIdlResult<Value> {
+    cross_origin_value(this, cx, WindowCrossOriginValue::Window)
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-self
+pub(crate) fn self_(this: &WindowOrRemoteWindow, cx: &mut CallContext) -> WebIdlResult<Value> {
+    cross_origin_value(this, cx, WindowCrossOriginValue::Self_)
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-2
+pub(crate) fn document(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+    global_scope_object(this, cx, GlobalScopeObject::Document)
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location
+pub(crate) fn location(this: &WindowOrRemoteWindow, cx: &mut CallContext) -> WebIdlResult<Value> {
+    cross_origin_value(this, cx, WindowCrossOriginValue::Location)
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-close
+pub(crate) fn close(this: &WindowOrRemoteWindow, _: &mut CallContext) -> WebIdlResult<()> {
+    cross_origin_steps(this, WindowCrossOriginSteps::Close)
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-closed
+pub(crate) fn closed(this: &WindowOrRemoteWindow, cx: &mut CallContext) -> WebIdlResult<Value> {
+    cross_origin_value(this, cx, WindowCrossOriginValue::Closed)
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-window-focus
+pub(crate) fn focus(this: &WindowOrRemoteWindow, _: &mut CallContext) -> WebIdlResult<()> {
+    cross_origin_steps(this, WindowCrossOriginSteps::Focus)
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-window-blur
+pub(crate) fn blur(this: &WindowOrRemoteWindow, _: &mut CallContext) -> WebIdlResult<()> {
+    cross_origin_steps(this, WindowCrossOriginSteps::Blur)
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-frames
+pub(crate) fn frames(this: &WindowOrRemoteWindow, cx: &mut CallContext) -> WebIdlResult<Value> {
+    cross_origin_value(this, cx, WindowCrossOriginValue::Frames)
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-length
+pub(crate) fn length(this: &WindowOrRemoteWindow, cx: &mut CallContext) -> WebIdlResult<Value> {
+    cross_origin_value(this, cx, WindowCrossOriginValue::Length)
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-top
+pub(crate) fn top(this: &WindowOrRemoteWindow, cx: &mut CallContext) -> WebIdlResult<Value> {
+    cross_origin_value(this, cx, WindowCrossOriginValue::Top)
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-opener
+pub(crate) fn opener(this: &WindowOrRemoteWindow, cx: &mut CallContext) -> WebIdlResult<Value> {
+    cross_origin_value(this, cx, WindowCrossOriginValue::Opener)
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-opener
+pub(crate) fn set_opener(this: &DomEventTarget, cx: &mut CallContext, value: Value) -> WebIdlResult<()> {
+    // SAFETY: The Window and the realm are live.
+    let result = unsafe { web_html_window_set_opener(window_cell(this), cx.realm().as_ptr().cast(), value) };
+    result.into_completion()?;
+    Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-parent
+pub(crate) fn parent(this: &WindowOrRemoteWindow, cx: &mut CallContext) -> WebIdlResult<Value> {
+    cross_origin_value(this, cx, WindowCrossOriginValue::Parent)
+}
+
+/// The target of the window post message steps: the Window, or the navigable whose Window the RemoteWindow stands for.
+fn post_message_target(this: &WindowOrRemoteWindow) -> (CppCell, bool) {
+    match *this {
+        // SAFETY: The Window is a live C++ cell.
+        WindowOrRemoteWindow::Window(window) => (unsafe { CppCell::from_raw(window_cell(&window)) }, false),
+        WindowOrRemoteWindow::RemoteWindow(remote_window) => {
+            // SAFETY: The RemoteWindow is live, and LibWeb returns its live navigable.
+            (
+                unsafe { CppCell::from_raw(web_html_remote_window_navigable(remote_window.as_ptr())) },
+                true,
+            )
+        }
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
+pub(crate) fn post_message(
+    this: &WindowOrRemoteWindow,
+    cx: &mut CallContext,
+    message: Value,
+    target_origin: UsvString,
+    transfer: MarkedVec<'_, Gc<Object>>,
+) -> WebIdlResult<()> {
+    // The Window interface's postMessage(message, targetOrigin, transfer) method steps are to run the window post
+    // message steps given this, message, and «[ "targetOrigin" → targetOrigin, "transfer" → transfer ]».
+    let (target, remote) = post_message_target(this);
+    window_post_message_steps(
+        cx,
+        target,
+        remote,
+        message,
+        target_origin.as_utf16_string(),
+        &transfer.values(),
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage-options
+pub(crate) fn post_message_with_options(
+    this: &WindowOrRemoteWindow,
+    cx: &mut CallContext,
+    message: Value,
+    options: WindowPostMessageOptions<'_>,
+) -> WebIdlResult<()> {
+    // The Window interface's postMessage(message, options) method steps are to run the window post message steps given
+    // this, message, and options.
+    let (target, remote) = post_message_target(this);
+    window_post_message_steps(
+        cx,
+        target,
+        remote,
+        message,
+        options.target_origin.as_utf16_string(),
+        &options.parent.transfer.values(),
+    )
+}
+
+/// https://drafts.csswg.org/cssom/#dom-window-getcomputedstyle
+pub(crate) fn get_computed_style(
+    this: &DomEventTarget,
+    _: &mut CallContext,
+    elt: DomNode,
+    pseudo_elt: Option<Option<Utf16String>>,
+) -> WebIdlResult<Ref<CSSStyleProperties>> {
+    let pseudo_elt = pseudo_elt.flatten();
+    // SAFETY: The Window and the element are live, the string is lent for the call, and LibWeb returns the live cell of
+    //         a CSSStyleProperties.
+    Ok(unsafe {
+        cell_from_abi(web_html_window_get_computed_style(
+            window_cell(this),
+            elt.as_ptr(),
+            pseudo_elt.is_some(),
+            pseudo_elt.as_ref().map_or(0, Utf16String::raw_identity),
+        ))
+    })
 }

@@ -22,6 +22,13 @@ use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
 unsafe extern "C" {
     /// The Window of the WindowProxy whose exotic object this is, or null if it is none, or has none in this process.
     fn web_bindings_window_of_window_proxy(object: *mut c_void) -> *mut EventTargetCell;
+
+    /// The Window of the WindowProxy whose exotic object this is, or null with the RemoteWindow that stands for its
+    /// Window hosted by another process written to `remote_window`, which is null if it has neither.
+    fn web_bindings_window_or_remote_window_of_window_proxy(
+        object: *mut c_void,
+        remote_window: *mut *mut c_void,
+    ) -> *mut EventTargetCell;
 }
 
 /// An event target that a binding runs on, as the start of its cell.
@@ -187,6 +194,91 @@ pub(crate) fn this_global_scope(vm: &Vm, flag: u8, interface: &str) -> ThrowComp
         }
     }
     this_is_no_global_scope(vm, interface)
+}
+
+/// A Window, or the RemoteWindow, a C++ cell, that stands for a Window hosted by another process, which the members of
+/// Window that cross-origin access allows run on.
+///
+/// NB: Like a DomEventTarget, it lives only on the stack, where the conservative scan keeps the cell alive.
+#[derive(Clone, Copy)]
+pub(crate) enum WindowOrRemoteWindow {
+    Window(DomEventTarget),
+    RemoteWindow(NonNull<c_void>),
+}
+
+impl WindowOrRemoteWindow {
+    /// The Window, or null, and the RemoteWindow, or null, as C++ takes them.
+    #[inline(always)]
+    pub(crate) fn to_abi(self) -> (*mut c_void, *mut c_void) {
+        match self {
+            Self::Window(window) => (
+                core::ptr::from_ref(window.cell()).cast_mut().cast(),
+                core::ptr::null_mut(),
+            ),
+            Self::RemoteWindow(remote_window) => (core::ptr::null_mut(), remote_window.as_ptr()),
+        }
+    }
+}
+
+/// As this_window(), but where the this value is a WindowProxy whose Window is hosted by another process, the
+/// RemoteWindow that stands for it, with the current realm, for a member that cross-origin access allows.
+#[inline(always)]
+pub(crate) fn this_window_or_remote_window(
+    vm: &Vm,
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<(WindowOrRemoteWindow, Gc<Realm>)> {
+    let current_realm = vm.current_realm().expect("a native function runs in a realm");
+    let mut this_value = vm.this_value();
+    if this_value.is_nullish() {
+        this_value = Value::from_object(current_realm.global_object());
+    }
+    if this_value.is_object() {
+        let object = this_value.as_object();
+        if let Some(target) = DomEventTarget::of_wrapper(&object)
+            // SAFETY: The target is live, and the bindings run on the main thread.
+            && unsafe { dom_bindings::event_target_is_window(target.cell()) }
+        {
+            let realm = object.shape().realm();
+            // OPTIMIZATION: See window_of_this_value().
+            if realm != current_realm {
+                perform_a_security_check(vm, this_value, identifier, check_type)?;
+            }
+            return Ok((WindowOrRemoteWindow::Window(target), realm));
+        }
+    }
+    window_or_remote_window_of_window_proxy(vm, this_value, current_realm, identifier, check_type)
+}
+
+#[cold]
+#[inline(never)]
+fn window_or_remote_window_of_window_proxy(
+    vm: &Vm,
+    this_value: Value,
+    current_realm: Gc<Realm>,
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<(WindowOrRemoteWindow, Gc<Realm>)> {
+    perform_a_security_check(vm, this_value, identifier, check_type)?;
+    if this_value.is_object() {
+        let object = this_value.as_object();
+        let mut remote_window = core::ptr::null_mut();
+        // SAFETY: The object is live, and the remote window slot is lent for the call.
+        let window = unsafe {
+            web_bindings_window_or_remote_window_of_window_proxy(object.as_ptr().cast(), &raw mut remote_window)
+        };
+        if let Some(remote_window) = NonNull::new(remote_window) {
+            // NB: The steps run in the current realm on a RemoteWindow, as the realm of its Window is in another process.
+            return Ok((WindowOrRemoteWindow::RemoteWindow(remote_window), current_realm));
+        }
+        if let Some(window) = NonNull::new(window) {
+            return Ok((
+                WindowOrRemoteWindow::Window(DomEventTarget(window)),
+                object.shape().realm(),
+            ));
+        }
+    }
+    vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"Window"])
 }
 
 #[cold]

@@ -473,14 +473,6 @@ def write_dictionary_from_js(out: TextIO, context: GenerationContext, dictionary
     one that does not match the members of the dictionary does not compile."""
     path = rust_dictionary_path(dictionary, context)
     holds_sequence_of_cells = dictionary_holds_sequence_of_cells(dictionary, context)
-    ancestors = context.dictionary_inheritance_stack(dictionary)[1:]
-    if any(dictionary_holds_sequence_of_cells(ancestor, context) for ancestor in ancestors):
-        # NB: The struct of such a dictionary has the lifetime of the reference to the VM, which the struct of a
-        #     dictionary that inherits from it would have to pass on.
-        raise UnsupportedByRustBindings(
-            f"the dictionary {dictionary.name} inherits from a dictionary that holds a sequence of values that are or "
-            "can hold cells, which the Rust bindings do not convert to yet"
-        )
     keys = []
     conversions = []
     empty_fields = []
@@ -489,10 +481,16 @@ def write_dictionary_from_js(out: TextIO, context: GenerationContext, dictionary
     if dictionary.parent_name:
         # NB: The struct of a dictionary that inherits from another holds that dictionary's struct in the field
         #     `parent`, whose members are converted first, step 4 of https://webidl.spec.whatwg.org/#js-dictionary
-        parent_path = rust_dictionary_path(context.dictionaries[dictionary.parent_name], context)
+        parent = context.dictionaries[dictionary.parent_name]
+        parent_path = rust_dictionary_path(parent, context)
         parent_field = ["parent"]
         parent_conversion = f"            let parent = <{parent_path}>::from_js(vm, value)?;\n"
-        empty_fields.append(f"parent: <{parent_path} as EmptyDictionary>::empty()")
+        if dictionary_holds_sequence_of_cells(parent, context):
+            # NB: The struct of the parent keeps its sequences alive for as long as the reference to the VM lives, as
+            #     this one does.
+            empty_fields.append(f"parent: <{parent_path}>::empty(vm)")
+        else:
+            empty_fields.append(f"parent: <{parent_path} as EmptyDictionary>::empty()")
     for member in dictionary.members:
         what = f"{dictionary.name}.{member.name}"
         local = rust_local_name(member.name)

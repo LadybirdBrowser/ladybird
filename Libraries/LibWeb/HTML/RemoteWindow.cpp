@@ -229,22 +229,6 @@ void RemoteWindow::blur()
     // The Window blur() method steps are to do nothing.
 }
 
-// https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
-WebIDL::ExceptionOr<void> RemoteWindow::post_message(JS::Realm& realm, JS::Value message, Utf16String const& target_origin, GC::RootVector<GC::Ref<JS::Object>> const& transfer)
-{
-    // The Window interface's postMessage(message, targetOrigin, transfer) method steps are to run the window post message
-    // steps given this, message, and «[ "targetOrigin" → targetOrigin, "transfer" → transfer ]».
-    return post_message(realm, message, Window::PostMessageOptions { { .transfer = transfer }, target_origin });
-}
-
-// https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage-options
-WebIDL::ExceptionOr<void> RemoteWindow::post_message(JS::Realm& realm, JS::Value message, Window::PostMessageOptions const& options)
-{
-    // The Window interface's postMessage(message, options) method steps are to run the window post message steps given
-    // this, message, and options.
-    return Window::window_post_message_steps(realm, m_navigable, message, options);
-}
-
 extern "C" void web_window_post_message_send_remote(RemoteNavigable* target, EnvironmentSettingsObject* settings, SerializedTransferRecord* record, URL::FFI::FfiOrigin const* target_origin, URL::FFI::FfiOrigin const* source_origin, WindowProxy* source);
 
 void web_window_post_message_send_remote(RemoteNavigable* target, EnvironmentSettingsObject* settings, SerializedTransferRecord* record, URL::FFI::FfiOrigin const* target_origin, URL::FFI::FfiOrigin const* source_origin, WindowProxy* source)

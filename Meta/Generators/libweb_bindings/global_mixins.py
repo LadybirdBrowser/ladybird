@@ -24,7 +24,6 @@ from Generators.libweb_bindings.operations import write_stringifier
 from Generators.libweb_bindings.rust_event_handlers import DEFINE_EVENT_HANDLER_ATTRIBUTE_DECLARATION
 from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
-from Generators.libweb_bindings.wrappers import cross_origin_property_function_declarations
 from Utils.webidl_parser import Interface
 
 
@@ -57,10 +56,6 @@ public:
 private:
 """
     )
-    if interface.name == "Window":
-        for declaration in cross_origin_property_function_declarations(interface):
-            out.write(f"    friend {declaration};\n")
-        out.write("\n")
     declared_callbacks: set[str] = set()
     for attribute in interface.regular_attributes:
         if (
