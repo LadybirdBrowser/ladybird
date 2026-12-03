@@ -1,0 +1,4 @@
+Ladybird’s compiled code now gives 0 for the issue’s r ^ 0, as its
+interpreter does. Chrome 158, Firefox 151 and WebKit 26.5 (run with
+engine-compare) and Node 26 all print A 0 and B 0, as the ToInt32 of
+NumberBitwiseOp requires.
