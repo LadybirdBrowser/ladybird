@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<input id="plain" type="text">
+<input id="ce" type="text" contenteditable="true">
+<textarea id="textarea-ce" contenteditable="true"></textarea>
+<div contenteditable="true"><input id="nested" type="text"></div>
+<script src="include.js"></script>
+<script>
+test(() => {
+    for (const id of ["plain", "ce", "textarea-ce", "nested"]) {
+        const control = document.getElementById(id);
+        control.focus();
+        internals.sendText(control, "abc");
+        internals.sendKey(control, "Backspace");
+        internals.sendKey(control, "Return");
+        internals.paste(control, "XY");
+        println(`${id}: value=${JSON.stringify(control.value)} isContentEditable=${control.isContentEditable}`);
+    }
+});
+</script>
