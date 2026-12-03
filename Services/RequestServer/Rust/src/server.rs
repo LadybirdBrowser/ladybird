@@ -16,6 +16,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use libdns_rust::resolver::LookupOptions;
+use libhttp_rust::disk_cache::DiskCache;
 use libhttp_rust::header::Header;
 use libhttp_rust::http::{is_forbidden_method, is_header_name, is_header_value, is_method};
 use libhttp_rust::port::is_bad_port;
@@ -37,19 +38,24 @@ use crate::dns::{DnsSettings, Resolver};
 use crate::ipc_types::{
     HTTP_Cookie_IncludeCredentials, HTTP_Cookie_PartitionContext, HTTP_Header, HTTP_Proxy, HTTP_ProxyType,
     IPC_TransportHandle, RequestServer_IsPrivate, RequestServer_RequestType, RequestServer_SiteBinding,
-    Requests_NetworkError, Requests_RequestTimingInfo, URL_URL, request_client, request_server, request_server_control,
-    request_server_control_client,
+    Requests_CacheAccessBucket, Requests_CacheSizes, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL,
+    UnixDateTime, request_client, request_server, request_server_control, request_server_control_client,
 };
 use crate::request::{FetchParameters, Request, RequestRef, TransferLeaseKey, build_curl_resolve_list};
 use crate::resource_substitution::ResourceSubstitutionMap;
 use crate::websocket::WebSocket;
 use libwebsocket_rust::{CloseStatusCode, Error as WebSocketError, Message as WebSocketMessage, ReadyState};
 
+/// How long after the size of the disk cache changes the UI process is told of it.
+const DISK_CACHE_SIZE_REPORT_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+
 const MAX_WEBSOCKETS_PER_CLIENT: usize = 256;
 const MAX_WEBSOCKETS: usize = 1024;
 const MAXIMUM_CONNECTIONS_PER_HOST: c_long = 6;
 
 pub struct Options {
+    /// Where responses are stored for later, if anywhere.
+    pub disk_cache: Option<DiskCache>,
     /// A file of certificates to trust in place of the system's.
     pub certificate_path: Option<CString>,
     /// Whether names under the "test" top-level domain are this machine.
@@ -130,6 +136,7 @@ pub struct Server {
 
     /// The top-level site that the process serves, if it serves only one.
     process_top_level_site: RefCell<Option<Utf16String>>,
+    disk_cache_size_report_timer: RefCell<Option<tokio::task::JoinHandle<()>>>,
 
     clients: RefCell<HashMap<i32, Rc<Client>>>,
     transfer_leases: RefCell<HashMap<TransferLeaseKey, TransferLease>>,
@@ -217,6 +224,36 @@ impl Server {
         }
         post(&self.control, message);
         true
+    }
+
+    /// Whether this process stores what it learns from responses to requests of a top-level site. A response for
+    /// another site is only passing through on its way to the RequestServer of that site.
+    pub fn process_keeps_responses_under(&self, top_level_site: &Utf16String) -> bool {
+        self.process_top_level_site
+            .borrow()
+            .as_ref()
+            .is_none_or(|site| site == top_level_site)
+    }
+
+    /// Tells the UI process how large the disk cache is, a while after its size changes.
+    fn report_disk_cache_size_later(&self) {
+        if self.disk_cache_size_report_timer.borrow().is_some() {
+            return;
+        }
+        let this = self.this.clone();
+        let timer = tokio::task::spawn_local(async move {
+            tokio::time::sleep(DISK_CACHE_SIZE_REPORT_DELAY).await;
+            let Some(this) = this.upgrade() else {
+                return;
+            };
+            drop(this.disk_cache_size_report_timer.borrow_mut().take());
+            if let Some(disk_cache) = &this.options.disk_cache {
+                this.post_to_control(request_server_control_client::messages::DiskCacheSizeChanged {
+                    size: disk_cache.estimated_size(),
+                });
+            }
+        });
+        *self.disk_cache_size_report_timer.borrow_mut() = Some(timer);
     }
 
     pub fn allocate_cookie_request_id(&self) -> u64 {
@@ -401,14 +438,18 @@ impl Server {
                         }
                         return;
                     }
-                    // FIXME: Background revalidations retrieve cookies too.
-                    RequestServer_RequestType::BackgroundRevalidation => return,
+                    RequestServer_RequestType::BackgroundRevalidation => {}
                     RequestServer_RequestType::Connect => {
                         self.control_did_misbehave("HTTP cookie response has an invalid request type");
                         return;
                     }
                 }
-                let request = client.requests.borrow().get(&retrieved.request_id).cloned();
+                let requests = if retrieved.request_type == RequestServer_RequestType::BackgroundRevalidation {
+                    &client.revalidation_requests
+                } else {
+                    &client.requests
+                };
+                let request = requests.borrow().get(&retrieved.request_id).cloned();
                 if let Some(request) = request
                     && !request
                         .borrow_mut()
@@ -421,13 +462,18 @@ impl Server {
                 let Some(client) = self.clients.borrow().get(&stored.client_id).cloned() else {
                     return;
                 };
-                let request = client.requests.borrow().get(&stored.request_id).cloned();
-                if let Some(request) = request
-                    && !request
-                        .borrow_mut()
-                        .notify_stored_response_cookies_and_hsts_policy(stored.store_request_id)
-                {
-                    self.control_did_misbehave("Duplicate or unexpected response cookie storage acknowledgement");
+                // Request IDs can collide with background revalidations; the storage request ID disambiguates
+                // acknowledgements.
+                for requests in [&client.requests, &client.revalidation_requests] {
+                    let request = requests.borrow().get(&stored.request_id).cloned();
+                    if let Some(request) = request
+                        && !request
+                            .borrow_mut()
+                            .notify_stored_response_cookies_and_hsts_policy(stored.store_request_id)
+                    {
+                        self.control_did_misbehave("Duplicate or unexpected response cookie storage acknowledgement");
+                        return;
+                    }
                 }
             }
             Message::SetProxyConfiguration(message) => {
@@ -515,13 +561,58 @@ impl Server {
                 });
             }
             Message::RemoveCacheEntriesAccessedSince(message) => {
-                // FIXME: Remove the entries of the disk cache as well.
+                if let Some(disk_cache) = &self.options.disk_cache {
+                    disk_cache.remove_entries_accessed_since(message.since.0);
+                }
                 self.alternative_services
                     .borrow_mut()
                     .remove_entries_received_since(message.since.0);
                 self.post_to_control(request_server_control_client::messages::RemovedCacheEntries {
                     clear_cache_request_id: message.clear_cache_request_id,
                 });
+            }
+            Message::SetDiskCacheSettings(message) => {
+                if let Some(disk_cache) = &self.options.disk_cache {
+                    disk_cache.set_maximum_disk_cache_size(message.disk_cache_settings.maximum_size);
+                }
+            }
+            Message::EstimateCacheSizeAccessedSince(message) => {
+                let sizes = self
+                    .options
+                    .disk_cache
+                    .as_ref()
+                    .map(|disk_cache| disk_cache.estimate_cache_size_accessed_since(message.since.0))
+                    .unwrap_or_default();
+                self.post_to_control(request_server_control_client::messages::EstimatedCacheSize {
+                    cache_size_estimation_id: message.cache_size_estimation_id,
+                    sizes: Requests_CacheSizes {
+                        since_requested_time: sizes.since_requested_time,
+                        total: sizes.total,
+                    },
+                });
+            }
+            Message::RetrieveCacheAccessProfile(message) => {
+                let buckets = self
+                    .options
+                    .disk_cache
+                    .as_ref()
+                    .map(|disk_cache| disk_cache.access_profile(message.granularity.0))
+                    .unwrap_or_default();
+                self.post_to_control(request_server_control_client::messages::RetrievedCacheAccessProfile {
+                    access_profile_request_id: message.access_profile_request_id,
+                    buckets: buckets
+                        .into_iter()
+                        .map(|bucket| Requests_CacheAccessBucket {
+                            last_access_time: UnixDateTime(bucket.last_access_time),
+                            size: bucket.size,
+                        })
+                        .collect(),
+                });
+            }
+            Message::RemoveCacheEntriesAccessedBefore(message) => {
+                if let Some(disk_cache) = &self.options.disk_cache {
+                    disk_cache.remove_entries_accessed_before(message.before.0);
+                }
             }
             // FIXME: Implement the rest of the control endpoint.
             _ => {}
@@ -555,7 +646,7 @@ impl Server {
                     let mut request = request.borrow_mut();
                     request.release_transfer_lease();
                     if request.is_complete() {
-                        client.remove_completed_request_later(request_id);
+                        client.remove_completed_request_later(request_id, RequestServer_RequestType::Fetch);
                     }
                 }
             }
@@ -971,7 +1062,7 @@ impl Server {
             }
 
             if is_complete && !request.preserve_transfer_lease {
-                client.remove_completed_request_later(target_request_id);
+                client.remove_completed_request_later(target_request_id, RequestServer_RequestType::Fetch);
             }
             Some(())
         };
@@ -1012,6 +1103,8 @@ impl Server {
         // NB: Requests that other clients adopted may still need the multi handle of this one, which they keep alive.
         let requests = std::mem::take(&mut *client.requests.borrow_mut());
         drop(requests);
+        let revalidation_requests = std::mem::take(&mut *client.revalidation_requests.borrow_mut());
+        drop(revalidation_requests);
         client.pending_websockets.borrow_mut().clear();
         client.websocket_cookie_requests.borrow_mut().clear();
         let websockets = std::mem::take(&mut *client.websockets.borrow_mut());
@@ -1159,6 +1252,7 @@ pub async fn run(control: Transport, options: Options) {
         options,
         this: this.clone(),
         process_top_level_site: RefCell::default(),
+        disk_cache_size_report_timer: RefCell::default(),
         clients: RefCell::default(),
         transfer_leases: RefCell::default(),
         transfers: RefCell::default(),
@@ -1176,6 +1270,16 @@ pub async fn run(control: Transport, options: Options) {
         cancelled_system_resolutions: RefCell::default(),
         next_system_resolution_id: Cell::new(0),
     });
+
+    if let Some(disk_cache) = &server.options.disk_cache {
+        let weak_server = Rc::downgrade(&server);
+        disk_cache.set_on_estimated_size_change(Some(Box::new(move || {
+            if let Some(server) = weak_server.upgrade() {
+                server.report_disk_cache_size_later();
+            }
+        })));
+        server.report_disk_cache_size_later();
+    }
 
     // NB: The service outlives the UI process's connection to it for as long as it has clients.
     while server.is_control_open.get() || !server.clients.borrow().is_empty() {

@@ -7,7 +7,7 @@
 //! A process that makes requests through the service, and what the UI process lets it make them for.
 
 use core::ffi::{c_char, c_int, c_long, c_void};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 use std::rc::{Rc, Weak};
@@ -25,7 +25,8 @@ use crate::ipc_types::{
     request_client,
 };
 use crate::request::{
-    Request, RequestRef, build_curl_resolve_list, can_pin_host_in_curl_resolve_list, port_or_default,
+    FetchParameters, Request, RequestRef, RequestType, build_curl_resolve_list, can_pin_host_in_curl_resolve_list,
+    port_or_default,
 };
 use crate::server::{Server, Transfer};
 use crate::tls;
@@ -104,6 +105,9 @@ pub struct Client {
     this: Weak<Client>,
 
     pub requests: RefCell<HashMap<u64, RequestRef>>,
+    /// The requests that refresh stored responses, which the client knows nothing of.
+    pub revalidation_requests: RefCell<HashMap<u64, RequestRef>>,
+    next_revalidation_request_id: Cell<u64>,
     pub pending_known_hsts_host_lookups: RefCell<HashSet<u64>>,
 
     pub websockets: RefCell<HashMap<u64, Rc<WebSocket>>>,
@@ -143,6 +147,8 @@ impl Client {
             resolver,
             this: this.clone(),
             requests: RefCell::default(),
+            revalidation_requests: RefCell::default(),
+            next_revalidation_request_id: Cell::new(0),
             pending_known_hsts_host_lookups: RefCell::default(),
             websockets: RefCell::default(),
             pending_websockets: RefCell::default(),
@@ -174,18 +180,36 @@ impl Client {
         if request.transfer_lease().is_some() {
             return;
         }
-        self.remove_completed_request_later(request.request_id());
+        self.remove_completed_request_later(request.request_id(), request.kind());
+    }
+
+    /// Starts a request that refreshes a stored response.
+    pub fn start_revalidation_request(&self, server: &Rc<Server>, mut parameters: FetchParameters) {
+        let Some(this) = self.this.upgrade() else {
+            return;
+        };
+        let request_id = self.next_revalidation_request_id.get();
+        self.next_revalidation_request_id.set(request_id + 1);
+        parameters.request_id = request_id;
+
+        let request = Request::revalidate(server, &this, parameters);
+        // NB: A request that is done right away removes itself later, which is after it is kept here.
+        self.revalidation_requests.borrow_mut().insert(request_id, request);
     }
 
     // NB: Whoever tells the client that a request is complete is in the middle of using the request.
-    pub fn remove_completed_request_later(&self, request_id: u64) {
+    pub fn remove_completed_request_later(&self, request_id: u64, kind: RequestType) {
         let this = self.this.clone();
         tokio::task::spawn_local(async move {
             let Some(this) = this.upgrade() else {
                 return;
             };
             let request = {
-                let mut requests = this.requests.borrow_mut();
+                let mut requests = if kind == RequestType::BackgroundRevalidation {
+                    this.revalidation_requests.borrow_mut()
+                } else {
+                    this.requests.borrow_mut()
+                };
                 let is_complete = requests
                     .get(&request_id)
                     .is_some_and(|request| request.borrow().is_complete());

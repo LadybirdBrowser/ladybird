@@ -7,15 +7,22 @@
 //! A request of a client, from the message that starts it to the message that says it has finished.
 
 use core::ffi::{c_char, c_int, c_long, c_void};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ffi::CString;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
-use libhttp_rust::cache::CacheMode;
+use libhttp_rust::cache::{
+    CacheMode, RevalidationAttributes, TEST_CACHE_REVALIDATION_STATUS_HEADER, TEST_CACHE_STATUS_HEADER,
+    can_freshen_stored_response, compute_current_time_offset_for_testing,
+};
 use libhttp_rust::cookie::{ParsedCookie, parse_cookie};
+use libhttp_rust::disk_cache::{
+    CacheEntryBodyFile, CacheEntryReader, CacheEntryWriter, CacheRequest, CacheStatus, DiskCache,
+    Mode as DiskCacheMode, OpenMode, RevalidationType, SendProgress,
+};
 use libhttp_rust::header::{Header, isomorphic_decode};
 use libhttp_rust::header_list::{HeaderList, HeaderListView};
 use libhttp_rust::hsts;
@@ -49,6 +56,13 @@ use crate::tls;
 const CONNECT_TIMEOUT_IN_SECONDS: c_long = 90;
 const ALTERNATIVE_SERVICE_CONNECT_TIMEOUT_IN_SECONDS: c_long = 2;
 const MAX_AIA_FETCHES_PER_REQUEST: usize = 5;
+
+/// How long a request waits for a cache entry that another request has open and makes no progress with.
+const WAIT_FOR_CACHE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a request waits for a cache entry that another request has open, however much progress that one makes.
+const MAXIMUM_WAIT_FOR_CACHE: Duration = Duration::from_secs(30);
+/// How long a background revalidation may go without receiving anything.
+const REVALIDATION_STALL_TIMEOUT_IN_SECONDS: c_long = 30;
 const MAXIMUM_RESPONSE_HEADER_COUNT: usize = 1000;
 
 /// As many bytes as MIME sniffing reads as the resource header.
@@ -70,6 +84,12 @@ pub type TransferLeaseKey = (i32, u64);
 enum State {
     /// Decide whether to service this request from cache or the network.
     Init,
+    /// Read the cached response from disk.
+    ReadCache,
+    /// Wait for an existing cache entry to complete before proceeding.
+    WaitForCache,
+    /// Fail a request that only wants a cached response, of which there is none.
+    FailedCacheOnly,
     /// Serve content from a local file substitution.
     ServeSubstitution,
     /// Wait for an intermediate certificate that the server left out of its chain to be fetched.
@@ -115,6 +135,65 @@ enum ResponseBodyState {
 }
 
 /// The socket pair that a response body goes to its client through.
+/// Whether the response that a cache entry was to store arrived in full.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DiskCacheEntryOutcome {
+    Complete,
+    Incomplete,
+}
+
+/// What the disk cache knows a request by, and asks about it.
+// NB: The disk cache asks about the requests that have a cache entry open while another request asks it for an entry,
+//     which may be while the request that it asks about is in use. So the request keeps what the cache asks for here.
+struct CacheHandle {
+    request: Weak<RefCell<Request>>,
+    is_revalidation_request: Cell<bool>,
+    last_activity_time: Cell<Option<Instant>>,
+}
+
+impl CacheRequest for CacheHandle {
+    fn is_revalidation_request(&self) -> bool {
+        self.is_revalidation_request.get()
+    }
+
+    fn notify_request_unblocked(&self) {
+        if let Some(request) = self.request.upgrade() {
+            request.borrow_mut().notify_request_unblocked();
+        }
+    }
+
+    fn last_activity_time(&self) -> Option<Instant> {
+        self.last_activity_time.get()
+    }
+}
+
+fn page_size() -> u64 {
+    // SAFETY: This only asks the system for a number.
+    u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(4096)
+}
+
+/// The partition of the disk cache that holds the responses to requests with a network isolation key.
+fn disk_cache_partition(key: &HTTP_NetworkIsolationKey) -> Option<Vec<u16>> {
+    let frame_site = key.frame_site.as_ref()?;
+
+    // NB: A serialized site never contains a space, so the parts cannot run into each other.
+    let mut partition = key.top_level_site.0.clone();
+    partition.push(u16::from(b' '));
+    partition.extend_from_slice(&frame_site.0);
+    partition.push(u16::from(b' '));
+    let flags = [
+        (key.is_subframe_document, "s"),
+        (key.is_cross_site_main_frame_navigation, "cn"),
+        (key.has_cross_site_ancestor, "x"),
+    ];
+    for (is_set, flag) in flags {
+        if is_set {
+            partition.extend(flag.encode_utf16());
+        }
+    }
+    Some(partition)
+}
+
 struct RequestPipe {
     reader: OwnedFd,
     writer: OwnedFd,
@@ -191,8 +270,20 @@ pub struct Request {
     pending_response_storage: Option<PendingResponseStorage>,
 
     network_isolation_key: Option<HTTP_NetworkIsolationKey>,
-    #[allow(dead_code)]
+
+    disk_cache: Option<DiskCache>,
+    disk_cache_partition: Option<Vec<u16>>,
+    cache_handle: Rc<CacheHandle>,
+    cache_entry_reader: Option<CacheEntryReader>,
+    cache_entry_writer: Option<CacheEntryWriter>,
     cache_mode: CacheMode,
+    cache_status: CacheStatus,
+    cache_entry_was_revalidated: bool,
+    wait_for_cache_timer: Option<tokio::task::JoinHandle<()>>,
+    started_waiting_for_cache_at: Option<Instant>,
+    /// The file that holds the body of a response that was read from the cache, which the client reads it from.
+    transferred_body_file: Option<CacheEntryBodyFile>,
+    request_start_time: HttpTime,
 
     easy: *mut CURL,
     easy_is_in_multi: bool,
@@ -391,6 +482,7 @@ unsafe extern "C" fn on_header_received(
         )
     };
     let mut request = request.borrow_mut();
+    request.mark_activity();
 
     // libcurl reports interim responses too; retain only the final header block.
     if header_line.starts_with(b"HTTP/") {
@@ -448,13 +540,40 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
         )
     };
     let mut request = request.borrow_mut();
+    request.mark_activity();
 
     // libcurl delivers the same data again once the transfer is unpaused.
     if request.defer_until_response_cookies_and_hsts_policy_are_stored(ResponseStorageContinuation::UnpauseTransfer) {
         return CURL_WRITEFUNC_PAUSE;
     }
 
+    if request.is_revalidation_request() {
+        // If we arrive here, we did not receive an HTTP 304 response code. We must remove the cache entry and inform
+        // the client of the new response headers and data.
+        if request.revalidation_failed().is_err() {
+            return CURL_WRITEFUNC_ERROR;
+        }
+
+        if let (Some(disk_cache), Some(partition)) = (request.disk_cache.clone(), request.disk_cache_partition.clone())
+        {
+            let cache_handle: Rc<dyn CacheRequest> = request.cache_handle.clone();
+            // NB: The request had the entry to itself while it revalidated it, so nothing else has it open.
+            request.cache_entry_writer = disk_cache
+                .create_entry(
+                    &cache_handle,
+                    &partition,
+                    &request.cache_url(),
+                    &request.method,
+                    &request.request_headers,
+                    request.request_start_time,
+                )
+                .ok()
+                .flatten();
+        }
+    }
+
     request.transfer_headers_to_client_if_needed();
+    request.write_to_disk_cache(bytes);
 
     if request.kind == RequestType::BackgroundRevalidation {
         return total_size;
@@ -495,6 +614,18 @@ unsafe extern "C" fn on_transfer_progress(
 
 impl Request {
     fn new(server: &Rc<Server>, client: &Rc<Client>, kind: RequestType, parameters: FetchParameters) -> RequestRef {
+        // A response for another site is only passing through this RequestServer on its way to that site's.
+        let disk_cache = parameters
+            .network_isolation_key
+            .as_ref()
+            .filter(|key| {
+                key.frame_site.is_some()
+                    && !client.is_private
+                    && server.process_keeps_responses_under(&key.top_level_site)
+            })
+            .and_then(|_| server.options.disk_cache.clone());
+        let disk_cache_partition = parameters.network_isolation_key.as_ref().and_then(disk_cache_partition);
+
         Rc::new_cyclic(|this| {
             RefCell::new(Self {
                 this: this.clone(),
@@ -512,7 +643,22 @@ impl Request {
                 response_storage_continuation: None,
                 pending_response_storage: None,
                 network_isolation_key: parameters.network_isolation_key,
+                disk_cache,
+                disk_cache_partition,
+                cache_handle: Rc::new(CacheHandle {
+                    request: this.clone(),
+                    is_revalidation_request: Cell::new(false),
+                    last_activity_time: Cell::new(Some(Instant::now())),
+                }),
+                cache_entry_reader: None,
+                cache_entry_writer: None,
                 cache_mode: parameters.cache_mode,
+                cache_status: CacheStatus::Unknown,
+                cache_entry_was_revalidated: false,
+                wait_for_cache_timer: None,
+                started_waiting_for_cache_at: None,
+                transferred_body_file: None,
+                request_start_time: HttpTime::now(),
                 easy: std::ptr::null_mut(),
                 easy_is_in_multi: false,
                 string_lists: Vec::new(),
@@ -566,6 +712,13 @@ impl Request {
         request
     }
 
+    /// Starts a request that refreshes a stored response, which no client hears of.
+    pub fn revalidate(server: &Rc<Server>, client: &Rc<Client>, parameters: FetchParameters) -> RequestRef {
+        let request = Self::new(server, client, RequestType::BackgroundRevalidation, parameters);
+        request.borrow_mut().process();
+        request
+    }
+
     /// Starts a request that only resolves the host of a URL, or that also connects to it.
     pub fn connect(
         server: &Rc<Server>,
@@ -601,6 +754,127 @@ impl Request {
             request.transition_to_state(State::DnsLookup);
         }
         request
+    }
+
+    pub fn kind(&self) -> RequestType {
+        self.kind
+    }
+
+    fn mark_activity(&self) {
+        self.cache_handle.last_activity_time.set(Some(Instant::now()));
+    }
+
+    /// The URL as the disk cache takes it.
+    fn cache_url(&self) -> String {
+        self.url.serialize(ExcludeFragment::Yes).to_owned()
+    }
+
+    fn is_revalidation_request(&self) -> bool {
+        match self.kind {
+            RequestType::Fetch => self
+                .cache_entry_reader
+                .as_ref()
+                .is_some_and(|reader| reader.revalidation_type() == RevalidationType::MustRevalidate),
+            RequestType::Connect | RequestType::WebSocket | RequestType::Imported => false,
+            RequestType::BackgroundRevalidation => self.cache_entry_reader.is_some(),
+        }
+    }
+
+    /// Keeps the disk cache's view of the request up to date, after what it reads from the cache has changed.
+    fn set_cache_entry_reader(&mut self, cache_entry_reader: Option<CacheEntryReader>) {
+        self.cache_entry_reader = cache_entry_reader;
+        self.cache_handle
+            .is_revalidation_request
+            .set(self.is_revalidation_request());
+    }
+
+    fn is_testing_disk_cache(&self) -> bool {
+        self.disk_cache
+            .as_ref()
+            .is_some_and(|disk_cache| disk_cache.mode() == DiskCacheMode::Testing)
+    }
+
+    fn is_cache_only_request(&self) -> bool {
+        if self.cache_mode == CacheMode::OnlyIfCached {
+            return true;
+        }
+        self.request_headers.get(b"Cache-Control").is_some_and(|cache_control| {
+            cache_control
+                .to_ascii_lowercase()
+                .windows(b"only-if-cached".len())
+                .any(|window| window == b"only-if-cached")
+        })
+    }
+
+    /// The cache entry that the request waited for is closed, so the request may ask for an entry again.
+    fn notify_request_unblocked(&mut self) {
+        // The wait may already have timed out, in which case this request went on without the disk cache.
+        if self.state != State::WaitForCache {
+            return;
+        }
+        if let Some(timer) = self.wait_for_cache_timer.take() {
+            timer.abort();
+        }
+        self.transition_to_state(State::Init);
+    }
+
+    fn revalidation_failed(&mut self) -> Result<(), ()> {
+        if self.kind == RequestType::BackgroundRevalidation && self.is_testing_disk_cache() {
+            self.response_headers
+                .set(Header::new(TEST_CACHE_REVALIDATION_STATUS_HEADER, b"expired"));
+        }
+
+        if let Some(mut cache_entry_reader) = self.cache_entry_reader.take() {
+            cache_entry_reader.revalidation_failed();
+        }
+        self.set_cache_entry_reader(None);
+
+        self.inform_client_request_started()
+    }
+
+    fn write_to_disk_cache(&mut self, bytes: &[u8]) {
+        if let Some(cache_entry_writer) = &mut self.cache_entry_writer
+            && cache_entry_writer.write_data(bytes).is_err()
+        {
+            self.cache_entry_writer = None;
+        }
+    }
+
+    fn close_disk_cache_entry(&mut self, outcome: DiskCacheEntryOutcome) {
+        let Some(mut cache_entry_writer) = self.cache_entry_writer.take() else {
+            return;
+        };
+
+        if outcome == DiskCacheEntryOutcome::Incomplete {
+            cache_entry_writer.remove_incomplete_entry();
+        } else if self.delivers_response_to_client() && cache_entry_writer.body_size() >= page_size() {
+            // The client may still be reading the response through its pipe, which this file doesn't replace.
+            if let Ok(body_file) = cache_entry_writer.flush_and_take_body_file(&self.request_headers) {
+                self.client
+                    .post(request_client::messages::RequestCachedBodyFileAvailable {
+                        request_id: self.request_id,
+                        fd: File(body_file.file.into()),
+                        offset: body_file.offset,
+                        size: body_file.size,
+                    });
+            }
+        } else {
+            let _ = cache_entry_writer.flush(&self.request_headers);
+        }
+    }
+
+    fn send_transferred_body_file_to_client(&self) -> std::io::Result<()> {
+        let body_file = self
+            .transferred_body_file
+            .as_ref()
+            .expect("the request has a body file to send");
+        self.client.post(request_client::messages::RequestBodyFileAvailable {
+            request_id: self.request_id,
+            fd: File(body_file.file.try_clone()?.into()),
+            offset: body_file.offset,
+            size: body_file.size,
+        });
+        Ok(())
     }
 
     pub fn request_id(&self) -> u64 {
@@ -866,6 +1140,68 @@ impl Request {
             return;
         }
 
+        if self.is_revalidation_request() {
+            let is_not_modified = result_code == CURLE_OK && self.acquire_status_code() == 304;
+
+            // As with storing a response, a 304 that may rely on a certificate exception must not extend a stored one.
+            let can_freshen = is_not_modified
+                && !self.may_rely_on_certificate_exception()
+                && self.cache_entry_reader.as_ref().is_some_and(|reader| {
+                    can_freshen_stored_response(reader.response_headers(), &self.response_headers)
+                });
+            if can_freshen {
+                let is_testing_disk_cache = self.is_testing_disk_cache();
+                if self.kind == RequestType::BackgroundRevalidation && is_testing_disk_cache {
+                    self.response_headers
+                        .set(Header::new(TEST_CACHE_REVALIDATION_STATUS_HEADER, b"fresh"));
+                }
+
+                let current_time_offset_for_testing =
+                    compute_current_time_offset_for_testing(is_testing_disk_cache, &self.request_headers);
+                if let Some(cache_entry_reader) = &mut self.cache_entry_reader {
+                    cache_entry_reader.revalidation_succeeded(
+                        &self.response_headers,
+                        self.request_start_time + current_time_offset_for_testing,
+                        HttpTime::now() + current_time_offset_for_testing,
+                    );
+                }
+                self.cache_entry_was_revalidated = true;
+
+                self.transition_to_state(if self.kind == RequestType::Fetch {
+                    State::ReadCache
+                } else {
+                    State::Complete
+                });
+                return;
+            }
+
+            if self.revalidation_failed().is_err() {
+                return;
+            }
+
+            // The client did not request this unmatched 304. Retry without the cache's validators and replace the
+            // entry.
+            if is_not_modified && self.kind == RequestType::Fetch {
+                self.free_curl_structs();
+                self.request_headers.delete_all_matching(|header| {
+                    header.name.eq_ignore_ascii_case(b"If-None-Match")
+                        || header.name.eq_ignore_ascii_case(b"If-Modified-Since")
+                });
+                self.reset_for_retry();
+                self.transition_to_state(State::Init);
+                return;
+            }
+
+            // Only forward the response to the client if the network request actually produced one. If the request
+            // failed at the transport level (e.g. connection refused), there's no response; fall through so the
+            // request completes with a network error, exactly like a non-revalidation request whose connection
+            // failed. Otherwise, the client would receive an empty response with HTTP status 0, and then wait forever
+            // for a body that will never arrive.
+            if result_code == CURLE_OK {
+                self.transfer_headers_to_client_if_needed();
+            }
+        }
+
         // https://fetch.spec.whatwg.org/#concept-http-network-fetch
         // 11. If bytes is failure, then terminate fetchParams's controller.
         // NB: A decoding failure is a body error after the response headers arrived. Expose that response even if
@@ -883,7 +1219,16 @@ impl Request {
 
         if self.response_buffer.is_empty() {
             self.transition_to_state(State::Complete);
+            return;
         }
+
+        // The client hasn't taken the whole response yet, and it may never do so. Requests waiting on the cache entry
+        // shouldn't have to wait for it.
+        self.close_disk_cache_entry(if result_code == CURLE_OK {
+            DiskCacheEntryOutcome::Complete
+        } else {
+            DiskCacheEntryOutcome::Incomplete
+        });
     }
 
     fn update_alternative_services(&mut self) {
@@ -985,7 +1330,6 @@ impl Request {
         self.transition_to_state(State::Fetch);
     }
 
-    #[allow(dead_code)]
     fn may_rely_on_certificate_exception(&self) -> bool {
         self.aia_collector
             .as_ref()
@@ -1049,12 +1393,16 @@ impl Request {
         }
 
         self.state = state;
+        self.mark_activity();
         self.process();
     }
 
     fn process(&mut self) {
         match self.state {
             State::Init => self.handle_initial_state(),
+            State::ReadCache => self.handle_read_cache_state(),
+            State::WaitForCache => self.handle_wait_for_cache_state(),
+            State::FailedCacheOnly => self.handle_failed_cache_only_state(),
             State::ServeSubstitution => self.handle_serve_substitution_state(),
             // Whoever fetches the intermediate certificate wakes the request.
             State::WaitForAia => {}
@@ -1076,8 +1424,313 @@ impl Request {
             return;
         }
 
-        // FIXME: Check for a response in the disk cache.
+        if self.cache_mode == CacheMode::NoStore {
+            self.cache_status = CacheStatus::NotCached;
+        } else if let Some(disk_cache) = self.disk_cache.clone() {
+            let partition = self
+                .disk_cache_partition
+                .clone()
+                .expect("a request that uses the disk cache has a partition of it");
+            let url = self.cache_url();
+            let cache_handle: Rc<dyn CacheRequest> = self.cache_handle.clone();
+
+            let open_mode = if self.kind == RequestType::BackgroundRevalidation {
+                OpenMode::Revalidate
+            } else {
+                OpenMode::Read
+            };
+            let cache_entry_reader = disk_cache.open_entry(
+                &cache_handle,
+                &partition,
+                &url,
+                &self.method,
+                &self.request_headers,
+                self.cache_mode,
+                open_mode,
+            );
+            match cache_entry_reader {
+                Ok(cache_entry_reader) => {
+                    let revalidation_type = cache_entry_reader.as_ref().map(CacheEntryReader::revalidation_type);
+                    self.set_cache_entry_reader(cache_entry_reader);
+
+                    if revalidation_type == Some(RevalidationType::StaleWhileRevalidate) {
+                        self.start_revalidation_request();
+                    }
+
+                    if revalidation_type.is_some() {
+                        self.transition_to_state(if self.is_revalidation_request() {
+                            State::DnsLookup
+                        } else {
+                            State::ReadCache
+                        });
+                    } else if self.kind == RequestType::BackgroundRevalidation {
+                        // If we were not able to open a cache entry reader for revalidation requests, there's no point
+                        // in issuing a request over the network.
+                        self.transition_to_state(State::Complete);
+                    }
+                }
+                // If an existing entry is open for writing, we must wait for it to complete.
+                Err(_) => self.transition_to_state(State::WaitForCache),
+            }
+
+            if self.state != State::Init {
+                return;
+            }
+
+            if self.is_cache_only_request() {
+                self.transition_to_state(State::FailedCacheOnly);
+                return;
+            }
+
+            let cache_entry_writer = disk_cache.create_entry(
+                &cache_handle,
+                &partition,
+                &url,
+                &self.method,
+                &self.request_headers,
+                self.request_start_time,
+            );
+            match cache_entry_writer {
+                Ok(cache_entry_writer) => {
+                    if cache_entry_writer.is_none() {
+                        self.cache_status = CacheStatus::NotCached;
+                    }
+                    self.cache_entry_writer = cache_entry_writer;
+                }
+                // If an existing entry is open for reading or writing, we must wait for it to complete. An entry being
+                // open for reading is a rare case, but may occur if a cached response expired between the existing
+                // entry's cache validation and the attempted reader validation when this request was created.
+                Err(_) => self.transition_to_state(State::WaitForCache),
+            }
+
+            if self.state != State::Init {
+                return;
+            }
+        }
+
         self.transition_to_state(State::DnsLookup);
+    }
+
+    /// Refreshes the stored response that the request is answered with, behind the back of the client.
+    fn start_revalidation_request(&self) {
+        let Some(network_isolation_key) = self.network_isolation_key.clone() else {
+            return;
+        };
+        self.client.start_revalidation_request(
+            &self.server,
+            FetchParameters {
+                // NB: The client gives the request an ID of its own.
+                request_id: 0,
+                url: self.url.clone(),
+                wire_url: self.wire_url.clone(),
+                method: self.method.clone(),
+                // Revalidation headers must not leak into the initiating request.
+                request_headers: self.request_headers.clone(),
+                request_body: self.request_body.clone(),
+                cache_mode: CacheMode::Default,
+                network_isolation_key: Some(network_isolation_key),
+                include_credentials: self.include_credentials,
+                same_site_context: self.same_site_context,
+                transfer_lease: None,
+                address_selection_hint: None,
+                notify_on_cache_miss: false,
+            },
+        );
+    }
+
+    fn handle_wait_for_cache_state(&mut self) {
+        // The disk cache notifies us once the request holding our cache entry open completes. If that request has
+        // stalled, it never will: a connection that silently died keeps a transfer alive indefinitely, and the entry
+        // it holds would otherwise block every later request for the same URL for the lifetime of this process. So,
+        // check on it once a wait limit has passed.
+        if self.wait_for_cache_timer.is_some() {
+            return;
+        }
+        if self.started_waiting_for_cache_at.is_none() {
+            self.started_waiting_for_cache_at = Some(Instant::now());
+        }
+        self.start_wait_for_cache_timer(WAIT_FOR_CACHE_TIMEOUT);
+    }
+
+    fn start_wait_for_cache_timer(&mut self, timeout: Duration) {
+        let this = self.this.clone();
+        self.wait_for_cache_timer = Some(tokio::task::spawn_local(async move {
+            tokio::time::sleep(timeout).await;
+            if let Some(this) = this.upgrade() {
+                let mut request = this.borrow_mut();
+                // NB: The timer is this very task, which is not to be stopped by what the request does next.
+                drop(request.wait_for_cache_timer.take());
+                request.wait_for_cache_timed_out();
+            }
+        }));
+    }
+
+    fn wait_for_cache_timed_out(&mut self) {
+        if self.state != State::WaitForCache {
+            return;
+        }
+
+        // Progress resets the stall timeout, but must not extend the total wait indefinitely.
+        let now = Instant::now();
+        let time_waited = now - self.started_waiting_for_cache_at.unwrap_or(now);
+        let last_activity_time = match (&self.disk_cache, &self.disk_cache_partition) {
+            (Some(disk_cache), Some(partition)) => {
+                disk_cache.last_activity_time_of_open_entries(partition, &self.cache_url(), &self.method)
+            }
+            _ => None,
+        };
+        if let Some(last_activity_time) = last_activity_time
+            && time_waited < MAXIMUM_WAIT_FOR_CACHE
+        {
+            let idle_time = now.saturating_duration_since(last_activity_time);
+            if idle_time < WAIT_FOR_CACHE_TIMEOUT {
+                let time_until_stalled = (WAIT_FOR_CACHE_TIMEOUT - idle_time).min(MAXIMUM_WAIT_FOR_CACHE - time_waited);
+                self.start_wait_for_cache_timer(time_until_stalled);
+                return;
+            }
+        }
+
+        // A background revalidation exists only to refresh the entry it could not open, so there's nothing left for it
+        // to do.
+        if self.kind == RequestType::BackgroundRevalidation {
+            self.transition_to_state(State::Complete);
+            return;
+        }
+
+        if self.is_cache_only_request() {
+            self.transition_to_state(State::FailedCacheOnly);
+            return;
+        }
+
+        // Fetch over the network without reading from or writing to the disk cache. We remain in the cache's list of
+        // waiting requests, and notify_request_unblocked() ignores the notification when it eventually arrives.
+        self.cache_status = CacheStatus::NotCached;
+        self.transition_to_state(State::DnsLookup);
+    }
+
+    fn handle_read_cache_state(&mut self) {
+        let Some(cache_entry_reader) = &mut self.cache_entry_reader else {
+            return self.fail_with(Requests_NetworkError::CacheReadFailed);
+        };
+
+        self.status_code = Some(cache_entry_reader.status_code());
+        self.reason_phrase = cache_entry_reader.reason_phrase().map(str::to_owned);
+        self.response_headers = cache_entry_reader.response_headers().clone();
+        self.cache_status = CacheStatus::ReadFromCache;
+
+        let prefix = self
+            .transfer_lease
+            .is_some()
+            .then(|| cache_entry_reader.read_body_prefix(MAXIMUM_RESPONSE_BODY_PREFIX_SIZE));
+        let body_size = cache_entry_reader.body_size();
+
+        self.transfer_headers_to_client_if_needed();
+
+        match prefix {
+            Some(Ok(prefix)) => self.keep_response_body_prefix(&prefix),
+            Some(Err(_)) => return self.fail_with(Requests_NetworkError::CacheReadFailed),
+            None => {}
+        }
+
+        if body_size < page_size() {
+            if self.inform_client_request_started().is_err() {
+                return;
+            }
+            self.send_cache_entry_to_client();
+            return;
+        }
+
+        let body_file = self.cache_entry_reader.as_mut().map(CacheEntryReader::take_body_file);
+        let Some(Ok(body_file)) = body_file else {
+            return self.fail_with(Requests_NetworkError::CacheReadFailed);
+        };
+        self.bytes_transferred_to_client = body_file.size;
+        self.transferred_body_file = Some(body_file);
+        self.curl_result_code = Some(CURLE_OK);
+
+        if self.send_transferred_body_file_to_client().is_err() {
+            return self.fail_with(Requests_NetworkError::CacheReadFailed);
+        }
+
+        self.set_cache_entry_reader(None);
+        self.transition_to_state(State::Complete);
+    }
+
+    /// Sends the body of the stored response through the pipe of the client, as far as the pipe takes it, and the rest
+    /// once the client has read some of it.
+    fn send_cache_entry_to_client(&mut self) {
+        let (Some(cache_entry_reader), Some(pipe)) = (&mut self.cache_entry_reader, &self.client_request_pipe) else {
+            return self.fail_with(Requests_NetworkError::CacheReadFailed);
+        };
+
+        match cache_entry_reader.send_without_blocking(pipe.writer.as_fd()) {
+            SendProgress::Complete { bytes_sent } => {
+                self.bytes_transferred_to_client = bytes_sent;
+                self.curl_result_code = Some(CURLE_OK);
+                self.transition_to_state(State::Complete);
+            }
+            SendProgress::Failed { bytes_sent } => {
+                self.bytes_transferred_to_client = bytes_sent;
+                self.fail_with(Requests_NetworkError::CacheReadFailed);
+            }
+            SendProgress::WouldBlock => {
+                // NB: The task waits on a descriptor of its own for the socket, which it keeps open for as long as it
+                //     waits.
+                let Ok(writer) = pipe.writer.try_clone() else {
+                    return self.fail_with(Requests_NetworkError::CacheReadFailed);
+                };
+                let this = self.this.clone();
+                tokio::task::spawn_local(async move {
+                    // SAFETY: The task owns the descriptor that it registers.
+                    let Ok(writer) = (unsafe { AsyncFd::register_with_interest(writer, Interest::WRITABLE) }) else {
+                        return;
+                    };
+                    if writer.writable().await.is_err() {
+                        return;
+                    }
+                    drop(writer);
+
+                    if let Some(this) = this.upgrade() {
+                        let mut request = this.borrow_mut();
+                        if request.state == State::ReadCache {
+                            request.send_cache_entry_to_client();
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    fn handle_failed_cache_only_state(&mut self) {
+        if self.cache_mode == CacheMode::OnlyIfCached {
+            // NB: Contrary to the HTTP Caching RFC, the Fetch API expects a network error. See:
+            // https://github.com/web-platform-tests/wpt/issues/8032
+            self.transition_to_state(State::Error);
+            return;
+        }
+
+        // https://httpwg.org/specs/rfc9111.html#cache-request-directive.only-if-cached
+        // The only-if-cached request directive indicates that the client only wishes to obtain a stored response.
+        // Caches that honor this request directive SHOULD, upon receiving it, respond with either a stored response
+        // consistent with the other constraints of the request or a 504 (Gateway Timeout) status code.
+        self.status_code = Some(504);
+        self.reason_phrase = Some(reason_phrase_for_code(504).to_owned());
+
+        // NB: There is a privacy concern around allowing any origin to determine the cache state of other origins
+        //     using this Cache-Control directive. The Fetch API will prevent { cache: "only-if-cached" } requests that
+        //     do not pass a same-origin test. We mimic this here with the Access-Control-Allow-Origin response header.
+        self.response_headers.set(Header::new(
+            b"Access-Control-Allow-Origin",
+            self.url.origin().serialize().into_bytes(),
+        ));
+
+        if self.inform_client_request_started().is_err() {
+            return;
+        }
+        self.transfer_headers_to_client_if_needed();
+
+        self.curl_result_code = Some(CURLE_OK);
+        self.transition_to_state(State::Complete);
     }
 
     fn fail_with(&mut self, network_error: Requests_NetworkError) {
@@ -1393,7 +2046,11 @@ impl Request {
             return;
         }
 
-        if !self.informed_client_request_started && self.inform_client_request_started().is_err() {
+        let is_revalidation_request = self.is_revalidation_request();
+        if !is_revalidation_request
+            && !self.informed_client_request_started
+            && self.inform_client_request_started().is_err()
+        {
             return;
         }
 
@@ -1433,8 +2090,28 @@ impl Request {
             self.set_long_option(CURLOPT_PIPEWAIT, 1);
         }
 
+        // Nobody waits on a background revalidation, so nothing else would ever notice one whose connection silently
+        // died. While it lives, it holds its cache entry open and every request for the same URL waits on it, so give
+        // up on it once it has stopped receiving data.
+        if self.kind == RequestType::BackgroundRevalidation {
+            self.set_long_option(CURLOPT_LOW_SPEED_LIMIT, 1);
+            self.set_long_option(CURLOPT_LOW_SPEED_TIME, REVALIDATION_STALL_TIMEOUT_IN_SECONDS);
+        }
+
         self.set_string_option(CURLOPT_CUSTOMREQUEST, &self.method);
         self.set_long_option(CURLOPT_FOLLOWLOCATION, 0);
+
+        // Persist revalidation validators so Vary can match them.
+        if is_revalidation_request && let Some(cache_entry_reader) = &self.cache_entry_reader {
+            let revalidation_attributes = RevalidationAttributes::create(cache_entry_reader.response_headers());
+            if let Some(etag) = revalidation_attributes.etag {
+                self.request_headers.set(Header::new(b"If-None-Match", etag));
+            }
+            if let Some(last_modified) = revalidation_attributes.last_modified {
+                self.request_headers
+                    .set(Header::new(b"If-Modified-Since", last_modified));
+            }
+        }
 
         let mut curl_headers: *mut curl_slist = std::ptr::null_mut();
         let mut append_header = |header: Vec<u8>| {
@@ -1633,6 +2310,10 @@ impl Request {
             self.response_body_state = ResponseBodyState::Ended;
             self.finish_response_body_prefix_reads();
 
+            // Finalize the disk cache entry before notifying the client that the request is complete, so that a large
+            // body can be handed over as a file from the cache.
+            self.close_disk_cache_entry(DiskCacheEntryOutcome::Complete);
+
             self.client.post(request_client::messages::RequestFinished {
                 request_id: self.request_id,
                 total_size: self.bytes_transferred_to_client,
@@ -1641,11 +2322,17 @@ impl Request {
             });
         }
 
+        self.close_disk_cache_entry(if self.curl_result_code == Some(CURLE_OK) {
+            DiskCacheEntryOutcome::Complete
+        } else {
+            DiskCacheEntryOutcome::Incomplete
+        });
         self.client.request_complete(self);
     }
 
     fn handle_error_state(&mut self) {
         // A transfer lease can keep this request alive long after it has failed.
+        self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
         self.response_body_state = ResponseBodyState::Failed;
         self.finish_response_body_prefix_reads();
 
@@ -1796,6 +2483,11 @@ impl Request {
             self.send_headers_to_client();
         }
 
+        if self.transferred_body_file.is_some() {
+            self.send_transferred_body_file_to_client()
+                .map_err(|_| "Failed to duplicate the body file")?;
+        }
+
         if was_complete {
             let (timing_info, network_error) = if self.state == State::Complete {
                 (self.timing_info.unwrap_or_default(), self.network_error)
@@ -1879,8 +2571,54 @@ impl Request {
             self.status_code = Some(self.acquire_status_code());
         }
 
+        let status_code = self.status_code.unwrap_or(0);
+
+        // https://httpwg.org/specs/rfc9111.html#invalidation
+        // A cache MUST invalidate the target URI (Section 7.1 of [HTTP]) when it receives a non-error status code in
+        // response to an unsafe request method (including methods whose safety is unknown).
+        if let (Some(disk_cache), Some(partition)) = (&self.disk_cache, &self.disk_cache_partition)
+            && ![b"GET".as_slice(), b"HEAD", b"OPTIONS", b"TRACE"].contains(&self.method.as_slice())
+            && (200..400).contains(&status_code)
+        {
+            disk_cache.invalidate(partition, &self.cache_url());
+        }
+
+        // Cached responses could outlive a certificate exception and be served without the server presenting a
+        // certificate.
+        if self.cache_entry_writer.is_some() && self.may_rely_on_certificate_exception() {
+            self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
+            self.cache_status = CacheStatus::NotCached;
+        }
+
+        if let Some(cache_entry_writer) = &mut self.cache_entry_writer {
+            let result = cache_entry_writer.write_status_and_reason(
+                status_code,
+                self.reason_phrase.as_deref(),
+                &self.request_headers,
+                &self.response_headers,
+            );
+            if result.is_err() {
+                self.cache_status = CacheStatus::NotCached;
+                self.cache_entry_writer = None;
+            } else {
+                self.cache_status = CacheStatus::WrittenToCache;
+            }
+        }
+
         if self.kind == RequestType::BackgroundRevalidation {
             return;
+        }
+
+        if self.is_testing_disk_cache() {
+            let status: Option<&[u8]> = match self.cache_status {
+                CacheStatus::Unknown => None,
+                CacheStatus::NotCached => Some(b"not-cached"),
+                CacheStatus::WrittenToCache => Some(b"written-to-cache"),
+                CacheStatus::ReadFromCache => Some(b"read-from-cache"),
+            };
+            if let Some(status) = status {
+                self.response_headers.set(Header::new(TEST_CACHE_STATUS_HEADER, status));
+            }
         }
 
         self.send_headers_to_client();
@@ -1936,7 +2674,11 @@ impl Request {
                 .collect(),
             status_code: self.status_code,
             reason_phrase: self.reason_phrase.clone().map(Utf8String::from),
-            cache_state: Requests_CacheState::NotCached,
+            cache_state: match (self.cache_status, self.cache_entry_was_revalidated) {
+                (CacheStatus::ReadFromCache, true) => Requests_CacheState::Validated,
+                (CacheStatus::ReadFromCache, false) => Requests_CacheState::Local,
+                _ => Requests_CacheState::NotCached,
+            },
             http_version: ByteString(self.http_version.clone()),
         });
     }
@@ -2093,7 +2835,20 @@ impl Request {
 impl Drop for Request {
     fn drop(&mut self) {
         self.free_curl_structs();
+        if let Some(timer) = self.wait_for_cache_timer.take() {
+            timer.abort();
+        }
+
         // NB: Nobody answers the reads of the body prefix of a request that is gone but the request itself.
-        self.release_transfer_lease();
+        self.response_body_state = ResponseBodyState::Failed;
+        self.finish_response_body_prefix_reads();
+
+        // Held readers would block subsequent requests for the same URL.
+        if let Some(disk_cache) = &self.disk_cache {
+            disk_cache.close_entries_read_by(&*self.cache_handle);
+        }
+
+        // A finished response has closed its entry by now.
+        self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
     }
 }
