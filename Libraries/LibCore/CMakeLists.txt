@@ -45,6 +45,7 @@ if (WIN32)
         AnonymousBufferWindows.cpp
         EventLoopImplementationWindows.cpp
         FileWindows.cpp
+        HandleWindows.cpp
         LocalServerWindows.cpp
         MappedFileWindows.cpp
         ProcessWindows.cpp
@@ -59,6 +60,7 @@ else()
         AnonymousBuffer.cpp
         EventLoopImplementationUnix.cpp
         FilePosix.cpp
+        Handle.cpp
         LocalServer.cpp
         MappedFile.cpp
         Process.cpp
