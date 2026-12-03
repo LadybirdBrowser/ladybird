@@ -20,22 +20,22 @@ enum FontFaceLoadStatus { "unloaded", "loading", "loaded", "error" };
 interface FontFace {
     // FIXME: BufferSource usage needs https://github.com/w3c/csswg-drafts/pull/10309
     constructor(CSSOMString family, (CSSOMString or BufferSource) source, optional FontFaceDescriptors descriptors = {});
-    attribute CSSOMString family;
-    attribute CSSOMString style;
-    attribute CSSOMString weight;
-    [ImplementedAs=stretch] attribute CSSOMString width;
-    attribute CSSOMString stretch;
-    attribute CSSOMString unicodeRange;
-    attribute CSSOMString featureSettings;
-    attribute CSSOMString variationSettings;
-    attribute CSSOMString display;
-    attribute CSSOMString ascentOverride;
-    attribute CSSOMString descentOverride;
-    attribute CSSOMString lineGapOverride;
-    attribute CSSOMString sizeAdjust;
+    [ImplementedIn=Rust] attribute CSSOMString family;
+    [ImplementedIn=Rust] attribute CSSOMString style;
+    [ImplementedIn=Rust] attribute CSSOMString weight;
+    [ImplementedAs=stretch, ImplementedIn=Rust] attribute CSSOMString width;
+    [ImplementedIn=Rust] attribute CSSOMString stretch;
+    [ImplementedIn=Rust] attribute CSSOMString unicodeRange;
+    [ImplementedIn=Rust] attribute CSSOMString featureSettings;
+    [ImplementedIn=Rust] attribute CSSOMString variationSettings;
+    [ImplementedIn=Rust] attribute CSSOMString display;
+    [ImplementedIn=Rust] attribute CSSOMString ascentOverride;
+    [ImplementedIn=Rust] attribute CSSOMString descentOverride;
+    [ImplementedIn=Rust] attribute CSSOMString lineGapOverride;
+    [ImplementedIn=Rust] attribute CSSOMString sizeAdjust;
 
-    readonly attribute FontFaceLoadStatus status;
+    [ImplementedIn=Rust] readonly attribute FontFaceLoadStatus status;
 
-    Promise<FontFace> load();
-    readonly attribute Promise<FontFace> loaded;
+    [ImplementedIn=Rust] Promise<FontFace> load();
+    [ImplementedIn=Rust] readonly attribute Promise<FontFace> loaded;
 };
