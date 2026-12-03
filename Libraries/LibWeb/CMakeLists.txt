@@ -434,7 +434,6 @@ set(SOURCES
     HTML/SharedResourceRequest.cpp
     HTML/AnimatedBitmapDecodedImageData.cpp
     HTML/AnimatedDecodedImageData.cpp
-    HTML/SharedWorker.cpp
     HTML/SharedWorkerGlobalScope.cpp
     HTML/SourceSnapshotParams.cpp
     HTML/TargetSnapshotParams.cpp

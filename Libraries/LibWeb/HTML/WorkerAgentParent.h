@@ -12,11 +12,17 @@
 #include <LibWeb/Bindings/Worker.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/DedicatedWorkerThreadLink.h>
+#include <LibWebCommon/Bindings/Request.h>
 #include <LibWebCommon/HTML/WorkerAgentTypes.h>
 
 namespace Web::HTML {
 
-using WorkerOptions = Bindings::WorkerOptions;
+// https://html.spec.whatwg.org/multipage/workers.html#workeroptions
+struct WorkerOptions {
+    Utf16String name;
+    Bindings::WorkerType type { Bindings::WorkerType::Classic };
+    Bindings::RequestCredentials credentials { Bindings::RequestCredentials::SameOrigin };
+};
 
 // FIXME: Figure out a better naming convention for this type of parent/child process pattern.
 class WorkerAgentParent : public JS::Cell {

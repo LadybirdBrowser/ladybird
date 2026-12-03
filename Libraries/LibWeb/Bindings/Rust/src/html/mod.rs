@@ -236,6 +236,8 @@ pub(crate) mod sanitizer_configuration;
 #[cfg(not(test))]
 pub(crate) mod session_history_entry;
 #[cfg(not(test))]
+pub(crate) mod shared_worker;
+#[cfg(not(test))]
 pub(crate) mod storage;
 #[cfg(not(test))]
 pub(crate) mod storage_event;

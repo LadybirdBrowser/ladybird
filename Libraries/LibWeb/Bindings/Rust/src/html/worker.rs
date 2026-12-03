@@ -31,10 +31,13 @@ use crate::trusted_types::trusted_type_policy::{
 };
 
 unsafe extern "C" {
-    /// Runs a worker given the worker's EventTarget, the URL, the outside settings, the outside port and the options,
-    /// and returns the WorkerAgentParent that runs it. Takes over the name.
-    fn web_html_run_a_dedicated_worker(
+    /// Runs a worker given the worker's EventTarget, whether it is a SharedWorker, the extendedLifetime of the options
+    /// of a SharedWorker, the URL, the outside settings, the outside port and the options, and returns the
+    /// WorkerAgentParent that runs it. Takes over the name.
+    pub(super) fn web_html_run_a_worker(
         worker: *mut c_void,
+        is_shared: bool,
+        extended_lifetime: bool,
         url: &RustUrl,
         outside_settings: *mut c_void,
         outside_port: *mut c_void,
@@ -140,8 +143,10 @@ impl Worker {
         // SAFETY: The EventTarget, the settings object and the port are live, the URL is lent for the call, and LibWeb
         //         returns a live WorkerAgentParent.
         let agent = unsafe {
-            CppCell::from_raw(web_html_run_a_dedicated_worker(
+            CppCell::from_raw(web_html_run_a_worker(
                 worker.event_target.as_ptr(),
+                false,
+                false,
                 &RustUrl::from_url(&worker_url),
                 outside_settings.as_ptr(),
                 cell_into_abi(outside_port),
