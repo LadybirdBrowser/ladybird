@@ -2218,7 +2218,7 @@ void CanonicalTraversable::revoke_history_operation(WebContentPage& source_page,
     // Steps that have started run to completion.
     if (!m_history_traversal_queue.remove_steps_of_revoked_operation({ source_page.id(), operation_id }))
         return;
-    source_page.async_complete_history_operation(operation_id, {}, m_session_history.size());
+    source_page.async_complete_history_operation(operation_id, {}, {}, m_session_history.size());
 }
 
 void CanonicalTraversable::enqueue_browser_history_traversal(i32 target_step, bool check_for_cancelation)
@@ -2324,8 +2324,7 @@ void CanonicalTraversable::perform_a_navigation_api_traversal_at_queue_position(
     //    reject the finished promise for apiMethodTracker with an "InvalidStateError" DOMException.
     // 2. Abort these steps.
     auto reject_and_abort = [&] {
-        operation.requesting_page->async_reject_navigation_api_traversal(operation.operation_id);
-        finish_history_operation(operation.operation_id);
+        finish_history_operation(operation.operation_id, Web::NavigationAPITraversalRejected {});
     };
 
     // 12.1. Let navigableSHEs be the result of getting session history entries given navigable.
@@ -2712,7 +2711,7 @@ void CanonicalTraversable::did_not_apply_reload(Web::HTML::CrossProcessId naviga
 }
 
 // The operation is over: its apply the history step returned result, or its steps ended without applying one.
-void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId operation_id, Optional<Web::HTML::HistoryStepResult> result)
+void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationOutcome outcome)
 {
     auto taken_operation = m_history_operations.take(operation_id);
     if (!taken_operation.has_value())
@@ -2736,13 +2735,10 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
             navigable->did_finish_finalizing_navigation(parameters->navigation_id);
     }
 
-    // The requesting page learns the result before the operation completes.
-    if (result.has_value() && operation->requesting_page)
-        operation->requesting_page->async_history_step_applied(operation_id, *result);
-
     // A load the operation began ends with it if the document it was for was never activated.
+    auto const* result = outcome.get_pointer<Web::HTML::HistoryStepResult>();
     auto const* reload = operation->parameters.get_pointer<Web::ReloadHistoryOperationParameters>();
-    if (reload && ((result.has_value() && *result != Web::HTML::HistoryStepResult::Applied) || operation->has_unactivated_load)) {
+    if (reload && ((result && *result != Web::HTML::HistoryStepResult::Applied) || operation->has_unactivated_load)) {
         did_not_apply_reload(reload->navigable_id, reload_navigation_id(operation_id));
     } else if (operation->has_unactivated_load) {
         if (auto view = this->view(); view.has_value())
@@ -2769,8 +2765,11 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
             target_entry_step = child_navigable->active_session_history_entry()->step;
     }
 
-    for (auto& endpoint : operation->completion_endpoints)
-        endpoint->async_complete_history_operation(operation_id, target_entry_step, m_session_history.size());
+    // Only the requesting page learns the operation's outcome.
+    for (auto& endpoint : operation->completion_endpoints) {
+        auto endpoint_outcome = endpoint == operation->requesting_page ? outcome : Web::HistoryOperationOutcome {};
+        endpoint->async_complete_history_operation(operation_id, move(endpoint_outcome), target_entry_step, m_session_history.size());
+    }
 
     // All apply-driven mutations have settled at operation completion.
     session_history_changed();

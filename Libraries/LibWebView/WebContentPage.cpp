@@ -2764,7 +2764,7 @@ void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operati
     if (auto const* same_document = parameters.get_pointer<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>()) {
         auto navigable = hosted_navigable(same_document->navigable_id);
         if (!navigable.has_value() || !document_may_have_url(*this, *navigable, same_document->document_id, same_document->target_entry.url)) {
-            async_complete_history_operation(operation_id, {}, traversable().session_history().size());
+            async_complete_history_operation(operation_id, {}, {}, traversable().session_history().size());
             return;
         }
     }
@@ -2772,7 +2772,7 @@ void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operati
     if (auto* reload = parameters.get_pointer<Web::ReloadHistoryOperationParameters>()) {
         auto navigable = hosted_navigable(reload->navigable_id);
         if (!navigable.has_value() || !traversable().prepare_to_reload(*navigable, reload->entry, reload->navigation_api_state)) {
-            async_complete_history_operation(operation_id, {}, traversable().session_history().size());
+            async_complete_history_operation(operation_id, {}, {}, traversable().session_history().size());
             return;
         }
     }

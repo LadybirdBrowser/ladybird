@@ -107,9 +107,20 @@ using HistoryOperationParameters = Variant<
     CloseTopLevelTraversableHistoryOperationParameters,
     FlushSessionHistoryTraversalQueueOperationParameters>;
 
+struct NavigationAPITraversalRejected {
+};
+
+// What the requesting page learns as its history operation completes.
+using HistoryOperationOutcome = Variant<Empty, HTML::HistoryStepResult, NavigationAPITraversalRejected>;
+
 }
 
 namespace IPC {
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::NavigationAPITraversalRejected const&);
+template<>
+WEBCOMMON_API ErrorOr<Web::NavigationAPITraversalRejected> decode(Decoder&);
 
 template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const&);
