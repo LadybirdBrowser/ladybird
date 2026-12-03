@@ -103,6 +103,7 @@ pub struct Client {
     /// The multi handle that the WebSockets of the client connect in.
     pub websocket_multi: Rc<Multi>,
     pub resolver: Rc<Resolver>,
+    server: Weak<Server>,
     this: Weak<Client>,
 
     pub requests: RefCell<HashMap<u64, RequestRef>>,
@@ -129,6 +130,7 @@ pub struct Client {
 }
 
 impl Client {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: i32,
         transport: Transport,
@@ -137,6 +139,7 @@ impl Client {
         multi: Rc<Multi>,
         websocket_multi: Rc<Multi>,
         resolver: Rc<Resolver>,
+        server: Weak<Server>,
     ) -> Rc<Self> {
         Rc::new_cyclic(|this| Self {
             id,
@@ -146,6 +149,7 @@ impl Client {
             multi,
             websocket_multi,
             resolver,
+            server,
             this: this.clone(),
             requests: RefCell::default(),
             revalidation_requests: RefCell::default(),
@@ -217,6 +221,13 @@ impl Client {
                 is_complete.then(|| requests.remove(&request_id)).flatten()
             };
             drop(request);
+
+            if this.requests.borrow().is_empty()
+                && this.revalidation_requests.borrow().is_empty()
+                && let Some(server) = this.server.upgrade()
+            {
+                server.schedule_idle_memory_collection();
+            }
         });
     }
 

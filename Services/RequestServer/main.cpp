@@ -22,9 +22,34 @@
 
 #include <curl/curl.h>
 
+#if !__has_feature(address_sanitizer) && !defined(__SANITIZE_ADDRESS__) && !defined(HAS_THREAD_SANITIZER)
+#    include <mimalloc.h>
+#endif
+
+#if defined(__GLIBC__)
+#    if __GLIBC_PREREQ(2, 33)
+#        include <malloc.h>
+#        define HAVE_MALLINFO2 1
+#    endif
+#endif
+
 struct RequestServerBytes {
     u8 const* data { nullptr };
     size_t length { 0 };
+};
+
+// What the allocators of the process say about themselves. The Rust side declares the same structure.
+struct RequestServerAllocatorStats {
+    bool has_mimalloc_stats { false };
+    size_t mimalloc_current_rss_bytes { 0 };
+    size_t mimalloc_peak_rss_bytes { 0 };
+    size_t mimalloc_current_commit_bytes { 0 };
+    size_t mimalloc_peak_commit_bytes { 0 };
+    bool has_malloc_stats { false };
+    size_t malloc_arena_bytes { 0 };
+    size_t malloc_allocated_bytes { 0 };
+    size_t malloc_free_bytes { 0 };
+    size_t malloc_mmap_bytes { 0 };
 };
 
 // What the service is started with. The Rust side declares the same structure.
@@ -42,6 +67,9 @@ struct RequestServerOptions {
     // Guesses the MIME type of a file from its name. The bytes that it returns live as long as the process.
     RequestServerBytes (*guess_mime_type)(RequestServerBytes path) { nullptr };
 
+    // Says what the allocators of the process report about themselves, for the stats log.
+    void (*sample_allocators)(RequestServerAllocatorStats*) { nullptr };
+
     // Confines the process, once the service knows which files it answers requests from and where its disk cache is.
     // The service calls this before it starts any thread. Returns whether the process is confined.
     bool (*apply_sandbox)(void* context, RequestServerBytes const* substituted_files, size_t substituted_file_count, RequestServerBytes const* disk_cache_directory) { nullptr };
@@ -58,6 +86,22 @@ static RequestServerBytes to_ffi(StringView string)
 static RequestServerBytes guess_mime_type(RequestServerBytes path)
 {
     return to_ffi(Core::guess_mime_type_based_on_filename({ path.data, path.length }));
+}
+
+static void sample_allocators(RequestServerAllocatorStats* stats)
+{
+#if !__has_feature(address_sanitizer) && !defined(__SANITIZE_ADDRESS__) && !defined(HAS_THREAD_SANITIZER)
+    stats->has_mimalloc_stats = true;
+    mi_process_info(nullptr, nullptr, nullptr, &stats->mimalloc_current_rss_bytes, &stats->mimalloc_peak_rss_bytes, &stats->mimalloc_current_commit_bytes, &stats->mimalloc_peak_commit_bytes, nullptr);
+#endif
+#ifdef HAVE_MALLINFO2
+    auto info = mallinfo2();
+    stats->has_malloc_stats = true;
+    stats->malloc_arena_bytes = info.arena;
+    stats->malloc_allocated_bytes = info.uordblks;
+    stats->malloc_free_bytes = info.fordblks;
+    stats->malloc_mmap_bytes = info.hblkhd;
+#endif
 }
 
 namespace {
@@ -160,6 +204,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         .curl_wakes_all_pending_transfers = true,
 #endif
         .guess_mime_type = guess_mime_type,
+        .sample_allocators = sample_allocators,
         .apply_sandbox = apply_sandbox,
         .sandbox_context = &sandbox_context,
     };

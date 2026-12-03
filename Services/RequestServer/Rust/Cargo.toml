@@ -22,7 +22,7 @@ libwebsocket_rust = { path = "../../../Libraries/LibWebSocket/Rust" }
 liburl_rust = { path = "../../../Libraries/LibURL/Rust" }
 rustc-demangle = "0.1"
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "signal", "sync", "time"] }
 
 [dev-dependencies]
 # NB: The service leaves linking OpenSSL to the executable that it is linked into, and its unit tests are no such

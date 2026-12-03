@@ -25,6 +25,7 @@ use libipc_rust::transport::Transport;
 use libipc_rust::wire::{ByteString, DecodeError, EndpointMessage, Utf16String};
 use libipc_rust::{Attachment, MAX_MESSAGE_ATTACHMENT_COUNT};
 use liburl_rust::{BasicParseOptions, Url};
+use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 
@@ -45,6 +46,7 @@ use crate::ipc_types::{
 use crate::network_usage::NetworkUsageMonitor;
 use crate::request::{FetchParameters, Request, RequestRef, TransferLeaseKey, build_curl_resolve_list};
 use crate::resource_substitution::ResourceSubstitutionMap;
+use crate::stats_log::{self, StatsLog};
 use crate::websocket::WebSocket;
 use libwebsocket_rust::{CloseStatusCode, Error as WebSocketError, Message as WebSocketMessage, ReadyState};
 
@@ -54,11 +56,15 @@ const DISK_CACHE_SIZE_REPORT_DELAY: std::time::Duration = std::time::Duration::f
 /// How often the UI process is told how many bytes went over the network, while it monitors performance.
 const NETWORK_USAGE_REPORT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
 
+const IDLE_MEMORY_COLLECTION_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+
 const MAX_WEBSOCKETS_PER_CLIENT: usize = 256;
 const MAX_WEBSOCKETS: usize = 1024;
 const MAXIMUM_CONNECTIONS_PER_HOST: c_long = 6;
 
 pub struct Options {
+    /// Where statistics about the process are logged, if anywhere.
+    pub stats_log: Option<StatsLog>,
     /// Where responses are stored for later, if anywhere.
     pub disk_cache: Option<DiskCache>,
     /// A file of certificates to trust in place of the system's.
@@ -144,6 +150,7 @@ pub struct Server {
     disk_cache_size_report_timer: RefCell<Option<tokio::task::JoinHandle<()>>>,
     pub network_usage: NetworkUsageMonitor,
     performance_timer: RefCell<Option<tokio::task::JoinHandle<()>>>,
+    idle_memory_collection_timer: RefCell<Option<tokio::task::JoinHandle<()>>>,
 
     clients: RefCell<HashMap<i32, Rc<Client>>>,
     transfer_leases: RefCell<HashMap<TransferLeaseKey, TransferLease>>,
@@ -240,6 +247,19 @@ impl Server {
             .borrow()
             .as_ref()
             .is_none_or(|site| site == top_level_site)
+    }
+
+    /// Gives the memory that requests freed back to the system, once no client has finished one for a while.
+    // NB: The heap is shared by all clients, and requests often complete one right after another, so the collection
+    //     waits until no client has drained for a while instead of running on every drain.
+    pub fn schedule_idle_memory_collection(&self) {
+        let timer = tokio::task::spawn_local(async {
+            tokio::time::sleep(IDLE_MEMORY_COLLECTION_DELAY).await;
+            ak::release_unused_allocator_memory();
+        });
+        if let Some(previous_timer) = self.idle_memory_collection_timer.borrow_mut().replace(timer) {
+            previous_timer.abort();
+        }
     }
 
     fn sample_network_usage_of_active_requests(&self) {
@@ -409,6 +429,7 @@ impl Server {
                     multi,
                     websocket_multi,
                     self.resolver_for(is_private),
+                    self.this.clone(),
                 );
                 read_messages(
                     client.transport.clone(),
@@ -1370,6 +1391,7 @@ pub async fn run(control: Transport, options: Options) {
         disk_cache_size_report_timer: RefCell::default(),
         network_usage: NetworkUsageMonitor::default(),
         performance_timer: RefCell::default(),
+        idle_memory_collection_timer: RefCell::default(),
         clients: RefCell::default(),
         transfer_leases: RefCell::default(),
         transfers: RefCell::default(),
@@ -1398,9 +1420,43 @@ pub async fn run(control: Transport, options: Options) {
         server.report_disk_cache_size_later();
     }
 
+    if server.options.stats_log.is_some() {
+        let weak_server = Rc::downgrade(&server);
+        tokio::task::spawn_local(async move {
+            let mut interval = tokio::time::interval(stats_log::SAMPLING_INTERVAL);
+            loop {
+                interval.tick().await;
+                let Some(server) = weak_server.upgrade() else {
+                    return;
+                };
+                if let Some(stats_log) = &server.options.stats_log {
+                    stats_log.sample(|values| {
+                        values.insert("requests.clients".to_owned(), server.clients.borrow().len().into());
+                        values.insert(
+                            "requests.transfer_leases".to_owned(),
+                            server.transfer_leases.borrow().len().into(),
+                        );
+                    });
+                }
+            }
+        });
+    }
+
+    let mut interrupted = signal(SignalKind::interrupt()).ok();
+    let mut terminated = signal(SignalKind::terminate()).ok();
+    let wait_for = async |signal: &mut Option<Signal>| match signal {
+        Some(signal) => signal.recv().await,
+        None => std::future::pending().await,
+    };
+
     // NB: The service outlives the UI process's connection to it for as long as it has clients.
     while server.is_control_open.get() || !server.clients.borrow().is_empty() {
-        let Some(event) = received_events.recv().await else {
+        let event = tokio::select! {
+            event = received_events.recv() => event,
+            _ = wait_for(&mut interrupted) => None,
+            _ = wait_for(&mut terminated) => None,
+        };
+        let Some(event) = event else {
             break;
         };
         match event {

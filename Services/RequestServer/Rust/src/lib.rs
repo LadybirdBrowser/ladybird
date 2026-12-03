@@ -42,6 +42,8 @@ mod resource_substitution;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod server;
 #[cfg(all(unix, not(target_vendor = "apple")))]
+mod stats_log;
+#[cfg(all(unix, not(target_vendor = "apple")))]
 mod tls;
 
 #[cfg(all(unix, not(target_vendor = "apple")))]
@@ -60,6 +62,7 @@ mod entry {
     use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
     use crate::resource_substitution::ResourceSubstitutionMap;
     use crate::server::{self, Options};
+    use crate::stats_log::{SampleAllocators, StatsLog};
     use crate::tls;
 
     /// Takes over the connection to the UI process, which it hands over as an inherited socket that
@@ -117,6 +120,7 @@ mod entry {
         is_test_mode: bool,
         curl_wakes_all_pending_transfers: bool,
         guess_mime_type: Option<GuessMimeType>,
+        sample_allocators: Option<SampleAllocators>,
         apply_sandbox: Option<ApplySandbox>,
         sandbox_context: *mut c_void,
     }
@@ -206,8 +210,13 @@ mod entry {
             let _ = std::fs::remove_file(std::path::Path::new(&cache_path).join("alt-svc-cache.txt"));
         }
 
+        // SAFETY: The caller promises that the bytes are readable.
+        let stats_log_directory = unsafe { ffi_options.stats_log_directory.to_string() };
+        let stats_log = StatsLog::create(&stats_log_directory, "ladybird-net", ffi_options.sample_allocators)?;
+
         let guess_mime_type = ffi_options.guess_mime_type;
         let options = Options {
+            stats_log,
             disk_cache,
             certificate_path: (!certificate_path.is_empty())
                 .then(|| CString::new(certificate_path).ok())
