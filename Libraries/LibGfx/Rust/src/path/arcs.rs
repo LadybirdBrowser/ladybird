@@ -37,11 +37,32 @@ pub(super) fn append_elliptical_arc(
         return;
     }
 
-    let start = geometry.last_point();
-    let (mut radius_x, mut radius_y) = (f64::from(radii.0.abs()), f64::from(radii.1.abs()));
-    if start == end || radius_x == 0.0 || radius_y == 0.0 {
+    let Some(arc) = resolve_elliptical_arc(geometry.last_point(), end, radii, x_axis_rotation, large_arc, sweep) else {
         geometry.contour_line_to(end);
         return;
+    };
+    append_arc_as_conics(geometry, end, arc);
+}
+
+struct ResolvedArc {
+    center: (f64, f64),
+    radii: (f64, f64),
+    sin_cos_rotation: (f64, f64),
+    start_on_circle: (f64, f64),
+    sweep_angle: f64,
+}
+
+fn resolve_elliptical_arc(
+    start: FloatPoint,
+    end: FloatPoint,
+    radii: (f32, f32),
+    x_axis_rotation: f32,
+    large_arc: bool,
+    sweep: bool,
+) -> Option<ResolvedArc> {
+    let (mut radius_x, mut radius_y) = (f64::from(radii.0.abs()), f64::from(radii.1.abs()));
+    if start == end || radius_x == 0.0 || radius_y == 0.0 {
+        return None;
     }
 
     let (sin_rotation, cos_rotation) = math::sincos(f64::from(x_axis_rotation));
@@ -105,9 +126,26 @@ pub(super) fn append_elliptical_arc(
         && center_x.is_finite()
         && center_y.is_finite())
     {
-        geometry.contour_line_to(end);
-        return;
+        return None;
     }
+
+    Some(ResolvedArc {
+        center: (center_x, center_y),
+        radii: (radius_x, radius_y),
+        sin_cos_rotation: (sin_rotation, cos_rotation),
+        start_on_circle,
+        sweep_angle,
+    })
+}
+
+fn append_arc_as_conics(geometry: &mut PathGeometry, end: FloatPoint, arc: ResolvedArc) {
+    let ResolvedArc {
+        center: (center_x, center_y),
+        radii: (radius_x, radius_y),
+        sin_cos_rotation: (sin_rotation, cos_rotation),
+        start_on_circle,
+        sweep_angle,
+    } = arc;
 
     let to_ellipse = |unit_x: f64, unit_y: f64| {
         let x = radius_x * snap_to_axis(unit_x);
