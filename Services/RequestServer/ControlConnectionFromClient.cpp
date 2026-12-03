@@ -117,32 +117,6 @@ Messages::RequestServerControl::ConnectNewClientResponse ControlConnectionFromCl
     return { move(client_socket.value().handle), client_socket.value().client_id };
 }
 
-Messages::RequestServerControl::ConnectNewClientsResponse ControlConnectionFromClient::connect_new_clients(size_t count, IsPrivate is_private, SiteBinding site_binding)
-{
-    if (!is_valid_site_binding(site_binding)) {
-        did_misbehave("connect_new_clients: invalid site binding");
-        return { Vector<IPC::TransportHandle> {}, Vector<int> {} };
-    }
-
-    Vector<IPC::TransportHandle> handles;
-    Vector<int> client_ids;
-    handles.ensure_capacity(count);
-    client_ids.ensure_capacity(count);
-
-    for (size_t i = 0; i < count; ++i) {
-        auto client_socket = create_client_socket(is_private, site_binding);
-        if (client_socket.is_error()) {
-            dbgln("Failed to create client socket: {}", client_socket.error());
-            return { Vector<IPC::TransportHandle> {}, Vector<int> {} };
-        }
-
-        handles.unchecked_append(move(client_socket.value().handle));
-        client_ids.unchecked_append(client_socket.value().client_id);
-    }
-
-    return { move(handles), move(client_ids) };
-}
-
 void ControlConnectionFromClient::bind_client_to_site(int client_id, Utf16String top_level_site, Optional<Utf16String> frame_site, bool may_be_without_cross_site_ancestor, bool may_be_same_site)
 {
     // A client that has disconnected meanwhile needs no binding.

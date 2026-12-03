@@ -329,11 +329,6 @@ static bool are_valid_headers(Vector<HTTP::Header> const& headers)
     });
 }
 
-Messages::RequestServer::IsSupportedProtocolResponse ConnectionFromClient::is_supported_protocol(ByteString protocol)
-{
-    return is_supported_protocol_name(protocol);
-}
-
 Messages::RequestServer::GetClientIdResponse ConnectionFromClient::get_client_id()
 {
     return client_id();

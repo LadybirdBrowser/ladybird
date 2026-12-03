@@ -242,13 +242,6 @@ Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFr
     return { Gfx::BitmapSequence { move(bitmaps) }, move(color_space) };
 }
 
-void ConnectionFromClient::cancel_decoding(i64 request_id)
-{
-    if (auto job = m_pending_jobs.take(request_id); job.has_value()) {
-        job.value()->cancel();
-    }
-}
-
 void ConnectionFromClient::request_animation_frames(i64 session_id, u32 start_frame_index, u32 count)
 {
     auto it = m_group->animation_sessions.find(session_id);
