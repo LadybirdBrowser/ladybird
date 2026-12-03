@@ -221,6 +221,11 @@ def write_implementation(
         namespaces.write_namespace_implementation(out, context, includes, interface)
         return
 
+    if interface.async_iterable is not None:
+        raise RuntimeError(
+            f"Async iterable declarations are only supported on Rust interfaces, not on '{interface.name}'"
+        )
+
     includes.add("LibJS/Runtime/ValueInlines.h")
     includes.add("LibWeb/Bindings/Intrinsics.h")
     includes.add("LibWebCommon/WebIDL/Types.h")
@@ -416,8 +421,6 @@ void {interface.prototype_class}::define_unforgeable_attributes(JS::Realm& realm
     named_and_indexed_properties.write_indexed_property_getter(out, context, includes, interface)
     iterables.write_pair_iterable_declaration_functions(out, context, includes, interface)
     iterables.write_iterator_prototype_implementation(out, includes, interface)
-    iterables.write_async_iterable_declaration_functions(out, context, includes, interface)
-    iterables.write_async_iterator_prototype_implementation(out, includes, interface)
     iterables.write_maplike_declaration_functions(out, context, includes, interface)
     iterables.write_setlike_declaration_functions(out, context, includes, interface)
     named_and_indexed_properties.write_named_property_getter(out, context, includes, interface)
