@@ -354,6 +354,7 @@ pub enum FfiSvgMarkerOrientation {
     // The C++ bridge value-initializes marker facts to a fixed angle of zero.
     Angle { radians: f32 } = 0,
     Auto,
+    AutoStartReverse,
 }
 
 impl Default for FfiSvgMarkerOrientation {
@@ -2173,7 +2174,9 @@ impl<'pass> SvgFormattingContext<'pass> {
                 // attribute on the ‘marker’ element.
                 let radians = match orientation {
                     FfiSvgMarkerOrientation::Angle { radians } => radians,
-                    FfiSvgMarkerOrientation::Auto => vertex.direction as f32,
+                    FfiSvgMarkerOrientation::Auto | FfiSvgMarkerOrientation::AutoStartReverse => {
+                        vertex.direction as f32
+                    }
                 };
                 let rotation = libgfx_rust::rotation_matrix([0.0, 0.0, 1.0], radians).extract_2d_affine();
                 let viewport_transform = libgfx_rust::multiply_affine(rotation, viewport_transform);
@@ -2184,7 +2187,14 @@ impl<'pass> SvgFormattingContext<'pass> {
             }
         };
 
-        let [start_marker, mid_marker, end_marker] = markers;
+        let [mut start_marker, mid_marker, end_marker] = markers;
+        // https://svgwg.org/svg2-draft/painting.html#OrientAttribute
+        // If placed by marker-start, the marker is oriented 180° different from the orientation
+        // that would be used if 'auto' where specified.
+        if let Some((_, transform, FfiSvgMarkerOrientation::AutoStartReverse)) = &mut start_marker {
+            let half_turn = libgfx_rust::AffineTransform::identity().scaled(-1.0, -1.0);
+            *transform = libgfx_rust::multiply_affine(half_turn, *transform);
+        }
         place(start_marker, first_vertex);
         for &vertex in middle_vertices {
             place(mid_marker, vertex);

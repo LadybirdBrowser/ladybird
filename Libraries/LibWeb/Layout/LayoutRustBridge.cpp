@@ -416,6 +416,8 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         auto orient = dom_node.get_attribute_value(SVG::AttributeNames::orient);
         if (orient == "auto"sv)
             marker.orientation.tag = RustFFI::FfiSvgMarkerOrientation::Tag::Auto;
+        else if (orient == "auto-start-reverse"sv)
+            marker.orientation.tag = RustFFI::FfiSvgMarkerOrientation::Tag::AutoStartReverse;
         else if (auto angle = SVG::SVGAngle::parse(orient); angle.has_value())
             marker.orientation.angle.radians = static_cast<float>(CSS::ratio_between_units(angle->unit.value_or(CSS::AngleUnit::Deg), CSS::AngleUnit::Rad) * angle->factor);
     }
