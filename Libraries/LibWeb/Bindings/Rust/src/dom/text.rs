@@ -11,6 +11,7 @@ use libweb_rust::dom::bindings as dom_bindings;
 
 use libweb_rust::dom::bindings::SplitTextError;
 
+pub(crate) use super::document_or_shadow_root::assigned_slot;
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::{CallContext, WebIdlResult};
 

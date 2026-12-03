@@ -4649,7 +4649,7 @@ void Document::scroll_to_the_fragment(bool allow_text_directive_scroll)
                 block_position,
                 Bindings::ScrollLogicalPosition::Nearest);
         } else {
-            Bindings::ScrollIntoViewOptions scroll_options;
+            HTML::ScrollIntoViewOptions scroll_options;
             scroll_options.block = block_position;
             scroll_options.inline_ = Bindings::ScrollLogicalPosition::Nearest;
             target->scroll_into_view(scroll_options, nullptr);

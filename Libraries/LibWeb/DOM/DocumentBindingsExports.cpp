@@ -131,8 +131,6 @@ JSValue web_dom_document_default_view(Document*, JS::Realm*);
 JSCompletion web_dom_document_create_element(Document*, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, JSObject* registry, Element** result);
 JSCompletion web_dom_document_import_node(Document*, Node*, bool self_only, JSObject* registry, Node** result);
 JSCompletion web_dom_document_create_event(Document*, FlatPtr interface, Event** result);
-Element* web_dom_document_element_from_point(Document*, double x, double y);
-void web_dom_document_elements_from_point(Document*, double x, double y, void* context, void (*append)(void*, Element*));
 JSCompletion web_dom_document_open(Document*);
 JSCompletion web_dom_document_open_window(Document*, JS::Realm*, FlatPtr url, FlatPtr name, FlatPtr features);
 JSCompletion web_dom_document_close(Document*);
@@ -308,17 +306,6 @@ JSCompletion web_dom_document_create_event(Document* document, FlatPtr interface
         return completion_of(document->vm(), event.release_error());
     *result = event.release_value().ptr();
     return completion_of(document->vm(), JS::js_undefined());
-}
-
-Element* web_dom_document_element_from_point(Document* document, double x, double y)
-{
-    return const_cast<Element*>(document->element_from_point(x, y));
-}
-
-void web_dom_document_elements_from_point(Document* document, double x, double y, void* context, void (*append)(void*, Element*))
-{
-    for (auto& element : document->elements_from_point(x, y))
-        append(context, element.ptr());
 }
 
 JSCompletion web_dom_document_open(Document* document)

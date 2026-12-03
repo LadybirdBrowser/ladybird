@@ -76,6 +76,41 @@ pub(crate) struct ScrollToOptions {
     pub(crate) top: Option<f64>,
 }
 
+/// https://drafts.csswg.org/cssom-view/#enumdef-scrolllogicalposition
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(crate) enum ScrollLogicalPosition {
+    Start = 0,
+    Center = 1,
+    End = 2,
+    Nearest = 3,
+}
+
+/// https://drafts.csswg.org/cssom-view/#enumdef-scrollintoviewcontainer
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(crate) enum ScrollIntoViewContainer {
+    All = 0,
+    Nearest = 1,
+}
+
+/// https://drafts.csswg.org/cssom-view/#dictdef-scrollintoviewoptions
+pub(crate) struct ScrollIntoViewOptions {
+    pub(crate) parent: ScrollOptions,
+    pub(crate) block: ScrollLogicalPosition,
+    pub(crate) container: ScrollIntoViewContainer,
+    pub(crate) inline: ScrollLogicalPosition,
+}
+
+/// https://drafts.csswg.org/cssom-view/#dictdef-checkvisibilityoptions
+pub(crate) struct CheckVisibilityOptions {
+    pub(crate) check_opacity: bool,
+    pub(crate) check_visibility_css: bool,
+    pub(crate) content_visibility_auto: bool,
+    pub(crate) opacity_property: bool,
+    pub(crate) visibility_property: bool,
+}
+
 // https://www.w3.org/TR/cssom-1/#namespacedef-css
 #[allow(clippy::upper_case_acronyms)]
 pub(crate) struct CSS;

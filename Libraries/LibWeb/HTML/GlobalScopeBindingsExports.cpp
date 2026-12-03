@@ -425,7 +425,7 @@ Selection::Selection* web_html_window_get_selection(DOM::EventTarget* target)
 
 void web_html_window_scroll(DOM::EventTarget* target, WindowScroll kind, u8 behavior, bool has_left, double left, bool has_top, double top, WebIDL::Promise* promise)
 {
-    Bindings::ScrollToOptions options;
+    HTML::ScrollToOptions options;
     options.behavior = static_cast<Bindings::ScrollBehavior>(behavior);
     if (has_left)
         options.left = left;

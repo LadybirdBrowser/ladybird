@@ -803,7 +803,7 @@ void HTMLSelectElement::choose_list_box_row(size_t index, bool extend)
     }
     update_selectedness();
     m_list_box_focus_index = index;
-    Bindings::ScrollIntoViewOptions scroll_options;
+    HTML::ScrollIntoViewOptions scroll_options;
     scroll_options.block = Bindings::ScrollLogicalPosition::Nearest;
     scroll_options.inline_ = Bindings::ScrollLogicalPosition::Nearest;
     m_list_box_options[index]->scroll_into_view(scroll_options, nullptr);

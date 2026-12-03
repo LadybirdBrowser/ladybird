@@ -10,9 +10,12 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Gc, MarkedVec, Object, Trace};
+use libjs_rust::api::{Gc, MarkedVec, Object, RawNativeFunctionResult, Trace};
 
-pub(crate) use super::document_or_shadow_root::{children, move_before, query_selector, query_selector_all};
+use super::document_or_shadow_root::{NodeCollection, node_collection};
+pub(crate) use super::document_or_shadow_root::{
+    assigned_slot, children, custom_element_registry, move_before, query_selector, query_selector_all,
+};
 use super::node::node_of;
 pub(crate) use super::node::{
     after, append, before, child_element_count, first_element_child, last_element_child, next_element_sibling, prepend,
@@ -25,12 +28,22 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{
     DomNode, dom_exception, hook_exception, validate_and_extract_exception, wrap_wrappable,
 };
-use crate::bindings::interface::Ref;
+use crate::bindings::interface::{Interface, Ref, cell_from_abi};
+use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
     web_bindings_relevant_global_object_of_node_document,
 };
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::css::css::{
+    CheckVisibilityOptions, ScrollBehavior, ScrollIntoViewContainer, ScrollIntoViewOptions, ScrollLogicalPosition,
+    ScrollToOptions,
+};
+use crate::css::style_property_map_read_only::StylePropertyMapReadOnly;
+use crate::dom::dom_token_list::DOMTokenList;
+use crate::dom::shadow_root::{ShadowRootMode, SlotAssignmentMode};
+use crate::geometry::dom_rect::DOMRect;
+use crate::geometry::dom_rect_list::DOMRectList;
 use crate::trusted_types::require_trusted_types_for_directive::does_sink_require_trusted_types;
 use crate::trusted_types::trusted_html::TrustedHTML;
 use crate::trusted_types::trusted_script::TrustedScript;
@@ -644,4 +657,439 @@ pub(crate) fn client_height(this: &DomNode, _: &mut CallContext) -> WebIdlResult
 /// https://drafts.csswg.org/cssom-view/#dom-element-currentcsszoom
 pub(crate) fn current_css_zoom(this: &DomNode, _: &mut CallContext) -> WebIdlResult<f64> {
     Ok(element_metric(this, ElementMetric::CurrentCSSZoom))
+}
+
+/// https://dom.spec.whatwg.org/#dictdef-shadowrootinit
+pub(crate) struct ShadowRootInit {
+    pub(crate) clonable: bool,
+    pub(crate) custom_element_registry: Option<Option<CppInterface>>,
+    pub(crate) delegates_focus: bool,
+    pub(crate) mode: ShadowRootMode,
+    pub(crate) serializable: bool,
+    pub(crate) slot_assignment: SlotAssignmentMode,
+}
+
+/// https://w3c.github.io/pointerlock/#dom-pointerlockoptions
+pub(crate) struct PointerLockOptions {
+    pub(crate) unadjusted_movement: bool,
+}
+
+/// (boolean or ScrollIntoViewOptions), the argument of scrollIntoView().
+pub(crate) enum BooleanOrScrollIntoViewOptions {
+    Boolean(bool),
+    ScrollIntoViewOptions(ScrollIntoViewOptions),
+}
+
+/// The objects of an element that web_dom_element_object() reads or makes.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum ElementObject {
+    ClassList = 0,
+    Part = 1,
+    ComputedStyleMap = 2,
+    BoundingClientRect = 3,
+    ClientRects = 4,
+}
+
+/// The steps with a pointer ID that web_dom_element_pointer_capture() runs.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum PointerCapture {
+    Set = 0,
+    Release = 1,
+    Has = 2,
+}
+
+/// The scrolling methods of an element that web_dom_element_scroll() and web_dom_element_scroll_to_coordinates() run.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum ElementScroll {
+    Scroll = 0,
+    ScrollBy = 1,
+}
+
+unsafe extern "C" {
+    fn web_dom_element_object(element: *mut c_void, which: ElementObject) -> *mut c_void;
+    fn web_dom_element_matches(element: *mut c_void, selectors: usize, result: *mut bool) -> RawNativeFunctionResult;
+    fn web_dom_element_closest(
+        element: *mut c_void,
+        selectors: usize,
+        result: *mut *mut c_void,
+    ) -> RawNativeFunctionResult;
+    fn web_dom_element_insert_adjacent(
+        element: *mut c_void,
+        r#where: usize,
+        new_element: *mut c_void,
+        data: usize,
+        result: *mut *mut c_void,
+    ) -> RawNativeFunctionResult;
+    fn web_dom_element_check_visibility(element: *mut c_void, flags: u8) -> bool;
+    fn web_dom_element_scroll(
+        element: *mut c_void,
+        kind: ElementScroll,
+        behavior: u8,
+        has_left: bool,
+        left: f64,
+        has_top: bool,
+        top: f64,
+        promise: *mut c_void,
+    );
+    fn web_dom_element_scroll_to_coordinates(
+        element: *mut c_void,
+        kind: ElementScroll,
+        x: f64,
+        y: f64,
+        promise: *mut c_void,
+    );
+    fn web_dom_element_scroll_into_view(
+        element: *mut c_void,
+        behavior: u8,
+        block: u8,
+        inline: u8,
+        container: u8,
+        promise: *mut c_void,
+    );
+    fn web_dom_element_attach_shadow(
+        element: *mut c_void,
+        mode: u8,
+        delegates_focus: bool,
+        slot_assignment: u8,
+        clonable: bool,
+        serializable: bool,
+        has_registry: bool,
+        registry: *mut c_void,
+        result: *mut *mut c_void,
+    ) -> RawNativeFunctionResult;
+    fn web_dom_element_pointer_capture(
+        element: *mut c_void,
+        which: PointerCapture,
+        pointer_id: i32,
+        result: *mut bool,
+    ) -> RawNativeFunctionResult;
+    fn web_dom_element_request_pointer_lock(element: *mut c_void, unadjusted_movement: bool) -> *mut c_void;
+    fn web_dom_element_request_fullscreen(element: *mut c_void, promise: *mut c_void);
+}
+
+/// The object of the element, which is the cell of an interface implemented in Rust.
+fn element_object<T: Interface>(this: &DomNode, which: ElementObject) -> Ref<T> {
+    // SAFETY: The node is a live element, and LibWeb returns the live cell of the interface that the IDL names.
+    unsafe { cell_from_abi(web_dom_element_object(this.as_ptr(), which)) }
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-classlist
+pub(crate) fn class_list(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
+    Ok(element_object(this, ElementObject::ClassList))
+}
+
+/// https://drafts.csswg.org/css-shadow-1/#dom-element-part
+pub(crate) fn part(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
+    Ok(element_object(this, ElementObject::Part))
+}
+
+/// https://drafts.css-houdini.org/css-typed-om-1/#dom-element-computedstylemap
+pub(crate) fn computed_style_map(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<StylePropertyMapReadOnly>> {
+    Ok(element_object(this, ElementObject::ComputedStyleMap))
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
+pub(crate) fn get_bounding_client_rect(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMRect>> {
+    Ok(element_object(this, ElementObject::BoundingClientRect))
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
+pub(crate) fn get_client_rects(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMRectList>> {
+    Ok(element_object(this, ElementObject::ClientRects))
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-attachshadow
+pub(crate) fn attach_shadow(this: &DomNode, _: &mut CallContext, init: ShadowRootInit) -> WebIdlResult<DomNode> {
+    let registry = init.custom_element_registry;
+    let mut shadow_root = core::ptr::null_mut();
+    // SAFETY: The node is a live element, and the registry is lent for the call.
+    unsafe {
+        web_dom_element_attach_shadow(
+            this.as_ptr(),
+            init.mode as u8,
+            init.delegates_focus,
+            init.slot_assignment as u8,
+            init.clonable,
+            init.serializable,
+            registry.is_some(),
+            registry
+                .flatten()
+                .map_or(core::ptr::null_mut(), |registry| registry.wrapper().as_ptr().cast()),
+            &raw mut shadow_root,
+        )
+    }
+    .into_completion()?;
+    // SAFETY: LibWeb wrote a live shadow root where the call completed normally.
+    Ok(unsafe { DomNode::from_ptr(shadow_root) }.expect("attachShadow() returns a shadow root"))
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-closest
+pub(crate) fn closest(this: &DomNode, _: &mut CallContext, selectors: Utf16String) -> WebIdlResult<Option<DomNode>> {
+    let mut element = core::ptr::null_mut();
+    // SAFETY: The node is a live element, and the selectors are lent for the call.
+    unsafe { web_dom_element_closest(this.as_ptr(), selectors.raw_identity(), &raw mut element) }.into_completion()?;
+    // SAFETY: LibWeb wrote null or a live element where the call completed normally.
+    Ok(unsafe { DomNode::from_ptr(element) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-matches
+pub(crate) fn matches(this: &DomNode, _: &mut CallContext, selectors: Utf16String) -> WebIdlResult<bool> {
+    let mut result = false;
+    // SAFETY: The node is a live element, and the selectors are lent for the call.
+    unsafe { web_dom_element_matches(this.as_ptr(), selectors.raw_identity(), &raw mut result) }.into_completion()?;
+    Ok(result)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-getelementsbytagname
+pub(crate) fn get_elements_by_tag_name(
+    this: &DomNode,
+    cx: &mut CallContext,
+    qualified_name: Utf16String,
+) -> WebIdlResult<CppInterface> {
+    node_collection(this, cx, NodeCollection::TagName, Some(&qualified_name), None)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-getelementsbytagnamens
+pub(crate) fn get_elements_by_tag_name_ns(
+    this: &DomNode,
+    cx: &mut CallContext,
+    namespace: Option<Utf16String>,
+    local_name: Utf16String,
+) -> WebIdlResult<CppInterface> {
+    node_collection(
+        this,
+        cx,
+        NodeCollection::TagNameNS,
+        namespace.as_ref(),
+        Some(&local_name),
+    )
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-getelementsbyclassname
+pub(crate) fn get_elements_by_class_name(
+    this: &DomNode,
+    cx: &mut CallContext,
+    class_names: Utf16String,
+) -> WebIdlResult<CppInterface> {
+    node_collection(this, cx, NodeCollection::ClassName, Some(&class_names), None)
+}
+
+fn insert_adjacent(
+    this: &DomNode,
+    r#where: &Utf16String,
+    element: Option<DomNode>,
+    data: Option<&Utf16String>,
+) -> WebIdlResult<Option<DomNode>> {
+    let mut result = core::ptr::null_mut();
+    // SAFETY: The nodes are live, and the strings are lent for the call.
+    unsafe {
+        web_dom_element_insert_adjacent(
+            this.as_ptr(),
+            r#where.raw_identity(),
+            element.map_or(core::ptr::null_mut(), |element| element.as_ptr()),
+            data.map_or(0, Utf16String::raw_identity),
+            &raw mut result,
+        )
+    }
+    .into_completion()?;
+    // SAFETY: LibWeb wrote null or a live element where the call completed normally.
+    Ok(unsafe { DomNode::from_ptr(result) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-insertadjacentelement
+pub(crate) fn insert_adjacent_element(
+    this: &DomNode,
+    _: &mut CallContext,
+    r#where: Utf16String,
+    element: DomNode,
+) -> WebIdlResult<Option<DomNode>> {
+    insert_adjacent(this, &r#where, Some(element), None)
+}
+
+/// https://dom.spec.whatwg.org/#dom-element-insertadjacenttext
+pub(crate) fn insert_adjacent_text(
+    this: &DomNode,
+    _: &mut CallContext,
+    r#where: Utf16String,
+    data: Utf16String,
+) -> WebIdlResult<()> {
+    insert_adjacent(this, &r#where, None, Some(&data))?;
+    Ok(())
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-checkvisibility
+pub(crate) fn check_visibility(
+    this: &DomNode,
+    _: &mut CallContext,
+    options: CheckVisibilityOptions,
+) -> WebIdlResult<bool> {
+    let flags = u8::from(options.check_opacity)
+        | (u8::from(options.check_visibility_css) << 1)
+        | (u8::from(options.content_visibility_auto) << 2)
+        | (u8::from(options.opacity_property) << 3)
+        | (u8::from(options.visibility_property) << 4);
+    // SAFETY: The node is a live element.
+    Ok(unsafe { web_dom_element_check_visibility(this.as_ptr(), flags) })
+}
+
+fn scroll_with_options(this: &DomNode, kind: ElementScroll, options: &ScrollToOptions, promise: WebIdlPromise) {
+    // SAFETY: The node is a live element, and the promise is live.
+    unsafe {
+        web_dom_element_scroll(
+            this.as_ptr(),
+            kind,
+            options.parent.behavior as u8,
+            options.left.is_some(),
+            options.left.unwrap_or_default(),
+            options.top.is_some(),
+            options.top.unwrap_or_default(),
+            promise.as_ptr().cast(),
+        );
+    }
+}
+
+fn scroll_with_coordinates(this: &DomNode, kind: ElementScroll, x: f64, y: f64, promise: WebIdlPromise) {
+    // SAFETY: The node is a live element, and the promise is live.
+    unsafe { web_dom_element_scroll_to_coordinates(this.as_ptr(), kind, x, y, promise.as_ptr().cast()) };
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrollintoview
+pub(crate) fn scroll_into_view(
+    this: &DomNode,
+    _: &mut CallContext,
+    promise: WebIdlPromise,
+    arg: BooleanOrScrollIntoViewOptions,
+) -> WebIdlResult<()> {
+    let (behavior, block, inline, container) = match arg {
+        BooleanOrScrollIntoViewOptions::Boolean(align_to_top) => (
+            ScrollBehavior::Auto,
+            if align_to_top {
+                ScrollLogicalPosition::Start
+            } else {
+                ScrollLogicalPosition::End
+            },
+            ScrollLogicalPosition::Nearest,
+            ScrollIntoViewContainer::All,
+        ),
+        BooleanOrScrollIntoViewOptions::ScrollIntoViewOptions(options) => (
+            options.parent.behavior,
+            options.block,
+            options.inline,
+            options.container,
+        ),
+    };
+    // SAFETY: The node is a live element, and the promise is live.
+    unsafe {
+        web_dom_element_scroll_into_view(
+            this.as_ptr(),
+            behavior as u8,
+            block as u8,
+            inline as u8,
+            container as u8,
+            promise.as_ptr().cast(),
+        );
+    }
+    Ok(())
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-scroll
+pub(crate) fn scroll(
+    this: &DomNode,
+    _: &mut CallContext,
+    promise: WebIdlPromise,
+    options: ScrollToOptions,
+) -> WebIdlResult<()> {
+    scroll_with_options(this, ElementScroll::Scroll, &options, promise);
+    Ok(())
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-scroll
+pub(crate) fn scroll_coordinates(
+    this: &DomNode,
+    _: &mut CallContext,
+    promise: WebIdlPromise,
+    x: f64,
+    y: f64,
+) -> WebIdlResult<()> {
+    scroll_with_coordinates(this, ElementScroll::Scroll, x, y, promise);
+    Ok(())
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrollby
+pub(crate) fn scroll_by(
+    this: &DomNode,
+    _: &mut CallContext,
+    promise: WebIdlPromise,
+    options: ScrollToOptions,
+) -> WebIdlResult<()> {
+    scroll_with_options(this, ElementScroll::ScrollBy, &options, promise);
+    Ok(())
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-scrollby
+pub(crate) fn scroll_by_coordinates(
+    this: &DomNode,
+    _: &mut CallContext,
+    promise: WebIdlPromise,
+    x: f64,
+    y: f64,
+) -> WebIdlResult<()> {
+    scroll_with_coordinates(this, ElementScroll::ScrollBy, x, y, promise);
+    Ok(())
+}
+
+fn pointer_capture(this: &DomNode, which: PointerCapture, pointer_id: i32) -> WebIdlResult<bool> {
+    let mut result = false;
+    // SAFETY: The node is a live element.
+    unsafe { web_dom_element_pointer_capture(this.as_ptr(), which, pointer_id, &raw mut result) }.into_completion()?;
+    Ok(result)
+}
+
+/// https://w3c.github.io/pointerevents/#dom-element-setpointercapture
+pub(crate) fn set_pointer_capture(this: &DomNode, _: &mut CallContext, pointer_id: i32) -> WebIdlResult<()> {
+    pointer_capture(this, PointerCapture::Set, pointer_id)?;
+    Ok(())
+}
+
+/// https://w3c.github.io/pointerevents/#dom-element-releasepointercapture
+pub(crate) fn release_pointer_capture(this: &DomNode, _: &mut CallContext, pointer_id: i32) -> WebIdlResult<()> {
+    pointer_capture(this, PointerCapture::Release, pointer_id)?;
+    Ok(())
+}
+
+/// https://w3c.github.io/pointerevents/#dom-element-haspointercapture
+pub(crate) fn has_pointer_capture(this: &DomNode, _: &mut CallContext, pointer_id: i32) -> WebIdlResult<bool> {
+    pointer_capture(this, PointerCapture::Has, pointer_id)
+}
+
+/// https://w3c.github.io/pointerlock/#dom-element-requestpointerlock
+pub(crate) fn request_pointer_lock(
+    this: &DomNode,
+    _: &mut CallContext,
+    options: PointerLockOptions,
+) -> WebIdlResult<WebIdlPromise> {
+    // SAFETY: The node is a live element, and LibWeb returns a live promise.
+    Ok(unsafe {
+        promise_from_abi(web_dom_element_request_pointer_lock(
+            this.as_ptr(),
+            options.unadjusted_movement,
+        ))
+    })
+}
+
+/// https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen
+pub(crate) fn request_fullscreen(this: &DomNode, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+    // SAFETY: The node is a live element, and the promise is live.
+    unsafe { web_dom_element_request_fullscreen(this.as_ptr(), promise.as_ptr().cast()) };
+    Ok(())
+}
+
+/// https://fullscreen.spec.whatwg.org/#dom-element-webkitrequestfullscreen
+pub(crate) fn webkit_request_fullscreen(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
+    // SAFETY: The node is a live element.
+    unsafe { web_dom_element_request_fullscreen(this.as_ptr(), core::ptr::null_mut()) };
+    Ok(())
 }

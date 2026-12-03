@@ -8,7 +8,7 @@ interface Element : Node {
 
     [CEReactions, Reflect] attribute DOMString id;
     [CEReactions, Reflect=class] attribute DOMString className;
-    [SameObject, PutForwards=value] readonly attribute DOMTokenList classList;
+    [ImplementedIn=Rust, SameObject, PutForwards=value] readonly attribute DOMTokenList classList;
     [CEReactions, Unscopable, Reflect] attribute DOMString slot;
 
     [ImplementedIn=Rust] boolean hasAttributes();
@@ -30,21 +30,21 @@ interface Element : Node {
     [CEReactions, ImplementedIn=Rust] Attr? setAttributeNodeNS(Attr attr);
     [CEReactions, ImplementedIn=Rust] Attr removeAttributeNode(Attr attr);
 
-    ShadowRoot attachShadow(ShadowRootInit init);
+    [ImplementedIn=Rust] ShadowRoot attachShadow(ShadowRootInit init);
     [ImplementedIn=Rust] readonly attribute ShadowRoot? shadowRoot;
 
-    readonly attribute CustomElementRegistry? customElementRegistry;
+    [ImplementedIn=Rust] readonly attribute CustomElementRegistry? customElementRegistry;
 
-    Element? closest(DOMString selectors);
-    boolean matches(DOMString selectors);
-    [ImplementedAs=matches] boolean webkitMatchesSelector(DOMString selectors); // legacy alias of .matches
+    [ImplementedIn=Rust] Element? closest(DOMString selectors);
+    [ImplementedIn=Rust] boolean matches(DOMString selectors);
+    [ImplementedIn=Rust, ImplementedAs=matches] boolean webkitMatchesSelector(DOMString selectors); // legacy alias of .matches
 
-    HTMLCollection getElementsByTagName([FlyString] DOMString qualifiedName);
-    HTMLCollection getElementsByTagNameNS([FlyString] DOMString? namespace, [FlyString] DOMString localName);
-    HTMLCollection getElementsByClassName(DOMString classNames);
+    [ImplementedIn=Rust] HTMLCollection getElementsByTagName(DOMString qualifiedName);
+    [ImplementedIn=Rust] HTMLCollection getElementsByTagNameNS(DOMString? namespace, DOMString localName);
+    [ImplementedIn=Rust] HTMLCollection getElementsByClassName(DOMString classNames);
 
-    [CEReactions] Element? insertAdjacentElement(DOMString where, Element element); // legacy
-    undefined insertAdjacentText(DOMString where, DOMString data); // legacy
+    [ImplementedIn=Rust, CEReactions] Element? insertAdjacentElement(DOMString where, Element element); // legacy
+    [ImplementedIn=Rust] undefined insertAdjacentText(DOMString where, DOMString data); // legacy
 };
 
 dictionary ShadowRootInit {
@@ -81,7 +81,7 @@ dictionary GetHTMLOptions {
 // https://w3c.github.io/pointerlock/#requestPointerLock
 // FIXME: Move this to a proper home when we have a pointerlock spec folder.
 partial interface Element {
-    [ImplementedInBindings] Promise<undefined> requestPointerLock(optional PointerLockOptions options = {});
+    [ImplementedIn=Rust] Promise<undefined> requestPointerLock(optional PointerLockOptions options = {});
 };
 
 dictionary PointerLockOptions {

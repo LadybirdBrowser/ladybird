@@ -2224,7 +2224,7 @@ void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64
         // mark it as the page's AT focus target — which is painted as a browser overlay (see outline_data_for_paint).
         // Keyboard activation and form state stay wherever the user last explicitly focused.
         auto show_accessibility_focus_ring = [&element]() {
-            Web::Bindings::ScrollIntoViewOptions scroll_options;
+            Web::HTML::ScrollIntoViewOptions scroll_options;
             scroll_options.block = Web::Bindings::ScrollLogicalPosition::Nearest;
             scroll_options.inline_ = Web::Bindings::ScrollLogicalPosition::Nearest;
             element.scroll_into_view(scroll_options, nullptr);
@@ -2309,7 +2309,7 @@ void ConnectionFromClient::perform_accessibility_text_action(Web::PageId page_id
     } else if (action == "scroll_substring_to"sv) {
         // Range-aware scrolling isn't exposed on DOM::Element — so as a fallback, scroll the node into view.
         if (auto* element = as_if<Web::DOM::Element>(*node))
-            element->scroll_into_view(Web::Bindings::ScrollIntoViewOptions {}, nullptr);
+            element->scroll_into_view(Web::HTML::ScrollIntoViewOptions {}, nullptr);
     } else if (action == "set_selected"sv) {
         // offset_start carries the desired selection state (1 = select, 0 = deselect). Only the native <option>
         // element has selection state the browser owns and may change here. For an ARIA widget (role=option, tab,
