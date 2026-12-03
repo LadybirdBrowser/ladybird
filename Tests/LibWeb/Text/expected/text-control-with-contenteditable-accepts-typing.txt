@@ -1,4 +1,4 @@
 plain: value="abXY" isContentEditable=false
-ce: value="" isContentEditable=true
-textarea-ce: value="" isContentEditable=true
-nested: value="" isContentEditable=true
+ce: value="abXY" isContentEditable=true
+textarea-ce: value="ab\nXY" isContentEditable=true
+nested: value="abXY" isContentEditable=true
