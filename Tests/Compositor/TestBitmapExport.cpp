@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ByteReader.h>
 #include <AK/Try.h>
 #include <Compositor/BitmapExport.h>
 #include <LibGfx/Bitmap.h>
@@ -242,6 +243,38 @@ TEST_CASE(export_bitmap_to_byte_buffer)
             non_alpha_bitmap_formats,
             { Premultiplied::No, Premultiplied::Yes },
             { 0x00112233, 0x44556677, 0x8899AABB, 0xCCDDEEFF },
+            Gfx::ExportFormat::Red8,
+            { Premultiplied::No, Premultiplied::Yes },
+            { 0x11, 0x55, 0x99, 0xDD },
+        },
+        {
+            alpha_bitmap_formats,
+            { Premultiplied::No },
+            { 0xFFFF0000, 0x80FF0000, 0x00000000, 0xFF0000FF },
+            Gfx::ExportFormat::Red8,
+            { Premultiplied::Yes },
+            { 0xFF, 0x80, 0x00, 0x00 },
+        },
+        {
+            non_alpha_bitmap_formats,
+            { Premultiplied::No, Premultiplied::Yes },
+            { 0x00112233, 0x44556677, 0x8899AABB, 0xCCDDEEFF },
+            Gfx::ExportFormat::RG88,
+            { Premultiplied::No, Premultiplied::Yes },
+            { 0x11, 0x22, 0x55, 0x66, 0x99, 0xAA, 0xDD, 0xEE },
+        },
+        {
+            alpha_bitmap_formats,
+            { Premultiplied::No },
+            { 0xFFFF8000, 0x80FF8000, 0x00000000, 0xFF0000FF },
+            Gfx::ExportFormat::RG88,
+            { Premultiplied::Yes },
+            { 0xFF, 0x80, 0x80, 0x40, 0x00, 0x00, 0x00, 0x00 },
+        },
+        {
+            non_alpha_bitmap_formats,
+            { Premultiplied::No, Premultiplied::Yes },
+            { 0x00112233, 0x44556677, 0x8899AABB, 0xCCDDEEFF },
             Gfx::ExportFormat::RGBA8888,
             { Premultiplied::No, Premultiplied::Yes },
             { 0x11, 0x22, 0x33, 0xFF, 0x55, 0x66, 0x77, 0xFF, 0x99, 0xAA, 0xBB, 0xFF, 0xDD, 0xEE, 0xFF, 0xFF },
@@ -293,4 +326,29 @@ TEST_CASE(export_bitmap_to_byte_buffer)
             }
         }
     }
+}
+
+TEST_CASE(export_bitmap_to_float_red_rg)
+{
+    auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::RGBA8888, Gfx::AlphaType::Unpremultiplied, { 2, 1 }));
+    bitmap->set_pixel(0, 0, Color(255, 0, 50, 255));
+    bitmap->set_pixel(1, 0, Color(0, 255, 100, 255));
+
+    auto red_result = MUST(Gfx::export_bitmap_to_byte_buffer(*bitmap, {}, Gfx::ExportFormat::Red32F, 0, 2, 1));
+    EXPECT_EQ(red_result.buffer.size(), 2 * sizeof(float));
+    float red_values[2];
+    ByteReader::load(red_result.buffer.data(), red_values[0]);
+    ByteReader::load(red_result.buffer.data() + sizeof(float), red_values[1]);
+    EXPECT_APPROXIMATE(red_values[0], 1.0f);
+    EXPECT_APPROXIMATE(red_values[1], 0.0f);
+
+    auto rg_result = MUST(Gfx::export_bitmap_to_byte_buffer(*bitmap, {}, Gfx::ExportFormat::RG32F, 0, 2, 1));
+    EXPECT_EQ(rg_result.buffer.size(), 4 * sizeof(float));
+    float rg_values[4];
+    for (size_t i = 0; i < 4; ++i)
+        ByteReader::load(rg_result.buffer.data() + i * sizeof(float), rg_values[i]);
+    EXPECT_APPROXIMATE(rg_values[0], 1.0f);
+    EXPECT_APPROXIMATE(rg_values[1], 0.0f);
+    EXPECT_APPROXIMATE(rg_values[2], 0.0f);
+    EXPECT_APPROXIMATE(rg_values[3], 1.0f);
 }
