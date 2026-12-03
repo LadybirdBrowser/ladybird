@@ -1,0 +1,8 @@
+selector(::-moz-color-swatch) supported: true
+selector(::-moz-meter-bar) supported: true
+selector(::-moz-placeholder) supported: true
+selector(::-moz-progress-bar) supported: true
+selector(::-moz-range-progress) supported: true
+selector(::-moz-range-thumb) supported: true
+selector(::-moz-range-track) supported: true
+track opacity: 0
