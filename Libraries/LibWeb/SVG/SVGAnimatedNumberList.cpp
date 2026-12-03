@@ -4,41 +4,36 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/SVG/SVGAnimatedNumberList.h>
+#include <LibWeb/SVG/SVGElement.h>
 
 namespace Web::SVG {
 
-GC_DEFINE_ALLOCATOR(SVGAnimatedNumberList);
-
-// https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedNumberList
-GC::Ref<SVGAnimatedNumberList> SVGAnimatedNumberList::create(GC::Ref<SVGElement> element, Utf16FlyString reflected_attribute)
-{
-    // On getting baseVal or animVal, an SVGNumberList object is returned that reflects the base value of the reflected
-    // attribute.
-    // NB: List interface objects reflected through the animVal IDL attribute are always read only.
-    auto base_val = SVGNumberList::create(element, reflected_attribute, ReadOnlyList::No);
-    auto anim_val = SVGNumberList::create(element, move(reflected_attribute), ReadOnlyList::Yes);
-    return GC::Heap::the().allocate<SVGAnimatedNumberList>(base_val, anim_val);
+extern "C" {
+// Defined in Bindings/Rust/src/svg/svg_animated_number_list.rs.
+SVGAnimatedNumberList* web_rust_svg_animated_number_list_create(JSVM*, SVGElement*, size_t reflected_attribute);
+void web_rust_svg_animated_number_list_synchronize(JSVM*, SVGAnimatedNumberList*);
+void web_rust_svg_animated_number_list_for_each_base_val_value(SVGAnimatedNumberList const*, void* context, void (*callback)(void*, float));
 }
 
-SVGAnimatedNumberList::SVGAnimatedNumberList(GC::Ref<SVGNumberList> base_val, GC::Ref<SVGNumberList> anim_val)
-    : m_base_val(base_val)
-    , m_anim_val(anim_val)
+GC::Ref<SVGAnimatedNumberList> SVGAnimatedNumberList::create(SVGElement& element, Utf16FlyString const& reflected_attribute)
 {
-}
-
-void SVGAnimatedNumberList::visit_edges(Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_base_val);
-    visitor.visit(m_anim_val);
+    return *web_rust_svg_animated_number_list_create(JS::HostABI::vm_to_abi(JS::VM::the()), &element, reflected_attribute.to_utf16_string().into_raw());
 }
 
 void SVGAnimatedNumberList::synchronize()
 {
-    m_base_val->synchronize();
-    m_anim_val->synchronize();
+    web_rust_svg_animated_number_list_synchronize(JS::HostABI::vm_to_abi(JS::VM::the()), this);
+}
+
+Vector<float> SVGAnimatedNumberList::base_val_values() const
+{
+    Vector<float> values;
+    web_rust_svg_animated_number_list_for_each_base_val_value(this, &values, [](void* context, float value) {
+        static_cast<Vector<float>*>(context)->append(value);
+    });
+    return values;
 }
 
 }

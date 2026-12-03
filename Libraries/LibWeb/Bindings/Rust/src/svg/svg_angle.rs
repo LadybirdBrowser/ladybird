@@ -6,14 +6,12 @@
 
 //! SVGAngle, https://svgwg.org/svg2-draft/types.html#InterfaceSVGAngle
 
-use core::cell::Cell;
-use core::ffi::c_void;
-
 use ak::{Utf16FlyString, Utf16String};
+use core::cell::Cell;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::typed_om::serialize_a_number;
 
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::element::CppElement;
 
@@ -375,12 +373,11 @@ pub(crate) fn create_reflected_attribute(
 }
 
 /// A new, detached SVGAngle whose value is the unitless <number> 0, as createSVGAngle() creates.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_angle_create_detached(vm: &Vm) -> *mut c_void {
-    cell_into_abi(allocate(vm, |_| SVGAngle {
+pub(crate) fn create_detached(vm: &Vm) -> Ref<SVGAngle> {
+    allocate(vm, |_| SVGAngle {
         source: Source::Detached(Cell::new(AngleValue::default())),
         read_only: false,
-    }))
+    })
 }
 
 /// The valueAsString of the SVGAngle that `angle` is, with a reference of its own.

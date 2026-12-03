@@ -25,7 +25,7 @@ void SVGFEDistantLightElement::visit_edges(Cell::Visitor& visitor)
 GC::Ref<SVGAnimatedNumber> SVGFEDistantLightElement::azimuth()
 {
     if (!m_azimuth)
-        m_azimuth = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::azimuth, OptionalNone {}, OptionalNone {} }, 0.f);
+        m_azimuth = SVGAnimatedNumber::create(*this, AttributeNames::azimuth, 0.f);
     return *m_azimuth;
 }
 
@@ -33,7 +33,7 @@ GC::Ref<SVGAnimatedNumber> SVGFEDistantLightElement::azimuth()
 GC::Ref<SVGAnimatedNumber> SVGFEDistantLightElement::elevation()
 {
     if (!m_elevation)
-        m_elevation = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::elevation, OptionalNone {}, OptionalNone {} }, 0.f);
+        m_elevation = SVGAnimatedNumber::create(*this, AttributeNames::elevation, 0.f);
     return *m_elevation;
 }
 

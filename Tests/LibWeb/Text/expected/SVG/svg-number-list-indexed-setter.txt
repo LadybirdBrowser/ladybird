@@ -1,4 +1,4 @@
 initial length: 2
 initial [0]: 10
 same wrapper: true
-wrong type: TypeError: Value must be an SVGNumber
+wrong type: TypeError: Not an object of type SVGNumber

@@ -38,7 +38,7 @@ GC::Ref<SVGAnimatedString> SVGFESpecularLightingElement::in1()
 GC::Ref<SVGAnimatedNumber> SVGFESpecularLightingElement::surface_scale()
 {
     if (!m_surface_scale)
-        m_surface_scale = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::surfaceScale, OptionalNone {}, OptionalNone {} }, 1.f);
+        m_surface_scale = SVGAnimatedNumber::create(*this, AttributeNames::surfaceScale, 1.f);
     return *m_surface_scale;
 }
 
@@ -46,7 +46,7 @@ GC::Ref<SVGAnimatedNumber> SVGFESpecularLightingElement::surface_scale()
 GC::Ref<SVGAnimatedNumber> SVGFESpecularLightingElement::specular_constant()
 {
     if (!m_specular_constant)
-        m_specular_constant = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::specularConstant, OptionalNone {}, OptionalNone {} }, 1.f);
+        m_specular_constant = SVGAnimatedNumber::create(*this, AttributeNames::specularConstant, 1.f);
     return *m_specular_constant;
 }
 
@@ -54,7 +54,7 @@ GC::Ref<SVGAnimatedNumber> SVGFESpecularLightingElement::specular_constant()
 GC::Ref<SVGAnimatedNumber> SVGFESpecularLightingElement::specular_exponent()
 {
     if (!m_specular_exponent)
-        m_specular_exponent = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::specularExponent, OptionalNone {}, OptionalNone {} }, 1.f);
+        m_specular_exponent = SVGAnimatedNumber::create(*this, AttributeNames::specularExponent, 1.f);
     return *m_specular_exponent;
 }
 
@@ -62,7 +62,7 @@ GC::Ref<SVGAnimatedNumber> SVGFESpecularLightingElement::specular_exponent()
 GC::Ref<SVGAnimatedNumber> SVGFESpecularLightingElement::kernel_unit_length_x()
 {
     if (!m_kernel_unit_length_x)
-        m_kernel_unit_length_x = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::kernelUnitLength, OptionalNone {}, OptionalNone {} }, 0.f,
+        m_kernel_unit_length_x = SVGAnimatedNumber::create(*this, AttributeNames::kernelUnitLength, 0.f,
             SVGAnimatedNumber::SupportsSecondValue::Yes, SVGAnimatedNumber::ValueRepresented::First);
     return *m_kernel_unit_length_x;
 }
@@ -71,7 +71,7 @@ GC::Ref<SVGAnimatedNumber> SVGFESpecularLightingElement::kernel_unit_length_x()
 GC::Ref<SVGAnimatedNumber> SVGFESpecularLightingElement::kernel_unit_length_y()
 {
     if (!m_kernel_unit_length_y)
-        m_kernel_unit_length_y = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::kernelUnitLength, OptionalNone {}, OptionalNone {} }, 0.f,
+        m_kernel_unit_length_y = SVGAnimatedNumber::create(*this, AttributeNames::kernelUnitLength, 0.f,
             SVGAnimatedNumber::SupportsSecondValue::Yes, SVGAnimatedNumber::ValueRepresented::Second);
     return *m_kernel_unit_length_y;
 }

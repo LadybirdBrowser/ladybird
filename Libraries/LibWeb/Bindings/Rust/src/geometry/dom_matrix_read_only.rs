@@ -278,11 +278,11 @@ impl DOMMatrixReadOnly {
         self.is_2d.get()
     }
 
-    pub(super) fn set_matrix(&self, matrix: Matrix4) {
+    pub(crate) fn set_matrix(&self, matrix: Matrix4) {
         self.matrix.set(matrix);
     }
 
-    pub(super) fn set_is_2d(&self, is_2d: bool) {
+    pub(crate) fn set_is_2d(&self, is_2d: bool) {
         self.is_2d.set(is_2d);
     }
 
@@ -763,7 +763,7 @@ impl DOMMatrixReadOnly {
     }
 
     /// https://drafts.fxtf.org/geometry/#dom-dommatrix-multiplyself, from step 2 on.
-    pub(super) fn multiply_self_steps(&self, other_object: &DOMMatrixReadOnly) {
+    pub(crate) fn multiply_self_steps(&self, other_object: &DOMMatrixReadOnly) {
         // 2. The otherObject matrix gets post-multiplied to the current matrix.
         self.matrix.set(self.matrix.get().multiplied(other_object.matrix.get()));
 

@@ -9,7 +9,6 @@
 #include <LibWeb/SVG/SVGAnimatedNumberList.h>
 #include <LibWeb/SVG/SVGAnimatedString.h>
 #include <LibWeb/SVG/SVGFEColorMatrixElement.h>
-#include <LibWeb/SVG/SVGNumber.h>
 
 namespace Web::SVG {
 

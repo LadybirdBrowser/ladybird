@@ -643,8 +643,6 @@ set(SOURCES
     SVG/SVGMarkerElement.cpp
     SVG/SVGMaskElement.cpp
     SVG/SVGMPathElement.cpp
-    SVG/SVGNumber.cpp
-    SVG/SVGNumberList.cpp
     SVG/SVGPatternElement.cpp
     SVG/SVGPointList.cpp
     SVG/SVGPolygonElement.cpp
@@ -664,8 +662,6 @@ set(SOURCES
     SVG/SVGTextPathElement.cpp
     SVG/SVGTextPositioningElement.cpp
     SVG/SVGTitleElement.cpp
-    SVG/SVGTransform.cpp
-    SVG/SVGTransformList.cpp
     SVG/SVGTSpanElement.cpp
     SVG/SVGUseElement.cpp
     SVG/SVGViewElement.cpp

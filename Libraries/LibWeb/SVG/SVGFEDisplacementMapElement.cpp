@@ -47,7 +47,7 @@ GC::Ref<SVGAnimatedString> SVGFEDisplacementMapElement::in2()
 GC::Ref<SVGAnimatedNumber> SVGFEDisplacementMapElement::scale()
 {
     if (!m_scale)
-        m_scale = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::scale, OptionalNone {}, OptionalNone {} }, 0.f);
+        m_scale = SVGAnimatedNumber::create(*this, AttributeNames::scale, 0.f);
 
     return *m_scale;
 }

@@ -8,8 +8,6 @@
 #include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGAnimatedEnumeration.h>
 #include <LibWeb/SVG/SVGFEConvolveMatrixElement.h>
-#include <LibWeb/SVG/SVGNumber.h>
-#include <LibWeb/SVG/SVGNumberList.h>
 
 namespace Web::SVG {
 
@@ -81,7 +79,7 @@ GC::Ref<SVGAnimatedNumberList> SVGFEConvolveMatrixElement::kernel_matrix()
 GC::Ref<SVGAnimatedNumber> SVGFEConvolveMatrixElement::divisor()
 {
     if (!m_divisor)
-        m_divisor = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::divisor, OptionalNone {}, OptionalNone {} }, 1.f);
+        m_divisor = SVGAnimatedNumber::create(*this, AttributeNames::divisor, 1.f);
     return *m_divisor;
 }
 
@@ -89,7 +87,7 @@ GC::Ref<SVGAnimatedNumber> SVGFEConvolveMatrixElement::divisor()
 GC::Ref<SVGAnimatedNumber> SVGFEConvolveMatrixElement::bias()
 {
     if (!m_bias)
-        m_bias = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::bias, OptionalNone {}, OptionalNone {} }, 0.f);
+        m_bias = SVGAnimatedNumber::create(*this, AttributeNames::bias, 0.f);
     return *m_bias;
 }
 
@@ -124,7 +122,7 @@ GC::Ref<SVGAnimatedEnumeration> SVGFEConvolveMatrixElement::edge_mode()
 GC::Ref<SVGAnimatedNumber> SVGFEConvolveMatrixElement::kernel_unit_length_x()
 {
     if (!m_kernel_unit_length_x)
-        m_kernel_unit_length_x = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::kernelUnitLength, OptionalNone {}, OptionalNone {} }, 0.f,
+        m_kernel_unit_length_x = SVGAnimatedNumber::create(*this, AttributeNames::kernelUnitLength, 0.f,
             SVGAnimatedNumber::SupportsSecondValue::Yes, SVGAnimatedNumber::ValueRepresented::First);
     return *m_kernel_unit_length_x;
 }
@@ -133,7 +131,7 @@ GC::Ref<SVGAnimatedNumber> SVGFEConvolveMatrixElement::kernel_unit_length_x()
 GC::Ref<SVGAnimatedNumber> SVGFEConvolveMatrixElement::kernel_unit_length_y()
 {
     if (!m_kernel_unit_length_y)
-        m_kernel_unit_length_y = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::kernelUnitLength, OptionalNone {}, OptionalNone {} }, 0.f,
+        m_kernel_unit_length_y = SVGAnimatedNumber::create(*this, AttributeNames::kernelUnitLength, 0.f,
             SVGAnimatedNumber::SupportsSecondValue::Yes, SVGAnimatedNumber::ValueRepresented::Second);
     return *m_kernel_unit_length_y;
 }

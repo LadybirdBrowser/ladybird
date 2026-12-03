@@ -6,38 +6,27 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/SVG/SVGNumberList.h>
+#include <AK/Utf16FlyString.h>
+#include <AK/Vector.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Bindings/SVGAnimatedNumberList.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::SVG {
 
-// https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedNumber
-class SVGAnimatedNumberList final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(SVGAnimatedNumberList, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(SVGAnimatedNumberList);
+// https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedNumberList
+// SVGAnimatedNumberList is implemented in Bindings/Rust/src/svg/svg_animated_number_list.rs.
+class SVGAnimatedNumberList final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(SVGAnimatedNumberList, svg_animated_number_list)
 
 public:
-    static constexpr size_t base_val_offset() { return offsetof(SVGAnimatedNumberList, m_base_val); }
-    static constexpr size_t anim_val_offset() { return offsetof(SVGAnimatedNumberList, m_anim_val); }
-    [[nodiscard]] static GC::Ref<SVGAnimatedNumberList> create(GC::Ref<SVGElement>, Utf16FlyString reflected_attribute);
-    virtual ~SVGAnimatedNumberList() override = default;
-
-    // https://www.w3.org/TR/SVG2/types.html#__svg__SVGAnimatedLengthList__baseVal
-    GC::Ref<SVGNumberList> base_val() const { return m_base_val; }
-
-    // https://www.w3.org/TR/SVG2/types.html#__svg__SVGAnimatedLengthList__animVal
-    GC::Ref<SVGNumberList> anim_val() const { return m_anim_val; }
+    [[nodiscard]] static GC::Ref<SVGAnimatedNumberList> create(SVGElement&, Utf16FlyString const& reflected_attribute);
 
     // https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues
     void synchronize();
 
-private:
-    SVGAnimatedNumberList(GC::Ref<SVGNumberList> base_val, GC::Ref<SVGNumberList> anim_val);
-
-    virtual void visit_edges(Visitor&) override;
-
-    GC::Ref<SVGNumberList> m_base_val;
-    GC::Ref<SVGNumberList> m_anim_val;
+    // The values of the numbers of baseVal.
+    Vector<float> base_val_values() const;
 };
 
 }

@@ -19,7 +19,6 @@
 #include <LibWeb/SVG/FragmentIdentifier.h>
 #include <LibWeb/SVG/SMILTimeContainer.h>
 #include <LibWeb/SVG/SVGAnimatedRect.h>
-#include <LibWeb/SVG/SVGNumber.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/SVG/SVGViewElement.h>
 #include <LibWeb/Selection/Selection.h>
@@ -398,63 +397,10 @@ void SVGSVGElement::set_current_time(float seconds)
     m_time_container->record_time_to_seek_to_once_begun_in_milliseconds(milliseconds);
 }
 
-// https://w3c.github.io/svgwg/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGNumber
-GC::Ref<SVGNumber> SVGSVGElement::create_svg_number() const
-{
-    return SVGNumber::create(0, SVGNumber::ReadOnly::No);
-}
-
-// https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGAngle
-GC::Ref<SVGAngle> SVGSVGElement::create_svg_angle() const
-{
-    // A new, detached SVGAngle object whose value is the unitless <number> 0.
-    return SVGAngle::create_detached();
-}
-
 GC::Ref<SVGLength> SVGSVGElement::create_svg_length() const
 {
     // A new, detached SVGLength object whose value is the unitless <number> 0.
     return SVGLength::create_detached(document().relevant_settings_object().realm(), SVGLengthValue::number(0), SVGLength::ReadOnly::No);
-}
-
-GC::Ref<Geometry::DOMPoint> SVGSVGElement::create_svg_point() const
-{
-    // A new, detached DOMPoint object whose coordinates are all 0.
-    return Geometry::DOMPoint::create();
-}
-
-GC::Ref<Geometry::DOMMatrix> SVGSVGElement::create_svg_matrix() const
-{
-    // A new, detached DOMMatrix object representing the identity matrix.
-    return Geometry::DOMMatrix::create();
-}
-
-GC::Ref<Geometry::DOMRect> SVGSVGElement::create_svg_rect() const
-{
-    // A new, DOMRect object whose x, y, width and height are all 0.
-    return Geometry::DOMRect::create(0, 0, 0, 0);
-}
-
-GC::Ref<SVGTransform> SVGSVGElement::create_svg_transform() const
-{
-    // A new, detached SVGTransform object whose value is matrix(1, 0, 0, 1, 0, 0).
-    return SVGTransform::create();
-}
-
-// https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGTransformFromMatrix
-WebIDL::ExceptionOr<GC::Ref<SVGTransform>> SVGSVGElement::create_svg_transform_from_matrix(Bindings::DOMMatrix2DInit const& matrix) const
-{
-    // Its behavior is the same as the createSVGTransformFromMatrix method on SVGTransformList.
-    // https://svgwg.org/svg2-draft/coords.html#__svg__SVGTransformList__createSVGTransformFromMatrix
-    // 1. Let transform be a newly created SVGTransform object that is detached.
-    auto transform = SVGTransform::create();
-
-    // 2. Follow the steps that would be run if the setMatrix method on transform were called, passing matrix as its
-    //    argument.
-    TRY(transform->set_matrix(matrix));
-
-    // 3. Return transform.
-    return transform;
 }
 
 // https://www.w3.org/TR/SVG2/coords.html#SizingSVGInCSS

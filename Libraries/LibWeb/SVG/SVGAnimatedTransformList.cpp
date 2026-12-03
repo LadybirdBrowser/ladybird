@@ -4,41 +4,26 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/SVG/SVGAnimatedTransformList.h>
+#include <LibWeb/SVG/SVGElement.h>
 
 namespace Web::SVG {
 
-GC_DEFINE_ALLOCATOR(SVGAnimatedTransformList);
-
-// https://svgwg.org/svg2-draft/coords.html#InterfaceSVGAnimatedTransformList
-GC::Ref<SVGAnimatedTransformList> SVGAnimatedTransformList::create(GC::Ref<SVGElement> element, Utf16FlyString reflected_attribute)
-{
-    // On getting baseVal or animVal, an SVGTransformList object is returned that reflects the given presentation
-    // attribute.
-    // NB: List interface objects reflected through the animVal IDL attribute are always read only.
-    auto base_val = SVGTransformList::create(element, reflected_attribute, ReadOnlyList::No);
-    auto anim_val = SVGTransformList::create(element, move(reflected_attribute), ReadOnlyList::Yes);
-    return GC::Heap::the().allocate<SVGAnimatedTransformList>(base_val, anim_val);
+extern "C" {
+// Defined in Bindings/Rust/src/svg/svg_animated_transform_list.rs.
+SVGAnimatedTransformList* web_rust_svg_animated_transform_list_create(JSVM*, SVGElement*, size_t reflected_attribute);
+void web_rust_svg_animated_transform_list_synchronize(JSVM*, SVGAnimatedTransformList*);
 }
 
-SVGAnimatedTransformList::SVGAnimatedTransformList(GC::Ref<SVGTransformList> base_val, GC::Ref<SVGTransformList> anim_val)
-    : m_base_val(base_val)
-    , m_anim_val(anim_val)
+GC::Ref<SVGAnimatedTransformList> SVGAnimatedTransformList::create(SVGElement& element, Utf16FlyString const& reflected_attribute)
 {
-}
-
-void SVGAnimatedTransformList::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_base_val);
-    visitor.visit(m_anim_val);
+    return *web_rust_svg_animated_transform_list_create(JS::HostABI::vm_to_abi(JS::VM::the()), &element, reflected_attribute.to_utf16_string().into_raw());
 }
 
 void SVGAnimatedTransformList::synchronize()
 {
-    m_base_val->synchronize();
-    m_anim_val->synchronize();
+    web_rust_svg_animated_transform_list_synchronize(JS::HostABI::vm_to_abi(JS::VM::the()), this);
 }
 
 }

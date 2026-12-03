@@ -28,9 +28,6 @@ public:
 
     static Optional<Value> parse(Utf16View);
 
-    // A new, detached SVGAngle whose value is the unitless <number> 0.
-    [[nodiscard]] static GC::Ref<SVGAngle> create_detached();
-
     Utf16String value_as_string() const;
 };
 

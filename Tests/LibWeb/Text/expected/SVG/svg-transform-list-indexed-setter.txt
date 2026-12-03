@@ -2,4 +2,4 @@ baseVal === animVal: false
 initial length: 0
 transform type: 1
 new index: IndexSizeError: List index out of bounds
-wrong type: TypeError: Value must be an SVGTransform
+wrong type: TypeError: Not an object of type SVGTransform

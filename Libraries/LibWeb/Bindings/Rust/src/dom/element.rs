@@ -112,6 +112,12 @@ impl CppElement {
         }
     }
 
+    /// The value of the attribute whose qualified name is `name`, https://dom.spec.whatwg.org/#dom-element-getattribute
+    pub(crate) fn get_attribute(&self, name: &Utf16FlyString) -> Option<Utf16String> {
+        // SAFETY: The element is live, and this runs on the main thread.
+        unsafe { attributes::element_get_attribute_by_fly_name(self.cell(), name) }
+    }
+
     /// https://dom.spec.whatwg.org/#concept-element-attributes-get-value
     pub(crate) fn attribute(&self, name: &str) -> Option<Utf16String> {
         // SAFETY: The element is live, and this runs on the main thread.

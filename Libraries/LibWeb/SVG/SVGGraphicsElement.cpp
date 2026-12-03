@@ -70,7 +70,7 @@ void SVGGraphicsElement::attribute_changed(Utf16FlyString const& name, Optional<
 }
 
 // https://svgwg.org/svg2-draft/struct.html#ConditionalProcessingRequiredExtensionsAttribute
-static bool required_extensions_evaluate_to_true(Utf16View value)
+static bool required_extensions_evaluate_to_true(Utf16String const& value)
 {
     // The value is a list of URL references which identify the required extensions, with the individual values
     // separated by white space. Determines whether all of the named extensions are supported by the user agent. If all
@@ -90,7 +90,7 @@ static bool required_extensions_evaluate_to_true(Utf16View value)
 }
 
 // https://svgwg.org/svg2-draft/struct.html#ConditionalProcessingSystemLanguageAttribute
-static bool system_language_evaluates_to_true(Utf16View value)
+static bool system_language_evaluates_to_true(Utf16String const& value)
 {
     // If a null string or empty string value is given to attribute ‘systemLanguage’, the attribute evaluates to
     // "false".

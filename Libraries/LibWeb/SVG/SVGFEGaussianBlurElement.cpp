@@ -37,7 +37,7 @@ GC::Ref<SVGAnimatedString> SVGFEGaussianBlurElement::in1()
 GC::Ref<SVGAnimatedNumber> SVGFEGaussianBlurElement::std_deviation_x()
 {
     if (!m_std_deviation_x) {
-        m_std_deviation_x = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::stdDeviation, OptionalNone {}, OptionalNone {} }, 0.f,
+        m_std_deviation_x = SVGAnimatedNumber::create(*this, AttributeNames::stdDeviation, 0.f,
             SVGAnimatedNumber::SupportsSecondValue::Yes, SVGAnimatedNumber::ValueRepresented::First);
     }
     return *m_std_deviation_x;
@@ -47,7 +47,7 @@ GC::Ref<SVGAnimatedNumber> SVGFEGaussianBlurElement::std_deviation_x()
 GC::Ref<SVGAnimatedNumber> SVGFEGaussianBlurElement::std_deviation_y()
 {
     if (!m_std_deviation_y) {
-        m_std_deviation_y = SVGAnimatedNumber::create(*this, DOM::QualifiedName { AttributeNames::stdDeviation, OptionalNone {}, OptionalNone {} }, 0.f,
+        m_std_deviation_y = SVGAnimatedNumber::create(*this, AttributeNames::stdDeviation, 0.f,
             SVGAnimatedNumber::SupportsSecondValue::Yes, SVGAnimatedNumber::ValueRepresented::Second);
     }
     return *m_std_deviation_y;

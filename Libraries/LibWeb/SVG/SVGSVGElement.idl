@@ -16,14 +16,14 @@ interface SVGSVGElement : SVGGraphicsElement {
 
     undefined deselectAll();
 
-    [NewObject] SVGNumber createSVGNumber();
+    [NewObject, ImplementedIn=Rust] SVGNumber createSVGNumber();
     [NewObject] SVGLength createSVGLength();
-    [NewObject] SVGAngle createSVGAngle();
-    [NewObject] DOMPoint createSVGPoint();
-    [NewObject] DOMMatrix createSVGMatrix();
-    [NewObject] DOMRect createSVGRect();
-    [NewObject] SVGTransform createSVGTransform();
-    [NewObject] SVGTransform createSVGTransformFromMatrix(optional DOMMatrix2DInit matrix = {});
+    [NewObject, ImplementedIn=Rust] SVGAngle createSVGAngle();
+    [NewObject, ImplementedIn=Rust] DOMPoint createSVGPoint();
+    [NewObject, ImplementedIn=Rust] DOMMatrix createSVGMatrix();
+    [NewObject, ImplementedIn=Rust] DOMRect createSVGRect();
+    [NewObject, ImplementedIn=Rust] SVGTransform createSVGTransform();
+    [NewObject, ImplementedIn=Rust] SVGTransform createSVGTransformFromMatrix(optional DOMMatrix2DInit matrix = {});
 
     Element? getElementById(DOMString elementId);
 
