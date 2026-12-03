@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::marker::MarkerVertex;
+use super::marker::{MarkerVertex, SegmentDirection, bisecting_direction, line_direction, orient_subpath};
 use super::parser::Input;
 use super::path_data::{self, PathInstruction};
 use crate::css::css_tokenizer::TokenizerInput;
@@ -351,11 +351,43 @@ impl ParsedPath {
         let has_vertex =
             |&(command, start, end): &_| !matches!(command, PathInstruction::EllipticalArc { .. }) || start != end;
         let mut vertices = Vec::with_capacity(self.instructions.len());
-        vertices.extend(
-            self.resolved_instructions()
-                .filter(has_vertex)
-                .map(|(_, _, end)| MarkerVertex::unoriented(float_point(end))),
-        );
+        let mut segments = Vec::new();
+        let mut previous_closepath_direction = None;
+        let mut commands = self.resolved_instructions().filter(has_vertex).peekable();
+        while commands.peek().is_some() {
+            let move_to = commands.next_if(|(command, ..)| matches!(command, PathInstruction::MoveTo { .. }));
+            if let Some((_, _, end)) = move_to {
+                vertices.push(MarkerVertex::unoriented(float_point(end)));
+            }
+            let first = vertices.len() - 1;
+            let closed = loop {
+                let Some((command, start, end)) =
+                    commands.next_if(|(command, ..)| !matches!(command, PathInstruction::MoveTo { .. }))
+                else {
+                    break false;
+                };
+                let end = float_point(end);
+                vertices.push(MarkerVertex::unoriented(end));
+                segments.push(line_direction(float_point(start), end).map(SegmentDirection::uniform));
+                if matches!(command, PathInstruction::ClosePath) {
+                    break true;
+                }
+            };
+            let directions = orient_subpath(&mut vertices[first..], &segments, closed);
+            // https://www.w3.org/TR/SVG11/painting.html#OrientAttribute
+            // When a 'closepath' command is followed by a command other than a 'moveto' command, then the orientation
+            // of the marker corresponding to the 'closepath' command is calculated assuming that:
+            // * the path segment going into the vertex is the path segment corresponding to the closepath
+            // * the path segment coming out of the vertex is the first path segment of the subsequent subpath
+            if let Some(incoming) = previous_closepath_direction
+                && move_to.is_none()
+            {
+                let outgoing = directions.start;
+                vertices[first].direction = bisecting_direction(incoming, outgoing);
+            }
+            previous_closepath_direction = closed.then_some(directions.end);
+            segments.clear();
+        }
         vertices
     }
 
