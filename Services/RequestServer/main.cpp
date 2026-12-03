@@ -12,12 +12,15 @@
 #include <LibCore/ArgsParser.h>
 #include <LibCore/CrashHandler.h>
 #include <LibCore/InheritedHandles.h>
+#include <LibCore/MimeData.h>
 #include <LibCore/Platform/TaskRole.h>
 #include <LibCore/Platform/ThreadQoS.h>
 #include <LibCore/Process.h>
 #include <LibCore/System.h>
 #include <LibMain/Main.h>
 #include <RequestServer/Sandbox.h>
+
+#include <curl/curl.h>
 
 struct RequestServerBytes {
     u8 const* data { nullptr };
@@ -33,6 +36,11 @@ struct RequestServerOptions {
     RequestServerBytes cache_path;
     RequestServerBytes stats_log_directory;
     bool is_test_mode { false };
+    // Whether libcurl wakes every transfer that waits for a connection once one can take more of them.
+    bool curl_wakes_all_pending_transfers { false };
+
+    // Guesses the MIME type of a file from its name. The bytes that it returns live as long as the process.
+    RequestServerBytes (*guess_mime_type)(RequestServerBytes path) { nullptr };
 
     // Confines the process, once the service knows which files it answers requests from and where its disk cache is.
     // The service calls this before it starts any thread. Returns whether the process is confined.
@@ -45,6 +53,11 @@ extern "C" int request_server_run(RequestServerOptions const*);
 static RequestServerBytes to_ffi(StringView string)
 {
     return { reinterpret_cast<u8 const*>(string.characters_without_null_termination()), string.length() };
+}
+
+static RequestServerBytes guess_mime_type(RequestServerBytes path)
+{
+    return to_ffi(Core::guess_mime_type_based_on_filename({ path.data, path.length }));
 }
 
 namespace {
@@ -143,6 +156,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         .cache_path = to_ffi(cache_path),
         .stats_log_directory = to_ffi(stats_log_directory),
         .is_test_mode = enable_test_mode,
+#ifdef LIBCURL_WAKES_ALL_PENDING_TRANSFERS
+        .curl_wakes_all_pending_transfers = true,
+#endif
+        .guess_mime_type = guess_mime_type,
         .apply_sandbox = apply_sandbox,
         .sandbox_context = &sandbox_context,
     };
