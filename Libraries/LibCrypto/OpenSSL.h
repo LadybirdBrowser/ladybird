@@ -85,21 +85,6 @@ class OpenSSL_X509 {
     OPENSSL_WRAPPER_CLASS(OpenSSL_X509, X509, X509);
 };
 
-class OpenSSL_PKEY {
-    OPENSSL_WRAPPER_CLASS(OpenSSL_PKEY, EVP_PKEY, EVP_PKEY);
-};
-
-class OpenSSL_PKEY_CTX {
-    OPENSSL_WRAPPER_CLASS(OpenSSL_PKEY_CTX, EVP_PKEY_CTX, EVP_PKEY_CTX);
-};
-
-class OpenSSL_MD_CTX {
-    OPENSSL_WRAPPER_CLASS(OpenSSL_MD_CTX, EVP_MD_CTX, EVP_MD_CTX);
-
-public:
-    static ErrorOr<OpenSSL_MD_CTX> create();
-};
-
 #undef OPENSSL_WRAPPER_CLASS
 
 // OpenSSL keeps generators of random numbers of its own, which it seeds when it is first asked for a number, and again
