@@ -4,10 +4,21 @@ version = "0.1.0"
 edition = "2024"
 
 [lib]
-crate-type = ["rlib"]
+crate-type = ["rlib", "staticlib"]
 
 [dependencies]
 ak = { path = "../../../AK/Rust" }
+ladybird_allocator = { path = "../../RustAllocator", optional = true }
+rustc-demangle = { version = "0.1", optional = true }
+
+[features]
+default = []
+allocator = ["dep:ladybird_allocator"]
+# The extern "C" interface of the crate, for LibHTTP's copy of it alone.
+cpp = ["dep:rustc-demangle"]
+
+[build-dependencies]
+cbindgen = "0.29"
 
 [lints]
 workspace = true
