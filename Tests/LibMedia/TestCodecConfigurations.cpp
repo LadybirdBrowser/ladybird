@@ -479,6 +479,20 @@ TEST_CASE(aac_elementary_stream_descriptor_omits_an_empty_configuration_record)
     EXPECT_EQ(descriptor.span(), expected.span());
 }
 
+TEST_CASE(vp9_chroma_subsampling_field_has_a_value_for_each_layout_but_4_4_0)
+{
+    using Media::Codecs::VP9;
+    for (auto layout : { Media::Subsampling::yuv420(), Media::Subsampling::yuv422(), Media::Subsampling::yuv444() }) {
+        auto value = VP9::chroma_subsampling_of(layout);
+        EXPECT(value.has_value());
+        if (value.has_value())
+            EXPECT(VP9::subsampling_of(value.value()) == layout);
+    }
+    EXPECT(VP9::chroma_subsampling_of(Media::Subsampling::yuv422()) == VP9::ChromaSubsampling::Subsampled422);
+    EXPECT(VP9::subsampling_of(VP9::ChromaSubsampling::Vertical420) == Media::Subsampling::yuv420());
+    EXPECT(!VP9::chroma_subsampling_of(Media::Subsampling { false, true }).has_value());
+}
+
 TEST_CASE(vp9_frame_header_reads_a_keyframe_format)
 {
     // The head of vp9_in_webm.webm's keyframe, whose color space field is unknown.

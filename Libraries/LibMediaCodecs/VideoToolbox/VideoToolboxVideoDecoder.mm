@@ -126,15 +126,14 @@ CMVideoCodecType codec_type_from_codec_id(CodecID codec_id)
 Array<u8, 12> vp9_configuration_record(u8 profile, u8 bit_depth, Codecs::VP9::ColorParameters const& color_parameters)
 {
     auto const& cicp = color_parameters.cicp;
-    auto subsampling = color_parameters.subsampling;
-    u8 chroma_subsampling = subsampling.x() && subsampling.y() ? 1 : 3;
+    auto chroma_subsampling = Codecs::VP9::chroma_subsampling_of(color_parameters.subsampling).value_or(Codecs::VP9::ChromaSubsampling::Colocated420);
     u8 full_range = cicp.video_full_range_flag() == VideoFullRangeFlag::Full ? 1 : 0;
 
     return Array<u8, 12> {
         1, 0, 0, 0,
         profile,
         0,
-        static_cast<u8>((bit_depth << 4) | (chroma_subsampling << 1) | full_range),
+        static_cast<u8>((bit_depth << 4) | (to_underlying(chroma_subsampling) << 1) | full_range),
         static_cast<u8>(to_underlying(cicp.color_primaries())),
         static_cast<u8>(to_underlying(cicp.transfer_characteristics())),
         static_cast<u8>(to_underlying(cicp.matrix_coefficients())),
