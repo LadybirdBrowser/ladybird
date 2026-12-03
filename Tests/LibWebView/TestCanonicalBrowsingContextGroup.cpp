@@ -7,6 +7,8 @@
 #include <AK/ScopeGuard.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/HTML/NavigationPopulationRequest.h>
+#include <LibWebCommon/HTML/SerializationRecords.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
 #include <LibWebView/CanonicalDocument.h>
@@ -20,10 +22,9 @@ static NonnullRefPtr<WebView::CanonicalSessionHistoryEntry> initial_history_entr
     return MUST(WebView::CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_initial_session_history_entry_descriptor({}, {}, {})));
 }
 
-// A navigation whose steps are checking if unloading is canceled, in no page.
-static WebView::CanonicalNavigation::Start navigation_for_testing(Utf16String navigation_id, u64 sequence_number = 0, RefPtr<WebView::CanonicalSessionHistoryEntry> history_entry = {})
+static Web::HTML::NavigationStartRequest start_request_for_testing(Utf16String const& navigation_id)
 {
-    Web::HTML::NavigationStartRequest start_request {
+    return {
         .navigable_id = {},
         .url = URL::about_blank(),
         .document_resource = {},
@@ -38,18 +39,18 @@ static WebView::CanonicalNavigation::Start navigation_for_testing(Utf16String na
         .history_handling = Web::HTML::HistoryHandlingBehavior::Push,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
         .navigation_id = navigation_id,
-        .classic_history_api_state = {},
-        .navigation_api_state = {},
-        .navigation_api_key = {},
-        .navigation_api_id = {},
-        .directive_state_id = {},
         .directive_state_value = {},
     };
+}
+
+// A navigation whose steps are checking if unloading is canceled, in no page.
+static WebView::CanonicalNavigation::Start navigation_for_testing(Utf16String navigation_id, u64 sequence_number = 0, RefPtr<WebView::CanonicalSessionHistoryEntry> history_entry = {})
+{
     return {
         .url = URL::about_blank(),
         .navigation_id = navigation_id,
         .sequence_number = sequence_number,
-        .state = WebView::CanonicalNavigation::CheckingIfUnloadingIsCanceled { move(start_request), {} },
+        .state = WebView::CanonicalNavigation::CheckingIfUnloadingIsCanceled { start_request_for_testing(navigation_id), {} },
         .history_entry = move(history_entry),
     };
 }
@@ -57,6 +58,22 @@ static WebView::CanonicalNavigation::Start navigation_for_testing(Utf16String na
 static URL::Origin origin_for(StringView url)
 {
     return URL::Parser::basic_parse(url).value().origin();
+}
+
+TEST_CASE(a_navigations_history_entry_starts_with_default_state_and_its_own_key_and_id)
+{
+    auto first = Web::HTML::create_navigation_population_request(start_request_for_testing("navigation"_utf16), { 1, 1 });
+    auto second = Web::HTML::create_navigation_population_request(start_request_for_testing("navigation"_utf16), { 1, 2 });
+    for (auto const* request : { &first, &second }) {
+        auto const& entry = request->history_entry;
+        EXPECT(entry.classic_history_api_state == Web::HTML::storage_serialization_record_for_null());
+        EXPECT(entry.navigation_api_state == Web::HTML::storage_serialization_record_for_undefined());
+        EXPECT(entry.directive_state_id == entry.document_state.id);
+        EXPECT(!entry.navigation_api_key.is_empty());
+        EXPECT_NE(entry.navigation_api_key, entry.navigation_api_id);
+    }
+    EXPECT_NE(first.history_entry.navigation_api_key, second.history_entry.navigation_api_key);
+    EXPECT_NE(first.history_entry.navigation_api_id, second.history_entry.navigation_api_id);
 }
 
 TEST_CASE(top_level_browsing_context_is_alone_in_a_new_group)
