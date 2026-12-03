@@ -14,5 +14,8 @@ pub(crate) mod keyboard_event;
 pub(crate) mod mouse_event;
 pub(crate) mod pointer_event;
 pub(crate) mod text_event;
+pub(crate) mod touch;
+pub(crate) mod touch_event;
+pub(crate) mod touch_list;
 pub(crate) mod ui_event;
 pub(crate) mod wheel_event;

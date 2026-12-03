@@ -702,8 +702,6 @@ set(SOURCES
     UIEvents/PointerTypes.cpp
     UIEvents/TextEvent.cpp
     UIEvents/Touch.cpp
-    UIEvents/TouchEvent.cpp
-    UIEvents/TouchList.cpp
     UIEvents/UIEvent.cpp
     ViewTransition/ViewTransition.cpp
     WebLocks/AbstractOperations.cpp

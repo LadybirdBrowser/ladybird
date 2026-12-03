@@ -5,7 +5,6 @@
  */
 
 #include <AK/TemporaryChange.h>
-#include <LibWeb/Bindings/InputEvent.h>
 #include <LibWeb/DOM/CharacterData.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Node.h>
@@ -233,11 +232,10 @@ static SelectionSnapshot capture_selection(DOM::Node& editing_host)
 static void dispatch_history_input_event(DOM::Document& document, GC::Ref<DOM::Node> editing_host, Utf16FlyString const& input_type)
 {
     (void)document;
-    Bindings::InputEventInit event_init {};
-    event_init.bubbles = true;
+    UIEvents::InputEventOptions event_init;
     event_init.input_type = input_type;
 
-    auto event = UIEvents::InputEvent::create_from_platform_event(HTML::EventNames::input, event_init);
+    auto event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, event_init);
     editing_host->dispatch_event(event);
 }
 
@@ -500,11 +498,10 @@ EventResult perform_history_action(DOM::Document& document, HistoryAction action
 
     auto const& input_type = action == HistoryAction::Undo ? UIEvents::InputTypes::historyUndo : UIEvents::InputTypes::historyRedo;
 
-    Bindings::InputEventInit event_init {};
-    event_init.bubbles = true;
+    UIEvents::InputEventOptions event_init;
     event_init.cancelable = true;
     event_init.input_type = input_type;
-    auto event = UIEvents::InputEvent::create_from_platform_event(UIEvents::EventNames::beforeinput, event_init);
+    auto event = UIEvents::create_input_event_from_platform_event(UIEvents::EventNames::beforeinput, event_init);
     if (!step->editing_host()->dispatch_event(event))
         return EventResult::Handled;
 

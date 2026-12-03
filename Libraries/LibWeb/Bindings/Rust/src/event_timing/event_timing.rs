@@ -18,7 +18,7 @@ use crate::event_timing::event_counts::EventCounts;
 use crate::event_timing::performance_event_timing::PerformanceEventTiming;
 use crate::performance_timeline::performance_entry::AnyPerformanceEntry;
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
-use crate::ui_events::input_event::CppInputEvent;
+use crate::ui_events::input_event::InputEvent;
 use crate::ui_events::keyboard_event::KeyboardEvent;
 use crate::ui_events::mouse_event::is_mouse_event;
 use crate::ui_events::pointer_event::{MOUSE_POINTER_ID, PointerEvent};
@@ -267,12 +267,12 @@ fn compute_interaction_id(vm: &Vm, event: &CppEvent, window: &CppWindow) -> u64 
         // 1. If event is not an instance of InputEvent, return 0.
         // NOTE: This check is done to exclude Events for which the type is input but that are not about modified text
         //       content.
-        let Some(input_event) = CppInputEvent::from_event(event) else {
+        let Some(input_event) = InputEvent::of_event(event) else {
             return 0;
         };
 
         // 2. If event's isComposing attribute value is false, return 0.
-        if !input_event.is_composing() {
+        if !input_event.is_composing_value() {
             return 0;
         }
 

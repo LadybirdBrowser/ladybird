@@ -1,5 +1,5 @@
 // https://w3c.github.io/touch-events/#touch-interface
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface Touch {
     constructor(TouchInit touchInitDict);
     readonly attribute long identifier;

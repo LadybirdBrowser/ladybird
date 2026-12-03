@@ -140,10 +140,8 @@ void HTMLTextAreaElement::clear_algorithm()
 
     // Unlike their associated reset algorithms, changes made to form controls as part of these algorithms do count as
     // changes caused by the user (and thus, e.g. do cause input events to fire).
-    UIEvents::InputEventInit input_event_init;
-    input_event_init.bubbles = true;
-    input_event_init.composed = true;
-    auto input_event = UIEvents::InputEvent::create_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+    UIEvents::InputEventOptions input_event_init;
+    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
     dispatch_event(input_event);
 }
 
@@ -460,14 +458,12 @@ void HTMLTextAreaElement::did_edit_text_node(Utf16FlyString const& input_type, O
     // Any time the user causes the element's raw value to change, the user agent must queue an element task on the user
     // interaction task source given the textarea element to fire an event named input at the textarea element, with the
     // bubbles and composed attributes initialized to true.
-    UIEvents::InputEventInit input_event_init;
-    input_event_init.bubbles = true;
-    input_event_init.composed = true;
+    UIEvents::InputEventOptions input_event_init;
     input_event_init.input_type = input_type;
     input_event_init.data = data;
     // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
     input_event_init.is_composing = document().is_input_method_composing();
-    auto input_event = UIEvents::InputEvent::create_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
     dispatch_event(input_event);
 
     update_placeholder_visibility();

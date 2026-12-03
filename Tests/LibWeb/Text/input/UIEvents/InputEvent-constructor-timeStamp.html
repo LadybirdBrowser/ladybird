@@ -1,0 +1,10 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+test(() => {
+    const before = performance.now();
+    const event = new InputEvent("input");
+    const after = performance.now();
+    println(`timeStamp within construction: ${event.timeStamp >= before && event.timeStamp <= after}`);
+});
+</script>

@@ -1,0 +1,16 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+test(() => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = host.attachShadow({mode:"closed"});
+    const target = document.createElement("div");
+    root.append(target);
+    const touch = new Touch({identifier:1,target});
+    const event = new TouchEvent("touchstart", {bubbles:true, touches:[touch], targetTouches:[touch], changedTouches:[touch]});
+    target.dispatchEvent(event);
+    println(`target: ${event.target}`);
+    println(`touch target: ${event.touches[0].target === target}, ${event.changedTouches[0] === touch}`);
+});
+</script>

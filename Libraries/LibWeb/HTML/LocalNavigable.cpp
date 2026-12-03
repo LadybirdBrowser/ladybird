@@ -39,6 +39,7 @@
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/Range.h>
+#include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/ClipboardSerializer.h>
 #include <LibWeb/Editing/EditingHistory.h>
@@ -5175,9 +5176,7 @@ static bool input_method_target_is_still(DOM::Document& document, InputEventsTar
 // only the matching input event.
 static void dispatch_composition_beforeinput(DOM::Document& document, Utf16View text)
 {
-    UIEvents::InputEventInit input_event_init {};
-    input_event_init.bubbles = true;
-    input_event_init.composed = true;
+    UIEvents::InputEventOptions input_event_init;
     input_event_init.input_type = UIEvents::InputTypes::insertCompositionText;
     input_event_init.data = Utf16String::from_utf16(text);
     // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
@@ -5192,7 +5191,7 @@ static void dispatch_composition_beforeinput(DOM::Document& document, Utf16View 
         if (auto range = selection->range())
             target_ranges.append(GC::Heap::the().allocate<DOM::StaticRange>(range->start_container(), range->start_offset(), range->end_container(), range->end_offset()));
     }
-    auto beforeinput = UIEvents::InputEvent::create_from_platform_event(UIEvents::EventNames::beforeinput, input_event_init, target_ranges, HighResolutionTime::current_high_resolution_time(relevant_global_object(document)));
+    auto beforeinput = UIEvents::create_input_event_from_platform_event(UIEvents::EventNames::beforeinput, input_event_init, target_ranges, HighResolutionTime::current_high_resolution_time(relevant_global_object(document)));
     // https://w3c.github.io/input-events/#event-order-during-composition
     // The beforeinput and input events:
     // - Are not cancellable
