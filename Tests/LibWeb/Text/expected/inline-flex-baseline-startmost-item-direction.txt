@@ -1,0 +1,16 @@
+ltr row nowrap: spacer 0,0 flex 25,2
+ltr row wrap-reverse: spacer 0,8 flex 25,0
+ltr row-reverse nowrap: spacer 0,8 flex 25,0
+ltr row-reverse wrap-reverse: spacer 0,8 flex 25,0
+ltr column nowrap: spacer 0,0 flex 25,2
+ltr column wrap-reverse: spacer 0,0 flex 25,2
+ltr column-reverse nowrap: spacer 0,8 flex 25,0
+ltr column-reverse wrap-reverse: spacer 0,8 flex 25,0
+rtl row nowrap: spacer 0,0 flex 25,2
+rtl row wrap-reverse: spacer 0,8 flex 25,0
+rtl row-reverse nowrap: spacer 0,8 flex 25,0
+rtl row-reverse wrap-reverse: spacer 0,8 flex 25,0
+rtl column nowrap: spacer 0,0 flex 25,2
+rtl column wrap-reverse: spacer 0,0 flex 25,2
+rtl column-reverse nowrap: spacer 0,8 flex 25,0
+rtl column-reverse wrap-reverse: spacer 0,8 flex 25,0
