@@ -1891,7 +1891,7 @@ EventHandler::KeyboardScrollSnapshot EventHandler::keyboard_scroll_snapshot() co
 
     // Remember the entire composed path even when scrolling is blocked: removing a listener on it can make the
     // next snapshot eligible. These weak dependencies let mutations elsewhere avoid invalidating keyboard routing.
-    auto event = UIEvents::KeyboardEvent::create_from_platform_event(HTML::relevant_global_object(*document), UIEvents::EventNames::keydown, UIEvents::Key_Space, 0, ' ', false);
+    auto event = UIEvents::create_keyboard_event_from_platform_event(HTML::relevant_global_object(*document), UIEvents::EventNames::keydown, UIEvents::Key_Space, 0, ' ', false);
     DOM::EventTarget* event_target = focused_area.ptr();
     if (!event_target)
         event_target = document->body() ?: &document->root();
@@ -2197,7 +2197,7 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
     // AD-HOC: For web compat and for interop with other engines, we make an exception here for the Enter key. See:
     //         https://github.com/w3c/uievents/issues/183#issuecomment-448091687 and
     //         https://github.com/w3c/uievents/issues/266#issuecomment-1887917756
-    if ((UIEvents::KeyboardEvent::produces_keypress(code_point) && !should_ignore_keydown_event(code_point, modifiers, should_insert_text))
+    if ((UIEvents::produces_keypress(code_point) && !should_ignore_keydown_event(code_point, modifiers, should_insert_text))
         || is_enter_key_or_interoperable_enter_key_combo(key, modifiers)) {
         dispatch_result = fire_keyboard_event(UIEvents::EventNames::keypress, m_navigable, key, modifiers, code_point, repeat, {}, physical_key);
         if (dispatch_result != EventResult::Accepted)
@@ -3375,11 +3375,11 @@ EventResult EventHandler::handle_keyboard_activation(Utf16FlyString const& event
 
 // An input method's keydown has the keyCode 229 and is part of a composition, so a page's key handling leaves it alone.
 // https://w3c.github.io/uievents/#determine-keydown-keyup-keyCode
-static void set_input_method_key_code(UIEvents::KeyboardEvent& event, u32 key_code)
+static void set_input_method_key_code(DOM::Event& event, u32 key_code)
 {
-    event.set_key_code(key_code);
+    UIEvents::set_keyboard_event_key_code(event, key_code);
     if (key_code == 229)
-        event.set_is_composing(true);
+        UIEvents::set_keyboard_event_is_composing(event, true);
 }
 
 EventResult EventHandler::fire_keyboard_event(Utf16FlyString const& event_name, HTML::LocalNavigable& navigable, UIEvents::KeyCode key, u32 modifiers, u32 code_point, bool repeat, Optional<u32> key_code, UIEvents::KeyCode physical_key)
@@ -3402,7 +3402,7 @@ EventResult EventHandler::fire_keyboard_event(Utf16FlyString const& event_name, 
             }
         }
 
-        auto event = UIEvents::KeyboardEvent::create_from_platform_event(HTML::relevant_global_object(*document), event_name, key, modifiers, code_point, repeat, physical_key);
+        auto event = UIEvents::create_keyboard_event_from_platform_event(HTML::relevant_global_object(*document), event_name, key, modifiers, code_point, repeat, physical_key);
         if (key_code.has_value())
             set_input_method_key_code(*event, *key_code);
         auto cancelled = !focused_area->dispatch_event(event);
@@ -3410,7 +3410,7 @@ EventResult EventHandler::fire_keyboard_event(Utf16FlyString const& event_name, 
     }
 
     // FIXME: De-duplicate this. This is just to prevent wasting a KeyboardEvent allocation when recursing into an (i)frame.
-    auto event = UIEvents::KeyboardEvent::create_from_platform_event(HTML::relevant_global_object(*document), event_name, key, modifiers, code_point, repeat, physical_key);
+    auto event = UIEvents::create_keyboard_event_from_platform_event(HTML::relevant_global_object(*document), event_name, key, modifiers, code_point, repeat, physical_key);
     if (key_code.has_value())
         set_input_method_key_code(*event, *key_code);
 

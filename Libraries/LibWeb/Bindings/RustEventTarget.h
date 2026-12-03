@@ -52,6 +52,7 @@ class RustEventOwner {
 public:
     void set(InterfaceName, RustInterfaceCell&);
     RustInterfaceCell* get(InterfaceName) const;
+    RustInterfaceCell* cell() const { return m_cell.ptr(); }
     GC::Ref<JS::HostObject> create_wrapper(JS::Realm&) const;
     void visit_edges(GC::Cell::Visitor&);
 
@@ -82,6 +83,37 @@ private:
     virtual RustInterfaceCell* rust_event_owner(InterfaceName) const override;
 
     RustEventOwner m_owner;
+};
+
+// The UIEvent that an object of an interface implemented in Rust that inherits from UIEvent owns, whose wrappers are the
+// object's.
+class RustUIEvent final : public UIEvents::UIEvent {
+    WEB_NON_IDL_WRAPPABLE(RustUIEvent, UIEvents::UIEvent);
+    GC_DECLARE_ALLOCATOR(RustUIEvent);
+
+public:
+    // The which attribute of the owner, https://w3c.github.io/uievents/#dom-uievent-which
+    using Which = u32 (*)(RustInterfaceCell* owner);
+
+    static GC::Ref<RustUIEvent> create(Utf16FlyString const& type, UIEvents::UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
+
+    void set_owner(InterfaceName, RustInterfaceCell&, Which);
+
+    // For the init*Event() operations of its owner.
+    using DOM::Event::initialize_event;
+    void set_view(GC::Ptr<HTML::WindowProxy> view) { m_view = view; }
+
+private:
+    RustUIEvent(Utf16FlyString const& type, UIEvents::UIEventInit const&, HighResolutionTime::DOMHighResTimeStamp);
+
+    virtual u32 which() const override;
+    virtual bool is_owned_by_rust_interface_object() const override { return true; }
+    virtual GC::Ref<JS::HostObject> create_wrapper(JS::Realm&) override;
+    virtual void visit_edges(Visitor&) override;
+    virtual RustInterfaceCell* rust_event_owner(InterfaceName) const override;
+
+    RustEventOwner m_owner;
+    Which m_which { nullptr };
 };
 
 class RustMouseEvent final : public UIEvents::MouseEvent {

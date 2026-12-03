@@ -156,12 +156,6 @@ GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(JS::Realm& real
     return add_event_listener<UIEvents::MouseEvent>(realm, target, event_name, listen_once, handler);
 }
 
-template<CallableAs<bool, MediaControls&, UIEvents::KeyboardEvent const&> Handler>
-GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(JS::Realm& realm, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler handler)
-{
-    return add_event_listener<UIEvents::KeyboardEvent>(realm, target, event_name, ListenOnce::No, handler);
-}
-
 void MediaControls::remove_event_listeners()
 {
     for (auto const& [target, event_name, listener] : m_registered_event_listeners) {
@@ -464,7 +458,11 @@ void MediaControls::set_up_event_listeners()
     }
 
     // Keyboard handling
-    add_event_listener(realm, host, UIEvents::EventNames::keydown, [](MediaControls& self, UIEvents::KeyboardEvent const& event) {
+    add_event_listener<DOM::Event>(realm, host, UIEvents::EventNames::keydown, ListenOnce::No, [](MediaControls& self, DOM::Event& event) {
+        auto key_code = UIEvents::keyboard_event_key_code(event);
+        if (!key_code.has_value())
+            return false;
+
         VERIFY(self.m_media_element);
 
         if (!self.m_host->should_expose_user_interface())
@@ -473,7 +471,7 @@ void MediaControls::set_up_event_listeners()
         constexpr double arrow_time_step = 5.0;
         constexpr double arrow_volume_step = 0.1;
 
-        switch (event.key_code()) {
+        switch (*key_code) {
         case UIEvents::KeyCode::Key_Space:
             self.toggle_playback();
             break;
