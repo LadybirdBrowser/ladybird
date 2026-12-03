@@ -47,7 +47,8 @@ public:
     Optional<int> client_id_for(Optional<Utf16String> const& top_level_site) const;
     bool has_client(int client_id) const;
 
-    // Binds the process to the sites of a document, before it is told to host it.
+    // Binds the process to the sites of a document, before it is told to host it, with the grants that the document
+    // gives it.
     void bind_sites_of(CanonicalDocument const&);
 
     // Binds the process to every site that another process is bound to, as for a worker that process starts.
@@ -69,6 +70,11 @@ private:
     struct Site {
         Utf16String top_level_site;
         Optional<Utf16String> frame_site;
+        // NB: A process may make requests without a cross-site ancestor under the top-level site only if one of the
+        //     documents it hosts there has none, and same-site requests only if the site for cookies of one of them is
+        //     the top-level site. A grant binds the sites anew, so it is never taken back.
+        bool may_be_without_cross_site_ancestor { false };
+        bool may_be_same_site { false };
 
         bool operator==(Site const&) const = default;
     };

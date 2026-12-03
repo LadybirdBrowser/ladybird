@@ -220,7 +220,9 @@ ErrorOr<RequestServerClientConnection> RequestServerManager::connect_navigation_
 {
     auto instance = sites.has_value() ? TRY(instance_for_site(session, sites->top_level_site)) : TRY(browser_instance(session));
     auto connection = TRY(connect_new_client(*instance, session, RequestServer::SiteBinding::Bound));
-    if (sites.has_value() && !send_sync_to_helper<Messages::RequestServerControl::BindClientToSite>(instance->control_client(), connection.client_id, sites->top_level_site, sites->frame_site))
+    // NB: The UI process builds the network isolation keys and same-site contexts of its navigation requests itself, so
+    //     its navigation clients get every grant.
+    if (sites.has_value() && !send_sync_to_helper<Messages::RequestServerControl::BindClientToSite>(instance->control_client(), connection.client_id, sites->top_level_site, sites->frame_site, true, true))
         return Error::from_string_literal("Failed to bind a navigation client to its sites");
     instance->m_navigation_clients.set(connection.client_id, { sites.map([](auto const& sites) { return sites.top_level_site; }), performance_owner });
     return connection;

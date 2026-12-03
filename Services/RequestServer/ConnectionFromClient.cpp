@@ -251,11 +251,43 @@ void ConnectionFromClient::die()
         Core::EventLoop::current().quit(0);
 }
 
-void ConnectionFromClient::bind_to_site(Badge<ControlConnectionFromClient>, Utf16String const& top_level_site, Optional<Utf16String> const& frame_site)
+void ConnectionFromClient::bind_to_site(Badge<ControlConnectionFromClient>, Utf16String const& top_level_site, Optional<Utf16String> const& frame_site, bool may_be_without_cross_site_ancestor, bool may_be_same_site)
 {
     m_bound_top_level_sites.set(top_level_site);
     if (frame_site.has_value())
         m_bound_sites.set({ top_level_site, *frame_site });
+    if (may_be_without_cross_site_ancestor)
+        m_top_level_sites_without_cross_site_ancestor.set(top_level_site);
+    if (may_be_same_site)
+        m_top_level_sites_with_same_site_requests.set(top_level_site);
+}
+
+// A request without a cross-site ancestor uses the unpartitioned cookies of its top-level site, and a same-site request
+// gets its SameSite=Strict and SameSite=Lax cookies. So a client may not claim either on its own word. The UI process
+// grants them with the binding of a process that hosts, or is about to host, a document under the top-level site that
+// has no cross-site ancestor, or whose site for cookies is the top-level site:
+// - A top-level document, and a subframe whose ancestors are all of the top-level site, have both.
+// - A document of another site, or with an opaque origin, always has a cross-site ancestor, and so has every document
+//   below it. So has its process, unless it hosts another document that has none.
+// - A document of another site has a null site for cookies, and so has every document below it. A document sandboxed
+//   into an opaque origin keeps the site of its URL for this, so a sandboxed frame of the top-level site can make
+//   same-site requests with a cross-site ancestor.
+// - A top-level document with an opaque origin, such as one sandboxed by a CSP header, has no top-level site. Its
+//   requests carry no network isolation key, so they get no cookies at all.
+// - A worker is bound to the sites of its owner's process, grants included.
+// - Navigation requests come from the UI process, which grants its own navigation clients both.
+// A request that its client's bindings do not grant is made as one with a cross-site ancestor, or as a cross-site one
+// that navigates no top-level traversable.
+void ConnectionFromClient::restrict_to_the_grants_of_its_bindings(HTTP::NetworkIsolationKey& key, HTTP::Cookie::SameSiteContext& same_site_context) const
+{
+    if (m_site_binding == SiteBinding::Unrestricted)
+        return;
+    if (!m_top_level_sites_without_cross_site_ancestor.contains(key.top_level_site))
+        key.has_cross_site_ancestor = true;
+    if (!m_top_level_sites_with_same_site_requests.contains(key.top_level_site)) {
+        same_site_context.status = HTTP::Cookie::SameSiteStatus::CrossSite;
+        same_site_context.is_top_level_navigation = false;
+    }
 }
 
 // A bound client may use only the network isolation keys of the documents that the UI process has its process host, so a
@@ -346,6 +378,8 @@ void ConnectionFromClient::start_request(u64 request_id, ByteString method, URL:
         async_request_finished(request_id, 0, {}, Requests::NetworkError::Unknown);
         return;
     }
+    if (network_isolation_key.has_value())
+        restrict_to_the_grants_of_its_bindings(*network_isolation_key, same_site_context);
 
     if constexpr (REQUESTSERVER_WIRE_DEBUG) {
         auto now = MonotonicTime::now();
@@ -960,6 +994,8 @@ void ConnectionFromClient::websocket_connect(u64 websocket_id, URL::URL url, Opt
         fail_websocket(websocket_id, Requests::WebSocket::Error::CouldNotEstablishConnection);
         return;
     }
+    if (network_isolation_key.has_value())
+        restrict_to_the_grants_of_its_bindings(*network_isolation_key, same_site_context);
 
     // The handshake carries the user's cookies for the URL, which we retrieve from the UI process ourselves. The client
     // does not get to choose them.

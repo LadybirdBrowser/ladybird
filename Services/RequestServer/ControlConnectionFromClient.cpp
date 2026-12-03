@@ -143,11 +143,11 @@ Messages::RequestServerControl::ConnectNewClientsResponse ControlConnectionFromC
     return { move(handles), move(client_ids) };
 }
 
-void ControlConnectionFromClient::bind_client_to_site(int client_id, Utf16String top_level_site, Optional<Utf16String> frame_site)
+void ControlConnectionFromClient::bind_client_to_site(int client_id, Utf16String top_level_site, Optional<Utf16String> frame_site, bool may_be_without_cross_site_ancestor, bool may_be_same_site)
 {
     // A client that has disconnected meanwhile needs no binding.
     if (auto connection = m_connections.get(client_id); connection.has_value())
-        connection.value()->bind_to_site({}, top_level_site, frame_site);
+        connection.value()->bind_to_site({}, top_level_site, frame_site, may_be_without_cross_site_ancestor, may_be_same_site);
 }
 
 void ControlConnectionFromClient::designate_request_adopter(u64 designation_id, int source_client_id, u64 source_request_id, int adopter_client_id)
