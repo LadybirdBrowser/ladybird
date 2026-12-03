@@ -18,6 +18,7 @@ pub(crate) mod rtc_ice_candidate;
 pub(crate) mod rtc_ice_transport;
 pub(crate) mod rtc_peer_connection_ice_error_event;
 pub(crate) mod rtc_peer_connection_ice_event;
+pub(crate) mod rtc_rtp_script_transformer;
 pub(crate) mod rtc_sctp_transport;
 pub(crate) mod rtc_session_description;
 pub(crate) mod rtc_stats_report;

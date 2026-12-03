@@ -407,12 +407,7 @@ void ConnectionFromClient::run_transform_init(u64 transform_id, Web::HTML::Seria
     auto options = deserialized_or_err.release_value().deserialized;
 
     // Spec step 8.2: create an RTCRtpScriptTransformer with the deserialized options.
-    auto transformer_or_err = Web::WebRTC::RTCRtpScriptTransformer::create(realm, options);
-    if (transformer_or_err.is_exception()) {
-        dbgln("ConnectionFromClient::rtc_transform_init: failed to construct transformer for id={}", transform_id);
-        return;
-    }
-    auto transformer = transformer_or_err.release_value();
+    auto transformer = Web::WebRTC::RTCRtpScriptTransformer::create(realm, options);
     m_transformers.set(transform_id, GC::make_root(transformer));
 
     auto write_encoded_data = GC::create_function(realm.heap(), GC::captures(NonnullRefPtr { *m_dedicated_worker_thread_link }, transform_id), [](auto& link, auto& transform_id, JS::Value chunk) {
@@ -472,7 +467,7 @@ void ConnectionFromClient::rtc_transform_encoded_frame(u64 transform_id, Web::We
     } else {
         wrapped_frame = Web::WebRTC::RTCEncodedAudioFrame::create_from_encoded_frame(realm, move(encoded_frame));
     }
-    if (auto result = transformer->enqueue_encoded_frame(wrapped_frame); result.is_exception())
+    if (!transformer->enqueue_encoded_frame(wrapped_frame))
         dbgln_if(WEBRTC_DEBUG, "rtc_transform_encoded_frame: enqueue failed for transform_id={}", transform_id);
 }
 

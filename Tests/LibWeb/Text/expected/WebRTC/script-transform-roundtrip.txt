@@ -1,1 +1,2 @@
 frames written back: 5
+onkeyframerequest keeps its handler: true

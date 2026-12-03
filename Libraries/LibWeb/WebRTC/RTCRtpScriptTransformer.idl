@@ -1,6 +1,6 @@
 // https://w3c.github.io/webrtc-encoded-transform/#rtcrtpscripttransformer
 
-[Exposed=DedicatedWorker]
+[Exposed=DedicatedWorker, ImplementedIn=Rust]
 interface RTCRtpScriptTransformer : EventTarget {
     readonly attribute ReadableStream readable;
     [FIXME] Promise<undefined> generateKeyFrame(optional DOMString rid);

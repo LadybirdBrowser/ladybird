@@ -18,6 +18,9 @@ asyncTest(async done => {
     oscillator.start();
     const workerSource = `
         onrtctransform = async event => {
+            const handler = () => {};
+            event.transformer.onkeyframerequest = handler;
+            const keyFrameRequestHandlerKept = event.transformer.onkeyframerequest === handler;
             const reader = event.transformer.readable.getReader();
             const writer = event.transformer.writable.getWriter();
             for (let written = 1; ; ++written) {
@@ -26,12 +29,12 @@ asyncTest(async done => {
                     return;
                 await writer.write(value);
                 if (written === 5)
-                    postMessage({ written });
+                    postMessage({ written, keyFrameRequestHandlerKept });
             }
         };
     `;
     const worker = new Worker(URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" })));
-    const written = new Promise(resolve => worker.onmessage = event => resolve(event.data.written));
+    const report = new Promise(resolve => worker.onmessage = event => resolve(event.data));
     b.ontrack = event => event.receiver.transform = new RTCRtpScriptTransform(worker);
     try {
         a.addTrack(destination.stream.getAudioTracks()[0], destination.stream);
@@ -39,8 +42,9 @@ asyncTest(async done => {
         await b.setRemoteDescription(a.localDescription);
         await b.setLocalDescription(await b.createAnswer());
         await a.setRemoteDescription(b.localDescription);
-        const result = await Promise.race([written, new Promise(resolve => setTimeout(() => resolve(0), 5000))]);
-        println(`frames written back: ${result}`);
+        const result = await Promise.race([report, new Promise(resolve => setTimeout(() => resolve({ written: 0 }), 5000))]);
+        println(`frames written back: ${result.written}`);
+        println(`onkeyframerequest keeps its handler: ${result.keyFrameRequestHandlerKept}`);
     } catch (error) {
         println(`FAIL: ${error.name}: ${error.message}`);
     } finally {

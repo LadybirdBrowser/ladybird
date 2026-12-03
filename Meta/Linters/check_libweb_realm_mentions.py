@@ -121,11 +121,11 @@ ALLOWED_REALM_MENTIONS = {
     "WebLocks": (2, 4, "the C++ glue creates a Rust LockManager and schedules Rust steps in selected realms"),
     "WebRTC": (
         18,
-        35,
+        30,
         "peer connections and senders resolve promises and fire events in their relevant realm, encoded frames are "
         "constructed and deserialized in the worker's realm, and the realm is passed to the Rust exports that create "
-        "data channels, events and stats reports, and to the C++ exports that wrap receivers, transceivers and "
-        "transformers for them",
+        "data channels, events and stats reports, and to the C++ exports that wrap receivers and transceivers "
+        "for them",
     ),
     "XHR": (
         2,

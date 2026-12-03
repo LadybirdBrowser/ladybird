@@ -1,0 +1,223 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! RTCRtpScriptTransformer, https://w3c.github.io/webrtc-encoded-transform/#rtcrtpscripttransformer
+
+use core::cell::Cell;
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
+use libjs_rust::api::{EmbedderClass, EmbedderValue, Gc, GcRefCell, Realm, Trace, Value, Vm};
+
+use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::promise::{WebIdlPromise, create_resolved_promise};
+use crate::bindings::{CallContext, WebIdlResult};
+use crate::streams::algorithms::{AbortAlgorithm, CloseAlgorithm, WriteAlgorithm};
+use crate::streams::generic_transform_stream::{TransformSteps, create_and_set_up};
+use crate::streams::readable_stream::ReadableStream;
+use crate::streams::readable_stream_default_controller::readable_stream_default_controller_get_desired_size;
+use crate::streams::transform_stream::TransformStream;
+use crate::streams::underlying_source::ReadableStreamController;
+use crate::streams::writable_stream::WritableStream;
+
+unsafe extern "C" {
+    fn web_rtc_rtp_script_transformer_write_encoded_data(algorithm: *mut c_void, frame: Value);
+}
+
+/// The steps of the TransformStream whose readable side is [[readable]], which nothing writes to.
+#[derive(Trace)]
+struct ReadableSourceSteps;
+
+static READABLE_SOURCE_STEPS_CLASS: EmbedderClass<ReadableSourceSteps> =
+    EmbedderClass::new("RTCRtpScriptTransformerReadableSourceSteps");
+
+impl EmbedderValue for ReadableSourceSteps {
+    const CLASS: &'static EmbedderClass<Self> = &READABLE_SOURCE_STEPS_CLASS;
+}
+
+impl TransformSteps for ReadableSourceSteps {
+    fn transform(&self, _: &CallContext, _: Ref<TransformStream>, _: Value) -> WebIdlResult<()> {
+        Ok(())
+    }
+
+    fn flush(&self, _: &CallContext, _: Ref<TransformStream>) -> WebIdlResult<()> {
+        Ok(())
+    }
+}
+
+// https://w3c.github.io/webrtc-encoded-transform/#rtcrtpscripttransformer
+#[derive(Trace)]
+pub(crate) struct RTCRtpScriptTransformer {
+    event_target: CppEventTarget,
+    realm: Gc<Realm>,
+    /// [[frameSource]], modeled as the algorithm that hands a frame that was written to [[writable]] to the next
+    /// stage of the pipeline. The host sets it right after creating the transformer.
+    write_encoded_data: GcRefCell<Option<CppCell>>,
+    // [[options]]
+    options: Value,
+    /// The TransformStream whose readable side is [[readable]].
+    readable_source: Ref<TransformStream>,
+    // [[readable]]
+    readable: Ref<ReadableStream>,
+    // [[writable]]
+    writable: Ref<WritableStream>,
+    // [[lastReceivedFrameCounter]]
+    #[gc(untraced)]
+    last_received_frame_counter: Cell<u64>,
+    // [[lastEnqueuedFrameCounter]]
+    #[gc(untraced)]
+    last_enqueued_frame_counter: Cell<u64>,
+}
+
+impl Wrappable for RTCRtpScriptTransformer {
+    fn relevant_realm(&self) -> Option<Gc<Realm>> {
+        Some(self.realm)
+    }
+
+    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
+        self.event_target.as_cpp_parent()
+    }
+}
+
+impl GetTheParent for RTCRtpScriptTransformer {
+    fn get_the_parent(&self) -> Option<CppEventTarget> {
+        None
+    }
+}
+
+impl RTCRtpScriptTransformer {
+    // https://w3c.github.io/webrtc-encoded-transform/#create-an-rtcrtpscripttransformer
+    fn create(cx: &CallContext, options: Value) -> Ref<RTCRtpScriptTransformer> {
+        // 1. Let transformer be a new RTCRtpScriptTransformer with:
+        //    [[frameSource]] = undefined (set later via set_write_encoded_data_algorithm)
+        //    [[options]] = options
+        //    [[readable]] = a new ReadableStream
+        //    [[writable]] = a new WritableStream
+        //    [[lastReceivedFrameCounter]] = 0
+        //    [[lastEnqueuedFrameCounter]] = 0
+
+        // 2. Set up transformer.[[readable]]. The readEncodedData algorithm provides
+        //    encoded frames to it. In our model, frames are pushed in via
+        //    enqueue_encoded_frame from the upstream [[frameSource]] (the depacketizer
+        //    on the parent side), so the pull is a no-op.
+        // NB: Frames are enqueued into the readable side of a TransformStream whose writable side nothing writes to.
+        let readable_source = create_and_set_up(cx, ReadableSourceSteps);
+        let writable = WritableStream::allocate(cx.vm(), cx.realm());
+        let transformer = allocate(cx.vm(), |_| RTCRtpScriptTransformer {
+            event_target: CppEventTarget::new(),
+            realm: cx.realm(),
+            write_encoded_data: GcRefCell::new(None),
+            options,
+            readable_source,
+            readable: readable_source.readable_stream(),
+            writable,
+            last_received_frame_counter: Cell::new(0),
+            last_enqueued_frame_counter: Cell::new(0),
+        });
+        transformer.event_target.set_owner(transformer);
+
+        // 3. Let writeAlgorithm be an action that runs writeEncodedData with this as
+        //    parameter and frame as input, given frame.
+        // 4. Set up transformer.[[writable]] with its writeAlgorithm set to writeAlgorithm
+        //    and its highWaterMark set to Infinity.
+        WritableStream::set_up(
+            writable,
+            cx,
+            WriteAlgorithm::RTCRtpScriptTransformer(transformer),
+            CloseAlgorithm::ReturnsResolvedUndefined,
+            AbortAlgorithm::ReturnsResolvedUndefined,
+            f64::INFINITY,
+        );
+
+        // 5. Return transformer.
+        transformer
+    }
+
+    /// The writeAlgorithm of [[writable]], which runs writeEncodedData given the frame.
+    pub(crate) fn write_algorithm(&self, cx: &CallContext, frame: Value) -> WebIdlPromise {
+        // writeEncodedData step: hand the transformed frame to [[frameSource]] for
+        // continued pipeline processing (decode, playback, or send-out for senders).
+        let write_encoded_data = self.write_encoded_data.borrow().clone();
+        if let Some(write_encoded_data) = write_encoded_data {
+            // SAFETY: The algorithm is a live GC::Function<void(JS::Value)>.
+            unsafe { web_rtc_rtp_script_transformer_write_encoded_data(write_encoded_data.as_ptr(), frame) };
+        }
+        create_resolved_promise(cx.vm(), self.realm, Value::UNDEFINED)
+    }
+
+    /// Enqueues a frame from [[frameSource]] into [[readable]].
+    fn enqueue_encoded_frame(&self, vm: &Vm, frame: Value) -> WebIdlResult<()> {
+        if !self.readable.is_readable() {
+            return Ok(());
+        }
+        // Bound unread frames to ten (200 ms of audio at 20 ms per packet) to avoid a backlog.
+        // Consumers already handle missing frames because the transform script may drop them.
+        // NB: The readable side of a TransformStream has a highWaterMark of 0, so its desired size is minus its queue size.
+        if let Some(ReadableStreamController::ReadableStreamDefaultController(controller)) = self.readable.controller()
+            && readable_stream_default_controller_get_desired_size(controller).is_some_and(|size| size <= -10.0)
+        {
+            return Ok(());
+        }
+        self.last_received_frame_counter
+            .set(self.last_received_frame_counter.get() + 1);
+        TransformStream::enqueue(self.readable_source, vm, frame)?;
+        self.last_enqueued_frame_counter
+            .set(self.last_enqueued_frame_counter.get() + 1);
+        Ok(())
+    }
+
+    pub(crate) fn readable(&self, _: &mut CallContext) -> WebIdlResult<Ref<ReadableStream>> {
+        Ok(self.readable)
+    }
+
+    pub(crate) fn writable(&self, _: &mut CallContext) -> WebIdlResult<Ref<WritableStream>> {
+        Ok(self.writable)
+    }
+
+    pub(crate) fn options(&self, _: &mut CallContext) -> WebIdlResult<Value> {
+        Ok(self.options)
+    }
+}
+
+/// A new RTCRtpScriptTransformer in the realm, with the options.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_rtc_rtp_script_transformer_create(vm: &Vm, realm: Gc<Realm>, options: Value) -> *mut c_void {
+    cell_into_abi(RTCRtpScriptTransformer::create(&CallContext::new(vm, realm), options))
+}
+
+/// Sets [[frameSource]] to the GC::Function<void(JS::Value)>, or to nothing if it is null.
+///
+/// # Safety
+///
+/// `algorithm` must be null or a live GC::Function<void(JS::Value)>.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_rtc_rtp_script_transformer_set_write_encoded_data_algorithm(
+    vm: &Vm,
+    transformer: &InterfaceCell,
+    algorithm: *mut c_void,
+) {
+    // SAFETY: The caller passes null or a live cell.
+    let algorithm = (!algorithm.is_null()).then(|| unsafe { CppCell::from_raw(algorithm) });
+    *transformer
+        .implementation::<RTCRtpScriptTransformer>()
+        .write_encoded_data
+        .borrow_mut(vm) = algorithm;
+}
+
+/// Enqueues the frame into [[readable]], returning whether that did not throw.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_rtc_rtp_script_transformer_enqueue_encoded_frame(
+    vm: &Vm,
+    transformer: &InterfaceCell,
+    frame: Value,
+) -> bool {
+    transformer
+        .implementation::<RTCRtpScriptTransformer>()
+        .enqueue_encoded_frame(vm, frame)
+        .is_ok()
+}
