@@ -137,6 +137,14 @@ static ErrorOr<Vector<wchar_t>> environment_block_for(ProcessSpawnOptions const&
     return block;
 }
 
+static ErrorOr<Handle> open_null_device(DWORD access)
+{
+    auto* handle = CreateFileW(L"NUL", access, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return Error::from_windows_error();
+    return Handle::adopt(handle);
+}
+
 // A job that this process holds for as long as it lives. The system ends the processes of a job once nothing holds the
 // job anymore, so a child in this one does not outlive this process, however this process ends.
 static HANDLE job_that_ends_with_this_process()
@@ -184,11 +192,28 @@ ErrorOr<Process> Process::spawn(ProcessSpawnOptions const& options)
         return {};
     };
 
-    Array<HANDLE, 3> standard_handles { GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE) };
+    Array<Handle, 3> null_devices_for_child;
+    auto standard_handle_for = [&](StandardStream const& stream, DWORD own_stream, DWORD null_device_access, Handle& null_device) -> ErrorOr<HANDLE> {
+        switch (stream.kind()) {
+        case StandardStream::Kind::Inherited:
+            return GetStdHandle(own_stream);
+        case StandardStream::Kind::NullDevice:
+            null_device = TRY(open_null_device(null_device_access));
+            return null_device.native();
+        case StandardStream::Kind::Handle:
+            return stream.given_handle().native();
+        }
+        VERIFY_NOT_REACHED();
+    };
+    Array<HANDLE, 3> standard_handles {
+        TRY(standard_handle_for(options.standard_input, STD_INPUT_HANDLE, GENERIC_READ, null_devices_for_child[0])),
+        TRY(standard_handle_for(options.standard_output, STD_OUTPUT_HANDLE, GENERIC_WRITE, null_devices_for_child[1])),
+        TRY(standard_handle_for(options.standard_error, STD_ERROR_HANDLE, GENERIC_WRITE, null_devices_for_child[2])),
+    };
     // The standard descriptor numbers are this process's own standard handles, which all share one value where it has
     // none, so an action takes the first matching stream that no earlier action took.
     Array<int, 3> standard_fds { STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO };
-    Array<bool, 3> standard_handle_is_redirected {};
+    Array<bool, 3> standard_handle_is_redirected { !options.standard_input.is_inherited(), !options.standard_output.is_inherited(), !options.standard_error.is_inherited() };
     auto redirect_standard_stream = [&](int fd, HANDLE handle) {
         for (size_t index : { 1uz, 2uz, 0uz }) {
             if (fd != standard_fds[index] || standard_handle_is_redirected[index])

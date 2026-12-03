@@ -101,6 +101,22 @@ static Vector<char const*> environment_for_child(ProcessSpawnOptions const& opti
 static Vector<ProcessSpawnOptions::FileActionType> file_actions_for(ProcessSpawnOptions const& options)
 {
     Vector<ProcessSpawnOptions::FileActionType> file_actions;
+    auto add_standard_stream = [&](StandardStream const& stream, int fd, File::OpenMode null_device_mode) {
+        switch (stream.kind()) {
+        case StandardStream::Kind::Inherited:
+            return;
+        case StandardStream::Kind::NullDevice:
+            file_actions.append(FileAction::OpenFile { .path = "/dev/null", .mode = null_device_mode, .fd = fd });
+            return;
+        case StandardStream::Kind::Handle:
+            file_actions.append(FileAction::DupFd { .write_fd = stream.given_handle().fd(), .fd = fd });
+            return;
+        }
+        VERIFY_NOT_REACHED();
+    };
+    add_standard_stream(options.standard_input, STDIN_FILENO, File::OpenMode::Read);
+    add_standard_stream(options.standard_output, STDOUT_FILENO, File::OpenMode::Write);
+    add_standard_stream(options.standard_error, STDERR_FILENO, File::OpenMode::Write);
     for (auto const& inherited_handle : options.inherited_handles) {
         auto fd = inherited_handle.handle().visit([](auto const& handle) { return handle->fd(); });
         file_actions.append(FileAction::DupFd { .write_fd = fd, .fd = fd });

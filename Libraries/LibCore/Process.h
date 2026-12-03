@@ -94,6 +94,40 @@ public:
 #endif
 };
 
+class StandardStream {
+public:
+    enum class Kind : u8 {
+        Inherited,
+        NullDevice,
+        Handle,
+    };
+
+    StandardStream() = default;
+
+    static StandardStream inherited() { return {}; }
+    static StandardStream null_device() { return StandardStream { Kind::NullDevice, nullptr }; }
+    static StandardStream handle(Handle const& handle) { return StandardStream { Kind::Handle, &handle }; }
+    static StandardStream handle(Handle&&) = delete;
+
+    Kind kind() const { return m_kind; }
+    bool is_inherited() const { return m_kind == Kind::Inherited; }
+    Handle const& given_handle() const
+    {
+        VERIFY(m_kind == Kind::Handle);
+        return *m_handle;
+    }
+
+private:
+    StandardStream(Kind kind, Handle const* handle)
+        : m_kind(kind)
+        , m_handle(handle)
+    {
+    }
+
+    Kind m_kind { Kind::Inherited };
+    Handle const* m_handle { nullptr };
+};
+
 struct ProcessSpawnOptions {
     StringView name {};
     ByteString executable {};
@@ -114,6 +148,9 @@ struct ProcessSpawnOptions {
     // process.
     Optional<Vector<ByteString>> environment {};
 
+    StandardStream standard_input {};
+    StandardStream standard_output {};
+    StandardStream standard_error {};
     Vector<InheritedHandle> inherited_handles {};
 
     using FileActionType = Variant<FileAction::OpenFile, FileAction::CloseFile, FileAction::DupFd>;

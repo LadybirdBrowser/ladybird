@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
 #include <AK/ByteString.h>
 #include <AK/StringBuilder.h>
 #include <LibCore/File.h>
@@ -11,6 +12,13 @@
 #include <LibCore/Process.h>
 #include <LibCore/System.h>
 #include <LibMain/Main.h>
+
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#else
+#    include <sys/stat.h>
+#    include <unistd.h>
+#endif
 
 static ErrorOr<StringView> describe_handle(StringView name)
 {
@@ -37,6 +45,64 @@ static ErrorOr<void> send_on_socket(StringView name, StringView text)
         bytes = bytes.slice(TRY(Core::System::send(socket.native(), bytes, 0)));
     return {};
 }
+
+static ErrorOr<void> echo_input()
+{
+    auto input = TRY(Core::File::standard_input());
+    auto output = TRY(Core::File::standard_output());
+    Array<u8, 4 * KiB> buffer;
+    while (true) {
+        auto bytes = TRY(input->read_some(buffer));
+        if (bytes.is_empty())
+            return {};
+        TRY(output->write_until_depleted(bytes));
+    }
+}
+
+static ErrorOr<void> write_to_standard_stream(int fd, StringView text)
+{
+    auto stream = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::Write, Core::File::ShouldCloseFileDescriptor::No));
+    TRY(stream->write_until_depleted(text.bytes()));
+    return {};
+}
+
+#if defined(AK_OS_WINDOWS)
+static StringView describe_standard_stream(DWORD which)
+{
+    auto* handle = GetStdHandle(which);
+    if (!handle || handle == INVALID_HANDLE_VALUE)
+        return "none"sv;
+    DWORD console_mode = 0;
+    if (GetConsoleMode(handle, &console_mode))
+        return "terminal"sv;
+    switch (GetFileType(handle)) {
+    case FILE_TYPE_CHAR:
+        return "character-device"sv;
+    case FILE_TYPE_PIPE:
+        return "pipe"sv;
+    case FILE_TYPE_DISK:
+        return "file"sv;
+    default:
+        return "unknown"sv;
+    }
+}
+#else
+static StringView describe_standard_stream(int fd)
+{
+    auto status = Core::System::fstat(fd);
+    if (status.is_error())
+        return "none"sv;
+    if (isatty(fd))
+        return "terminal"sv;
+    if (S_ISCHR(status.value().st_mode))
+        return "character-device"sv;
+    if (S_ISFIFO(status.value().st_mode) || S_ISSOCK(status.value().st_mode))
+        return "pipe"sv;
+    if (S_ISREG(status.value().st_mode))
+        return "file"sv;
+    return "unknown"sv;
+}
+#endif
 
 static ErrorOr<StringView> spawn_grandchild_that_takes(StringView executable, StringView name)
 {
@@ -83,6 +149,22 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         } else if (command == "spawn-grandchild-that-takes"sv) {
             auto visibility = spawn_grandchild_that_takes(executable, next_argument());
             add_word(visibility.is_error() ? "error"sv : visibility.value());
+        } else if (command == "echo-input"sv) {
+            add_outcome(echo_input());
+        } else if (command == "write-output"sv) {
+            add_outcome(write_to_standard_stream(STDOUT_FILENO, next_argument()));
+        } else if (command == "write-error"sv) {
+            add_outcome(write_to_standard_stream(STDERR_FILENO, next_argument()));
+        } else if (command == "describe-standard-streams"sv) {
+#if defined(AK_OS_WINDOWS)
+            add_word(describe_standard_stream(STD_INPUT_HANDLE));
+            add_word(describe_standard_stream(STD_OUTPUT_HANDLE));
+            add_word(describe_standard_stream(STD_ERROR_HANDLE));
+#else
+            add_word(describe_standard_stream(STDIN_FILENO));
+            add_word(describe_standard_stream(STDOUT_FILENO));
+            add_word(describe_standard_stream(STDERR_FILENO));
+#endif
         } else {
             add_word("unknown-command"sv);
         }
