@@ -73,6 +73,20 @@ pub struct FfiPaintPreparationViewport {
 ///
 /// NB: The callbacks are typed as safe functions because the table only comes from the host through an export
 ///     whose safety contract keeps them callable, and the private fields let nothing else call them.
+/// What the host found of the SVG paint resource that a row's `url()` names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+#[expect(dead_code, reason = "C++ constructs the variants")]
+pub enum FfiSvgPaintResourceResolution {
+    /// The resource, which the host wrote out.
+    Resolved,
+    /// No resource the row can use.
+    NotFound,
+    /// Nothing the frame being painted can use: the DOM has moved on from the frame, or the resource has no style yet.
+    /// The row keeps what was resolved for it before, and the resources are resolved again.
+    NotYet,
+}
+
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiPaintPreparationHostCallbacks {
@@ -84,14 +98,14 @@ pub struct FfiPaintPreparationHostCallbacks {
         crate::layout::node_data::NodeSlotId,
         *const std::ffi::c_void,
         *mut std::ffi::c_void,
-    ) -> bool,
+    ) -> FfiSvgPaintResourceResolution,
     resolve_svg_paint_server: extern "C" fn(
         *mut std::ffi::c_void,
         &crate::render_state::BegunRead,
         crate::layout::node_data::NodeSlotId,
         bool,
         *mut std::ffi::c_void,
-    ),
+    ) -> FfiSvgPaintResourceResolution,
     require_display_list_recording: extern "C" fn(*mut std::ffi::c_void, bool),
 }
 
@@ -111,7 +125,7 @@ impl FfiPaintPreparationHostCallbacks {
     }
 
     /// Writes the region and the primitives of the SVG filter that the `url()` value `url` of the row in `slot` names to
-    /// `filter`, and answers whether it names one.
+    /// `filter`, and answers what it found.
     pub(crate) fn resolve_svg_filter(
         &self,
         _: &crate::stage::MainThread,
@@ -119,11 +133,12 @@ impl FfiPaintPreparationHostCallbacks {
         slot: crate::layout::node_data::NodeSlotId,
         url: *const std::ffi::c_void,
         filter: &mut crate::painting::svg_paint_resources::PublishedSvgFilter,
-    ) -> bool {
+    ) -> FfiSvgPaintResourceResolution {
         (self.resolve_svg_filter)(self.context, read, slot, url, (&raw mut *filter).cast())
     }
 
-    /// Writes the paint server that the fill, or with `is_stroke` the stroke, of the row in `slot` names to `published`.
+    /// Writes the paint server that the fill, or with `is_stroke` the stroke, of the row in `slot` names to `published`,
+    /// and answers what it found.
     pub(crate) fn resolve_svg_paint_server(
         &self,
         _: &crate::stage::MainThread,
@@ -131,8 +146,8 @@ impl FfiPaintPreparationHostCallbacks {
         slot: crate::layout::node_data::NodeSlotId,
         is_stroke: bool,
         published: &mut crate::painting::svg_paint_resources::PublishedSvgPaintServer,
-    ) {
-        (self.resolve_svg_paint_server)(self.context, read, slot, is_stroke, (&raw mut *published).cast());
+    ) -> FfiSvgPaintResourceResolution {
+        (self.resolve_svg_paint_server)(self.context, read, slot, is_stroke, (&raw mut *published).cast())
     }
 
     /// Has the document record its display list again, and with `request_frame` render a frame for it.
