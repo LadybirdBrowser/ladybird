@@ -63,7 +63,7 @@ impl AudioTrack {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-enabled
-    pub(crate) fn set_enabled_value(&self, enabled: bool) {
+    pub(crate) fn set_enabled_value(&self, vm: &Vm, enabled: bool) {
         // On setting, it must enable the track if the new value is true, and disable it otherwise. (If the track is no
         // longer in an AudioTrackList object, then the track being enabled or disabled has no effect beyond changing the
         // value of the attribute on the AudioTrack object.)
@@ -94,6 +94,13 @@ impl AudioTrack {
                 enabled,
             );
         }
+
+        // https://w3c.github.io/media-source/#active-source-buffer-changes
+        if let Some(source_buffer) = self.base.source_buffer_in_attached_media_source() {
+            source_buffer
+                .media_source()
+                .audio_track_enabled_changed(vm, source_buffer, enabled);
+        }
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-id
@@ -122,8 +129,8 @@ impl AudioTrack {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-audiotrack-enabled
-    pub(crate) fn set_enabled(&self, _: &mut CallContext, value: bool) -> WebIdlResult<()> {
-        self.set_enabled_value(value);
+    pub(crate) fn set_enabled(&self, cx: &mut CallContext, value: bool) -> WebIdlResult<()> {
+        self.set_enabled_value(cx.vm(), value);
         Ok(())
     }
 }
@@ -164,6 +171,6 @@ pub extern "C" fn web_rust_audio_track_enabled(track: &InterfaceCell) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_audio_track_set_enabled(track: &InterfaceCell, enabled: bool) {
-    track.implementation::<AudioTrack>().set_enabled_value(enabled);
+pub extern "C" fn web_rust_audio_track_set_enabled(vm: &Vm, track: &InterfaceCell, enabled: bool) {
+    track.implementation::<AudioTrack>().set_enabled_value(vm, enabled);
 }

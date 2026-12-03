@@ -269,6 +269,10 @@ impl TextTrack {
         *self.media_element_text_tracks.borrow_mut(vm) = list;
     }
 
+    pub(crate) fn set_id(&self, id: Utf16String) {
+        *self.id.borrow_mut() = id;
+    }
+
     pub(crate) fn set_kind(&self, kind: TextTrackKind) {
         self.kind.set(kind);
     }
@@ -831,29 +835,8 @@ pub extern "C" fn web_rust_text_track_event_target(track: &InterfaceCell) -> *mu
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_mode(track: &InterfaceCell) -> TextTrackMode {
-    track.implementation::<TextTrack>().mode.get()
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_rust_text_track_readiness_state(track: &InterfaceCell) -> ReadinessState {
     track.implementation::<TextTrack>().readiness_state.get()
-}
-
-/// Sets the identifier, the kind, the label and the language of a TextTrack that a SourceBuffer creates.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_set_id_kind_label_and_language(
-    track: &InterfaceCell,
-    id: LentUtf16String<'_>,
-    kind: TextTrackKind,
-    label: LentUtf16String<'_>,
-    language: LentUtf16String<'_>,
-) {
-    let track = track.implementation::<TextTrack>();
-    *track.id.borrow_mut() = id.to_utf16_string();
-    track.set_language(language.to_utf16_string());
-    track.set_label(label.to_utf16_string());
-    track.set_kind(kind);
 }
 
 /// The steps of a track element whose attribute changed, to the value given, or null.

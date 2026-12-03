@@ -45,6 +45,23 @@ impl GetTheParent for VideoTrackList {
 }
 
 impl VideoTrackList {
+    /// A new list, of the media element if any.
+    pub(crate) fn create(vm: &Vm, media_element: Option<CppCell>) -> Ref<Self> {
+        let list = allocate(vm, |_| Self {
+            event_target: CppEventTarget::new(),
+            this: Cell::new(None),
+            video_tracks: GcRefCell::new(Vec::new()),
+            media_element,
+        });
+        list.event_target.set_owner(list);
+        list.this.set(Some(list));
+        list
+    }
+
+    pub(crate) fn event_target(&self) -> &CppEventTarget {
+        &self.event_target
+    }
+
     pub(crate) fn event_target_ptr(&self) -> *mut c_void {
         self.event_target.as_ptr()
     }
@@ -64,13 +81,13 @@ impl VideoTrackList {
         self.this.get().expect("a list knows itself once created")
     }
 
-    fn add_track(&self, vm: &Vm, track: Ref<VideoTrack>) {
+    pub(crate) fn add_track(&self, vm: &Vm, track: Ref<VideoTrack>) {
         self.video_tracks.borrow_mut(vm).push(track);
         track.add_video_track_list(vm, self.this());
         self.update_representation();
     }
 
-    fn remove_track(&self, vm: &Vm, track: Ref<VideoTrack>) -> bool {
+    pub(crate) fn remove_track(&self, vm: &Vm, track: Ref<VideoTrack>) -> bool {
         {
             let mut tracks = self.video_tracks.borrow_mut(vm);
             let Some(index) = tracks.iter().position(|entry| entry.as_ptr() == track.as_ptr()) else {
@@ -85,7 +102,7 @@ impl VideoTrackList {
 
     fn remove_all_tracks(&self, vm: &Vm) {
         for track in self.video_tracks.borrow().iter() {
-            track.set_selected_value(false);
+            track.set_selected_value(vm, false);
             track.remove_video_track_list(vm, self.this());
         }
         self.video_tracks.borrow_mut(vm).clear();
@@ -135,7 +152,7 @@ impl VideoTrackList {
         Ok(self.selected_index_value())
     }
 
-    fn selected_index_value(&self) -> i32 {
+    pub(crate) fn selected_index_value(&self) -> i32 {
         // The VideoTrackList selectedIndex attribute must return the index of the currently selected track, if any.
         // If the VideoTrackList object does not currently represent any tracks, or if none of the tracks are
         // selected, it must instead return −1.
@@ -155,15 +172,7 @@ pub extern "C" fn web_rust_video_track_list_create(
     vm: &Vm,
     media_element: Option<&LentCppCell<cpp_class::Cell>>,
 ) -> *mut c_void {
-    let list = allocate(vm, |_| VideoTrackList {
-        event_target: CppEventTarget::new(),
-        this: Cell::new(None),
-        video_tracks: GcRefCell::new(Vec::new()),
-        media_element: media_element.map(CppCell::from_lent),
-    });
-    list.event_target.set_owner(list);
-    list.this.set(Some(list));
-    cell_into_abi(list)
+    cell_into_abi(VideoTrackList::create(vm, media_element.map(CppCell::from_lent)))
 }
 
 #[unsafe(no_mangle)]

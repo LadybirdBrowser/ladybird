@@ -95,6 +95,22 @@ impl TrackEvent {
     }
 }
 
+/// The Event of a new TrackEvent in the realm with the type and the track, for the implementation to fire.
+pub(crate) fn create_track_event(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    r#type: &str,
+    track: VideoTrackOrAudioTrackOrTextTrack,
+) -> CppEvent {
+    let event_init = EventInit {
+        bubbles: false,
+        cancelable: false,
+        composed: false,
+    };
+    let event = TrackEvent::create(vm, realm, &Utf16String::from_utf8(r#type), &event_init, Some(track));
+    event.event().clone()
+}
+
 /// The Event of a new trusted TrackEvent in the realm, for the implementation to fire. The track is a VideoTrack, an
 /// AudioTrack or a TextTrack.
 #[unsafe(no_mangle)]

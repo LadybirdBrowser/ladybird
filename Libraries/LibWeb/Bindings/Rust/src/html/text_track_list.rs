@@ -106,7 +106,7 @@ struct CueEvent {
 }
 
 impl TextTrackList {
-    fn create(vm: &Vm, media_element: Option<CppCell>) -> Ref<TextTrackList> {
+    pub(crate) fn create(vm: &Vm, media_element: Option<CppCell>) -> Ref<TextTrackList> {
         let list = allocate(vm, |_| TextTrackList {
             event_target: CppEventTarget::new(),
             text_tracks: GcRefCell::new(Vec::new()),
@@ -123,6 +123,14 @@ impl TextTrackList {
             .as_ref()
             .expect("only the list of text tracks of a media element has a media element")
             .as_ptr()
+    }
+
+    pub(crate) fn event_target(&self) -> &CppEventTarget {
+        &self.event_target
+    }
+
+    pub(crate) fn first_track(&self) -> Option<Ref<TextTrack>> {
+        self.text_tracks.borrow().first().copied()
     }
 
     pub(crate) fn add_track(&self, vm: &Vm, track: Ref<TextTrack>) {
@@ -469,29 +477,6 @@ pub extern "C" fn web_rust_text_track_list_create(
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_text_track_list_event_target(list: &InterfaceCell) -> *mut c_void {
     list.implementation::<TextTrackList>().event_target.as_ptr()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_add_track(vm: &Vm, list: &InterfaceCell, track: &InterfaceCell) {
-    list.implementation::<TextTrackList>()
-        .add_track(vm, track.object::<TextTrack>());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_remove_track(vm: &Vm, list: &InterfaceCell, track: &InterfaceCell) {
-    list.implementation::<TextTrackList>()
-        .remove_track(vm, track.object::<TextTrack>());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_length(list: &InterfaceCell) -> usize {
-    list.implementation::<TextTrackList>().text_tracks.borrow().len()
-}
-
-/// The cell of the track at the index of the list, which is less than its length.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_item(list: &InterfaceCell, index: usize) -> *mut c_void {
-    cell_into_abi(list.implementation::<TextTrackList>().text_tracks.borrow()[index])
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#time-marches-on

@@ -1780,7 +1780,7 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
                 //        2. Set [[port to worker]] null.
                 //        3. Set [[port to main]] null.
 
-                media_source->set_assigned_to_media_element({}, *this);
+                media_source->set_assigned_to_media_element(*this);
                 m_attached_media_source = media_source;
                 update_pending_activity();
                 set_up_playback_manager_for_local(failure_callback);
@@ -2670,7 +2670,7 @@ void HTMLMediaElement::detach_attached_media_source()
 {
     if (!m_attached_media_source)
         return;
-    m_attached_media_source->detach_from_media_element({});
+    m_attached_media_source->detach_from_media_element();
     m_attached_media_source = nullptr;
     update_pending_activity();
 }
@@ -2948,16 +2948,6 @@ void HTMLMediaElement::dispatch_time_update_event()
 void HTMLMediaElement::time_marches_on(TimeMarchesOnReason reason)
 {
     web_rust_text_track_list_time_marches_on(JS::HostABI::vm_to_abi(vm()), m_text_tracks.ptr(), reason);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#list-of-newly-introduced-cues
-void HTMLMediaElement::text_track_cue_or_text_track_removed()
-{
-    // When a text track cue is removed from the list of cues of a text track that is in the list of text tracks for a
-    // media element, and whenever a text track is removed from the list of text tracks of a media element, if the
-    // media element's show poster flag is not set, then the user agent must run the time marches on steps.
-    if (!show_poster())
-        time_marches_on(TimeMarchesOnReason::Other);
 }
 
 double web_html_media_element_current_playback_position(HTMLMediaElement& element)

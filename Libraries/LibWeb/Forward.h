@@ -895,12 +895,8 @@ class MediaSession;
 
 namespace Web::MediaSourceExtensions {
 
-class ManagedMediaSource;
-class ManagedSourceBuffer;
 class MediaSource;
 class MediaSourceHandle;
-class SourceBuffer;
-class SourceBufferList;
 
 }
 

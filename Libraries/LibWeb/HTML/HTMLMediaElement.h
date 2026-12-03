@@ -192,8 +192,6 @@ public:
     void time_marches_on(TimeMarchesOnReason = TimeMarchesOnReason::NormalPlayback);
     void queue_time_update_event_if_due();
 
-    void text_track_cue_or_text_track_removed();
-
     void set_audio_track_enabled(AudioTrack&, bool);
 
     void set_selected_video_track(GC::Ptr<HTML::VideoTrack> video_track);
@@ -217,8 +215,8 @@ public:
 
     void update_ready_state();
 
-    void set_duration(Badge<MediaSourceExtensions::MediaSource>, double duration, double playback_position_before_the_change) { set_duration(duration, playback_position_before_the_change); }
-    void media_source_metadata_available(Badge<MediaSourceExtensions::SourceBuffer>) { on_metadata_parsed(SourceType::Local); }
+    void media_source_duration_changed(double duration, double playback_position_before_the_change) { set_duration(duration, playback_position_before_the_change); }
+    void media_source_metadata_available() { on_metadata_parsed(SourceType::Local); }
 
     MediaClient::RemotePlaybackManager& playback_manager()
     {
