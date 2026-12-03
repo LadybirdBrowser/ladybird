@@ -1,0 +1,6 @@
+ariaLabel: null
+role: null
+ariaLabel: label
+namespaced aria-label: namespaced
+ariaLabel: null
+aria-label attributes: 2

@@ -7,7 +7,8 @@
 #
 # Every [Reflect] attribute of Element and of the interfaces that inherit from it whose shape the Rust bindings handle
 # is one, unless it is [ImplementedIn=Cpp], which leaves its getter and setter to the C++ implementation of the
-# interface. The C++ bindings reflect only element references. The Rust bindings number the reflected attributes in the
+# interface. So is every nullable DOMString [Reflect] attribute of ElementInternals, whose reflected target is the
+# ElementInternals object itself. The C++ bindings reflect only element references. The Rust bindings number the reflected attributes in the
 # order of the modules and of the attributes of each interface, and the C++ bindings define each on its interface
 # prototype object through one entry point that takes that number, at the place of the attribute.
 
@@ -79,11 +80,21 @@ def is_reflected_in_rust(interface: Interface, attribute: Attribute, context: Ge
         return False
     if attribute.readonly or set(extended_attributes) - SUPPORTED_EXTENDED_ATTRIBUTES:
         return False
-    # NB: The only nullable reflected attributes that the Rust bindings handle are enumerated ones.
-    if attribute.type.nullable and "Enumerated" not in extended_attributes:
+    # NB: The only nullable reflected attributes that the Rust bindings handle are enumerated ones and DOMString ones.
+    if (
+        attribute.type.nullable
+        and "Enumerated" not in extended_attributes
+        and (attribute.type.name != "DOMString" or set(extended_attributes) - {"CEReactions", "Reflect"})
+    ):
         return False
     if attribute.type.name not in REFLECTED_TYPES or attribute.type.extended_attributes:
         return False
+    # NB: Of the reflected targets that are not elements, the Rust bindings handle ElementInternals, whose only
+    #     reflected attributes they reflect are nullable DOMString ones.
+    if interface.name == "ElementInternals":
+        return (
+            attribute.type.nullable and attribute.type.name == "DOMString" and "Enumerated" not in extended_attributes
+        )
     if "Enumerated" in extended_attributes and attribute.type.name not in ("CSSOMString", "DOMString"):
         return False
     if "LegacyNullToEmptyString" in extended_attributes and attribute.type.name not in ("CSSOMString", "DOMString"):
@@ -178,8 +189,11 @@ def write_rust_reflected_attributes(out, context: GenerationContext) -> None:
     for number, (interface, attribute) in enumerate(attributes):
         extended_attributes = attribute.extended_attributes
         function = REFLECTED_TYPES[attribute.type.name]
+        if attribute.type.nullable and attribute.type.name == "DOMString":
+            function = "nullable_string"
+        target = "T::ElementInternals" if interface.name == "ElementInternals" else f"T::Element(C::{interface.name})"
         arguments = [
-            f"C::{interface.name}",
+            target,
             rust_string_literal(interface.namespaced_name),
             rust_string_literal(attribute.name),
             rust_string_literal(reflected_content_attribute_name(attribute)),
@@ -218,7 +232,7 @@ def write_rust_reflected_attributes(out, context: GenerationContext) -> None:
 /// The IDL attributes of the element interfaces that reflect a content attribute, by the numbers by which the C++
 /// bindings define them on the interface prototype objects (see bindings/reflection.rs).
 pub(crate) mod reflected_attributes {
-    use crate::bindings::reflection::{ReflectedAttribute as R, ReflectedEnumeration, reflected_attributes};
+    use crate::bindings::reflection::{ReflectedAttribute as R, ReflectedEnumeration, ReflectedTarget as T, reflected_attributes};
     use libweb_rust::dom::node_class::NodeClassId as C;
 
 """

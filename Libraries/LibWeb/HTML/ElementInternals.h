@@ -54,13 +54,6 @@ public:
     WebIDL::ExceptionOr<GC::Ptr<DOM::NodeList>> labels();
     GC::Ptr<CustomStateSet> states();
 
-    // https://html.spec.whatwg.org/multipage/custom-elements.html#accessibility-semantics
-#define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute) \
-    Optional<Utf16String> name() const;             \
-    void set_##name(Optional<Utf16String> const&);
-    ENUMERATE_ARIA_ATTRIBUTES
-#undef __ENUMERATE_ARIA_ATTRIBUTE
-
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#explicitly-set-attr-element
 #define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute) \
     GC::Ptr<DOM::Element> attribute() const;                         \

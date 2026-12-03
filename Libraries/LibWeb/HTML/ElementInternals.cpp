@@ -7,6 +7,7 @@
 #include <LibGC/Heap.h>
 #include <LibGC/WeakHashMap.h>
 #include <LibGC/WeakInlines.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Array.h>
 #include <LibWeb/Bindings/ElementInternals.h>
 #include <LibWeb/Bindings/Intrinsics.h>
@@ -322,22 +323,6 @@ void ElementInternals::did_change_default_aria_semantics()
     }
 }
 
-#define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute)                       \
-    Optional<Utf16String> ElementInternals::name() const                  \
-    {                                                                     \
-        return get_attribute(ARIA::AttributeNames::name);                 \
-    }                                                                     \
-                                                                          \
-    void ElementInternals::set_##name(Optional<Utf16String> const& value) \
-    {                                                                     \
-        if (value.has_value())                                            \
-            set_attribute_value(ARIA::AttributeNames::name, *value);      \
-        else                                                              \
-            remove_attribute(ARIA::AttributeNames::name);                 \
-    }
-ENUMERATE_ARIA_ATTRIBUTES
-#undef __ENUMERATE_ARIA_ATTRIBUTE
-
 #define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute)    \
     GC::Ptr<DOM::Element> ElementInternals::attribute() const           \
     {                                                                   \
@@ -422,6 +407,40 @@ GC::Ptr<JS::Array> cached_reflected_element_array(HTML::ElementInternals& elemen
 void set_cached_reflected_element_array(HTML::ElementInternals& element_internals, WrapperWorld const& wrapper_world, Utf16FlyString const& reflected_attribute, GC::Ptr<JS::Array> array)
 {
     reflected_element_array_cache_for(element_internals, reflected_attribute).set(wrapper_world, array);
+}
+
+extern "C" {
+
+// Called by Bindings/Rust/src/bindings/reflection.rs.
+bool web_html_element_internals_reflected_attribute(JSObject* wrapper, FlatPtr content_attribute, FlatPtr* value);
+HTML::ElementInternals* web_html_element_internals_of_wrapper(JSObject* wrapper);
+void web_html_element_internals_set_reflected_attribute(HTML::ElementInternals*, FlatPtr content_attribute, FlatPtr value);
+
+bool web_html_element_internals_reflected_attribute(JSObject* wrapper, FlatPtr content_attribute, FlatPtr* value)
+{
+    *value = 0;
+    auto* element_internals = impl_from<HTML::ElementInternals>(JS::HostABI::object_from_abi(wrapper));
+    if (!element_internals)
+        return false;
+    if (auto attribute_value = element_internals->get_attribute(Utf16FlyString::from_raw(content_attribute)); attribute_value.has_value())
+        *value = move(*attribute_value).into_raw();
+    return true;
+}
+
+HTML::ElementInternals* web_html_element_internals_of_wrapper(JSObject* wrapper)
+{
+    return impl_from<HTML::ElementInternals>(JS::HostABI::object_from_abi(wrapper));
+}
+
+void web_html_element_internals_set_reflected_attribute(HTML::ElementInternals* element_internals, FlatPtr content_attribute, FlatPtr value)
+{
+    auto name = Utf16FlyString::from_raw(content_attribute);
+    if (!value) {
+        element_internals->remove_attribute(name);
+        return;
+    }
+    element_internals->set_attribute_value(name, Utf16String::adopt_raw(value));
+}
 }
 
 }

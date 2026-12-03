@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const element = document.createElement("div");
+        element.setAttributeNS("urn:test", "aria-label", "namespaced");
+        element.setAttributeNS("urn:test", "role", "namespaced");
+        println(`ariaLabel: ${element.ariaLabel}`);
+        println(`role: ${element.role}`);
+
+        element.ariaLabel = "label";
+        println(`ariaLabel: ${element.ariaLabel}`);
+        println(`namespaced aria-label: ${element.getAttributeNS("urn:test", "aria-label")}`);
+
+        element.ariaLabel = null;
+        println(`ariaLabel: ${element.ariaLabel}`);
+        println(`aria-label attributes: ${element.attributes.length}`);
+    });
+</script>
