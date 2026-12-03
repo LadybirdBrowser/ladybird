@@ -1,0 +1,25 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    input::-webkit-slider-runnable-track { opacity: 0.5; }
+    input::-moz-range-track { opacity: 0; }
+</style>
+<input type="range">
+<script>
+    test(() => {
+        for (const name of [
+            "::-moz-color-swatch",
+            "::-moz-meter-bar",
+            "::-moz-placeholder",
+            "::-moz-progress-bar",
+            "::-moz-range-progress",
+            "::-moz-range-thumb",
+            "::-moz-range-track",
+        ]) {
+            println(`selector(${name}) supported: ${CSS.supports(`selector(${name})`)}`);
+        }
+
+        const input = document.querySelector("input");
+        println(`track opacity: ${getComputedStyle(input, "::-webkit-slider-runnable-track").opacity}`);
+    });
+</script>
