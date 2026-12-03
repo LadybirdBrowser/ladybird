@@ -7,6 +7,8 @@
 #include <AK/NeverDestroyed.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/HTML/HTMLEmbedElement.h>
+#include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/PreparedNavigationDescriptor.h>
@@ -160,6 +162,7 @@ void RemoteNavigable::set_replicated_state(ReplicatedNavigableState state)
 {
     auto was_delaying_the_load_event_of_its_container = m_replicated_state.delays_the_load_event_of_its_container;
     auto previous_compositor_context_id = m_replicated_state.compositor_context_id;
+    auto previous_natural_size = m_replicated_state.natural_size_of_active_document;
     m_replicated_state = move(state);
     DOM::Document::invalidate_full_activity();
 
@@ -182,6 +185,17 @@ void RemoteNavigable::set_replicated_state(ReplicatedNavigableState state)
     }
     if (was_delaying_the_load_event_of_its_container != m_replicated_state.delays_the_load_event_of_its_container)
         container->document().schedule_html_parser_end_check();
+    if (previous_natural_size != m_replicated_state.natural_size_of_active_document)
+        give_natural_size_to_container();
+}
+
+void RemoteNavigable::give_natural_size_to_container()
+{
+    auto container = this->container();
+    if (auto* embed = as_if<HTMLEmbedElement>(container.ptr()))
+        embed->set_natural_size_of_content_document(m_replicated_state.natural_size_of_active_document);
+    else if (auto* object = as_if<HTMLObjectElement>(container.ptr()))
+        object->set_natural_size_of_content_document(m_replicated_state.natural_size_of_active_document);
 }
 
 ReplicatedContainerState RemoteNavigable::container_state() const

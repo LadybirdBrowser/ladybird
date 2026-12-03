@@ -14,6 +14,7 @@
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
+#include <LibWebCommon/CSS/SizeWithAspectRatio.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
@@ -75,6 +76,8 @@ struct HostedNavigableState {
     ReplicatedContainerState container;
     bool delays_the_load_event_of_its_container { false };
     Optional<Web::CompositorContextId> compositor_context_id;
+    // The natural size of the active document's <svg> document element, which an <embed> or <object> is sized from.
+    CSS::SizeWithAspectRatio natural_size_of_active_document {};
 };
 
 struct ReplicatedNavigableState {
@@ -108,6 +111,8 @@ struct ReplicatedNavigableState {
     bool delays_the_load_event_of_its_container { false };
 
     Optional<Web::CompositorContextId> compositor_context_id;
+
+    CSS::SizeWithAspectRatio natural_size_of_active_document {};
 };
 
 struct RemoteNavigableDescriptor {

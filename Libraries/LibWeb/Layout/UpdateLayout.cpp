@@ -22,6 +22,7 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/TagNames.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
@@ -196,6 +197,7 @@ bool Document::take_flown_layout_in()
     bool laid_out = Layout::RustFFI::render_state_take_flown_layout_in(host, read);
     style_computer().end_style_record_view_epoch();
     Layout::RustFFI::document_host_end_update_layout(host);
+    hand_svg_root_natural_size_to_container(read);
     page().client().flush_pending_dom_mutations();
     // As after a layout update's pass, a face the round reached is requested now. A box the round built that was handed
     // an image already there, or a face that was requested, lays out again, as the layout update does: the round did not
@@ -274,16 +276,34 @@ void Document::update_style_and_layout_once(Layout::BegunRead const& read, Updat
     if (Gfx::request_wanted_pending_faces())
         m_requested_wanted_font_faces = true;
 
-    // An <object> showing this document is sized from its <svg> document element, whose natural size only this
-    // document's layout works out. Hand it over as it changes.
+    hand_svg_root_natural_size_to_container(read);
+}
+
+// An <embed> or <object> showing this document is sized from its <svg> document element, whose natural size only this
+// document's layout works out. Hand it over as it changes, through the UI process to a container hosted in another
+// process.
+void Document::hand_svg_root_natural_size_to_container(Layout::BegunRead const& read)
+{
+    auto navigable = this->navigable();
+    if (!navigable || !m_layout_node_arena)
+        return;
+    auto& arena = *m_layout_node_arena;
     auto container = navigable->container();
-    if (container && (is<HTML::HTMLObjectElement>(*container) || is<HTML::HTMLEmbedElement>(*container))) {
+    auto is_embed_or_object = [](Optional<Utf16FlyString> const& local_name) {
+        return local_name == HTML::TagNames::embed || local_name == HTML::TagNames::object;
+    };
+    bool is_shown_by_embed_or_object = container
+        ? is<HTML::HTMLObjectElement>(*container) || is<HTML::HTMLEmbedElement>(*container)
+        : navigable->is_local_root() && navigable->parent() && is_embed_or_object(navigable->container_state().local_name);
+    if (is_shown_by_embed_or_object) {
         Layout::RustFFI::FfiNaturalSize natural_size {};
         if (Layout::RustFFI::render_state_take_changed_document_svg_root_natural_size(arena.host(), &read, &natural_size)) {
             CSS::SizeWithAspectRatio size { natural_size.width, natural_size.height, {} };
             if (natural_size.has_aspect_ratio)
                 size.aspect_ratio = CSSPixelFraction(natural_size.aspect_ratio_numerator, natural_size.aspect_ratio_denominator);
-            if (auto* embed = as_if<HTML::HTMLEmbedElement>(*container))
+            if (!container)
+                navigable->set_natural_size_of_active_document_for_remote_container(size);
+            else if (auto* embed = as_if<HTML::HTMLEmbedElement>(*container))
                 embed->set_natural_size_of_content_document(size);
             else
                 as<HTML::HTMLObjectElement>(*container).set_natural_size_of_content_document(size);

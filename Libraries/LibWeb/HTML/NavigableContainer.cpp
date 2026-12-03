@@ -451,6 +451,7 @@ void NavigableContainer::swap_content_navigable_to_remote(Badge<Page>, Replicate
         window_proxy->set_window(remote_navigable->active_window());
     }
     m_content_navigable = remote_navigable;
+    remote_navigable->give_natural_size_to_container();
     publish_dom_paint_facts();
     set_needs_repaint();
 

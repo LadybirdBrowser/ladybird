@@ -25,6 +25,7 @@ public:
 
     ReplicatedNavigableState const& replicated_state() const { return m_replicated_state; }
     void set_replicated_state(ReplicatedNavigableState);
+    void give_natural_size_to_container();
 
     Vector<GC::Ref<Navigable>> const& children() const { return m_children; }
     void append_child(GC::Ref<Navigable>);

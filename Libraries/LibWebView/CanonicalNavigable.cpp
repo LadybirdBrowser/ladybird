@@ -1374,7 +1374,7 @@ void CanonicalNavigable::set_hosted_state(Web::HTML::HostedNavigableState state)
     m_hosted_state = move(state);
 }
 
-// The lost document neither paints into its container nor delays its load event.
+// The lost document neither paints into its container, nor sizes it, nor delays its load event.
 void CanonicalNavigable::did_lose_active_document()
 {
     active_document().set_host(nullptr);
@@ -1382,6 +1382,7 @@ void CanonicalNavigable::did_lose_active_document()
         return;
     m_hosted_state->compositor_context_id = {};
     m_hosted_state->delays_the_load_event_of_its_container = false;
+    m_hosted_state->natural_size_of_active_document = {};
 }
 
 void CanonicalNavigable::update_container_state(Web::HTML::ReplicatedContainerState state)
@@ -1468,6 +1469,7 @@ Optional<Web::HTML::ReplicatedNavigableState> CanonicalNavigable::replicated_sta
         .container = hosted_state.container,
         .delays_the_load_event_of_its_container = hosted_state.delays_the_load_event_of_its_container,
         .compositor_context_id = hosted_state.compositor_context_id,
+        .natural_size_of_active_document = hosted_state.natural_size_of_active_document,
     };
 }
 
