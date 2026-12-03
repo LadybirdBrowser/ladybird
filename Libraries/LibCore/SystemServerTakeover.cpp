@@ -64,9 +64,11 @@ ErrorOr<NonnullOwnPtr<Core::LocalSocket>> take_over_socket_from_system_server(By
 {
     auto fd = TRY(take_over_descriptor_from_system_server(socket_path));
 
+#if !defined(AK_OS_WINDOWS)
     // Sanity check: it has to be a socket.
     if (!System::is_socket(fd))
         return Error::from_string_literal("The fd or handle we got from SystemServer is not a socket");
+#endif
 
     auto socket = TRY(Core::LocalSocket::adopt(SocketHandle::adopt(fd)));
     // It had to be !CLOEXEC for obvious reasons, but we

@@ -28,6 +28,7 @@ public:
     static ImmutableBytes adopt_mapped_file(NonnullOwnPtr<MappedFile>);
     static ImmutableBytes adopt_anonymous_buffer(AnonymousBuffer);
     static ErrorOr<ImmutableBytes> map_from_fd_range_and_close(int fd, StringView path, off_t offset, size_t size);
+    static ErrorOr<ImmutableBytes> map_from_handle_range(Handle, StringView path, off_t offset, size_t size);
 
     ImmutableBytes() = default;
 

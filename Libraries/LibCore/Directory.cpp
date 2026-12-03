@@ -13,32 +13,27 @@
 
 namespace Core {
 
-// We assume that the fd is a valid directory.
-Directory::Directory(int fd, LexicalPath path)
+// We assume that the handle is a valid directory.
+Directory::Directory(Handle handle, LexicalPath path)
     : m_path(move(path))
-    , m_directory_fd(fd)
+    , m_handle(move(handle))
 {
 }
 
 Directory::Directory(Directory&& other)
     : m_path(move(other.m_path))
-    , m_directory_fd(other.m_directory_fd)
+    , m_handle(move(other.m_handle))
 {
-    other.m_directory_fd = -1;
 }
 
-Directory::~Directory()
-{
-    if (m_directory_fd != -1)
-        MUST(System::close(m_directory_fd));
-}
+Directory::~Directory() = default;
 
 #ifndef AK_OS_WINDOWS
 ErrorOr<void> Directory::chown(uid_t uid, gid_t gid)
 {
-    if (m_directory_fd == -1)
+    if (!m_handle.is_valid())
         return Error::from_syscall("fchown"sv, EBADF);
-    TRY(Core::System::fchown(m_directory_fd, uid, gid));
+    TRY(Core::System::fchown(fd(), uid, gid));
     return {};
 }
 #endif
@@ -49,12 +44,30 @@ ErrorOr<bool> Directory::is_valid_directory(int fd)
     return stat.st_mode & S_IFDIR;
 }
 
+ErrorOr<bool> Directory::is_valid_directory(Handle const& handle)
+{
+    auto stat = TRY(File::fstat(handle));
+    return stat.st_mode & S_IFDIR;
+}
+
 ErrorOr<Directory> Directory::adopt_fd(int fd, LexicalPath path)
 {
     // This will also fail if the fd is invalid in the first place.
     if (!TRY(Directory::is_valid_directory(fd)))
         return Error::from_errno(ENOTDIR);
-    return Directory { fd, move(path) };
+#ifdef AK_OS_WINDOWS
+    return Directory { Handle::adopt(to_handle(fd)), move(path) };
+#else
+    return Directory { Handle::adopt(fd), move(path) };
+#endif
+}
+
+ErrorOr<Directory> Directory::adopt_handle(Handle handle, LexicalPath path)
+{
+    // This will also fail if the handle is invalid in the first place.
+    if (!TRY(Directory::is_valid_directory(handle)))
+        return Error::from_errno(ENOTDIR);
+    return Directory { move(handle), move(path) };
 }
 
 ErrorOr<Directory> Directory::create(ByteString path, CreateDirectories create_directories, mode_t creation_mode)
@@ -69,9 +82,9 @@ ErrorOr<Directory> Directory::create(LexicalPath path, CreateDirectories create_
     // Validate before leaking the fd out of the File, so that failure (e.g. ENOTDIR
     // for an existing regular file) doesn't leak it.
     auto file = TRY(File::open(path.string(), File::OpenMode::Read));
-    if (!TRY(is_valid_directory(file->fd())))
+    if (!TRY(is_valid_directory(file->handle())))
         return Error::from_errno(ENOTDIR);
-    return Directory { file->leak_fd(), move(path) };
+    return Directory { file->leak_handle(), move(path) };
 }
 
 ErrorOr<void> Directory::ensure_directory(LexicalPath const& path, mode_t creation_mode)
@@ -109,19 +122,19 @@ ErrorOr<struct stat> Directory::stat(StringView filename) const
 #else
 ErrorOr<NonnullOwnPtr<File>> Directory::open(StringView filename, File::OpenMode mode, mode_t creation_mode) const
 {
-    auto fd = TRY(System::openat(m_directory_fd, filename, File::open_mode_to_options(mode), creation_mode));
+    auto fd = TRY(System::openat(this->fd(), filename, File::open_mode_to_options(mode), creation_mode));
     return File::adopt_fd(fd, mode);
 }
 
 ErrorOr<struct stat> Directory::stat(StringView filename) const
 {
-    return System::fstatat(m_directory_fd, filename, 0);
+    return System::fstatat(fd(), filename, 0);
 }
 #endif
 
 ErrorOr<struct stat> Directory::stat() const
 {
-    return File::fstat(m_directory_fd);
+    return File::fstat(m_handle);
 }
 
 ErrorOr<void> Directory::for_each_entry(DirIterator::Flags flags, Core::Directory::ForEachEntryCallback callback)

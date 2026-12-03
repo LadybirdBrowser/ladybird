@@ -125,7 +125,7 @@ static ErrorOr<void> prepare_firefox_profile(LexicalPath const& profile)
     auto chrome_file = TRY(profile_directory.open("chrome"sv, Core::File::OpenMode::Read | Core::File::OpenMode::NoFollow));
     if (!S_ISDIR(TRY(chrome_file->stat()).st_mode))
         return Error::from_errno(ENOTDIR);
-    auto chrome_directory = TRY(Core::Directory::adopt_fd(chrome_file->leak_fd(), move(chrome)));
+    auto chrome_directory = TRY(Core::Directory::adopt_handle(chrome_file->leak_handle(), move(chrome)));
 
     return write_profile_file(chrome_directory, "userChrome.css"sv, USER_CHROME_CSS);
 }

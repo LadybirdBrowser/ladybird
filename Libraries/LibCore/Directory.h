@@ -37,11 +37,17 @@ public:
     static ErrorOr<Directory> create(LexicalPath path, CreateDirectories, mode_t creation_mode = 0755);
     static ErrorOr<Directory> create(ByteString path, CreateDirectories, mode_t creation_mode = 0755);
     static ErrorOr<Directory> adopt_fd(int fd, LexicalPath path);
+    static ErrorOr<Directory> adopt_handle(Handle, LexicalPath path);
 
     ErrorOr<NonnullOwnPtr<File>> open(StringView filename, File::OpenMode mode, mode_t creation_mode = 0644) const;
     ErrorOr<struct stat> stat(StringView filename) const;
     ErrorOr<struct stat> stat() const;
-    int fd() const { return m_directory_fd; }
+    Handle const& handle() const { return m_handle; }
+#if defined(AK_OS_WINDOWS)
+    int fd() const { return m_handle.is_valid() ? to_fd(m_handle.native()) : -1; }
+#else
+    int fd() const { return m_handle.fd(); }
+#endif
 
     LexicalPath const& path() const { return m_path; }
 
@@ -54,13 +60,14 @@ public:
 #endif
 
     static ErrorOr<bool> is_valid_directory(int fd);
+    static ErrorOr<bool> is_valid_directory(Handle const&);
 
 private:
-    Directory(int directory_fd, LexicalPath path);
+    Directory(Handle, LexicalPath path);
     static ErrorOr<void> ensure_directory(LexicalPath const& path, mode_t creation_mode = 0755);
 
     LexicalPath m_path;
-    int m_directory_fd;
+    Handle m_handle;
 };
 
 }

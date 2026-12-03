@@ -155,7 +155,9 @@ CORE_API ErrorOr<void> release_address_space(void* address, size_t size);
 
 // Used for placing a SharedArrayBuffer's cross-process shared memory inside the primitive storage cage.
 
+#if !defined(AK_OS_WINDOWS)
 CORE_API ErrorOr<void> close(int fd);
+#endif
 CORE_API ErrorOr<int> dup(int source_fd);
 // Whether a pipe's read end is read by this process's own code, or by another process's, such as a child that is given
 // it as its standard input. On Windows, a Notifier can only watch a read end that is read internally, and only one that
@@ -175,7 +177,9 @@ CORE_API ErrorOr<Handle> open_socket_poller();
 CORE_API ErrorOr<void> set_close_on_exec(int fd, bool enabled);
 CORE_API ErrorOr<void> set_close_on_exec(Handle const&, bool enabled);
 CORE_API ErrorOr<void> set_close_on_exec(SocketHandle const&, bool enabled);
+#if !defined(AK_OS_WINDOWS)
 CORE_API bool is_socket(int fd);
+#endif
 
 // The socket section is portable: Winsock *is* the BSD socket API.
 CORE_API ErrorOr<SocketHandle> socket(int domain, int type, int protocol);

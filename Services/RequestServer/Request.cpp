@@ -87,12 +87,6 @@ static bool response_has_unsupported_content_encoding(HTTP::HeaderList const& he
     return false;
 }
 
-Request::TransferredBodyFile::~TransferredBodyFile()
-{
-    if (fd != -1)
-        (void)Core::System::close(fd);
-}
-
 static void log_network_activity(URL::URL const& url, ByteString const& method, void* curl_easy_handle, int curl_result_code, bool is_revalidation, RequestType type)
 {
     if constexpr (!REQUESTSERVER_WIRE_DEBUG)
@@ -1185,7 +1179,7 @@ void Request::handle_read_cache_state()
 
     auto file = body_file.release_value();
     m_transferred_body_file.emplace();
-    m_transferred_body_file->fd = file.fd;
+    m_transferred_body_file->handle = move(file.handle);
     m_transferred_body_file->offset = file.offset;
     m_transferred_body_file->size = file.size;
 
@@ -2211,8 +2205,8 @@ ErrorOr<void> Request::transfer_to_client(ConnectionFromClient& client, u64 requ
 ErrorOr<void> Request::send_transferred_body_file_to_client()
 {
     VERIFY(m_transferred_body_file.has_value());
-    auto fd = TRY(Core::System::dup(m_transferred_body_file->fd));
-    m_client->async_request_body_file_available(m_request_id, IPC::File::adopt_fd(fd), m_transferred_body_file->offset, m_transferred_body_file->size);
+    auto handle = TRY(m_transferred_body_file->handle.duplicate());
+    m_client->async_request_body_file_available(m_request_id, IPC::File::adopt_handle(move(handle)), m_transferred_body_file->offset, m_transferred_body_file->size);
     return {};
 }
 
@@ -2352,7 +2346,7 @@ void Request::close_disk_cache_entry(DiskCacheEntryOutcome outcome)
     } else if (delivers_response_to_client() && !m_export.has_value() && m_cache_entry_writer->body_size() >= static_cast<u64>(PAGE_SIZE)) {
         // The client may still be reading the response through its pipe, which this file doesn't replace.
         if (auto body_file = m_cache_entry_writer->flush_and_take_body_file(m_request_headers); !body_file.is_error())
-            m_client->async_request_cached_body_file_available(m_request_id, IPC::File::adopt_fd(body_file.value().fd), body_file.value().offset, body_file.value().size);
+            m_client->async_request_cached_body_file_available(m_request_id, IPC::File::adopt_handle(move(body_file.value().handle)), body_file.value().offset, body_file.value().size);
     } else {
         (void)m_cache_entry_writer->flush(m_request_headers);
     }

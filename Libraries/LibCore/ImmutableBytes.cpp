@@ -35,6 +35,11 @@ ErrorOr<ImmutableBytes> ImmutableBytes::map_from_fd_range_and_close(int fd, Stri
     return adopt_mapped_file(TRY(MappedFile::map_from_fd_range_and_close(fd, path, offset, size)));
 }
 
+ErrorOr<ImmutableBytes> ImmutableBytes::map_from_handle_range(Handle handle, StringView path, off_t offset, size_t size)
+{
+    return adopt_mapped_file(TRY(MappedFile::map_from_handle_range(move(handle), path, offset, size)));
+}
+
 bool ImmutableBytes::is_file_backed() const
 {
     return m_impl && m_impl->is_file_backed();
