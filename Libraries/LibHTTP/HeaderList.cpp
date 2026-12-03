@@ -7,10 +7,10 @@
  */
 
 #include <AK/AllOf.h>
-#include <AK/GenericLexer.h>
 #include <AK/HashTable.h>
 #include <AK/StringUtils.h>
 #include <LibHTTP/HeaderList.h>
+#include <LibHTTP/RustFFI.h>
 
 namespace HTTP {
 
@@ -185,195 +185,72 @@ void HeaderList::combine(Header header)
     }
 }
 
+// The headers as the crate borrows them, which are only valid while the header list is not changed.
+static Vector<FFI::FfiHeader, 32> lend_to_ffi(Vector<Header> const& headers)
+{
+    Vector<FFI::FfiHeader, 32> lent_headers;
+    lent_headers.ensure_capacity(headers.size());
+    for (auto const& header : headers)
+        lent_headers.unchecked_append({ header.name.bytes(), header.value.bytes() });
+    return lent_headers;
+}
+
+static void append_byte_string_from_ffi(void* ctx, ReadonlyBytes bytes)
+{
+    static_cast<Vector<ByteString>*>(ctx)->append(ByteString { bytes });
+}
+
 // https://fetch.spec.whatwg.org/#concept-header-list-sort-and-combine
 Vector<Header> HeaderList::sort_and_combine() const
 {
-    // 1. Let headers be an empty list of headers with the key being the name and value the value.
     Vector<Header> headers;
-
-    // 2. Let names be the result of convert header names to a sorted-lowercase set with all the names of the headers
-    //    in list.
-    Vector<ByteString> names_list;
-    names_list.ensure_capacity(m_headers.size());
-
-    for (auto const& header : *this)
-        names_list.unchecked_append(header.name);
-
-    auto names = convert_header_names_to_a_sorted_lowercase_set(names_list);
-
-    // 3. For each name of names:
-    for (auto& name : names) {
-        // 1. If name is `set-cookie`, then:
-        if (name == "set-cookie"sv) {
-            // 1. Let values be a list of all values of headers in list whose name is a byte-case-insensitive match for
-            //    name, in order.
-            // 2. For each value of values:
-            for (auto const& [header_name, value] : *this) {
-                if (header_name.equals_ignoring_ascii_case(name)) {
-                    // 1. Append (name, value) to headers.
-                    headers.empend(name, value);
-                }
-            }
-        }
-        // 2. Otherwise:
-        else {
-            // 1. Let value be the result of getting name from list.
-            auto value = get(name);
-
-            // 2. Assert: value is not null.
-            VERIFY(value.has_value());
-
-            // 3. Append (name, value) to headers.
-            headers.empend(move(name), value.release_value());
-        }
-    }
-
-    // 4. Return headers.
+    FFI::http_header_list_sort_and_combine(lend_to_ffi(m_headers).span(), &headers, [](void* ctx, ReadonlyBytes name, ReadonlyBytes value) {
+        static_cast<Vector<Header>*>(ctx)->empend(ByteString { name }, ByteString { value });
+    });
     return headers;
 }
 
 // https://fetch.spec.whatwg.org/#extract-header-list-values
 Variant<Empty, Vector<ByteString>, HeaderList::ExtractHeaderParseFailure> HeaderList::extract_header_list_values(StringView name) const
 {
-    // 1. If list does not contain name, then return null.
-    if (!contains(name))
-        return Empty {};
-
-    // FIXME: 2. If the ABNF for name allows a single header and list contains more than one, then return failure.
-    // NOTE: If different error handling is needed, extract the desired header first.
-
-    // 3. Let values be an empty list.
     Vector<ByteString> values;
-
-    // 4. For each header header list contains whose name is name:
-    for (auto const& header : m_headers) {
-        if (!header.name.equals_ignoring_ascii_case(name))
-            continue;
-
-        // 1. Let extract be the result of extracting header values from header.
-        auto extract = header.extract_header_values();
-
-        // 2. If extract is failure, then return failure.
-        if (!extract.has_value())
-            return ExtractHeaderParseFailure {};
-
-        // 3. Append each value in extract, in order, to values.
-        values.extend(extract.release_value());
+    switch (FFI::http_header_list_extract_header_list_values(lend_to_ffi(m_headers).span(), name.bytes(), &values, append_byte_string_from_ffi)) {
+    case FFI::FfiExtraction::Null:
+        return Empty {};
+    case FFI::FfiExtraction::Value:
+        return values;
+    case FFI::FfiExtraction::Failure:
+        return ExtractHeaderParseFailure {};
     }
-
-    // 5. Return values.
-    return values;
+    VERIFY_NOT_REACHED();
 }
 
 // https://fetch.spec.whatwg.org/#header-list-extract-a-length
 Variant<Empty, u64, HeaderList::ExtractLengthFailure> HeaderList::extract_length() const
 {
-    // 1. Let values be the result of getting, decoding, and splitting `Content-Length` from headers.
-    auto values = get_decode_and_split("Content-Length"sv);
-
-    // 2. If values is null, then return null.
-    if (!values.has_value())
-        return {};
-
-    // 3. Let candidateValue be null.
-    Optional<String> candidate_value;
-
-    // 4. For each value of values:
-    for (auto const& value : *values) {
-        // 1. If candidateValue is null, then set candidateValue to value.
-        if (!candidate_value.has_value()) {
-            candidate_value = value;
-        }
-        // 2. Otherwise, if value is not candidateValue, return failure.
-        else if (candidate_value.value() != value) {
-            return ExtractLengthFailure {};
-        }
+    auto extracted = FFI::http_header_list_extract_length(lend_to_ffi(m_headers).span());
+    switch (extracted.extraction) {
+    case FFI::FfiExtraction::Null:
+        return Empty {};
+    case FFI::FfiExtraction::Value:
+        return extracted.length;
+    case FFI::FfiExtraction::Failure:
+        return ExtractLengthFailure {};
     }
-
-    // 5. If candidateValue is the empty string or has a code point that is not an ASCII digit, then return null.
-    // 6. Return candidateValue, interpreted as decimal number.
-    // FIXME: This will return an empty Optional if it cannot fit into a u64, is this correct?
-    auto result = candidate_value->to_number<u64>(TrimWhitespace::No);
-    if (!result.has_value())
-        return {};
-
-    return *result;
-}
-
-// https://wicg.github.io/background-fetch/#single-byte-content-range
-static Optional<HeaderList::ContentRangeValues> parse_single_byte_content_range_as_values(ByteString const& string)
-{
-    HeaderList::ContentRangeValues result;
-    GenericLexer lexer { string };
-
-    // "bytes=" first-byte-pos "-" last-byte-pos "/" complete-length
-
-    // AD-HOC: The spec wants an '=', but the RFC mentioned in the spec requires a space.
-    //         https://github.com/WICG/background-fetch/issues/154
-    if (!lexer.consume_specific("bytes "sv))
-        return {};
-
-    // first-byte-pos = 1*DIGIT
-    auto first_byte_pos_result = lexer.consume_decimal_integer<u64>();
-    if (first_byte_pos_result.is_error())
-        return {};
-    result.first_byte_pos = first_byte_pos_result.release_value();
-
-    if (!lexer.consume_specific('-'))
-        return {};
-
-    // last-byte-pos  = 1*DIGIT
-    auto last_byte_pos_result = lexer.consume_decimal_integer<u64>();
-    if (last_byte_pos_result.is_error())
-        return {};
-    result.last_byte_pos = last_byte_pos_result.release_value();
-
-    if (!lexer.consume_specific('/'))
-        return {};
-
-    // complete-length = ( 1*DIGIT / "*" )
-    if (lexer.consume_specific('*')) {
-        result.complete_length = {};
-    } else {
-        auto complete_length_result = lexer.consume_decimal_integer<u64>();
-        if (complete_length_result.is_error())
-            return {};
-        result.complete_length = complete_length_result.release_value();
-    }
-
-    if (!lexer.is_eof())
-        return {};
-
-    return result;
+    VERIFY_NOT_REACHED();
 }
 
 // https://wicg.github.io/background-fetch/#extract-content-range-values
 Variant<HeaderList::ContentRangeValues, HeaderList::ExtractContentRangeFailure> HeaderList::extract_content_range_values() const
 {
-    // 1. If response’s header list does not contain `Content-Range`, then return failure.
-    // 2. Let contentRangeValue be the value of the first header whose name is a byte-case-insensitive match for
-    //    `Content-Range` in response’s header list.
-    auto content_range_value = get("Content-Range"sv);
-    if (!content_range_value.has_value())
+    auto values = FFI::http_header_list_extract_content_range_values(lend_to_ffi(m_headers).span());
+    if (!values.is_valid)
         return ExtractContentRangeFailure {};
-
-    // 3. If parsing contentRangeValue per single byte content-range fails, then return failure.
-    // 4. Let firstBytePos be the portion of contentRangeValue named first-byte-pos when parsed as single byte content-range,
-    //    parsed as an integer.
-    // 5. Let lastBytePos be the portion of contentRangeValue named last-byte-pos when parsed as single byte content-range,
-    //    parsed as an integer.
-    // 6. Let completeLength be the portion of contentRangeValue named complete-length when parsed as single byte
-    //    content-range.
-    // 7. If completeLength is "*", then set completeLength to null, otherwise set completeLength to completeLength parsed as
-    //    an integer.
-
-    // NB: The variables above are converted to integers as part of the single byte content-range parsing algorithm.
-    auto result = parse_single_byte_content_range_as_values(content_range_value.value());
-    if (!result.has_value())
-        return ExtractContentRangeFailure {};
-
-    // 8. Return firstBytePos, lastBytePos, and completeLength.
-    return result.release_value();
+    return ContentRangeValues {
+        .first_byte_pos = values.first_byte_pos,
+        .last_byte_pos = values.last_byte_pos,
+        .complete_length = values.has_complete_length ? Optional<u64> { values.complete_length } : Optional<u64> {},
+    };
 }
 
 // Non-standard

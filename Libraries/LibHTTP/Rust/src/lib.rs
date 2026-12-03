@@ -4,4 +4,19 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#[cfg(feature = "allocator")]
+extern crate ladybird_allocator;
+
+#[cfg(feature = "cpp")]
+#[path = "../../../RustDemangle.rs"]
+mod rust_demangle;
+
+#[cfg(feature = "cpp")]
+#[path = "../../../RustPanic.rs"]
+mod rust_panic;
+
+#[cfg(feature = "cpp")]
+pub mod ffi;
+pub mod header;
+pub mod header_list;
 pub mod http;
