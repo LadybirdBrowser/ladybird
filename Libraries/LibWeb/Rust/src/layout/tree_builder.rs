@@ -103,8 +103,16 @@ pub(crate) fn used_display_of_box(kind: NodeKind, flags: u32, display: FfiDispla
     // https://html.spec.whatwg.org/multipage/rendering.html#the-fieldset-and-legend-elements
     // If the computed outer display type is inline, the fieldset is expected to behave as inline-block.
     // Otherwise, it is expected to behave as flow-root. This does not change the computed value.
-    if kind == NodeKind::FieldSetBox && display.is_flow_inside() {
-        return FfiDisplay::outside_and_inside(display.outside, display_inside::FLOW_ROOT, false);
+    // NB: A flex or grid fieldset keeps its display, as its anonymous content box takes that layout. A legacy
+    //     -webkit-box fieldset is not a flex one, which matches other engines.
+    let keeps_display = (display.is_flex_inside() && !display.is_webkit_box_inside()) || display.is_grid_inside();
+    if kind == NodeKind::FieldSetBox && !keeps_display && !display.is_none() {
+        let outside = if display.is_inline_outside() {
+            display_outside::INLINE
+        } else {
+            display_outside::BLOCK
+        };
+        return FfiDisplay::outside_and_inside(outside, display_inside::FLOW_ROOT, false);
     }
     if flags & NodeFlag::IsReplacedElement as u32 == 0 {
         return display;
