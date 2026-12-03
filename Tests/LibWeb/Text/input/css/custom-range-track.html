@@ -4,7 +4,7 @@
     input { appearance: none; height: 4px; width: 200px; margin: 0; padding: 0; border: 0; }
     input::-webkit-slider-runnable-track { height: 4px; border: 0; background: #444; }
     input::-webkit-slider-thumb { display: none; }
-    #styled::-moz-range-progress { background: rgb(255, 0, 0); }
+    #styled::slider-fill { background: rgb(255, 0, 0); }
 </style>
 <input id="plain" type="range" value="50">
 <input id="styled" type="range" value="50">
@@ -12,7 +12,7 @@
     test(() => {
         for (const input of document.querySelectorAll("input")) {
             const track = getComputedStyle(input, "::-webkit-slider-runnable-track");
-            const fill = getComputedStyle(input, "::-moz-range-progress");
+            const fill = getComputedStyle(input, "::slider-fill");
             println(`${input.id}: track margin-top=${track.marginTop}, height=${track.height}, fill=${fill.backgroundColor}`);
         }
     });
