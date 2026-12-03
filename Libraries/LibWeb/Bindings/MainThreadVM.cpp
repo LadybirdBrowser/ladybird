@@ -826,11 +826,16 @@ void initialize_agent(HTML::AgentType type)
         HTML::fetch_single_imported_module_script(settings_object->realm(), url.release_value(), fetch_client, destination, fetch_options, settings_object, fetch_referrer, module_request, perform_fetch, on_single_fetch_complete);
     };
 
-    vm.host_unrecognized_date_string = [](Utf16View date) {
-        // NB: Sites routinely construct dates from empty strings on purpose, so those would only drown out strings our
-        //     date parser fails to understand.
-        if (date.is_empty())
+    vm.host_unrecognized_date_string = [logged_date_hashes = HashTable<u32> {}](Utf16View date) mutable {
+        // Sites construct dates from empty strings on purpose, and retry one bad string on every mouse move, so each
+        // nonempty string is logged once. Pages control how many distinct strings come, so the hashes kept are bounded.
+        static constexpr size_t max_logged_date_hashes = 4096;
+        auto hash = date.hash();
+        if (date.is_empty() || logged_date_hashes.contains(hash))
             return;
+        if (logged_date_hashes.size() >= max_logged_date_hashes)
+            logged_date_hashes.clear();
+        logged_date_hashes.set(hash);
         dbgln("Unable to parse date string: \"{}\"", date);
     };
 
