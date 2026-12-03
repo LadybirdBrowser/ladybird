@@ -13,6 +13,8 @@
 #include <AK/Mutex.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
+#include <AK/OwnPtr.h>
+#include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
@@ -24,12 +26,15 @@
 #include <LibMedia/MediaTime.h>
 #include <LibMedia/Sinks/LiveAudioSink.h>
 #include <LibMediaCodecs/CodecID.h>
+#include <LibMediaCodecs/Codecs/StreamFormatTracker.h>
 #include <LibMediaCodecs/CodedFrame.h>
 
 namespace Media {
 
 // A live track, whose media plays a fixed delay after it was captured, on the clock of the playback reading it. Only
 // what can still be shown is held: the media from the live position on, and for video, from the keyframe before it.
+// Video is handed out as a container would, with a configuration record, and H.264 and H.265 are taken in the byte
+// stream format of Annex B, as WebRTC carries them, and handed out with length-prefixed NAL units.
 class MEDIA_API LiveDemuxer final : public Demuxer {
 public:
     // How long after it was captured media plays. The audio output asks for it some of this time ahead, and the rest is
@@ -90,6 +95,7 @@ private:
     DecoderErrorOr<CodedFrame> get_next_audio_block();
     DecoderErrorOr<CodedFrame> get_next_video_frame();
     void request_keyframe_while_locked();
+    void follow_video_format_while_locked(CodecID, ReadonlyBytes data);
 
     Track m_track;
     NonnullRefPtr<Core::WeakEventLoopReference> m_event_loop;
@@ -121,18 +127,33 @@ private:
     // Where the audio read last ended, so that the next audio follows on from it.
     Optional<i64> m_next_audio_frame_index;
 
+    struct CodecConfiguration : RefCounted<CodecConfiguration> {
+        explicit CodecConfiguration(FixedArray<u8> data)
+            : data(move(data))
+        {
+        }
+        FixedArray<u8> data;
+    };
+
     struct PendingVideoFrame {
         CodecID codec_id { CodecID::Unknown };
         FrameFlags flags { FrameFlags::None };
         MonotonicTime captured_at;
         AK::Duration duration;
         FixedArray<u8> data;
+        // What the frame is decoded with, if its codec needs a configuration.
+        RefPtr<CodecConfiguration const> codec_configuration;
     };
     Vector<PendingVideoFrame> m_video_frames;
     bool m_waiting_for_keyframe { true };
     bool m_keyframe_request_is_pending { false };
     bool m_reader_depends_on_earlier_frames { false };
     Optional<MonotonicTime> m_last_video_captured_at;
+    OwnPtr<Codecs::StreamFormatTracker> m_video_format_tracker;
+    RefPtr<CodecConfiguration const> m_video_codec_configuration;
+    // The decoder is configured anew when a frame needs a different codec or configuration from the one read before.
+    Optional<CodecID> m_last_read_codec_id;
+    RefPtr<CodecConfiguration const> m_last_read_codec_configuration;
     Optional<AK::Duration> m_last_video_timestamp;
 
     // Only touched on the thread that created the demuxer.
