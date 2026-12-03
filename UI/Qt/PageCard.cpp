@@ -74,13 +74,38 @@ PageCard::PageCard(QWidget& parent, QString const& title, QString const& text, V
 
 void PageCard::reposition(QWidget& page, int top_offset)
 {
-    if (m_page != &page)
+    if (m_page != &page) {
         raise();
+        follow(page);
+    }
     m_page = &page;
-    auto page_top_left = page.mapTo(parentWidget(), QPoint(0, 0));
-    auto position = QPoint(page_top_left.x() + ((page.width() - width()) / 2), page_top_left.y() + PAGE_TOP_INSET + top_offset);
+    m_top_offset = top_offset;
+    // The page reaches past the window's edge while the sidebar opens or closes, and the card centers on what shows.
+    auto shown_page_rect = QRect(page.mapTo(parentWidget(), QPoint(0, 0)), page.size()) & parentWidget()->rect();
+    auto position = QPoint(shown_page_rect.x() + ((shown_page_rect.width() - width()) / 2), shown_page_rect.y() + PAGE_TOP_INSET + top_offset);
     if (pos() != position)
         move(position);
+}
+
+// The card follows the page as it moves or resizes, including when a widget that holds the page moves it.
+void PageCard::follow(QWidget& page)
+{
+    for (auto& widget : m_followed_widgets) {
+        if (widget)
+            widget->removeEventFilter(this);
+    }
+    m_followed_widgets.clear();
+    for (auto* widget = &page; widget && widget != parentWidget(); widget = widget->parentWidget()) {
+        widget->installEventFilter(this);
+        m_followed_widgets.append(widget);
+    }
+}
+
+bool PageCard::eventFilter(QObject* watched, QEvent* event)
+{
+    if (m_page && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
+        reposition(*m_page, m_top_offset);
+    return QFrame::eventFilter(watched, event);
 }
 
 bool PageCard::event(QEvent* event)

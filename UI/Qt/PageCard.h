@@ -37,11 +37,15 @@ public:
 
 private:
     virtual bool event(QEvent*) override;
+    virtual bool eventFilter(QObject*, QEvent*) override;
     virtual void showEvent(QShowEvent*) override;
 
+    void follow(QWidget& page);
     void update_chrome_style();
 
     QPointer<QWidget> m_page;
+    Vector<QPointer<QWidget>> m_followed_widgets;
+    int m_top_offset { 0 };
 };
 
 }
