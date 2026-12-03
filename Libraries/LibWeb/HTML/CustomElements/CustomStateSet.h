@@ -6,37 +6,27 @@
 
 #pragma once
 
-#include <AK/HashTable.h>
+#include <AK/Function.h>
 #include <AK/Utf16FlyString.h>
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/CustomStateSet.h>
+#include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#customstateset
-class CustomStateSet final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(CustomStateSet, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(CustomStateSet);
+// CustomStateSet is implemented in Bindings/Rust/src/html/custom_state_set.rs.
+class WEB_API CustomStateSet final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(CustomStateSet, custom_state_set)
 
 public:
-    [[nodiscard]] static GC::Ref<CustomStateSet> create(GC::Ref<DOM::Element>);
-    virtual ~CustomStateSet() override = default;
+    [[nodiscard]] static GC::Ref<CustomStateSet> create(DOM::Element&);
 
-    size_t set_size() const { return m_states.size(); }
-    OrderedHashTable<Utf16FlyString> const& states() const { return m_states; }
     bool has_state(Utf16FlyString const&) const;
-    void add_state(Utf16FlyString const&);
-    bool remove_state(Utf16FlyString const&);
-    void clear_states();
-    DOM::Element& element() { return *m_element; }
 
-private:
-    CustomStateSet(GC::Ref<DOM::Element>);
-
-    virtual void visit_edges(GC::Cell::Visitor&) override;
-
-    OrderedHashTable<Utf16FlyString> m_states;
-    GC::Ref<DOM::Element> m_element;
+    // Calls the callback with each state, in insertion order.
+    void for_each_state(Function<void(Utf16FlyString const&)> const&) const;
 };
 
 }

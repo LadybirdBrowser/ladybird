@@ -36,4 +36,9 @@ impl LentUtf16FlyString<'_> {
         // SAFETY: A LentUtf16FlyString is a live fly string.
         unsafe { Utf16FlyString::from_raw_borrowed(self.0.get()) }
     }
+
+    /// The identity of the fly string, which equals that of every equal fly string.
+    pub(crate) fn raw_identity(&self) -> usize {
+        self.0.get()
+    }
 }

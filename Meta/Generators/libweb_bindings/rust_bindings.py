@@ -30,6 +30,7 @@ from typing import TextIO
 from typing import Tuple
 
 from Generators.libweb_bindings.context import GenerationContext
+from Generators.libweb_bindings.cpp_types import is_string_type
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.json_conversions import write_rust_dictionary_json_conversions
 from Generators.libweb_bindings.operations import idl_type_is_json_type
@@ -1020,12 +1021,17 @@ def write_rust_collection_declaration(
     what = f"the value type of the declaration of {interface.name}"
     if members.setlike is not None:
         conversion = rust_to_idl_value(members.setlike.value_type, {}, "value", "value", context, what)
+        # NB: The value of a string type is the JS string of the converted string, and that of an interface type is the
+        #     object itself.
+        if is_string_type(members.setlike.value_type.name):
+            converted_value = f"Ok(Value::from_string(libjs_rust::api::PrimitiveString::create(vm, {conversion}?)))"
+        else:
+            converted_value = f"{conversion}?;\n            Ok(value)"
         out.write(
             f"""
     impl crate::bindings::setlike::SetlikeDeclaration for Implementation {{
-        fn check_value(vm: &Vm, value: Value) -> ThrowCompletionOr<()> {{
-            {conversion}?;
-            Ok(())
+        fn convert_value(vm: &Vm, value: Value) -> ThrowCompletionOr<Value> {{
+            {converted_value}
         }}
     }}
 """
