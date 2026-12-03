@@ -291,10 +291,7 @@ impl ParsedPath {
 
     pub(crate) fn to_gfx_path(&self) -> Path {
         let mut path = Path::new();
-        let mut previous_control_point = None;
-        let mut last_instruction = None;
-
-        for (instruction, current_point, point) in self.resolved_instructions() {
+        for (instruction, _, point) in self.expanded_instructions() {
             match instruction {
                 PathInstruction::MoveTo { .. } => path.move_to(float_point(point)),
                 PathInstruction::ClosePath => path.close(),
@@ -311,50 +308,9 @@ impl ParsedPath {
                         float_point(control_point_2),
                         float_point(point),
                     );
-                    previous_control_point = Some(control_point_2);
-                }
-                PathInstruction::SmoothCurveTo { control_point_2, .. } => {
-                    let reflected_from = if matches!(
-                        last_instruction,
-                        Some(PathInstruction::CurveTo { .. } | PathInstruction::SmoothCurveTo { .. })
-                    ) {
-                        previous_control_point.unwrap()
-                    } else {
-                        current_point
-                    };
-                    let control_point_1 = [
-                        2.0 * current_point[0] - reflected_from[0],
-                        2.0 * current_point[1] - reflected_from[1],
-                    ];
-                    path.cubic_bezier_curve_to(
-                        float_point(control_point_1),
-                        float_point(control_point_2),
-                        float_point(point),
-                    );
-                    previous_control_point = Some(control_point_2);
                 }
                 PathInstruction::QuadraticBezierCurveTo { control_point, .. } => {
                     path.quadratic_bezier_curve_to(float_point(control_point), float_point(point));
-                    previous_control_point = Some(control_point);
-                }
-                PathInstruction::SmoothQuadraticBezierCurveTo { .. } => {
-                    let reflected_from = if matches!(
-                        last_instruction,
-                        Some(
-                            PathInstruction::QuadraticBezierCurveTo { .. }
-                                | PathInstruction::SmoothQuadraticBezierCurveTo { .. }
-                        )
-                    ) {
-                        previous_control_point.unwrap()
-                    } else {
-                        current_point
-                    };
-                    let control_point = [
-                        2.0 * current_point[0] - reflected_from[0],
-                        2.0 * current_point[1] - reflected_from[1],
-                    ];
-                    path.quadratic_bezier_curve_to(float_point(control_point), float_point(point));
-                    previous_control_point = Some(control_point);
                 }
                 PathInstruction::EllipticalArc {
                     radius,
@@ -374,18 +330,10 @@ impl ParsedPath {
                         sweep,
                     );
                 }
+                PathInstruction::SmoothCurveTo { .. } | PathInstruction::SmoothQuadraticBezierCurveTo { .. } => {
+                    unreachable!("expanded instructions contain explicit control points")
+                }
             }
-
-            if !matches!(
-                instruction,
-                PathInstruction::CurveTo { .. }
-                    | PathInstruction::SmoothCurveTo { .. }
-                    | PathInstruction::QuadraticBezierCurveTo { .. }
-                    | PathInstruction::SmoothQuadraticBezierCurveTo { .. }
-            ) {
-                previous_control_point = None;
-            }
-            last_instruction = Some(instruction);
         }
 
         path
@@ -548,6 +496,36 @@ impl ParsedPath {
             let start_point = current_point;
             current_point = end_point;
             (converted, start_point, end_point)
+        })
+    }
+
+    /// Absolute instructions with smooth Bézier commands expanded to their explicit control points.
+    fn expanded_instructions(&self) -> impl Iterator<Item = (PathInstruction, [f32; 2], [f32; 2])> + '_ {
+        let mut previous = None;
+        self.resolved_instructions().map(move |(instruction, start, end)| {
+            let reflect = |point: [f32; 2]| [2.0 * start[0] - point[0], 2.0 * start[1] - point[1]];
+            let instruction = match instruction {
+                PathInstruction::SmoothCurveTo { control_point_2, .. } => PathInstruction::CurveTo {
+                    absolute: true,
+                    control_point_1: reflect(match previous {
+                        Some(PathInstruction::CurveTo { control_point_2, .. }) => control_point_2,
+                        _ => start,
+                    }),
+                    control_point_2,
+                    point: end,
+                },
+                PathInstruction::SmoothQuadraticBezierCurveTo { .. } => PathInstruction::QuadraticBezierCurveTo {
+                    absolute: true,
+                    control_point: reflect(match previous {
+                        Some(PathInstruction::QuadraticBezierCurveTo { control_point, .. }) => control_point,
+                        _ => start,
+                    }),
+                    point: end,
+                },
+                instruction => instruction,
+            };
+            previous = Some(instruction);
+            (instruction, start, end)
         })
     }
 
