@@ -617,22 +617,39 @@ public:
         : QWidget(&parent)
         , m_corner_radius(corner_radius)
         , m_tone(tone)
+        , m_kind(kind)
     {
-        auto is_dark = tone == FloatingShadowTone::Dark || Theme::is_dark();
-        auto* shadow = new QGraphicsDropShadowEffect(this);
+        m_shadow = new QGraphicsDropShadowEffect(this);
         if (kind == FloatingShadowKind::Sheet) {
-            shadow->setBlurRadius(ChromeStyle::drop_shadow_blur_radius(40));
-            shadow->setOffset(0, 18);
-            shadow->setColor(QColor(0, 0, 0, is_dark ? 140 : 56));
+            m_shadow->setBlurRadius(ChromeStyle::drop_shadow_blur_radius(40));
+            m_shadow->setOffset(0, 18);
         } else {
-            shadow->setBlurRadius(ChromeStyle::drop_shadow_blur_radius(36));
-            shadow->setOffset(0, 14);
-            shadow->setColor(QColor(0, 0, 0, is_dark ? 115 : 41));
+            m_shadow->setBlurRadius(ChromeStyle::drop_shadow_blur_radius(36));
+            m_shadow->setOffset(0, 14);
         }
-        setGraphicsEffect(shadow);
+        update_shadow_color();
+        setGraphicsEffect(m_shadow);
     }
 
 private:
+    // The shadow is darker over dark chrome.
+    void update_shadow_color()
+    {
+        auto is_dark = m_tone == FloatingShadowTone::Dark || Theme::is_dark();
+        if (m_kind == FloatingShadowKind::Sheet)
+            m_shadow->setColor(QColor(0, 0, 0, is_dark ? 140 : 56));
+        else
+            m_shadow->setColor(QColor(0, 0, 0, is_dark ? 115 : 41));
+    }
+
+    virtual void changeEvent(QEvent* event) override
+    {
+        // The theme can change without changing the palette, so that only a ThemeChange arrives.
+        if (event->type() == QEvent::PaletteChange || event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::ThemeChange)
+            update_shadow_color();
+        QWidget::changeEvent(event);
+    }
+
     virtual void paintEvent(QPaintEvent*) override
     {
         QPainter painter(this);
@@ -644,6 +661,8 @@ private:
 
     qreal m_corner_radius { 0 };
     FloatingShadowTone m_tone { FloatingShadowTone::FollowTheme };
+    FloatingShadowKind m_kind { FloatingShadowKind::Popover };
+    QGraphicsDropShadowEffect* m_shadow { nullptr };
 };
 #endif
 
