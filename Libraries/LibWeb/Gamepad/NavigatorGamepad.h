@@ -8,17 +8,13 @@
 #pragma once
 
 #include <LibGC/Ptr.h>
-#include <LibGC/RootVector.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/Gamepad/GamepadSnapshot.h>
 
 namespace Web::Gamepad {
 
 class NavigatorGamepadPartial {
 public:
-    WebIDL::ExceptionOr<GC::RootVector<GC::Ptr<Gamepad>>> get_gamepads();
-
     void handle_gamepad_connected(GamepadDescription const&);
     void handle_gamepad_updated(Badge<EventHandler>, GamepadState const&);
     void handle_gamepad_disconnected(Badge<EventHandler>, GamepadHandle);

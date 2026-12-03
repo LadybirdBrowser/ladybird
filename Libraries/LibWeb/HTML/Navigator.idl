@@ -4,28 +4,28 @@ interface Navigator {
     // objects implementing this interface also implement the interfaces given below
 
     // https://w3c.github.io/clipboard-apis/#navigator-interface
-    [SecureContext, SameObject] readonly attribute Clipboard clipboard;
+    [SecureContext, SameObject, ImplementedIn=Rust] readonly attribute Clipboard clipboard;
 
     // https://w3c.github.io/geolocation/#navigator_interface
-    [SameObject] readonly attribute Geolocation geolocation;
+    [SameObject, ImplementedIn=Rust] readonly attribute Geolocation geolocation;
 
     // https://w3c.github.io/pointerevents/#extensions-to-the-navigator-interface
-    readonly attribute long maxTouchPoints;
+    [ImplementedIn=Rust] readonly attribute long maxTouchPoints;
 
     // https://html.spec.whatwg.org/multipage/interaction.html#useractivation
-    [SameObject] readonly attribute UserActivation userActivation;
+    [SameObject, ImplementedIn=Rust] readonly attribute UserActivation userActivation;
 
     // https://w3c.github.io/ServiceWorker/#navigator-serviceworker
-    [SecureContext, SameObject, Experimental] readonly attribute ServiceWorkerContainer serviceWorker;
+    [SecureContext, SameObject, Experimental, ImplementedIn=Rust] readonly attribute ServiceWorkerContainer serviceWorker;
 
     // https://w3c.github.io/media-capabilities/#dom-navigator-mediacapabilities
-    [SameObject] readonly attribute MediaCapabilities mediaCapabilities;
+    [SameObject, ImplementedIn=Rust] readonly attribute MediaCapabilities mediaCapabilities;
 
     // https://w3c.github.io/mediasession/#dom-navigator-mediasession
-    [SameObject] readonly attribute MediaSession mediaSession;
+    [SameObject, ImplementedIn=Rust] readonly attribute MediaSession mediaSession;
 
     // https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
-    [SecureContext, SameObject] readonly attribute MediaDevices mediaDevices;
+    [SecureContext, SameObject, ImplementedIn=Rust] readonly attribute MediaDevices mediaDevices;
 
     // https://w3c.github.io/mediacapture-main/#dom-navigator-getusermedia
     // AD-HOC: The spec names this legacy method getUserMedia. Pages that tell a Chrome-like browser by its prefixed names
@@ -33,13 +33,13 @@ interface Navigator {
     [SecureContext] undefined webkitGetUserMedia(MediaStreamConstraints constraints, NavigatorUserMediaSuccessCallback successCallback, NavigatorUserMediaErrorCallback errorCallback);
 
     // https://w3c.github.io/webappsec-credential-management/#framework-credential-management
-    [SecureContext, SameObject] readonly attribute CredentialsContainer credentials;
+    [SecureContext, SameObject, ImplementedIn=Rust] readonly attribute CredentialsContainer credentials;
 
     // https://w3c.github.io/battery/
-    [SecureContext, Experimental] Promise<BatteryManager> getBattery();
+    [SecureContext, Experimental, ImplementedIn=Rust] Promise<BatteryManager> getBattery();
 
     // https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
-    [SameObject] readonly attribute Permissions permissions;
+    [SameObject, ImplementedIn=Rust] readonly attribute Permissions permissions;
 };
 
 // NOTE: As NavigatorContentUtils, NavigatorCookies, NavigatorPlugins, and NavigatorAutomationInformation
@@ -53,20 +53,20 @@ interface mixin NavigatorContentUtils {
 
 // https://html.spec.whatwg.org/multipage/system-state.html#navigatorcookies
 interface mixin NavigatorCookies {
-    readonly attribute boolean cookieEnabled;
+    [ImplementedIn=Rust] readonly attribute boolean cookieEnabled;
 };
 
 // https://html.spec.whatwg.org/multipage/system-state.html#navigatorplugins
 interface mixin NavigatorPlugins {
-    [SameObject] readonly attribute PluginArray plugins;
-    [SameObject] readonly attribute MimeTypeArray mimeTypes;
-    boolean javaEnabled();
-    readonly attribute boolean pdfViewerEnabled;
+    [SameObject, ImplementedIn=Rust] readonly attribute PluginArray plugins;
+    [SameObject, ImplementedIn=Rust] readonly attribute MimeTypeArray mimeTypes;
+    [ImplementedIn=Rust] boolean javaEnabled();
+    [ImplementedIn=Rust] readonly attribute boolean pdfViewerEnabled;
 };
 
 // https://w3c.github.io/webdriver/#dom-navigatorautomationinformation
 interface mixin NavigatorAutomationInformation {
-    readonly attribute boolean webdriver;
+    [ImplementedIn=Rust] readonly attribute boolean webdriver;
 };
 
 Navigator includes GlobalPrivacyControl;
