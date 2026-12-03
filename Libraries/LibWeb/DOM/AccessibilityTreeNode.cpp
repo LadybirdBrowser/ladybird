@@ -708,9 +708,9 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
             // element's own implicit role.
             auto role = element.role_or_default();
             if (role.has_value() && !ARIA::is_abstract_role(*role))
-                node_data.role = ARIA::role_name(*role).to_utf8();
+                node_data.role = ARIA::role_name(*role);
             else if (is_frame_element(element))
-                node_data.role = "iframe"_string;
+                node_data.role = "iframe"_utf16_fly_string;
 
             // While an assistive technology consumes the tree, it's rebuilt after every change to the page, so keep each
             // element's name and description from one build to the next until a change could alter them.
@@ -1052,7 +1052,7 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
         } else if (value()->is_text()) {
             auto const& text_node = static_cast<DOM::Text const&>(*value());
             node_data.id = static_cast<i64>(text_node.unique_id().value());
-            node_data.role = "text leaf"_string;
+            node_data.role = "text leaf"_utf16_fly_string;
             node_data.name = text_node.data().to_utf8();
 
             // A text leaf's box is the union of its rendered lines, set below once those are known. Until then — and for

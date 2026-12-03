@@ -3019,7 +3019,7 @@ void ConnectionFromClient::request_internal_page_info(Web::PageId page_id, WebVi
                 for (int i = 0; i < depth; ++i)
                     builder.append("  "sv);
 
-                builder.append(node->role.bytes_as_string_view());
+                builder.append(node->role.view());
 
                 if (!node->name.is_empty()) {
                     builder.append(" name=\""sv);

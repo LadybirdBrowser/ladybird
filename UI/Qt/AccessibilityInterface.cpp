@@ -5,6 +5,7 @@
  */
 
 #include "AccessibilityInterface.h"
+#include "StringUtils.h"
 #include "WebContentView.h"
 
 #include <AK/AllOf.h>
@@ -79,7 +80,7 @@ QAccessible::Role WebContentViewAccessible::role() const
     return QAccessible::Grouping;
 }
 
-static bool is_ignored_role(StringView role, String const& name)
+static bool is_ignored_role(Utf16View role, String const& name)
 {
     // Generic containers without a name (div, span, etc.) add no meaning — and cluttering Orca's tree with them hurts
     // navigation. Paragraphs must *not* be ignored: Orca relies on the PARAGRAPH role being present in the AT-SPI2 tree
@@ -92,7 +93,7 @@ static bool is_ignored_role(StringView role, String const& name)
 // An ARIA grid or treegrid is a table to the AT, as a table element is: Blink's IsTableLike() and WebKit's
 // isTableRole() take grid and treegrid along with table, and Gecko's role map types both eTable. Qt has no tree-table
 // role (QAccessible::Role), so a treegrid is a Table here too, where WebKit and Gecko give AT-SPI a tree table.
-static bool is_table_container_role(StringView role)
+static bool is_table_container_role(Utf16View role)
 {
     return role == "table"sv || role == "grid"sv || role == "treegrid"sv;
 }
@@ -101,7 +102,7 @@ static bool is_table_container_role(StringView role)
 // or searchbox), a password field, or a combobox the user can type into.
 static bool is_text_control(WebView::AccessibilityNodeData const& data)
 {
-    auto role = data.role.bytes_as_string_view();
+    auto role = data.role.view();
     return role == "textbox"sv || role == "searchbox"sv || data.is_password
         || (role == "combobox"sv && data.is_editable);
 }
@@ -112,7 +113,7 @@ static bool is_text_control(WebView::AccessibilityNodeData const& data)
 // implement. So, to keep screen-reader speech complete for those container-as-unit reads, we flatten descendant text
 // directly into the returned string. Finer-grained hypertext navigation (arrow-key caret movement across a paragraph
 // with a link, etc.) still runs on the general code path that preserves the U+FFFCs.
-static bool is_leaf_like_container_role(StringView role)
+static bool is_leaf_like_container_role(Utf16View role)
 {
     return role == "link"sv
         || role == "button"sv
@@ -152,7 +153,7 @@ bool AccessibilityInterface::is_ignored(WebView::AccessibilityNodeData const* da
 {
     if (!data)
         return true;
-    return is_ignored_role(data->role.bytes_as_string_view(), data->name);
+    return is_ignored_role(data->role.view(), data->name);
 }
 
 // The ordered unignored children of node_id, with ignored generic containers flattened recursively so their unignored
@@ -169,7 +170,7 @@ static void gather_unignored_children(WebView::AccessibilityTreeManager const* m
         if (!child_data)
             continue;
 
-        if (is_ignored_role(child_data->role.bytes_as_string_view(), child_data->name))
+        if (is_ignored_role(child_data->role.view(), child_data->name))
             gather_unignored_children(manager, child_id, out);
         else
             out.append(child_id);
@@ -204,7 +205,7 @@ void AccessibilityInterface::collect_exposed_children(i64 node_id, QList<i64>& o
         auto const* child_data = m_manager->node(child_id);
         if (!child_data)
             continue;
-        if (child_data->role.bytes_as_string_view() == "text leaf"sv)
+        if (child_data->role.view() == "text leaf"sv)
             continue;
         out.append(child_id);
     }
@@ -270,7 +271,7 @@ void* AccessibilityInterface::interface_cast(QAccessible::InterfaceType type)
         auto const* data = node_data();
         if (!data)
             break;
-        auto role = data->role.bytes_as_string_view();
+        auto role = data->role.view();
         // Important: We deliberately exclude the list role (the container, not the list items) from any of the
         // conditions we check below — because it actually must *not* have a Text interface. Otherwise, Orca will skip
         // the list entirely during Say All iteration. That's because (1) the Text would be just U+FFFC per listitem,
@@ -313,7 +314,7 @@ void* AccessibilityInterface::interface_cast(QAccessible::InterfaceType type)
     }
     case QAccessible::TableInterface: {
         auto const* data = node_data();
-        if (data && is_table_container_role(data->role.bytes_as_string_view()))
+        if (data && is_table_container_role(data->role.view()))
             return static_cast<QAccessibleTableInterface*>(this);
         break;
     }
@@ -461,7 +462,7 @@ QAccessible::Role AccessibilityInterface::map_role() const
     if (!data)
         return QAccessible::NoRole;
 
-    auto role = data->role.bytes_as_string_view();
+    auto role = data->role.view();
 
     // A password field has no ARIA role (HTML-AAM gives it none), but it's a text field to the platform: EditableText
     // with the passwordEdit state, which Qt's AT-SPI adaptor reports as ATSPI_ROLE_PASSWORD_TEXT (AtSpiAdaptor::
@@ -590,7 +591,7 @@ QAccessible::State AccessibilityInterface::state() const
     if (!data)
         return accessible_state;
 
-    auto role = data->role.bytes_as_string_view();
+    auto role = data->role.view();
 
     // Only report focusable for roles that really are keyboard-focusable. Reporting it on non-interactive elements
     // (headings, paragraphs, lists, list items, generic containers) breaks Orca heuristics; is_text_block_element
@@ -750,7 +751,7 @@ QStringList AccessibilityInterface::actionNames() const
         return {};
 
     QStringList actions;
-    auto role = data->role.bytes_as_string_view();
+    auto role = data->role.view();
     if (role == "button"sv || role == "link"sv || role == "checkbox"sv
         || role == "radio"sv || role == "menuitem"sv || role == "tab"sv
         || role == "switch"sv || role == "menuitemcheckbox"sv || role == "menuitemradio"sv)
@@ -858,7 +859,7 @@ QRect AccessibilityInterface::characterRect(int offset) const
         return css_rect_to_global(*m_view, css_rect);
     };
 
-    auto role = data->role.bytes_as_string_view();
+    auto role = data->role.view();
     if (role == "text leaf"sv)
         return to_global(leaf_character_rect_local(*m_manager, data, offset));
 
@@ -890,7 +891,7 @@ QRect AccessibilityInterface::characterRect(int offset) const
         auto const* child_data = m_manager->node(child_id);
         if (!child_data)
             continue;
-        auto child_role = child_data->role.bytes_as_string_view();
+        auto child_role = child_data->role.view();
         if (child_role == "text leaf"sv) {
             int leaf_len = child_data->name.code_points().length();
             if (offset < cumulative + leaf_len)
@@ -930,7 +931,7 @@ QString AccessibilityInterface::build_hypertext() const
     if (!data)
         return {};
 
-    auto role = data->role.bytes_as_string_view();
+    auto role = data->role.view();
 
     // Text leaves just return their own name.
     if (role == "text leaf"sv)
@@ -960,7 +961,7 @@ QString AccessibilityInterface::build_hypertext() const
         auto const* child_data = m_manager->node(child_id);
         if (!child_data)
             continue;
-        if (child_data->role.bytes_as_string_view() == "text leaf"sv) {
+        if (child_data->role.view() == "text leaf"sv) {
             result += QString::fromUtf8(
                 reinterpret_cast<char const*>(child_data->name.bytes().data()),
                 child_data->name.bytes().size());
@@ -994,7 +995,7 @@ QString AccessibilityInterface::flatten_descendant_text(i64 node_id) const
     if (!data)
         return {};
 
-    auto role = data->role.bytes_as_string_view();
+    auto role = data->role.view();
     if (role == "text leaf"sv)
         return QString::fromUtf8(reinterpret_cast<char const*>(data->name.bytes().data()), data->name.bytes().size());
 
@@ -1071,7 +1072,7 @@ static Optional<OffsetLineExtent> first_text_leaf_extent(WebView::AccessibilityT
     auto const* data = manager->node(node_id);
     if (!data)
         return {};
-    if (data->role.bytes_as_string_view() == "text leaf"sv) {
+    if (data->role.view() == "text leaf"sv) {
         if (data->name.is_empty())
             return {};
         auto const& geometry = *data->text_geometry;
@@ -1095,7 +1096,7 @@ static void gather_offset_line_extents(WebView::AccessibilityTreeManager const* 
     if (!data)
         return;
 
-    if (data->role.bytes_as_string_view() == "text leaf"sv) {
+    if (data->role.view() == "text leaf"sv) {
         auto const& geometry = *data->text_geometry;
         auto top = manager->bounds_in_viewport(*data).y();
         size_t line_index = 0;
@@ -1122,7 +1123,7 @@ static void gather_offset_line_extents(WebView::AccessibilityTreeManager const* 
         auto const* child = manager->node(child_id);
         if (!child)
             continue;
-        if (child->role.bytes_as_string_view() == "text leaf"sv) {
+        if (child->role.view() == "text leaf"sv) {
             gather_offset_line_extents(manager, child_id, out);
         } else if (auto extent = first_text_leaf_extent(manager, child_id); extent.has_value()) {
             // An object with text sits on the line its first character is on — so a link that wraps onto a second line
@@ -1185,7 +1186,7 @@ static int representative_line_height(WebView::AccessibilityTreeManager const* m
     auto const* data = manager->node(node_id);
     if (!data)
         return 0;
-    if (data->role.bytes_as_string_view() == "text leaf"sv) {
+    if (data->role.view() == "text leaf"sv) {
         if (!data->text_geometry->line_heights().is_empty())
             return data->text_geometry->line_heights().first();
         return data->bounds.height();
@@ -1240,7 +1241,7 @@ static bool should_use_visual_line_boundary(AccessibilityInterface const& iface)
     auto const* data = iface.node_data();
     if (!data)
         return false;
-    return !is_text_control(*data) && !is_leaf_like_container_role(data->role.bytes_as_string_view());
+    return !is_text_control(*data) && !is_leaf_like_container_role(data->role.view());
 }
 
 QString AccessibilityInterface::text_relative_to_offset(int offset, QAccessible::TextBoundaryType boundary, int* start, int* end, TextPosition position) const
@@ -1340,7 +1341,7 @@ QVariant AccessibilityInterface::attributeValue(QAccessible::Attribute key) cons
 
     QHash<QString, QString> attrs;
 
-    auto role = data->role.bytes_as_string_view();
+    auto role = data->role.view();
 
     // "tag" attribute: Orca's web script uses this to identify web elements (is_web_element checks for it), so
     // synthesize one from the role.
@@ -1401,9 +1402,7 @@ QVariant AccessibilityInterface::attributeValue(QAccessible::Attribute key) cons
 
     // "xml-roles": Orca uses this to distinguish landmark types.
     if (!role.is_empty() && role != "text leaf"sv) {
-        attrs[QStringLiteral("xml-roles")] = QString::fromUtf8(
-            reinterpret_cast<char const*>(data->role.bytes().data()),
-            data->role.bytes().size());
+        attrs[QStringLiteral("xml-roles")] = qstring_from_utf16_string(data->role);
     }
 
     // "level": a heading's level, or a treeitem's, row's or listitem's depth — the object attribute that Gecko
@@ -1427,7 +1426,7 @@ static WebView::AccessibilityNodeData const* table_ancestor(WebView::Accessibili
         auto const* ancestor = manager.node(ancestor_id);
         if (!ancestor)
             return nullptr;
-        if (is_table_container_role(ancestor->role.bytes_as_string_view()))
+        if (is_table_container_role(ancestor->role.view()))
             return ancestor;
         ancestor_id = ancestor->parent_id;
     }
@@ -1436,7 +1435,7 @@ static WebView::AccessibilityNodeData const* table_ancestor(WebView::Accessibili
 
 struct TableCellPlacement {
     i64 id { -1 };
-    StringView role;
+    Utf16View role;
     // The cell's first row and the number of rows it covers, counting the rows of the accessibility tree.
     int row { 0 };
     int row_span { 1 };
@@ -1463,7 +1462,7 @@ static Vector<Vector<WebView::AccessibilityNodeData const*>> table_row_groups(We
         auto const* child = manager.node(child_id);
         if (!child)
             continue;
-        auto role = child->role.bytes_as_string_view();
+        auto role = child->role.view();
         if (role == "row"sv) {
             if (!previous_child_was_row)
                 row_groups.append({});
@@ -1472,7 +1471,7 @@ static Vector<Vector<WebView::AccessibilityNodeData const*>> table_row_groups(We
         } else if (role == "rowgroup"sv) {
             Vector<WebView::AccessibilityNodeData const*> rows;
             for (auto row_id : unignored_children(manager, child->id)) {
-                if (auto const* row = manager.node(row_id); row && row->role.bytes_as_string_view() == "row"sv)
+                if (auto const* row = manager.node(row_id); row && row->role.view() == "row"sv)
                     rows.append(row);
             }
             row_groups.append(move(rows));
@@ -1528,7 +1527,7 @@ static Vector<TableCellPlacement> table_cell_placements(WebView::AccessibilityTr
                 auto const* cell = manager.node(cell_id);
                 if (!cell)
                     continue;
-                auto role = cell->role.bytes_as_string_view();
+                auto role = cell->role.view();
                 if (role != "cell"sv && role != "gridcell"sv && role != "columnheader"sv && role != "rowheader"sv)
                     continue;
                 if (every_row_has_table_index && cell->details->cell_column_index >= 0) {
@@ -1755,7 +1754,7 @@ int AccessibilityInterface::rowIndex() const
         auto const* ancestor = m_manager->node(ancestor_id);
         if (!ancestor)
             break;
-        if (is_table_container_role(ancestor->role.bytes_as_string_view())) {
+        if (is_table_container_role(ancestor->role.view())) {
             table_id = ancestor_id;
             break;
         }
@@ -1774,14 +1773,14 @@ int AccessibilityInterface::rowIndex() const
         auto const* child = m_manager->node(child_id);
         if (!child)
             continue;
-        if (child->role.bytes_as_string_view() == "row"sv) {
+        if (child->role.view() == "row"sv) {
             if (child->id == data->parent_id)
                 return index;
             index++;
-        } else if (child->role.bytes_as_string_view() == "rowgroup"sv) {
+        } else if (child->role.view() == "rowgroup"sv) {
             for (auto gc_id : child->child_ids) {
                 auto const* gc = m_manager->node(gc_id);
-                if (gc && gc->role.bytes_as_string_view() == "row"sv) {
+                if (gc && gc->role.view() == "row"sv) {
                     if (gc->id == data->parent_id)
                         return index;
                     index++;
@@ -1808,7 +1807,7 @@ QAccessibleInterface* AccessibilityInterface::table() const
         auto const* ancestor = m_manager->node(ancestor_id);
         if (!ancestor)
             return nullptr;
-        if (is_table_container_role(ancestor->role.bytes_as_string_view()))
+        if (is_table_container_role(ancestor->role.view()))
             return m_view->accessibility_interface_for_node(ancestor_id);
         ancestor_id = ancestor->parent_id;
     }

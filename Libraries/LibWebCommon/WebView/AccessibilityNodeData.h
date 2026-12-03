@@ -6,12 +6,12 @@
 
 #pragma once
 
-#include <AK/FlyString.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
 #include <AK/String.h>
+#include <AK/Utf16FlyString.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibCore/AnonymousBuffer.h>
@@ -183,7 +183,7 @@ struct WEBCOMMON_API AccessibilityNodeData {
     Vector<i64> child_ids;
 
     // OPTIMIZATION: Interned, since a handful of roles is all the nodes of a tree have between them.
-    FlyString role;
+    Utf16FlyString role;
     String name;
 
     // The node's box in CSS pixels (getBoundingClientRect). A text leaf's is the union of its rendered lines, or its
