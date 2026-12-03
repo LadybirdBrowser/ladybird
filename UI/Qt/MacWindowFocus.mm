@@ -6,7 +6,7 @@
 
 #include <UI/Qt/MacWindow.h>
 
-#include <QGuiApplication>
+#include <QApplication>
 #include <QWidget>
 
 #import <AppKit/AppKit.h>
@@ -30,6 +30,27 @@ void make_appkit_window_first_responder(QWidget& widget)
         return;
 
     [window makeFirstResponder:view];
+}
+
+// A window that is its own first responder passes key events on to the key equivalents of the menus, which Qt sends
+// back to the window, until the stack overflows. So whenever a key event reaches a key window that's its own first
+// responder while Qt's focus is in it, its view takes the keyboard back before AppKit dispatches the event.
+void install_appkit_first_responder_repair()
+{
+    if (QGuiApplication::platformName() != "cocoa")
+        return;
+    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+                                          handler:^NSEvent*(NSEvent* event) {
+                                              auto* window = NSApp.keyWindow;
+                                              if (!window || window.firstResponder != window)
+                                                  return event;
+                                              auto* focus_widget = QApplication::focusWidget();
+                                              auto* window_widget = focus_widget ? focus_widget->window() : nullptr;
+                                              auto* view = window_widget ? reinterpret_cast<NSView*>(window_widget->internalWinId()) : nil;
+                                              if (view && view.window == window)
+                                                  [window makeFirstResponder:view];
+                                              return event;
+                                          }];
 }
 
 }
