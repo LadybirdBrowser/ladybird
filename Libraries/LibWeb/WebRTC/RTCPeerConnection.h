@@ -13,6 +13,7 @@
 #include <AK/Utf16String.h>
 #include <LibAudio/Forward.h>
 #include <LibMedia/Forward.h>
+#include <LibMediaCodecs/Codecs/StreamFormatTracker.h>
 #include <LibWeb/Bindings/Forward.h>
 #include <LibWeb/Bindings/MediaStreamTrack.h>
 #include <LibWeb/Bindings/RTCPeerConnection.h>
@@ -269,6 +270,8 @@ private:
         u64 source_frames { 0 };
         Vector<float> float_accumulator;
         Atomic<size_t> pending_frames { 0 };
+        // Frames that were dropped before reaching the main thread, whose time still passes on the wire.
+        Atomic<u32> dropped_frames { 0 };
     };
     // Main-thread state for encoding and routing the producer's 20 ms PCM frames.
     struct OutgoingAudioPipeline {
@@ -280,6 +283,7 @@ private:
         u64 generation { 0 };
         u32 next_rtp_timestamp { 0 };
         u16 next_sequence_number { 0 };
+        Optional<u32> last_sent_rtp_timestamp;
     };
     HashMap<u64, NonnullOwnPtr<OutgoingAudioPipeline>> m_outgoing_audio_pipelines;
     HashTable<u64> m_requested_senders;
@@ -308,6 +312,13 @@ private:
         SentVideoCodec codec;
         bool has_warned_about_codec { false };
         u64 pipeline { 0 };
+        // Follows the track's key frames for the size of their pictures, which black frames are sent at.
+        OwnPtr<Media::Codecs::StreamFormatTracker> key_frame_format_tracker;
+        // While the track's output is disabled, or the track has ended, black frames are sent instead of its own. The
+        // encoder starts once there is a size to send them at.
+        bool sends_black { false };
+        RefPtr<MediaCapture::VideoTrackEncoder> black_frame_encoder;
+        RefPtr<Core::Timer> black_frame_timer;
     };
     HashMap<u64, OutgoingVideo> m_outgoing_video;
     u64 m_next_outgoing_video_pipeline { 1 };
@@ -316,6 +327,10 @@ private:
     void start_outgoing_video_for_sender(GC::Ref<RTCRtpSender>);
     void stop_outgoing_video_for_sender(u64 sender_id);
     void route_outgoing_video_frame(u64 sender_id, MediaCapture::EncodedVideoFrame const&);
+    void send_outgoing_video_frame(u64 sender_id, MediaCapture::EncodedVideoFrame const&);
+    void update_black_video_for_sender(u64 sender_id);
+    static void stop_black_video(OutgoingVideo&);
+    static void request_key_frame_for_outgoing_video(OutgoingVideo&);
 };
 
 }
