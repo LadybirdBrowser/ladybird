@@ -290,69 +290,29 @@ impl ParsedPath {
 
     pub(crate) fn to_gfx_path(&self) -> Path {
         let mut path = Path::new();
-        let mut current_point = [0.0, 0.0];
-        let mut subpath_start = [0.0, 0.0];
         let mut previous_control_point = None;
         let mut last_instruction = None;
 
-        for instruction in &self.instructions {
-            let relative_to_current = |point: [f32; 2]| [point[0] + current_point[0], point[1] + current_point[1]];
-            let point = match *instruction {
-                PathInstruction::MoveTo { absolute, point } => {
-                    let point = if absolute { point } else { relative_to_current(point) };
-                    path.move_to(float_point(point));
-                    subpath_start = point;
-                    point
-                }
-                PathInstruction::ClosePath => {
-                    path.close();
-                    subpath_start
-                }
-                PathInstruction::LineTo { absolute, point } => {
-                    let point = if absolute { point } else { relative_to_current(point) };
-                    path.line_to(float_point(point));
-                    point
-                }
-                PathInstruction::HorizontalLineTo { absolute, x } => {
-                    let point = [if absolute { x } else { current_point[0] + x }, current_point[1]];
-                    path.line_to(float_point(point));
-                    point
-                }
-                PathInstruction::VerticalLineTo { absolute, y } => {
-                    let point = [current_point[0], if absolute { y } else { current_point[1] + y }];
-                    path.line_to(float_point(point));
-                    point
-                }
+        for (instruction, current_point, point) in self.resolved_instructions() {
+            match instruction {
+                PathInstruction::MoveTo { .. } => path.move_to(float_point(point)),
+                PathInstruction::ClosePath => path.close(),
+                PathInstruction::LineTo { .. }
+                | PathInstruction::HorizontalLineTo { .. }
+                | PathInstruction::VerticalLineTo { .. } => path.line_to(float_point(point)),
                 PathInstruction::CurveTo {
-                    absolute,
                     control_point_1,
                     control_point_2,
-                    point,
+                    ..
                 } => {
-                    let control_point_1 = if absolute {
-                        control_point_1
-                    } else {
-                        relative_to_current(control_point_1)
-                    };
-                    let control_point_2 = if absolute {
-                        control_point_2
-                    } else {
-                        relative_to_current(control_point_2)
-                    };
-                    let point = if absolute { point } else { relative_to_current(point) };
                     path.cubic_bezier_curve_to(
                         float_point(control_point_1),
                         float_point(control_point_2),
                         float_point(point),
                     );
                     previous_control_point = Some(control_point_2);
-                    point
                 }
-                PathInstruction::SmoothCurveTo {
-                    absolute,
-                    control_point_2,
-                    point,
-                } => {
+                PathInstruction::SmoothCurveTo { control_point_2, .. } => {
                     let reflected_from = if matches!(
                         last_instruction,
                         Some(PathInstruction::CurveTo { .. } | PathInstruction::SmoothCurveTo { .. })
@@ -365,36 +325,18 @@ impl ParsedPath {
                         2.0 * current_point[0] - reflected_from[0],
                         2.0 * current_point[1] - reflected_from[1],
                     ];
-                    let control_point_2 = if absolute {
-                        control_point_2
-                    } else {
-                        relative_to_current(control_point_2)
-                    };
-                    let point = if absolute { point } else { relative_to_current(point) };
                     path.cubic_bezier_curve_to(
                         float_point(control_point_1),
                         float_point(control_point_2),
                         float_point(point),
                     );
                     previous_control_point = Some(control_point_2);
-                    point
                 }
-                PathInstruction::QuadraticBezierCurveTo {
-                    absolute,
-                    control_point,
-                    point,
-                } => {
-                    let control_point = if absolute {
-                        control_point
-                    } else {
-                        relative_to_current(control_point)
-                    };
-                    let point = if absolute { point } else { relative_to_current(point) };
+                PathInstruction::QuadraticBezierCurveTo { control_point, .. } => {
                     path.quadratic_bezier_curve_to(float_point(control_point), float_point(point));
                     previous_control_point = Some(control_point);
-                    point
                 }
-                PathInstruction::SmoothQuadraticBezierCurveTo { absolute, point } => {
+                PathInstruction::SmoothQuadraticBezierCurveTo { .. } => {
                     let reflected_from = if matches!(
                         last_instruction,
                         Some(
@@ -410,20 +352,16 @@ impl ParsedPath {
                         2.0 * current_point[0] - reflected_from[0],
                         2.0 * current_point[1] - reflected_from[1],
                     ];
-                    let point = if absolute { point } else { relative_to_current(point) };
                     path.quadratic_bezier_curve_to(float_point(control_point), float_point(point));
                     previous_control_point = Some(control_point);
-                    point
                 }
                 PathInstruction::EllipticalArc {
-                    absolute,
                     radius,
                     x_axis_rotation,
                     large_arc,
                     sweep,
-                    point,
+                    ..
                 } => {
-                    let point = if absolute { point } else { relative_to_current(point) };
                     path.elliptical_arc_to(
                         float_point(point),
                         FloatSize {
@@ -434,9 +372,8 @@ impl ParsedPath {
                         large_arc,
                         sweep,
                     );
-                    point
                 }
-            };
+            }
 
             if !matches!(
                 instruction,
@@ -447,8 +384,7 @@ impl ParsedPath {
             ) {
                 previous_control_point = None;
             }
-            current_point = point;
-            last_instruction = Some(*instruction);
+            last_instruction = Some(instruction);
         }
 
         path
