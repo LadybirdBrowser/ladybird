@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const id = uniqueID();
+        const headers = { "Cache-Control": "no-store", "Content-Type": "text/html" };
+        const pendingToken = `old-document-fetch-${id}`;
+        const destinationToken = `old-document-fetch-destination-${id}`;
+        const pending = await server.createEcho("GET", `/old-document-fetch-pending-${id}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store" },
+            body: "done",
+            wait_for_unblock: pendingToken,
+        });
+        const destination = await server.createEcho("GET", `/old-document-fetch-destination-${id}`, {
+            status: 200,
+            headers,
+            body: `<!DOCTYPE html><script>parent.postMessage("destination loaded", "*");<\/script>`,
+            wait_for_unblock: destinationToken,
+        });
+        const start = await server.createEcho("GET", `/old-document-fetch-start-${id}`, {
+            status: 200,
+            headers,
+            body: `<!DOCTYPE html><script>
+                fetch("${pending}").then(
+                    () => parent.postMessage("fetch completed", "*"),
+                    error => parent.postMessage(\`fetch rejected with \${error.name}\`, "*"));
+                parent.postMessage("ready", "*");
+            <\/script>`,
+        });
+
+        const frame = document.createElement("iframe");
+        const messages = [];
+        let messageReceived = () => {};
+        addEventListener("message", event => {
+            if (event.source !== frame.contentWindow)
+                return;
+            messages.push(event.data);
+            messageReceived();
+        });
+        const waitForMessage = async data => {
+            while (!messages.includes(data))
+                await new Promise(resolve => (messageReceived = resolve));
+        };
+
+        frame.src = start;
+        document.body.append(frame);
+        await waitForMessage("ready");
+        await server.waitForRequest(pending);
+
+        frame.src = destination;
+        await server.waitForRequest(destination);
+        await fetch(`${server.baseURL}/unblock/${pendingToken}`);
+        await fetch(`${server.baseURL}/unblock/${destinationToken}`);
+        await waitForMessage("destination loaded");
+        println(messages.join(", "));
+    });
+</script>
