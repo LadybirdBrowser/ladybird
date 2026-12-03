@@ -24,6 +24,7 @@ enum class NetworkError {
     SSLCertificateNotYetValid,
     SSLCertificateNameMismatch,
     SSLCertificateInvalid,
+    SSLRootCertificatesUnavailable,
     MalformedUrl,
     IncompleteContent,
     InvalidContentEncoding,
@@ -61,6 +62,8 @@ constexpr StringView network_error_to_string(NetworkError network_error)
         return "The server's certificate was issued for another site"sv;
     case NetworkError::SSLCertificateInvalid:
         return "The server's certificate is invalid"sv;
+    case NetworkError::SSLRootCertificatesUnavailable:
+        return "Unable to load the trusted root certificates"sv;
     case NetworkError::MalformedUrl:
         return "The URL is not formatted properly"sv;
     case NetworkError::IncompleteContent:
