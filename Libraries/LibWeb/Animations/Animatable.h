@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include <AK/FlyString.h>
 #include <AK/Utf16FlyString.h>
 #include <LibGC/RootVector.h>
 #include <LibWeb/Animations/AnimationEffect.h>

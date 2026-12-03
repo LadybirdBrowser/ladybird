@@ -7,7 +7,6 @@
 #include <AK/ByteBuffer.h>
 #include <AK/ByteString.h>
 #include <AK/Enumerate.h>
-#include <AK/FlyString.h>
 #include <AK/Function.h>
 #include <AK/String.h>
 #include <AK/StringBuilder.h>
@@ -20,12 +19,6 @@
 namespace AK {
 
 StringView::StringView(String const& string)
-    : m_characters(reinterpret_cast<char const*>(string.bytes().data()))
-    , m_length(string.bytes().size())
-{
-}
-
-StringView::StringView(FlyString const& string)
     : m_characters(reinterpret_cast<char const*>(string.bytes().data()))
     , m_length(string.bytes().size())
 {

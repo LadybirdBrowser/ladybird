@@ -6,8 +6,8 @@
 
 #include "StructuredSerializeTestHelpers.h"
 
-#include <AK/FlyString.h>
 #include <AK/NumericLimits.h>
+#include <AK/Utf16FlyString.h>
 #include <LibJS/Forward.h>
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/Array.h>

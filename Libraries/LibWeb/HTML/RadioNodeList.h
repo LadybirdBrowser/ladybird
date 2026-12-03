@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/FlyString.h>
 #include <LibWeb/DOM/LiveNodeList.h>
 
 namespace Web::HTML {

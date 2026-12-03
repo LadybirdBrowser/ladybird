@@ -6,7 +6,6 @@
 
 #include <AK/Base64.h>
 #include <AK/FFIHelpers.h>
-#include <AK/FlyString.h>
 #include <AK/Forward.h>
 #include <AK/String.h>
 #include <AK/StringConversions.h>
@@ -20,11 +19,6 @@
 #include <simdutf.h>
 
 namespace AK {
-
-FlyString ffi_fly_string(u8 const* ptr, size_t len)
-{
-    return MUST(FlyString::from_utf8(ffi_string_view(ptr, len)));
-}
 
 String ffi_string(u8 const* ptr, size_t len)
 {

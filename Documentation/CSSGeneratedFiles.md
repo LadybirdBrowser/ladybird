@@ -164,7 +164,7 @@ that the at-rule can have.
 The generated code provides:
 - An `AtRuleID` enum, mostly used as a parameter for parsing descriptors, as multiple at-rules may have descriptors with 
   the same name.
-- `FlyString to_string(AtRuleID)`, mostly for debug logging.
+- `Utf16FlyString to_string(AtRuleID)`, mostly for debug logging.
 - A `DescriptorID` enum, listing every descriptor.
 - `Optional<DescriptorID> descriptor_id_from_string(AtRuleID, Utf16View)` for getting a DescriptorID from a string, if
   it exists in that at-rule.

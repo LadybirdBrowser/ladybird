@@ -19,8 +19,6 @@ static constexpr size_t MAX_SHORT_STRING_BYTE_COUNT = sizeof(StringData*) - size
 
 class StringData;
 
-void did_destroy_fly_string_data(Badge<StringData>, StringData const&);
-
 class StringData final : public AtomicRefCounted<StringData> {
 public:
     static ErrorOr<NonnullRefPtr<StringData>> create_uninitialized(size_t byte_count, u8*& buffer)
@@ -70,8 +68,6 @@ public:
     {
         if (m_substring)
             substring_data().superstring->unref();
-        if (is_fly_string())
-            Detail::did_destroy_fly_string_data({}, *this);
     }
 
     SubstringData const& substring_data() const
@@ -102,9 +98,6 @@ public:
             compute_hash();
         return atomic_load(&m_hash, memory_order_relaxed);
     }
-
-    bool is_fly_string() const { return atomic_load(&m_is_fly_string, memory_order_acquire); }
-    void mark_as_fly_string(Badge<FlyString>) const { atomic_store(&m_is_fly_string, true, memory_order_release); }
 
     size_t byte_count() const { return m_byte_count; }
 
@@ -146,7 +139,6 @@ private:
     mutable unsigned m_hash { 0 };
     mutable bool m_has_hash { false };
     bool m_substring { false };
-    mutable bool m_is_fly_string { false };
 
     alignas(SubstringData) u8 m_bytes_or_substring_data[0];
 };

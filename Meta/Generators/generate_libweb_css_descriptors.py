@@ -57,7 +57,7 @@ enum class AtRuleID : {at_rule_id_underlying_type} {{
     out.write(f"""
 }};
 
-FlyString to_string(AtRuleID);
+Utf16FlyString to_string(AtRuleID);
 
 enum class DescriptorID : {descriptor_id_underlying_type} {{
 """)
@@ -91,7 +91,7 @@ def write_implementation_file(out: TextIO, at_rules_data: dict, all_descriptors:
 
 namespace Web::CSS {
 
-FlyString to_string(AtRuleID at_rule_id)
+Utf16FlyString to_string(AtRuleID at_rule_id)
 {
     switch (at_rule_id) {
 """)
@@ -99,7 +99,7 @@ FlyString to_string(AtRuleID at_rule_id)
     for at_rule_name in at_rules_data:
         out.write(f"""
     case AtRuleID::{title_casify(at_rule_name)}:
-        return "@{at_rule_name}"_fly_string;
+        return "@{at_rule_name}"_utf16_fly_string;
 """)
 
     out.write("""

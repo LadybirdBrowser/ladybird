@@ -84,7 +84,7 @@ public:
 
     [[nodiscard]] bool operator==(StringBase const&) const;
 
-    [[nodiscard]] ALWAYS_INLINE constexpr FlatPtr raw(Badge<FlyString, String>) const
+    [[nodiscard]] ALWAYS_INLINE constexpr FlatPtr raw(Badge<String>) const
     {
         return bit_cast<FlatPtr>(m_impl);
     }
@@ -121,7 +121,6 @@ protected:
 
 private:
     friend class ::AK::String;
-    friend class ::AK::FlyString;
     friend struct ::AK::Detail::ShortString;
 
     explicit constexpr StringBase(nullptr_t)
@@ -281,8 +280,6 @@ inline bool StringBase::operator==(StringBase const& other) const
     if (other.is_short_string())
         return false;
     if (m_impl.data == nullptr || other.m_impl.data == nullptr)
-        return m_impl.data == other.m_impl.data;
-    if (data_without_union_member_assertion()->is_fly_string() && other.data_without_union_member_assertion()->is_fly_string())
         return m_impl.data == other.m_impl.data;
     return bytes() == other.bytes();
 }

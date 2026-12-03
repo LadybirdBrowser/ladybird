@@ -8,7 +8,6 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/Concepts.h>
-#include <AK/FlyString.h>
 #include <AK/String.h>
 #include <AK/StringUtils.h>
 #include <AK/Vector.h>
@@ -16,11 +15,7 @@
 TEST_CASE(hash_compatible)
 {
     static_assert(AK::Concepts::HashCompatible<String, StringView>);
-    static_assert(AK::Concepts::HashCompatible<String, FlyString>);
     static_assert(AK::Concepts::HashCompatible<StringView, String>);
-    static_assert(AK::Concepts::HashCompatible<StringView, FlyString>);
-    static_assert(AK::Concepts::HashCompatible<FlyString, String>);
-    static_assert(AK::Concepts::HashCompatible<FlyString, StringView>);
 
     static_assert(AK::Concepts::HashCompatible<ByteString, StringView>);
     static_assert(AK::Concepts::HashCompatible<StringView, ByteString>);

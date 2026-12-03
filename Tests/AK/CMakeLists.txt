@@ -26,7 +26,6 @@ set(AK_TEST_SOURCES
     TestFFIHelpers.cpp
     TestFind.cpp
     TestFixedArray.cpp
-    TestFlyString.cpp
     TestFormat.cpp
     TestFunction.cpp
     TestGenericLexer.cpp

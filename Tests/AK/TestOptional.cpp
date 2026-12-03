@@ -8,10 +8,10 @@
 #include <LibTest/TestCase.h>
 
 #include <AK/ByteString.h>
-#include <AK/FlyString.h>
 #include <AK/NumericLimits.h>
 #include <AK/Optional.h>
 #include <AK/String.h>
+#include <AK/Utf16FlyString.h>
 #include <AK/Vector.h>
 
 class NonCopyable {
@@ -582,39 +582,39 @@ TEST_CASE(string_specialization)
     }
 }
 
-TEST_CASE(flystring_specialization)
+TEST_CASE(utf16_fly_string_specialization)
 {
-    EXPECT_EQ(sizeof(Optional<FlyString>), sizeof(FlyString));
+    EXPECT_EQ(sizeof(Optional<Utf16FlyString>), sizeof(Utf16FlyString));
 
     {
-        Optional<FlyString> foo;
+        Optional<Utf16FlyString> foo;
 
         EXPECT(!foo.has_value());
 
-        foo = "long_enough_to_be_allocated"_fly_string;
+        foo = "long_enough_to_be_allocated"_utf16_fly_string;
 
         EXPECT(foo.has_value());
         EXPECT_EQ(foo.value(), "long_enough_to_be_allocated"sv);
     }
 
     {
-        Optional<FlyString> foo = "initial_value"_fly_string;
+        Optional<Utf16FlyString> foo = "initial_value"_utf16_fly_string;
 
         EXPECT(foo.has_value());
         EXPECT_EQ(foo.value(), "initial_value"sv);
 
-        foo = "long_enough_to_be_allocated"_fly_string;
+        foo = "long_enough_to_be_allocated"_utf16_fly_string;
 
         EXPECT(foo.has_value());
         EXPECT_EQ(foo.value(), "long_enough_to_be_allocated"sv);
     }
 
     {
-        Optional<FlyString> foo;
+        Optional<Utf16FlyString> foo;
 
         EXPECT(!foo.has_value());
 
-        FlyString bar = "long_enough_to_be_allocated"_fly_string;
+        Utf16FlyString bar = "long_enough_to_be_allocated"_utf16_fly_string;
         foo = bar;
 
         EXPECT(foo.has_value());
@@ -622,11 +622,11 @@ TEST_CASE(flystring_specialization)
     }
 
     {
-        Optional<FlyString> foo;
+        Optional<Utf16FlyString> foo;
 
         EXPECT(!foo.has_value());
 
-        Optional<FlyString> bar = "long_enough_to_be_allocated"_fly_string;
+        Optional<Utf16FlyString> bar = "long_enough_to_be_allocated"_utf16_fly_string;
         foo = bar;
 
         EXPECT(bar.has_value());
@@ -636,34 +636,34 @@ TEST_CASE(flystring_specialization)
     }
 
     {
-        Optional<FlyString> foo;
+        Optional<Utf16FlyString> foo;
 
         EXPECT(!foo.has_value());
 
-        foo = Optional<FlyString> { "long_enough_to_be_allocated"_fly_string };
+        foo = Optional<Utf16FlyString> { "long_enough_to_be_allocated"_utf16_fly_string };
 
         EXPECT(foo.has_value());
         EXPECT_EQ(foo.value(), "long_enough_to_be_allocated"sv);
     }
 
     {
-        Optional<FlyString> foo = "long_enough_to_be_allocated"_fly_string;
+        Optional<Utf16FlyString> foo = "long_enough_to_be_allocated"_utf16_fly_string;
 
-        EXPECT_EQ(foo.value_or("fallback_value"_fly_string), "long_enough_to_be_allocated"sv);
+        EXPECT_EQ(foo.value_or("fallback_value"_utf16_fly_string), "long_enough_to_be_allocated"sv);
     }
 
     {
-        Optional<FlyString> foo;
+        Optional<Utf16FlyString> foo;
 
-        EXPECT_EQ(foo.value_or("fallback_value"_fly_string), "fallback_value"sv);
+        EXPECT_EQ(foo.value_or("fallback_value"_utf16_fly_string), "fallback_value"sv);
     }
 
     {
-        EXPECT_EQ((Optional<FlyString> { "long_enough_to_be_allocated"_fly_string }).value_or("fallback_value"_fly_string), "long_enough_to_be_allocated"sv);
+        EXPECT_EQ((Optional<Utf16FlyString> { "long_enough_to_be_allocated"_utf16_fly_string }).value_or("fallback_value"_utf16_fly_string), "long_enough_to_be_allocated"sv);
     }
 
     {
-        EXPECT_EQ((Optional<FlyString> {}).value_or("fallback_value"_fly_string), "fallback_value"sv);
+        EXPECT_EQ((Optional<Utf16FlyString> {}).value_or("fallback_value"_utf16_fly_string), "fallback_value"sv);
     }
 }
 
@@ -688,7 +688,7 @@ public:
 TEST_CASE(sentinel_optional)
 {
     static_assert(sizeof(Optional<SentinelInt>) == sizeof(SentinelInt));
-    static_assert(sizeof(Optional<FlyString>) == sizeof(FlyString));
+    static_assert(sizeof(Optional<Utf16FlyString>) == sizeof(Utf16FlyString));
     static_assert(sizeof(Optional<String>) == sizeof(String));
 
     {
