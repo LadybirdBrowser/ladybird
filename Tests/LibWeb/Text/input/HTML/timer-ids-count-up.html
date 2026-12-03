@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const first = setTimeout(() => {}, 0);
+        const second = setTimeout(() => {}, 0);
+        const third = setInterval(() => {}, 1000);
+        println(`IDs are small: ${first > 0 && first < 1000}`);
+        println(`IDs count up: ${second === first + 1 && third === second + 1}`);
+
+        setTimeout(() => println("FAIL: a timeout survived clearing every timer"), 10);
+        setInterval(() => println("FAIL: an interval survived clearing every timer"), 10);
+        let id = setTimeout(() => {}, 0);
+        while (id--)
+            clearTimeout(id);
+
+        setTimeout(() => {
+            println("Every earlier timer was cleared");
+            done();
+        }, 50);
+    });
+</script>

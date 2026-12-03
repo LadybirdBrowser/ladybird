@@ -882,7 +882,7 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
     // 2. Let thisArg be global if that is a WorkerGlobalScope object; otherwise let thisArg be the WindowProxy that corresponds to global.
 
     // 3. If previousId was given, let id be previousId; otherwise, let id be an implementation-defined integer that is greater than zero and does not already exist in global's map of setTimeout and setInterval IDs.
-    auto id = previous_id.has_value() ? previous_id.value() : m_timer_id_allocator.allocate();
+    auto id = previous_id.has_value() ? previous_id.value() : allocate_timer_id();
 
     // 4. If the surrounding agent's event loop's currently running task is a task that was created by this algorithm,
     //    then let nesting level be the task's timer nesting level. Otherwise, let nesting level be 0.
@@ -1103,10 +1103,22 @@ WindowOrWorkerGlobalScopeMixin::AffectedAnyWebSockets WindowOrWorkerGlobalScopeM
     return AffectedAnyWebSockets::No;
 }
 
+// Timer IDs count up from 1, wrapping at the largest i32 and skipping any still in use, since pages clear "every timer"
+// by counting down from the ID of a new one.
+i32 WindowOrWorkerGlobalScopeMixin::allocate_timer_id()
+{
+    for (;;) {
+        auto id = m_next_timer_id;
+        m_next_timer_id = id == NumericLimits<i32>::max() ? 1 : id + 1;
+        if (!m_timers.contains(id) && !m_internal_timer_ids.contains(id))
+            return id;
+    }
+}
+
 // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#run-steps-after-a-timeout
 i32 WindowOrWorkerGlobalScopeMixin::run_steps_after_a_timeout(u64 timeout, GC::Ref<GC::Function<void()>> completion_step)
 {
-    auto timer_key = m_timer_id_allocator.allocate();
+    auto timer_key = allocate_timer_id();
     m_internal_timer_ids.set(timer_key);
     run_internal_timer(timer_key, timeout, completion_step);
     return timer_key;
@@ -1182,7 +1194,7 @@ void WindowOrWorkerGlobalScopeMixin::run_steps_after_a_timeout_impl(i32 timeout,
         }
     } else {
         // 2. If timerKey is not given, then set it to a new unique non-numeric value.
-        timer_key = m_timer_id_allocator.allocate();
+        timer_key = allocate_timer_id();
     }
 
     // FIXME: 3. Let startTime be the current high resolution time given global.
