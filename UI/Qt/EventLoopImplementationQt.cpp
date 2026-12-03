@@ -521,51 +521,41 @@ void EventLoopManagerQt::unregister_signal(int handler_id)
 
 #if defined(AK_OS_WINDOWS)
 
-static void watch_process(pid_t pid, HANDLE process_handle, Function<void(pid_t, Optional<int> exit_code)> exit_handler)
+ErrorOr<void> EventLoopManagerQt::register_process(Core::Process const& process, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
 {
+    HANDLE process_handle = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), process.handle().native(), GetCurrentProcess(), &process_handle, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 0))
+        return Error::from_windows_error();
+
+    auto pid = process.pid();
     s_processes.with_locked([&](auto& processes) {
         if (processes.contains(pid)) {
             CloseHandle(process_handle);
             return;
         }
 
-        auto* process = new QWinEventNotifier(process_handle);
-        QObject::connect(process, &QWinEventNotifier::activated, process, [process, process_id = pid, exit_handler = move(exit_handler), process_handle = process_handle](HANDLE terminated_process_handle) {
+        auto* notifier = new QWinEventNotifier(process_handle);
+        QObject::connect(notifier, &QWinEventNotifier::activated, notifier, [notifier, process_id = pid, exit_handler = move(exit_handler), process_handle = process_handle](HANDLE terminated_process_handle) {
             if (process_handle != terminated_process_handle)
                 return;
 
             s_processes.with_locked([&](auto& processes) {
                 auto maybe_process = processes.take(process_id);
                 if (maybe_process.has_value())
-                    VERIFY(maybe_process.value() == process);
+                    VERIFY(maybe_process.value() == notifier);
             });
 
             Optional<int> exit_code;
             if (DWORD code = 0; GetExitCodeProcess(process_handle, &code))
                 exit_code = static_cast<int>(code);
-            process->setEnabled(false);
+            notifier->setEnabled(false);
             CloseHandle(process_handle);
-            process->deleteLater();
+            notifier->deleteLater();
             exit_handler(process_id, exit_code);
         });
 
-        processes.set(pid, process);
+        processes.set(pid, notifier);
     });
-}
-
-void EventLoopManagerQt::register_process(pid_t pid, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
-{
-    HANDLE process_handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    VERIFY(process_handle);
-    watch_process(pid, process_handle, move(exit_handler));
-}
-
-ErrorOr<void> EventLoopManagerQt::register_process(Core::Process const& process, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
-{
-    HANDLE process_handle = nullptr;
-    if (!DuplicateHandle(GetCurrentProcess(), process.handle().native(), GetCurrentProcess(), &process_handle, SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 0))
-        return Error::from_windows_error();
-    watch_process(process.pid(), process_handle, move(exit_handler));
     return {};
 }
 

@@ -126,11 +126,6 @@ void EventLoop::unregister_notifier(Badge<Notifier>, Notifier& notifier)
     EventLoopManager::the().unregister_notifier(notifier);
 }
 
-void EventLoop::register_process(pid_t pid, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
-{
-    EventLoopManager::the().register_process(pid, move(exit_handler));
-}
-
 ErrorOr<void> EventLoop::register_process(Process const& process, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
 {
     return EventLoopManager::the().register_process(process, move(exit_handler));
