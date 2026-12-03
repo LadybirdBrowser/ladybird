@@ -66,7 +66,7 @@ NonnullOwnPtr<SystemProbeClient> SystemProbeClient::launch(Optional<Gfx::GpuDevi
     }
 
     client.m_pid = process.value().pid();
-    client.m_notifier = Core::Notifier::construct(client.m_output->fd(), Core::Notifier::Type::Read);
+    client.m_notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, client.m_output->fd(), Core::Notifier::Type::Read);
     client.m_notifier->on_activation = [&client] {
         client.read_available_output();
     };

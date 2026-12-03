@@ -750,7 +750,7 @@ Response FileSystemStore::open_file(String const& storage_key, Owner owner, Web:
     // NB: The owner holds the write end of the pipe, and nothing is ever written to it, so the read end becomes
     //     readable once the owner has closed every copy of the write end, or is gone.
     handle.lock_pipe = lock_pipe.value()[0];
-    handle.lock_notifier = Core::Notifier::construct(handle.lock_pipe, Core::Notifier::Type::Read);
+    handle.lock_notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, handle.lock_pipe, Core::Notifier::Type::Read);
     handle.lock_notifier->on_activation = [this, handle_id] {
         // NB: What a stream wrote is only kept if the stream was closed.
         release(handle_id, false);

@@ -373,7 +373,7 @@ void Request::set_up_internal_stream_data(DataReceived on_data_available)
 
     m_internal_stream_data = make<InternalStreamData>();
     m_internal_stream_data->on_data_available = move(on_data_available);
-    m_internal_stream_data->read_notifier = Core::Notifier::construct(fd(), Core::Notifier::Type::Read);
+    m_internal_stream_data->read_notifier = Core::Notifier::construct(Core::Notifier::Kind::Socket, fd(), Core::Notifier::Type::Read);
     m_internal_stream_data->read_notifier->set_enabled(!m_body_delivery_paused);
     attach_read_stream();
 

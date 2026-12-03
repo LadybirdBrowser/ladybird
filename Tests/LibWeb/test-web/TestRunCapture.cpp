@@ -308,7 +308,7 @@ static ByteString format_elapsed_time(UnixDateTime run_start_time)
 
 static void setup_capture_notifier(RefPtr<Core::Notifier>& notifier, Core::File& file, bool drain_available, Function<void(StringView)> on_output)
 {
-    notifier = Core::Notifier::construct(file.fd(), Core::Notifier::Type::Read);
+    notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, file.fd(), Core::Notifier::Type::Read);
     auto* notifier_slot = &notifier;
     notifier->on_activation = [&file, drain_available, on_output = move(on_output), notifier_slot]() mutable {
         bool const reached_eof = drain_capture_output(file, drain_available, on_output);

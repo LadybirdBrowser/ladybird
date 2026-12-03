@@ -71,7 +71,7 @@ private:
                 return;
             }
             auto& notifier = notifiers.ensure(socket, [&] {
-                auto notifier = Core::Notifier::construct(socket, type);
+                auto notifier = Core::Notifier::construct(Core::Notifier::Kind::Socket, socket, type);
                 notifier->on_activation = [&multi, socket, select_flag] {
                     int running = 0;
                     curl_multi_socket_action(multi.m_handle, socket, select_flag, &running);
@@ -145,9 +145,9 @@ public:
         if (curl_easy_getinfo(m_easy_handle, CURLINFO_ACTIVESOCKET, &socket) != CURLE_OK || socket == CURL_SOCKET_BAD)
             return fail("Connecting to the DNS server failed"sv);
 
-        m_read_notifier = Core::Notifier::construct(socket, Core::Notifier::Type::Read);
+        m_read_notifier = Core::Notifier::construct(Core::Notifier::Kind::Socket, socket, Core::Notifier::Type::Read);
         m_read_notifier->on_activation = [this] { read_from_socket(); };
-        m_write_notifier = Core::Notifier::construct(socket, Core::Notifier::Type::Write);
+        m_write_notifier = Core::Notifier::construct(Core::Notifier::Kind::Socket, socket, Core::Notifier::Type::Write);
         m_write_notifier->on_activation = [this] {
             if (!flush())
                 fail("Failed to send to the DNS server"sv);

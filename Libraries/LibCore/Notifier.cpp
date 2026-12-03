@@ -11,12 +11,53 @@
 
 namespace Core {
 
-Notifier::Notifier(int fd, Type type)
-    : m_fd(fd)
+Notifier::NativeHandle Notifier::handle_or_none([[maybe_unused]] Kind kind, NativeHandle handle)
+{
+#if defined(AK_OS_WINDOWS)
+    if (kind != Kind::Socket && handle == 0)
+        return no_handle;
+#else
+    if (handle < 0)
+        return no_handle;
+#endif
+    return handle;
+}
+
+Notifier::Notifier(SocketHandle const& socket, Type type)
+    : Notifier(Kind::Socket, socket.native(), type)
+{
+}
+
+Notifier::Notifier(Kind kind, Handle const& handle, Type type)
+    : m_handle(handle_or_none(kind, bit_cast<NativeHandle>(handle.native())))
+#if defined(AK_OS_WINDOWS)
+    , m_kind(kind)
+#endif
+    , m_type(type)
+{
+    VERIFY(kind != Kind::Socket);
+#if defined(AK_OS_WINDOWS)
+    VERIFY(kind != Kind::Pipe || !handle.is_valid() || handle.is_overlapped());
+#endif
+    set_enabled(true);
+}
+
+Notifier::Notifier([[maybe_unused]] Kind kind, NativeHandle handle, Type type)
+    : m_handle(handle_or_none(kind, handle))
+#if defined(AK_OS_WINDOWS)
+    , m_kind(kind)
+#endif
     , m_type(type)
 {
     set_enabled(true);
 }
+
+#if !defined(AK_OS_WINDOWS)
+Notifier::Notifier(int fd, Type type)
+    : Notifier(Kind::Socket, fd, type)
+{
+}
+#endif
 
 Notifier::~Notifier()
 {
@@ -25,7 +66,7 @@ Notifier::~Notifier()
 
 void Notifier::set_enabled(bool enabled)
 {
-    if (m_fd < 0)
+    if (m_handle == no_handle)
         return;
     if (enabled == m_is_enabled)
         return;
@@ -38,10 +79,10 @@ void Notifier::set_enabled(bool enabled)
 
 void Notifier::close()
 {
-    if (m_fd < 0)
+    if (m_handle == no_handle)
         return;
     set_enabled(false);
-    m_fd = -1;
+    m_handle = no_handle;
 }
 
 void Notifier::set_type(Type type)
