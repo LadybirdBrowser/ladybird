@@ -58,7 +58,7 @@ public:
 
     // Opens the file or directory at the path, if the process may read it. The handle belongs to this process, and
     // allows what was asked for and nothing else.
-    virtual ErrorOr<int> open(StringView path, AccessBroker::File) const = 0;
+    virtual ErrorOr<Handle> open(StringView path, AccessBroker::File) const = 0;
 };
 #endif
 

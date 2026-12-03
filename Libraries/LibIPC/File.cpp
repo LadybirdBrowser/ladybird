@@ -24,6 +24,25 @@ File File::adopt_fd(int fd)
     return File(fd);
 }
 
+File File::adopt_handle(Core::Handle handle)
+{
+#if defined(AK_OS_WINDOWS)
+    return File(handle.is_valid() ? to_fd(handle.release()) : -1);
+#else
+    return File(handle.release());
+#endif
+}
+
+Core::Handle File::take_handle() const
+{
+    auto fd = take_fd();
+#if defined(AK_OS_WINDOWS)
+    return Core::Handle::adopt(fd < 0 ? nullptr : to_handle(fd));
+#else
+    return Core::Handle::adopt(fd);
+#endif
+}
+
 File File::adopt_socket(Core::SocketHandle socket)
 {
     return File(static_cast<int>(socket.release()));

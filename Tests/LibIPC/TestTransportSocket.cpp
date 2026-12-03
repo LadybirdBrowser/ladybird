@@ -70,7 +70,8 @@ struct TransportPair {
     {
         IPC::MessageDataType payload;
         payload.append(tag);
-        auto pipe_fds = MUST(Core::System::pipe2(0));
+        auto pipe_fds_ends = MUST(Core::System::pipe2(0));
+        Array<int, 2> pipe_fds { pipe_fds_ends[0].release(), pipe_fds_ends[1].release() };
         MUST(Core::System::write(pipe_fds[1], { &tag, 1 }));
         MUST(Core::System::close(pipe_fds[1]));
         Vector<IPC::Attachment> attachments;
@@ -292,7 +293,8 @@ TEST_CASE(descriptors_received_past_the_limit_are_closed)
 
 static int pipe_holding(u8 tag)
 {
-    auto pipe_fds = MUST(Core::System::pipe2(0));
+    auto pipe_fds_ends = MUST(Core::System::pipe2(0));
+    Array<int, 2> pipe_fds { pipe_fds_ends[0].release(), pipe_fds_ends[1].release() };
     MUST(Core::System::write(pipe_fds[1], { &tag, 1 }));
     MUST(Core::System::close(pipe_fds[1]));
     return pipe_fds[0];

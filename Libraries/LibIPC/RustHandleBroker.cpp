@@ -51,8 +51,8 @@ bool ipc_handle_broker_make_duplex_pipe(int* ends)
         dbgln("Rust IPC: Could not make a pipe: {}", pipe.error());
         return false;
     }
-    ends[0] = pipe.value()[0];
-    ends[1] = pipe.value()[1];
+    ends[0] = to_fd(pipe.value()[0].release());
+    ends[1] = to_fd(pipe.value()[1].release());
     return true;
 }
 

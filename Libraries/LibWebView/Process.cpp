@@ -357,12 +357,21 @@ ErrorOr<Core::Process> Process::spawn_without_transport(ProcessType type, Core::
     return process;
 }
 
+static int descriptor_for_child(Core::Handle const& handle)
+{
+#if defined(AK_OS_WINDOWS)
+    return to_fd(handle.native());
+#else
+    return handle.fd();
+#endif
+}
+
 ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(ProcessType type, Core::ProcessSpawnOptions const& options, bool capture_output)
 {
     // Set up pipes for stdout/stderr capture if requested
     ProcessOutputCapture output_capture;
-    Array<int, 2> stdout_pipe {};
-    Array<int, 2> stderr_pipe {};
+    Array<Core::Handle, 2> stdout_pipe;
+    Array<Core::Handle, 2> stderr_pipe;
 
     auto spawn_options = options;
     apply_helper_spawn_options(type, spawn_options);
@@ -379,8 +388,8 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
 
         // The write ends stay close-on-exec, so no other process that is spawned meanwhile inherits them. The child
         // gets its copies from these file actions.
-        spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = stdout_pipe[1], .fd = STDOUT_FILENO });
-        spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = stderr_pipe[1], .fd = STDERR_FILENO });
+        spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = descriptor_for_child(stdout_pipe[1]), .fd = STDOUT_FILENO });
+        spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = descriptor_for_child(stderr_pipe[1]), .fd = STDERR_FILENO });
     }
 #if defined(AK_OS_WINDOWS)
     give_helper_its_other_standard_streams(spawn_options);
@@ -416,30 +425,26 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
 #elif defined(AK_OS_WINDOWS)
     // A Windows pipe cannot carry a handle, so the helper also gets a line to the Browser's handle broker.
     auto channel = TRY(Core::System::duplex_pipe());
-    ArmedScopeGuard guard_channel_0 { [&] { MUST(Core::System::close(channel[0])); } };
-    ArmedScopeGuard guard_channel_1 { [&] { MUST(Core::System::close(channel[1])); } };
     auto broker_channel = TRY(Core::System::duplex_pipe());
-    ArmedScopeGuard guard_broker_channel_0 { [&] { MUST(Core::System::close(broker_channel[0])); } };
-    ArmedScopeGuard guard_broker_channel_1 { [&] { MUST(Core::System::close(broker_channel[1])); } };
+    auto helper_channel = descriptor_for_child(channel[1]);
+    auto helper_broker_channel = descriptor_for_child(broker_channel[1]);
 
     // Only the helper's ends reach the helper, and only this helper.
-    spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = channel[1], .fd = channel[1] });
-    spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = broker_channel[1], .fd = broker_channel[1] });
+    spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = helper_channel, .fd = helper_channel });
+    spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = helper_broker_channel, .fd = helper_broker_channel });
     // NB: Only the helper gets to see this, as it has an environment of its own.
-    spawn_options.environment->append(ByteString::formatted("SOCKET_TAKEOVER=ipc:{};handle-broker:{}", channel[1], broker_channel[1]));
+    spawn_options.environment->append(ByteString::formatted("SOCKET_TAKEOVER=ipc:{};handle-broker:{}", helper_channel, helper_broker_channel));
 
     process = TRY(Core::Process::spawn(spawn_options));
 
-    auto transport = TRY(IPC::Transport::adopt_fd(channel[0]));
-    guard_channel_0.disarm();
+    auto transport = TRY(IPC::Transport::adopt_fd(to_fd(channel[0].release())));
 
     // A helper in a sandbox may be kept from opening anything by name, and then the broker opens what its sandbox
     // lets it read.
     RefPtr<Core::ProcessFileAccess const> files_of_helper;
     if (spawn_options.sandbox)
         files_of_helper = spawn_options.sandbox->file_access();
-    guard_broker_channel_0.disarm();
-    Application::handle_broker_server().add_child(process->pid(), broker_channel[0], move(files_of_helper));
+    Application::handle_broker_server().add_child(process->pid(), move(broker_channel[0]), move(files_of_helper));
 #else
     auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
 
@@ -460,12 +465,12 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
 
     if (capture_output) {
         // Close write ends in parent
-        MUST(Core::System::close(stdout_pipe[1]));
-        MUST(Core::System::close(stderr_pipe[1]));
+        stdout_pipe[1].close();
+        stderr_pipe[1].close();
 
         // Wrap read ends in File objects
-        output_capture.stdout_file = TRY(Core::File::adopt_fd(stdout_pipe[0], Core::File::OpenMode::Read));
-        output_capture.stderr_file = TRY(Core::File::adopt_fd(stderr_pipe[0], Core::File::OpenMode::Read));
+        output_capture.stdout_file = TRY(Core::File::adopt_handle(move(stdout_pipe[0]), Core::File::OpenMode::Read));
+        output_capture.stderr_file = TRY(Core::File::adopt_handle(move(stderr_pipe[0]), Core::File::OpenMode::Read));
     }
 
     terminate_process_on_failure.disarm();

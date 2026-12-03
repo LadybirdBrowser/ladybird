@@ -512,7 +512,7 @@ static void open_afd(ThreadData& thread_data)
         VERIFY(broker);
         poller = broker->open_socket_poller();
     }
-    thread_data.afd.handle = to_handle(MUST(poller));
+    thread_data.afd.handle = MUST(poller).release();
     VERIFY(CreateIoCompletionPort(thread_data.afd.handle, thread_data.iocp.handle, reinterpret_cast<ULONG_PTR>(&thread_data.socket_poll_packet), 0));
 }
 

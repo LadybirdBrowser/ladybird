@@ -132,8 +132,7 @@ TEST_CASE(attachments_arrive_through_the_handle_broker)
 TEST_CASE(a_transport_that_disconnects_when_the_peer_stops_reading_refuses_a_post_that_must_wait)
 {
     auto handles = MUST(Core::System::duplex_pipe());
-    ScopeGuard close_peer = [&] { MUST(Core::System::close(handles[1])); };
-    auto transport = MUST(IPC::Transport::adopt_fd(handles[0]));
+    auto transport = MUST(IPC::Transport::adopt_fd(to_fd(handles[0].release())));
     transport->set_disconnects_when_peer_stops_reading(true);
 
     bool refused = false;

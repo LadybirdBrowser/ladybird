@@ -12,6 +12,7 @@
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Stream.h>
 #include <LibCore/Export.h>
+#include <LibCore/Handle.h>
 #include <sys/stat.h>
 
 #ifdef AK_OS_WINDOWS
@@ -50,6 +51,7 @@ public:
     };
 
     static ErrorOr<NonnullOwnPtr<File>> open(StringView filename, OpenMode, mode_t = 0644);
+    static ErrorOr<NonnullOwnPtr<File>> adopt_handle(Handle, OpenMode, ShouldCloseFileDescriptor = ShouldCloseFileDescriptor::Yes);
     static ErrorOr<NonnullOwnPtr<File>> adopt_fd(int fd, OpenMode, ShouldCloseFileDescriptor = ShouldCloseFileDescriptor::Yes);
 
 #if !defined(AK_OS_WINDOWS)
@@ -66,7 +68,8 @@ public:
             return *this;
 
         m_mode = exchange(other.m_mode, OpenMode::NotOpen);
-        m_fd = exchange(other.m_fd, -1);
+        (void)m_handle.release();
+        m_handle = move(other.m_handle);
         m_last_read_was_eof = exchange(other.m_last_read_was_eof, false);
         return *this;
     }
@@ -84,6 +87,7 @@ public:
     ErrorOr<struct stat> stat() const;
 
     static ErrorOr<struct stat> stat(StringView path);
+    static ErrorOr<struct stat> fstat(Handle const&);
     static ErrorOr<struct stat> fstat(int fd);
 
 #if !defined(AK_OS_WINDOWS)
@@ -95,21 +99,23 @@ public:
     ErrorOr<void> set_blocking(bool enabled);
 #endif
 
+    Handle const& handle() const { return m_handle; }
+    [[nodiscard]] Handle leak_handle() { return move(m_handle); }
+
     int leak_fd()
     {
         m_should_close_file_descriptor = ShouldCloseFileDescriptor::No;
-        return m_fd;
+        return fd();
     }
 
-    int fd() const
-    {
-        return m_fd;
-    }
+    int fd() const;
 
     virtual ~File() override
     {
         if (m_should_close_file_descriptor == ShouldCloseFileDescriptor::Yes)
             close();
+        else
+            (void)m_handle.release();
     }
 
 #if !defined(AK_OS_WINDOWS)
@@ -127,7 +133,10 @@ private:
     ErrorOr<void> open_path(StringView filename, mode_t);
 
     OpenMode m_mode { OpenMode::NotOpen };
-    int m_fd { -1 };
+    Handle m_handle;
+#if defined(AK_OS_WINDOWS)
+    Handle m_overlapped_read_event;
+#endif
     bool m_last_read_was_eof { false };
     ShouldCloseFileDescriptor m_should_close_file_descriptor { ShouldCloseFileDescriptor::Yes };
 

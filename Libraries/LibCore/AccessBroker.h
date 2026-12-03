@@ -10,6 +10,7 @@
 #include <AK/Platform.h>
 #include <AK/StringView.h>
 #include <LibCore/Export.h>
+#include <LibCore/Handle.h>
 
 #if !defined(AK_OS_WINDOWS)
 #    error "Only on Windows does a process have another open what it may not open itself"
@@ -33,10 +34,10 @@ public:
     };
     // A handle to the file or directory at the path, which allows what it was asked for and nothing else. Nothing is
     // ever opened to be written to.
-    virtual ErrorOr<int> open_file(StringView path, File) = 0;
+    virtual ErrorOr<Handle> open_file(StringView path, File) = 0;
 
     // A handle to the device that the sockets of a thread are polled through.
-    virtual ErrorOr<int> open_socket_poller() = 0;
+    virtual ErrorOr<Handle> open_socket_poller() = 0;
 
     static AccessBroker* the();
     // The broker is not owned: it is installed once, and lives for as long as the process does.

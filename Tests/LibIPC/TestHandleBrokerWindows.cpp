@@ -38,8 +38,8 @@ static ServedProcess serve_this_process(RefPtr<Core::ProcessFileAccess const> fi
 {
     auto channel = MUST(Core::System::duplex_pipe());
     auto server = IPC::HandleBrokerServer::create();
-    server->add_child(Core::System::getpid(), channel[0], move(files));
-    return { move(server), MUST(IPC::HandleBrokerClient::create(channel[1])) };
+    server->add_child(Core::System::getpid(), move(channel[0]), move(files));
+    return { move(server), MUST(IPC::HandleBrokerClient::create(to_fd(channel[1].release()))) };
 }
 
 namespace {
@@ -53,14 +53,14 @@ public:
     {
     }
 
-    virtual ErrorOr<int> open(StringView path, Core::AccessBroker::File file) const override
+    virtual ErrorOr<Core::Handle> open(StringView path, Core::AccessBroker::File file) const override
     {
         m_asked_for = path;
         m_asked_for_its = file;
         if (path != m_path)
             return Error::from_errno(EACCES);
         auto opened_file = TRY(Core::File::open(m_path, Core::File::OpenMode::Read));
-        return opened_file->leak_fd();
+        return opened_file->leak_handle();
     }
 
     ByteString const& asked_for() const { return m_asked_for; }
@@ -99,8 +99,8 @@ TEST_CASE(a_served_process_is_made_the_pipe_that_connects_two_transports)
 {
     auto served = serve_this_process();
     auto ends = MUST(served.client->make_pipe(IPC::HandleBroker::Pipe::Duplex));
-    auto one = MUST(IPC::Transport::adopt_fd(ends[0]));
-    auto other = MUST(IPC::Transport::adopt_fd(ends[1]));
+    auto one = MUST(IPC::Transport::adopt_fd(to_fd(ends[0].release())));
+    auto other = MUST(IPC::Transport::adopt_fd(to_fd(ends[1].release())));
 
     // What either end is told reaches the other.
     Vector<IPC::Attachment> attachments;
@@ -121,8 +121,8 @@ TEST_CASE(a_served_process_is_made_the_pipe_that_a_transport_wakes_its_reader_th
 {
     auto served = serve_this_process();
     auto ends = MUST(served.client->make_pipe(IPC::HandleBroker::Pipe::ReadNotification));
-    auto read_end = MUST(Core::File::adopt_fd(ends[0], Core::File::OpenMode::Read));
-    auto write_end = MUST(Core::File::adopt_fd(ends[1], Core::File::OpenMode::Write));
+    auto read_end = MUST(Core::File::adopt_handle(move(ends[0]), Core::File::OpenMode::Read));
+    auto write_end = MUST(Core::File::adopt_handle(move(ends[1]), Core::File::OpenMode::Write));
 
     // What is written to the second end is read from the first.
     MUST(write_end->write_until_depleted("!"sv.bytes()));
@@ -139,13 +139,8 @@ TEST_CASE(a_served_process_gets_pipes_of_its_own)
     auto served = serve_this_process();
     auto first = MUST(served.client->make_pipe(IPC::HandleBroker::Pipe::Duplex));
     auto second = MUST(served.client->make_pipe(IPC::HandleBroker::Pipe::Duplex));
-    ScopeGuard close_ends = [&] {
-        for (auto end : { first[0], first[1], second[0], second[1] })
-            MUST(Core::System::close(end));
-    };
-
     // No end is handed out twice, as each belongs to one transport.
-    Array ends { first[0], first[1], second[0], second[1] };
+    Array ends { first[0].native(), first[1].native(), second[0].native(), second[1].native() };
     for (size_t i = 0; i < ends.size(); ++i) {
         for (size_t j = i + 1; j < ends.size(); ++j)
             EXPECT_NE(ends[i], ends[j]);
@@ -159,14 +154,14 @@ TEST_CASE(a_served_process_is_opened_a_file_that_its_sandbox_lets_it_read)
     auto files = make_ref_counted<OneReadableFile>(path);
     auto served = serve_this_process(files);
 
-    auto file = MUST(Core::File::adopt_fd(MUST(served.client->open_file(path, Core::AccessBroker::File::Contents)), Core::File::OpenMode::Read));
+    auto file = MUST(Core::File::adopt_handle(MUST(served.client->open_file(path, Core::AccessBroker::File::Contents)), Core::File::OpenMode::Read));
     auto contents = MUST(file->read_until_eof());
     EXPECT_EQ(StringView { contents.bytes() }, "what the file holds"sv);
     EXPECT_EQ(files->asked_for(), path);
     EXPECT_EQ(files->asked_for_its(), Core::AccessBroker::File::Contents);
 
     // The sandbox is told what the file is opened for, so that the handle allows no more than that.
-    auto attributes = MUST(Core::File::adopt_fd(MUST(served.client->open_file(path, Core::AccessBroker::File::Attributes)), Core::File::OpenMode::Read));
+    auto attributes = MUST(Core::File::adopt_handle(MUST(served.client->open_file(path, Core::AccessBroker::File::Attributes)), Core::File::OpenMode::Read));
     EXPECT_EQ(files->asked_for_its(), Core::AccessBroker::File::Attributes);
 }
 
@@ -210,13 +205,12 @@ TEST_CASE(a_served_process_is_opened_the_device_that_sockets_are_polled_through)
 {
     auto served = serve_this_process();
     auto poller = MUST(served.client->open_socket_poller());
-    ScopeGuard close_poller = [&] { MUST(Core::System::close(poller)); };
 
     // An event loop has what it polls through tell its completion port of the sockets that are ready.
     auto* completion_port = CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 1);
     VERIFY(completion_port);
     ScopeGuard close_completion_port = [&] { CloseHandle(completion_port); };
-    EXPECT(CreateIoCompletionPort(to_handle(poller), completion_port, 0, 0) != nullptr);
+    EXPECT(CreateIoCompletionPort(poller.native(), completion_port, 0, 0) != nullptr);
 }
 
 TEST_CASE(a_value_that_is_no_handle_is_not_parked)

@@ -141,8 +141,8 @@ ErrorOr<TransportHandlePair> TransportHandle::create_pair()
 {
 #    if defined(AK_OS_WINDOWS)
     // NB: A pipe has a name while it is made, which a process in a sandbox may not give anything, so the broker makes it.
-    auto handles = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::Duplex));
-    return TransportHandlePair { TransportHandle { File::adopt_fd(handles[0]) }, TransportHandle { File::adopt_fd(handles[1]) } };
+    auto ends = TRY(HandleBroker::the().make_pipe(HandleBroker::Pipe::Duplex));
+    return TransportHandlePair { TransportHandle { File::adopt_handle(move(ends[0])) }, TransportHandle { File::adopt_handle(move(ends[1])) } };
 #    else
     auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
     return TransportHandlePair { TransportHandle { File::adopt_socket(move(sockets[0])) }, TransportHandle { File::adopt_socket(move(sockets[1])) } };

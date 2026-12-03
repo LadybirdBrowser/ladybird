@@ -186,7 +186,8 @@ TEST_CASE(snapshot_rejects_a_buffer_larger_than_its_backing_store)
 #ifndef AK_OS_WINDOWS
 TEST_CASE(failed_creation_from_an_fd_closes_the_fd)
 {
-    auto pipe_fds = MUST(Core::System::pipe2(0));
+    auto pipe_fds_ends = MUST(Core::System::pipe2(0));
+    Array<int, 2> pipe_fds { pipe_fds_ends[0].release(), pipe_fds_ends[1].release() };
     MUST(Core::System::close(pipe_fds[1]));
 
     // Pipes cannot be mapped, so creation fails and must close the fd it took ownership of.

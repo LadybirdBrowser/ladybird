@@ -32,12 +32,12 @@ static ByteString run_child_and_read_output(Vector<ByteString> const& arguments,
         .executable = child_path(),
         .arguments = arguments,
         .environment = move(environment),
-        .file_actions = { Core::FileAction::DupFd { .write_fd = pipe[1], .fd = STDOUT_FILENO } },
+        .file_actions = { Core::FileAction::DupFd { .write_fd = to_fd(pipe[1].native()), .fd = STDOUT_FILENO } },
     };
     auto process = MUST(Core::Process::spawn(options));
-    MUST(Core::System::close(pipe[1]));
+    pipe[1].close();
 
-    auto output_file = MUST(Core::File::adopt_fd(pipe[0], Core::File::OpenMode::Read));
+    auto output_file = MUST(Core::File::adopt_handle(move(pipe[0]), Core::File::OpenMode::Read));
     auto output = MUST(output_file->read_until_eof());
     EXPECT_EQ(MUST(process.wait_for_termination()), 0);
     return ByteString { output.bytes() };

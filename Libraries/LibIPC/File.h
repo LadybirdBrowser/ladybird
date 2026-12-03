@@ -22,6 +22,7 @@ public:
 
     static File adopt_file(NonnullOwnPtr<Core::File> file);
     static File adopt_fd(int fd);
+    static File adopt_handle(Core::Handle);
     static File adopt_socket(Core::SocketHandle);
     static ErrorOr<File> clone_fd(int fd);
 
@@ -34,6 +35,7 @@ public:
 
     // This is 'const' since generated IPC messages expose all parameters by const reference.
     [[nodiscard]] int take_fd() const { return exchange(m_fd, -1); }
+    [[nodiscard]] Core::Handle take_handle() const;
     [[nodiscard]] Core::SocketHandle take_socket() const;
 
 private:

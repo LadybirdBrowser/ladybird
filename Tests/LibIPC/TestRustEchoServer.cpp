@@ -43,8 +43,8 @@ extern "C" void rust_echo_server_serve(int descriptor);
 static NonnullOwnPtr<IPC::Transport> start_server()
 {
     auto handles = MUST(Core::System::duplex_pipe());
-    rust_echo_server_serve(handles[1]);
-    return MUST(IPC::Transport::adopt_fd(handles[0]));
+    rust_echo_server_serve(to_fd(handles[1].release()));
+    return MUST(IPC::Transport::adopt_fd(to_fd(handles[0].release())));
 }
 #else
 extern "C" void rust_echo_server_serve(int socket_fd);
@@ -135,10 +135,10 @@ TEST_CASE(files_go_to_rust_as_attachments)
 {
     auto transport = start_server();
     auto pipe = MUST(Core::System::pipe2(O_CLOEXEC));
-    send(*transport, Messages::RustEchoServer::WriteToFile::static_encode(IPC::File::adopt_fd(pipe[1]), "from rust"sv));
+    send(*transport, Messages::RustEchoServer::WriteToFile::static_encode(IPC::File::adopt_handle(move(pipe[1])), "from rust"sv));
     (void)receive<Messages::RustEchoServer::WriteToFileResponse>(*transport);
 
-    auto reader = MUST(Core::File::adopt_fd(pipe[0], Core::File::OpenMode::Read));
+    auto reader = MUST(Core::File::adopt_handle(move(pipe[0]), Core::File::OpenMode::Read));
     u8 buffer[32] = {};
     auto read = MUST(reader->read_some(buffer));
     EXPECT_EQ(StringView(read), "from rust"sv);
@@ -170,15 +170,15 @@ TEST_CASE(many_files_make_a_round_trip_through_rust)
     Vector<IPC::File> files;
     for (size_t i = 0; i < file_count; ++i) {
         auto pipe = MUST(Core::System::pipe2(O_CLOEXEC));
-        readers.append(MUST(Core::File::adopt_fd(pipe[0], Core::File::OpenMode::Read)));
-        files.append(IPC::File::adopt_fd(pipe[1]));
+        readers.append(MUST(Core::File::adopt_handle(move(pipe[0]), Core::File::OpenMode::Read)));
+        files.append(IPC::File::adopt_handle(move(pipe[1])));
     }
     send(*transport, Messages::RustEchoServer::EchoFiles::static_encode(files));
 
     auto returned_files = receive<Messages::RustEchoServer::EchoFilesResponse>(*transport)->take_files();
     EXPECT_EQ(returned_files.size(), file_count);
     for (size_t i = 0; i < min(returned_files.size(), file_count); ++i) {
-        auto writer = MUST(Core::File::adopt_fd(returned_files[i].take_fd(), Core::File::OpenMode::Write));
+        auto writer = MUST(Core::File::adopt_handle(returned_files[i].take_handle(), Core::File::OpenMode::Write));
         MUST(writer->write_until_depleted("!"sv.bytes()));
         writer->close();
         u8 buffer = 0;
@@ -225,10 +225,13 @@ TEST_CASE(cpp_decoder_accepts_unused_attachments)
     auto buffer = MUST(Messages::RustEchoServer::Stop::static_encode());
     auto pipe = MUST(Core::System::pipe2(O_CLOEXEC));
     Queue<IPC::Attachment> attachments;
-    attachments.enqueue(IPC::Attachment::from_fd(pipe[1]));
+#if defined(AK_OS_WINDOWS)
+    attachments.enqueue(IPC::Attachment::from_fd(to_fd(pipe[1].release())));
+#else
+    attachments.enqueue(IPC::Attachment::from_fd(pipe[1].release()));
+#endif
     EXPECT(!RustEchoServerEndpoint::decode_message(buffer.data(), attachments).is_error());
     EXPECT_EQ(attachments.size(), 1u);
-    MUST(Core::System::close(pipe[0]));
 }
 
 TEST_CASE(cpp_and_rust_decoders_accept_trailing_bytes)

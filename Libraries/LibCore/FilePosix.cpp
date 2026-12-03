@@ -52,10 +52,10 @@ int File::open_mode_to_options(OpenMode mode)
 
 ErrorOr<void> File::open_path(StringView filename, mode_t permissions)
 {
-    VERIFY(m_fd == -1);
+    VERIFY(!m_handle.is_valid());
     auto flags = open_mode_to_options(m_mode);
 
-    m_fd = TRY(System::open(filename, flags, permissions));
+    m_handle = Handle::adopt(TRY(System::open(filename, flags, permissions)));
     return {};
 }
 
@@ -65,7 +65,7 @@ ErrorOr<Bytes> File::read_some(Bytes buffer)
         return Error::from_errno(EBADF);
     }
 
-    auto nread = TRY(System::read(m_fd, buffer));
+    auto nread = TRY(System::read(fd(), buffer));
     m_last_read_was_eof = nread == 0;
     m_file_offset += nread;
     return buffer.trim(nread);
@@ -78,7 +78,7 @@ ErrorOr<size_t> File::write_some(ReadonlyBytes buffer)
         return Error::from_errno(EBADF);
     }
 
-    auto nwritten = TRY(System::write(m_fd, buffer));
+    auto nwritten = TRY(System::write(fd(), buffer));
     m_file_offset += nwritten;
     return nwritten;
 }
@@ -100,7 +100,7 @@ ErrorOr<size_t> File::seek(i64 offset, SeekMode mode)
         VERIFY_NOT_REACHED();
     }
 
-    size_t seek_result = TRY(System::lseek(m_fd, offset, syscall_mode));
+    size_t seek_result = TRY(System::lseek(fd(), offset, syscall_mode));
     m_file_offset = seek_result;
     m_last_read_was_eof = false;
     return seek_result;
@@ -112,17 +112,22 @@ ErrorOr<void> File::truncate(size_t length)
         return Error::from_string_literal("Length is larger than the maximum supported length");
 
     m_file_offset = min(length, m_file_offset);
-    return System::ftruncate(m_fd, length);
+    return System::ftruncate(fd(), length);
 }
 
 ErrorOr<struct stat> File::stat() const
 {
-    return System::fstat(m_fd);
+    return System::fstat(fd());
 }
 
 ErrorOr<struct stat> File::stat(StringView path)
 {
     return System::stat(path);
+}
+
+ErrorOr<struct stat> File::fstat(Handle const& handle)
+{
+    return System::fstat(handle.fd());
 }
 
 ErrorOr<struct stat> File::fstat(int fd)
