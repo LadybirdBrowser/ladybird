@@ -35,6 +35,7 @@ public:
     static bool is_supported();
 
     int fd() const { return m_file->fd(); }
+    Core::Handle const& handle() const { return m_file->handle(); }
     ByteString const& saved_name() const { return m_saved_name; }
 
     // What a report says of the build and system that crashed. A browser records it with its record, since a later

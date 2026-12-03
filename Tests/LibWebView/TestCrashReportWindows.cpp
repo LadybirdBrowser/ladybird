@@ -55,11 +55,9 @@ static u32 crash_child(WebView::CrashReport& report, StringView mode)
     Core::ProcessSpawnOptions options {
         .executable = child_path(),
         .arguments = arguments,
-        .file_actions = {
-            Core::FileAction::DupFd { .write_fd = report.fd(), .fd = report.fd() },
-            Core::FileAction::OpenFile { .path = "NUL", .mode = Core::File::OpenMode::Write, .fd = STDOUT_FILENO },
-            Core::FileAction::OpenFile { .path = "NUL", .mode = Core::File::OpenMode::Write, .fd = STDERR_FILENO },
-        },
+        .standard_output = Core::StandardStream::null_device(),
+        .standard_error = Core::StandardStream::null_device(),
+        .inherited_handles = { { "crash-report"sv, report.handle() } },
     };
     auto process = MUST(Core::Process::spawn(options));
     return static_cast<u32>(MUST(process.wait_for_termination()));

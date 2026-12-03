@@ -339,15 +339,6 @@ ErrorOr<Core::Process> Process::spawn_without_transport(ProcessType type, Core::
     return process;
 }
 
-static int descriptor_for_child(Core::Handle const& handle)
-{
-#if defined(AK_OS_WINDOWS)
-    return to_fd(handle.native());
-#else
-    return handle.fd();
-#endif
-}
-
 ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(ProcessType type, Core::ProcessSpawnOptions const& options, bool capture_output)
 {
     // Set up pipes for stdout/stderr capture if requested
@@ -408,14 +399,10 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
     // A Windows pipe cannot carry a handle, so the helper also gets a line to the Browser's handle broker.
     auto channel = TRY(Core::System::duplex_pipe());
     auto broker_channel = TRY(Core::System::duplex_pipe());
-    auto helper_channel = descriptor_for_child(channel[1]);
-    auto helper_broker_channel = descriptor_for_child(broker_channel[1]);
 
     // Only the helper's ends reach the helper, and only this helper.
-    spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = helper_channel, .fd = helper_channel });
-    spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = helper_broker_channel, .fd = helper_broker_channel });
-    // NB: Only the helper gets to see this, as it has an environment of its own.
-    spawn_options.environment->append(ByteString::formatted("SOCKET_TAKEOVER=ipc:{};handle-broker:{}", helper_channel, helper_broker_channel));
+    spawn_options.inherited_handles.append({ "ipc"sv, channel[1] });
+    spawn_options.inherited_handles.append({ "handle-broker"sv, broker_channel[1] });
 
     process = TRY(Core::Process::spawn(spawn_options));
 
@@ -431,14 +418,7 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
     auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
 
     // Only the helper's end reaches the helper, and only this helper.
-    spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = sockets[1].fd(), .fd = sockets[1].fd() });
-
-    // NB: Only the helper gets to see this, if it has an environment of its own.
-    auto takeover_string = ByteString::formatted("ipc:{}", sockets[1].fd());
-    if (spawn_options.environment.has_value())
-        spawn_options.environment->append(ByteString::formatted("SOCKET_TAKEOVER={}", takeover_string));
-    else
-        TRY(Core::Environment::set("SOCKET_TAKEOVER"sv, takeover_string, Core::Environment::Overwrite::Yes));
+    spawn_options.inherited_handles.append({ "ipc"sv, sockets[1] });
 
     process = TRY(Core::Process::spawn(spawn_options));
 

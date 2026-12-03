@@ -993,11 +993,8 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
 #    else
         auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
 
-        auto child_socket = static_cast<int>(sockets[1].native());
-        spawn_options.file_actions.append(Core::FileAction::DupFd { .write_fd = child_socket, .fd = child_socket });
-        TRY(Core::Environment::set("SOCKET_TAKEOVER"sv, ByteString::formatted("ipc:{}", child_socket), Core::Environment::Overwrite::Yes));
+        spawn_options.inherited_handles.append({ "ipc"sv, sockets[1] });
         auto process = TRY(Core::Process::spawn(spawn_options));
-        TRY(Core::Environment::unset("SOCKET_TAKEOVER"sv));
         sockets[1].close();
 
         auto transport = TRY(IPC::Transport::adopt_socket(move(sockets[0])));

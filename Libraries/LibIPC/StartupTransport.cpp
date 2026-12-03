@@ -10,7 +10,11 @@
 #if defined(AK_OS_MACOS)
 #    include <LibIPC/TransportBootstrapMach.h>
 #else
-#    include <LibCore/SystemServerTakeover.h>
+#    include <LibCore/InheritedHandles.h>
+#endif
+
+#if !defined(AK_OS_MACOS) && !defined(AK_OS_WINDOWS)
+#    include <LibCore/Socket.h>
 #endif
 
 #if defined(AK_OS_WINDOWS)
@@ -39,7 +43,8 @@ ErrorOr<void> take_over_startup_handle_broker()
     if (s_took_over_handle_broker)
         return {};
 
-    auto broker = TRY(HandleBrokerClient::create(TRY(Core::take_over_descriptor_from_system_server("handle-broker"))));
+    auto channel = TRY(Core::take_inherited_handle("handle-broker"sv));
+    auto broker = TRY(HandleBrokerClient::create(to_fd(channel.release())));
     // NB: The broker lives for as long as this process does.
     Core::AccessBroker::install(*broker);
     HandleBroker::install(move(broker));
@@ -47,19 +52,19 @@ ErrorOr<void> take_over_startup_handle_broker()
     return {};
 }
 
-ErrorOr<int> take_over_startup_descriptor()
+ErrorOr<Core::Handle> take_over_startup_descriptor()
 {
     TRY(take_over_startup_handle_broker());
-    return Core::take_over_descriptor_from_system_server("ipc");
+    return Core::take_inherited_handle("ipc"sv);
 }
 #    endif
 
 ErrorOr<NonnullOwnPtr<Transport>> take_over_startup_transport(StringView)
 {
 #    if defined(AK_OS_WINDOWS)
-    return Transport::adopt_pipe(Core::Handle::adopt(to_handle(TRY(take_over_startup_descriptor())), Core::Handle::IO::Overlapped));
+    return Transport::adopt_pipe(TRY(take_over_startup_descriptor()));
 #    else
-    auto socket = TRY(Core::take_over_socket_from_system_server("ipc"));
+    auto socket = TRY(Core::LocalSocket::adopt(TRY(Core::take_inherited_socket("ipc"sv))));
     return Transport::from_socket(move(socket));
 #    endif
 }
