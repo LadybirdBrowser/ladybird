@@ -82,6 +82,7 @@ pub(super) fn append_elliptical_arc(
 struct ResolvedArc {
     ellipse: Ellipse,
     start_on_circle: (f64, f64),
+    end_on_circle: (f64, f64),
     sweep_angle: f64,
 }
 
@@ -173,6 +174,7 @@ fn resolve_elliptical_arc(
     Some(ResolvedArc {
         ellipse,
         start_on_circle,
+        end_on_circle,
         sweep_angle,
     })
 }
@@ -279,6 +281,46 @@ fn append_conics(
         from_on_circle = to_on_circle;
         geometry.contour_conic_to(control, conic_end, weight);
     }
+}
+
+pub fn elliptical_arc_tangent_angles(
+    start: FloatPoint,
+    end: FloatPoint,
+    radii: (f32, f32),
+    x_axis_rotation: f32,
+    large_arc: bool,
+    sweep: bool,
+) -> Option<[f64; 2]> {
+    if start == end
+        || ![start.x, start.y, end.x, end.y, radii.0, radii.1, x_axis_rotation]
+            .iter()
+            .all(|value| value.is_finite())
+    {
+        return None;
+    }
+    let Some(arc) = resolve_elliptical_arc(start, end, radii, x_axis_rotation, large_arc, sweep) else {
+        let dx = f64::from(end.x) - f64::from(start.x);
+        let dy = f64::from(end.y) - f64::from(start.y);
+        let chord_angle = math::atan2(dy, dx);
+        return Some([chord_angle; 2]);
+    };
+
+    let Ellipse {
+        sin_rotation,
+        cos_rotation,
+        radius_x,
+        radius_y,
+        ..
+    } = arc.ellipse;
+    let sweep_sign = if sweep { 1.0 } else { -1.0 };
+    Some([arc.start_on_circle, arc.end_on_circle].map(|(unit_x, unit_y)| {
+        // Map the unit circle's tangent through the ellipse's scale and rotation.
+        let tangent_x = -unit_y * radius_x;
+        let tangent_y = unit_x * radius_y;
+        let rotated_x = cos_rotation * tangent_x - sin_rotation * tangent_y;
+        let rotated_y = sin_rotation * tangent_x + cos_rotation * tangent_y;
+        math::atan2(sweep_sign * rotated_y, sweep_sign * rotated_x)
+    }))
 }
 
 /// A coordinate on the unit circle that is 0, 1 or -1 but for rounding, as at the ends of quarter
