@@ -1458,8 +1458,9 @@ struct ConvertedPixelsForRust {
 
 // NB: `ExportFormat` of libcompositing_rust lists the formats in this order.
 static_assert(to_underlying(Gfx::ExportFormat::Luminance8) == 0);
-static_assert(to_underlying(Gfx::ExportFormat::RGBA8888) == 7);
-static_assert(to_underlying(Gfx::ExportFormat::RGBA32F) == 12);
+static_assert(to_underlying(Gfx::ExportFormat::Red8) == 3);
+static_assert(to_underlying(Gfx::ExportFormat::RGBA8888) == 9);
+static_assert(to_underlying(Gfx::ExportFormat::RGBA32F) == 16);
 
 struct SharedMemoryMapping {
     AK_ALLOC_WITH_KMALLOC;

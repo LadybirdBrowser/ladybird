@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function makeSourceCanvas(pixels) {
+        const source = document.createElement("canvas");
+        source.width = pixels.length;
+        source.height = 1;
+        const context = source.getContext("2d");
+        for (let i = 0; i < pixels.length; i++) {
+            if (pixels[i] !== null) {
+                context.fillStyle = pixels[i];
+                context.fillRect(i, 0, 1, 1);
+            }
+        }
+        return source;
+    }
+
+    function sampledTexels(gl, internalFormat, format, type) {
+        const source = makeSourceCanvas([
+            "rgb(255, 255, 255)",
+            "rgb(200, 100, 50)",
+            "rgba(255, 255, 255, 0.5)",
+            null,
+        ]);
+
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, format, type, source);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+        const read = () => {
+            gl.clearColor(0.2, 0.4, 0.6, 0.8);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            const pixels = new Uint8Array(4 * 4);
+            gl.readPixels(0, 0, 4, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            return index => Array.from(pixels.slice(index * 4, index * 4 + 4)).join(",");
+        };
+
+        const texel = read();
+        const initial = `white ${texel(0)} | orange ${texel(1)} | half-transparent white ${texel(2)} | transparent ${texel(3)} | error ${gl.getError()}`;
+
+        const patch = makeSourceCanvas(["rgb(40, 180, 90)"]);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 1, 0, format, type, patch);
+        const updatedTexel = read();
+        return `${initial} | subImage ${updatedTexel(1)} | error ${gl.getError()}`;
+    }
+
+    test(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 4;
+        canvas.height = 1;
+        const gl = canvas.getContext("webgl2");
+
+        const target = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, target);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 4, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+        gl.viewport(0, 0, 4, 1);
+
+        const vertexShader = gl.createShader(gl.VERTEX_SHADER);
+        gl.shaderSource(vertexShader, `#version 300 es
+            in vec2 position;
+            void main() { gl_Position = vec4(position, 0, 1); }
+        `);
+        gl.compileShader(vertexShader);
+        const fragmentShader = gl.createShader(gl.FRAGMENT_SHADER);
+        gl.shaderSource(fragmentShader, `#version 300 es
+            precision highp float;
+            uniform sampler2D source;
+            out vec4 color;
+            void main() { color = texelFetch(source, ivec2(gl_FragCoord.x, 0), 0); }
+        `);
+        gl.compileShader(fragmentShader);
+        const program = gl.createProgram();
+        gl.attachShader(program, vertexShader);
+        gl.attachShader(program, fragmentShader);
+        gl.linkProgram(program);
+        gl.useProgram(program);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const position = gl.getAttribLocation(program, "position");
+        gl.enableVertexAttribArray(position);
+        gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+
+        for (const [name, internalFormat, format, type] of [
+            ["R8", gl.R8, gl.RED, gl.UNSIGNED_BYTE],
+            ["RG8", gl.RG8, gl.RG, gl.UNSIGNED_BYTE],
+            ["R32F", gl.R32F, gl.RED, gl.FLOAT],
+            ["RG32F", gl.RG32F, gl.RG, gl.FLOAT],
+        ]) {
+            println(`${name}: ${sampledTexels(gl, internalFormat, format, type)}`);
+        }
+    });
+</script>
