@@ -1,0 +1,144 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! Points in time as AK's `UnixDateTime` has them, so that they cross to C++ and over IPC unchanged.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const SECONDS_PER_DAY: i64 = 86_400;
+
+/// A time as its offset from the Unix epoch: whole seconds, rounded down, and the nanoseconds past them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UnixDateTime {
+    seconds: i64,
+    nanoseconds: u32,
+}
+
+impl UnixDateTime {
+    /// The earliest time that can be represented.
+    pub const EARLIEST: Self = Self {
+        seconds: i64::MIN,
+        nanoseconds: 0,
+    };
+
+    pub fn now() -> Self {
+        match SystemTime::now().duration_since(UNIX_EPOCH) {
+            Ok(offset) => Self {
+                seconds: i64::try_from(offset.as_secs()).unwrap_or(i64::MAX),
+                nanoseconds: offset.subsec_nanos(),
+            },
+            Err(_) => Self::from_seconds_since_epoch(0),
+        }
+    }
+
+    pub const fn from_seconds_since_epoch(seconds: i64) -> Self {
+        Self {
+            seconds,
+            nanoseconds: 0,
+        }
+    }
+
+    /// The time whose offset is `seconds` and `nanoseconds`, which must be less than a second.
+    pub const fn from_parts(seconds: i64, nanoseconds: u32) -> Self {
+        assert!(nanoseconds < 1_000_000_000);
+        Self { seconds, nanoseconds }
+    }
+
+    /// The time of a date of the proleptic Gregorian calendar, in UTC. The month and day count from 1.
+    pub fn from_unix_time_parts(year: i64, month: u32, day: u32, hour: u32, minute: u32, second: u32) -> Self {
+        let seconds =
+            days_from_civil(year, month, day) * SECONDS_PER_DAY + i64::from(hour * 3600 + minute * 60 + second);
+        Self::from_seconds_since_epoch(seconds)
+    }
+
+    /// The whole seconds since the epoch, rounded down.
+    pub const fn seconds_since_epoch(self) -> i64 {
+        self.seconds
+    }
+
+    pub const fn nanoseconds_within_second(self) -> u32 {
+        self.nanoseconds
+    }
+
+    /// This time moved by a number of seconds, or the nearest time that can be represented.
+    #[must_use]
+    pub const fn saturating_add_seconds(self, seconds: i64) -> Self {
+        match self.seconds.checked_add(seconds) {
+            Some(seconds) => Self {
+                seconds,
+                nanoseconds: self.nanoseconds,
+            },
+            None if seconds < 0 => Self::EARLIEST,
+            None => Self {
+                seconds: i64::MAX,
+                nanoseconds: 999_999_999,
+            },
+        }
+    }
+}
+
+pub const fn is_leap_year(year: i64) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+/// The number of days of a month, which counts from 1.
+pub const fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        2 if is_leap_year(year) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// The number of days from the Unix epoch to a date of the proleptic Gregorian calendar. The month and day count
+/// from 1.
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    // NB: Years are counted from March, so that the leap day is the last day of a year.
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year.rem_euclid(400);
+    let month_from_march = i64::from((month + 9) % 12);
+    let day_of_year = (153 * month_from_march + 2) / 5 + i64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_to_times() {
+        let seconds = |year, month, day, hour, minute, second| {
+            UnixDateTime::from_unix_time_parts(year, month, day, hour, minute, second).seconds_since_epoch()
+        };
+        assert_eq!(seconds(1970, 1, 1, 0, 0, 0), 0);
+        assert_eq!(seconds(1969, 12, 31, 23, 59, 59), -1);
+        assert_eq!(seconds(2000, 2, 29, 12, 0, 0), 951_825_600);
+        assert_eq!(seconds(2026, 12, 3, 1, 2, 3), 1_796_259_723);
+        assert_eq!(seconds(1601, 1, 1, 0, 0, 0), -11_644_473_600);
+        assert_eq!(days_in_month(1900, 2), 28);
+        assert_eq!(days_in_month(2000, 2), 29);
+        assert_eq!(days_in_month(2024, 2), 29);
+        assert_eq!(days_in_month(2023, 11), 30);
+    }
+
+    #[test]
+    fn adding_seconds_saturates() {
+        let time = UnixDateTime::from_parts(10, 5);
+        assert_eq!(time.saturating_add_seconds(5), UnixDateTime::from_parts(15, 5));
+        assert_eq!(
+            UnixDateTime::from_parts(-10, 5).saturating_add_seconds(i64::MIN),
+            UnixDateTime::EARLIEST
+        );
+        assert_eq!(
+            time.saturating_add_seconds(i64::MAX),
+            UnixDateTime::from_parts(i64::MAX, 999_999_999)
+        );
+        assert!(UnixDateTime::EARLIEST < UnixDateTime::from_seconds_since_epoch(i64::MIN + 1));
+    }
+}
