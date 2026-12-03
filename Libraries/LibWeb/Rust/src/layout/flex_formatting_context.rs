@@ -323,6 +323,8 @@ struct FlexContainerConstants<'pass> {
     is_legacy_webkit_box: bool,
     used_flex_wrap: u8,
     is_direction_reverse: bool,
+    /// Whether the writing mode puts the start of the main axis at its high end, as `direction: rtl` does in a row.
+    main_axis_writing_mode_start_is_reverse: bool,
     cross_axis_is_reverse: bool,
     /// How the container aligns its items along the main axis and its lines along the cross axis.
     justify_content: ContentAlignment,
@@ -414,6 +416,7 @@ impl<'pass> FlexContainerConstants<'pass> {
             is_legacy_webkit_box,
             used_flex_wrap,
             is_direction_reverse,
+            main_axis_writing_mode_start_is_reverse,
             cross_axis_is_reverse,
             justify_content: justify_content.resolve(justify_content_safety, main_axis_directions),
             align_content: align_content.resolve(align_content_safety, cross_axis_directions),
@@ -4637,12 +4640,14 @@ impl<'pass> FlexFormattingContext<'pass> {
         // 2. Otherwise, the flex container's first (last) main-axis baseline set is generated from the alignment
         //    baseline of the startmost (endmost) flex item. If that item has no alignment baseline, then one is first
         //    synthesized from its border edges.
-        // INTEROP: Chrome takes the startmost and endmost items in physical order, also for reversed directions.
-        let item = participating.or_else(|| match baseline_set {
-            formatting_context::BaselineSet::First => {
+        // INTEROP: Other engines take the startmost and endmost items in the writing mode's order along the main axis,
+        //         also when flex-direction reverses it.
+        let takes_lowest_offset = (baseline_set == formatting_context::BaselineSet::First)
+            != self.container.main_axis_writing_mode_start_is_reverse;
+        let item = participating.or_else(|| {
+            if takes_lowest_offset {
                 items.iter().min_by_key(|&index| self.flex_items[index].main_offset)
-            }
-            formatting_context::BaselineSet::Last => {
+            } else {
                 items.iter().max_by_key(|&index| self.flex_items[index].main_offset)
             }
         })?;
