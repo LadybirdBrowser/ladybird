@@ -11,19 +11,81 @@
 #include <LibCore/Directory.h>
 #include <LibCore/File.h>
 #include <LibCore/StandardPaths.h>
+#include <LibCore/System.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibTest/TestCase.h>
 #include <LibWebView/CrashReport.h>
 #include <LibWebView/CrashReportStore.h>
 #include <signal.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
-#include <unistd.h>
+
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#else
+#    include <sys/file.h>
+#    include <sys/stat.h>
+#    include <sys/wait.h>
+#    include <unistd.h>
+#endif
+
+#if defined(AK_OS_WINDOWS)
+static constexpr int crash_signal = static_cast<int>(EXCEPTION_ACCESS_VIOLATION);
+static constexpr auto crash_termination = "Termination exception: EXCEPTION_ACCESS_VIOLATION\nTermination exception code: 0xc0000005\n"sv;
+static constexpr i64 windows_epoch_offset_in_100_nanoseconds = 116'444'736'000'000'000;
+
+static FILETIME file_time_from(UnixDateTime time)
+{
+    auto ticks = static_cast<u64>(time.nanoseconds_since_epoch() / 100 + windows_epoch_offset_in_100_nanoseconds);
+    return { static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32) };
+}
+
+static void set_modified_time(int fd, UnixDateTime modified)
+{
+    auto time = file_time_from(modified);
+    VERIFY(SetFileTime(to_handle(fd), nullptr, nullptr, &time));
+}
+
+static void set_modified_time(ByteString const& path, UnixDateTime modified)
+{
+    auto wide_path = MUST(to_wide_string(path));
+    auto* handle = CreateFileW(wide_path.data(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, 0, nullptr);
+    VERIFY(handle != INVALID_HANDLE_VALUE);
+    ScopeGuard close_handle = [&] { CloseHandle(handle); };
+    set_modified_time(to_fd(handle), modified);
+}
+
+static bool lock_like_a_running_browser(int fd)
+{
+    OVERLAPPED overlapped {};
+    overlapped.OffsetHigh = 0x80000000;
+    return LockFileEx(to_handle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped);
+}
+#else
+static constexpr int crash_signal = SIGSEGV;
+static constexpr auto crash_termination = "Termination signal: SIGSEGV\nTermination signal number: 11\n"sv;
+
+static void set_modified_time(int fd, UnixDateTime modified)
+{
+    auto time = modified.to_timespec();
+    timespec times[2] { time, time };
+    VERIFY(futimens(fd, times) == 0);
+}
+
+static void set_modified_time(ByteString const& path, UnixDateTime modified)
+{
+    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
+    set_modified_time(file->fd(), modified);
+}
+
+static bool lock_like_a_running_browser(int fd)
+{
+    return flock(fd, LOCK_EX | LOCK_NB) == 0;
+}
+#endif
 
 static ByteString test_directory()
 {
-    auto name = ByteString::formatted("test-crash-report-store-{}", getpid());
+    auto name = ByteString::formatted("test-crash-report-store-{}", Core::System::getpid());
     return LexicalPath::join(Core::StandardPaths::tempfile_directory(), name).string();
 }
 
@@ -46,9 +108,7 @@ static void write_file(StringView name, StringView contents, UnixDateTime modifi
     auto directory = MUST(Core::Directory::create(test_directory(), Core::Directory::CreateDirectories::Yes));
     auto file = MUST(directory.open(name, Core::File::OpenMode::Write));
     MUST(file->write_until_depleted(contents.bytes()));
-    auto time = modified.to_timespec();
-    timespec times[2] { time, time };
-    VERIFY(futimens(file->fd(), times) == 0);
+    set_modified_time(file->fd(), modified);
 }
 
 // A name the store accepts: a UTC timestamp, a known process, and a six character suffix.
@@ -271,13 +331,10 @@ TEST_CASE(retention_only_drops_the_oldest_seen_reports)
     ScopeGuard guard = cleanup;
 
     auto store = test_store();
-    auto directory = MUST(Core::Directory::create(test_directory(), Core::Directory::CreateDirectories::Yes));
     auto store_report_modified_at = [&](u32 index, time_t modified) {
         auto crashed_at = UnixDateTime::from_seconds_since_epoch(1772000000 + index);
         auto name = MUST(store.store_report(WebView::ProcessType::WebContent, "A report\n"sv, crashed_at));
-        timespec times[2] { { modified, 0 }, { modified, 0 } };
-        auto file = MUST(directory.open(name, Core::File::OpenMode::Read));
-        VERIFY(futimens(file->fd(), times) == 0);
+        set_modified_time(LexicalPath::join(test_directory(), name).string(), UnixDateTime::from_seconds_since_epoch(modified));
         return name;
     };
 
@@ -306,11 +363,12 @@ TEST_CASE(retention_only_drops_the_oldest_seen_reports)
 
 // A record as a browser leaves it when it crashes, with the description of its build that it recorded when it started,
 // if any.
-static ByteString write_pending_report(int signal, time_t modified, Optional<StringView> build_description = {})
+static ByteString write_pending_report(int signal, time_t modified, Optional<StringView> build_description = {}, u32 assertion_kind = 0)
 {
     Core::CrashReportData::ReportHeader header {};
     header.magic = Core::CrashReportData::report_magic;
     header.signal = signal;
+    header.assertion.kind = assertion_kind;
 
     auto directory = MUST(Core::Directory::create(test_directory(), Core::Directory::CreateDirectories::Yes));
     auto name = "Browser-abc123.pending"sv;
@@ -321,8 +379,7 @@ static ByteString write_pending_report(int signal, time_t modified, Optional<Str
     if (build_description.has_value())
         MUST(record.record_build_description(*build_description));
 
-    timespec times[2] { { modified, 0 }, { modified, 0 } };
-    VERIFY(futimens(record.fd(), times) == 0);
+    set_modified_time(record.fd(), UnixDateTime::from_seconds_since_epoch(modified));
     return name;
 }
 
@@ -340,13 +397,9 @@ TEST_CASE(the_report_being_offered_survives_retention)
     ScopeGuard guard = cleanup;
 
     auto store = test_store();
-    auto directory = MUST(Core::Directory::create(test_directory(), Core::Directory::CreateDirectories::Yes));
     auto write_report_modified_at = [&](StringView timestamp, time_t modified) {
         auto name = report_name(timestamp);
-        write_file(name, "A report\n"sv);
-        timespec times[2] { { modified, 0 }, { modified, 0 } };
-        auto file = MUST(directory.open(name, Core::File::OpenMode::Read));
-        VERIFY(futimens(file->fd(), times) == 0);
+        write_file(name, "A report\n"sv, UnixDateTime::from_seconds_since_epoch(modified));
         return name;
     };
 
@@ -372,7 +425,7 @@ TEST_CASE(a_recovered_browser_crash_keeps_the_time_it_crashed)
     cleanup();
     ScopeGuard guard = cleanup;
 
-    write_pending_report(SIGSEGV, 1772000767);
+    write_pending_report(crash_signal, 1772000767);
     EXPECT_EQ(MUST(test_store().recover_pending_reports()), 1u);
 
     auto entries = directory_entries();
@@ -384,7 +437,7 @@ TEST_CASE(a_recovered_browser_crash_keeps_the_time_it_crashed)
     auto text = ByteString::copy(MUST(MUST(directory.open(entries[0], Core::File::OpenMode::Read))->read_until_eof()));
     // The report says so itself, so reading it needs nothing from its name.
     EXPECT(text.contains("\nCrashed at: 2026-02-25T06:26:07Z\n"sv));
-    EXPECT(text.contains("Termination signal: SIGSEGV\nTermination signal number: 11\n"sv));
+    EXPECT(text.contains(crash_termination));
 }
 
 TEST_CASE(a_recovered_browser_crash_describes_the_build_that_crashed)
@@ -393,7 +446,7 @@ TEST_CASE(a_recovered_browser_crash_describes_the_build_that_crashed)
     ScopeGuard guard = cleanup;
 
     // The launch that recovers a crash can be another build, for instance after an update.
-    write_pending_report(SIGSEGV, 1772000767,
+    write_pending_report(crash_signal, 1772000767,
         "Version: 0.1-before-the-update\nPlatform: OldOS\nArchitecture: x86_64\nBuild configuration: release\n"sv);
     EXPECT_EQ(MUST(test_store().recover_pending_reports()), 1u);
 
@@ -408,7 +461,7 @@ TEST_CASE(a_recovered_browser_crash_without_a_recorded_build_does_not_describe_t
     cleanup();
     ScopeGuard guard = cleanup;
 
-    write_pending_report(SIGSEGV, 1772000767);
+    write_pending_report(crash_signal, 1772000767);
     EXPECT_EQ(MUST(test_store().recover_pending_reports()), 1u);
 
     auto text = recovered_report_text();
@@ -422,7 +475,7 @@ TEST_CASE(a_recorded_build_that_is_not_plain_text_is_not_trusted)
     cleanup();
     ScopeGuard guard = cleanup;
 
-    write_pending_report(SIGSEGV, 1772000767, "Version: 1.0\n\x1b[31mPlatform: injected\n"sv);
+    write_pending_report(crash_signal, 1772000767, "Version: 1.0\n\x1b[31mPlatform: injected\n"sv);
     EXPECT_EQ(MUST(test_store().recover_pending_reports()), 1u);
 
     auto text = recovered_report_text();
@@ -435,17 +488,40 @@ TEST_CASE(a_pending_report_held_by_a_running_browser_is_left_alone)
     cleanup();
     ScopeGuard guard = cleanup;
 
-    auto name = write_pending_report(SIGSEGV, 1772000767);
+    auto name = write_pending_report(crash_signal, 1772000767);
     auto directory = MUST(Core::Directory::create(test_directory(), Core::Directory::CreateDirectories::No));
     auto held = MUST(directory.open(name, Core::File::OpenMode::Read));
 
     // A live browser holds this lock for its lifetime. Process IDs get recycled, so they could not
     // tell a running browser from an unrelated process that inherited its number.
-    VERIFY(flock(held->fd(), LOCK_EX | LOCK_NB) == 0);
+    VERIFY(lock_like_a_running_browser(held->fd()));
     EXPECT_EQ(MUST(test_store().recover_pending_reports()), 0u);
 
     held->close();
     EXPECT_EQ(MUST(test_store().recover_pending_reports()), 1u);
+}
+
+TEST_CASE(a_recovered_browser_crash_with_an_impossible_time_is_named_after_its_recovery)
+{
+    cleanup();
+    ScopeGuard guard = cleanup;
+
+    write_pending_report(crash_signal, -86400);
+    EXPECT_EQ(MUST(test_store().recover_pending_reports()), 1u);
+    auto entries = directory_entries();
+    EXPECT_EQ(entries.size(), 1u);
+    if (!entries.is_empty())
+        EXPECT(!entries[0].starts_with("1969-"sv));
+}
+
+TEST_CASE(a_report_cannot_be_named_after_an_impossible_time)
+{
+    cleanup();
+    ScopeGuard guard = cleanup;
+
+    auto store = test_store();
+    EXPECT(store.store_report(WebView::ProcessType::WebContent, "A report\n"sv, UnixDateTime::from_seconds_since_epoch(-1)).is_error());
+    EXPECT(store.store_report(WebView::ProcessType::WebContent, "A report\n"sv, UnixDateTime::from_unix_time_parts(3000, 1, 1, 0, 0, 0, 0)).is_error());
 }
 
 TEST_CASE(a_pending_report_without_a_captured_signal_is_discarded)
@@ -459,6 +535,7 @@ TEST_CASE(a_pending_report_without_a_captured_signal_is_discarded)
     EXPECT(directory_entries().is_empty());
 }
 
+#if !defined(AK_OS_WINDOWS)
 TEST_CASE(a_browser_that_crashes_is_recovered_by_the_next_launch)
 {
     cleanup();
@@ -492,6 +569,32 @@ TEST_CASE(a_browser_that_crashes_is_recovered_by_the_next_launch)
     EXPECT(text.contains("Termination signal: SIGSEGV\nTermination signal number: 11\n"sv));
     EXPECT(text.contains("Native stack"sv));
 }
+#endif
+
+#if defined(AK_OS_WINDOWS)
+TEST_CASE(a_recovered_browser_rust_panic_ended_the_process_by_fast_fail)
+{
+    cleanup();
+    ScopeGuard guard = cleanup;
+
+    write_pending_report(0, 1772000767, {}, 3);
+    EXPECT_EQ(MUST(test_store().recover_pending_reports()), 1u);
+
+    auto text = recovered_report_text();
+    EXPECT(text.contains("Termination exception: STATUS_STACK_BUFFER_OVERRUN\nTermination exception code: 0xc0000409\n"sv));
+    EXPECT(text.contains("Rust panic: "sv));
+}
+
+TEST_CASE(a_pending_report_with_a_failed_verification_but_no_exception_is_discarded)
+{
+    cleanup();
+    ScopeGuard guard = cleanup;
+
+    write_pending_report(0, 1772000767, {}, 1);
+    EXPECT_EQ(MUST(test_store().recover_pending_reports()), 0u);
+    EXPECT(directory_entries().is_empty());
+}
+#endif
 
 TEST_CASE(waiting_reports_are_limited_and_the_oldest_go_first)
 {

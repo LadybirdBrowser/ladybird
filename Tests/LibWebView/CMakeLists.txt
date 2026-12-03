@@ -142,6 +142,12 @@ if (LINUX)
     list(APPEND TEST_SOURCES TestAudioDaemonSocket.cpp TestCameraDaemonSocket.cpp)
 endif()
 
+if (WIN32)
+    list(APPEND TEST_SOURCES TestCrashReportStore.cpp TestCrashReportWindows.cpp)
+
+    add_dependencies(TestLibWebView TestLibCoreCrashHandlerChild)
+endif()
+
 if ((APPLE AND NOT IOS) OR LINUX)
     target_link_libraries(TestLibWebView PRIVATE LibWebSocket OpenSSL::Crypto OpenSSL::SSL)
     target_sources(TestLibWebView PRIVATE

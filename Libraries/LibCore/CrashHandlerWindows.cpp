@@ -16,8 +16,6 @@ namespace Core {
 
 using namespace CrashReportData;
 
-static constexpr UINT abort_exit_code = 3;
-
 static HANDLE s_report_handle = INVALID_HANDLE_VALUE;
 static CONTEXT s_abort_context;
 static CONTEXT s_unwind_context;
@@ -141,13 +139,13 @@ static LONG WINAPI handle_exception(EXCEPTION_POINTERS* pointers)
 static void handle_abort(int)
 {
     if (!CrashHandler::begin_crash())
-        TerminateProcess(GetCurrentProcess(), abort_exit_code);
+        TerminateProcess(GetCurrentProcess(), CrashHandler::abort_exit_code);
 
     RtlCaptureContext(&s_abort_context);
     unwind_frame(s_abort_context);
     s_context_follows_a_call = true;
     CrashHandler::record_crash(SIGABRT, 0, &s_abort_context, nullptr);
-    TerminateProcess(GetCurrentProcess(), abort_exit_code);
+    TerminateProcess(GetCurrentProcess(), CrashHandler::abort_exit_code);
 }
 
 ErrorOr<void> CrashHandler::initialize(int fd)
