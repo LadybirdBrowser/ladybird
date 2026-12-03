@@ -10,23 +10,18 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Realm, Trace, Vm};
+use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
-use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi};
 use crate::bindings::{CallContext, WebIdlResult};
-
-unsafe extern "C" {
-    fn web_rtc_rtp_script_transformer_wrap(realm: *mut c_void, transformer: *mut c_void) -> *mut c_void;
-}
+use crate::web_rtc::rtc_rtp_script_transformer::RTCRtpScriptTransformer;
 
 // https://w3c.github.io/webrtc-encoded-transform/#rtctransformevent
 #[derive(Trace)]
 pub(crate) struct RTCTransformEvent {
     event: CppEvent,
-    transformer: CppCell,
+    transformer: Ref<RTCRtpScriptTransformer>,
 }
 
 impl Wrappable for RTCTransformEvent {
@@ -37,12 +32,8 @@ impl Wrappable for RTCTransformEvent {
 
 impl RTCTransformEvent {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtctransformevent-transformer
-    pub(crate) fn transformer(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
-        // SAFETY: The realm and the transformer are live, and LibWeb returns the wrapper of the transformer.
-        let wrapper =
-            unsafe { web_rtc_rtp_script_transformer_wrap(cx.realm().as_ptr().cast(), self.transformer.as_ptr()) };
-        // SAFETY: The wrapper is one of an RTCRtpScriptTransformer.
-        Ok(unsafe { CppInterface::from_wrapper(Gc::<Object>::from_non_null(NonNull::new(wrapper.cast()).unwrap())) })
+    pub(crate) fn transformer(&self, _: &mut CallContext) -> WebIdlResult<Ref<RTCRtpScriptTransformer>> {
+        Ok(self.transformer)
     }
 }
 
@@ -59,7 +50,7 @@ pub unsafe extern "C" fn web_rust_rtc_transform_event_create(
 ) -> *mut c_void {
     let event = CppEvent::create_for_owner(realm, &Utf16String::from_ascii(b"rtctransform"), false, false, false);
     // SAFETY: The caller passes a live RTCRtpScriptTransformer.
-    let transformer = unsafe { CppCell::from_raw(transformer) };
+    let transformer = unsafe { cell_from_abi::<RTCRtpScriptTransformer>(transformer) };
     let object = allocate(vm, |_| RTCTransformEvent { event, transformer });
     object.event.set_owner(object);
     object.event.as_ptr()

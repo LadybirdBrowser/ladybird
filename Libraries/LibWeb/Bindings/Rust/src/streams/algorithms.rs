@@ -37,6 +37,7 @@ use crate::streams::transform_stream_default_controller::{
 };
 use crate::streams::underlying_source::ReadableStreamController;
 use crate::streams::writable_stream_default_controller::WritableStreamDefaultController;
+use crate::web_rtc::rtc_rtp_script_transformer::RTCRtpScriptTransformer;
 
 /// A promise resolved with undefined in the realm of the context.
 fn resolved_with_undefined(cx: &CallContext) -> WebIdlPromise {
@@ -258,6 +259,8 @@ pub(crate) enum WriteAlgorithm {
     CppWrapper(CppPromiseAlgorithmWithArgument),
     /// The writeAlgorithm of creating a new FileSystemWritableFileStream.
     FileSystemWritableFileStream(Ref<FileSystemWritableFileStream>),
+    /// The writeAlgorithm of the [[writable]] of an RTCRtpScriptTransformer.
+    RTCRtpScriptTransformer(Ref<RTCRtpScriptTransformer>),
 }
 
 impl WriteAlgorithm {
@@ -277,6 +280,7 @@ impl WriteAlgorithm {
             Self::CrossRealm(state) => CrossRealmWritableState::write_algorithm(*state, cx, chunk),
             Self::CppWrapper(write_algorithm) => write_algorithm.call(chunk),
             Self::FileSystemWritableFileStream(stream) => write_a_chunk(cx, *stream, chunk),
+            Self::RTCRtpScriptTransformer(transformer) => transformer.write_algorithm(cx, chunk),
         }
     }
 }
