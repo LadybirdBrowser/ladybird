@@ -9,6 +9,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/HTML/AttributeNames.h>
+#include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
 #include <LibWeb/HTML/HTMLElement.h>
@@ -28,12 +29,14 @@ enum class EventHandlerOwner : u8 {
     Object,
     HTMLElement,
     BodyOrFrameSet,
+    DedicatedWorkerGlobalScopeMessage,
 };
 
 static GC::Ptr<DOM::EventTarget> event_handler_owner(DOM::EventTarget& object, Utf16FlyString const& event_type, EventHandlerOwner owner)
 {
     switch (owner) {
     case EventHandlerOwner::Object:
+    case EventHandlerOwner::DedicatedWorkerGlobalScopeMessage:
         return object;
     case EventHandlerOwner::HTMLElement:
         return static_cast<GlobalEventHandlers&>(static_cast<HTMLElement&>(object)).global_event_handlers_to_event_target(event_type);
@@ -74,6 +77,8 @@ void web_html_set_event_handler_attribute(DOM::EventTarget* object, FlatPtr raw_
     GC::Ptr<WebIDL::CallbackType> callback;
     if (value.is_object())
         callback = GC::Heap::the().allocate<WebIDL::CallbackType>(value.as_object(), incumbent_realm(), WebIDL::OperationReturnsPromise::No);
+    if (owner == EventHandlerOwner::DedicatedWorkerGlobalScopeMessage)
+        return static_cast<DedicatedWorkerGlobalScope&>(*object).set_onmessage(callback.ptr());
     auto event_type = Utf16FlyString::from_raw(raw_event_type);
     if (auto event_target = event_handler_owner(*object, event_type, owner))
         event_target->set_event_handler_attribute(event_type, callback);

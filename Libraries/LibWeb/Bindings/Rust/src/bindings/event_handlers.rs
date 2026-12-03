@@ -4,24 +4,26 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The event handler IDL attributes of the node interfaces and of Window,
+//! The event handler IDL attributes of the event target interfaces implemented in C++,
 //! https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
 //!
 //! The generated bindings describe each in a line of the table EVENT_HANDLER_ATTRIBUTES, and its getter and setter are
 //! event_handler_getter() and event_handler_setter() for its number in the table, which the compiler specializes for
 //! the attribute. The C++ bindings define the attribute on its interface prototype object, or on the global object for
-//! Window, through web_rust_define_event_handler_attribute(), at its place among the members of the interface. The
-//! event handlers themselves stay in the event handler map of the C++ EventTarget.
+//! a global interface, through web_rust_define_event_handler_attribute(), at its place among the members of the
+//! interface. The event handlers themselves stay in the event handler map of the C++ EventTarget.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
 use ak::Utf16FlyString;
-use libjs_rust::api::{RawNativeFunctionPointer, ThrowCompletionOr, Value, Vm};
+use libjs_rust::api::{JSHostClass, RawNativeFunctionPointer, ThrowCompletionOr, Value, Vm};
 use libweb_rust::dom::node_class::NodeClassId;
 
-use crate::bindings::dom_event_target::{this_window, window_of_this_value};
+use crate::bindings::dom_event_target::{
+    this_event_target_of_host_class, this_global_scope, this_window, window_of_this_value,
+};
 use crate::bindings::dom_node::this_node;
 use crate::bindings::generated::event_handler_attributes::{
     EVENT_HANDLER_ATTRIBUTE_ACCESSORS, EVENT_HANDLER_ATTRIBUTES,
@@ -49,6 +51,11 @@ pub(crate) enum EventHandlerReceiver {
     /// The nodes of a node class.
     Node(NodeClassId),
     Window,
+    /// The worker global scopes that have the EventTarget core flag.
+    GlobalScope(u8),
+    /// The event targets whose wrappers are of the wrapper host class that the C++ bindings pass when they define the
+    /// attribute, or of one that derives from it.
+    Object,
 }
 
 /// The event target whose event handler an attribute gets and sets, given the object that the attribute is on.
@@ -62,6 +69,9 @@ pub(crate) enum EventHandlerOwner {
     HTMLElement = 1,
     /// The Window of the node document of the object, a body or frameset element.
     BodyOrFrameSet = 2,
+    /// The object, a DedicatedWorkerGlobalScope, whose onmessage setter also enables the port message queue of its
+    /// inside port.
+    DedicatedWorkerGlobalScopeMessage = 3,
 }
 
 /// An event handler IDL attribute of an interface implemented in C++.
@@ -132,6 +142,11 @@ pub(crate) use event_handler_attributes;
 static INTERNED_EVENT_TYPES: [AtomicUsize; EVENT_HANDLER_ATTRIBUTES.len()] =
     [const { AtomicUsize::new(0) }; EVENT_HANDLER_ATTRIBUTES.len()];
 
+/// The wrapper host classes by the numbers of the attributes whose receiver is EventHandlerReceiver::Object, which
+/// web_rust_define_event_handler_attribute() records before it defines the attribute.
+static HOST_CLASSES: [AtomicPtr<JSHostClass>; EVENT_HANDLER_ATTRIBUTES.len()] =
+    [const { AtomicPtr::new(core::ptr::null_mut()) }; EVENT_HANDLER_ATTRIBUTES.len()];
+
 /// The raw word of the interned event type of the attribute of the number.
 #[inline(always)]
 fn event_type<const NUMBER: usize>() -> usize {
@@ -158,6 +173,21 @@ fn this_object<const NUMBER: usize>(vm: &Vm, check_type: SecurityCheckType) -> T
         EventHandlerReceiver::Window => {
             let (window, _) = this_window(vm, name, check_type)?;
             NonNull::from(window.cell()).cast().as_ptr()
+        }
+        EventHandlerReceiver::GlobalScope(flag) => {
+            let (global_scope, _) = this_global_scope(vm, flag, interface)?;
+            NonNull::from(global_scope.cell()).cast().as_ptr()
+        }
+        EventHandlerReceiver::Object => {
+            let host_class = HOST_CLASSES[NUMBER].load(Ordering::Relaxed);
+            debug_assert!(
+                !host_class.is_null(),
+                "the host class is recorded before the attribute is defined"
+            );
+            // SAFETY: The C++ bindings pass a host class that lives for as long as the program runs.
+            let host_class = unsafe { &*host_class };
+            let (target, _) = this_event_target_of_host_class(vm, host_class, interface, name, check_type)?;
+            NonNull::from(target.cell()).cast().as_ptr()
         }
     })
 }
@@ -214,18 +244,28 @@ pub(crate) fn event_handler_setter<const NUMBER: usize>(vm: &Vm) -> ThrowComplet
 ///
 /// # Safety
 ///
-/// The pointers must be the VM, a realm and the interface prototype object or the global object of the realm, and the
-/// number that of an event handler IDL attribute of the interface.
+/// The pointers must be the VM, a realm and the interface prototype object or the global object of the realm, the
+/// number that of an event handler IDL attribute of the interface, and the host class the wrapper host class of the
+/// interface, which lives for as long as the program runs, where the attribute's receiver is
+/// EventHandlerReceiver::Object.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_define_event_handler_attribute(
     vm: *mut c_void,
     realm: *mut c_void,
     object: *mut c_void,
     number: usize,
+    host_class: *const JSHostClass,
 ) {
     // SAFETY: The caller passes live pointers.
     let (vm, realm, object) = unsafe { entry_point_arguments(vm, realm, object) };
     let attribute = &EVENT_HANDLER_ATTRIBUTES[number];
+    if let EventHandlerReceiver::Object = attribute.receiver {
+        debug_assert!(
+            !host_class.is_null(),
+            "the C++ bindings pass the host class of the interface"
+        );
+        HOST_CLASSES[number].store(host_class.cast_mut(), Ordering::Relaxed);
+    }
     if ak::utf16_short_string_raw(attribute.event_type).is_none() {
         let interned = &INTERNED_EVENT_TYPES[number];
         if interned.load(Ordering::Relaxed) == 0 {

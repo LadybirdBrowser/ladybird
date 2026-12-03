@@ -1134,17 +1134,6 @@ void MediaDevices::acquire_video_track(GC::Ref<WebIDL::Promise> promise, GC::Ref
     }));
 }
 
-// https://w3c.github.io/mediacapture-main/#dom-mediadevices-ondevicechange
-WebIDL::CallbackType* MediaDevices::ondevicechange()
-{
-    return event_handler_attribute(HTML::EventNames::devicechange);
-}
-
-void MediaDevices::set_ondevicechange(WebIDL::CallbackType* event_handler)
-{
-    set_event_handler_attribute(HTML::EventNames::devicechange, event_handler);
-}
-
 Vector<MediaDevices::StoredDevice> MediaDevices::current_device_snapshot()
 {
     Vector<StoredDevice> stored_devices;

@@ -11,7 +11,10 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
+use libjs_rust::api::{
+    ErrorKind, ErrorType, Gc, JSHostClass, Object, Realm, ThrowCompletionOr, Value, Vm, is_host_instance_of,
+    wrappable_of,
+};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
 
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
@@ -73,6 +76,48 @@ pub(crate) fn this_event_target(
         }
     }
     this_is_no_event_target(vm, this_value, identifier, check_type)
+}
+
+/// The event target an attribute of an interface implemented in C++ runs on, if the this value is a wrapper of one whose
+/// host class is or derives from the wrapper host class of the interface, with the realm of the this value. A nullish
+/// this value stands for the global object of the current realm.
+/// https://webidl.spec.whatwg.org/#implementation-check-an-object
+#[inline(always)]
+pub(crate) fn this_event_target_of_host_class(
+    vm: &Vm,
+    host_class: &'static JSHostClass,
+    interface: &str,
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<(DomEventTarget, Gc<Realm>)> {
+    let mut this_value = vm.this_value();
+    if this_value.is_nullish() {
+        let current_realm = vm.current_realm().expect("a native function runs in a realm");
+        this_value = Value::from_object(current_realm.global_object());
+    }
+    if this_value.is_object() {
+        let object = this_value.as_object();
+        if is_host_instance_of(&object, host_class)
+            && let Some(target) = DomEventTarget::of_wrapper(&object)
+        {
+            return Ok((target, object.shape().realm()));
+        }
+    }
+    this_is_no_object_of_host_class(vm, this_value, interface, identifier, check_type)
+}
+
+#[cold]
+#[inline(never)]
+fn this_is_no_object_of_host_class<T>(
+    vm: &Vm,
+    this_value: Value,
+    interface: &str,
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<T> {
+    // NB: This runs after the check above, which no Window or Location object passes.
+    perform_a_security_check(vm, this_value, identifier, check_type)?;
+    vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&interface])
 }
 
 /// The Window an attribute or an operation of Window runs on, if the this value is a wrapper of a Window or a

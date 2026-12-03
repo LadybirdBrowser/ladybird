@@ -33,9 +33,6 @@ public:
     void set_size(Gfx::IntSize size) { m_size = size; }
     void close();
 
-    void set_onresize(WebIDL::CallbackType*);
-    WebIDL::CallbackType* onresize();
-
 private:
     PictureInPictureWindow(HTML::HTMLVideoElement&, Gfx::IntSize, HTML::LocalTraversableNavigable&);
 

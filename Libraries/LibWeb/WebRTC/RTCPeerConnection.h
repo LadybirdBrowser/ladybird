@@ -138,20 +138,6 @@ public:
     void on_add_ice_candidate_result_received(u64 request_id, bool ok, String error_kind, String error_message);
     void on_remote_data_channel_received(u64 channel_id, String label, bool ordered, Optional<u16> max_packet_life_time, Optional<u16> max_retransmits, String protocol, bool negotiated, Optional<u16> id);
 
-#define EVENT_HANDLER(name)                 \
-    void set_##name(WebIDL::CallbackType*); \
-    WebIDL::CallbackType* name();
-    EVENT_HANDLER(onnegotiationneeded)
-    EVENT_HANDLER(onicecandidate)
-    EVENT_HANDLER(onicecandidateerror)
-    EVENT_HANDLER(onsignalingstatechange)
-    EVENT_HANDLER(oniceconnectionstatechange)
-    EVENT_HANDLER(onicegatheringstatechange)
-    EVENT_HANDLER(onconnectionstatechange)
-    EVENT_HANDLER(ontrack)
-    EVENT_HANDLER(ondatachannel)
-#undef EVENT_HANDLER
-
 private:
     explicit RTCPeerConnection(GC::Ref<DOM::EventTarget> relevant_global_object, RTCConfiguration);
 

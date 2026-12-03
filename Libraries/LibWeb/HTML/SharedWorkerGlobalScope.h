@@ -12,9 +12,6 @@
 
 namespace Web::HTML {
 
-#define ENUMERATE_SHARED_WORKER_GLOBAL_SCOPE_EVENT_HANDLERS(E) \
-    E(onconnect, HTML::EventNames::connect)
-
 class WEB_API SharedWorkerGlobalScope
     : public WorkerGlobalScope {
     WEB_WRAPPABLE(SharedWorkerGlobalScope, WorkerGlobalScope);
@@ -33,12 +30,6 @@ public:
     void set_credentials(Fetch::Infrastructure::Request::CredentialsMode credentials) { m_credentials = credentials; }
 
     void close();
-
-#define __ENUMERATE(attribute_name, event_name)       \
-    void set_##attribute_name(WebIDL::CallbackType*); \
-    WebIDL::CallbackType* attribute_name();
-    ENUMERATE_SHARED_WORKER_GLOBAL_SCOPE_EVENT_HANDLERS(__ENUMERATE)
-#undef __ENUMERATE
 
 private:
     explicit SharedWorkerGlobalScope(GC::Ref<Web::Page>);

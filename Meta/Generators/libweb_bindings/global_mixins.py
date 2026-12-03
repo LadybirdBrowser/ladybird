@@ -21,7 +21,7 @@ from Generators.libweb_bindings.operations import define_the_regular_operations
 from Generators.libweb_bindings.operations import define_the_stringifier
 from Generators.libweb_bindings.operations import write_regular_operations_for_receiver
 from Generators.libweb_bindings.operations import write_stringifier
-from Generators.libweb_bindings.rust_event_handlers import DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT
+from Generators.libweb_bindings.rust_event_handlers import DEFINE_EVENT_HANDLER_ATTRIBUTE_DECLARATION
 from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.wrappers import cross_origin_property_function_declarations
@@ -116,9 +116,7 @@ def write_global_mixin_implementation(
     includes.add("LibWeb/Bindings/Intrinsics.h")
 
     if any(is_event_handler_in_rust(interface, attribute, context) for attribute in interface.regular_attributes):
-        out.write(
-            f'extern "C" void {DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT}(void* vm, void* realm, void* object, size_t number);\n\n'
-        )
+        out.write(DEFINE_EVENT_HANDLER_ATTRIBUTE_DECLARATION)
 
     out.write(
         f"""{interface.name}GlobalMixin::{interface.name}GlobalMixin() = default;

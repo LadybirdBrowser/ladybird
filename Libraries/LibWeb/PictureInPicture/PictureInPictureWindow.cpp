@@ -67,14 +67,4 @@ void PictureInPictureWindow::close()
     m_state = State::Closed;
 }
 
-void PictureInPictureWindow::set_onresize(WebIDL::CallbackType* event_handler)
-{
-    set_event_handler_attribute(HTML::EventNames::resize, event_handler);
-}
-
-WebIDL::CallbackType* PictureInPictureWindow::onresize()
-{
-    return event_handler_attribute(HTML::EventNames::resize);
-}
-
 }

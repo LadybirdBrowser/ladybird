@@ -323,36 +323,6 @@ void MediaStreamTrack::set_muted(bool muted)
         HighResolutionTime::current_high_resolution_time(HTML::current_global_object())));
 }
 
-void MediaStreamTrack::set_onmute(WebIDL::CallbackType* callback)
-{
-    set_event_handler_attribute(HTML::EventNames::mute, callback);
-}
-
-WebIDL::CallbackType* MediaStreamTrack::onmute()
-{
-    return event_handler_attribute(HTML::EventNames::mute);
-}
-
-void MediaStreamTrack::set_onunmute(WebIDL::CallbackType* callback)
-{
-    set_event_handler_attribute(HTML::EventNames::unmute, callback);
-}
-
-WebIDL::CallbackType* MediaStreamTrack::onunmute()
-{
-    return event_handler_attribute(HTML::EventNames::unmute);
-}
-
-void MediaStreamTrack::set_onended(WebIDL::CallbackType* callback)
-{
-    set_event_handler_attribute(HTML::EventNames::ended, callback);
-}
-
-WebIDL::CallbackType* MediaStreamTrack::onended()
-{
-    return event_handler_attribute(HTML::EventNames::ended);
-}
-
 void MediaStreamTrack::end()
 {
     if (m_state == MediaStreamTrackState::Ended)

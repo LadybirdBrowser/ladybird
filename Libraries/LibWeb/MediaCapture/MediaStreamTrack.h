@@ -143,13 +143,6 @@ public:
     // For the track's source to say whether it has media to give at the moment.
     void set_muted(bool);
 
-    void set_onmute(WebIDL::CallbackType*);
-    WebIDL::CallbackType* onmute();
-    void set_onunmute(WebIDL::CallbackType*);
-    WebIDL::CallbackType* onunmute();
-    void set_onended(WebIDL::CallbackType*);
-    WebIDL::CallbackType* onended();
-
     MediaStreamTrackState track_ready_state() const { return m_state; }
 
     using EndedCallbackId = u64;
