@@ -13,6 +13,7 @@
 #include <AK/RefPtr.h>
 #include <AK/Time.h>
 #include <LibCore/Forward.h>
+#include <LibCore/Process.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibPlatformFeatures/SystemFacts.h>
 #include <LibWebView/Export.h>
@@ -48,7 +49,7 @@ private:
     void stop_reading();
     void fail(StringView reason);
 
-    pid_t m_pid { -1 };
+    Optional<Core::Process> m_process;
     OwnPtr<Core::File> m_output;
     RefPtr<Core::Notifier> m_notifier;
     RefPtr<Core::Timer> m_timeout_timer;

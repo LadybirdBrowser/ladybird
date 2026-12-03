@@ -68,7 +68,7 @@ NonnullOwnPtr<SystemProbeClient> SystemProbeClient::launch(Optional<Gfx::GpuDevi
         return client_owner;
     }
 
-    client.m_pid = process.value().pid();
+    client.m_process = process.release_value();
     client.m_notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, client.m_output->handle(), Core::Notifier::Type::Read);
     client.m_notifier->on_activation = [&client] {
         client.read_available_output();
@@ -140,8 +140,8 @@ void SystemProbeClient::finish(PlatformFeatures::SystemFacts facts)
 
 void SystemProbeClient::terminate_probe()
 {
-    if (m_pid > 0)
-        (void)Core::Process::terminate_process(m_pid, Core::Process::TerminationMode::Forceful);
+    if (m_process.has_value())
+        (void)m_process->terminate(Core::Process::TerminationMode::Forceful);
     stop_reading();
 }
 
@@ -157,7 +157,7 @@ void SystemProbeClient::stop_reading()
     }
     m_output = nullptr;
     // The ProcessMonitor reaps the probe along with every other child.
-    m_pid = -1;
+    m_process.clear();
 }
 
 }

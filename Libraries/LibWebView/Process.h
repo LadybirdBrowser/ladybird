@@ -92,6 +92,7 @@ public:
             return *m_process;
         return {};
     }
+    ErrorOr<void> terminate(Core::Process::TerminationMode) const;
     u64 child_id() const { return m_child_id; }
     void did_register(Badge<ProcessManager>, u64 child_id);
 

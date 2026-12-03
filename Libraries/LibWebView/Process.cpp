@@ -72,11 +72,18 @@ void Process::save_crash_report(Optional<int> exit_status)
     m_crash_report = nullptr;
 }
 
+ErrorOr<void> Process::terminate(Core::Process::TerminationMode mode) const
+{
+    if (!m_process.has_value())
+        return Error::from_errno(ESRCH);
+    return m_process->terminate(mode);
+}
+
 Process::~Process()
 {
     // NB: A helper that never made it into the ProcessManager would run on untracked, so it is ended instead.
     if (m_process.has_value() && m_child_id == 0) {
-        (void)Core::Process::terminate_process(m_pid, Core::Process::TerminationMode::Forceful);
+        (void)m_process->terminate(Core::Process::TerminationMode::Forceful);
 #if defined(AK_OS_MACOS)
         Application::transport_bootstrap_server().unregister_child_transport(m_pid);
 #endif
@@ -400,7 +407,7 @@ ErrorOr<Process::ProcessAndIPCTransport> Process::spawn_and_connect_to_process(P
     ArmedScopeGuard terminate_process_on_failure { [&] {
         if (!process.has_value())
             return;
-        (void)Core::Process::terminate_process(process->pid(), Core::Process::TerminationMode::Forceful);
+        (void)process->terminate(Core::Process::TerminationMode::Forceful);
 #if defined(AK_OS_MACOS)
         Application::transport_bootstrap_server().unregister_child_transport(process->pid());
 #endif

@@ -350,8 +350,15 @@ NonnullOwnPtr<FirefoxClient> FirefoxClient::create()
 
 FirefoxClient::~FirefoxClient()
 {
-    if (is_running())
-        (void)Core::Process::terminate_process(*m_process_id, Core::Process::TerminationMode::Graceful);
+    if (!is_running())
+        return;
+    if (m_process.has_value()) {
+        (void)m_process->terminate(Core::Process::TerminationMode::Graceful);
+        return;
+    }
+#if defined(AK_OS_MACOS)
+    (void)Core::Process::terminate_process(*m_process_id, Core::Process::TerminationMode::Graceful);
+#endif
 }
 
 bool FirefoxClient::is_running() const
@@ -422,6 +429,7 @@ ErrorOr<void> FirefoxClient::ensure_running(u16 port, u64 tab_id)
     // binary, its helper processes fail their startup handshakes — and it gives up before it opens a profile at all.
     if (auto bundle = installation->executable.parent().parent().parent(); bundle.basename().ends_with(".app"sv)) {
         m_process_id = TRY(launch_macos_application(bundle.string(), arguments));
+        m_process.clear();
         return {};
     }
 #endif
@@ -434,6 +442,7 @@ ErrorOr<void> FirefoxClient::ensure_running(u16 port, u64 tab_id)
         .arguments = arguments,
     }));
     m_process_id = process.pid();
+    m_process = move(process);
 
     return {};
 }

@@ -440,7 +440,7 @@ void Session::close()
     // The browser may have exited on its own already; its death is one of the triggers for
     // closing the session, so the process being gone is not an error here.
     if (m_browser_process.has_value()) {
-        if (auto result = Core::Process::terminate_process(m_browser_process->pid(), Core::Process::TerminationMode::Graceful);
+        if (auto result = m_browser_process->terminate(Core::Process::TerminationMode::Graceful);
             result.is_error() && result.error().code() != ESRCH) {
             dbgln("Unable to terminate the browser process: {}", result.error());
         }
