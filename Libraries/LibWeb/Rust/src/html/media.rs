@@ -113,9 +113,6 @@ pub const MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT: u32 = 1 << 14;
 /// Whether the MediaStream the element plays has been active.
 /// https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
 pub const MEDIA_STREAM_HAS_BEEN_ACTIVE: u32 = 1 << 15;
-/// Whether the MediaStream the element plays became inactive since play() was last called.
-/// https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-pub const MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY: u32 = 1 << 16;
 /// Whether the audio track that the playback manager prefers has been enabled for the current media resource.
 pub const MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK: u32 = 1 << 17;
 /// Whether the video track that the playback manager prefers has been selected for the current media resource.
@@ -154,7 +151,6 @@ const _: () = {
         MEDIA_WAITING_FOR_AN_IMPLEMENTATION_DEFINED_EVENT,
         MEDIA_CURRENT_RESOURCE_SELECTION_IS_EXPLICIT,
         MEDIA_STREAM_HAS_BEEN_ACTIVE,
-        MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY,
         MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK,
         MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK,
         MEDIA_HAS_MEDIA_STREAM_PROVIDER,
@@ -456,13 +452,12 @@ fn has_ended_playback(
     // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
     if core.has(MEDIA_PLAYS_MEDIA_STREAM) {
         // The MediaStream state is inactive after having been active, or
-        if !step(main_thread, element, MediaStep::MediaStreamIsActive) {
-            return media_core(&element).has(MEDIA_STREAM_HAS_BEEN_ACTIVE);
-        }
         // The MediaStream state is active after having been inactive after having been active after play() was last
         // called, and autoplay is false.
-        return media_core(&element).has(MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY)
-            && !has_content_attribute(main_thread, element, "autoplay");
+        // NB: The playback's tracks all end when the stream stops being active, so the playback manager has ended once
+        //     their media has played out. It stays ended until play() resumes it, or autoplay does once the stream is
+        //     active again.
+        return step(main_thread, element, MediaStep::PlaybackManagerHasEnded);
     }
 
     // Either:
@@ -725,13 +720,6 @@ fn play_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
             main_thread,
             element,
         );
-    }
-
-    // NB: A MediaStream's playback is ended by it having become inactive after play() was last called.
-    //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-    if media_core(&element).has(MEDIA_PLAYS_MEDIA_STREAM) {
-        media_core(&element).set(MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY, false);
-        upon_has_ended_playback_possibly_changed(main_thread, element);
     }
 
     // 2. If the playback has ended and the direction of playback is forwards, seek to the earliest possible position

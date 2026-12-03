@@ -210,6 +210,8 @@ private:
     void pause_clock();
     // Live media resumes with what is being captured now, not with what was captured before the pause.
     void catch_up_with_live_media();
+    // Whether the live sources have given all the media they will, so that playback can't go on past it.
+    bool all_live_sources_have_ended() const;
     bool has_audio_sink() const { return m_audio_sink != nullptr; }
     void notify_video_sinks_of_clock_resumption();
 

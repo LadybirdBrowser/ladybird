@@ -25,13 +25,11 @@ NonnullOwnPtr<RemotePlaybackManager> RemotePlaybackManager::create(Audio::Playba
     }
     auto client = client_or_error.release_value();
     auto playback_manager = adopt_own(*new RemotePlaybackManager(client, client->allocate_id()));
+    playback_manager->m_mode = mode;
     client->register_playback_manager({}, *playback_manager);
     client->async_create_playback_session(playback_manager->session_id(), audio_group, mode);
-    if (mode == Media::PlaybackMode::Live) {
-        // Live playback stays open for new sources, even when it has none.
-        playback_manager->m_is_live = true;
+    if (mode == Media::PlaybackMode::Live)
         playback_manager->set_duration(AK::Duration::max());
-    }
     return playback_manager;
 }
 
@@ -66,12 +64,6 @@ RemotePlaybackManager::~RemotePlaybackManager()
         m_client->async_destroy_playback_session(m_session_id);
 }
 
-bool RemotePlaybackManager::has_reached_the_end() const
-{
-    // Live playback waits in Ended with no enabled tracks; the next enabled track resumes at the stopped clock.
-    return state() == Media::PlaybackState::Ended && !m_is_live;
-}
-
 bool RemotePlaybackManager::can_send() const
 {
     return m_client && m_client->is_open();
@@ -91,7 +83,8 @@ AK::Duration RemotePlaybackManager::current_time() const
     AK::Duration time;
     switch (state()) {
     case Media::PlaybackState::Ended:
-        if (has_reached_the_end())
+        // Media without an end stays where it ended.
+        if (m_timeline.duration != AK::Duration::max())
             return m_timeline.duration;
         if (m_time_reader.has_value())
             time = m_time_reader->current_time();
@@ -114,7 +107,7 @@ Media::VideoSinkHandle RemotePlaybackManager::reserve_video_sink_handle(Media::T
 {
     auto handle = Media::allocate_video_sink_handle();
     m_video_sinks.set(handle, VideoSink { track });
-    bool resume_ended_playback = !has_reached_the_end();
+    bool resume_ended_playback = state() != Media::PlaybackState::Ended;
     advance_seek_request_id();
     if (can_send())
         m_client->async_reserve_video_sink(m_session_id, m_latest_seek_request_id, track, handle, resume_ended_playback);
@@ -146,7 +139,7 @@ void RemotePlaybackManager::set_video_resize_handler(Media::VideoSinkHandle hand
 void RemotePlaybackManager::enable_an_audio_track(Media::Track const& track)
 {
     // Once the end has been observed here, the element is paused at the duration, so the server must not resume.
-    bool resume_ended_playback = !has_reached_the_end();
+    bool resume_ended_playback = state() != Media::PlaybackState::Ended;
     m_enabled_audio_tracks.set(track);
     advance_seek_request_id();
     if (can_send())
@@ -232,8 +225,15 @@ void RemotePlaybackManager::start()
 
 void RemotePlaybackManager::play()
 {
-    if (can_send())
-        m_client->async_play(m_session_id);
+    if (!can_send())
+        return;
+    m_client->async_play(m_session_id);
+    if (m_mode == Media::PlaybackMode::Live && m_state == Media::PlaybackState::Ended) {
+        auto previous_state = state();
+        m_live_playback_is_resuming = true;
+        if (state() != previous_state)
+            dispatch_state_change();
+    }
 }
 
 void RemotePlaybackManager::pause()
@@ -261,6 +261,8 @@ Media::PlaybackState RemotePlaybackManager::state() const
     // The server only reports a seek's state once it has decided that the seek goes ahead.
     if (m_seek_is_beginning && m_state != Media::PlaybackState::Seeking)
         return Media::PlaybackState::BeginningSeek;
+    if (m_live_playback_is_resuming)
+        return Media::PlaybackState::Playing;
     return m_state;
 }
 
@@ -564,6 +566,9 @@ void RemotePlaybackManager::state_changed(Badge<Client>, u64 applied_seek_reques
     dispatch_playback_state_settled_change_if_changed(was_settled);
     auto previous_state = this->state();
     m_seek_is_beginning = false;
+    // An end reported before the server was asked to play no longer holds.
+    if (state != Media::PlaybackState::Ended)
+        m_live_playback_is_resuming = false;
     m_state = state;
     if (this->state() != previous_state)
         dispatch_state_change();

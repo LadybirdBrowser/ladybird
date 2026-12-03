@@ -96,7 +96,12 @@ asyncTest(async done => {
             stream.addTrack(canvasTrack());
             await sleep(300);
             println(`another track added: ended ${video.ended}, paused ${video.paused}`);
-            await within(video.play(), "play() didn't resolve after the stream was active again");
+            // Playing goes on from what the stream is giving now, so playback has not ended once play() is called, which
+            // the ended attribute reflects from the next task on.
+            const playedAgain = video.play();
+            await sleep(0);
+            println(`play() called again: ended ${video.ended}`);
+            await within(playedAgain, "play() didn't resolve after the stream was active again");
             await sleep(0);
             println(`played again: ended ${video.ended}, paused ${video.paused}, advances ${await advances(video)}`);
         }
@@ -111,6 +116,23 @@ asyncTest(async done => {
             stream.removeTrack(track);
             await ended;
             println(`looping, only track removed: ended ${video.ended}, paused ${video.paused}`);
+        }
+        {
+            // A track that left the stream plays again once it is back, though its media had ended playback.
+            const video = newVideo();
+            const track = canvasTrack();
+            const stream = new MediaStream([track]);
+            video.srcObject = stream;
+            await within(video.play(), "play() didn't resolve");
+            const ended = nextEvent(video, "ended");
+            stream.removeTrack(track);
+            await ended;
+            const added = nextEvent(video.videoTracks, "addtrack");
+            stream.addTrack(track);
+            await within(video.play(), "play() didn't resolve once the track was back");
+            await added;
+            await sleep(0);
+            println(`the track that left added back: ended ${video.ended}, video tracks ${video.videoTracks.length}, advances ${await advances(video)}`);
         }
         {
             // An audio element has ended playback once the stream has no audio left, whatever else it has.

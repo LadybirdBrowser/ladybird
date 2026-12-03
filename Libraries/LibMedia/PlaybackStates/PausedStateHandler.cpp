@@ -6,6 +6,7 @@
 
 #include "PausedStateHandler.h"
 
+#include <LibMedia/PlaybackStates/EndedStateHandler.h>
 #include <LibMedia/PlaybackStates/PlayingStateHandler.h>
 #include <LibMedia/PlaybackStates/SuspendedStateHandler.h>
 
@@ -22,6 +23,11 @@ void PausedStateHandler::on_pipeline_status_changed(PipelineStatus status)
 {
     if (status == PipelineStatus::Suspended) {
         manager().replace_state_handler<SuspendedStateHandler>();
+        return;
+    }
+    // Paused live media that has all been given has ended, as playing would go on from after all of it.
+    if (manager().m_mode == PlaybackMode::Live && manager().all_live_sources_have_ended()) {
+        manager().replace_state_handler<EndedStateHandler>(false);
         return;
     }
     PlaybackStateHandler::on_pipeline_status_changed(status);

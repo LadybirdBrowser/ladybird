@@ -598,8 +598,6 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::PlaybackManagerHasEnded:
         VERIFY(self.m_playback_manager != nullptr);
         return self.m_playback_manager->state() == Media::PlaybackState::Ended;
-    case Step::MediaStreamIsActive:
-        return self.m_media_stream_playback->stream_is_active();
     case Step::IsAllowedToPlay:
         return self.is_allowed_to_play();
     case Step::NodeDocumentAllowsAutoplay:
@@ -1008,7 +1006,9 @@ GC::Ref<TimeRanges> HTMLMediaElement::buffered() const
     // https://html.spec.whatwg.org/multipage/media.html#dom-media-buffered
     // The buffered attribute must return a new static normalized TimeRanges object that represents the ranges of the
     // media resource, if any, that the user agent has buffered, at the time the attribute is evaluated.
-    if (!m_playback_manager)
+    // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
+    // buffered.length MUST return 0.
+    if (!m_playback_manager || m_media_stream_playback)
         return TimeRanges::create();
     auto const& ranges = m_playback_manager->buffered_time_ranges().time_ranges;
     Vector<TimeRanges::Range> time_ranges;
@@ -1828,7 +1828,6 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
             m_playback_manager->start();
 
             set_media_flag(DOM::RustFFI::MEDIA_STREAM_HAS_BEEN_ACTIVE, false);
-            set_media_flag(DOM::RustFFI::MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY, false);
             // NB: A stream that has no track yet may never get one, so it doesn't hold up the document's load event, nor
             //     count as a load in progress.
             set_network_state(NetworkState::Idle);
@@ -2354,12 +2353,9 @@ void HTMLMediaElement::on_media_stream_active_change(bool active)
         return;
     }
 
-    if (!active) {
-        // The MediaStream state is inactive after having been active.
-        set_media_flag(DOM::RustFFI::MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY, true);
-        upon_current_playback_position_possibly_changed();
-        reached_end_of_media_playback();
-    } else if (has_media_flag(DOM::RustFFI::MEDIA_STREAM_BECAME_INACTIVE_SINCE_PLAY) && has_attribute(HTML::AttributeNames::autoplay)) {
+    // NB: A stream that has stopped being active ends playback once the media it gave has played out, at which point
+    //     the playback manager has ended. See has_ended_playback().
+    if (active && m_playback_manager->state() == Media::PlaybackState::Ended && has_attribute(HTML::AttributeNames::autoplay)) {
         // Once playback has ended, it won't resume if new MediaStreamTracks are added to the MediaStream unless
         // autoplay is true or the element is restarted, e.g., by the web application calling play().
         // NB: Resuming by itself is autoplaying, which the user agent has to allow as it would at first.
@@ -2392,8 +2388,9 @@ void HTMLMediaElement::update_media_stream_ready_state()
 // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource
 void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
 {
-    // NB: A MediaStreamTrack that leaves the stream ends the track that played it, all of whose media data is then
-    //     before the earliest possible position, as a stream has only the present to play.
+    // NB: A MediaStreamTrack that leaves the stream, or ends while the stream goes on, ends the track that played it,
+    //     all of whose media data is then before the earliest possible position, as a stream has only the present to
+    //     play.
     // If at any time the user agent learns that an audio or video track has ended and all media data relating to that
     // track corresponds to parts of the media timeline that are before the earliest possible position, the user agent
     // may queue a media element task given the media element to run these steps:
@@ -2800,8 +2797,7 @@ void HTMLMediaElement::on_playback_manager_state_change()
 
     start_or_stop_playback_position_update_timer();
 
-    // NB: A MediaStream that has no tracks to play has not ended, since it may be given tracks later.
-    if (state == Media::PlaybackState::Ended && !m_error && !m_media_stream_playback) {
+    if (state == Media::PlaybackState::Ended && !m_error) {
         upon_current_playback_position_possibly_changed();
         reached_end_of_media_playback();
     }
