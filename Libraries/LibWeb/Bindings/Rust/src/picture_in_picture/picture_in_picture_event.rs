@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Realm, Trace, Vm};
+use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
@@ -18,12 +18,8 @@ use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::EventInit;
-
-unsafe extern "C" {
-    fn web_picture_in_picture_window_from_wrapper(wrapper: *mut c_void) -> *mut c_void;
-    fn web_picture_in_picture_window_wrap(realm: *mut c_void, window: *mut c_void) -> *mut c_void;
-}
 
 /// The dictionary PictureInPictureEventInit of PictureInPicture/PictureInPictureEvent.idl.
 pub(crate) struct PictureInPictureEventInit {
@@ -77,14 +73,9 @@ impl PictureInPictureEvent {
         r#type: Utf16String,
         event_init_dict: PictureInPictureEventInit,
     ) -> WebIdlResult<Ref<PictureInPictureEvent>> {
-        // SAFETY: The bindings converted the member to a wrapper of a PictureInPictureWindow.
-        let window = unsafe {
-            web_picture_in_picture_window_from_wrapper(
-                event_init_dict.picture_in_picture_window.wrapper().as_ptr().cast(),
-            )
-        };
-        // SAFETY: LibWeb returns the live PictureInPictureWindow that the wrapper wraps.
-        Ok(unsafe { Self::create(cx.vm(), cx.realm(), &r#type, &event_init_dict.parent, window) })
+        let window = event_init_dict.picture_in_picture_window.cell();
+        // SAFETY: The window is live.
+        Ok(unsafe { Self::create(cx.vm(), cx.realm(), &r#type, &event_init_dict.parent, window.as_ptr()) })
     }
 
     pub(crate) fn event(&self) -> &CppEvent {
@@ -92,12 +83,7 @@ impl PictureInPictureEvent {
     }
 
     pub(crate) fn picture_in_picture_window(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
-        // SAFETY: The realm and the window are live, and LibWeb returns the wrapper of the window.
-        let wrapper = unsafe {
-            web_picture_in_picture_window_wrap(cx.realm().as_ptr().cast(), self.picture_in_picture_window.as_ptr())
-        };
-        // SAFETY: The wrapper is one of a PictureInPictureWindow.
-        Ok(unsafe { CppInterface::from_wrapper(Gc::<Object>::from_non_null(NonNull::new(wrapper.cast()).unwrap())) })
+        Ok(wrap_cpp_cell(cx, &self.picture_in_picture_window))
     }
 }
 
