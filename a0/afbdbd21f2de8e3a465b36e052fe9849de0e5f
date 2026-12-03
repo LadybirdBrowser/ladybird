@@ -1,0 +1,13 @@
+Ladybird now fires an SVG image’s load and error events from a task,
+after the parse that created the image has finished, even when the
+image’s request has already completed. Chrome 158, Firefox 151 and
+WebKit 26.5 do the same: For an image inserted with innerHTML whose
+URL had already failed, or already loaded, each fires error or load
+only after innerHTML returns (run with engine-compare). Blink’s
+ImageLoader posts the event as a task (PostCancellableTask()), Gecko’s
+nsImageLoadingContent::FireEvent() hands it to an AsyncEventDispatcher,
+and WebKit’s ImageLoader dispatches it later, from an ImageEventSender.
+
+The issue’s page doubles its images in every round of its handler, in
+all three engines and in Ladybird alike: 12 rounds leave 4096 of them.
+Unbounded, it keeps every browser busy, but no longer crashes Ladybird.
