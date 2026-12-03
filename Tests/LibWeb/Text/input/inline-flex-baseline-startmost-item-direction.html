@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; }
+    .container { width: 300px; font-size: 0; line-height: 0; }
+    .spacer { display: inline-block; width: 25px; height: 12px; }
+    .flex { display: inline-flex; }
+    .a { width: 40px; height: 10px; }
+    .b { width: 60px; height: 15px; }
+    .c { width: 30px; height: 20px; }
+</style>
+<div id="cases"></div>
+<script>
+    const casesElement = document.getElementById("cases");
+    const cases = [];
+    for (const direction of ["ltr", "rtl"]) {
+        for (const flexDirection of ["row", "row-reverse", "column", "column-reverse"]) {
+            for (const flexWrap of ["nowrap", "wrap-reverse"]) {
+                const container = document.createElement("div");
+                container.className = "container";
+                container.innerHTML = `<span class="spacer"></span><div class="flex"><div class="a"></div><div class="b"></div><div class="c"></div></div>`;
+                const flex = container.querySelector(".flex");
+                flex.style.direction = direction;
+                flex.style.flexDirection = flexDirection;
+                flex.style.flexWrap = flexWrap;
+                casesElement.appendChild(container);
+                cases.push({ name: `${direction} ${flexDirection} ${flexWrap}`, container });
+            }
+        }
+    }
+
+    test(() => {
+        for (const { name, container } of cases) {
+            const origin = container.getBoundingClientRect();
+            const spacer = container.querySelector(".spacer").getBoundingClientRect();
+            const flex = container.querySelector(".flex").getBoundingClientRect();
+            println(`${name}: spacer ${spacer.x - origin.x},${spacer.y - origin.y} flex ${flex.x - origin.x},${flex.y - origin.y}`);
+        }
+    });
+</script>
