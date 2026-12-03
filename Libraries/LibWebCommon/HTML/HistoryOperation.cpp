@@ -120,7 +120,6 @@ ErrorOr<Web::ResumeTraverseHistoryOperationParameters> IPC::decode(Decoder& deco
 template<>
 ErrorOr<void> IPC::encode(Encoder& encoder, Web::NavigableCreationHistoryOperationParameters const& parameters)
 {
-    TRY(encoder.encode(parameters.parent_navigable_id));
     TRY(encoder.encode(parameters.navigable_id));
     return {};
 }
@@ -129,7 +128,6 @@ template<>
 ErrorOr<Web::NavigableCreationHistoryOperationParameters> IPC::decode(Decoder& decoder)
 {
     return Web::NavigableCreationHistoryOperationParameters {
-        .parent_navigable_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
         .navigable_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
     };
 }

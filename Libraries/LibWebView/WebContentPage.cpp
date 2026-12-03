@@ -898,14 +898,16 @@ void WebContentPage::did_completely_finish_loading(Web::HTML::CrossProcessId nav
     navigable->document_completely_finished_loading(*document);
 }
 
-void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_frame_id, Web::HTML::CrossProcessId container_document_id, Web::HTML::CrossProcessId frame_id, Web::HTML::HostedNavigableState hosted_state, Web::HTML::PendingSessionHistoryEntryDescriptor initial_history_entry, URL::Origin origin, Web::HTML::EnvironmentId environment_id, Web::HTML::CrossProcessId document_id)
+void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_frame_id, Web::HTML::CrossProcessId container_document_id, Web::HTML::CrossProcessId frame_id, Web::HTML::HostedNavigableState hosted_state, Web::HTML::PendingSessionHistoryEntryDescriptor initial_history_entry, URL::Origin origin, Web::HTML::EnvironmentId environment_id, Web::HTML::CrossProcessId document_id, Web::HTML::CrossProcessId operation_id)
 {
     auto& traversable = this->traversable();
 
     // The parent can be gone by the time its frame is reported: its own container was removed meanwhile.
     auto parent_navigable = traversable.find(parent_frame_id);
-    if (!parent_navigable.has_value())
+    if (!parent_navigable.has_value()) {
+        async_complete_history_operation(operation_id, {}, {}, traversable.session_history().size());
         return;
+    }
 
     auto container_document = parent_navigable->document_with_id(container_document_id);
     if (!container_document || container_document->host() != this) {
@@ -944,8 +946,10 @@ void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_fra
     auto group = container_document->browsing_context().top_level_browsing_context().group();
     // NB: A browsing context group switch takes the previous top-level browsing context out of its group as it commits,
     //     so a frame reported afterwards in one of its documents comes too late, like one whose parent is gone.
-    if (!group)
+    if (!group) {
+        async_complete_history_operation(operation_id, {}, {}, traversable.session_history().size());
         return;
+    }
 
     // 3. Let browsingContext and document be the result of creating a new browsing context and document given element's node document, element, and group.
     auto document = CanonicalBrowsingContext::create_a_new_browsing_context_and_document(container_document.ptr(), hosted_state.container, *group, document_id, move(environment_id), move(origin)).document;
@@ -965,6 +969,9 @@ void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_fra
     // 7. Let navigable be a new navigable.
     // 8. Initialize the navigable navigable given documentState and parentNavigable.
     traversable.insert(*this, *parent_navigable, *container_document, frame_id, move(hosted_state), initial_entry.release_value(), move(document));
+
+    // 12. Append the following session history traversal steps to traversable:
+    traversable.enqueue_history_operation(operation_id, Web::NavigableCreationHistoryOperationParameters { .navigable_id = frame_id }, *this);
 }
 
 void WebContentPage::did_set_browser_zoom(double factor)
@@ -2759,6 +2766,12 @@ static bool document_may_have_url(WebContentPage const& page, CanonicalNavigable
 
 void WebContentPage::request_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters parameters)
 {
+    // The steps creating a child navigable are appended as the page reports the child.
+    if (parameters.has<Web::NavigableCreationHistoryOperationParameters>()) {
+        client().did_misbehave("request_history_operation"sv, "child navigable creation requested apart from the child"sv);
+        return;
+    }
+
     // Only the process hosting a navigable's active document appends its synchronous navigation steps, and only for a
     // URL its document could have.
     if (auto const* same_document = parameters.get_pointer<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>()) {
