@@ -11,7 +11,7 @@ line_length = 120
 tab_width = 4
 no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
-includes = ["AK/Span.h"]
+includes = ["AK/Span.h", "LibHTTP/Cookie/Cookie.h"]
 usize_is_size_t = true
 
 [parse]
@@ -19,6 +19,7 @@ parse_deps = false
 
 [export.rename]
 "Span" = "AK::ReadonlySpan"
+"SameSite" = "HTTP::Cookie::SameSite"
 
 [export.mangle]
 rename_types = "PascalCase"

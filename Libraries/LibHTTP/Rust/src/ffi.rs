@@ -11,6 +11,10 @@ use core::ffi::c_void;
 
 use ak::Span;
 
+use crate::cookie::{
+    CookieToValidate, ParsedCookie, SameSite, cookie_contains_invalid_control_character, default_path, domain_matches,
+    expiry_time_from_max_age_attribute, parse_cookie, parse_cookie_date, path_matches,
+};
 use crate::header::{
     convert_header_names_to_a_sorted_lowercase_set, extract_header_values, get_decode_and_split_header_value,
     get_decode_and_split_link_header_value, is_forbidden_request_header, is_forbidden_response_header_name,
@@ -19,6 +23,7 @@ use crate::header::{
 use crate::header_list::{ExtractedHeaderListValues, ExtractedLength, HeaderListView};
 use crate::http::{is_header_name, is_header_value, normalize_header_value};
 use crate::rust_panic::abort_on_panic;
+use crate::time::UnixDateTime;
 
 /// A header whose name and value its lender keeps alive.
 #[repr(C)]
@@ -280,5 +285,219 @@ pub extern "C" fn http_header_list_extract_content_range_values(
             has_complete_length: complete_length.is_some(),
             complete_length: complete_length.unwrap_or(0),
         }
+    })
+}
+
+/// The string that C++ lends, unless it is not UTF-8. An AK string may hold lone surrogates, which UTF-8 has no
+/// encoding for, so a string that C++ validated may still not be UTF-8.
+fn str_from_span(span: Span<'_, u8>) -> Option<&str> {
+    std::str::from_utf8(span.as_slice()).ok()
+}
+
+/// The string of bytes that C++ does not promise to be UTF-8, with what is not UTF-8 replaced.
+fn lossy_str_from_span(span: Span<'_, u8>) -> std::borrow::Cow<'_, str> {
+    String::from_utf8_lossy(span.as_slice())
+}
+
+/// A time as the seconds and nanoseconds of its offset from the Unix epoch, or no time.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FfiOptionalUnixDateTime {
+    pub has_value: bool,
+    pub seconds: i64,
+    pub nanoseconds: u32,
+}
+
+impl From<Option<UnixDateTime>> for FfiOptionalUnixDateTime {
+    fn from(time: Option<UnixDateTime>) -> Self {
+        Self {
+            has_value: time.is_some(),
+            seconds: time.map_or(0, UnixDateTime::seconds_since_epoch),
+            nanoseconds: time.map_or(0, UnixDateTime::nanoseconds_within_second),
+        }
+    }
+}
+
+/// A parsed cookie whose strings, which are UTF-8, its lender keeps alive.
+#[repr(C)]
+pub struct FfiParsedCookie<'a> {
+    pub name: Span<'a, u8>,
+    pub value: Span<'a, u8>,
+    pub same_site_attribute: SameSite,
+    pub expiry_time_from_expires_attribute: FfiOptionalUnixDateTime,
+    pub expiry_time_from_max_age_attribute: FfiOptionalUnixDateTime,
+    pub has_domain: bool,
+    pub domain: Span<'a, u8>,
+    pub has_path: bool,
+    pub path: Span<'a, u8>,
+    pub secure_attribute_present: bool,
+    pub http_only_attribute_present: bool,
+}
+
+/// The fields of a stored cookie that say whether it may be set. Its strings are AK strings, which are UTF-8 but for
+/// the lone surrogates that they may hold.
+#[repr(C)]
+pub struct FfiCookieToValidate<'a> {
+    pub name: Span<'a, u8>,
+    pub value: Span<'a, u8>,
+    pub same_site: SameSite,
+    pub expiry_time_seconds: i64,
+    pub expiry_time_nanoseconds: u32,
+    pub domain: Span<'a, u8>,
+    pub path: Span<'a, u8>,
+    pub secure: bool,
+    pub http_only: bool,
+    pub host_only: bool,
+    pub persistent: bool,
+}
+
+type OnParsedCookie = unsafe extern "C" fn(ctx: *mut c_void, cookie: *const FfiParsedCookie<'_>);
+
+/// # Safety
+///
+/// `on_cookie` must be safe to call with `ctx`.
+unsafe fn lend_parsed_cookie(cookie: &ParsedCookie, ctx: *mut c_void, on_cookie: OnParsedCookie) {
+    fn optional_string(string: Option<&str>) -> Span<'_, u8> {
+        Span::new(string.unwrap_or_default().as_bytes())
+    }
+    let ffi_cookie = FfiParsedCookie {
+        name: Span::new(cookie.name.as_bytes()),
+        value: Span::new(cookie.value.as_bytes()),
+        same_site_attribute: cookie.same_site_attribute,
+        expiry_time_from_expires_attribute: cookie.expiry_time_from_expires_attribute.into(),
+        expiry_time_from_max_age_attribute: cookie.expiry_time_from_max_age_attribute.into(),
+        has_domain: cookie.domain.is_some(),
+        domain: optional_string(cookie.domain.as_deref()),
+        has_path: cookie.path.is_some(),
+        path: optional_string(cookie.path.as_deref()),
+        secure_attribute_present: cookie.secure_attribute_present,
+        http_only_attribute_present: cookie.http_only_attribute_present,
+    };
+    // SAFETY: The caller passes a callback for `ctx`, and the cookie outlives the call.
+    unsafe { on_cookie(ctx, &raw const ffi_cookie) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_cookie_contains_invalid_control_character(cookie_string: Span<'_, u8>) -> bool {
+    abort_on_panic(|| cookie_contains_invalid_control_character(&lossy_str_from_span(cookie_string)))
+}
+
+/// Parses a set-cookie-string received for a request whose URL has the path `uri_path`, and calls `on_cookie` with the
+/// cookie if that succeeds. Returns whether it succeeded.
+///
+/// # Safety
+///
+/// `on_cookie` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn http_parse_cookie(
+    uri_path: Span<'_, u8>,
+    cookie_string: Span<'_, u8>,
+    ctx: *mut c_void,
+    on_cookie: OnParsedCookie,
+) -> bool {
+    abort_on_panic(|| {
+        // NB: A set-cookie-string that is not UTF-8 is ignored, as one that does not parse is.
+        let (Some(uri_path), Some(cookie_string)) = (str_from_span(uri_path), str_from_span(cookie_string)) else {
+            return false;
+        };
+        let Some(cookie) = parse_cookie(uri_path, cookie_string) else {
+            return false;
+        };
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { lend_parsed_cookie(&cookie, ctx, on_cookie) };
+        true
+    })
+}
+
+/// Calls `on_cookie` with the cookie as parsing a set-cookie-string for it would give it, or `on_error` with why the
+/// cookie may not be set. The error is a string that lives as long as the process.
+///
+/// # Safety
+///
+/// `cookie` must be valid for the call, and `on_cookie` and `on_error` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn http_parsed_cookie_from_cookie(
+    cookie: *const FfiCookieToValidate<'_>,
+    ctx: *mut c_void,
+    on_cookie: OnParsedCookie,
+    on_error: OnBytes,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends a cookie for the call.
+        let cookie = unsafe { &*cookie };
+        let (Some(name), Some(value), Some(domain), Some(path)) = (
+            str_from_span(cookie.name),
+            str_from_span(cookie.value),
+            str_from_span(cookie.domain),
+            str_from_span(cookie.path),
+        ) else {
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe { on_error(ctx, Span::new("Cookie strings must be valid UTF-8".as_bytes())) };
+            return;
+        };
+        let cookie = CookieToValidate {
+            name,
+            value,
+            same_site: cookie.same_site,
+            expiry_time: UnixDateTime::from_parts(cookie.expiry_time_seconds, cookie.expiry_time_nanoseconds),
+            domain,
+            path,
+            secure: cookie.secure,
+            http_only: cookie.http_only,
+            host_only: cookie.host_only,
+            persistent: cookie.persistent,
+        };
+        match ParsedCookie::from_cookie(&cookie) {
+            // SAFETY: The caller passes a callback for `ctx`.
+            Ok(parsed_cookie) => unsafe { lend_parsed_cookie(&parsed_cookie, ctx, on_cookie) },
+            // SAFETY: The caller passes a callback for `ctx`.
+            Err(error) => unsafe { on_error(ctx, Span::new(error.as_bytes())) },
+        }
+    });
+}
+
+/// The expiry time that a Max-Age attribute with the value gives a cookie, or no time if the attribute is ignored.
+#[unsafe(no_mangle)]
+pub extern "C" fn http_cookie_expiry_time_from_max_age_attribute(
+    attribute_value: Span<'_, u8>,
+) -> FfiOptionalUnixDateTime {
+    // NB: A value that is not UTF-8 is not a number, so the attribute is ignored.
+    abort_on_panic(|| {
+        str_from_span(attribute_value)
+            .and_then(expiry_time_from_max_age_attribute)
+            .into()
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_parse_cookie_date(date_string: Span<'_, u8>) -> FfiOptionalUnixDateTime {
+    abort_on_panic(|| parse_cookie_date(&lossy_str_from_span(date_string)).into())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_same_site_from_string(same_site_mode: Span<'_, u8>) -> SameSite {
+    abort_on_panic(|| {
+        // NB: A string that is not UTF-8 matches no mode.
+        str_from_span(same_site_mode).map_or(SameSite::Default, SameSite::from_string)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_cookie_domain_matches(string: Span<'_, u8>, domain_string: Span<'_, u8>) -> bool {
+    abort_on_panic(|| domain_matches(&lossy_str_from_span(string), &lossy_str_from_span(domain_string)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn http_cookie_path_matches(request_path: Span<'_, u8>, cookie_path: Span<'_, u8>) -> bool {
+    abort_on_panic(|| path_matches(&lossy_str_from_span(request_path), &lossy_str_from_span(cookie_path)))
+}
+
+/// Returns the length of the start of `uri_path` that is its default path, or zero if the default path is "/".
+#[unsafe(no_mangle)]
+pub extern "C" fn http_cookie_default_path_length(uri_path: Span<'_, u8>) -> usize {
+    // NB: The path of a URL is ASCII, so one that is not UTF-8 is no path, and its default path is "/".
+    abort_on_panic(|| match str_from_span(uri_path).map(default_path) {
+        None | Some("/") => 0,
+        Some(path) => path.len(),
     })
 }
