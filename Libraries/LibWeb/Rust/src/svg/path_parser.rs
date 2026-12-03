@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::marker::MarkerVertex;
+use super::marker::{MarkerVertex, SegmentDirection, line_direction, orient_subpath};
 use super::parser::{Input, Parser as Lexer};
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::ffi_support::{FfiUtf16View, OwnedBox};
@@ -399,11 +399,36 @@ impl ParsedPath {
         let has_vertex =
             |&(command, start, end): &_| !matches!(command, PathInstruction::EllipticalArc { .. }) || start != end;
         let mut vertices = Vec::with_capacity(self.instructions.len());
-        vertices.extend(
-            self.resolved_instructions()
-                .filter(has_vertex)
-                .map(|(_, _, end)| MarkerVertex::unoriented(float_point(end))),
-        );
+        let mut segments = Vec::new();
+        let mut commands = self.resolved_instructions().filter(has_vertex).peekable();
+        while commands.peek().is_some() {
+            let move_to = commands.next_if(|(command, ..)| matches!(command, PathInstruction::MoveTo { .. }));
+            if let Some((_, _, end)) = move_to {
+                vertices.push(MarkerVertex::unoriented(float_point(end)));
+            }
+            let first = vertices.len() - 1;
+            // An implicit subpath after closepath shares the preceding subpath's closing vertex and its direction.
+            let shared_vertex_direction = move_to.is_none().then(|| vertices[first].direction);
+            let closed = loop {
+                let Some((command, start, end)) =
+                    commands.next_if(|(command, ..)| !matches!(command, PathInstruction::MoveTo { .. }))
+                else {
+                    break false;
+                };
+                let end = float_point(end);
+                vertices.push(MarkerVertex::unoriented(end));
+                // FIXME: Use endpoint tangents for curved segments.
+                segments.push(line_direction(float_point(start), end).map(SegmentDirection::uniform));
+                if matches!(command, PathInstruction::ClosePath) {
+                    break true;
+                }
+            };
+            orient_subpath(&mut vertices[first..], &segments, closed);
+            if let Some(direction) = shared_vertex_direction {
+                vertices[first].direction = direction;
+            }
+            segments.clear();
+        }
         vertices
     }
 
