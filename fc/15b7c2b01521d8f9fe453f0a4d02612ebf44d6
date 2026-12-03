@@ -1,0 +1,22 @@
+When a box’s used block size differs from the automatic block size its
+contents give it, Ladybird keeps its last in-flow child’s bottom margin
+inside the box, rather than letting it collapse through the box’s block
+end. A min-height that leaves the box at its content size still lets the
+margin collapse, though CSS 2 allows that only for a min-height of zero.
+
+Blink’s BlockLayoutAlgorithm::Layout() drops the end margin strut when
+the border-box block size differs from the intrinsic block size, or the
+box has a definite initial block size. Gecko’s nsBlockFrame::
+ComputeFinalSize() zeroes mCarriedOutBEndMargin when min-block-size,
+max-block-size or line-clamp changed the automatic block size (autoBSize
+!= contentBSize). WebKit’s RenderBlockFlow::layoutBlock() undoes the
+collapse only when a nonzero min-height made the box taller, in its
+undoBottomMarginCollapsingIfMinHeightApplied lambda, so it still carries
+the margin out of a box that max-height makes shorter.
+
+Run in Chrome 158.0.8127.89, Firefox 151.0 and WebKit 26.5 with
+engine-compare.mjs, on the variants in last-child-bottom-margin-and-
+min-height.html: Chrome and Firefox agree on every one, and Ladybird now
+matches them. WebKit differs only on the max-height case. So it does in
+last-child-bottom-margin-and-min-height-fragmented.html, where the box
+splits across columns and the same rule applies to its last fragment.
