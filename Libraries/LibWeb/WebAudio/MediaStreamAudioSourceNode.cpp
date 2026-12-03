@@ -5,20 +5,12 @@
  */
 
 #include <LibAudio/SpscAudioFrameRing.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibMedia/FFmpeg/FFmpegAudioConverter.h>
 #include <LibMediaCodecs/AudioBlock.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/MediaCapture/MediaStream.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/WebAudio/RustFFI.h>
 namespace Web::WebAudio {
 
-extern "C" MediaCapture::MediaStream* web_audio_media_source_stream_from_wrapper(JS::Object*);
-extern "C" JS::Object* web_audio_media_source_stream_wrap(JS::Realm*, MediaCapture::MediaStream*);
-MediaCapture::MediaStream* web_audio_media_source_stream_from_wrapper(JS::Object* object) { return Bindings::impl_from<MediaCapture::MediaStream>(object); }
-JS::Object* web_audio_media_source_stream_wrap(JS::Realm* realm, MediaCapture::MediaStream* object) { return Bindings::wrap(Bindings::host_defined_wrapper_world(*realm), *realm, GC::Ref { *object }).ptr(); }
 // Drop whole incoming blocks that cannot fit so the producer never mutates the consumer index.
 static void push_frames_if_enough_room(Audio::SpscAudioFrameRing& ring, ReadonlySpan<float> interleaved_samples)
 {
@@ -30,7 +22,6 @@ static void push_frames_if_enough_room(Audio::SpscAudioFrameRing& ring, Readonly
     VERIFY(frames_pushed == frame_count);
 }
 
-extern "C" void web_audio_media_source_audio_tracks(MediaCapture::MediaStream*, void*, void (*)(void*, void*));
 extern "C" bool web_audio_media_source_track_id_less(MediaCapture::MediaStreamTrack*, MediaCapture::MediaStreamTrack*);
 extern "C" u32 web_audio_media_source_track_channels(MediaCapture::MediaStreamTrack*);
 extern "C" bool web_audio_media_source_has_live_track(MediaCapture::MediaStreamTrack*);
@@ -38,11 +29,6 @@ extern "C" RustFFI::FfiSharedCppObject web_audio_media_source_ring(u32);
 extern "C" void web_audio_media_source_ring_callbacks(RustFFI::AudioFrameRingCallbacks*);
 extern "C" RustFFI::FfiSharedCppObject web_audio_media_source_attach(MediaCapture::MediaStreamTrack*, Audio::SpscAudioFrameRing*, float);
 extern "C" void web_audio_media_source_detach(MediaCapture::MediaStreamTrack*, MediaCapture::AudioFrameSink*);
-void web_audio_media_source_audio_tracks(MediaCapture::MediaStream* stream, void* context, void (*callback)(void*, void*))
-{
-    for (auto track : stream->get_audio_tracks())
-        callback(context, track.ptr());
-}
 bool web_audio_media_source_track_id_less(MediaCapture::MediaStreamTrack* a, MediaCapture::MediaStreamTrack* b) { return a->id() < b->id(); }
 u32 web_audio_media_source_track_channels(MediaCapture::MediaStreamTrack* track) { return track->channel_count(); }
 bool web_audio_media_source_has_live_track(MediaCapture::MediaStreamTrack* track) { return track->track_ready_state() == MediaCapture::MediaStreamTrackState::Live; }

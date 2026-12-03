@@ -115,7 +115,7 @@ impl Crypto {
 }
 
 // https://w3c.github.io/webcrypto/#dfn-generate-a-random-uuid
-fn generate_random_uuid() -> Utf16String {
+pub(crate) fn generate_random_uuid() -> Utf16String {
     // 1. Let bytes be a byte sequence of length 16.
     let mut bytes = [0u8; 16];
 

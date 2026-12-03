@@ -1,5 +1,5 @@
 // https://w3c.github.io/mediacapture-main/#mediastream
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface MediaStream : EventTarget {
     constructor(optional sequence<MediaStreamTrack> tracks = []);
     readonly attribute DOMString id;

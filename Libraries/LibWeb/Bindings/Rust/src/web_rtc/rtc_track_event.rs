@@ -15,19 +15,18 @@ use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Vm};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, implementation_if_wrapper};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::event::EventInit;
+use crate::media_capture::media_stream::MediaStream;
 
 unsafe extern "C" {
     fn web_rtc_rtp_receiver_wrap(realm: *mut c_void, receiver: *mut c_void) -> *mut c_void;
     fn web_rtc_rtp_transceiver_wrap(realm: *mut c_void, transceiver: *mut c_void) -> *mut c_void;
     fn web_media_capture_media_stream_track_wrap(realm: *mut c_void, track: *mut c_void) -> *mut c_void;
-    fn web_audio_media_source_stream_wrap(realm: *mut c_void, stream: *mut c_void) -> *mut c_void;
     fn web_rtc_rtp_receiver_from_wrapper(wrapper: *mut c_void) -> *mut c_void;
     fn web_rtc_rtp_transceiver_from_wrapper(wrapper: *mut c_void) -> *mut c_void;
     fn web_media_capture_media_stream_track_from_wrapper(wrapper: *mut c_void) -> *mut c_void;
-    fn web_audio_media_source_stream_from_wrapper(wrapper: *mut c_void) -> *mut c_void;
 }
 
 /// The dictionary RTCTrackEventInit of WebRTC/RTCTrackEvent.idl.
@@ -45,7 +44,7 @@ pub(crate) struct RTCTrackEvent {
     event: CppEvent,
     receiver: CppCell,
     track: CppCell,
-    streams: Vec<CppCell>,
+    streams: Vec<Ref<MediaStream>>,
     transceiver: CppCell,
 }
 
@@ -87,7 +86,7 @@ impl RTCTrackEvent {
         event_init: &EventInit,
         receiver: CppCell,
         track: CppCell,
-        streams: &MarkedVec<'_, CppCell>,
+        streams: &MarkedVec<'_, Ref<MediaStream>>,
         transceiver: CppCell,
     ) -> Ref<RTCTrackEvent> {
         let event = CppEvent::create_for_owner(
@@ -129,7 +128,7 @@ impl RTCTrackEvent {
         };
         let streams = MarkedVec::with_capacity(cx.vm(), event_init_dict.streams.len());
         for stream in event_init_dict.streams.values().iter() {
-            let Some(stream) = unwrap_cpp_object(*stream, web_audio_media_source_stream_from_wrapper) else {
+            let Some(stream) = implementation_if_wrapper::<MediaStream>(*stream) else {
                 return Err(Exception::type_error("streams contains a non-MediaStream object"));
             };
             streams.push(stream);
@@ -165,11 +164,9 @@ impl RTCTrackEvent {
     }
 
     // https://w3c.github.io/webrtc-pc/#dom-rtctrackevent-streams
-    pub(crate) fn streams<'vm>(&self, cx: &mut CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, CppInterface>> {
+    pub(crate) fn streams<'vm>(&self, cx: &mut CallContext<'vm>) -> WebIdlResult<MarkedVec<'vm, Ref<MediaStream>>> {
         let streams = MarkedVec::with_capacity(cx.vm(), self.streams.len());
-        for stream in &self.streams {
-            streams.push(wrap_cpp_object(cx, stream, web_audio_media_source_stream_wrap));
-        }
+        streams.extend_from_slice(&self.streams);
         Ok(streams)
     }
 
@@ -208,7 +205,7 @@ pub unsafe extern "C" fn web_rust_rtc_track_event_create(
     // SAFETY: The caller passes the streams.
     for &stream in unsafe { ak::slice_from_raw_parts(streams, stream_count) } {
         // SAFETY: The caller passes live cells.
-        stream_cells.push(unsafe { CppCell::from_raw(stream) });
+        stream_cells.push(unsafe { cell_from_abi::<MediaStream>(stream) });
     }
     let event_init = EventInit {
         bubbles: false,

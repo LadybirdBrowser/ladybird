@@ -8,8 +8,7 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use libjs_rust::api::Object;
-use libjs_rust::api::{Gc, Trace};
+use libjs_rust::api::Trace;
 use libweb_rust::web_audio::control_message::FfiSharedCppObject;
 use libweb_rust::web_audio::rendering::node_message::SharedCppObject;
 use libweb_rust::web_audio::rendering::render_node::NodeHandle;
@@ -19,11 +18,11 @@ use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
 };
 use super::base_audio_context::AnyBaseAudioContext;
-use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::media_capture::media_stream::MediaStream;
 
 // https://webaudio.github.io/web-audio-api/#MediaStreamAudioDestinationNode
 #[derive(Trace)]
@@ -31,7 +30,7 @@ pub(crate) struct MediaStreamAudioDestinationNode {
     node: AudioNode,
 
     // https://webaudio.github.io/web-audio-api/#dom-mediastreamaudiodestinationnode-stream
-    stream: crate::bindings::cpp_cell::CppCell,
+    stream: Ref<MediaStream>,
     track: crate::bindings::cpp_cell::CppCell,
     #[gc(untraced)]
     shared_state: RefCell<Option<libweb_rust::web_audio::rendering::node_message::SharedCppObject>>,
@@ -67,7 +66,7 @@ impl GetTheParent for MediaStreamAudioDestinationNode {
 }
 
 unsafe extern "C" {
-    fn web_audio_media_destination_create_stream(stream: *mut *mut c_void, track: *mut *mut c_void);
+    fn web_audio_media_destination_create_track() -> *mut c_void;
     fn web_audio_media_destination_create_state(
         track: *mut c_void,
         node_id: u64,
@@ -76,7 +75,6 @@ unsafe extern "C" {
         render_node: *mut *mut c_void,
     ) -> FfiSharedCppObject;
     fn web_audio_media_destination_clear_drain(state: *mut c_void);
-    fn web_audio_media_destination_wrap_stream(realm: *mut c_void, stream: *mut c_void) -> *mut c_void;
 }
 
 impl MediaStreamAudioDestinationNode {
@@ -91,11 +89,10 @@ impl MediaStreamAudioDestinationNode {
         // the node itself, and whose kind attribute has the value "audio".
         // NB: The track is deviceless — it carries no deviceId, so registering audio sinks on it
         //     never opens a capture stream; it is fed exclusively by this node's render node.
-        let mut stream = std::ptr::null_mut();
-        let mut track = std::ptr::null_mut();
-        unsafe { web_audio_media_destination_create_stream(&raw mut stream, &raw mut track) };
-        let stream = unsafe { CppCell::from_raw(stream) };
-        let track = unsafe { CppCell::from_raw(track) };
+        // SAFETY: LibWeb returns a live track.
+        let track = unsafe { CppCell::from_raw(web_audio_media_destination_create_track()) };
+        let stream = MediaStream::create(cx.vm());
+        stream.add_track_steps(cx.vm(), track.clone());
 
         // 1. Initialize the AudioNode this, with context and options as arguments.
         let node = allocate(cx.vm(), |defer_gc| Self {
@@ -144,9 +141,7 @@ impl MediaStreamAudioDestinationNode {
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-mediastreamaudiodestinationnode-stream
-    pub(crate) fn stream(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
-        let wrapper =
-            unsafe { web_audio_media_destination_wrap_stream(cx.realm().as_ptr().cast(), self.stream.as_ptr()) };
-        Ok(unsafe { CppInterface::from_wrapper(Gc::<Object>::from_non_null(NonNull::new(wrapper.cast()).unwrap())) })
+    pub(crate) fn stream(&self, _: &mut CallContext) -> WebIdlResult<Ref<MediaStream>> {
+        Ok(self.stream)
     }
 }

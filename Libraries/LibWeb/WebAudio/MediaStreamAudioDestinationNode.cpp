@@ -9,7 +9,6 @@
 #include <LibCore/EventLoop.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/MediaCapture/MediaStream.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/WebAudio/RustFFI.h>
 
@@ -63,17 +62,12 @@ static void* create_render_node(u64 node_id, size_t quantum_size, size_t channel
         callbacks);
 }
 
-extern "C" void web_audio_media_destination_create_stream(MediaCapture::MediaStream**, MediaCapture::MediaStreamTrack**);
+extern "C" MediaCapture::MediaStreamTrack* web_audio_media_destination_create_track();
 extern "C" RustFFI::FfiSharedCppObject web_audio_media_destination_create_state(MediaCapture::MediaStreamTrack*, u64, u32, u32, void**);
 extern "C" void web_audio_media_destination_clear_drain(MediaStreamDestinationSharedState*);
-extern "C" JS::Object* web_audio_media_destination_wrap_stream(JS::Realm*, MediaCapture::MediaStream*);
-void web_audio_media_destination_create_stream(MediaCapture::MediaStream** out_stream, MediaCapture::MediaStreamTrack** out_track)
+MediaCapture::MediaStreamTrack* web_audio_media_destination_create_track()
 {
-    auto track = MediaCapture::MediaStreamTrack::create(Bindings::MediaStreamTrackKind::Audio, "MediaStreamAudioDestinationNode"_utf16);
-    auto stream = MediaCapture::MediaStream::create();
-    stream->add_track(track);
-    *out_stream = stream.ptr();
-    *out_track = track.ptr();
+    return MediaCapture::MediaStreamTrack::create(Bindings::MediaStreamTrackKind::Audio, "MediaStreamAudioDestinationNode"_utf16).ptr();
 }
 RustFFI::FfiSharedCppObject web_audio_media_destination_create_state(MediaCapture::MediaStreamTrack* track, u64 node_id, u32 channel_count, u32 sample_rate, void** render_node)
 {
@@ -113,6 +107,5 @@ RustFFI::FfiSharedCppObject web_audio_media_destination_create_state(MediaCaptur
     return { &shared_state.leak_ref(), [](void* state) { static_cast<MediaStreamDestinationSharedState*>(state)->ref(); }, [](void* state) { static_cast<MediaStreamDestinationSharedState*>(state)->unref(); } };
 }
 void web_audio_media_destination_clear_drain(MediaStreamDestinationSharedState* state) { state->drain = nullptr; }
-JS::Object* web_audio_media_destination_wrap_stream(JS::Realm* realm, MediaCapture::MediaStream* stream) { return Bindings::wrap(Bindings::host_defined_wrapper_world(*realm), *realm, GC::Ref { *stream }).ptr(); }
 
 }

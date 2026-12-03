@@ -16,7 +16,6 @@ use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 
@@ -93,30 +92,4 @@ impl MediaStreamTrackEvent {
         // SAFETY: The wrapper is one of a MediaStreamTrack.
         Ok(unsafe { CppInterface::from_wrapper(Gc::<Object>::from_non_null(NonNull::new(wrapper.cast()).unwrap())) })
     }
-}
-
-/// The Event of a new trusted MediaStreamTrackEvent in the realm, for the implementation to fire.
-///
-/// # Safety
-///
-/// The VM, the realm and the track must be live. The type is lent for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_media_stream_track_event_create(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    r#type: LentUtf16FlyString<'_>,
-    bubbles: bool,
-    cancelable: bool,
-    composed: bool,
-    track: *mut c_void,
-) -> *mut c_void {
-    let event_init = EventInit {
-        bubbles,
-        cancelable,
-        composed,
-    };
-    let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    // SAFETY: The caller passes a live MediaStreamTrack.
-    let event = unsafe { MediaStreamTrackEvent::create(vm, realm, &r#type, &event_init, track) };
-    event.event().as_ptr()
 }
