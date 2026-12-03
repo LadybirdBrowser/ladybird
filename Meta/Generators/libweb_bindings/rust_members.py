@@ -40,7 +40,11 @@ SUPPORTED_ATTRIBUTE_EXTENDED_ATTRIBUTES = {
     "AttributeCallbackName",
     "CachedAccessor",
     "CEReactions",
+    # NB: The setter converts the value of an attribute of an integer type with [Clamp] or [EnforceRange] as it does a
+    #     parameter with it.
+    "Clamp",
     "DirectGetter",
+    "EnforceRange",
     "Experimental",
     "Exposed",
     "FIXME",

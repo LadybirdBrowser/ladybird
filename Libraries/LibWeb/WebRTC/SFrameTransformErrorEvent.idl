@@ -12,9 +12,9 @@ dictionary SFrameTransformErrorEventInit : EventInit {
     CryptoKeyID? keyID;
 };
 
-[Exposed=(Window,DedicatedWorker)]
+[Exposed=(Window,DedicatedWorker), ImplementedIn=Rust]
 interface SFrameTransformErrorEvent : Event {
-    [FIXME] constructor(DOMString type, SFrameTransformErrorEventInit eventInitDict);
+    constructor(DOMString type, SFrameTransformErrorEventInit eventInitDict);
 
     [FIXME] readonly attribute SFrameTransformErrorEventType errorType;
     [FIXME] readonly attribute CryptoKeyID? keyID;

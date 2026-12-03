@@ -4,129 +4,81 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/ByteBuffer.h>
-#include <LibGC/Heap.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
+#include <LibJS/HostClassBuilder.h>
+#include <LibJS/Runtime/VM.h>
 #include <LibWeb/FileAPI/Blob.h>
-#include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/WebIDL/Buffers.h>
-#include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebRTC/RTCDataChannel.h>
 #include <LibWeb/WebRTC/WebRTCAgent.h>
 #include <LibWebRTCClient/Client.h>
 
 namespace Web::WebRTC {
 
-GC_DEFINE_ALLOCATOR(RTCDataChannel);
+extern "C" {
+// Defined in Bindings/Rust/src/web_rtc/rtc_data_channel.rs.
+RTCDataChannel* web_rust_rtc_data_channel_create(JSVM*, JS::Realm*, u64 channel_id, FlatPtr label, bool ordered, i32 max_packet_life_time, i32 max_retransmits, FlatPtr protocol, bool negotiated, i32 id, Bindings::RTCDataChannelState);
+void web_rust_rtc_data_channel_set_ready_state(RTCDataChannel*, Bindings::RTCDataChannelState);
+bool web_rust_rtc_data_channel_binary_type_is_blob(RTCDataChannel const*);
+void web_rust_rtc_data_channel_on_transport_event(RTCDataChannel*, RTCDataChannel::TransportEvent);
+void web_rust_rtc_data_channel_on_message(JSVM*, RTCDataChannel*, ReadonlyBytes, bool is_text, FileAPI::Blob*);
 
-GC::Ref<RTCDataChannel> RTCDataChannel::create(GC::Ref<DOM::EventTarget> relevant_global_object)
-{
-    return GC::Heap::the().allocate<RTCDataChannel>(relevant_global_object);
+// Called by Bindings/Rust/src/web_rtc/rtc_data_channel.rs.
+bool web_rtc_data_channel_close(u64 channel_id);
+void web_rtc_data_channel_send(u64 channel_id, ReadonlyBytes, bool is_text);
 }
 
-RTCDataChannel::RTCDataChannel(GC::Ref<DOM::EventTarget> relevant_global_object)
-    : DOM::EventTarget()
-    , m_global_object(relevant_global_object)
+static JSVM* vm_abi()
 {
+    return JS::HostABI::vm_to_abi(JS::VM::the());
 }
 
-RTCDataChannel::~RTCDataChannel() = default;
-
-void RTCDataChannel::visit_edges(JS::Cell::Visitor& visitor)
+static i32 optional_to_abi(Optional<u16> value)
 {
-    Base::visit_edges(visitor);
-    visitor.visit(m_global_object);
+    return value.has_value() ? static_cast<i32>(*value) : -1;
 }
 
-JS::Realm& RTCDataChannel::relevant_realm() const
+GC::Ref<RTCDataChannel> RTCDataChannel::create(JS::Realm& realm, u64 channel_id, Utf16String label, bool ordered, Optional<u16> max_packet_life_time, Optional<u16> max_retransmits, Utf16String protocol, bool negotiated, Optional<u16> id, Bindings::RTCDataChannelState ready_state)
 {
-    return HTML::relevant_realm(HTML::relevant_window_or_worker_global_scope(*m_global_object));
+    return *web_rust_rtc_data_channel_create(vm_abi(), &realm, channel_id, move(label).into_raw(), ordered, optional_to_abi(max_packet_life_time), optional_to_abi(max_retransmits), move(protocol).into_raw(), negotiated, optional_to_abi(id), ready_state);
 }
 
-JS::Object& RTCDataChannel::relevant_global_object() const
+void RTCDataChannel::set_ready_state(Bindings::RTCDataChannelState ready_state)
 {
-    return HTML::relevant_global_object(HTML::relevant_window_or_worker_global_scope(*m_global_object));
+    web_rust_rtc_data_channel_set_ready_state(this, ready_state);
 }
 
-void RTCDataChannel::set_onopen(WebIDL::CallbackType* cb) { set_event_handler_attribute(HTML::EventNames::open, cb); }
-WebIDL::CallbackType* RTCDataChannel::onopen() { return event_handler_attribute(HTML::EventNames::open); }
-void RTCDataChannel::set_onbufferedamountlow(WebIDL::CallbackType* cb) { set_event_handler_attribute(HTML::EventNames::bufferedamountlow, cb); }
-WebIDL::CallbackType* RTCDataChannel::onbufferedamountlow() { return event_handler_attribute(HTML::EventNames::bufferedamountlow); }
-void RTCDataChannel::set_onerror(WebIDL::CallbackType* cb) { set_event_handler_attribute(HTML::EventNames::error, cb); }
-WebIDL::CallbackType* RTCDataChannel::onerror() { return event_handler_attribute(HTML::EventNames::error); }
-void RTCDataChannel::set_onclosing(WebIDL::CallbackType* cb) { set_event_handler_attribute(HTML::EventNames::closing, cb); }
-WebIDL::CallbackType* RTCDataChannel::onclosing() { return event_handler_attribute(HTML::EventNames::closing); }
-void RTCDataChannel::set_onclose(WebIDL::CallbackType* cb) { set_event_handler_attribute(HTML::EventNames::close, cb); }
-WebIDL::CallbackType* RTCDataChannel::onclose() { return event_handler_attribute(HTML::EventNames::close); }
-void RTCDataChannel::set_onmessage(WebIDL::CallbackType* cb) { set_event_handler_attribute(HTML::EventNames::message, cb); }
-WebIDL::CallbackType* RTCDataChannel::onmessage() { return event_handler_attribute(HTML::EventNames::message); }
-
-void RTCDataChannel::close()
+void RTCDataChannel::transport_event(TransportEvent event)
 {
-    if (m_ready_state == Bindings::RTCDataChannelState::Closing || m_ready_state == Bindings::RTCDataChannelState::Closed)
-        return;
-    m_ready_state = Bindings::RTCDataChannelState::Closing;
-    if (auto* client = WebRTCAgent::the().existing_client())
-        client->async_data_channel_close(m_channel_id);
-    else
-        m_ready_state = Bindings::RTCDataChannelState::Closed;
+    web_rust_rtc_data_channel_on_transport_event(this, event);
 }
 
-// https://www.w3.org/TR/webrtc/#dom-rtcdatachannel-send
-WebIDL::ExceptionOr<void> RTCDataChannel::send(RTCDataChannelSendData const& data)
+void RTCDataChannel::message_received(ReadonlyBytes bytes, bool is_text, GC::Ptr<FileAPI::Blob> blob)
 {
-    // 1. Let channel be the RTCDataChannel object on which data is to be sent.
-    // 2. Set channel.[[IsTransferable]] to false.
-    m_is_transferable = false;
-    // 3. If channel.[[ReadyState]] is not "open", throw an InvalidStateError.
-    if (m_ready_state != Bindings::RTCDataChannelState::Open)
-        return WebIDL::InvalidStateError::create("RTCDataChannel is not open"_utf16);
+    web_rust_rtc_data_channel_on_message(vm_abi(), this, bytes, is_text, blob.ptr());
+}
 
+bool RTCDataChannel::binary_type_is_blob() const
+{
+    return web_rust_rtc_data_channel_binary_type_is_blob(this);
+}
+
+bool web_rtc_data_channel_close(u64 channel_id)
+{
+    auto* client = WebRTCAgent::the().existing_client();
+    if (!client)
+        return false;
+    client->async_data_channel_close(channel_id);
+    return true;
+}
+
+void web_rtc_data_channel_send(u64 channel_id, ReadonlyBytes bytes, bool is_text)
+{
     auto* client = WebRTCAgent::the().client();
-    size_t byte_size = 0;
-
-    // 4. Execute the sub step that corresponds to the type of the methods argument:
-    data.visit(
-        [&](Utf16String const& string) {
-            // string object: Let data be a byte buffer that represents the result of encoding the method's argument as UTF-8.
-            auto encoded_string = string.to_utf8();
-            byte_size = encoded_string.bytes().size();
-            // FIXME: 5. If the byte size of data exceeds the value of maxMessageSize on channel's associated RTCSctpTransport, throw a TypeError.
-            // 6. Queue data for transmission on channel's underlying data transport.
-            if (client)
-                client->async_data_channel_send_text(m_channel_id, encoded_string);
-        },
-        [&](GC::Ref<FileAPI::Blob> const& blob) {
-            // Blob object: Let data be the raw data represented by the Blob object.
-            auto bytes = blob->raw_bytes();
-            byte_size = bytes.size();
-            // FIXME: 5. If the byte size of data exceeds the value of maxMessageSize on channel's associated RTCSctpTransport, throw a TypeError.
-            // 6. Queue data for transmission on channel's underlying data transport.
-            if (client)
-                client->async_data_channel_send_binary(m_channel_id, bytes);
-        },
-        [&](auto const& view) {
-            // ArrayBuffer object: Let data be the data stored in the buffer described by the ArrayBuffer object.
-            // ArrayBufferView object: Let data be the data stored in the section of the buffer described by the ArrayBuffer object that the ArrayBufferView object references.
-            WebIDL::BufferSource source { WebIDL::BufferSourceVariant { view } };
-            ByteBuffer buffer_storage;
-            ReadonlyBytes bytes;
-            if (auto array_buffer = source.viewed_array_buffer(); array_buffer && !array_buffer->is_detached() && !source.is_out_of_bounds()) {
-                buffer_storage = MUST(ByteBuffer::create_uninitialized(source.byte_length()));
-                array_buffer->copy_to(source.byte_offset(), buffer_storage);
-                bytes = buffer_storage;
-            }
-            byte_size = bytes.size();
-            // FIXME: 5. If the byte size of data exceeds the value of maxMessageSize on channel's associated RTCSctpTransport, throw a TypeError.
-            // 6. Queue data for transmission on channel's underlying data transport.
-            if (client)
-                client->async_data_channel_send_binary(m_channel_id, bytes);
-        });
-    // FIXME: 6. ...If queuing data is not possible because not enough buffer space is available, throw an OperationError.
-    // 7. Increase the value of the [[BufferedAmount]] slot by the byte size of data.
-    m_buffered_amount += byte_size;
-    return {};
+    if (!client)
+        return;
+    if (is_text)
+        client->async_data_channel_send_text(channel_id, StringView { bytes });
+    else
+        client->async_data_channel_send_binary(channel_id, bytes);
 }
 
 }

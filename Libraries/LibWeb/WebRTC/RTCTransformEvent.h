@@ -6,30 +6,15 @@
 
 #pragma once
 
-#include <LibWeb/DOM/Event.h>
+#include <LibGC/Ptr.h>
+#include <LibJS/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::WebRTC {
 
-class RTCRtpScriptTransformer;
-
-class WEB_API RTCTransformEvent final : public DOM::Event {
-    WEB_WRAPPABLE(RTCTransformEvent, DOM::Event);
-    GC_DECLARE_ALLOCATOR(RTCTransformEvent);
-
-public:
-    static GC::Ref<RTCTransformEvent> create(Utf16FlyString const& event_name, GC::Ref<RTCRtpScriptTransformer>, HighResolutionTime::DOMHighResTimeStamp);
-    virtual ~RTCTransformEvent() override;
-
-    GC::Ref<RTCRtpScriptTransformer> transformer() const;
-
-private:
-    RTCTransformEvent(Utf16FlyString const&, GC::Ref<RTCRtpScriptTransformer>, HighResolutionTime::DOMHighResTimeStamp);
-    virtual void visit_edges(Cell::Visitor&) override;
-
-    GC::Ref<RTCRtpScriptTransformer> m_transformer;
-};
+// https://w3c.github.io/webrtc-encoded-transform/#rtctransformevent
+// RTCTransformEvent is implemented in Bindings/Rust/src/web_rtc/rtc_transform_event.rs.
+WEB_API GC::Ref<DOM::Event> create_rtc_transform_event(JS::Realm&, RTCRtpScriptTransformer&);
 
 }

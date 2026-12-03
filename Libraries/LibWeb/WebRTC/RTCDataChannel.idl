@@ -1,7 +1,7 @@
 
 // https://w3c.github.io/webrtc-pc/#rtcdatachannel
 
-[Exposed=(Window,DedicatedWorker), Transferable]
+[Exposed=(Window,DedicatedWorker), Transferable, ImplementedIn=Rust]
 interface RTCDataChannel : EventTarget {
     readonly attribute USVString label;
     readonly attribute boolean ordered;

@@ -8,15 +8,7 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
 #include <LibIPC/Transport.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
-#include <LibJS/Runtime/PrimitiveString.h>
-#include <LibWeb/Bindings/Intrinsics.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/DOM/Event.h>
 #include <LibWeb/FileAPI/Blob.h>
-#include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/MessageEvent.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/WebRTC/RTCDataChannel.h>
 #include <LibWeb/WebRTC/RTCPeerConnection.h>
@@ -162,60 +154,39 @@ void WebRTCAgent::wire_event_handlers()
     ROUTE_PC_EVENT(on_data_channel_event, on_remote_data_channel_received);
 
     m_client->on_data_channel_open_event = [this](u64 channel_id) {
-        if (auto channel = m_data_channels.get(channel_id); channel.has_value()) {
-            HTML::TemporaryExecutionContext context((*channel)->relevant_realm());
-            (*channel)->set_ready_state(Bindings::RTCDataChannelState::Open);
-            (*channel)->dispatch_event(DOM::Event::create((*channel)->relevant_global_object(), HTML::EventNames::open));
-        }
+        if (auto channel = m_data_channels.get(channel_id); channel.has_value())
+            (*channel)->transport_event(RTCDataChannel::TransportEvent::Open);
     };
     m_client->on_data_channel_closing_event = [this](u64 channel_id) {
-        if (auto channel = m_data_channels.get(channel_id); channel.has_value()) {
-            HTML::TemporaryExecutionContext context((*channel)->relevant_realm());
-            (*channel)->set_ready_state(Bindings::RTCDataChannelState::Closing);
-            (*channel)->dispatch_event(DOM::Event::create((*channel)->relevant_global_object(), HTML::EventNames::closing));
-        }
+        if (auto channel = m_data_channels.get(channel_id); channel.has_value())
+            (*channel)->transport_event(RTCDataChannel::TransportEvent::Closing);
     };
     m_client->on_data_channel_closed_event = [this](u64 channel_id) {
-        if (auto channel = m_data_channels.get(channel_id); channel.has_value()) {
-            HTML::TemporaryExecutionContext context((*channel)->relevant_realm());
-            (*channel)->set_ready_state(Bindings::RTCDataChannelState::Closed);
-            (*channel)->dispatch_event(DOM::Event::create((*channel)->relevant_global_object(), HTML::EventNames::close));
-        }
+        if (auto channel = m_data_channels.get(channel_id); channel.has_value())
+            (*channel)->transport_event(RTCDataChannel::TransportEvent::Closed);
         m_data_channels.remove(channel_id);
     };
     m_client->on_data_channel_error_event = [this](u64 channel_id, String) {
-        if (auto channel = m_data_channels.get(channel_id); channel.has_value()) {
-            HTML::TemporaryExecutionContext context((*channel)->relevant_realm());
-            // FIXME: dispatch RTCErrorEvent("error") with the error detail; bare Event for now.
-            (*channel)->dispatch_event(DOM::Event::create((*channel)->relevant_global_object(), HTML::EventNames::error));
-        }
+        if (auto channel = m_data_channels.get(channel_id); channel.has_value())
+            (*channel)->transport_event(RTCDataChannel::TransportEvent::Error);
     };
     m_client->on_data_channel_buffered_amount_low_event = [this](u64 channel_id) {
-        if (auto channel = m_data_channels.get(channel_id); channel.has_value()) {
-            HTML::TemporaryExecutionContext context((*channel)->relevant_realm());
-            (*channel)->dispatch_event(DOM::Event::create((*channel)->relevant_global_object(), HTML::EventNames::bufferedamountlow));
-        }
+        if (auto channel = m_data_channels.get(channel_id); channel.has_value())
+            (*channel)->transport_event(RTCDataChannel::TransportEvent::BufferedAmountLow);
     };
     m_client->on_data_channel_message_text_event = [this](u64 channel_id, String text) {
-        if (auto channel = m_data_channels.get(channel_id); channel.has_value()) {
-            auto& realm = (*channel)->relevant_realm();
-            HTML::TemporaryExecutionContext context(realm);
-            HTML::MessageEventInit init;
-            init.data = JS::PrimitiveString::create(realm.vm(), Utf16String::from_utf8(text));
-            (*channel)->dispatch_event(HTML::create_message_event(realm, HTML::EventNames::message, init));
-        }
+        if (auto channel = m_data_channels.get(channel_id); channel.has_value())
+            (*channel)->message_received(text.bytes(), true, nullptr);
     };
     m_client->on_data_channel_message_binary_event = [this](u64 channel_id, ByteBuffer bytes) {
-        if (auto channel = m_data_channels.get(channel_id); channel.has_value()) {
-            auto& realm = (*channel)->relevant_realm();
-            HTML::TemporaryExecutionContext context(realm);
-            HTML::MessageEventInit init;
-            if ((*channel)->binary_type() == Bindings::BinaryType::Blob)
-                init.data = Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, FileAPI::Blob::create(move(bytes), String {}));
-            else
-                init.data = JS::ArrayBuffer::create(realm, bytes);
-            (*channel)->dispatch_event(HTML::create_message_event(realm, HTML::EventNames::message, init));
-        }
+        auto channel = m_data_channels.get(channel_id);
+        if (!channel.has_value())
+            return;
+        // NB: A Blob takes the bytes over, where an ArrayBuffer copies them.
+        if ((*channel)->binary_type_is_blob())
+            (*channel)->message_received({}, false, FileAPI::Blob::create(move(bytes), String {}));
+        else
+            (*channel)->message_received(bytes, false, nullptr);
     };
 }
 

@@ -6,12 +6,10 @@
 
 //! RTCIceCandidate, https://w3c.github.io/webrtc-pc/#rtcicecandidate-interface
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcicecandidateinit
@@ -124,24 +122,4 @@ impl RTCIceCandidate {
     pub(crate) fn to_json(&self, _: &mut CallContext) -> WebIdlResult<RTCIceCandidateInit> {
         Ok(self.init.clone())
     }
-}
-
-/// A new RTCIceCandidate with the candidate, the media stream identification tag (null where it has none) and the
-/// index of the media description (negative where it has none). Takes over the strings.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_ice_candidate_create(
-    vm: &Vm,
-    candidate: Utf16String,
-    sdp_mid: usize,
-    sdp_m_line_index: i32,
-) -> *mut c_void {
-    // SAFETY: LibWeb hands over the string, or passes zero for none.
-    let sdp_mid = (sdp_mid != 0).then(|| unsafe { Utf16String::from_raw_owned(sdp_mid) });
-    let init = RTCIceCandidateInit {
-        candidate,
-        sdp_mid,
-        sdp_m_line_index: u16::try_from(sdp_m_line_index).ok(),
-        username_fragment: None,
-    };
-    cell_into_abi(RTCIceCandidate::create(vm, init))
 }

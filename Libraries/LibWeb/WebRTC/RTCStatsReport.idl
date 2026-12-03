@@ -5,7 +5,7 @@
 // real spec defines a long enum (codec, candidate-pair, transport, etc.).
 // Treating it as DOMString until the stats taxonomy is wired up.
 
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface RTCStatsReport {
     readonly maplike<DOMString, object>;
 };

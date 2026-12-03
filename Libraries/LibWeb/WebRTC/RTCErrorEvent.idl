@@ -1,9 +1,9 @@
 
 // https://w3c.github.io/webrtc-pc/#rtcerrorevent-interface
 
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface RTCErrorEvent : Event {
-    [FIXME] constructor(DOMString type, RTCErrorEventInit eventInitDict);
+    constructor(DOMString type, RTCErrorEventInit eventInitDict);
     [FIXME, SameObject] readonly attribute RTCError error;
 };
 
