@@ -2460,20 +2460,20 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
 // NB: The session history traversal steps that step 12 appends.
 void CanonicalTraversable::create_a_new_child_navigable(HistoryOperation& operation, Web::NavigableCreationHistoryOperationParameters const& parameters)
 {
-    auto parent_navigable = find(parameters.parent_navigable_id);
     auto child_navigable = find(parameters.navigable_id);
-    if (!parent_navigable.has_value() || !child_navigable.has_value() || child_navigable->parent() != &*parent_navigable) {
+    if (!child_navigable.has_value()) {
         finish_history_operation(operation.operation_id);
         return;
     }
+    auto& parent_navigable = *child_navigable->parent();
 
     // NB: A child created by a document repopulated for its entry already has the nested history that entry kept.
     if (!m_session_history.get_session_history_entries(*child_navigable).has_value()) {
         // 1. Let parentDocState be parentNavigable's active session history entry's document state.
-        auto& parent_document_state = *parent_navigable->active_session_history_entry()->document_state;
+        auto& parent_document_state = *parent_navigable.active_session_history_entry()->document_state;
 
         // 2. Let parentNavigableEntries be the result of getting session history entries for parentNavigable.
-        auto parent_navigable_entries = m_session_history.get_session_history_entries(*parent_navigable);
+        auto parent_navigable_entries = m_session_history.get_session_history_entries(parent_navigable);
         if (!parent_navigable_entries.has_value()) {
             finish_history_operation(operation.operation_id);
             return;

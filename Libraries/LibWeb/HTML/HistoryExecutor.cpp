@@ -104,9 +104,15 @@ CrossProcessId HistoryExecutor::request_history_operation(HistoryOperationParame
 
 CrossProcessId HistoryExecutor::request_history_operation(HistoryOperationParameters parameters, HistoryOperationState&& state)
 {
+    auto operation_id = record_history_operation(move(state));
+    m_page->client().page_did_request_history_operation(operation_id, move(parameters));
+    return operation_id;
+}
+
+CrossProcessId HistoryExecutor::record_history_operation(HistoryOperationState&& state)
+{
     auto operation_id = m_page->client().allocate_cross_process_id();
     m_history_operations.set(operation_id, move(state));
-    m_page->client().page_did_request_history_operation(operation_id, move(parameters));
     return operation_id;
 }
 

@@ -119,8 +119,6 @@ void NavigableContainer::create_new_child_navigable()
     // 10. Let historyEntry be navigable's active session history entry.
     auto history_entry = navigable->active_session_history_entry();
 
-    page.client().page_did_create_child_frame(parent_navigable->id(), this->document(), navigable->id(), navigable->hosted_state(), create_pending_session_history_entry_descriptor(*history_entry), document->origin(), document->relevant_settings_object().id, document->id());
-
     // NB: An SVG image's page has no UI process to run the traversal steps.
     if (page.client().is_svg_page_client()) {
         navigable->set_has_session_history_entry_and_ready_for_navigation();
@@ -128,21 +126,18 @@ void NavigableContainer::create_new_child_navigable()
     }
 
     // 12. Append the following session history traversal steps to traversable:
-    page.history_executor().request_history_operation(
-        NavigableCreationHistoryOperationParameters {
-            .parent_navigable_id = parent_navigable->id(),
-            .navigable_id = navigable->id(),
-        },
-        {
-            .local_target_navigable_id = navigable->id(),
-            .local_target_entry = history_entry,
-            .on_complete = GC::create_function(heap(), GC::captures(*this, navigable), [](auto& self, auto& navigable, HistoryOperationOutcome) {
-                if (navigable->has_been_destroyed() || self.content_navigable() != navigable)
-                    return;
-                navigable->set_has_session_history_entry_and_ready_for_navigation();
-                self.document().schedule_html_parser_end_check();
-            }),
-        });
+    // NB: The UI process appends them once it has the navigable.
+    auto operation_id = page.history_executor().record_history_operation({
+        .local_target_navigable_id = navigable->id(),
+        .local_target_entry = history_entry,
+        .on_complete = GC::create_function(heap(), GC::captures(*this, navigable), [](auto& self, auto& navigable, HistoryOperationOutcome) {
+            if (navigable->has_been_destroyed() || self.content_navigable() != navigable)
+                return;
+            navigable->set_has_session_history_entry_and_ready_for_navigation();
+            self.document().schedule_html_parser_end_check();
+        }),
+    });
+    page.client().page_did_create_child_frame(parent_navigable->id(), this->document(), navigable->id(), navigable->hosted_state(), create_pending_session_history_entry_descriptor(*history_entry), document->origin(), document->relevant_settings_object().id, document->id(), operation_id);
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#concept-bcc-content-document

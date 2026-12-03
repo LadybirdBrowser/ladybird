@@ -69,7 +69,6 @@ struct ResumeTraverseHistoryOperationParameters {
 };
 
 struct NavigableCreationHistoryOperationParameters {
-    HTML::CrossProcessId parent_navigable_id;
     HTML::CrossProcessId navigable_id;
 };
 
