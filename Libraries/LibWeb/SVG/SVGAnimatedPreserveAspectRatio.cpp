@@ -4,37 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/SVG/SVGAnimatedPreserveAspectRatio.h>
+#include <LibWeb/SVG/SVGElement.h>
 
 namespace Web::SVG {
 
-GC_DEFINE_ALLOCATOR(SVGAnimatedPreserveAspectRatio);
-
-// https://svgwg.org/svg2-draft/coords.html#__svg__SVGAnimatedPreserveAspectRatio__baseVal
-GC::Ref<SVGAnimatedPreserveAspectRatio> SVGAnimatedPreserveAspectRatio::create(GC::Ref<SVGElement> element)
-{
-    // On getting baseVal or animVal, an SVGPreserveAspectRatio object is returned that reflects the base value of the
-    // ‘preserveAspectRatio’ attribute on the SVG element that the object with the reflecting IDL attribute of type
-    // SVGAnimatedPreserveAspectRatio was obtained from.
-    auto base_val = SVGPreserveAspectRatio::create(element, SVGPreserveAspectRatio::ReadOnly::No);
-    auto anim_val = SVGPreserveAspectRatio::create(element, SVGPreserveAspectRatio::ReadOnly::Yes);
-    return GC::Heap::the().allocate<SVGAnimatedPreserveAspectRatio>(base_val, anim_val);
+extern "C" {
+// Defined in Bindings/Rust/src/svg/svg_animated_preserve_aspect_ratio.rs.
+SVGAnimatedPreserveAspectRatio* web_rust_svg_animated_preserve_aspect_ratio_create(JSVM*, SVGElement*);
 }
 
-SVGAnimatedPreserveAspectRatio::SVGAnimatedPreserveAspectRatio(GC::Ref<SVGPreserveAspectRatio> base_val, GC::Ref<SVGPreserveAspectRatio> anim_val)
-    : m_base_val(base_val)
-    , m_anim_val(anim_val)
+GC::Ref<SVGAnimatedPreserveAspectRatio> SVGAnimatedPreserveAspectRatio::create(SVGElement& element)
 {
-}
-
-SVGAnimatedPreserveAspectRatio::~SVGAnimatedPreserveAspectRatio() = default;
-
-void SVGAnimatedPreserveAspectRatio::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_base_val);
-    visitor.visit(m_anim_val);
+    return *web_rust_svg_animated_preserve_aspect_ratio_create(JS::HostABI::vm_to_abi(JS::VM::the()), &element);
 }
 
 }

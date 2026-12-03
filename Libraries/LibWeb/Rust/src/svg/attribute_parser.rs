@@ -474,6 +474,14 @@ pub unsafe extern "C" fn rust_parse_svg_transform(
     true
 }
 
+/// The indices of the alignment and of the meet-or-slice keywords of a ‘preserveAspectRatio’ value, as SVG parses it.
+pub fn parse_svg_preserve_aspect_ratio(input: ak::Utf16StringUnits<'_>) -> Option<(u8, u8)> {
+    parse_preserve_aspect_ratio(match input {
+        ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => Input::Latin1(units),
+        ak::Utf16StringUnits::Utf16(units) => Input::Utf16(units),
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_parse_svg_preserve_aspect_ratio(
     input: FfiUtf16View<'_>,
