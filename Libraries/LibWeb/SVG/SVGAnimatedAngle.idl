@@ -1,5 +1,5 @@
 // https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedAngle
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface SVGAnimatedAngle {
     [SameObject] readonly attribute SVGAngle baseVal;
     [SameObject] readonly attribute SVGAngle animVal;
