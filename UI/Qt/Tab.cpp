@@ -647,11 +647,11 @@ void Tab::initialize(Optional<u64> hub_view_id)
             break;
         case WebView::TabIndicator::UsingMicrophone:
             m_location_edit->set_microphone_in_use(visible);
-            emit microphone_in_use_changed();
+            emit capture_in_use_changed();
             break;
         case WebView::TabIndicator::UsingCamera:
-            // FIXME: Show the camera on the tab as well, as the microphone is.
             m_location_edit->set_camera_in_use(visible);
+            emit capture_in_use_changed();
             break;
         }
     };
