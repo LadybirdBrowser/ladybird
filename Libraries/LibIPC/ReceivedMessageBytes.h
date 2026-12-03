@@ -22,7 +22,6 @@ public:
     ReceivedMessageBytes& operator=(ReceivedMessageBytes const&);
     ReceivedMessageBytes& operator=(ReceivedMessageBytes&&);
 
-    static ReceivedMessageBytes from_vector(Vector<u8>);
     // Takes over storage that something outside AK owns, such as the Rust transport, which release() gives back.
     static ReceivedMessageBytes adopt_foreign_storage(ReadonlyBytes, void* owner, void (*release)(void* owner));
 

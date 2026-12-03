@@ -52,13 +52,6 @@ ReceivedMessageBytes::ReceivedMessageBytes(NonnullRefPtr<Impl> impl)
 {
 }
 
-ReceivedMessageBytes ReceivedMessageBytes::from_vector(Vector<u8> bytes)
-{
-    if (bytes.is_empty())
-        return {};
-    return ReceivedMessageBytes { adopt_ref(*new Impl(move(bytes))) };
-}
-
 ReceivedMessageBytes ReceivedMessageBytes::adopt_foreign_storage(ReadonlyBytes bytes, void* owner, void (*release)(void* owner))
 {
     if (bytes.is_empty()) {

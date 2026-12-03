@@ -207,9 +207,4 @@ void TaskQueue::run_discard_steps()
     }
 }
 
-Task const* TaskQueue::last_added_task() const
-{
-    return m_last_added_task.ptr();
-}
-
 }

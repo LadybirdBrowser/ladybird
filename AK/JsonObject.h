@@ -39,10 +39,7 @@ public:
     [[nodiscard]] bool has(StringView key) const;
 
     [[nodiscard]] bool has_string(StringView key) const;
-    [[nodiscard]] bool has_u8(StringView key) const;
-    [[nodiscard]] bool has_u16(StringView key) const;
     [[nodiscard]] bool has_i32(StringView key) const;
-    [[nodiscard]] bool has_u32(StringView key) const;
     [[nodiscard]] bool has_i64(StringView key) const;
     [[nodiscard]] bool has_array(StringView key) const;
     [[nodiscard]] bool has_object(StringView key) const;

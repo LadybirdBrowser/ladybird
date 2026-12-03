@@ -311,7 +311,6 @@ private:
     void load_src_attribute();
     bool fetch_source_candidate();
     void end_source_selection();
-    void promote_current_resource_selection_to_explicit();
 
     void load_url_resource(URL::URL const&, GC::Ref<GC::Function<void(Utf16String)>> failure_callback);
     void load_remote_resource(ByteRange const&);

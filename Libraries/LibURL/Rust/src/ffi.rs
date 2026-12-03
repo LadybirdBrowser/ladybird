@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-pub mod form_urlencoded;
 pub mod origin;
 pub mod pattern;
 pub mod url;

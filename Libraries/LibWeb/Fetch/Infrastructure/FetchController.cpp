@@ -162,17 +162,6 @@ void FetchController::did_end_fetch()
         registry->release_fetch(m_started_fetch->fetch_id);
 }
 
-// https://fetch.spec.whatwg.org/#extract-full-timing-info
-NonnullRefPtr<FetchTimingInfo> FetchController::extract_full_timing_info() const
-{
-    // 1. Assert: this’s full timing info is not null.
-    auto full_timing_info = m_control_block->full_timing_info();
-    VERIFY(full_timing_info);
-
-    // 2. Return this’s full timing info.
-    return full_timing_info.release_nonnull();
-}
-
 // https://fetch.spec.whatwg.org/#fetch-controller-abort
 void FetchController::abort(JS::Realm& realm, Optional<JS::Value> error)
 {

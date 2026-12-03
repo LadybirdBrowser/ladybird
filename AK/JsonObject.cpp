@@ -169,28 +169,10 @@ bool JsonObject::has_string(StringView key) const
     return value.has_value() && value->is_string();
 }
 
-bool JsonObject::has_u8(StringView key) const
-{
-    auto value = get(key);
-    return value.has_value() && value->is_integer<u8>();
-}
-
-bool JsonObject::has_u16(StringView key) const
-{
-    auto value = get(key);
-    return value.has_value() && value->is_integer<u16>();
-}
-
 bool JsonObject::has_i32(StringView key) const
 {
     auto value = get(key);
     return value.has_value() && value->is_integer<i32>();
-}
-
-bool JsonObject::has_u32(StringView key) const
-{
-    auto value = get(key);
-    return value.has_value() && value->is_integer<u32>();
 }
 
 bool JsonObject::has_i64(StringView key) const

@@ -160,11 +160,6 @@ bool code_point_has_general_category(u32 code_point, GeneralCategory general_cat
     return set->contains(icu_code_point);
 }
 
-bool code_point_has_control_general_category(u32 code_point)
-{
-    return code_point_has_general_category(code_point, U_CONTROL_CHAR);
-}
-
 bool code_point_has_letter_general_category(u32 code_point)
 {
     return code_point_has_general_category(code_point, GENERAL_CATEGORY_LETTER);

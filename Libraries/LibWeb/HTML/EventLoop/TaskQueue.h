@@ -34,8 +34,6 @@ public:
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-closing
     void discard_further_tasks() { m_discards_further_tasks = true; }
 
-    Task const* last_added_task() const;
-
 private:
     virtual void visit_edges(Visitor&) override;
 

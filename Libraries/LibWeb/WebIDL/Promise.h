@@ -53,7 +53,6 @@ WEB_API GC::Ref<Promise> get_promise_for_wait_for_all(JS::Realm&, ReadonlySpan<G
 
 // Non-spec, convenience methods.
 WEB_API GC::Ref<Promise> create_rejected_promise_from_exception(JS::Realm&, Exception);
-WEB_API GC::Ref<Promise> create_rejected_promise_from_exception_for(HTML::EnvironmentSettingsObject&, Exception);
 WEB_API void reject_promise_with_exception(JS::Realm&, Promise const&, Exception);
 WEB_API void reject_promise_with_exception(Promise const&, Exception);
 
