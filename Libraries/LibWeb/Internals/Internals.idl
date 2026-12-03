@@ -350,6 +350,9 @@ interface Internals {
     undefined setSystemMicrophoneAuthorization(DOMString authorization, optional DOMString answer = "authorized", optional boolean held = false);
     undefined releaseSystemMicrophoneAnswer();
     DOMString microphoneState();
+    undefined setSystemCameraAuthorization(DOMString authorization, optional DOMString answer = "authorized", optional boolean held = false);
+    undefined releaseSystemCameraAnswer();
+    DOMString cameraState();
     // Whether this process has a capture waiting on the AudioServer for its device.
     boolean audioCaptureIsPending();
     // A live video track that keeps delivering the encoded frames of the media's first video track, the way a track

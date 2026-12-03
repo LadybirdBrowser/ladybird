@@ -307,6 +307,9 @@ public:
     void set_system_microphone_authorization(Utf16String const& authorization, Utf16String const& answer, bool held);
     void release_system_microphone_answer();
     Utf16String microphone_state();
+    void set_system_camera_authorization(Utf16String const& authorization, Utf16String const& answer, bool held);
+    void release_system_camera_answer();
+    Utf16String camera_state();
     bool audio_capture_is_pending();
     WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> create_encoded_video_track(WebIDL::BufferSourceVariant const& media);
     void release_held_permission_prompt(WebIDL::UnsignedLong waiters);

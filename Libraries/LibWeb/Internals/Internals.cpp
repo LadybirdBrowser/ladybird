@@ -2881,6 +2881,21 @@ Utf16String Internals::microphone_state()
     return Utf16String::from_utf8(page().client().page_did_request_microphone_state_for_testing());
 }
 
+void Internals::set_system_camera_authorization(Utf16String const& authorization, Utf16String const& answer, bool held)
+{
+    page().client().page_did_set_system_camera_authorization_for_testing(authorization.to_utf8(), answer.to_utf8(), held);
+}
+
+void Internals::release_system_camera_answer()
+{
+    page().client().page_did_release_system_camera_answer_for_testing();
+}
+
+Utf16String Internals::camera_state()
+{
+    return Utf16String::from_utf8(page().client().page_did_request_camera_state_for_testing());
+}
+
 bool Internals::audio_capture_is_pending()
 {
     return Audio::ClientConnection::capture_is_pending_for_testing();

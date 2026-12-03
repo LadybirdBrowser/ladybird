@@ -81,6 +81,25 @@ Messages::WebContentTestClient::DidRequestMicrophoneStateForTestingResponse WebC
     return "{}"_string;
 }
 
+void WebContentTestClient::set_system_camera_authorization_for_testing(Web::PageId page_id, String authorization, String answer, bool held)
+{
+    if (auto* page = m_client.page(page_id))
+        page->set_system_camera_authorization_for_testing(authorization, answer, held);
+}
+
+void WebContentTestClient::release_system_camera_answer_for_testing(Web::PageId page_id)
+{
+    if (auto* page = m_client.page(page_id))
+        page->release_system_camera_answer_for_testing();
+}
+
+Messages::WebContentTestClient::DidRequestCameraStateForTestingResponse WebContentTestClient::did_request_camera_state_for_testing(Web::PageId page_id)
+{
+    if (auto* page = m_client.page(page_id))
+        return page->camera_state_for_testing();
+    return "{}"_string;
+}
+
 void WebContentTestClient::release_held_permission_prompt_for_testing(Web::PageId page_id, u32 waiters)
 {
     if (auto* page = m_client.page(page_id))

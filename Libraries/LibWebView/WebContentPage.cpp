@@ -1915,10 +1915,11 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
         return;
     }
 
-    // Allowing the site the microphone the system keeps from the browser would get it nothing, so the user is told why
-    // instead of being asked. Nothing is decided for the site, which may ask again once the system relents.
-    if (*permission_name == Web::Permissions::PermissionName::Microphone && view().capture_authorization(CaptureDevice::Microphone) == CaptureAuthorization::Denied) {
-        view().show_capture_denied_notice(CaptureDevice::Microphone);
+    // Allowing the site a device the system keeps from the browser would get it nothing, so the user is told why instead
+    // of being asked. Nothing is decided for the site, which may ask again once the system relents.
+    auto capture_device = capture_device_of(*permission_name);
+    if (capture_device.has_value() && view().capture_authorization(*capture_device) == CaptureAuthorization::Denied) {
+        view().show_capture_denied_notice(*capture_device);
         async_permission_request_completed(request_id, Web::Permissions::EffectiveState::Prompt);
         return;
     }
@@ -1928,14 +1929,12 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
     auto show_os_hint = [&] {
         switch (*permission_name) {
         case Web::Permissions::PermissionName::Camera:
-            // FIXME: Ask the system for the camera where it keeps one from the browser (macOS).
-            return false;
+        case Web::Permissions::PermissionName::Microphone:
+            return view().capture_authorization(*capture_device) == CaptureAuthorization::NotDetermined;
         case Web::Permissions::PermissionName::Geolocation:
             return Application::the().geolocation_authorization() == Core::GeolocationAuthorization::NotDetermined;
         case Web::Permissions::PermissionName::Notifications:
             return NotificationManager::the().backend().os_authorization_is_undetermined();
-        case Web::Permissions::PermissionName::Microphone:
-            return view().capture_authorization(CaptureDevice::Microphone) == CaptureAuthorization::NotDetermined;
         }
         VERIFY_NOT_REACHED();
     }();
@@ -1981,24 +1980,24 @@ void WebContentPage::did_request_permission(u64 request_id, Web::HTML::CrossProc
         }
 
         // The AudioServer hears of the permission before the page does, so the page's first request finds it in place.
-        auto is_microphone = permission_name == Web::Permissions::PermissionName::Microphone;
-        if (is_microphone)
+        if (permission_name == Web::Permissions::PermissionName::Microphone)
             page->client().update_audio_capture_permission();
         if (permission_name == Web::Permissions::PermissionName::Camera)
             page->client().update_camera_capture_permission();
 
-        if (!is_microphone || state != Web::Permissions::EffectiveState::Granted) {
+        auto capture_device = capture_device_of(permission_name);
+        if (!capture_device.has_value() || state != Web::Permissions::EffectiveState::Granted) {
             page->async_permission_request_completed(request_id, state);
             return;
         }
 
-        // The system may only now ask the user for the microphone. If it keeps it from the browser, the site keeps the
-        // user's answer for when it relents, but this request gets nothing.
-        page->view().ensure_capture_authorization(CaptureDevice::Microphone, [page, request_id, document_id](bool authorized) {
+        // The system may only now ask the user for the device. If it keeps it from the browser, the site keeps the user's
+        // answer for when it relents, but this request gets nothing.
+        page->view().ensure_capture_authorization(*capture_device, [page, request_id, document_id, permission_name](bool authorized) {
             if (!page->is_open())
                 return;
             // The user may have taken the permission away while the system asked.
-            auto granted = authorized && page->document_may_use(document_id, Web::Permissions::PermissionName::Microphone);
+            auto granted = authorized && page->document_may_use(document_id, permission_name);
             page->async_permission_request_completed(request_id, granted ? Web::Permissions::EffectiveState::Granted : Web::Permissions::EffectiveState::Prompt);
         });
     });
@@ -2086,6 +2085,28 @@ String WebContentPage::microphone_state_for_testing() const
     state.set("captureDecisions"sv, client().audio_capture_decision_count());
     state.set("captureRefusals"sv, client().audio_capture_refusal_count());
     state.set("dismissals"sv, view().session().permission_manager->dismissals_for_testing(Web::Permissions::PermissionName::Microphone, view().permission_origin()));
+    return state.serialized();
+}
+
+void WebContentPage::set_system_camera_authorization_for_testing(String const& authorization, String const& answer, bool held)
+{
+    auto current = capture_authorization_from_string(authorization);
+    auto answered = capture_authorization_from_string(answer);
+    if (current.has_value() && answered.has_value())
+        view().set_capture_authorization_for_testing(CaptureDevice::Camera, *current, *answered, held);
+}
+
+void WebContentPage::release_system_camera_answer_for_testing()
+{
+    view().release_system_capture_answer_for_testing(CaptureDevice::Camera);
+}
+
+String WebContentPage::camera_state_for_testing() const
+{
+    JsonObject state;
+    state.set("noticesShown"sv, view().capture_denied_notices_shown_for_testing(CaptureDevice::Camera));
+    state.set("systemRequests"sv, view().system_capture_requests_for_testing(CaptureDevice::Camera));
+    state.set("dismissals"sv, view().session().permission_manager->dismissals_for_testing(Web::Permissions::PermissionName::Camera, view().permission_origin()));
     return state.serialized();
 }
 
