@@ -3997,11 +3997,10 @@ void ViewImplementation::handle_resize()
     }
 }
 
-void ViewImplementation::initialize_tab(Web::HTML::VisibilityState system_visibility_state, Optional<CanonicalTraversable&> traversable)
+ErrorOr<void> ViewImplementation::initialize_tab(Web::HTML::VisibilityState system_visibility_state, Optional<CanonicalTraversable&> traversable)
 {
     if (!traversable.has_value()) {
-        // FIXME: Fail to open the tab, rather than crashing the whole application if this fails.
-        auto page = MUST(Application::the().open_page_for_new_tab(m_is_private));
+        auto page = TRY(Application::the().open_page_for_new_tab(m_is_private));
         traversable = page->traversable();
     }
     display_traversable(*traversable, system_visibility_state);
@@ -4168,6 +4167,8 @@ void ViewImplementation::initialize_tab(Web::HTML::VisibilityState system_visibi
         Application::the().stop_watching_geolocation_position(*provider_watch_id);
         m_geolocation_request_documents.remove({ requesting_page, request_id });
     };
+
+    return {};
 }
 
 void ViewImplementation::cancel_all_native_geolocation_requests()

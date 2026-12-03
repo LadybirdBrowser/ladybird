@@ -345,6 +345,8 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
         set_crash_overlay_visible(active);
         emit crash_overlay_changed();
     };
+    if (crash_overlay_active())
+        set_crash_overlay_visible(true);
 
     on_crash_report_saved = [this] {
         show_crash_report_review();
@@ -2053,6 +2055,25 @@ void WebContentView::set_bookmarks_bar_overlay_height([[maybe_unused]] int heigh
     update_vulkan_window_mask();
     schedule_repaint();
 #endif
+}
+
+void WebContentView::did_open_view()
+{
+    set_crash_overlay_visible(false);
+    emit crash_overlay_changed();
+    update_palette();
+    update_screen_rects();
+    // An accessibility tree requested while the tab had no view was never asked of a page.
+    m_requested_accessibility_tree = false;
+    m_accessibility_whole_tree_pending = false;
+
+    if (auto* top_level = window()) {
+        set_window_position({ top_level->x(), top_level->y() });
+        set_window_size({ top_level->width(), top_level->height() });
+    }
+    update_viewport_size();
+    set_system_visibility_state(isVisible() ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
+    set_has_system_focus(hasFocus());
 }
 
 void WebContentView::update_viewport_size()

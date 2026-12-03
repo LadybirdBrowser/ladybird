@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <AK/Weakable.h>
+
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Queue.h>
 #include <Hub/View.h>
@@ -26,7 +28,8 @@ namespace Ladybird {
 
 // The UI's side of a tab's view. The view itself lives in the Hub. This holds what the UI needs to show it, and offers
 // the rest of the UI the calls and callbacks that it takes to use the view.
-class RemoteView : public BookmarkStoreObserver {
+class RemoteView : public BookmarkStoreObserver
+    , public Weakable<RemoteView> {
 public:
     using InputMethodState = WebView::ViewImplementation::InputMethodState;
     using NavigationListener = WebView::ViewImplementation::NavigationListener;
@@ -91,7 +94,7 @@ public:
     void set_window_position(Gfx::IntPoint position) { HubConnection::the().async_view_set_window_position(view_id(), position); }
     void set_window_size(Gfx::IntSize size) { HubConnection::the().async_view_set_window_size(view_id(), size); }
     void set_system_visibility_state(Web::HTML::VisibilityState visibility_state) { HubConnection::the().async_view_set_system_visibility_state(view_id(), move(visibility_state)); }
-    void set_pinned(bool pinned) { HubConnection::the().async_view_set_pinned(view_id(), pinned); }
+    void set_pinned(bool pinned);
     void set_current_tab_of_window(bool current_tab_of_window) { HubConnection::the().async_view_set_current_tab_of_window(view_id(), current_tab_of_window); }
     void set_presents_from_cpu_memory(bool presents_from_cpu_memory) { HubConnection::the().async_view_set_presents_from_cpu_memory(view_id(), presents_from_cpu_memory); }
     void set_hosts_remote_layer(bool hosts_remote_layer) { HubConnection::the().async_view_set_hosts_remote_layer(view_id(), hosts_remote_layer); }
@@ -103,19 +106,19 @@ public:
     void commit_synchronized_resize(u64 token) { HubConnection::the().async_view_commit_synchronized_resize(view_id(), token); }
     void did_take_frame_snapshot(u64 request_id, Optional<Gfx::ShareableBitmap>);
     void set_has_system_focus(bool has_system_focus) { HubConnection::the().async_view_set_has_system_focus(view_id(), has_system_focus); }
-    void load(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior = Web::Bindings::NavigationHistoryBehavior::Auto) { HubConnection::the().async_view_load(view_id(), url, navigation_history_behavior); }
+    void load(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     void load_from_user_input(URL::URL const&);
     void load_from_user_input(StringView input);
     void load_from_user_input(StringView input, Optional<URL::URL> fallback_url);
     void open_url_in_new_tab(URL::URL const&, Web::HTML::ActivateTab);
     void open_url_in_new_window(URL::URL const&, WebView::IsPrivate);
-    void load(Web::HTML::PreparedNavigationDescriptor navigation) { HubConnection::the().async_view_load_navigation(view_id(), move(navigation)); }
+    void load(Web::HTML::PreparedNavigationDescriptor navigation);
     void open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab) { HubConnection::the().async_view_open_navigation_in_new_tab(view_id(), move(navigation), activate_tab); }
     void open_navigation_in_new_window(Web::HTML::PreparedNavigationDescriptor navigation, WebView::IsPrivate is_private) { HubConnection::the().async_view_open_navigation_in_new_window(view_id(), move(navigation), is_private); }
     void set_next_history_visit_transition(WebView::HistoryVisitTransition transition) { HubConnection::the().async_view_set_next_history_visit_transition(view_id(), move(transition)); }
     void load_html(StringView html) { HubConnection::the().async_view_load_html(view_id(), html); }
     void load_navigation_error_page(StringView input);
-    void reload(WebView::BypassCache bypass_cache = WebView::BypassCache::No) { HubConnection::the().async_view_reload(view_id(), move(bypass_cache)); }
+    void reload(WebView::BypassCache bypass_cache = WebView::BypassCache::No);
     void stop_loading() { HubConnection::the().async_view_stop_loading(view_id()); }
     bool is_loading() const { return m_state.is_loading; }
     bool crash_overlay_active() const { return m_state.crash_overlay_active; }
@@ -306,10 +309,14 @@ protected:
     void set_device_pixel_ratio_and_viewport(double device_pixel_ratio, Web::DevicePixelSize);
     virtual Optional<ScreenRects> screen_rects() const = 0;
     virtual void update_zoom() { }
+    virtual void did_open_view() { }
     static Gfx::IntRect rect_fitting_frame(Gfx::IntSize frame_size, Gfx::IntSize target_size) { return Hub::View::rect_fitting_frame(frame_size, target_size); }
 
 private:
     virtual void bookmarks_changed() override { update_bookmark_action(); }
+
+    bool open_view(Hub::View::InitialState);
+    void retry_opening_view();
 
     void update_view_actions();
     void create_translation_actions();
@@ -337,7 +344,17 @@ private:
     QAction* m_prefer_higher_quality_action { nullptr };
     QAction* m_edit_preferred_languages_action { nullptr };
 
+    // 0 names no view: The Hub couldn't open the tab's page, so it keeps what it's asked for until Reload opens one.
     u64 m_view_id { 0 };
+    Optional<Hub::View::InitialState> m_initial_state_to_open_view_with;
+    struct DeferredLoad {
+        URL::URL url;
+        Web::Bindings::NavigationHistoryBehavior navigation_history_behavior;
+    };
+    Optional<Variant<DeferredLoad, Web::HTML::PreparedNavigationDescriptor>> m_navigation_once_opened;
+    bool m_pinned { false };
+    Optional<u64> m_discarded_tab_state_id_once_opened;
+    Optional<WebView::SessionHistorySnapshot> m_session_history_snapshot_once_opened;
     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };
     double m_device_pixel_ratio { 1.0 };
     Optional<u64> m_display_id;

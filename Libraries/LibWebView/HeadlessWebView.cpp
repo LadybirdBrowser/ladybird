@@ -54,12 +54,17 @@ NonnullOwnPtr<PictureInPictureWindow> HeadlessWebView::create_picture_in_picture
     return make<HeadlessPictureInPictureWindow>(size, move(view));
 }
 
-NonnullOwnPtr<HeadlessWebView> HeadlessWebView::create(Core::AnonymousBuffer theme, Web::DevicePixelSize window_size, IsPrivate is_private)
+ErrorOr<NonnullOwnPtr<HeadlessWebView>> HeadlessWebView::try_create(Core::AnonymousBuffer theme, Web::DevicePixelSize window_size, IsPrivate is_private)
 {
     auto view = adopt_own(*new HeadlessWebView(move(theme), window_size, is_private));
-    view->initialize_tab(Web::HTML::VisibilityState::Visible);
+    TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible));
 
     return view;
+}
+
+NonnullOwnPtr<HeadlessWebView> HeadlessWebView::create(Core::AnonymousBuffer theme, Web::DevicePixelSize window_size, IsPrivate is_private)
+{
+    return MUST(try_create(move(theme), window_size, is_private));
 }
 
 NonnullOwnPtr<HeadlessWebView> HeadlessWebView::create_child(HeadlessWebView& parent, CanonicalTraversable& traversable, IsOwnedByParent is_owned_by_parent)
@@ -68,7 +73,7 @@ NonnullOwnPtr<HeadlessWebView> HeadlessWebView::create_child(HeadlessWebView& pa
     if (is_owned_by_parent == IsOwnedByParent::Yes)
         view->set_owner_view(parent);
 
-    view->initialize_tab(Web::HTML::VisibilityState::Visible, traversable);
+    MUST(view->initialize_tab(Web::HTML::VisibilityState::Visible, traversable));
 
     return view;
 }
@@ -238,7 +243,12 @@ HeadlessWebView& HeadlessWebView::adopt_child_web_view(NonnullOwnPtr<HeadlessWeb
 // A headless browser has no tabs or windows, so what the browser UI would open in a new one gets a view of its own.
 ViewImplementation* HeadlessWebView::create_view_for_new_tab_or_window(IsPrivate is_private)
 {
-    return &adopt_child_web_view(HeadlessWebView::create(m_theme, m_viewport_size, is_private));
+    auto view = HeadlessWebView::try_create(m_theme, m_viewport_size, is_private);
+    if (view.is_error()) {
+        dbgln("Failed to create a view for a new tab or window: {}", view.error());
+        return nullptr;
+    }
+    return &adopt_child_web_view(view.release_value());
 }
 
 void HeadlessWebView::discard_child_web_view(HeadlessWebView& child_web_view)

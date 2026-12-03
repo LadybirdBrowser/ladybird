@@ -114,7 +114,7 @@ ErrorOr<NonnullOwnPtr<TerminalWebView>> TerminalWebView::create(Core::AnonymousB
     auto view = adopt_own(*new TerminalWebView(move(theme), page_pixel_size.to_type<Web::DevicePixels>(), device_pixel_ratio));
     view->m_pane_geometry = geometry;
     view->enter_terminal_modes();
-    view->initialize_tab(Web::HTML::VisibilityState::Visible);
+    TRY(view->initialize_tab(Web::HTML::VisibilityState::Visible));
     view->set_presents_from_cpu_memory(true);
     view->show_notice(ByteString::formatted("logging to {}", *s_log_path));
     return view;

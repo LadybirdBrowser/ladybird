@@ -2659,7 +2659,7 @@ ErrorOr<int> Application::execute()
             view = TRY(TerminalWebView::create(move(theme), m_browser_options.device_pixel_ratio));
         else
 #endif
-            view = HeadlessWebView::create(move(theme), { m_browser_options.window_width, m_browser_options.window_height });
+            view = TRY(HeadlessWebView::try_create(move(theme), { m_browser_options.window_width, m_browser_options.window_height }));
 
         if (!m_browser_options.webdriver_browser_endpoint.has_value()) {
             if (m_browser_options.urls.size() != 1)

@@ -116,9 +116,9 @@ View::View(InitialState initial_state)
     set_page_background_color_to_system_canvas(m_websites_prefer_dark);
 }
 
-void View::initialize(Optional<WebView::CanonicalTraversable&> traversable)
+ErrorOr<void> View::initialize(Optional<WebView::CanonicalTraversable&> traversable)
 {
-    initialize_tab(Web::HTML::VisibilityState::Hidden, traversable);
+    return initialize_tab(Web::HTML::VisibilityState::Hidden, traversable);
 }
 
 View::InitialState View::initial_state_for_related_view() const
