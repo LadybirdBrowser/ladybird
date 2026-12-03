@@ -3050,7 +3050,7 @@ Layout::RustFFI::FfiPaintPreparationHostCallbacks Document::paint_preparation_ho
             auto navigable = document.navigable();
             viewport->device_viewport_size = navigable ? navigable->viewport_size_in_device_pixels() : Gfx::IntSize {}; },
         .resolve_svg_filter = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, void const* url_value, void* sink) { return Painting::push_svg_filter_reference(*read, *static_cast<Document*>(context), slot, url_value, sink); },
-        .resolve_svg_paint_server = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, bool is_stroke, void* sink) { Painting::push_svg_paint_server_description(*read, *static_cast<Document*>(context), slot, is_stroke, sink); },
+        .resolve_svg_paint_server = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, bool is_stroke, void* sink) { return Painting::push_svg_paint_server_description(*read, *static_cast<Document*>(context), slot, is_stroke, sink); },
         .require_display_list_recording = [](void* context, bool request_frame) {
             auto& document = *static_cast<Document*>(context);
             if (request_frame)
@@ -9969,10 +9969,16 @@ void Document::rebuild_css_box_clip_path_referrers(Utf16FlyString const& id)
 
 void Document::note_svg_paint_resources_changed()
 {
+    ++m_svg_paint_resource_changes;
     if (!m_layout_node_arena)
         return;
     if (Layout::RustFFI::render_state_note_svg_paint_resources_changed(m_layout_node_arena->host()))
         set_needs_accumulated_visual_contexts_update();
+}
+
+bool Document::svg_paint_resources_are_as_painted_frame_saw_them() const
+{
+    return !m_reads_layout_as_it_flew || m_svg_paint_resource_changes == m_svg_paint_resource_changes_when_layout_flew;
 }
 
 void Document::schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope scope)

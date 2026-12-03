@@ -10,7 +10,9 @@
 use crate::css::css_pixels::CssPixelPoint;
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
-use crate::painting::host::{FfiPaintPreparationHostCallbacks, FfiVisualContextTreeInputs, RootBackgroundSource};
+use crate::painting::host::{
+    FfiPaintPreparationHostCallbacks, FfiSvgPaintResourceResolution, FfiVisualContextTreeInputs, RootBackgroundSource,
+};
 use crate::painting::paint_read::PaintRead;
 use crate::painting::svg_paint_resources::{PublishedSvgFilter, PublishedSvgPaintServer, SvgPaintResourceKind};
 use crate::painting::visual_context::compositor_scroll_table::{
@@ -508,43 +510,57 @@ fn sync_svg_paint_resources(
     let Some(requests) = requests else {
         return Some(false);
     };
+    let mut not_yet = false;
     let resolved = requests
         .into_iter()
-        .map(|request| match request {
+        .filter_map(|request| match request {
             SvgPaintResourceRequest::PaintServer { slot, kind } => {
                 let mut published = PublishedSvgPaintServer::None;
-                callbacks.resolve_svg_paint_server(
+                let resolution = callbacks.resolve_svg_paint_server(
                     main_thread,
                     read,
                     slot,
                     kind == SvgPaintResourceKind::Stroke,
                     &mut published,
                 );
-                ResolvedSvgPaintResource::PaintServer { slot, kind, published }
+                if resolution == FfiSvgPaintResourceResolution::NotYet {
+                    not_yet = true;
+                    return None;
+                }
+                Some(ResolvedSvgPaintResource::PaintServer { slot, kind, published })
             }
             SvgPaintResourceRequest::Filter { slot, kind, urls } => {
                 let mut published = PublishedSvgFilter::default();
                 for url in &urls {
                     let mut candidate = PublishedSvgFilter::default();
-                    let found =
-                        callbacks.resolve_svg_filter(main_thread, read, slot, url.pointer().cast(), &mut candidate);
-                    published = if found {
-                        candidate
-                    } else {
-                        PublishedSvgFilter {
-                            failed: true,
-                            ..Default::default()
+                    match callbacks.resolve_svg_filter(main_thread, read, slot, url.pointer().cast(), &mut candidate) {
+                        FfiSvgPaintResourceResolution::Resolved => {
+                            published = candidate;
+                            if published.failed {
+                                break;
+                            }
                         }
-                    };
-                    if published.failed {
-                        break;
+                        FfiSvgPaintResourceResolution::NotFound => {
+                            published = PublishedSvgFilter {
+                                failed: true,
+                                ..Default::default()
+                            };
+                            break;
+                        }
+                        FfiSvgPaintResourceResolution::NotYet => {
+                            not_yet = true;
+                            return None;
+                        }
                     }
                 }
-                ResolvedSvgPaintResource::Filter { slot, kind, published }
+                Some(ResolvedSvgPaintResource::Filter { slot, kind, published })
             }
         })
         .collect();
     Some(run(read, host, PassEffect::StalesPaintPreparation, |arena| {
+        if not_yet {
+            arena.svg_paint_resources_mut().note_changed();
+        }
         publish_resolved_svg_paint_resources(arena, resolved)
     }))
 }

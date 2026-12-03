@@ -182,7 +182,10 @@ bool Document::let_layout_fly(Layout::RustFFI::FfiFlightBlocker blocker)
     Layout::ForcedReadScope read { *this };
     update_highlight_states_if_needed(read);
     auto inputs = first_layout_round_inputs();
-    return Layout::RustFFI::render_state_let_first_layout_round_fly(m_layout_node_arena->host(), read, &inputs, blocker);
+    if (!Layout::RustFFI::render_state_let_first_layout_round_fly(m_layout_node_arena->host(), read, &inputs, blocker))
+        return false;
+    m_svg_paint_resource_changes_when_layout_flew = m_svg_paint_resource_changes;
+    return true;
 }
 
 bool Document::take_flown_layout_in()

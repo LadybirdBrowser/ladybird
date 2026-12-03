@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<script src="../../Text/input/include.js"></script>
+<script src="../../Text/input/HTML/frame-in-flight/frame-in-flight.js"></script>
+<div id="box" style="width: 100px; height: 20px"></div>
+<svg width="200" height="100">
+    <linearGradient id="gradient"><stop offset="0" stop-color="green"/><stop offset="1" stop-color="green"/></linearGradient>
+    <filter id="filter"><feFlood flood-color="green"/></filter>
+    <rect width="100" height="100" fill="url(#gradient)"/>
+    <rect x="100" width="100" height="100" filter="url(#filter)"/>
+</svg>
+<script>
+    (async () => {
+        await twoFramesLanded();
+        internals.setManualRenderingOpportunities(true);
+        requestAnimationFrame(() => {
+            internals.holdNextFrame("layout");
+            box.style.width = "120px";
+            document.querySelector("#gradient stop").setAttribute("offset", "0.5");
+        });
+        internals.injectRenderingOpportunity(performance.now());
+        while (internals.frameSchedulerState() !== "laying-out")
+            await nextTask();
+        // The gradient and the filter that answer the URLs now come in beside the held layout, which the next
+        // rendering update takes in as it flew, before any style update has styled them.
+        for (const id of ["gradient", "filter"]) {
+            const old = document.getElementById(id);
+            old.replaceWith(old.cloneNode(true));
+        }
+        internals.injectRenderingOpportunity(performance.now());
+        internals.releaseHeldFrame();
+        while (internals.frameSchedulerState() !== "idle")
+            await nextTask();
+        internals.setManualRenderingOpportunities(false);
+        document.documentElement.classList.remove("test-wait");
+    })();
+</script>
+</html>

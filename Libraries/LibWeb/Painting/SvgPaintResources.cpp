@@ -29,33 +29,62 @@ bool svg_filter_fits_primitive_budget(SVG::SVGFilterElement const& filter_elemen
     return true;
 }
 
-bool push_svg_filter_reference(Layout::BegunRead const& read, DOM::Document& document, Compositing::RustFFI::NodeSlotId slot, void const* url_value, void* sink)
+using Layout::RustFFI::FfiSvgPaintResourceResolution;
+
+// FIXME: A style update that stops at MAX_STYLE_UPDATE_PASSES can leave a resource in a hidden subtree without the style
+//        it restores to it, so such a resource waits for a later frame.
+static bool has_style(DOM::Element const& element)
 {
+    return static_cast<bool>(element.computed_style());
+}
+
+FfiSvgPaintResourceResolution push_svg_filter_reference(Layout::BegunRead const& read, DOM::Document& document, Compositing::RustFFI::NodeSlotId slot, void const* url_value, void* sink)
+{
+    // A frame whose layout flew beside the event loop is painted as its style and layout saw the DOM, while the URLs
+    // resolve in the DOM as it is now. So once script has changed an SVG paint resource since, the frame keeps the
+    // resources resolved for it before.
+    if (!document.svg_paint_resources_are_as_painted_frame_saw_them())
+        return FfiSvgPaintResourceResolution::NotYet;
     auto const& layout_node = as<Layout::NodeWithStyle>(*document.layout_node_arena().node_if_live(read, slot));
     auto filter_element = resolve_svg_filter_reference({ .pointer = url_value }, layout_node);
     size_t primitives_used = 0;
     if (!filter_element || !svg_filter_fits_primitive_budget(*filter_element, primitives_used))
-        return false;
+        return FfiSvgPaintResourceResolution::NotFound;
+    for (auto const* primitive = filter_element->first_child_of_type<SVG::SVGElement>(); primitive; primitive = primitive->next_sibling_of_type<SVG::SVGElement>()) {
+        if (!has_style(*primitive))
+            return FfiSvgPaintResourceResolution::NotYet;
+    }
 
     auto dest_size = Gfx::enclosing_int_rect(absolute_rect(layout_node).to_type<float>()).size();
     filter_element->push_primitives(sink, dest_size);
-    return true;
+    return FfiSvgPaintResourceResolution::Resolved;
 }
 
-void push_svg_paint_server_description(Layout::BegunRead const& read, DOM::Document& document, Compositing::RustFFI::NodeSlotId slot, bool is_stroke, void* sink)
+FfiSvgPaintResourceResolution push_svg_paint_server_description(Layout::BegunRead const& read, DOM::Document& document, Compositing::RustFFI::NodeSlotId slot, bool is_stroke, void* sink)
 {
+    if (!document.svg_paint_resources_are_as_painted_frame_saw_them())
+        return FfiSvgPaintResourceResolution::NotYet;
     auto const& layout_node = as<Layout::NodeWithStyle>(*document.layout_node_arena().node_if_live(read, slot));
     auto const* graphics_element = as_if<SVG::SVGGraphicsElement>(layout_node.dom_node());
     if (!graphics_element)
-        return;
+        return FfiSvgPaintResourceResolution::NotFound;
     auto url = is_stroke ? layout_node.stroke_url() : layout_node.fill_url();
     if (!url.has_value())
-        return;
+        return FfiSvgPaintResourceResolution::NotFound;
     auto paint_server_element = graphics_element->resolve_url_to_element(*url);
-    if (auto const* gradient = as_if<SVG::SVGGradientElement>(paint_server_element.ptr()))
+    if (auto const* gradient = as_if<SVG::SVGGradientElement>(paint_server_element.ptr())) {
+        if (!has_style(*gradient))
+            return FfiSvgPaintResourceResolution::NotYet;
         gradient->push_paint_server_description(sink);
-    else if (auto const* pattern = as_if<SVG::SVGPatternElement>(paint_server_element.ptr()))
+        return FfiSvgPaintResourceResolution::Resolved;
+    }
+    if (auto const* pattern = as_if<SVG::SVGPatternElement>(paint_server_element.ptr())) {
+        if (!has_style(*pattern))
+            return FfiSvgPaintResourceResolution::NotYet;
         pattern->push_paint_server_description(sink, layout_node);
+        return FfiSvgPaintResourceResolution::Resolved;
+    }
+    return FfiSvgPaintResourceResolution::NotFound;
 }
 
 }
