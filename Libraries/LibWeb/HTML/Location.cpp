@@ -647,13 +647,10 @@ enum class LocationSteps : u8 {
 };
 
 extern "C" {
-WEB_API extern JSHostClass const* const web_html_location_wrapper_host_class;
 JSCompletion web_html_location_string(JSObject* wrapper, JS::Realm* realm, ReadonlyBytes identifier, u8 check_type, LocationString, FlatPtr* result);
 JSCompletion web_html_location_steps(JSObject* wrapper, JS::Realm* realm, ReadonlyBytes identifier, u8 check_type, LocationSteps, FlatPtr value);
 JSCompletion web_html_location_ancestor_origins(JSObject* wrapper, JS::Realm* realm, ReadonlyBytes identifier, u8 check_type);
 }
-
-JSHostClass const* const web_html_location_wrapper_host_class = &Bindings::location_wrapper_host_class;
 
 // NB: The Location of a wrapper, once the security check that the Rust bindings deferred to the steps passes, if they
 //     did: its identifier is not empty then.

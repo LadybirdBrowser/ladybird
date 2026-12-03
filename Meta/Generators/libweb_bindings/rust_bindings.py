@@ -84,6 +84,8 @@ from Generators.libweb_bindings.rust_types import rust_member_definition_entry_p
 from Generators.libweb_bindings.rust_types import rust_module_path
 from Generators.libweb_bindings.rust_types import rust_parameter_type
 from Generators.libweb_bindings.rust_types import rust_type
+from Generators.libweb_bindings.rust_types import wrapper_host_class_checks_this
+from Generators.libweb_bindings.rust_types import wrapper_host_class_pointer_symbol
 from Generators.libweb_bindings.rust_usage import DefinitionUsage
 from Generators.libweb_bindings.security_checks import SecurityCheckType
 from Generators.libweb_bindings.security_checks import cross_origin_functions
@@ -1270,6 +1272,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         define_value_iterator_properties, entry_point_arguments, implementation_if, implementation_of,
         navigator_compatibility_mode_is, NavigatorCompatibilityMode, SecurityCheckType, prototype_from_new_target, realm_exposes_experimental_member, realm_is_secure_context,
         realm_is_window, set_dictionary_member, set_interface_prototype_object_prototype, this_cpp_object, this_object,
+        this_object_of_host_class,
         to_interface,
     };
     use crate::bindings::async_iterable::{
@@ -3077,6 +3080,27 @@ def write_rust_members_of_cpp_interface_with_handles(
         let (location, realm) = this_location(vm, identifier, check_type, SecurityCheck::Deferred)?;
         Ok((location, CallContext::new(vm, realm)))
     }
+"""
+    elif wrapper_host_class_checks_this(interface, context):
+        symbol = wrapper_host_class_pointer_symbol(interface)
+        this_implementation = f"""    unsafe extern "C" {{
+        /// The host class of the wrappers of the interface, which lives for as long as the program runs.
+        static {symbol}: *const JSHostClass;
+    }}
+
+    /// The wrapper of the object that an attribute or an operation runs on, and the context it runs in.
+    #[inline(always)]
+    fn this_implementation<'vm>(
+        vm: &'vm Vm,
+        identifier: &str,
+        check_type: SecurityCheckType,
+    ) -> ThrowCompletionOr<(CppInterface, CallContext<'vm>)> {{
+        // SAFETY: LibWeb defines the host class, which lives for as long as the program runs.
+        let host_class = unsafe {{ &*{symbol} }};
+        let (object, realm) = this_object_of_host_class(vm, host_class, "{interface.namespaced_name}", identifier, check_type)?;
+        // SAFETY: Only a wrapper of an object of the interface has the host class.
+        Ok((unsafe {{ CppInterface::from_wrapper(object) }}, CallContext::new(vm, realm)))
+    }}
 """
     elif node_class is None:
         this_implementation = f"""    /// The wrapper of the object that an attribute or an operation runs on, and the context it runs in.
