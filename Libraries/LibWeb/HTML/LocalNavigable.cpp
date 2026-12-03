@@ -2734,14 +2734,12 @@ void LocalNavigable::reload(Optional<StorageSerializationRecord> navigation_api_
     // 1. If navigationAPIState is not null, then set navigable's active session history entry's navigation API state
     //    to navigationAPIState.
     if (navigation_api_state.has_value())
-        active_session_history_entry()->set_navigation_api_state(navigation_api_state.release_value());
+        active_session_history_entry()->set_navigation_api_state(*navigation_api_state);
 
     // 2. Set navigable's active session history entry's document state's reload pending to true.
+    // NB: The UI process does both steps for its copy of the entry as it receives the reload.
     auto reloading_entry = active_session_history_entry();
     reloading_entry->document_state()->set_reload_pending(true);
-
-    page().client().page_did_set_session_history_entry_document_state_reload_pending(
-        id(), reloading_entry->navigation_api_key(), true);
 
     // 3. Let traversable be navigable's traversable navigable.
     // 4. Append the following session history traversal steps to traversable:
@@ -2749,6 +2747,8 @@ void LocalNavigable::reload(Optional<StorageSerializationRecord> navigation_api_
     page().history_executor().request_history_operation(
         ReloadHistoryOperationParameters {
             .navigable_id = id(),
+            .entry = session_history_entry_identity(*reloading_entry),
+            .navigation_api_state = move(navigation_api_state),
             .user_involvement = user_involvement,
         },
         {

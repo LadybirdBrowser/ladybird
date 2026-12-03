@@ -38,6 +38,8 @@ struct FinalizeCrossDocumentNavigationHistoryOperationParameters {
 
 struct ReloadHistoryOperationParameters {
     HTML::CrossProcessId navigable_id;
+    HTML::SessionHistoryEntryIdentity entry;
+    Optional<HTML::StorageSerializationRecord> navigation_api_state;
     HTML::UserNavigationInvolvement user_involvement;
 };
 

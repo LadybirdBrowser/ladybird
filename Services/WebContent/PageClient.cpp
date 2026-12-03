@@ -2077,11 +2077,6 @@ void PageClient::page_did_update_session_history_entry_document_state_navigable_
     client().async_did_update_session_history_entry_document_state_navigable_target_name(m_id, navigable_id, entry_identity, navigable_target_name);
 }
 
-void PageClient::page_did_set_session_history_entry_document_state_reload_pending(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_api_key, bool reload_pending)
-{
-    client().async_did_set_session_history_entry_document_state_reload_pending(m_id, navigable_id, navigation_api_key, reload_pending);
-}
-
 void PageClient::page_did_request_set_system_focus(bool has_system_focus)
 {
     // Synchronous, so that the UI process has the new focus before input the test sends next over the test connection.

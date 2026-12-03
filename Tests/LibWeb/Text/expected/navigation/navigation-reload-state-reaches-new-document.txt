@@ -1,0 +1,2 @@
+State before the reload: undefined
+State after the reload: reloaded
