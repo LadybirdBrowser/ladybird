@@ -37,6 +37,7 @@ members = [
     "Libraries/LibXML/Rust",
     "Libraries/RustAllocator",
     "Services/Compositor/Rust",
+    "Services/RequestServer/Rust",
     "Services/WebRTCClient",
     "Tests/LibGC/RustAPI",
     "Tests/LibIPC/RustEchoServer",

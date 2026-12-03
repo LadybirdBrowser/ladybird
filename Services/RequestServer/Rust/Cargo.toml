@@ -1,0 +1,29 @@
+# Copyright (c) 2026-present, the Ladybird developers.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "requestserver_service"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+ak = { path = "../../../AK/Rust" }
+ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = true }
+libhttp_rust = { path = "../../../Libraries/LibHTTP/Rust" }
+libc = "0.2"
+libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
+liburl_rust = { path = "../../../Libraries/LibURL/Rust" }
+rustc-demangle = "0.1"
+tokio = { version = "1", features = ["rt", "sync", "time", "net"] }
+
+[features]
+default = []
+allocator = ["dep:ladybird_allocator"]
+
+[lints]
+workspace = true
