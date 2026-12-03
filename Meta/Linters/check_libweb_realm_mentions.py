@@ -109,8 +109,8 @@ ALLOWED_REALM_MENTIONS = {
         "Rust TimeEvent creates it in a given realm",
     ),
     "ServiceWorker": (
-        6,
-        41,
+        3,
+        16,
         "service worker jobs, caches, and container promises still materialize results in selected realms",
     ),
     "StorageAPI": (2, 3, "the C++ glue of the Rust StorageManager creates one in a realm"),

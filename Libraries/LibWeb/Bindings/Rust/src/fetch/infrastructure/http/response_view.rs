@@ -69,6 +69,14 @@ impl CppResponseView {
         Self(CppCell::from_lent(response))
     }
 
+    /// # Safety
+    ///
+    /// `response` must be a live response view.
+    pub(crate) unsafe fn from_raw(response: *mut c_void) -> Self {
+        // SAFETY: The caller passes a live response view.
+        Self(unsafe { CppCell::from_raw(response) })
+    }
+
     pub(crate) fn as_ptr(&self) -> *mut c_void {
         self.0.as_ptr()
     }

@@ -1,5 +1,5 @@
 // https://w3c.github.io/ServiceWorker/#cache-interface
-[SecureContext, Exposed=(Window,Worker)]
+[SecureContext, Exposed=(Window,Worker), ImplementedIn=Rust]
 interface Cache {
     [NewObject, CreatesPromise] Promise<(Response or undefined)> match(RequestInfo request, optional CacheQueryOptions options = {});
     [NewObject, CreatesPromise] Promise<FrozenArray<Response>> matchAll(optional RequestInfo request, optional CacheQueryOptions options = {});

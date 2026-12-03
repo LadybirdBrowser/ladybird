@@ -17,6 +17,7 @@ pub(crate) mod body_init;
 )]
 pub(crate) mod headers;
 pub(crate) mod infrastructure;
+pub(crate) mod request;
 
 use core::ffi::c_void;
 

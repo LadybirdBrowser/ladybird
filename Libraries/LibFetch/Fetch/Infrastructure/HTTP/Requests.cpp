@@ -20,6 +20,7 @@ extern "C" {
 FETCH_API bool web_fetch_request_done(Request*);
 FETCH_API void web_fetch_request_set_header(Request*, ReadonlyBytes name, ReadonlyBytes value);
 FETCH_API void web_fetch_request_delete_header(Request*, ReadonlyBytes name);
+FETCH_API void web_fetch_request_ref(Request*);
 FETCH_API void web_fetch_request_unref(Request*);
 }
 
@@ -660,6 +661,11 @@ void web_fetch_request_set_header(Request* request, ReadonlyBytes name, Readonly
 void web_fetch_request_delete_header(Request* request, ReadonlyBytes name)
 {
     request->header_list()->delete_(StringView { name });
+}
+
+void web_fetch_request_ref(Request* request)
+{
+    request->ref();
 }
 
 void web_fetch_request_unref(Request* request)
