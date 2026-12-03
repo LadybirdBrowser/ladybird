@@ -10,7 +10,7 @@
 #include <AK/HashTable.h>
 #include <AK/StringUtils.h>
 #include <LibHTTP/HeaderList.h>
-#include <LibHTTP/RustFFI.h>
+#include <LibHTTP/RustInterop.h>
 
 namespace HTTP {
 
@@ -183,16 +183,6 @@ void HeaderList::combine(Header header)
     else {
         append(move(header));
     }
-}
-
-// The headers as the crate borrows them, which are only valid while the header list is not changed.
-static Vector<FFI::FfiHeader, 32> lend_to_ffi(Vector<Header> const& headers)
-{
-    Vector<FFI::FfiHeader, 32> lent_headers;
-    lent_headers.ensure_capacity(headers.size());
-    for (auto const& header : headers)
-        lent_headers.unchecked_append({ header.name.bytes(), header.value.bytes() });
-    return lent_headers;
 }
 
 static void append_byte_string_from_ffi(void* ctx, ReadonlyBytes bytes)

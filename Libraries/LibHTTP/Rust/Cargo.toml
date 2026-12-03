@@ -9,13 +9,19 @@ crate-type = ["rlib", "staticlib"]
 [dependencies]
 ak = { path = "../../../AK/Rust" }
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
+libcrypto_rust = { path = "../../LibCrypto/Rust", optional = true }
 rustc-demangle = { version = "0.1", optional = true }
 
 [features]
 default = []
 allocator = ["dep:ladybird_allocator"]
 # The extern "C" interface of the crate, for LibHTTP's copy of it alone.
-cpp = ["dep:rustc-demangle"]
+cpp = ["dep:rustc-demangle", "disk-cache-keys"]
+# The digests that key the disk cache. They call OpenSSL through libcrypto_rust, which leaves linking it to its users.
+disk-cache-keys = ["dep:libcrypto_rust"]
+
+[dev-dependencies]
+libcrypto_rust = { path = "../../LibCrypto/Rust", features = ["link-openssl"] }
 
 [build-dependencies]
 cbindgen = "0.29"

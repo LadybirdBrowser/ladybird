@@ -1979,6 +1979,7 @@ dependencies = [
  "ak",
  "cbindgen",
  "ladybird_allocator",
+ "libcrypto_rust",
  "rustc-demangle",
 ]
 

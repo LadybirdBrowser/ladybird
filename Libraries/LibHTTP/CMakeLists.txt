@@ -27,6 +27,8 @@ compile_ipc(Cookie/Cookie.ipc Cookie/CookieCodecs.h)
 
 # LibHTTP's copy of the crate gives C++ an interface to it.
 import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libhttp_rust FEATURES allocator cpp FFI_HEADER RustFFI.h)
+# The crate calls OpenSSL through libcrypto_rust, which leaves linking it to its users.
+target_link_libraries(libhttp_rust INTERFACE OpenSSL::Crypto)
 
 ladybird_lib(LibHTTP http)
 target_link_libraries(LibHTTP PRIVATE LibCore LibCrypto LibDatabase LibFileSystem LibIPC LibRegex LibTextCodec LibUnicode LibURL libhttp_rust)
@@ -37,5 +39,5 @@ if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
     target_link_options(LibHTTP PRIVATE LINKER:--exclude-libs=liblibhttp_rust.a)
 endif()
 get_target_property(_libhttp_rust_lib libhttp_rust IMPORTED_LOCATION)
-set_property(SOURCE Cookie/Cookie.cpp Cookie/ParsedCookie.cpp Header.cpp HeaderList.cpp HTTP.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libhttp_rust_lib})
+set_property(SOURCE Cache/Utilities.cpp Cookie/Cookie.cpp Cookie/ParsedCookie.cpp Header.cpp HeaderList.cpp HTTP.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libhttp_rust_lib})
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libhttp_rust)
