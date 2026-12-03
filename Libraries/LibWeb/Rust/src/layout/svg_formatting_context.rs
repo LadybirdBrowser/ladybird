@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::layout::used_transform;
-use crate::svg::marker::{MarkerVertex, line_direction};
+use crate::svg::marker::{MarkerVertex, SegmentDirection, line_direction, orient_subpath};
 use libgfx_rust::{FloatPoint, FloatRect, FloatSize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1776,11 +1776,17 @@ impl SvgShapeGeometry {
                     .map(|point| MarkerVertex::unoriented(FloatPoint { x: point.x, y: point.y }))
                     .collect();
 
-                if attributes.geometry_kind == SVG_GEOMETRY_KIND_POLYGON {
+                let closed = attributes.geometry_kind == SVG_GEOMETRY_KIND_POLYGON;
+                if closed {
                     // NB: The polygon's implicit closepath adds an endpoint at the first listed point.
                     //     That vertex takes marker-end, leaving the subsequent listed points as middle vertices.
                     vertices.push(vertices[0]);
                 }
+                let segment_directions: Vec<_> = vertices
+                    .array_windows()
+                    .map(|[start, end]| line_direction(start.point, end.point).map(SegmentDirection::uniform))
+                    .collect();
+                orient_subpath(&mut vertices, &segment_directions, closed);
 
                 vertices
             }
