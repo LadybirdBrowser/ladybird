@@ -427,7 +427,7 @@ mod tests {
     #[test]
     fn cache() {
         let mut cache = AlternativeServiceCache::default();
-        let mut update = |cache: &mut AlternativeServiceCache, value: &str, now| {
+        let update = |cache: &mut AlternativeServiceCache, value: &str, now| {
             cache.update(false, "example.com", 443, value.as_bytes(), now, Duration::ZERO);
         };
 
