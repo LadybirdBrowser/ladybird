@@ -290,7 +290,7 @@ struct EventLoopProcess {
     OwnHandle process;
     pid_t pid;
     ULONG_PTR completion_key;
-    Function<void(pid_t)> exit_handler;
+    Function<void(pid_t, Optional<int> exit_code)> exit_handler;
     // Queued to the completion port of the thread that registered the process, once the process has exited.
     OwnHandle wait_packet;
 };
@@ -466,7 +466,10 @@ static void handle_process_exit(OVERLAPPED_ENTRY const& entry)
     // were dequeued into this very batch and are not yet re-associated, which would fail the packet cancellation (and
     // leave dangling pointers in the batch).
     deferred_invoke([process = owned_process.release_value(), process_id] {
-        process->exit_handler(process_id);
+        Optional<int> exit_code;
+        if (DWORD code = 0; GetExitCodeProcess(process->process.handle, &code))
+            exit_code = static_cast<int>(code);
+        process->exit_handler(process_id, exit_code);
     });
 }
 
@@ -995,7 +998,7 @@ void EventLoopManagerWindows::unregister_signal(int handler_id)
     }
 }
 
-void EventLoopManagerWindows::register_process(pid_t pid, ESCAPING Function<void(pid_t)> exit_handler)
+void EventLoopManagerWindows::register_process(pid_t pid, ESCAPING Function<void(pid_t, Optional<int> exit_code)> exit_handler)
 {
     auto* thread_data = ThreadData::the();
     VERIFY(thread_data);
@@ -1004,10 +1007,10 @@ void EventLoopManagerWindows::register_process(pid_t pid, ESCAPING Function<void
         if (processes.contains(pid))
             return;
 
-        // NB: Waiting for a process takes no more than the right to wait for it. A job would tell of its exit as well, but
-        //     a process can only be put in a second job if neither job limits what it may do with windows, and the
-        //     sandbox of a helper is a job that does.
-        HANDLE process_handle = OpenProcess(SYNCHRONIZE, FALSE, pid);
+        // NB: Waiting for a process and reading its exit code take no more than the rights to do so. A job would tell of
+        //     its exit as well, but a process can only be put in a second job if neither job limits what it may do with
+        //     windows, and the sandbox of a helper is a job that does.
+        HANDLE process_handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
         VERIFY(process_handle);
 
         auto process_data = make<EventLoopProcess>();

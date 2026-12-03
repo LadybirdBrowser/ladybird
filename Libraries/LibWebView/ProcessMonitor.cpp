@@ -49,9 +49,9 @@ void ProcessMonitor::add_process(pid_t pid)
         return;
 
 #if defined(AK_OS_WINDOWS)
-    Core::EventLoop::register_process(pid, [this](pid_t pid) {
+    Core::EventLoop::register_process(pid, [this](pid_t pid, Optional<int> exit_code) {
         m_monitored_processes.remove(pid);
-        m_on_process_exit(pid, {});
+        m_on_process_exit(pid, exit_code);
     });
 #endif
 }

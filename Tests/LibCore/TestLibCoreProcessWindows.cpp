@@ -90,8 +90,10 @@ TEST_CASE(registered_process_reports_its_exit)
     auto pid = process.pid();
 
     Optional<pid_t> exited_pid;
-    Core::EventLoop::register_process(pid, [&](pid_t exited) {
+    Optional<int> reported_exit_code;
+    Core::EventLoop::register_process(pid, [&](pid_t exited, Optional<int> exit_code) {
         exited_pid = exited;
+        reported_exit_code = exit_code;
         event_loop.quit(0);
     });
     auto timeout = Core::Timer::create_single_shot(AK::Duration::from_seconds(30), [&] { event_loop.quit(1); });
@@ -99,6 +101,7 @@ TEST_CASE(registered_process_reports_its_exit)
 
     EXPECT_EQ(event_loop.exec(), 0);
     EXPECT(exited_pid.has_value() && *exited_pid == pid);
+    EXPECT_EQ(reported_exit_code, 3);
     EXPECT_EQ(MUST(process.wait_for_termination()), 3);
 }
 
@@ -111,7 +114,7 @@ TEST_CASE(registered_process_that_has_already_exited_reports_its_exit)
     EXPECT_EQ(MUST(process.wait_for_termination()), 0);
 
     bool exited = false;
-    Core::EventLoop::register_process(pid, [&](pid_t) {
+    Core::EventLoop::register_process(pid, [&](pid_t, Optional<int>) {
         exited = true;
         event_loop.quit(0);
     });
@@ -130,7 +133,7 @@ TEST_CASE(unregistered_process_does_not_report_its_exit)
     auto pid = process.pid();
 
     bool exited = false;
-    Core::EventLoop::register_process(pid, [&](pid_t) { exited = true; });
+    Core::EventLoop::register_process(pid, [&](pid_t, Optional<int>) { exited = true; });
     Core::EventLoop::unregister_process(pid);
     EXPECT_EQ(MUST(process.wait_for_termination()), 0);
 
