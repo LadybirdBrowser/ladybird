@@ -38,8 +38,9 @@ use crate::dns::{DnsSettings, Resolver};
 use crate::ipc_types::{
     HTTP_Cookie_IncludeCredentials, HTTP_Cookie_PartitionContext, HTTP_Header, HTTP_Proxy, HTTP_ProxyType,
     IPC_TransportHandle, RequestServer_IsPrivate, RequestServer_RequestType, RequestServer_SiteBinding,
-    Requests_CacheAccessBucket, Requests_CacheSizes, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL,
-    UnixDateTime, request_client, request_server, request_server_control, request_server_control_client,
+    Requests_CacheAccessBucket, Requests_CacheSizes, Requests_ExportedRequest, Requests_NetworkError,
+    Requests_RequestTimingInfo, URL_URL, UnixDateTime, request_client, request_server, request_server_control,
+    request_server_control_client,
 };
 use crate::request::{FetchParameters, Request, RequestRef, TransferLeaseKey, build_curl_resolve_list};
 use crate::resource_substitution::ResourceSubstitutionMap;
@@ -659,12 +660,39 @@ impl Server {
                     success: request.is_some(),
                 });
             }
-            Message::ExportRequest(_) => {
+            Message::ExportRequest(message) => {
+                let exported_request = self.export_request(&client, message.request_id);
+                client.post(ExportRequestResponse { exported_request });
+            }
+            Message::ImportRequest(message) => {
                 if client.site_binding != RequestServer_SiteBinding::Unrestricted {
-                    client.did_misbehave("export of a request by a bound client");
+                    client.did_misbehave("import of a request by a bound client");
+                    return;
                 }
-                // FIXME: Export the request.
-                client.post(ExportRequestResponse { exported_request: None });
+                let request_id = message.request_id;
+                if self.is_live_request_id(&client, request_id) {
+                    client.did_misbehave("reused live request ID");
+                    return;
+                }
+                let Some(url) = parse_url(&message.exported_request.url) else {
+                    client.did_misbehave("import of a request with an invalid URL");
+                    return;
+                };
+
+                let transfer_lease = message.create_transfer_lease.then_some((client.id, request_id));
+                if let Some(transfer_lease) = transfer_lease {
+                    self.transfer_leases.borrow_mut().insert(
+                        transfer_lease,
+                        TransferLease {
+                            owner: client.clone(),
+                            request_id,
+                            adopter_client_id: None,
+                        },
+                    );
+                }
+
+                let request = Request::import(self, &client, request_id, url, message.exported_request, transfer_lease);
+                client.requests.borrow_mut().insert(request_id, request);
             }
             Message::EnsureConnection(request) => {
                 if self.is_live_request_id(&client, request.request_id) {
@@ -911,6 +939,33 @@ impl Server {
         if is_kept {
             client.requests.borrow_mut().insert(request_id, request);
         }
+    }
+
+    fn export_request(&self, client: &Rc<Client>, request_id: u64) -> Option<Requests_ExportedRequest> {
+        if client.site_binding != RequestServer_SiteBinding::Unrestricted {
+            client.did_misbehave("export of a request by a bound client");
+            return None;
+        }
+
+        let request = client.requests.borrow().get(&request_id).cloned()?;
+        let mut request = request.borrow_mut();
+
+        let transfer_lease = request.transfer_lease();
+        let exported = request
+            .export_response()
+            .inspect_err(|error| ak::warnln!("RequestServer: Failed to export request {request_id}: {error}"))
+            .ok()?;
+
+        if let Some(transfer_lease) = transfer_lease {
+            self.transfer_leases.borrow_mut().remove(&transfer_lease);
+        }
+
+        // A finished transfer has nothing left to do here once its outcome is on its way.
+        if request.is_complete() {
+            client.remove_completed_request_later(request_id, request.kind());
+        }
+
+        Some(exported)
     }
 
     fn start_request(self: &Rc<Self>, client: &Rc<Client>, request: request_server::messages::StartRequest) {

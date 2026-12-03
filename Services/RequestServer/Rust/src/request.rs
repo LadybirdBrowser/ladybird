@@ -30,7 +30,7 @@ use libhttp_rust::http::normalize_header_value;
 use libhttp_rust::proxy::Proxy;
 use libhttp_rust::status::reason_phrase_for_code;
 use libhttp_rust::time::{Duration as HttpDuration, UnixDateTime as HttpTime};
-use libipc_rust::wire::{ByteString, File, Utf8String};
+use libipc_rust::wire::{ByteString, Decoder, Encoder, File, Utf8String};
 use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, HostKind};
 use tokio::io::Interest;
@@ -47,7 +47,7 @@ use crate::ipc_types::{
     AK_Duration, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_ParsedCookie, HTTP_Cookie_PartitionContext,
     HTTP_Cookie_SameSite, HTTP_Cookie_SameSiteContext, HTTP_HSTS_ParsedHSTSPolicy, HTTP_Header,
     HTTP_NetworkIsolationKey, RequestServer_CacheLevel, Requests_ALPNHttpVersion, Requests_CacheState,
-    Requests_NetworkError, Requests_RequestTimingInfo, URL_URL, UnixDateTime, request_client,
+    Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL, UnixDateTime, request_client,
     request_server_control_client,
 };
 use crate::server::{Server, Transfer};
@@ -90,6 +90,8 @@ enum State {
     WaitForCache,
     /// Fail a request that only wants a cached response, of which there is none.
     FailedCacheOnly,
+    /// Read a response that another RequestServer is streaming to this one.
+    ReadImported,
     /// Serve content from a local file substitution.
     ServeSubstitution,
     /// Wait for an intermediate certificate that the server left out of its chain to be fetched.
@@ -194,6 +196,118 @@ fn disk_cache_partition(key: &HTTP_NetworkIsolationKey) -> Option<Vec<u16>> {
     Some(partition)
 }
 
+/// How a transfer that was exported ended, as its status socket tells the RequestServer that imported it.
+struct ExportedRequestResult {
+    timing_info: Requests_RequestTimingInfo,
+    network_error: Option<Requests_NetworkError>,
+}
+
+impl ExportedRequestResult {
+    fn to_bytes(&self) -> Vec<u8> {
+        let mut encoder = Encoder::new();
+        // NB: Nothing of what is encoded here can fail to encode.
+        let _ = encoder.encode(&self.timing_info);
+        let _ = encoder.encode(&self.network_error);
+        encoder.finish().0
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let mut decoder = Decoder::new(bytes, std::iter::empty());
+        Some(Self {
+            timing_info: decoder.decode().ok()?,
+            network_error: decoder.decode().ok()?,
+        })
+    }
+}
+
+/// The side of an exported response that stays behind, in the RequestServer that fetches it.
+struct Export {
+    /// Where the outcome of the transfer goes, until it has been written.
+    status: Option<OwnedFd>,
+    /// Waits for the RequestServer that imported the response to go away.
+    watcher: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Export {
+    fn close(&mut self) {
+        // NB: The watcher has a descriptor of its own for the socket, which closes with it.
+        if let Some(watcher) = self.watcher.take() {
+            watcher.abort();
+        }
+        self.status = None;
+    }
+}
+
+impl Drop for Export {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+/// The side of an exported response that arrives in the RequestServer of the site that navigates to it.
+struct Import {
+    body_reader: Option<tokio::task::JoinHandle<()>>,
+    status_reader: Option<tokio::task::JoinHandle<()>>,
+    body_ended: bool,
+    may_rely_on_certificate_exception: bool,
+    status_bytes: Vec<u8>,
+    timing_info: Option<Requests_RequestTimingInfo>,
+    network_error: Option<Requests_NetworkError>,
+}
+
+impl Drop for Import {
+    fn drop(&mut self) {
+        for reader in [self.body_reader.take(), self.status_reader.take()]
+            .into_iter()
+            .flatten()
+        {
+            reader.abort();
+        }
+    }
+}
+
+/// What reading from a socket without blocking came to.
+enum Received {
+    Bytes(usize),
+    WouldBlock,
+    Closed,
+}
+
+fn receive_without_blocking(socket: &impl AsRawFd, buffer: &mut [u8]) -> Received {
+    // SAFETY: This reads at most as many bytes as the buffer holds from a socket that the caller keeps open.
+    let received = unsafe { libc::recv(socket.as_raw_fd(), buffer.as_mut_ptr().cast(), buffer.len(), 0) };
+    match usize::try_from(received) {
+        Ok(0) => Received::Closed,
+        Ok(byte_count) => Received::Bytes(byte_count),
+        Err(_) if std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock => Received::WouldBlock,
+        Err(_) => Received::Closed,
+    }
+}
+
+/// Calls `on_readable` with the request each time the socket has something to read, for as long as it returns true.
+async fn watch_socket_for_request(
+    request: Weak<RefCell<Request>>,
+    socket: OwnedFd,
+    on_readable: fn(&mut Request, &OwnedFd) -> bool,
+) {
+    // SAFETY: The task owns the descriptor that it registers.
+    let Ok(socket) = (unsafe { AsyncFd::register_with_interest(socket, Interest::READABLE) }) else {
+        return;
+    };
+    loop {
+        let Ok(mut guard) = socket.ready(Interest::READABLE).await else {
+            return;
+        };
+        let Some(request) = request.upgrade() else {
+            return;
+        };
+        if !on_readable(&mut request.borrow_mut(), socket.get_ref()) {
+            return;
+        }
+        guard.clear_ready();
+    }
+}
+
 struct RequestPipe {
     reader: OwnedFd,
     writer: OwnedFd,
@@ -284,6 +398,9 @@ pub struct Request {
     /// The file that holds the body of a response that was read from the cache, which the client reads it from.
     transferred_body_file: Option<CacheEntryBodyFile>,
     request_start_time: HttpTime,
+
+    export: Option<Export>,
+    import: Option<Import>,
 
     easy: *mut CURL,
     easy_is_in_multi: bool,
@@ -659,6 +776,8 @@ impl Request {
                 started_waiting_for_cache_at: None,
                 transferred_body_file: None,
                 request_start_time: HttpTime::now(),
+                export: None,
+                import: None,
                 easy: std::ptr::null_mut(),
                 easy_is_in_multi: false,
                 string_lists: Vec::new(),
@@ -717,6 +836,315 @@ impl Request {
         let request = Self::new(server, client, RequestType::BackgroundRevalidation, parameters);
         request.borrow_mut().process();
         request
+    }
+
+    /// Starts a request that hands a client the response that another RequestServer is fetching.
+    pub fn import(
+        server: &Rc<Server>,
+        client: &Rc<Client>,
+        request_id: u64,
+        url: Url,
+        exported: Requests_ExportedRequest,
+        transfer_lease: Option<TransferLeaseKey>,
+    ) -> RequestRef {
+        let parameters = FetchParameters {
+            request_id,
+            url,
+            wire_url: exported.url,
+            method: exported.method.0,
+            request_headers: exported
+                .request_headers
+                .into_iter()
+                .map(|header| Header::new(header.name.0, header.value.0))
+                .collect::<Vec<_>>()
+                .into(),
+            request_body: Vec::new(),
+            cache_mode: CacheMode::Default,
+            network_isolation_key: exported.network_isolation_key,
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            same_site_context: HTTP_Cookie_SameSiteContext {
+                status: crate::ipc_types::HTTP_Cookie_SameSiteStatus::CrossSite,
+                is_top_level_navigation: false,
+                is_safe_method: false,
+            },
+            transfer_lease,
+            address_selection_hint: None,
+            notify_on_cache_miss: false,
+        };
+        let request = Self::new(server, client, RequestType::Imported, parameters);
+        {
+            let mut request = request.borrow_mut();
+            request.request_start_time = exported.request_start_time.0;
+            request.status_code = exported.status_code;
+            request.reason_phrase = exported
+                .reason_phrase
+                .and_then(|reason_phrase| reason_phrase.into_string().ok());
+            request.response_headers = exported
+                .response_headers
+                .into_iter()
+                .map(|header| Header::new(header.name.0, header.value.0))
+                .collect::<Vec<_>>()
+                .into();
+            request.import = Some(Import {
+                body_reader: None,
+                status_reader: None,
+                body_ended: false,
+                may_rely_on_certificate_exception: exported.may_rely_on_certificate_exception,
+                status_bytes: Vec::new(),
+                timing_info: None,
+                network_error: None,
+            });
+            request.state = State::ReadImported;
+            request.handle_read_imported_state(exported.body.0, exported.status.0);
+        }
+        request
+    }
+
+    /// Hands the response over to the RequestServer of the site that navigates to it, which streams the rest of it
+    /// from this one.
+    pub fn export_response(&mut self) -> Result<Requests_ExportedRequest, &'static str> {
+        if self.kind != RequestType::Fetch || self.export.is_some() {
+            return Err("Only a fetched response can be exported");
+        }
+        let Some(pipe) = self
+            .client_request_pipe
+            .as_ref()
+            .filter(|_| self.sent_response_headers_to_client)
+        else {
+            return Err("The response head has not arrived yet");
+        };
+
+        let status_sockets = RequestPipe::create().map_err(|_| "Failed to create the status sockets")?;
+        let body = pipe
+            .reader
+            .try_clone()
+            .map_err(|_| "Failed to duplicate the request pipe")?;
+        let watched_status = status_sockets
+            .reader
+            .try_clone()
+            .map_err(|_| "Failed to duplicate the status socket")?;
+
+        let watcher = tokio::task::spawn_local(watch_socket_for_request(
+            self.this.clone(),
+            watched_status,
+            Request::importer_went_away,
+        ));
+        self.export = Some(Export {
+            status: Some(status_sockets.reader),
+            watcher: Some(watcher),
+        });
+
+        let to_wire_headers = |headers: &HeaderList| {
+            headers
+                .headers()
+                .iter()
+                .map(|header| HTTP_Header {
+                    name: ByteString(header.name.clone()),
+                    value: ByteString(header.value.clone()),
+                })
+                .collect()
+        };
+        let exported = Requests_ExportedRequest {
+            network_isolation_key: self.network_isolation_key.clone(),
+            url: self.wire_url.clone(),
+            method: ByteString(self.method.clone()),
+            request_headers: to_wire_headers(&self.request_headers),
+            request_start_time: UnixDateTime(self.request_start_time),
+            status_code: self.status_code,
+            reason_phrase: self.reason_phrase.clone().map(Utf8String::from),
+            response_headers: to_wire_headers(&self.response_headers),
+            may_rely_on_certificate_exception: self.may_rely_on_certificate_exception(),
+            body: File(body),
+            status: File(status_sockets.writer),
+        };
+
+        self.release_transfer_lease();
+        self.client.post(request_client::messages::RequestTransferred {
+            request_id: self.request_id,
+        });
+
+        // A transfer that is already over has its whole body in the pipe.
+        if self.is_complete() {
+            self.write_export_result();
+        }
+
+        Ok(exported)
+    }
+
+    fn write_export_result(&mut self) {
+        let Some(status) = self.export.as_mut().and_then(|export| export.status.take()) else {
+            return;
+        };
+
+        let result = ExportedRequestResult {
+            timing_info: self.acquire_timing_info(),
+            network_error: self.network_error,
+        }
+        .to_bytes();
+        // SAFETY: This sends the bytes of the result to a socket that the request owns.
+        unsafe {
+            libc::send(
+                status.as_raw_fd(),
+                result.as_ptr().cast(),
+                result.len(),
+                libc::MSG_NOSIGNAL,
+            )
+        };
+
+        if let Some(export) = &mut self.export {
+            export.close();
+        }
+    }
+
+    /// The importing RequestServer closes its end of the status socket when it has no more use for the response.
+    fn importer_went_away(&mut self, status: &OwnedFd) -> bool {
+        let mut byte = [0];
+        if !matches!(receive_without_blocking(status, &mut byte), Received::Closed) {
+            return true;
+        }
+
+        if let Some(export) = &mut self.export {
+            export.close();
+        }
+        if self.is_complete() {
+            return false;
+        }
+
+        self.free_curl_structs();
+        self.fail_with(Requests_NetworkError::Unknown);
+        false
+    }
+
+    fn handle_read_imported_state(&mut self, body: OwnedFd, status: OwnedFd) {
+        if self.inform_client_request_started().is_err() {
+            return;
+        }
+
+        self.cache_status = CacheStatus::NotCached;
+        if let (Some(disk_cache), Some(partition)) = (self.disk_cache.clone(), self.disk_cache_partition.clone()) {
+            let cache_handle: Rc<dyn CacheRequest> = self.cache_handle.clone();
+            let cache_entry_writer = disk_cache.create_entry(
+                &cache_handle,
+                &partition,
+                &self.cache_url(),
+                &self.method,
+                &self.request_headers,
+                self.request_start_time,
+            );
+            if let Ok(Some(cache_entry_writer)) = cache_entry_writer {
+                self.cache_entry_writer = Some(cache_entry_writer);
+                self.cache_status = CacheStatus::Unknown;
+            }
+        }
+
+        self.transfer_headers_to_client_if_needed();
+
+        for socket in [&body, &status] {
+            // SAFETY: This only changes the flags of a socket that the request owns.
+            unsafe {
+                let flags = libc::fcntl(socket.as_raw_fd(), libc::F_GETFL);
+                libc::fcntl(socket.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK);
+            }
+        }
+
+        let body_reader = tokio::task::spawn_local(watch_socket_for_request(
+            self.this.clone(),
+            body,
+            Request::read_imported_body,
+        ));
+        let status_reader = tokio::task::spawn_local(watch_socket_for_request(
+            self.this.clone(),
+            status,
+            Request::read_imported_status,
+        ));
+        if let Some(import) = &mut self.import {
+            import.body_reader = Some(body_reader);
+            import.status_reader = Some(status_reader);
+        }
+    }
+
+    fn read_imported_body(&mut self, body: &OwnedFd) -> bool {
+        let mut buffer = vec![0; 64 * 1024];
+        loop {
+            let byte_count = match receive_without_blocking(body, &mut buffer) {
+                Received::Bytes(byte_count) => byte_count,
+                Received::WouldBlock => return true,
+                Received::Closed => {
+                    if let Some(import) = &mut self.import {
+                        import.body_ended = true;
+                        // NB: The reader is whoever called, and ends on its own.
+                        drop(import.body_reader.take());
+                    }
+                    self.complete_import_if_finished();
+                    return false;
+                }
+            };
+
+            self.mark_activity();
+            let bytes = &buffer[..byte_count];
+            self.write_to_disk_cache(bytes);
+            self.keep_response_body_prefix(bytes);
+            self.response_buffer.extend(bytes);
+
+            if let Err(error) = self.write_queued_bytes_without_blocking() {
+                ak::warnln!(
+                    "Request::read_imported_body: Aborting request because error occurred whilst writing data to the client: {error}"
+                );
+                self.fail_with(Requests_NetworkError::Unknown);
+                return false;
+            }
+        }
+    }
+
+    fn read_imported_status(&mut self, status: &OwnedFd) -> bool {
+        let Some(import) = &mut self.import else {
+            return false;
+        };
+
+        // NB: The exporting RequestServer closes the socket once it has written the outcome of the transfer.
+        let mut buffer = [0; 256];
+        loop {
+            match receive_without_blocking(status, &mut buffer) {
+                Received::Bytes(byte_count) => import.status_bytes.extend_from_slice(&buffer[..byte_count]),
+                Received::WouldBlock => return true,
+                Received::Closed => break,
+            }
+        }
+
+        // NB: The reader is whoever called, and ends on its own.
+        drop(import.status_reader.take());
+
+        if let Some(result) = ExportedRequestResult::from_bytes(&import.status_bytes) {
+            import.timing_info = Some(result.timing_info);
+            import.network_error = result.network_error;
+        } else {
+            // The exporting RequestServer went away before the transfer was over.
+            import.timing_info = Some(Requests_RequestTimingInfo::default());
+            import.network_error = Some(Requests_NetworkError::Unknown);
+        }
+
+        self.complete_import_if_finished();
+        false
+    }
+
+    fn complete_import_if_finished(&mut self) {
+        let Some(import) = &self.import else {
+            return;
+        };
+        if !import.body_ended || import.timing_info.is_none() || self.curl_result_code.is_some() {
+            return;
+        }
+        let outcome = if import.network_error.is_some() {
+            DiskCacheEntryOutcome::Incomplete
+        } else {
+            DiskCacheEntryOutcome::Complete
+        };
+
+        self.curl_result_code = Some(CURLE_OK);
+        self.close_disk_cache_entry(outcome);
+        if self.write_queued_bytes_without_blocking().is_err() {
+            self.fail_with(Requests_NetworkError::Unknown);
+        }
     }
 
     /// Starts a request that only resolves the host of a URL, or that also connects to it.
@@ -847,7 +1275,10 @@ impl Request {
 
         if outcome == DiskCacheEntryOutcome::Incomplete {
             cache_entry_writer.remove_incomplete_entry();
-        } else if self.delivers_response_to_client() && cache_entry_writer.body_size() >= page_size() {
+        } else if self.delivers_response_to_client()
+            && self.export.is_none()
+            && cache_entry_writer.body_size() >= page_size()
+        {
             // The client may still be reading the response through its pipe, which this file doesn't replace.
             if let Ok(body_file) = cache_entry_writer.flush_and_take_body_file(&self.request_headers) {
                 self.client
@@ -1331,6 +1762,10 @@ impl Request {
     }
 
     fn may_rely_on_certificate_exception(&self) -> bool {
+        // Imported responses rely on the exporter to report certificate exceptions this RequestServer cannot see.
+        if let Some(import) = &self.import {
+            return import.may_rely_on_certificate_exception;
+        }
         self.aia_collector
             .as_ref()
             .is_some_and(|aia_collector| has_any_certificate_exception(&aia_collector.host, aia_collector.port))
@@ -1403,6 +1838,8 @@ impl Request {
             State::ReadCache => self.handle_read_cache_state(),
             State::WaitForCache => self.handle_wait_for_cache_state(),
             State::FailedCacheOnly => self.handle_failed_cache_only_state(),
+            // Whatever arrives from the RequestServer that exported the response wakes the request.
+            State::ReadImported => {}
             State::ServeSubstitution => self.handle_serve_substitution_state(),
             // Whoever fetches the intermediate certificate wakes the request.
             State::WaitForAia => {}
@@ -2269,6 +2706,11 @@ impl Request {
                 return;
             }
 
+            if let Some(network_error) = self.import.as_ref().and_then(|import| import.network_error) {
+                self.fail_with(network_error);
+                return;
+            }
+
             if curl_result_code != CURLE_OK {
                 let mut network_error = curl_code_to_network_error(curl_result_code);
 
@@ -2314,12 +2756,16 @@ impl Request {
             // body can be handed over as a file from the cache.
             self.close_disk_cache_entry(DiskCacheEntryOutcome::Complete);
 
-            self.client.post(request_client::messages::RequestFinished {
-                request_id: self.request_id,
-                total_size: self.bytes_transferred_to_client,
-                timing_info,
-                network_error: self.network_error,
-            });
+            if self.export.is_some() {
+                self.write_export_result();
+            } else {
+                self.client.post(request_client::messages::RequestFinished {
+                    request_id: self.request_id,
+                    total_size: self.bytes_transferred_to_client,
+                    timing_info,
+                    network_error: self.network_error,
+                });
+            }
         }
 
         self.close_disk_cache_entry(if self.curl_result_code == Some(CURLE_OK) {
@@ -2336,7 +2782,9 @@ impl Request {
         self.response_body_state = ResponseBodyState::Failed;
         self.finish_response_body_prefix_reads();
 
-        if self.delivers_response_to_client() {
+        if self.export.is_some() {
+            self.write_export_result();
+        } else if self.delivers_response_to_client() {
             // FIXME: Implement timing info for failed requests.
             self.client.post(request_client::messages::RequestFinished {
                 request_id: self.request_id,
@@ -2774,6 +3222,10 @@ impl Request {
         // |--|--|--|--|--|--|--STARTTRANSFER
         // |--|--|--|--|--|--|--|--TOTAL
         // |--|--|--|--|--|--|--|--REDIRECT
+
+        if let Some(import) = &self.import {
+            return import.timing_info.unwrap_or_default();
+        }
 
         // No timing info available for resource substitutions (no curl handle).
         if self.easy.is_null() {
