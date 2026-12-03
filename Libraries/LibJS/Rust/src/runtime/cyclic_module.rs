@@ -725,6 +725,13 @@ impl CyclicModule {
         let async_parent_modules = self.async_parent_modules(vm);
         for index in 0..async_parent_modules.len() {
             let module = async_parent_modules.get(index).expect("the index is in bounds");
+
+            // NB: If m threw synchronously in a later dependency after it was appended here, Evaluate gave m an
+            //     [[EvaluationError]] but never set its [[CycleRoot]], so the step below would read [[EvaluationError]]
+            //     of an empty [[CycleRoot]]. Skip such an m, as it can never execute.
+            if module.evaluation_error.get().is_some() {
+                continue;
+            }
             let cycle_root = module.cycle_root.get().expect("an evaluating module has a cycle root");
 
             // a. If execList does not contain m and m.[[CycleRoot]].[[EvaluationError]] is empty, then
