@@ -1319,8 +1319,10 @@ void CanonicalTraversable::did_not_receive_reply(OwedReply const& owed)
         auto* operation = find_history_operation(owed.id);
         if (!operation || awaits_crash_recovery)
             return;
-        if (auto* changing_navigable = operation->pending_changing_job(owed.navigable_id))
-            operation->algorithm->changing_navigable_job_completed(*changing_navigable, Web::HTML::ChangingNavigableHistoryStepJobDisposition::Skipped);
+        if (auto* changing_navigable = operation->pending_changing_job(owed.navigable_id)) {
+            operation->algorithm->end_changing_navigable_job(*changing_navigable);
+            operation->algorithm->process_changing_navigable_continuations();
+        }
         return;
     }
     }
@@ -1454,7 +1456,8 @@ void CanonicalTraversable::ongoing_navigation_changed(CanonicalNavigable const& 
 
 void CanonicalTraversable::did_fail_history_navigation_population(HistoryOperation& operation, ChangingNavigable& changing_navigable)
 {
-    operation.algorithm->changing_navigable_job_completed(changing_navigable, Web::HTML::ChangingNavigableHistoryStepJobDisposition::Skipped);
+    operation.algorithm->end_changing_navigable_job(changing_navigable);
+    operation.algorithm->process_changing_navigable_continuations();
 }
 
 void CanonicalTraversable::continue_history_navigation_population(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, WebContentPage& job_page, RefPtr<WebContentPage> host)
@@ -1543,33 +1546,6 @@ bool CanonicalTraversable::run_changing_navigable_history_step_job(ApplyHistoryS
         navigable.ongoing_navigation().has<OngoingTraversal>(),
         changing_navigable.population.has<ChangingNavigable::AwaitingPopulation>());
     return true;
-}
-
-void CanonicalTraversable::apply_changing_navigable_history_step_continuation(ApplyHistoryStep& run, ChangingNavigable& changing_navigable)
-{
-    VERIFY(changing_navigable.continuation.has_value());
-
-    // 10. If changingNavigableContinuation's update-only is true, or targetEntry's document is displayedDocument:
-    if (changing_navigable.update_only || changing_navigable.target_document(*changing_job_endpoint(changing_navigable)) == changing_navigable.displayed_document) {
-        // 1. Set navigable's ongoing navigation to null.
-        // NB: The canonical traversal claim is released when the continuation is applied. The queued task mirrors
-        //     the null transition into the process-local projection.
-
-        // 2. Queue a global task on the navigation and traversal task source given navigable's active window to
-        //    perform afterPotentialUnloads.
-        send_changing_navigable_continuation_task(run.operation(), changing_navigable);
-    } else {
-        // 11. Otherwise:
-        // 1. Assert: navigationType is not null.
-        // AD-HOC: Except for a navigable created by a document repopulated for its entry, which displays its initial
-        //         about:blank until an update for a navigable's creation or destruction restores the entry its nested
-        //         history kept. See https://github.com/whatwg/html/issues/12724.
-        VERIFY(run.navigation_type().has_value() || changing_navigable.navigable().active_document().is_initial_about_blank());
-
-        // 2. Deactivate displayedDocument, given userInvolvement, targetEntry, navigationType, and
-        //    afterPotentialUnloads.
-        deactivate_a_document_for_cross_document_navigation(run.operation(), changing_navigable);
-    }
 }
 
 void CanonicalTraversable::send_changing_navigable_continuation_task(HistoryOperation& operation, ChangingNavigable& changing_navigable)
@@ -2936,43 +2912,6 @@ void CanonicalTraversable::did_receive_beforeunload_check_result(WebContentPage&
     dispatch_next_beforeunload_group(check_id);
 }
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-history-step
-// 12.8. In both cases, let afterDocumentPopulated be the following steps:
-// NB: The process running the job reports whether changingNavigableContinuation is update-only: Step 4 of the job made
-//     it so, or populating targetEntry's document created none.
-void CanonicalTraversable::run_after_document_populated(ChangingNavigable& changing_navigable, bool update_only)
-{
-    // 1. If targetEntry's document is null, then set changingNavigableContinuation's update-only to true.
-    changing_navigable.update_only = update_only;
-    if (update_only || !changing_navigable.populated_document)
-        return;
-
-    if (auto loader = changing_navigable.population_loader())
-        changing_navigable.history_entry_updates = loader->history_entry_updates();
-    auto const& target_document = *changing_navigable.populated_document;
-    auto const& old_origin = changing_navigable.target_entry->document_state->origin;
-
-    // 2. If targetEntry's document's origin is not same origin with oldOrigin, then set targetEntry's classic history
-    //    API state to StructuredSerializeForStorage(null).
-    if (target_document.origin() != old_origin)
-        changing_navigable.history_entry_updates.clear_classic_history_api_state = true;
-
-    // 3. If all of the following are true:
-    //     - navigable's parent is null;
-    //     - targetEntry's document's browsing context is not an auxiliary browsing context whose opener browsing
-    //       context is non-null; and
-    //     - targetEntry's document's origin is not same origin with oldOrigin,
-    //    then set targetEntry's document state's navigable target name to the empty string.
-    if (!changing_navigable.navigable().parent()
-        && !(target_document.browsing_context().is_auxiliary() && target_document.browsing_context().opener_browsing_context())
-        && target_document.origin() != old_origin) {
-        changing_navigable.history_entry_updates.clear_navigable_target_name = true;
-    }
-
-    // 4. Enqueue changingNavigableContinuation on changingNavigableContinuations.
-    // NB: The caller enqueues it.
-}
-
 void CanonicalTraversable::did_receive_changing_navigable_history_job_ready(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::ChangingNavigableHistoryStepJobDisposition disposition, bool update_only)
 {
     if (!source_page.take_owed_reply({ OwedReply::Kind::ChangingJob, operation_id, navigable_id }))
@@ -2982,10 +2921,16 @@ void CanonicalTraversable::did_receive_changing_navigable_history_job_ready(WebC
     if (!changing_navigable)
         return;
 
-    if (disposition == Web::HTML::ChangingNavigableHistoryStepJobDisposition::Ready) {
-        run_after_document_populated(*changing_navigable, update_only);
+    switch (disposition) {
+    case Web::HTML::ChangingNavigableHistoryStepJobDisposition::Ready:
+        operation->algorithm->after_document_populated(*changing_navigable, update_only);
+        return;
+    case Web::HTML::ChangingNavigableHistoryStepJobDisposition::Skipped:
+        operation->algorithm->end_changing_navigable_job(*changing_navigable);
+        operation->algorithm->process_changing_navigable_continuations();
+        return;
     }
-    operation->algorithm->changing_navigable_job_completed(*changing_navigable, disposition);
+    VERIFY_NOT_REACHED();
 }
 
 void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::HTML::HostedNavigableState> activated_navigable_state, Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state)

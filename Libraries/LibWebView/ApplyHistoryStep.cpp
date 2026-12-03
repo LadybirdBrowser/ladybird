@@ -5,6 +5,7 @@
  */
 
 #include <LibWebView/ApplyHistoryStep.h>
+#include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/NavigationLoader.h>
@@ -94,7 +95,7 @@ void ApplyHistoryStep::apply_the_history_step()
     //    navigablesCrossingDocuments, traversable, targetStep, and userInvolvement is not "continue", then return
     //    that result.
     if (!m_check_for_cancelation) {
-        get_changing_and_nonchanging_navigables();
+        continue_after_unload_check();
         return;
     }
 
@@ -111,13 +112,13 @@ void ApplyHistoryStep::apply_the_history_step()
                 return_result(Web::HTML::HistoryStepResult::CanceledByNavigate);
                 return;
             case Web::HTML::CheckIfUnloadingIsCanceledResult::Continue:
-                get_changing_and_nonchanging_navigables();
+                continue_after_unload_check();
                 return;
             }
         });
 }
 
-void ApplyHistoryStep::get_changing_and_nonchanging_navigables()
+void ApplyHistoryStep::continue_after_unload_check()
 {
     // 6. Let changingNavigables be the result of get all navigables whose current session history entry will change
     //    or reload given traversable and targetStep.
@@ -161,11 +162,6 @@ void ApplyHistoryStep::get_changing_and_nonchanging_navigables()
         set_ongoing_navigation_to_traversal(navigable, *target_entry);
     }
 
-    run_changing_navigable_jobs();
-}
-
-void ApplyHistoryStep::run_changing_navigable_jobs()
-{
     // 12. For each navigable of changingNavigables, queue a global task on the navigation and traversal task source of
     //     navigable's active window to run the steps:
     for (auto& changing_navigable : m_changing_navigables) {
@@ -179,18 +175,41 @@ void ApplyHistoryStep::run_changing_navigable_jobs()
     process_changing_navigable_continuations();
 }
 
-void ApplyHistoryStep::changing_navigable_job_completed(ChangingNavigable& changing_navigable, Web::HTML::ChangingNavigableHistoryStepJobDisposition disposition)
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-history-step
+// 12.8. In both cases, let afterDocumentPopulated be the following steps:
+// NB: The process running the job reports whether changingNavigableContinuation is update-only: Step 4 of the job made
+//     it so, or populating targetEntry's document created none.
+void ApplyHistoryStep::after_document_populated(ChangingNavigable& changing_navigable_continuation, bool update_only)
 {
-    switch (disposition) {
-    case Web::HTML::ChangingNavigableHistoryStepJobDisposition::Ready:
-        // 4. Enqueue changingNavigableContinuation on changingNavigableContinuations.
-        m_changing_navigable_continuations.append(&changing_navigable);
-        break;
-    case Web::HTML::ChangingNavigableHistoryStepJobDisposition::Skipped:
-        end_changing_navigable_job(changing_navigable);
-        break;
+    // 1. If targetEntry's document is null, then set changingNavigableContinuation's update-only to true.
+    changing_navigable_continuation.update_only = update_only;
+
+    if (!update_only && changing_navigable_continuation.populated_document) {
+        if (auto loader = changing_navigable_continuation.population_loader())
+            changing_navigable_continuation.history_entry_updates = loader->history_entry_updates();
+        auto const& target_document = *changing_navigable_continuation.populated_document;
+        auto const& old_origin = changing_navigable_continuation.target_entry->document_state->origin;
+
+        // 2. If targetEntry's document's origin is not same origin with oldOrigin, then set targetEntry's classic history
+        //    API state to StructuredSerializeForStorage(null).
+        if (target_document.origin() != old_origin)
+            changing_navigable_continuation.history_entry_updates.clear_classic_history_api_state = true;
+
+        // 3. If all of the following are true:
+        //     - navigable's parent is null;
+        //     - targetEntry's document's browsing context is not an auxiliary browsing context whose opener browsing
+        //       context is non-null; and
+        //     - targetEntry's document's origin is not same origin with oldOrigin,
+        //    then set targetEntry's document state's navigable target name to the empty string.
+        if (!changing_navigable_continuation.navigable().parent()
+            && !(target_document.browsing_context().is_auxiliary() && target_document.browsing_context().opener_browsing_context())
+            && target_document.origin() != old_origin) {
+            changing_navigable_continuation.history_entry_updates.clear_navigable_target_name = true;
+        }
     }
 
+    // 4. Enqueue changingNavigableContinuation on changingNavigableContinuations.
+    m_changing_navigable_continuations.append(&changing_navigable_continuation);
     process_changing_navigable_continuations();
 }
 
@@ -360,7 +379,30 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
             .history_object_length_and_index = history_object_length_and_index,
             .entries_for_navigation_api = entries_for_navigation_api.release_value(),
         };
-        m_traversable.apply_changing_navigable_history_step_continuation(*this, changing_navigable_continuation);
+
+        // 10. If changingNavigableContinuation's update-only is true, or targetEntry's document is displayedDocument:
+        auto target_document = changing_navigable_continuation.target_document(*m_traversable.changing_job_endpoint(changing_navigable_continuation));
+        if (changing_navigable_continuation.update_only || target_document == changing_navigable_continuation.displayed_document) {
+            // 1. Set navigable's ongoing navigation to null.
+            // NB: The canonical traversal claim is released when the continuation is applied. The queued task mirrors
+            //     the null transition into the process-local projection.
+
+            // 2. Queue a global task on the navigation and traversal task source given navigable's active window to
+            //    perform afterPotentialUnloads.
+            m_traversable.send_changing_navigable_continuation_task(m_operation, changing_navigable_continuation);
+        }
+        // 11. Otherwise:
+        else {
+            // 1. Assert: navigationType is not null.
+            // AD-HOC: Except for a navigable created by a document repopulated for its entry, which displays its initial
+            //         about:blank until an update for a navigable's creation or destruction restores the entry its nested
+            //         history kept. See https://github.com/whatwg/html/issues/12724.
+            VERIFY(m_navigation_type.has_value() || navigable.active_document().is_initial_about_blank());
+
+            // 2. Deactivate displayedDocument, given userInvolvement, targetEntry, navigationType, and
+            //    afterPotentialUnloads.
+            m_traversable.deactivate_a_document_for_cross_document_navigation(m_operation, changing_navigable_continuation);
+        }
         return;
     }
 

@@ -151,15 +151,14 @@ public:
     Vector<NonnullOwnPtr<ChangingNavigable>> const& changing_navigables() const { return m_changing_navigables; }
     ChangingNavigable* changing_navigable(Web::HTML::CrossProcessId) const;
 
-    void changing_navigable_job_completed(ChangingNavigable&, Web::HTML::ChangingNavigableHistoryStepJobDisposition);
+    void after_document_populated(ChangingNavigable&, bool update_only);
     void nonchanging_navigable_updated();
     // The run goes on once its continuations are processed again.
     void end_changing_navigable_job(ChangingNavigable&);
     void process_changing_navigable_continuations();
 
 private:
-    void get_changing_and_nonchanging_navigables();
-    void run_changing_navigable_jobs();
+    void continue_after_unload_check();
     void update_nonchanging_navigables();
     void set_current_session_history_step();
     void append_the_claimed_target_entry_again(CanonicalNavigable&, CanonicalSessionHistoryEntry& claimed_target_entry);
