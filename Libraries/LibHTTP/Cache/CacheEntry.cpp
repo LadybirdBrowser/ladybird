@@ -382,24 +382,23 @@ void CacheEntryReader::revalidation_failed()
     close_and_destroy_cache_entry();
 }
 
-void CacheEntryReader::send_to(Core::SocketHandle::NativeType socket, Function<void(u64)> on_complete, Function<void(u64)> on_error)
+void CacheEntryReader::send_to(TransferBody transfer_body, NonnullRefPtr<Core::Notifier> writable_notifier, Function<void(u64)> on_complete, Function<void(u64)> on_error)
 {
-    VERIFY(!m_socket.has_value());
-    m_socket = socket;
+    VERIFY(!m_transfer_body);
+    m_transfer_body = move(transfer_body);
 
     m_on_send_complete = move(on_complete);
     m_on_send_error = move(on_error);
 
+    writable_notifier->set_enabled(false);
     if (m_marked_for_deletion) {
         send_error(Error::from_string_literal("Cache entry has been deleted"));
         return;
     }
 
-    m_socket_write_notifier = Core::Notifier::construct(Core::Notifier::Kind::Socket, *m_socket, Core::NotificationType::Write);
-    m_socket_write_notifier->set_enabled(false);
-
-    m_socket_write_notifier->on_activation = [this]() {
-        m_socket_write_notifier->set_enabled(false);
+    m_writable_notifier = move(writable_notifier);
+    m_writable_notifier->on_activation = [this]() {
+        m_writable_notifier->set_enabled(false);
         send_without_blocking();
     };
 
@@ -461,13 +460,13 @@ void CacheEntryReader::send_without_blocking()
         return;
     }
 
-    auto result = Core::System::transfer_file_through_socket(m_fd, *m_socket, m_data_offset + m_bytes_sent, m_data_size - m_bytes_sent);
+    auto result = m_transfer_body(m_fd, m_data_offset + m_bytes_sent, m_data_size - m_bytes_sent);
 
     if (result.is_error()) {
-        if (result.error().code() != EAGAIN && result.error().code() != EWOULDBLOCK)
+        if (!result.error().is_errno() || (result.error().code() != EAGAIN && result.error().code() != EWOULDBLOCK))
             send_error(result.release_error());
         else
-            m_socket_write_notifier->set_enabled(true);
+            m_writable_notifier->set_enabled(true);
 
         return;
     }
@@ -502,7 +501,7 @@ void CacheEntryReader::send_complete()
 
 void CacheEntryReader::send_error(Error error)
 {
-    dbgln_if(HTTP_DISK_CACHE_DEBUG, "\033[36m[disk]\033[0m \033[31;1mError transferring cache to socket for\033[0m {}: {}", m_url, error);
+    dbgln_if(HTTP_DISK_CACHE_DEBUG, "\033[36m[disk]\033[0m \033[31;1mError transferring cache to client for\033[0m {}: {}", m_url, error);
 
     // FIXME: We may not want to actually remove the cache file for all errors. For now, let's assume the file is not
     //        useable at this point and remove it.

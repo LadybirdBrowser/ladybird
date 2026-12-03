@@ -14,6 +14,7 @@
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/Transport.h>
+#include <LibRequests/Request.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
@@ -162,9 +163,9 @@ private:
 
             if (message->message_id() == Messages::RequestClient::RequestStarted::static_message_id()) {
                 auto& started = static_cast<Messages::RequestClient::RequestStarted&>(*message);
-                auto response_socket = MUST(Core::LocalSocket::adopt(started.fd().take_socket()));
-                response_socket->set_notifications_enabled(false);
-                m_response_sockets.set(started.request_id(), move(response_socket));
+                auto response_stream = MUST(Requests::ReadStream::create(started.take_fd()));
+                response_stream->notifier()->set_enabled(false);
+                m_response_streams.set(started.request_id(), move(response_stream));
             }
 
             if (message->message_id() == Messages::RequestClient::RequestFinished::static_message_id()) {
@@ -174,14 +175,14 @@ private:
         });
 
         auto buffer = MUST(ByteBuffer::create_uninitialized(4 * KiB));
-        for (auto& response_socket : m_response_sockets)
-            (void)response_socket.value->read_some(buffer);
+        for (auto& response_stream : m_response_streams)
+            (void)response_stream.value->read_some(buffer);
     }
 
     TestServer& m_server;
     OwnPtr<IPC::Transport> m_remote_transport;
     RefPtr<RequestServer::ConnectionFromClient> m_connection;
-    HashMap<u64, NonnullOwnPtr<Core::LocalSocket>> m_response_sockets;
+    HashMap<u64, NonnullOwnPtr<Requests::ReadStream>> m_response_streams;
     HashMap<u64, MonotonicTime> m_started_at;
     HashMap<u64, FinishedRequest> m_finished_requests;
 };

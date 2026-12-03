@@ -31,18 +31,24 @@ static Optional<Core::ImmutableBytes> map_body_file(Core::Handle file, u64 offse
     return payload.release_value();
 }
 
-ErrorOr<NonnullOwnPtr<ReadStream>> ReadStream::create(int reader_fd)
+ErrorOr<NonnullOwnPtr<ReadStream>> ReadStream::create(IPC::File reader)
 {
 #if defined(AK_OS_WINDOWS)
-    auto local_socket = TRY(Core::LocalSocket::adopt(Core::SocketHandle::adopt(reader_fd)));
+    auto local_socket = TRY(Core::LocalSocket::adopt(reader.take_socket()));
     auto notifier = local_socket->notifier();
     VERIFY(notifier);
     return adopt_own(*new ReadStream(move(local_socket), notifier.release_nonnull()));
 #else
+    auto reader_fd = reader.take_fd();
     auto file = TRY(Core::File::adopt_fd(reader_fd, Core::File::OpenMode::Read));
     auto notifier = Core::Notifier::construct(reader_fd, Core::Notifier::Type::Read);
     return adopt_own(*new ReadStream(move(file), move(notifier)));
 #endif
+}
+
+ReadStream::~ReadStream()
+{
+    m_notifier->close();
 }
 
 Request::Request(RequestClient& client, u64 request_id, Optional<RequestTransferLeaseKey> transfer_lease)
@@ -52,11 +58,7 @@ Request::Request(RequestClient& client, u64 request_id, Optional<RequestTransfer
 {
 }
 
-Request::~Request()
-{
-    if (m_fd != -1 && !m_fd_is_owned_by_read_stream)
-        (void)Core::SocketHandle::adopt(m_fd);
-}
+Request::~Request() = default;
 
 int Request::request_server_client_id() const
 {
@@ -192,10 +194,10 @@ void Request::schedule_file_backed_delivery()
     });
 }
 
-void Request::set_request_fd(Badge<Requests::RequestClient>, int fd)
+void Request::set_response_pipe(Badge<Requests::RequestClient>, IPC::File response_pipe)
 {
-    VERIFY(m_fd == -1);
-    m_fd = fd;
+    VERIFY(!m_response_pipe.has_value() && !m_response_pipe_is_owned_by_read_stream);
+    m_response_pipe = move(response_pipe);
 
     if (m_internal_stream_data)
         attach_read_stream();
@@ -204,11 +206,11 @@ void Request::set_request_fd(Badge<Requests::RequestClient>, int fd)
 void Request::attach_read_stream()
 {
     VERIFY(m_internal_stream_data);
-    if (m_fd == -1 || m_fd_is_owned_by_read_stream)
+    if (!m_response_pipe.has_value())
         return;
 
-    auto read_stream = MUST(ReadStream::create(m_fd));
-    m_fd_is_owned_by_read_stream = true;
+    auto read_stream = MUST(ReadStream::create(m_response_pipe.release_value()));
+    m_response_pipe_is_owned_by_read_stream = true;
     auto notifier = read_stream->notifier();
     notifier->on_activation = move(m_internal_stream_data->read_notifier->on_activation);
     notifier->set_enabled(!m_body_delivery_paused);
@@ -368,7 +370,7 @@ void Request::set_up_internal_stream_data(DataReceived on_data_available)
 
     m_internal_stream_data = make<InternalStreamData>();
     m_internal_stream_data->on_data_available = move(on_data_available);
-    m_internal_stream_data->read_notifier = Core::Notifier::construct(Core::Notifier::Kind::Socket, fd(), Core::Notifier::Type::Read);
+    m_internal_stream_data->read_notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, Core::Handle {}, Core::Notifier::Type::Read);
     m_internal_stream_data->read_notifier->set_enabled(!m_body_delivery_paused);
     attach_read_stream();
 

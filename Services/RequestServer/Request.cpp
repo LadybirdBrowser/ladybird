@@ -18,6 +18,7 @@
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibHTTP/Status.h>
+#include <LibRequests/Request.h>
 #include <LibTextCodec/Decoder.h>
 #include <RequestServer/AIA.h>
 #include <RequestServer/CURL.h>
@@ -573,8 +574,8 @@ NonnullOwnPtr<Request> Request::import(
     request->m_reason_phrase = move(exported.reason_phrase);
     request->m_response_headers = HTTP::HeaderList::create(move(exported.response_headers));
     request->m_import = Import {};
-    request->m_import->body = exported.body.take_socket();
-    request->m_import->status = exported.status.take_socket();
+    request->m_import->body_pipe = move(exported.body);
+    request->m_import->status_pipe = move(exported.status);
     request->m_import->may_rely_on_certificate_exception = exported.may_rely_on_certificate_exception;
     request->transition_to_state(State::ReadImported);
     return request;
@@ -1167,7 +1168,8 @@ void Request::handle_read_cache_state()
             return;
 
         m_cache_entry_reader->send_to(
-            m_client_request_pipe->writer().native(),
+            [this](int fd, size_t offset, size_t length) { return m_client_request_pipe->transfer_file(fd, offset, length); },
+            m_client_request_pipe->create_writer_notifier(),
             weak_callback(*this, [](auto& self, auto bytes_sent) {
                 self.m_bytes_transferred_to_client = bytes_sent;
                 self.m_curl_result_code = CURLE_OK;
@@ -1802,7 +1804,7 @@ void Request::finish_response_body_prefix_reads()
     });
 }
 
-// The outcome of an exported transfer, as written to its status socket.
+// The outcome of an exported transfer, as written to its status pipe.
 struct ExportedRequestResult {
     Requests::RequestTimingInfo timing_info;
     u64 total_size { 0 };
@@ -1837,14 +1839,14 @@ void Request::Export::close()
         notifier->close();
         notifier = nullptr;
     }
-    status.close();
+    status.clear();
 }
 
 Request::Import::Import(Import&& other)
-    : body(move(other.body))
+    : body_pipe(move(other.body_pipe))
+    , status_pipe(move(other.status_pipe))
+    , body(move(other.body))
     , status(move(other.status))
-    , body_notifier(move(other.body_notifier))
-    , status_notifier(move(other.status_notifier))
     , body_ended(other.body_ended)
     , may_rely_on_certificate_exception(other.may_rely_on_certificate_exception)
     , status_bytes(move(other.status_bytes))
@@ -1862,13 +1864,7 @@ Request::Import& Request::Import::operator=(Import&& other)
     return *this;
 }
 
-Request::Import::~Import()
-{
-    if (body_notifier)
-        body_notifier->close();
-    if (status_notifier)
-        status_notifier->close();
-}
+Request::Import::~Import() = default;
 
 ErrorOr<Requests::ExportedRequest> Request::export_response()
 {
@@ -1877,15 +1873,13 @@ ErrorOr<Requests::ExportedRequest> Request::export_response()
     if (!m_client_request_pipe.has_value() || !m_sent_response_headers_to_client)
         return Error::from_string_literal("The response head has not arrived yet");
 
-    auto status_sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
-    TRY(Core::System::set_socket_blocking(status_sockets[0].native(), false));
-    TRY(Core::System::set_socket_blocking(status_sockets[1].native(), false));
-    auto status = IPC::File::adopt_socket(move(status_sockets[1]));
-    auto body = IPC::File::adopt_socket(TRY(m_client_request_pipe->reader().duplicate()));
+    auto status_pipe = TRY(RequestPipe::create(RequestPipe::Kind::Status));
+    auto status = TRY(status_pipe.take_reader());
+    auto body = TRY(m_client_request_pipe->clone_reader());
 
     m_export = Export {};
-    m_export->status = move(status_sockets[0]);
-    m_export->notifier = Core::Notifier::construct(m_export->status, Core::NotificationType::Read);
+    m_export->status = move(status_pipe);
+    m_export->notifier = m_export->status->create_hang_up_notifier();
     m_export->notifier->on_activation = weak_callback(*this, [](auto& self) { self.importer_went_away(); });
 
     Requests::ExportedRequest exported {
@@ -1914,7 +1908,7 @@ ErrorOr<Requests::ExportedRequest> Request::export_response()
 
 void Request::write_export_result()
 {
-    if (!m_export.has_value() || !m_export->status.is_valid())
+    if (!m_export.has_value() || !m_export->status.has_value())
         return;
 
     ExportedRequestResult result {
@@ -1923,18 +1917,14 @@ void Request::write_export_result()
         .has_network_error = m_network_error.has_value(),
         .network_error = m_network_error.value_or(Requests::NetworkError::Unknown),
     };
-    (void)Core::System::send(m_export->status.native(), { &result, sizeof(result) }, MSG_NOSIGNAL);
+    (void)m_export->status->write({ &result, sizeof(result) });
     m_export->close();
 }
 
-// The importing RequestServer closes its end of the status socket when it has no more use for the response.
+// The importing RequestServer closes its end of the status pipe when it has no more use for the response.
 void Request::importer_went_away()
 {
-    u8 byte;
-    auto result = Core::System::recv(m_export->status.native(), { &byte, 1 }, 0);
-    if (!result.is_error() && result.value() != 0)
-        return;
-    if (result.is_error() && first_is_one_of(result.error().code(), EAGAIN, EWOULDBLOCK))
+    if (!m_export->status->reader_has_gone_away())
         return;
 
     m_export->close();
@@ -1968,34 +1958,38 @@ void Request::handle_read_imported_state()
 
     transfer_headers_to_client_if_needed();
 
-    (void)Core::System::set_socket_blocking(m_import->body.native(), false);
-    (void)Core::System::set_socket_blocking(m_import->status.native(), false);
+    auto body = Requests::ReadStream::create(move(m_import->body_pipe));
+    auto status = Requests::ReadStream::create(move(m_import->status_pipe));
+    if (body.is_error() || status.is_error()) {
+        m_network_error = Requests::NetworkError::Unknown;
+        transition_to_state(State::Error);
+        return;
+    }
 
-    m_import->body_notifier = Core::Notifier::construct(m_import->body, Core::NotificationType::Read);
-    m_import->body_notifier->on_activation = weak_callback(*this, [](auto& self) { self.read_imported_body(); });
-    m_import->status_notifier = Core::Notifier::construct(m_import->status, Core::NotificationType::Read);
-    m_import->status_notifier->on_activation = weak_callback(*this, [](auto& self) { self.read_imported_status(); });
+    m_import->body = body.release_value();
+    m_import->body->notifier()->on_activation = weak_callback(*this, [](auto& self) { self.read_imported_body(); });
+    m_import->status = status.release_value();
+    m_import->status->notifier()->on_activation = weak_callback(*this, [](auto& self) { self.read_imported_status(); });
 }
 
 void Request::read_imported_body()
 {
     u8 buffer[64 * KiB];
     while (true) {
-        auto result = Core::System::recv(m_import->body.native(), { buffer, sizeof(buffer) }, 0);
+        auto result = m_import->body->read_some({ buffer, sizeof(buffer) });
         if (result.is_error()) {
-            if (first_is_one_of(result.error().code(), EAGAIN, EWOULDBLOCK))
+            if (result.error().is_errno() && first_is_one_of(result.error().code(), EAGAIN, EWOULDBLOCK))
                 return;
         }
-        if (result.is_error() || result.value() == 0) {
+        if (result.is_error() || result.value().is_empty()) {
             m_import->body_ended = true;
-            m_import->body_notifier->close();
-            m_import->body_notifier = nullptr;
+            m_import->body = nullptr;
             complete_import_if_finished();
             return;
         }
 
         mark_activity();
-        ReadonlyBytes bytes { buffer, static_cast<size_t>(result.value()) };
+        ReadonlyBytes bytes = result.value();
         write_to_disk_cache(bytes);
         keep_response_body_prefix(bytes);
         if (auto write_result = m_response_buffer.write_some(bytes); write_result.is_error()) {
@@ -2015,18 +2009,17 @@ void Request::read_imported_body()
 void Request::read_imported_status()
 {
     u8 buffer[sizeof(ExportedRequestResult)];
-    auto result = Core::System::recv(m_import->status.native(), { buffer, sizeof(buffer) }, 0);
-    if (result.is_error() && first_is_one_of(result.error().code(), EAGAIN, EWOULDBLOCK))
+    auto result = m_import->status->read_some({ buffer, sizeof(buffer) });
+    if (result.is_error() && result.error().is_errno() && first_is_one_of(result.error().code(), EAGAIN, EWOULDBLOCK))
         return;
 
-    if (!result.is_error() && result.value() != 0) {
-        (void)m_import->status_bytes.try_append(buffer, result.value());
+    if (!result.is_error() && !result.value().is_empty()) {
+        (void)m_import->status_bytes.try_append(result.value());
         if (m_import->status_bytes.size() < sizeof(ExportedRequestResult))
             return;
     }
 
-    m_import->status_notifier->close();
-    m_import->status_notifier = nullptr;
+    m_import->status = nullptr;
 
     if (m_import->status_bytes.size() >= sizeof(ExportedRequestResult)) {
         ExportedRequestResult exported_result;
@@ -2305,8 +2298,7 @@ ErrorOr<void> Request::inform_client_request_started()
 ErrorOr<void> Request::send_request_pipe_to_client()
 {
     VERIFY(m_client_request_pipe.has_value());
-    auto reader = TRY(m_client_request_pipe->reader().duplicate());
-    m_client->async_request_started(m_request_id, IPC::File::adopt_socket(move(reader)));
+    m_client->async_request_started(m_request_id, TRY(m_client_request_pipe->clone_reader()));
     return {};
 }
 
@@ -2425,7 +2417,7 @@ void Request::close_disk_cache_entry(DiskCacheEntryOutcome outcome)
 ErrorOr<void> Request::write_queued_bytes_without_blocking()
 {
     if (!m_client_writer_notifier) {
-        m_client_writer_notifier = Core::Notifier::construct(m_client_request_pipe->writer(), Core::NotificationType::Write);
+        m_client_writer_notifier = m_client_request_pipe->create_writer_notifier();
         m_client_writer_notifier->set_enabled(false);
 
         m_client_writer_notifier->on_activation = weak_callback(*this, [](auto& self) {

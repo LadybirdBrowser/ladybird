@@ -16,6 +16,7 @@
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/NetworkIsolationKey.h>
 #include <LibIPC/Transport.h>
+#include <LibRequests/Request.h>
 #include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
@@ -270,7 +271,7 @@ public:
         while (MonotonicTime::now() < deadline) {
             m_server.event_loop.pump(Core::EventLoop::WaitMode::PollForEvents);
             drain_client_messages();
-            read_from_response_sockets();
+            read_from_response_streams();
 
             if (auto finished = m_finished_requests.get(request_id); finished.has_value())
                 return *finished;
@@ -282,14 +283,14 @@ public:
     void never_read_response_of(u64 request_id) { m_unread_requests.set(request_id); }
 
 private:
-    void read_from_response_sockets()
+    void read_from_response_streams()
     {
         u8 buffer[64 * KiB];
 
-        for (auto& response_socket : m_response_sockets) {
-            if (m_unread_requests.contains(response_socket.key))
+        for (auto& response_stream : m_response_streams) {
+            if (m_unread_requests.contains(response_stream.key))
                 continue;
-            (void)response_socket.value->read_some({ buffer, sizeof(buffer) });
+            (void)response_stream.value->read_some({ buffer, sizeof(buffer) });
         }
     }
 
@@ -304,9 +305,9 @@ private:
                 // Take the read end off the message, so it outlives it: A client that lets the pipe close breaks the
                 // transfer, and one that never reads it wedges a response too big for the pipe to hold. The tests read
                 // it at a pace of their own — so, its notifier stays off.
-                auto response_socket = MUST(Core::LocalSocket::adopt(started.fd().take_socket()));
-                response_socket->set_notifications_enabled(false);
-                m_response_sockets.set(started.request_id(), move(response_socket));
+                auto response_stream = MUST(Requests::ReadStream::create(started.take_fd()));
+                response_stream->notifier()->set_enabled(false);
+                m_response_streams.set(started.request_id(), move(response_stream));
             }
 
             if (message->message_id() == Messages::RequestClient::HeadersBecameAvailable::static_message_id()) {
@@ -328,7 +329,7 @@ private:
     OwnPtr<IPC::Transport> m_remote_transport;
     RefPtr<RequestServer::ConnectionFromClient> m_connection;
     HashMap<u64, ByteString> m_cache_statuses;
-    HashMap<u64, NonnullOwnPtr<Core::LocalSocket>> m_response_sockets;
+    HashMap<u64, NonnullOwnPtr<Requests::ReadStream>> m_response_streams;
     HashTable<u64> m_unread_requests;
     HashMap<u64, FinishedRequest> m_finished_requests;
 };

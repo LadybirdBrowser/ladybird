@@ -140,7 +140,8 @@ public:
     void revalidation_succeeded(HeaderList const&, UnixDateTime request_time, UnixDateTime response_time);
     void revalidation_failed();
 
-    void send_to(Core::SocketHandle::NativeType socket, Function<void(u64 bytes_sent)> on_complete, Function<void(u64 bytes_sent)> on_error);
+    using TransferBody = Function<ErrorOr<size_t>(int fd, size_t offset, size_t length)>;
+    void send_to(TransferBody, NonnullRefPtr<Core::Notifier> writable_notifier, Function<void(u64 bytes_sent)> on_complete, Function<void(u64 bytes_sent)> on_error);
 
     ErrorOr<CacheEntryBodyFile> take_body_file();
 
@@ -166,8 +167,8 @@ private:
     NonnullOwnPtr<Core::File> m_file;
     int m_fd { -1 };
 
-    RefPtr<Core::Notifier> m_socket_write_notifier;
-    Optional<Core::SocketHandle::NativeType> m_socket;
+    RefPtr<Core::Notifier> m_writable_notifier;
+    TransferBody m_transfer_body;
 
     Function<void(u64)> m_on_send_complete;
     Function<void(u64)> m_on_send_error;
