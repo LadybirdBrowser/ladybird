@@ -2736,7 +2736,7 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
             view->did_not_activate_history_traversal_load();
     }
 
-    // NB: A skipped or stale reload job can finish with "applied" without activating a document.
+    // NB: A skipped reload job can finish with "applied" without activating a document.
     if (auto reload_navigation = m_reload_navigation_ids.take(operation_id); reload_navigation.has_value() && !reload_navigation->activated) {
         if (auto* bidi = WebDriverBiDi::the())
             bidi->reload_did_not_apply(*this, reload_navigation->id);

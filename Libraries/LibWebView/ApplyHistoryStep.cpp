@@ -189,11 +189,6 @@ void ApplyHistoryStep::changing_navigable_job_completed(ChangingNavigable& chang
     case Web::HTML::ChangingNavigableHistoryStepJobDisposition::Skipped:
         end_changing_navigable_job(changing_navigable);
         break;
-    case Web::HTML::ChangingNavigableHistoryStepJobDisposition::Stale:
-        // NB: A stale run completes with "applied" so callers waiting on it proceed; the newer navigation that made
-        //     it stale owns the user-visible outcome.
-        return_result(Web::HTML::HistoryStepResult::Applied);
-        return;
     }
 
     process_changing_navigable_continuations();
