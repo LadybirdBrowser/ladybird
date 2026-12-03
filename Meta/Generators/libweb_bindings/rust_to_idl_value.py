@@ -443,6 +443,9 @@ def rust_default_value(
                     f"{union_path}::{rust_union_variant(enumeration_type)}"
                     f"({rust_enumeration_path(enumeration, context)}::{variant})"
                 )
+        boolean_type = union_members.boolean_type
+        if boolean_type is not None and default_value in ("true", "false"):
+            return f"{union_path}::{rust_union_variant(boolean_type)}({default_value})"
         # NB: A number is a value of the numeric member that the conversion to the union takes, as the C++ bindings
         #     take the default value of such a union to be.
         numeric_type = union_members.numeric_type

@@ -3,10 +3,10 @@
 interface Document : Node {
     constructor();
 
-    [SameObject] readonly attribute DOMImplementation implementation;
+    [SameObject, ImplementedIn=Rust] readonly attribute DOMImplementation implementation;
     [ImplementedIn=Rust, ImplementedAs=url] readonly attribute USVString URL;
     [ImplementedIn=Rust, ImplementedAs=url] readonly attribute USVString documentURI;
-    readonly attribute [FlyString] DOMString compatMode;
+    [ImplementedIn=Rust] readonly attribute [FlyString] DOMString compatMode;
     [ImplementedIn=Rust] readonly attribute DOMString characterSet;
     [ImplementedIn=Rust, ImplementedAs=character_set] readonly attribute DOMString charset; // legacy alias of .characterSet
     [ImplementedIn=Rust, ImplementedAs=character_set] readonly attribute DOMString inputEncoding; // legacy alias of .characterSet
@@ -14,34 +14,34 @@ interface Document : Node {
 
     [ImplementedIn=Rust] readonly attribute DocumentType? doctype;
     [ImplementedIn=Rust] readonly attribute Element? documentElement;
-    HTMLCollection getElementsByTagName([FlyString] DOMString tagName);
-    HTMLCollection getElementsByTagNameNS([FlyString] DOMString? namespace, [FlyString] DOMString localName);
-    HTMLCollection getElementsByClassName(DOMString classNames);
+    [ImplementedIn=Rust] HTMLCollection getElementsByTagName(DOMString tagName);
+    [ImplementedIn=Rust] HTMLCollection getElementsByTagNameNS(DOMString? namespace, DOMString localName);
+    [ImplementedIn=Rust] HTMLCollection getElementsByClassName(DOMString classNames);
 
-    [CEReactions, NewObject] Element createElement([FlyString] DOMString localName, optional (DOMString or ElementCreationOptions) options = {});
-    [CEReactions, NewObject] Element createElementNS([FlyString] DOMString? namespace, DOMString qualifiedName, optional (DOMString or ElementCreationOptions) options = {});
+    [CEReactions, ImplementedIn=Rust, NewObject] Element createElement(DOMString localName, optional (DOMString or ElementCreationOptions) options = {});
+    [CEReactions, ImplementedIn=Rust, NewObject] Element createElementNS(DOMString? namespace, DOMString qualifiedName, optional (DOMString or ElementCreationOptions) options = {});
     [ImplementedIn=Rust, NewObject] DocumentFragment createDocumentFragment();
     [ImplementedIn=Rust, NewObject] Text createTextNode(DOMString data);
     [ImplementedIn=Rust, NewObject] CDATASection createCDATASection(DOMString data);
     [ImplementedIn=Rust, NewObject] Comment createComment(DOMString data);
     [ImplementedIn=Rust, NewObject] ProcessingInstruction createProcessingInstruction(DOMString target, DOMString data);
 
-    [CEReactions, NewObject] Node importNode(Node node, optional (boolean or ImportNodeOptions) options = false);
+    [CEReactions, ImplementedIn=Rust, NewObject] Node importNode(Node node, optional (boolean or ImportNodeOptions) options = false);
     [CEReactions, ImplementedIn=Rust] Node adoptNode(Node node);
 
     [ImplementedIn=Rust, NewObject] Attr createAttribute(DOMString localName);
     [ImplementedIn=Rust, NewObject] Attr createAttributeNS(DOMString? namespace, DOMString qualifiedName);
 
-    [NewObject] Event createEvent([FlyString] DOMString interface); // legacy
+    [ImplementedIn=Rust, NewObject] Event createEvent(DOMString interface); // legacy
 
-    [NewObject] Range createRange();
+    [ImplementedIn=Rust, NewObject] Range createRange();
 
     // NodeFilter.SHOW_ALL = 0xFFFFFFFF
     [ImplementedIn=Rust, NewObject] NodeIterator createNodeIterator(Node root, optional unsigned long whatToShow = 0xFFFFFFFF, optional NodeFilter? filter = null);
     [ImplementedIn=Rust, NewObject] TreeWalker createTreeWalker(Node root, optional unsigned long whatToShow = 0xFFFFFFFF, optional NodeFilter? filter = null);
 
     // https://wicg.github.io/scroll-to-text-fragment/#feature-detectability
-    [SameObject] readonly attribute FragmentDirective fragmentDirective;
+    [SameObject, ImplementedIn=Rust] readonly attribute FragmentDirective fragmentDirective;
 };
 
 // https://dom.spec.whatwg.org/#dictdef-elementcreationoptions
@@ -64,11 +64,11 @@ partial interface Document {
 
     // resource metadata management
     [PutForwards=href, LegacyUnforgeable] readonly attribute Location? location;
-    attribute USVString domain;
+    [ImplementedIn=Rust] attribute USVString domain;
     [ImplementedIn=Rust] readonly attribute USVString referrer;
-    attribute USVString cookie;
+    [ImplementedIn=Rust] attribute USVString cookie;
     [ImplementedIn=Rust] readonly attribute DOMString lastModified;
-    [ImplementedAs=readiness] readonly attribute DocumentReadyState readyState;
+    [ImplementedIn=Rust] readonly attribute DocumentReadyState readyState;
 
     // DOM tree accessors
     getter object (DOMString name);
@@ -82,28 +82,28 @@ partial interface Document {
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection links;
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection forms;
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection scripts;
-    NodeList getElementsByName(DOMString elementName);
+    [ImplementedIn=Rust] NodeList getElementsByName(DOMString elementName);
     [DirectGetter, ImplementedAs=current_script_for_bindings] readonly attribute HTMLOrSVGScriptElement? currentScript; // classic scripts in a document tree only
 
     // dynamic markup insertion
-    [CEReactions] Document open(optional DOMString unused1, optional DOMString unused2); // both arguments are ignored
-    WindowProxy? open(USVString url, DOMString name, DOMString features);
-    [CEReactions] undefined close();
-    [CEReactions, ImplementedInBindings] undefined write((TrustedHTML or DOMString)... text);
-    [CEReactions, ImplementedInBindings] undefined writeln((TrustedHTML or DOMString)... text);
+    [CEReactions, ImplementedIn=Rust, ImplementedAs=open] Document open(optional DOMString unused1, optional DOMString unused2); // both arguments are ignored
+    [ImplementedIn=Rust, ImplementedAs=open_window] WindowProxy? open(USVString url, DOMString name, DOMString features);
+    [CEReactions, ImplementedIn=Rust] undefined close();
+    [CEReactions, ImplementedIn=Rust] undefined write((TrustedHTML or DOMString)... text);
+    [CEReactions, ImplementedIn=Rust] undefined writeln((TrustedHTML or DOMString)... text);
 
     // user interaction
-    readonly attribute WindowProxy? defaultView;
+    [ImplementedIn=Rust] readonly attribute WindowProxy? defaultView;
     [ImplementedIn=Rust] boolean hasFocus();
-    [CEReactions] attribute DOMString designMode;
-    [CEReactions] boolean execCommand([FlyString] DOMString commandId, optional boolean showUI = false, optional (TrustedHTML or DOMString) value = "");
-    boolean queryCommandEnabled([FlyString] DOMString commandId);
-    boolean queryCommandIndeterm([FlyString] DOMString commandId);
-    boolean queryCommandState([FlyString] DOMString commandId);
-    boolean queryCommandSupported([FlyString] DOMString commandId);
-    DOMString queryCommandValue([FlyString] DOMString commandId);
+    [CEReactions, ImplementedIn=Rust] attribute DOMString designMode;
+    [CEReactions, ImplementedIn=Rust] boolean execCommand(DOMString commandId, optional boolean showUI = false, optional (TrustedHTML or DOMString) value = "");
+    [ImplementedIn=Rust] boolean queryCommandEnabled(DOMString commandId);
+    [ImplementedIn=Rust] boolean queryCommandIndeterm(DOMString commandId);
+    [ImplementedIn=Rust] boolean queryCommandState(DOMString commandId);
+    [ImplementedIn=Rust] boolean queryCommandSupported(DOMString commandId);
+    [ImplementedIn=Rust] DOMString queryCommandValue(DOMString commandId);
     [ImplementedIn=Rust] readonly attribute boolean hidden;
-    readonly attribute DocumentVisibilityState visibilityState;
+    [ImplementedIn=Rust] readonly attribute DocumentVisibilityState visibilityState;
 
     // special event handler IDL attributes that only apply to Document objects
     [LegacyLenientThis] attribute EventHandler onreadystatechange;
@@ -132,7 +132,7 @@ partial interface Document {
     [ImplementedIn=Rust] undefined captureEvents();
     [ImplementedIn=Rust] undefined releaseEvents();
 
-    [SameObject] readonly attribute HTMLAllCollection all;
+    [SameObject, ImplementedIn=Rust] readonly attribute HTMLAllCollection all;
 };
 
 // https://w3c.github.io/pointerlock/#extensions-to-the-document-interface
@@ -140,7 +140,7 @@ partial interface Document {
 partial interface Document {
     [FIXME] attribute EventHandler onpointerlockchange;
     [FIXME] attribute EventHandler onpointerlockerror;
-    undefined exitPointerLock();
+    [ImplementedIn=Rust] undefined exitPointerLock();
 };
 
 Document includes DocumentOrShadowRoot;

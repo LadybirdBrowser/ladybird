@@ -14,9 +14,10 @@ use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
 use libweb_rust::dom::bindings::{self as dom_bindings, RangeCell, RangeException, RangeInterface, RangeOutcome};
 
-use crate::bindings::dom_node::validity_exception;
+use crate::bindings::conversions::ToJs;
+use crate::bindings::dom_node::{validity_exception, wrap_wrappable};
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
-use crate::bindings::{Exception, WebIdlResult};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 /// A range that a binding runs on or receives, as the start of its cell.
 ///
@@ -51,6 +52,14 @@ impl DomRange {
         //         alive.
         let is_range = unsafe { dom_bindings::wrappable_is_range(wrappable, interface) };
         is_range.then(|| Self(wrappable.cast()))
+    }
+}
+
+/// https://webidl.spec.whatwg.org/#js-interface
+impl ToJs for DomRange {
+    fn to_js(self, cx: &CallContext) -> ThrowCompletionOr<Value> {
+        // SAFETY: A range is a live Bindings::GCAllocatedWrappable.
+        Ok(Value::from_object(unsafe { wrap_wrappable(cx, self.0.cast()) }))
     }
 }
 

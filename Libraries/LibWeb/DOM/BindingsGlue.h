@@ -58,8 +58,8 @@ inline WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html(JS::Realm& realm,
 {
     return parse_html(realm.global_object(), html, options);
 }
-WEB_API WebIDL::ExceptionOr<void> write(DOM::Document&, Vector<TrustedTypes::TrustedHTMLOrString> const&);
-WEB_API WebIDL::ExceptionOr<void> writeln(DOM::Document&, Vector<TrustedTypes::TrustedHTMLOrString> const&);
+WEB_API WebIDL::ExceptionOr<void> write(DOM::Document&, ReadonlySpan<TrustedTypes::TrustedHTML*>, ReadonlySpan<Utf16String>);
+WEB_API WebIDL::ExceptionOr<void> writeln(DOM::Document&, ReadonlySpan<TrustedTypes::TrustedHTML*>, ReadonlySpan<Utf16String>);
 WEB_API GC::Ptr<ViewTransition::ViewTransition> start_view_transition(DOM::Document&, GC::Ptr<WebIDL::CallbackType> update_callback);
 WEB_API JS::Value document_named_item_value(WrapperWorld&, JS::Realm&, DOM::Document const&, Utf16FlyString const& name);
 

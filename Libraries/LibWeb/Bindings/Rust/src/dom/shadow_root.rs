@@ -9,6 +9,10 @@
 use libjs_rust::api::MarkedVec;
 use libweb_rust::dom::bindings::{self as dom_bindings, ShadowRootFlag};
 
+pub(crate) use super::document_or_shadow_root::{
+    active_element, adopted_style_sheets, custom_element_registry, fullscreen_element, picture_in_picture_element,
+    set_adopted_style_sheets, style_sheets,
+};
 use super::node::node_of;
 use crate::animations::animation::AnyAnimation;
 use crate::animations::document_or_shadow_root;

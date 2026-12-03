@@ -29,5 +29,5 @@ interface FontFaceSet : EventTarget {
 };
 
 interface mixin FontFaceSource {
-    readonly attribute FontFaceSet fonts;
+    [ImplementedIn=Rust] readonly attribute FontFaceSet fonts;
 };

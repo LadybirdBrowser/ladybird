@@ -3,7 +3,7 @@ partial interface Document {
     [LegacyLenientSetter, ImplementedIn=Rust] readonly attribute boolean fullscreenEnabled;
     [LegacyLenientSetter, Unscopable, ImplementedIn=Rust] readonly attribute boolean fullscreen; // historical
 
-    [CreatesPromise] Promise<undefined> exitFullscreen();
+    [CreatesPromise, ImplementedIn=Rust] Promise<undefined> exitFullscreen();
 
     attribute EventHandler onfullscreenchange;
     attribute EventHandler onfullscreenerror;
@@ -11,11 +11,11 @@ partial interface Document {
     // Legacy WebKit Fullscreen API aliases.
     [ImplementedIn=Rust, ImplementedAs=fullscreen] readonly attribute boolean webkitIsFullScreen;
     [ImplementedIn=Rust, ImplementedAs=fullscreen_element] readonly attribute Element? webkitCurrentFullScreenElement;
-    [ImplementedAs=webkit_exit_fullscreen] undefined webkitCancelFullScreen();
+    [ImplementedIn=Rust, ImplementedAs=webkit_exit_fullscreen] undefined webkitCancelFullScreen();
 
     [ImplementedIn=Rust, ImplementedAs=fullscreen_enabled] readonly attribute boolean webkitFullscreenEnabled;
     [ImplementedIn=Rust, ImplementedAs=fullscreen_element] readonly attribute Element? webkitFullscreenElement;
-    [ImplementedAs=webkit_exit_fullscreen] undefined webkitExitFullscreen();
+    [ImplementedIn=Rust, ImplementedAs=webkit_exit_fullscreen] undefined webkitExitFullscreen();
 
     attribute EventHandler onwebkitfullscreenchange;
     attribute EventHandler onwebkitfullscreenerror;
