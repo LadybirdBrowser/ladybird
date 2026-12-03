@@ -18,6 +18,18 @@ namespace Media::Codecs {
 
 class VP9 {
 public:
+    // The chroma subsampling field of a codecs parameter or a configuration record, which also says where 4:2:0 chroma
+    // is sited.
+    enum class ChromaSubsampling : u8 {
+        Vertical420 = 0,
+        Colocated420 = 1,
+        Subsampled422 = 2,
+        NotSubsampled444 = 3,
+    };
+    static MEDIACODECS_API Subsampling subsampling_of(ChromaSubsampling);
+    // 4:4:0 has no value in the field.
+    static MEDIACODECS_API Optional<ChromaSubsampling> chroma_subsampling_of(Subsampling);
+
     struct ColorParameters {
         Subsampling subsampling { Subsampling::yuv420() };
         CodingIndependentCodePoints cicp {

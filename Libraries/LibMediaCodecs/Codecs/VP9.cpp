@@ -34,19 +34,37 @@ static bool profile_and_color_config_is_valid(u8 profile, u8 bit_depth, Subsampl
     }
 }
 
+Subsampling VP9::subsampling_of(ChromaSubsampling chroma_subsampling)
+{
+    switch (chroma_subsampling) {
+    case ChromaSubsampling::Vertical420:
+    case ChromaSubsampling::Colocated420:
+        return Subsampling::yuv420();
+    case ChromaSubsampling::Subsampled422:
+        return Subsampling::yuv422();
+    case ChromaSubsampling::NotSubsampled444:
+        return Subsampling::yuv444();
+    }
+    VERIFY_NOT_REACHED();
+}
+
+Optional<VP9::ChromaSubsampling> VP9::chroma_subsampling_of(Subsampling subsampling)
+{
+    // 4:2:0 is given as colocated with luma, which is how a codecs parameter defaults it.
+    if (subsampling == Subsampling::yuv420())
+        return ChromaSubsampling::Colocated420;
+    if (subsampling == Subsampling::yuv422())
+        return ChromaSubsampling::Subsampled422;
+    if (subsampling == Subsampling::yuv444())
+        return ChromaSubsampling::NotSubsampled444;
+    return {};
+}
+
 static Optional<Subsampling> subsampling_from_encoded_value(u8 value)
 {
-    switch (value) {
-    case 0:
-    case 1:
-        return Subsampling::yuv420();
-    case 2:
-        return Subsampling::yuv422();
-    case 3:
-        return Subsampling::yuv444();
-    default:
+    if (value > to_underlying(VP9::ChromaSubsampling::NotSubsampled444))
         return {};
-    }
+    return VP9::subsampling_of(static_cast<VP9::ChromaSubsampling>(value));
 }
 
 // https://www.webmproject.org/vp9/mp4/
