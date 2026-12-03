@@ -683,7 +683,7 @@ void run_focusing_steps(GC::Ptr<DOM::Node> new_focus_target, GC::Ptr<DOM::Node> 
     if (!focused_element || is<NavigableContainer>(*focused_element))
         return;
 
-    Bindings::ScrollIntoViewOptions scroll_options;
+    HTML::ScrollIntoViewOptions scroll_options;
     auto scroll_mode = DOM::ScrollIntoViewMode::Always;
     if (focus_trigger == FocusTrigger::Script || focus_trigger == FocusTrigger::Key) {
         // https://html.spec.whatwg.org/multipage/interaction.html#dom-focus

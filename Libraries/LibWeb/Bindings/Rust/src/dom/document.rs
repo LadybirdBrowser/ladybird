@@ -784,14 +784,6 @@ unsafe extern "C" {
         interface: usize,
         result: *mut *mut c_void,
     ) -> RawNativeFunctionResult;
-    fn web_dom_document_element_from_point(document: *mut c_void, x: f64, y: f64) -> *mut c_void;
-    fn web_dom_document_elements_from_point(
-        document: *mut c_void,
-        x: f64,
-        y: f64,
-        context: *mut c_void,
-        append: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    );
     fn web_dom_document_open(document: *mut c_void) -> RawNativeFunctionResult;
     fn web_dom_document_open_window(
         document: *mut c_void,
@@ -947,8 +939,8 @@ pub(crate) enum BooleanOrImportNodeOptions {
 }
 
 pub(crate) use super::document_or_shadow_root::{
-    active_element, adopted_style_sheets, children, custom_element_registry, fullscreen_element,
-    get_elements_by_class_name, get_elements_by_tag_name, get_elements_by_tag_name_ns, move_before,
+    active_element, adopted_style_sheets, children, custom_element_registry, element_from_point, elements_from_point,
+    fullscreen_element, get_elements_by_class_name, get_elements_by_tag_name, get_elements_by_tag_name_ns, move_before,
     picture_in_picture_element, query_selector, query_selector_all, set_adopted_style_sheets, style_sheets,
 };
 
@@ -1184,41 +1176,6 @@ pub(crate) fn create_range(this: &DomNode, _: &mut CallContext) -> WebIdlResult<
     let range = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::Range) };
     // SAFETY: LibWeb returns the cell of a new live Range.
     Ok(unsafe { DomRange::from_cell(&*range.cast::<RangeCell>()) })
-}
-
-/// https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint
-pub(crate) fn element_from_point(this: &DomNode, _: &mut CallContext, x: f64, y: f64) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live document, and LibWeb returns null or a live element.
-    Ok(unsafe { DomNode::from_ptr(web_dom_document_element_from_point(document_ptr(this), x, y)) })
-}
-
-unsafe extern "C" fn append_element(context: *mut c_void, element: *mut c_void) {
-    // SAFETY: The context is the MarkedVec of elements_from_point(), and the element is live.
-    unsafe {
-        let elements = &*context.cast::<MarkedVec<'_, DomNode>>();
-        elements.push(DomNode::from_ptr(element).expect("LibWeb appends an element"));
-    }
-}
-
-/// https://drafts.csswg.org/cssom-view/#dom-document-elementsfrompoint
-pub(crate) fn elements_from_point<'vm>(
-    this: &DomNode,
-    cx: &mut CallContext<'vm>,
-    x: f64,
-    y: f64,
-) -> WebIdlResult<MarkedVec<'vm, DomNode>> {
-    let elements = MarkedVec::new(cx.vm());
-    // SAFETY: The node is a live document, and the callback appends to the MarkedVec while the call runs.
-    unsafe {
-        web_dom_document_elements_from_point(
-            document_ptr(this),
-            x,
-            y,
-            (&raw const elements).cast_mut().cast(),
-            append_element,
-        );
-    }
-    Ok(elements)
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-getelementsbyname

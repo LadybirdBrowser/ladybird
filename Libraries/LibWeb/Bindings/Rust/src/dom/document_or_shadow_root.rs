@@ -11,7 +11,7 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::RawNativeFunctionResult;
-use libjs_rust::api::Value;
+use libjs_rust::api::{MarkedVec, Value};
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, wrapped_cpp_object};
@@ -26,6 +26,7 @@ enum NodeElement {
     Active = 0,
     Fullscreen = 1,
     PictureInPicture = 2,
+    AssignedSlot = 3,
 }
 
 /// The objects of a node that web_dom_node_object() reads.
@@ -57,6 +58,14 @@ unsafe extern "C" {
         first: usize,
         second: usize,
     ) -> *mut c_void;
+    fn web_dom_node_element_from_point(node: *mut c_void, x: f64, y: f64) -> *mut c_void;
+    fn web_dom_node_elements_from_point(
+        node: *mut c_void,
+        x: f64,
+        y: f64,
+        context: *mut c_void,
+        append: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    );
     fn web_dom_node_adopted_style_sheets(node: *mut c_void) -> Value;
     fn web_dom_node_set_adopted_style_sheets(node: *mut c_void, value: Value) -> RawNativeFunctionResult;
     fn web_dom_parent_node_move_before(
@@ -236,4 +245,44 @@ pub(crate) fn get_elements_by_class_name(
     class_names: Utf16String,
 ) -> WebIdlResult<CppInterface> {
     node_collection(this, cx, NodeCollection::ClassName, Some(&class_names), None)
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint
+pub(crate) fn element_from_point(this: &DomNode, _: &mut CallContext, x: f64, y: f64) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is a live document or shadow root, and LibWeb returns null or a live element.
+    Ok(unsafe { DomNode::from_ptr(web_dom_node_element_from_point(this.as_ptr(), x, y)) })
+}
+
+unsafe extern "C" fn append_element(context: *mut c_void, element: *mut c_void) {
+    // SAFETY: The context is the MarkedVec of elements_from_point(), and the element is live.
+    unsafe {
+        let elements = &*context.cast::<MarkedVec<'_, DomNode>>();
+        elements.push(DomNode::from_ptr(element).expect("LibWeb appends an element"));
+    }
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-document-elementsfrompoint
+pub(crate) fn elements_from_point<'vm>(
+    this: &DomNode,
+    cx: &mut CallContext<'vm>,
+    x: f64,
+    y: f64,
+) -> WebIdlResult<MarkedVec<'vm, DomNode>> {
+    let elements = MarkedVec::new(cx.vm());
+    // SAFETY: The node is a live document or shadow root, and the callback appends to the MarkedVec while the call runs.
+    unsafe {
+        web_dom_node_elements_from_point(
+            this.as_ptr(),
+            x,
+            y,
+            (&raw const elements).cast_mut().cast(),
+            append_element,
+        );
+    }
+    Ok(elements)
+}
+
+/// https://dom.spec.whatwg.org/#dom-slottable-assignedslot
+pub(crate) fn assigned_slot(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    node_element(this, NodeElement::AssignedSlot)
 }

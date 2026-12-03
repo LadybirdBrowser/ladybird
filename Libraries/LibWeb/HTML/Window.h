@@ -242,7 +242,7 @@ public:
 
     double scroll_x() const;
     double scroll_y() const;
-    using ScrollToOptions = Bindings::ScrollToOptions;
+    using ScrollToOptions = HTML::ScrollToOptions;
     void scroll(ScrollToOptions const&, GC::Ptr<WebIDL::Promise>, Optional<CSSPixelPoint> relative_displacement = {});
     void scroll(double x, double y, GC::Ptr<WebIDL::Promise>, Optional<CSSPixelPoint> relative_displacement = {});
     void scroll_by(ScrollToOptions, GC::Ptr<WebIDL::Promise>);

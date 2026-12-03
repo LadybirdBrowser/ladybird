@@ -36,12 +36,14 @@
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
 #include <LibWeb/HTML/Parser/ParserScriptingMode.h>
+#include <LibWeb/HTML/ScrollOptions.h>
 #include <LibWeb/HTML/TagNames.h>
 #include <LibWeb/HTML/TokenizedFeatures.h>
 #include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWeb/TrustedTypes/TrustedHTML.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
+#include <LibWebCommon/Bindings/ShadowRoot.h>
 #include <LibWebCommon/Fullscreen/FullscreenRequestType.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 #include <LibWebCommon/WebIDL/Types.h>
@@ -78,18 +80,14 @@ enum class ScrollBehavior : u8;
 enum class ScrollIntoViewContainer : u8;
 enum class ScrollLogicalPosition : u8;
 struct GetHTMLOptions;
-struct PointerLockOptions;
 struct SetHTMLOptions;
 struct SetHTMLUnsafeOptions;
 WEB_API void set_prototype_from_custom_element_definition_if_needed(DOM::Element&, JS::HostObject& wrapper);
 WEB_API JS::Value element(JS::Realm&, GC::Ref<DOM::Element>);
 WEB_API DOM::Element* element_from_value(JS::Value);
-WEB_API GC::Ref<Geometry::DOMRect> get_bounding_client_rect(DOM::Element const&);
-WEB_API GC::Ref<Geometry::DOMRectList> get_client_rects(DOM::Element const&);
 WEB_API GC::Ptr<JS::Array> cached_reflected_element_array(DOM::Element&, WrapperWorld const&, Utf16FlyString const&);
 WEB_API void set_cached_reflected_element_array(DOM::Element&, WrapperWorld const&, Utf16FlyString const&, GC::Ptr<JS::Array>);
 WEB_API bool cached_reflected_element_array_contains_same_elements(GC::Ptr<JS::Array>, Optional<GC::RootVector<GC::Ref<DOM::Element>>> const&);
-WEB_API GC::Ref<WebIDL::Promise> request_pointer_lock(DOM::Element&, Optional<PointerLockOptions> const&);
 WEB_API WebIDL::ExceptionOr<TrustedTypes::TrustedHTMLOrString> inner_html(DOM::Element&);
 WEB_API WebIDL::ExceptionOr<void> set_inner_html(DOM::Element&, TrustedTypes::TrustedHTMLOrString const&);
 WEB_API WebIDL::ExceptionOr<TrustedTypes::TrustedHTMLOrString> outer_html(DOM::Element&);
@@ -274,7 +272,15 @@ public:
     GC::Ref<DOMTokenList> part_list();
     ReadonlySpan<Utf16FlyString> part_names() const;
 
-    using ShadowRootOptions = Bindings::ShadowRootInit;
+    // https://dom.spec.whatwg.org/#dictdef-shadowrootinit
+    struct ShadowRootOptions {
+        ShadowRootMode mode { ShadowRootMode::Open };
+        bool delegates_focus { false };
+        SlotAssignmentMode slot_assignment { SlotAssignmentMode::Named };
+        bool clonable { false };
+        bool serializable { false };
+        Optional<GC::Ptr<HTML::CustomElementRegistry>> custom_element_registry {};
+    };
 
     // https://drafts.csswg.org/css-shadow-1/#exportparts
     // The `exportparts` attribute as a list of (inner name, outer name) pairs.
@@ -716,10 +722,9 @@ public:
     using ScrollBehavior = Bindings::ScrollBehavior;
     using ScrollLogicalPosition = Bindings::ScrollLogicalPosition;
     using ScrollIntoViewContainer = Bindings::ScrollIntoViewContainer;
-    using ScrollIntoViewOptions = Bindings::ScrollIntoViewOptions;
+    using ScrollIntoViewOptions = HTML::ScrollIntoViewOptions;
 
     // https://w3c.github.io/csswg-drafts/cssom-view-1/#dom-element-scrollintoview
-    void scroll_into_view(Variant<bool, ScrollIntoViewOptions> const&, GC::Ptr<WebIDL::Promise>);
     void scroll_into_view(ScrollIntoViewOptions const&, GC::Ptr<WebIDL::Promise>, ScrollIntoViewMode = ScrollIntoViewMode::Always);
 
     // https://www.w3.org/TR/wai-aria-1.2/#ARIAMixin
@@ -775,14 +780,21 @@ public:
     void clear_custom_element_reaction_queue();
     void setup_custom_element_from_constructor(HTML::CustomElementDefinition& custom_element_definition, Optional<Utf16FlyString> const& is_value);
 
-    using ScrollToOptions = Bindings::ScrollToOptions;
+    using ScrollToOptions = HTML::ScrollToOptions;
 
     void scroll(ScrollToOptions, GC::Ptr<WebIDL::Promise>, Optional<CSSPixelPoint> relative_displacement = {});
     void scroll(double x, double y, GC::Ptr<WebIDL::Promise>);
     void scroll_by(ScrollToOptions, GC::Ptr<WebIDL::Promise>);
     void scroll_by(double x, double y, GC::Ptr<WebIDL::Promise>);
 
-    using CheckVisibilityOptions = Bindings::CheckVisibilityOptions;
+    // https://drafts.csswg.org/cssom-view/#dictdef-checkvisibilityoptions
+    struct CheckVisibilityOptions {
+        bool check_opacity { false };
+        bool check_visibility_css { false };
+        bool content_visibility_auto { false };
+        bool opacity_property { false };
+        bool visibility_property { false };
+    };
 
     bool check_visibility(CheckVisibilityOptions const&);
 

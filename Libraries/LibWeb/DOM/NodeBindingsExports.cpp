@@ -15,7 +15,9 @@
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/ShadowRoot.h>
+#include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
+#include <LibWeb/HTML/HTMLSlotElement.h>
 
 // NB: The engine functions that the Rust bindings of the members that several node interfaces share, those of the
 //     ParentNode and DocumentOrShadowRoot mixins among them, call. The Rust bindings check the this value and pass the
@@ -28,6 +30,7 @@ enum class NodeElement : u8 {
     Active,
     Fullscreen,
     PictureInPicture,
+    AssignedSlot,
 };
 
 // The objects of a node that web_dom_node_object() reads.
@@ -60,9 +63,34 @@ JSValue web_dom_node_adopted_style_sheets(Node*);
 JSCompletion web_dom_node_set_adopted_style_sheets(Node*, JSValue);
 JSCompletion web_dom_parent_node_move_before(Node*, Node* node, Node* child);
 JSCompletion web_dom_parent_node_query_selector(Node*, FlatPtr selectors, bool all, GC::Cell** result);
+Element* web_dom_node_element_from_point(Node*, double x, double y);
+void web_dom_node_elements_from_point(Node*, double x, double y, void* context, void (*append)(void*, Element*));
+
+Element* web_dom_node_element_from_point(Node* node, double x, double y)
+{
+    if (auto* document = as_if<Document>(*node))
+        return const_cast<Element*>(document->element_from_point(x, y));
+    return const_cast<Element*>(as<ShadowRoot>(*node).element_from_point(x, y));
+}
+
+void web_dom_node_elements_from_point(Node* node, double x, double y, void* context, void (*append)(void*, Element*))
+{
+    auto elements = [&] {
+        if (auto* document = as_if<Document>(*node))
+            return document->elements_from_point(x, y);
+        return as<ShadowRoot>(*node).elements_from_point(x, y);
+    }();
+    for (auto& element : elements)
+        append(context, element.ptr());
+}
 
 Element* web_dom_node_element(Node* node, NodeElement which)
 {
+    if (which == NodeElement::AssignedSlot) {
+        if (auto* element = as_if<Element>(*node))
+            return element->assigned_slot().ptr();
+        return as<Text>(*node).assigned_slot().ptr();
+    }
     if (auto* document = as_if<Document>(*node)) {
         switch (which) {
         case NodeElement::Active:
@@ -71,6 +99,8 @@ Element* web_dom_node_element(Node* node, NodeElement which)
             return document->retargeted_fullscreen_element().ptr();
         case NodeElement::PictureInPicture:
             return document->retargeted_picture_in_picture_element().ptr();
+        case NodeElement::AssignedSlot:
+            break;
         }
         VERIFY_NOT_REACHED();
     }
@@ -82,6 +112,8 @@ Element* web_dom_node_element(Node* node, NodeElement which)
         return shadow_root.retargeted_fullscreen_element().ptr();
     case NodeElement::PictureInPicture:
         return shadow_root.retargeted_picture_in_picture_element().ptr();
+    case NodeElement::AssignedSlot:
+        break;
     }
     VERIFY_NOT_REACHED();
 }
