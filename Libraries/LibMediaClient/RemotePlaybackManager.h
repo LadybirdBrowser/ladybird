@@ -94,10 +94,10 @@ public:
     LiveSource add_live_audio_source(u32 sample_rate, u8 channel_count, Utf16String const& label);
     // The size is that of the video's first frame, and is empty if it isn't known.
     LiveSource add_live_video_source(Utf16String const& label, Gfx::IntSize);
-    // Whole frames of interleaved 32-bit float samples, in the format the source was added with.
-    void add_to_live_audio_source(u64 source_id, ReadonlyBytes interleaved_samples);
-    // The source timestamp only needs to advance at the rate the frames were captured at.
-    void add_to_live_video_source(u64 source_id, Media::CodecID, bool is_keyframe, AK::Duration source_timestamp, ReadonlyBytes);
+    // Whole frames of interleaved 32-bit float samples, in the format the source was added with, the first of which was
+    // captured at the given time.
+    void add_to_live_audio_source(u64 source_id, MonotonicTime captured_at, ReadonlyBytes interleaved_samples);
+    void add_to_live_video_source(u64 source_id, Media::CodecID, bool is_keyframe, MonotonicTime captured_at, ReadonlyBytes);
     void end_live_source(u64 source_id);
     // The video that the source is given can't be decoded until it includes a keyframe.
     Function<void(u64 source_id)> on_live_source_keyframe_needed;

@@ -26,13 +26,13 @@ void VideoPictureSource::remove_track(MediaStreamTrack& track)
         did_lose_last_track();
 }
 
-void VideoPictureSource::deliver(NonnullRefPtr<Media::I420Picture> const& picture)
+void VideoPictureSource::deliver(NonnullRefPtr<Media::I420Picture> const& picture, MonotonicTime captured_at)
 {
     // A track may stop, and so leave, while it is given the picture.
     auto tracks = m_tracks;
     for (auto const& track : tracks) {
         if (track)
-            track->deliver_video_picture(picture);
+            track->deliver_video_picture(picture, captured_at);
     }
 }
 

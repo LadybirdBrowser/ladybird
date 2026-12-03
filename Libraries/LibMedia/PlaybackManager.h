@@ -9,7 +9,6 @@
 #include <AK/AtomicRefCounted.h>
 #include <AK/Badge.h>
 #include <AK/Debug.h>
-#include <AK/FixedArray.h>
 #include <AK/Forward.h>
 #include <AK/HashTable.h>
 #include <AK/Mutex.h>
@@ -38,9 +37,7 @@
 #include <LibMedia/TimeRanges.h>
 #include <LibMedia/Track.h>
 #include <LibMedia/VideoSinkHandle.h>
-#include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/DecoderError.h>
-#include <LibMediaCodecs/FrameFlags.h>
 #include <LibMediaCodecs/VideoFrameMetadata.h>
 
 namespace Media {
@@ -150,11 +147,10 @@ public:
     // A source removed while it is still being added is abandoned, and its promise never settles.
     void remove_media_source(Demuxer const&);
 
-    // A live source supplies one track at the current playback position, synchronized with the other live sources.
+    // A live source supplies one track, which plays on this playback's clock.
+    // Only for a playback in the live mode.
     NonnullRefPtr<AddMediaSourcePromise> add_live_source(NonnullRefPtr<LiveDemuxer> const&);
-    // Send audio directly through LiveDemuxer::push_audio(); playback places video on the shared timeline.
-    // Source timestamps only need to advance at the capture rate.
-    void add_to_live_video_source(LiveDemuxer&, CodecID, FrameFlags, AK::Duration source_timestamp, FixedArray<u8> data);
+    PlaybackMode mode() const { return m_mode; }
 
     struct RemoteVideoEdge {
         NonnullRefPtr<RemoteVideoSink> sink;
@@ -218,8 +214,6 @@ private:
     void notify_video_sinks_of_clock_resumption();
 
     void set_clock(NonnullRefPtr<MediaClock> const&);
-    // Timeline position for synchronizing newly arrived live media.
-    AK::Duration live_edge() const;
     void create_audio_sink();
     void disable_audio();
     PlaybackDebugInfo debug_info() const;
@@ -311,7 +305,6 @@ private:
     NonnullRefPtr<MediaClock> m_clock;
     MediaTimeReader m_time_reader;
     HostHooks m_host_hooks;
-    Vector<NonnullRefPtr<LiveDemuxer>> m_live_sources;
     float m_playback_rate { 1.0f };
     double m_volume { 1.0 };
 

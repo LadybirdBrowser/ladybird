@@ -57,7 +57,7 @@ RustFFI::FfiSharedCppObject web_audio_media_source_attach(MediaCapture::MediaStr
         return { nullptr, [](void*) { }, [](void*) { } };
 
     auto sink = adopt_ref(*new MediaCapture::AudioFrameSink);
-    sink->on_frames = [ring = NonnullRefPtr { *ring }, converter = converter.release_value(), frames_received = u64 { 0 }, scratch = Vector<float>()](float const* samples, size_t frame_count, u8 channels, u32 sample_rate) mutable {
+    sink->on_frames = [ring = NonnullRefPtr { *ring }, converter = converter.release_value(), frames_received = u64 { 0 }, scratch = Vector<float>()](float const* samples, size_t frame_count, u8 channels, u32 sample_rate, MonotonicTime) mutable {
         // Own the conversion state and reference only the ring, never the GC-managed source node.
         if (frame_count == 0 || channels == 0 || sample_rate == 0)
             return;

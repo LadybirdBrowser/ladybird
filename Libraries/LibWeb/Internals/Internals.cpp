@@ -1890,7 +1890,6 @@ namespace {
 struct EncodedVideoFilePlayer final : public RefCounted<EncodedVideoFilePlayer> {
     Vector<Media::CodedFrame> frames;
     size_t next_frame_index { 0 };
-    AK::Duration elapsed;
     // NB: The source's tracks keep the source alive, and it keeps the player alive.
     WeakPtr<MediaCapture::EncodedVideoSource> source;
     RefPtr<Core::Timer> timer;
@@ -1907,10 +1906,9 @@ struct EncodedVideoFilePlayer final : public RefCounted<EncodedVideoFilePlayer> 
         strong_source->deliver({
             .codec_id = frame.codec_id(),
             .is_key_frame = frame.is_keyframe(),
-            .timestamp = elapsed,
+            .captured_at = MonotonicTime::now(),
             .data = frame.data(),
         });
-        elapsed += frame.duration();
         timer->restart(frame.duration());
     }
 };

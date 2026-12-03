@@ -59,7 +59,7 @@ void CameraVideoSource::deliver_frame(Camera::Frame const& frame)
     frame.i420.slice(0, y_size).copy_to(picture.value()->y());
     frame.i420.slice(y_size, chroma_size).copy_to(picture.value()->u());
     frame.i420.slice(y_size + chroma_size, chroma_size).copy_to(picture.value()->v());
-    deliver(picture.release_value());
+    deliver(picture.release_value(), frame.captured_at);
 }
 
 void CameraVideoSource::camera_is_gone()

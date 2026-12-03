@@ -22,23 +22,27 @@
 #include <LibMedia/Demuxer.h>
 #include <LibMedia/Export.h>
 #include <LibMedia/MediaTime.h>
+#include <LibMedia/Sinks/LiveAudioSink.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/CodedFrame.h>
 
 namespace Media {
 
-// A live track placed at the reader's current playback position. Reads never report being blocked,
-// so a silent track does not hold up other tracks.
+// A live track, whose media plays a fixed delay after it was captured, on the clock of the playback reading it. Only
+// what can still be shown is held: the media from the live position on, and for video, from the keyframe before it.
 class MEDIA_API LiveDemuxer final : public Demuxer {
 public:
-    // Audio queued ahead of playback for the output to consume.
-    static constexpr AK::Duration AUDIO_TARGET_LATENCY = AK::Duration::from_milliseconds(100);
-    // Audio arriving while this much is already waiting to play is dropped rather than played late.
-    static constexpr AK::Duration AUDIO_MAXIMUM_LATENCY = AK::Duration::from_milliseconds(300);
+    // How long after it was captured media plays. The audio output asks for it some of this time ahead, and the rest is
+    // for the media to get through the pipeline, and for media that arrives late, such as through a network.
+    static constexpr AK::Duration PLAYBACK_DELAY = AK::Duration::from_milliseconds(150);
+    static_assert(PLAYBACK_DELAY > LiveAudioSink::OUTPUT_LATENCY);
+    // Audio is placed right after the audio before it when its time is this close to following on from it.
+    static constexpr AK::Duration AUDIO_CONTIGUITY_TOLERANCE = AK::Duration::from_milliseconds(10);
     // Video that isn't being read piles up to this many frames, after which a new keyframe is needed.
     static constexpr size_t MAXIMUM_QUEUED_VIDEO_FRAMES = 120;
-    // Frames follow the cadence of their source's timestamps while that keeps them this close to when they arrived.
-    static constexpr AK::Duration VIDEO_MAXIMUM_SMOOTHING_DELAY = AK::Duration::from_milliseconds(150);
+    // Media is held only this far past the live position, which is twice as far as media captured now is, so that a
+    // source whose capture times run ahead can't make the demuxer hold media that would only play much later.
+    static constexpr AK::Duration MAXIMUM_TIME_PAST_THE_LIVE_POSITION = PLAYBACK_DELAY + PLAYBACK_DELAY;
 
     // Audio is interleaved 32-bit float PCM in the given specification.
     static NonnullRefPtr<LiveDemuxer> create_for_audio(u64 track_identifier, Audio::SampleSpecification, Utf16String const& label = {});
@@ -51,19 +55,9 @@ public:
     // The clock of the playback reading this track.
     void set_time_reader(MediaTimeReader);
 
-    // Takes whole frames of native-endian 32-bit float samples.
-    void push_audio(ReadonlyBytes interleaved_samples);
-    // The time up to which audio has been placed on the timeline, which video arriving now should play alongside.
-    AK::Duration audio_end_time() const;
-
-    enum class VideoPacing : u8 {
-        // Use source timestamps to smooth arrival jitter.
-        FromSource,
-        // Frames play when they arrive, for a playback whose position isn't moving along with them.
-        OnArrival,
-    };
-    // The source timestamp only needs to advance at the rate the frames were captured at.
-    void push_video_frame(CodecID, FrameFlags, AK::Duration source_timestamp, FixedArray<u8> data, AK::Duration live_edge, VideoPacing = VideoPacing::FromSource);
+    // Takes whole frames of native-endian 32-bit float samples, the first of which was captured at the given time.
+    void push_audio(ReadonlyBytes interleaved_samples, MonotonicTime captured_at);
+    void push_video_frame(CodecID, FrameFlags, MonotonicTime captured_at, FixedArray<u8> data);
     // Called on the thread that created the demuxer, when the frames to come can't be decoded without a keyframe.
     Function<void()> on_keyframe_needed;
 
@@ -87,14 +81,14 @@ public:
 private:
     explicit LiveDemuxer(Track);
 
-    AK::Duration current_time_while_locked() const;
+    AK::Duration timestamp_of_while_locked(MonotonicTime captured_at);
     i64 frame_index_at(AK::Duration) const;
     AK::Duration time_at_frame_index(i64) const;
-    size_t pending_audio_frame_count_while_locked() const;
-    AK::Duration audio_end_time_while_locked() const;
+    void drop_media_before_the_live_position_while_locked();
+    static bool is_too_far_past_the_live_position(MonotonicTime captured_at);
+    void set_read_is_blocked_while_locked(bool);
     DecoderErrorOr<CodedFrame> get_next_audio_block();
     DecoderErrorOr<CodedFrame> get_next_video_frame();
-    CodedFrame take_audio_block_while_locked(size_t frame_count, bool silent);
     void request_keyframe_while_locked();
 
     Track m_track;
@@ -106,20 +100,39 @@ private:
     bool m_ended { false };
     bool m_needs_codec_configuration { true };
     Optional<MediaTimeReader> m_time_reader;
+    ReadBlockedChangeHandler m_read_blocked_change_handler;
+    bool m_read_is_blocked { false };
 
-    // Audio that has arrived and not yet been read, from m_pending_audio_offset on.
-    Vector<float> m_pending_audio;
-    size_t m_pending_audio_offset { 0 };
-    i64 m_next_audio_frame_index { 0 };
+    // Where the clock was at a monotonic time, taken from the clock after a seek and kept once the clock has started
+    // advancing. Media is placed on the playback's timeline from it.
+    struct ClockAnchor {
+        MonotonicTime monotonic_time;
+        AK::Duration time;
+        bool is_advancing { false };
+    };
+    Optional<ClockAnchor> m_clock_anchor;
 
-    Vector<CodedFrame> m_video_frames;
+    struct PendingAudio {
+        MonotonicTime captured_at;
+        Vector<float> samples;
+        size_t frames_taken { 0 };
+    };
+    Vector<PendingAudio> m_pending_audio;
+    // Where the audio read last ended, so that the next audio follows on from it.
+    Optional<i64> m_next_audio_frame_index;
+
+    struct PendingVideoFrame {
+        CodecID codec_id { CodecID::Unknown };
+        FrameFlags flags { FrameFlags::None };
+        MonotonicTime captured_at;
+        AK::Duration duration;
+        FixedArray<u8> data;
+    };
+    Vector<PendingVideoFrame> m_video_frames;
     bool m_waiting_for_keyframe { true };
     bool m_keyframe_request_is_pending { false };
     bool m_reader_depends_on_earlier_frames { false };
-    Optional<AK::Duration> m_last_video_source_timestamp;
-    // The frame whose arrival the following ones are timed from.
-    AK::Duration m_video_anchor_source_timestamp;
-    AK::Duration m_video_anchor_timestamp;
+    Optional<MonotonicTime> m_last_video_captured_at;
     Optional<AK::Duration> m_last_video_timestamp;
 
     // Only touched on the thread that created the demuxer.

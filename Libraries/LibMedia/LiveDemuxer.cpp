@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/NumericLimits.h>
+#include <AK/ScopeGuard.h>
 #include <LibMedia/LiveDemuxer.h>
 
 namespace Media {
@@ -33,7 +33,7 @@ LiveDemuxer::LiveDemuxer(Track track)
     : m_track(move(track))
     , m_event_loop(Core::EventLoop::current_weak())
 {
-    // A live track's duration is unknown until it ends.
+    // A live track's duration is unknown until it ends. Nothing of it is buffered, as only its present is played.
     m_scan_state.duration = AK::Duration::max();
     m_scan_state.track_buffered_ranges.append({ .track_identifier = m_track.identifier(), .time_ranges = {}, .reached_end_of_stream = false });
 }
@@ -44,14 +44,21 @@ void LiveDemuxer::set_time_reader(MediaTimeReader time_reader)
 {
     MutexLocker locker { m_mutex };
     m_time_reader = move(time_reader);
+    m_clock_anchor.clear();
     m_data_changed.broadcast();
 }
 
-AK::Duration LiveDemuxer::current_time_while_locked() const
+AK::Duration LiveDemuxer::timestamp_of_while_locked(MonotonicTime captured_at)
 {
-    if (!m_time_reader.has_value())
-        return AK::Duration::zero();
-    return m_time_reader->current_time();
+    // The anchor is taken again until the clock is seen advancing, since a stopped clock says nothing of where it will
+    // be when it starts.
+    if (!m_clock_anchor.has_value() || !m_clock_anchor->is_advancing) {
+        auto now = MonotonicTime::now();
+        auto time_state = m_time_reader.has_value() ? m_time_reader->time_state(now) : MediaTimeReader::TimeState {};
+        m_clock_anchor = ClockAnchor { .monotonic_time = now, .time = time_state.time, .is_advancing = time_state.is_advancing };
+    }
+    auto timestamp = m_clock_anchor->time + (captured_at - m_clock_anchor->monotonic_time) + PLAYBACK_DELAY;
+    return max(timestamp, AK::Duration::zero());
 }
 
 i64 LiveDemuxer::frame_index_at(AK::Duration time) const
@@ -64,18 +71,44 @@ AK::Duration LiveDemuxer::time_at_frame_index(i64 frame_index) const
     return AK::Duration::from_time_units(frame_index, 1, m_track.audio_data().sample_specification.sample_rate());
 }
 
-size_t LiveDemuxer::pending_audio_frame_count_while_locked() const
+bool LiveDemuxer::is_too_far_past_the_live_position(MonotonicTime captured_at)
 {
-    return (m_pending_audio.size() - m_pending_audio_offset) / m_track.audio_data().sample_specification.channel_count();
+    auto live_position = MonotonicTime::now() - PLAYBACK_DELAY;
+    return captured_at > live_position + MAXIMUM_TIME_PAST_THE_LIVE_POSITION;
 }
 
-AK::Duration LiveDemuxer::audio_end_time_while_locked() const
+void LiveDemuxer::drop_media_before_the_live_position_while_locked()
 {
-    auto next_frame_index = max(m_next_audio_frame_index, frame_index_at(current_time_while_locked()));
-    return time_at_frame_index(next_frame_index + static_cast<i64>(pending_audio_frame_count_while_locked()));
+    // What was captured before the live position can no longer be shown, except to decode the frames after it. So
+    // everything before the last keyframe captured by then is let go of. For audio, every block is a keyframe.
+    auto live_position = MonotonicTime::now() - PLAYBACK_DELAY;
+    if (m_track.type() == TrackType::Audio) {
+        while (m_pending_audio.size() >= 2 && m_pending_audio[1].captured_at <= live_position)
+            m_pending_audio.take_first();
+        return;
+    }
+
+    Optional<size_t> last_keyframe_index;
+    for (size_t i = 0; i < m_video_frames.size(); i++) {
+        if (m_video_frames[i].captured_at > live_position)
+            break;
+        if (has_flag(m_video_frames[i].flags, FrameFlags::Keyframe))
+            last_keyframe_index = i;
+    }
+    if (last_keyframe_index.has_value() && last_keyframe_index.value() > 0)
+        m_video_frames.remove(0, last_keyframe_index.value());
 }
 
-void LiveDemuxer::push_audio(ReadonlyBytes interleaved_samples)
+void LiveDemuxer::set_read_is_blocked_while_locked(bool blocked)
+{
+    if (m_read_is_blocked == blocked)
+        return;
+    m_read_is_blocked = blocked;
+    if (m_read_blocked_change_handler)
+        m_read_blocked_change_handler(blocked ? ReadBlocked::Yes : ReadBlocked::No);
+}
+
+void LiveDemuxer::push_audio(ReadonlyBytes interleaved_samples, MonotonicTime captured_at)
 {
     VERIFY(m_track.type() == TrackType::Audio);
     auto channel_count = m_track.audio_data().sample_specification.channel_count();
@@ -84,29 +117,16 @@ void LiveDemuxer::push_audio(ReadonlyBytes interleaved_samples)
         return;
 
     MutexLocker locker { m_mutex };
-    if (m_ended)
+    if (m_ended || is_too_far_past_the_live_position(captured_at))
         return;
 
-    if (audio_end_time_while_locked() - current_time_while_locked() > AUDIO_MAXIMUM_LATENCY)
-        return;
-
-    // Compact consumed audio to keep alternating reads and writes from growing the buffer without bound.
-    if (m_pending_audio_offset > 0 && m_pending_audio_offset >= m_pending_audio.size() - m_pending_audio_offset) {
-        m_pending_audio.remove(0, m_pending_audio_offset);
-        m_pending_audio_offset = 0;
-    }
-    auto sample_count = frame_count * channel_count;
-    auto old_size = m_pending_audio.size();
-    m_pending_audio.resize(old_size + sample_count);
-    __builtin_memcpy(m_pending_audio.data() + old_size, interleaved_samples.data(), sample_count * sizeof(float));
+    PendingAudio pending { .captured_at = captured_at, .samples = {}, .frames_taken = 0 };
+    pending.samples.resize(frame_count * channel_count);
+    __builtin_memcpy(pending.samples.data(), interleaved_samples.data(), pending.samples.size() * sizeof(float));
+    m_pending_audio.append(move(pending));
+    drop_media_before_the_live_position_while_locked();
+    set_read_is_blocked_while_locked(false);
     m_data_changed.broadcast();
-}
-
-AK::Duration LiveDemuxer::audio_end_time() const
-{
-    VERIFY(m_track.type() == TrackType::Audio);
-    MutexLocker locker { m_mutex };
-    return audio_end_time_while_locked();
 }
 
 void LiveDemuxer::request_keyframe_while_locked()
@@ -129,13 +149,19 @@ void LiveDemuxer::request_keyframe_while_locked()
     });
 }
 
-void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, AK::Duration source_timestamp, FixedArray<u8> data, AK::Duration live_edge, VideoPacing pacing)
+void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, MonotonicTime captured_at, FixedArray<u8> data)
 {
     VERIFY(m_track.type() == TrackType::Video);
     VERIFY(track_type_from_codec_id(codec_id) == TrackType::Video);
     MutexLocker locker { m_mutex };
     if (m_ended)
         return;
+    if (is_too_far_past_the_live_position(captured_at)) {
+        // The frames after this one can't be decoded without it.
+        m_waiting_for_keyframe = true;
+        request_keyframe_while_locked();
+        return;
+    }
 
     auto is_keyframe = has_flag(flags, FrameFlags::Keyframe);
     if (m_waiting_for_keyframe) {
@@ -148,38 +174,22 @@ void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, AK::Durat
 
     if (m_video_frames.size() >= MAXIMUM_QUEUED_VIDEO_FRAMES) {
         // Nothing is reading, so only the frames from here on are worth keeping.
+        m_video_frames.clear();
         if (!is_keyframe) {
-            m_video_frames.clear();
             m_waiting_for_keyframe = true;
             request_keyframe_while_locked();
             return;
         }
-        m_video_frames.clear();
     }
 
     auto duration = DEFAULT_VIDEO_FRAME_DURATION;
-    if (m_last_video_source_timestamp.has_value() && source_timestamp > *m_last_video_source_timestamp)
-        duration = min(source_timestamp - *m_last_video_source_timestamp, MAXIMUM_VIDEO_FRAME_DURATION);
+    if (m_last_video_captured_at.has_value() && captured_at > m_last_video_captured_at.value())
+        duration = min(captured_at - m_last_video_captured_at.value(), MAXIMUM_VIDEO_FRAME_DURATION);
+    m_last_video_captured_at = captured_at;
 
-    // Use capture timing to smooth arrival jitter. Reanchor frames that would play late or too far ahead.
-    auto timestamp = live_edge;
-    if (pacing == VideoPacing::FromSource && m_last_video_source_timestamp.has_value()) {
-        auto paced_timestamp = m_video_anchor_timestamp + (source_timestamp - m_video_anchor_source_timestamp);
-        if (paced_timestamp >= live_edge && paced_timestamp - live_edge <= VIDEO_MAXIMUM_SMOOTHING_DELAY)
-            timestamp = paced_timestamp;
-    }
-    if (timestamp == live_edge) {
-        m_video_anchor_timestamp = live_edge;
-        m_video_anchor_source_timestamp = source_timestamp;
-    }
-    m_last_video_source_timestamp = source_timestamp;
-
-    // Frames are decoded in the order that they arrive, so their timestamps have to say the same.
-    if (m_last_video_timestamp.has_value() && timestamp <= *m_last_video_timestamp)
-        timestamp = *m_last_video_timestamp + AK::Duration::from_microseconds(1);
-    m_last_video_timestamp = timestamp;
-
-    m_video_frames.empend(codec_id, timestamp, timestamp, duration, flags, move(data));
+    m_video_frames.append({ .codec_id = codec_id, .flags = flags, .captured_at = captured_at, .duration = duration, .data = move(data) });
+    drop_media_before_the_live_position_while_locked();
+    set_read_is_blocked_while_locked(false);
     m_data_changed.broadcast();
 }
 
@@ -190,6 +200,7 @@ void LiveDemuxer::end()
         if (m_ended)
             return;
         m_ended = true;
+        set_read_is_blocked_while_locked(false);
         m_data_changed.broadcast();
     }
 
@@ -228,69 +239,71 @@ DecoderErrorOr<CodedFrame> LiveDemuxer::get_next_sample_for_track(Track const& t
     return get_next_video_frame();
 }
 
-CodedFrame LiveDemuxer::take_audio_block_while_locked(size_t frame_count, bool silent)
-{
-    auto channel_count = m_track.audio_data().sample_specification.channel_count();
-    auto sample_count = frame_count * channel_count;
-    auto data = MUST(FixedArray<u8>::create(sample_count * sizeof(float)));
-    if (silent) {
-        data.fill_with(0);
-    } else {
-        __builtin_memcpy(data.data(), m_pending_audio.data() + m_pending_audio_offset, data.size());
-        m_pending_audio_offset += sample_count;
-    }
-
-    // PCM needs no configuration data, but the first frame must still start a decode sequence.
-    Optional<FixedArray<u8>> codec_configuration;
-    if (m_needs_codec_configuration) {
-        m_needs_codec_configuration = false;
-        codec_configuration = FixedArray<u8> {};
-    }
-
-    auto timestamp = time_at_frame_index(m_next_audio_frame_index);
-    m_next_audio_frame_index += static_cast<i64>(frame_count);
-    auto duration = time_at_frame_index(m_next_audio_frame_index) - timestamp;
-    return CodedFrame(CodecID::F32LE, timestamp, timestamp, duration, FrameFlags::Keyframe, move(data), move(codec_configuration));
-}
-
 DecoderErrorOr<CodedFrame> LiveDemuxer::get_next_audio_block()
 {
+    auto sample_rate = m_track.audio_data().sample_specification.sample_rate();
+    auto channel_count = m_track.audio_data().sample_specification.channel_count();
     auto block_frame_count = static_cast<size_t>(max<i64>(1, frame_index_at(AUDIO_BLOCK_DURATION)));
 
     MutexLocker locker { m_mutex };
-    auto clock_is_stalled = false;
+    ScopeGuard unblock = [&] { set_read_is_blocked_while_locked(false); };
     while (true) {
         if (m_aborted.load())
             return DecoderError::with_description(DecoderErrorCategory::Aborted, "Read aborted"sv);
 
-        auto now = current_time_while_locked();
+        if (!m_pending_audio.is_empty()) {
+            auto& pending = m_pending_audio.first();
+            auto frames_left = (pending.samples.size() / channel_count) - pending.frames_taken;
+            auto frame_count = min(frames_left, block_frame_count);
+            auto captured_at = pending.captured_at + AK::Duration::from_time_units(static_cast<i64>(pending.frames_taken), 1, sample_rate);
 
-        m_next_audio_frame_index = max(m_next_audio_frame_index, frame_index_at(now));
+            // Audio that nearly follows on from the audio before it goes right after it, so that jitter in capture
+            // times leaves neither small gaps nor small overlaps.
+            auto start_frame_index = frame_index_at(timestamp_of_while_locked(captured_at));
+            if (m_next_audio_frame_index.has_value() && abs(start_frame_index - m_next_audio_frame_index.value()) <= frame_index_at(AUDIO_CONTIGUITY_TOLERANCE))
+                start_frame_index = m_next_audio_frame_index.value();
+            m_next_audio_frame_index = start_frame_index + static_cast<i64>(frame_count);
 
-        auto pending_frame_count = pending_audio_frame_count_while_locked();
-        if (pending_frame_count > 0)
-            return take_audio_block_while_locked(min(pending_frame_count, block_frame_count), false);
+            auto data = MUST(FixedArray<u8>::create(frame_count * channel_count * sizeof(float)));
+            __builtin_memcpy(data.data(), pending.samples.data() + (pending.frames_taken * channel_count), data.size());
+            pending.frames_taken += frame_count;
+            if (pending.frames_taken * channel_count == pending.samples.size())
+                m_pending_audio.take_first();
+
+            // PCM needs no configuration data, but the first frame must still start a decode sequence.
+            Optional<FixedArray<u8>> codec_configuration;
+            if (m_needs_codec_configuration) {
+                m_needs_codec_configuration = false;
+                codec_configuration = FixedArray<u8> {};
+            }
+            auto timestamp = time_at_frame_index(start_frame_index);
+            auto duration = time_at_frame_index(start_frame_index + static_cast<i64>(frame_count)) - timestamp;
+            return CodedFrame(CodecID::F32LE, timestamp, timestamp, duration, FrameFlags::Keyframe, move(data), move(codec_configuration));
+        }
 
         if (m_ended)
             return DecoderError::with_description(DecoderErrorCategory::EndOfStream, "End of stream"sv);
-
-        // Silence keeps the output and other tracks playing, and starts a clock still waiting for output.
-        if (time_at_frame_index(m_next_audio_frame_index) - now < AUDIO_TARGET_LATENCY || clock_is_stalled)
-            return take_audio_block_while_locked(block_frame_count, true);
-
-        m_data_changed.wait_for(AUDIO_BLOCK_DURATION);
-        clock_is_stalled = current_time_while_locked() == now;
+        set_read_is_blocked_while_locked(true);
+        m_data_changed.wait();
     }
 }
 
 DecoderErrorOr<CodedFrame> LiveDemuxer::get_next_video_frame()
 {
     MutexLocker locker { m_mutex };
+    ScopeGuard unblock = [&] { set_read_is_blocked_while_locked(false); };
     while (true) {
         if (m_aborted.load())
             return DecoderError::with_description(DecoderErrorCategory::Aborted, "Read aborted"sv);
         if (!m_video_frames.is_empty()) {
-            auto frame = m_video_frames.take_first();
+            auto pending = m_video_frames.take_first();
+            auto timestamp = timestamp_of_while_locked(pending.captured_at);
+            // Frames are decoded in the order that they arrive, so their timestamps have to say the same.
+            if (m_last_video_timestamp.has_value() && timestamp <= m_last_video_timestamp.value())
+                timestamp = m_last_video_timestamp.value() + AK::Duration::from_microseconds(1);
+            m_last_video_timestamp = timestamp;
+
+            CodedFrame frame { pending.codec_id, timestamp, timestamp, pending.duration, pending.flags, move(pending.data) };
             if (m_needs_codec_configuration) {
                 m_needs_codec_configuration = false;
                 frame.set_new_codec_configuration({});
@@ -300,6 +313,7 @@ DecoderErrorOr<CodedFrame> LiveDemuxer::get_next_video_frame()
         }
         if (m_ended)
             return DecoderError::with_description(DecoderErrorCategory::EndOfStream, "End of stream"sv);
+        set_read_is_blocked_while_locked(true);
         m_data_changed.wait();
     }
 }
@@ -309,7 +323,7 @@ AK::Duration LiveDemuxer::select_fast_seek_target_for_track(Track const&, AK::Du
     return target;
 }
 
-DecoderErrorOr<DemuxerSeekResult> LiveDemuxer::seek_to_most_recent_keyframe(Track const& track, AK::Duration timestamp, DemuxerSeekOptions options)
+DecoderErrorOr<DemuxerSeekResult> LiveDemuxer::seek_to_most_recent_keyframe(Track const& track, AK::Duration, DemuxerSeekOptions options)
 {
     VERIFY(track == m_track);
     MutexLocker locker { m_mutex };
@@ -317,25 +331,21 @@ DecoderErrorOr<DemuxerSeekResult> LiveDemuxer::seek_to_most_recent_keyframe(Trac
     if (has_flag(options, DemuxerSeekOptions::NeedCodecConfiguration))
         m_needs_codec_configuration = true;
 
-    if (m_track.type() == TrackType::Audio) {
-        // What has arrived plays from wherever the reader wants to continue.
-        m_next_audio_frame_index = frame_index_at(timestamp);
+    // A seek moves the clock, so where it is is taken again. What is held is still the live media, which is placed
+    // from there.
+    m_clock_anchor.clear();
+    m_last_video_timestamp.clear();
+    m_next_audio_frame_index.clear();
+
+    if (m_track.type() == TrackType::Audio || !has_flag(options, DemuxerSeekOptions::Force))
         return DemuxerSeekResult::MovedPosition;
-    }
 
-    if (!has_flag(options, DemuxerSeekOptions::Force))
-        return DemuxerSeekResult::KeptCurrentPosition;
-
-    // The reader starts decoding anew, which it can only do from a keyframe.
-    Optional<size_t> last_keyframe_index;
-    for (size_t i = m_video_frames.size(); i > 0; i--) {
-        if (m_video_frames[i - 1].is_keyframe()) {
-            last_keyframe_index = i - 1;
-            break;
-        }
-    }
-    if (last_keyframe_index.has_value()) {
-        m_video_frames.remove(0, *last_keyframe_index);
+    // The reader starts decoding anew, which it can only do from a keyframe: the last one captured by the live position
+    // if there is one, or else the first one after it.
+    drop_media_before_the_live_position_while_locked();
+    auto keyframe_index = m_video_frames.find_first_index_if([](auto const& frame) { return has_flag(frame.flags, FrameFlags::Keyframe); });
+    if (keyframe_index.has_value()) {
+        m_video_frames.remove(0, keyframe_index.value());
     } else if (m_reader_depends_on_earlier_frames || !m_video_frames.is_empty()) {
         m_video_frames.clear();
         m_waiting_for_keyframe = true;
@@ -377,9 +387,10 @@ void LiveDemuxer::reset_blocking_reads_aborted_for_track(Track const&)
     m_aborted.store(false);
 }
 
-void LiveDemuxer::set_read_blocked_change_handler_for_track(Track const&, ReadBlockedChangeHandler)
+void LiveDemuxer::set_read_blocked_change_handler_for_track(Track const&, ReadBlockedChangeHandler handler)
 {
-    // Waiting for live data to be produced must not block playback of other tracks.
+    MutexLocker locker { m_mutex };
+    m_read_blocked_change_handler = move(handler);
 }
 
 }

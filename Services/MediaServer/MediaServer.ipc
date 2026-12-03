@@ -55,8 +55,9 @@ endpoint MediaServer
     // 32-bit float PCM. The video size is empty until known from its frames.
     add_live_audio_source(u64 session_id, u64 source_id, u32 sample_rate, u8 channel_count, Utf16String label) =|
     add_live_video_source(u64 session_id, u64 source_id, Utf16String label, Gfx::IntSize size) =|
-    add_to_live_audio_source(u64 session_id, u64 source_id, ByteBuffer interleaved_samples) =|
-    add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_keyframe, AK::Duration source_timestamp, ByteBuffer data) =|
+    // Media plays at a fixed delay after it was captured. Audio's capture time is that of its first frame.
+    add_to_live_audio_source(u64 session_id, u64 source_id, MonotonicTime captured_at, ByteBuffer interleaved_samples) =|
+    add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_keyframe, MonotonicTime captured_at, ByteBuffer data) =|
     end_live_source(u64 session_id, u64 source_id) =|
 
     create_source_buffer(u64 session_id, u64 source_buffer_id) =|

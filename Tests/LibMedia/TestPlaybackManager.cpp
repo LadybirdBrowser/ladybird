@@ -202,15 +202,11 @@ TEST_CASE(a_live_source_plays_as_it_is_given_audio)
     Vector<float> samples;
     samples.resize(4'800);
     auto feed = Core::Timer::create_repeating(AK::Duration::from_milliseconds(100), [&] {
-        live_source->push_audio({ samples.data(), samples.size() * sizeof(float) });
+        live_source->push_audio({ samples.data(), samples.size() * sizeof(float) }, MonotonicTime::now() - AK::Duration::from_milliseconds(100));
     });
     feed->start();
     EXPECT(spin_until(loop, [&] { return manager->current_time() >= AK::Duration::from_milliseconds(500); }, AK::Duration::from_seconds(5)));
     EXPECT_EQ(manager->state(), Media::PlaybackState::Playing);
-
-    // Rounding to whole frames can leave audio_end_time() up to one frame behind playback.
-    auto playback_position = manager->current_time();
-    EXPECT(live_source->audio_end_time() + AK::Duration::from_time_units(1, 1, 48'000) >= playback_position);
 
     feed->stop();
     live_source->end();

@@ -217,11 +217,26 @@ private:
     // [[PendingRemoteDescription]]
     GC::Ptr<RTCSessionDescription> m_pending_remote_description;
 
+    // Times received media by its RTP timestamps, which keep its frames as far apart as they were captured, from the
+    // frame that arrived soonest after it was sent.
+    class ReceivedMediaTiming {
+    public:
+        MonotonicTime capture_time_of(u32 rtp_timestamp, u32 clock_rate, MonotonicTime arrived_at);
+
+    private:
+        // RTP timestamps wrap around every 13 hours or so, and are counted on from the first one received.
+        Optional<u32> m_last_rtp_timestamp;
+        i64 m_elapsed_rtp_ticks { 0 };
+        i64 m_anchor_rtp_ticks { 0 };
+        MonotonicTime m_anchor_time;
+    };
+
     // Decoded audio goes to the receiver's track, and from there to whatever consumes it: media elements,
     // WebAudio, or another peer connection.
     struct ReceiverAudioDecoder {
         Media::CodecID codec { Media::CodecID::Unknown };
         NonnullOwnPtr<Media::AudioDecoder> decoder;
+        ReceivedMediaTiming timing;
     };
     HashMap<u64, ReceiverAudioDecoder> m_receiver_audio_decoders;
     Vector<float> m_decoded_audio_scratch;
@@ -229,9 +244,7 @@ private:
 
     // Received video stays encoded on its way to the receiver's track, and is decoded by whatever plays the track.
     struct ReceivedVideo {
-        // RTP timestamps wrap around every 13 hours or so, and are counted on from the first one delivered.
-        Optional<u32> last_rtp_timestamp;
-        i64 elapsed_rtp_ticks { 0 };
+        ReceivedMediaTiming timing;
         // Frames are numbered as they arrive. Each one but a key frame needs the one before it, so when a transform
         // doesn't hand a frame back, the ones after it are of no use until the next key frame.
         u64 next_frame_id { 0 };
@@ -287,7 +300,7 @@ private:
         RefPtr<MediaCapture::VideoFrameSink> sink;
         GC::Ptr<MediaCapture::MediaStreamTrack> track;
         // Frames are stamped with how long after the first one they were captured.
-        Optional<AK::Duration> first_timestamp;
+        Optional<MonotonicTime> first_captured_at;
         u64 next_frame_id { 0 };
         u16 next_sequence_number { 0 };
         // The backend moves its clock on by a duration after each frame, which is the time from the frame before.

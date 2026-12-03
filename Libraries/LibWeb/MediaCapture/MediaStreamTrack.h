@@ -55,14 +55,14 @@ using MediaTrackConstraints = Bindings::MediaTrackConstraints;
 using MediaTrackSettings = Bindings::MediaTrackSettings;
 using ULongRange = Bindings::ULongRange;
 
-// Receives interleaved float32 PCM on the producing thread. Implementations must hand it off
-// without blocking or touching GC-managed objects.
+// Receives interleaved float32 PCM on the producing thread, with the time its first frame was captured at.
+// Implementations must hand it off without blocking or touching GC-managed objects.
 struct AudioFrameSink final : public AtomicRefCounted<AudioFrameSink> {
-    void deliver(float const* samples, size_t frames, u8 channels, u32 rate)
+    void deliver(float const* samples, size_t frames, u8 channels, u32 rate, MonotonicTime captured_at)
     {
         MutexLocker locker(m_mutex);
         if (on_frames)
-            on_frames(samples, frames, channels, rate);
+            on_frames(samples, frames, channels, rate, captured_at);
     }
     void deactivate() const
     {
@@ -70,7 +70,7 @@ struct AudioFrameSink final : public AtomicRefCounted<AudioFrameSink> {
         on_frames = nullptr;
     }
     mutable Mutex m_mutex;
-    mutable Function<void(float const* samples, size_t frame_count, u8 channel_count, u32 sample_rate)> on_frames;
+    mutable Function<void(float const* samples, size_t frame_count, u8 channel_count, u32 sample_rate, MonotonicTime captured_at)> on_frames;
 };
 
 // Atomically ref-counted because backend callbacks may outlive the GC-managed track.
@@ -84,7 +84,7 @@ public:
     // https://w3c.github.io/mediacapture-main/#dfn-enabled
     void set_silenced(bool silenced) { m_silenced.store(silenced, AK::MemoryOrder::memory_order_relaxed); }
 
-    void deliver(float const* samples, size_t frame_count, u8 channel_count, u32 sample_rate);
+    void deliver(float const* samples, size_t frame_count, u8 channel_count, u32 sample_rate, MonotonicTime captured_at);
 
 private:
     Mutex m_mutex;
@@ -102,8 +102,7 @@ class VideoTrackEncoder;
 struct EncodedVideoFrame {
     Media::CodecID codec_id { Media::CodecID::Unknown };
     bool is_key_frame { false };
-    // Advances at the rate the frames were captured at, from an arbitrary start.
-    AK::Duration timestamp;
+    MonotonicTime captured_at;
     ReadonlyBytes data;
 };
 
@@ -179,7 +178,7 @@ public:
     void add_audio_sink(NonnullRefPtr<AudioFrameSink>);
     void remove_audio_sink(AudioFrameSink const&);
 
-    void deliver_audio_frames(float const* samples, size_t frame_count, u8 channel_count, u32 sample_rate);
+    void deliver_audio_frames(float const* samples, size_t frame_count, u8 channel_count, u32 sample_rate, MonotonicTime captured_at);
 
     void add_video_sink(NonnullRefPtr<VideoFrameSink>);
     void remove_video_sink(VideoFrameSink const&);
@@ -195,7 +194,7 @@ public:
     // The source has permanently stopped giving pictures.
     // https://w3c.github.io/mediacapture-main/#track-ended
     void video_source_ended();
-    void deliver_video_picture(NonnullRefPtr<Media::I420Picture>);
+    void deliver_video_picture(NonnullRefPtr<Media::I420Picture>, MonotonicTime captured_at);
 
 protected:
     explicit MediaStreamTrack();
@@ -239,7 +238,8 @@ private:
 
     void video_enabled_state_changed();
     void start_black_video_for_encoded_source();
-    void encode_last_video_picture();
+    // A picture that the source has just given is stamped with when it was captured, and one given again with now.
+    void encode_last_video_picture(Optional<MonotonicTime> captured_at = {});
     void deliver_encoded_video_picture(EncodedVideoFrame const&);
     void stop_unwanted_video_encoders();
     void remove_detached_video_sinks();
@@ -251,11 +251,8 @@ private:
     // encodes its own frames, it is the black picture that the track gives while it is disabled.
     RefPtr<Media::I420Picture> m_last_video_picture;
     RefPtr<Media::I420Picture> m_black_video_picture;
-    // The size of the pictures that a source which encodes its own frames last gave, and when it gave its last frame.
+    // The size of the pictures that a source which encodes its own frames last gave.
     Optional<Gfx::IntSize> m_encoded_video_size;
-    Optional<AK::Duration> m_last_encoded_video_timestamp;
-    MonotonicTime m_last_encoded_video_time { MonotonicTime::now() };
-    Optional<MonotonicTime> m_first_video_picture_time;
     MonotonicTime m_last_video_encode_time { MonotonicTime::now() };
     RefPtr<Core::Timer> m_video_refresh_timer;
     // One for each codec that the track's sinks take its pictures in.
