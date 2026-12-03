@@ -11,6 +11,7 @@ pub(crate) mod conditional_processing;
 pub(crate) mod filter;
 pub(crate) mod focus;
 pub(crate) mod geometry;
+pub(crate) mod marker;
 pub(crate) mod paint_servers;
 mod parser;
 mod path_data;

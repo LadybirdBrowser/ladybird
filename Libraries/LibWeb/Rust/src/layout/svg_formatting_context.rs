@@ -7,6 +7,7 @@
 use super::*;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::used_transform;
+use crate::svg::marker::{MarkerVertex, SegmentDirection, line_direction, orient_subpath};
 use ak::unicode_utils::{
     code_point_at, code_unit_length_for_code_point, is_utf16_high_surrogate, is_utf16_low_surrogate,
 };
@@ -348,6 +349,7 @@ pub(crate) enum SvgMarkerUnits {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum SvgMarkerOrientation {
     Angle { radians: f32 },
+    Auto,
 }
 
 impl Default for SvgMarkerOrientation {
@@ -1781,7 +1783,7 @@ impl SvgShapeGeometry {
         attributes: &SvgAttributeFacts,
         style: StyleValues<'_>,
         path: &libgfx_rust::path::Path,
-    ) -> Vec<FloatPoint> {
+    ) -> Vec<MarkerVertex> {
         match attributes.geometry_kind {
             // NB: For <path>, use the original SVG commands. LibGfx can split arcs into several curves
             //     and merge consecutive moveto commands.
@@ -1790,7 +1792,19 @@ impl SvgShapeGeometry {
             }),
             SVG_GEOMETRY_KIND_LINE | SVG_GEOMETRY_KIND_POLYLINE | SVG_GEOMETRY_KIND_POLYGON => {
                 // NB: LibGfx's close() appends the polygon's starting point, which takes marker-end.
-                path.points().to_vec()
+                let points = path.points();
+                if points.is_empty() {
+                    return Vec::new();
+                }
+
+                let mut vertices: Vec<_> = points.iter().copied().map(MarkerVertex::unoriented).collect();
+                let segment_directions: Vec<_> = points
+                    .array_windows()
+                    .map(|&[start, end]| line_direction(start, end).map(SegmentDirection::uniform))
+                    .collect();
+                let closed = attributes.geometry_kind == SVG_GEOMETRY_KIND_POLYGON;
+                orient_subpath(&mut vertices, &segment_directions, closed);
+                vertices
             }
             _ => Vec::new(),
         }
@@ -2168,16 +2182,19 @@ impl<'pass> SvgFormattingContext<'pass> {
         };
 
         let mut placements = Vec::new();
-        let mut place = |marker, vertex: FloatPoint| {
+        let mut place = |marker, vertex: MarkerVertex| {
             if let Some((marker, viewport_transform, orientation)) = marker {
                 // The axes of the temporary new user coordinate system are aligned according to the ‘orient’
                 // attribute on the ‘marker’ element.
-                let SvgMarkerOrientation::Angle { radians } = orientation;
+                let radians = match orientation {
+                    SvgMarkerOrientation::Angle { radians } => radians,
+                    SvgMarkerOrientation::Auto => vertex.direction as f32,
+                };
                 let rotation = libgfx_rust::rotation_matrix([0.0, 0.0, 1.0], radians).extract_2d_affine();
                 let viewport_transform = libgfx_rust::multiply_affine(rotation, viewport_transform);
                 placements.push(fragment_tree::SvgMarkerPlacement {
                     marker,
-                    viewport_to_host: libgfx_rust::translated_then_multiplied(vertex, viewport_transform),
+                    viewport_to_host: libgfx_rust::translated_then_multiplied(vertex.point, viewport_transform),
                 });
             }
         };
