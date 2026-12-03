@@ -294,25 +294,25 @@ GC::Ref<Geometry::DOMPointReadOnly> SVGSVGElement::current_translate() const
     return *m_current_translate;
 }
 
-GC::Ref<DOM::NodeList> SVGSVGElement::get_intersection_list(GC::Ref<Geometry::DOMRectReadOnly>, GC::Ptr<SVGElement>) const
+GC::Ref<DOM::NodeList> SVGSVGElement::get_intersection_list() const
 {
     dbgln("(STUBBED) SVGSVGElement::get_intersection_list(). Called on: {}", debug_description());
     return DOM::StaticNodeList::create(ReadonlySpan<GC::Ref<DOM::Node>> {});
 }
 
-GC::Ref<DOM::NodeList> SVGSVGElement::get_enclosure_list(GC::Ref<Geometry::DOMRectReadOnly>, GC::Ptr<SVGElement>) const
+GC::Ref<DOM::NodeList> SVGSVGElement::get_enclosure_list() const
 {
     dbgln("(STUBBED) SVGSVGElement::get_enclosure_list(). Called on: {}", debug_description());
     return DOM::StaticNodeList::create(ReadonlySpan<GC::Ref<DOM::Node>> {});
 }
 
-bool SVGSVGElement::check_intersection(GC::Ref<SVGElement>, GC::Ref<Geometry::DOMRectReadOnly>) const
+bool SVGSVGElement::check_intersection() const
 {
     dbgln("(STUBBED) SVGSVGElement::check_intersection(). Called on: {}", debug_description());
     return false;
 }
 
-bool SVGSVGElement::check_enclosure(GC::Ref<SVGElement>, GC::Ref<Geometry::DOMRectReadOnly>) const
+bool SVGSVGElement::check_enclosure() const
 {
     dbgln("(STUBBED) SVGSVGElement::check_enclosure(). Called on: {}", debug_description());
     return false;
@@ -428,6 +428,100 @@ Optional<CSSPixelFraction> SVGSVGElement::view_box_natural_aspect_ratio(SVGSVGEl
 
     // 4. return null
     return {};
+}
+
+}
+
+// NB: The exports for the Rust bindings of SVGSVGElement, declared on the Rust side in
+//     Libraries/LibWeb/Bindings/Rust/src/svg/svgsvg_element.rs.
+namespace Web::SVG {
+
+enum class SVGSVGElementNodeList : u8 {
+    Intersection,
+    Enclosure,
+};
+
+enum class SVGSVGElementBoolean : u8 {
+    CheckIntersection,
+    CheckEnclosure,
+    AnimationsPaused,
+};
+
+enum class SVGSVGElementNumber : u8 {
+    CurrentScale,
+    CurrentTime,
+};
+
+enum class SVGSVGElementSteps : u8 {
+    SetCurrentScale,
+    DeselectAll,
+    PauseAnimations,
+    UnpauseAnimations,
+    SetCurrentTime,
+};
+
+extern "C" {
+DOM::NodeList* web_svg_svg_element_node_list(SVGSVGElement*, SVGSVGElementNodeList);
+bool web_svg_svg_element_boolean(SVGSVGElement*, SVGSVGElementBoolean);
+float web_svg_svg_element_number(SVGSVGElement*, SVGSVGElementNumber);
+void web_svg_svg_element_steps(SVGSVGElement*, SVGSVGElementSteps, float value);
+}
+
+DOM::NodeList* web_svg_svg_element_node_list(SVGSVGElement* element, SVGSVGElementNodeList which)
+{
+    switch (which) {
+    case SVGSVGElementNodeList::Intersection:
+        return element->get_intersection_list().ptr();
+    case SVGSVGElementNodeList::Enclosure:
+        return element->get_enclosure_list().ptr();
+    }
+    VERIFY_NOT_REACHED();
+}
+
+bool web_svg_svg_element_boolean(SVGSVGElement* element, SVGSVGElementBoolean which)
+{
+    switch (which) {
+    case SVGSVGElementBoolean::CheckIntersection:
+        return element->check_intersection();
+    case SVGSVGElementBoolean::CheckEnclosure:
+        return element->check_enclosure();
+    case SVGSVGElementBoolean::AnimationsPaused:
+        return element->animations_paused();
+    }
+    VERIFY_NOT_REACHED();
+}
+
+float web_svg_svg_element_number(SVGSVGElement* element, SVGSVGElementNumber which)
+{
+    switch (which) {
+    case SVGSVGElementNumber::CurrentScale:
+        return element->current_scale();
+    case SVGSVGElementNumber::CurrentTime:
+        return element->get_current_time();
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void web_svg_svg_element_steps(SVGSVGElement* element, SVGSVGElementSteps which, float value)
+{
+    switch (which) {
+    case SVGSVGElementSteps::SetCurrentScale:
+        element->set_current_scale(value);
+        return;
+    case SVGSVGElementSteps::DeselectAll:
+        element->deselect_all();
+        return;
+    case SVGSVGElementSteps::PauseAnimations:
+        element->pause_animations();
+        return;
+    case SVGSVGElementSteps::UnpauseAnimations:
+        element->unpause_animations();
+        return;
+    case SVGSVGElementSteps::SetCurrentTime:
+        element->set_current_time(value);
+        return;
+    }
+    VERIFY_NOT_REACHED();
 }
 
 }
