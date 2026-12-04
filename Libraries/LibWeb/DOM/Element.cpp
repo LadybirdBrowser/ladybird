@@ -6015,12 +6015,6 @@ GC::Ref<CSS::StylePropertyMapReadOnly> Element::computed_style_map()
     return *computed_style_map_cache;
 }
 
-WebIDL::ExceptionOr<void> Element::request_pointer_lock(PointerLockOptions const&)
-{
-    dbgln("FIXME: request_pointer_lock()");
-    return WebIDL::NotSupportedError::create("request_pointer_lock() is not implemented"_utf16);
-}
-
 // The element to inherit style from.
 // If a pseudo-element is specified, this will return the element itself.
 // Otherwise, if this element is slotted somewhere, it will return the slot.

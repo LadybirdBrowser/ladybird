@@ -133,7 +133,6 @@ void web_dom_element_scroll_to_coordinates(Element*, ElementScroll, double x, do
 void web_dom_element_scroll_into_view(Element*, u8 behavior, u8 block, u8 inline_, u8 container, WebIDL::Promise*);
 JSCompletion web_dom_element_attach_shadow(Element*, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result);
 JSCompletion web_dom_element_pointer_capture(Element*, PointerCapture, i32 pointer_id, bool* result);
-WebIDL::Promise* web_dom_element_request_pointer_lock(Element*, bool unadjusted_movement);
 void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
 void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
 FlatPtr web_html_or_svg_element_nonce(Element*);
@@ -325,17 +324,6 @@ JSCompletion web_dom_element_pointer_capture(Element* element, PointerCapture wh
         return completion_of(element->vm(), JS::js_undefined());
     }
     VERIFY_NOT_REACHED();
-}
-
-WebIDL::Promise* web_dom_element_request_pointer_lock(Element* element, bool unadjusted_movement)
-{
-    auto promise = WebIDL::create_promise_for(*element);
-    auto result = element->request_pointer_lock({ .unadjusted_movement = unadjusted_movement });
-    if (result.is_error())
-        WebIDL::reject_promise_with_exception(promise, result.release_error());
-    else
-        WebIDL::resolve_promise(promise);
-    return promise.ptr();
 }
 
 void web_dom_element_request_fullscreen(Element* element, WebIDL::Promise* promise)

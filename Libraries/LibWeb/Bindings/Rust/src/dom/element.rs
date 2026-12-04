@@ -29,12 +29,12 @@ use crate::bindings::dom_node::{
     DomNode, dom_exception, hook_exception, validate_and_extract_exception, wrap_wrappable,
 };
 use crate::bindings::interface::{Interface, Ref, cell_from_abi, cell_into_abi};
-use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
+use crate::bindings::promise::{WebIdlPromise, create_rejected_promise_from_exception};
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
     web_bindings_relevant_global_object_of_node_document,
 };
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css::{
     CheckVisibilityOptions, ScrollBehavior, ScrollIntoViewContainer, ScrollIntoViewOptions, ScrollLogicalPosition,
     ScrollToOptions,
@@ -672,6 +672,10 @@ pub(crate) struct ShadowRootInit {
 
 /// https://w3c.github.io/pointerlock/#dom-pointerlockoptions
 pub(crate) struct PointerLockOptions {
+    #[cfg_attr(
+        web_idl_bindings,
+        expect(dead_code, reason = "requestPointerLock() is not implemented")
+    )]
     pub(crate) unadjusted_movement: bool,
 }
 
@@ -767,7 +771,6 @@ unsafe extern "C" {
         pointer_id: i32,
         result: *mut bool,
     ) -> RawNativeFunctionResult;
-    fn web_dom_element_request_pointer_lock(element: *mut c_void, unadjusted_movement: bool) -> *mut c_void;
     fn web_dom_element_request_fullscreen(element: *mut c_void, promise: *mut c_void);
 }
 
@@ -1066,17 +1069,19 @@ pub(crate) fn has_pointer_capture(this: &DomNode, _: &mut CallContext, pointer_i
 
 /// https://w3c.github.io/pointerlock/#dom-element-requestpointerlock
 pub(crate) fn request_pointer_lock(
-    this: &DomNode,
-    _: &mut CallContext,
-    options: PointerLockOptions,
+    _: &DomNode,
+    cx: &mut CallContext,
+    _: PointerLockOptions,
 ) -> WebIdlResult<WebIdlPromise> {
-    // SAFETY: The node is a live element, and LibWeb returns a live promise.
-    Ok(unsafe {
-        promise_from_abi(web_dom_element_request_pointer_lock(
-            this.as_ptr(),
-            options.unadjusted_movement,
-        ))
-    })
+    // FIXME: Implement requestPointerLock().
+    Ok(create_rejected_promise_from_exception(
+        cx.vm(),
+        cx.realm(),
+        Exception::Dom(
+            "NotSupportedError",
+            Utf16String::from_utf8("request_pointer_lock() is not implemented"),
+        ),
+    ))
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen
