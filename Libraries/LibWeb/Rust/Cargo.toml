@@ -27,6 +27,7 @@ libipc_rust = { path = "../../LibIPC/Rust" }
 liburl_rust = { path = "../../LibURL/Rust", default-features = false }
 libxml_rust = { path = "../../LibXML/Rust" }
 libweb_html_tokenizer = { path = "../HTML/Parser/Rust" }
+libwebcommon_rust = { path = "../../LibWebCommon/Rust" }
 rayon = "1.12"
 rustc-demangle = "0.1"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }

@@ -7,3 +7,4 @@
 //! Infra, https://infra.spec.whatwg.org/
 
 pub mod character_types;
+pub mod strings;

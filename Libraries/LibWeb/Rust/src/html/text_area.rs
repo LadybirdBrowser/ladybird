@@ -11,6 +11,8 @@
 
 use core::ptr::NonNull;
 
+use libwebcommon_rust::infra::strings::normalize_newlines;
+
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
@@ -28,7 +30,6 @@ use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
 use crate::html::constraint_validation::VALIDITY_TOO_LONG;
 use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
 use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
-use crate::html::constraint_validation::normalize_newlines;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::input_state::non_negative_attribute;
 use crate::html::presentational_hints::has_attribute;
