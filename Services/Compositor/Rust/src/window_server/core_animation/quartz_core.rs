@@ -365,6 +365,25 @@ impl Layer {
         }
     }
 
+    /// Whether the window server may tone map the contents of the layer to the headroom of the display. Contents
+    /// rastered for that headroom hold what the display shows already.
+    pub fn let_window_server_tone_map_contents(&self, may_tone_map: bool) {
+        if !self.0.responds_to(sel!("setToneMapMode:")) {
+            return;
+        }
+        let name = if may_tone_map {
+            c"CAToneMapModeAutomatic"
+        } else {
+            c"CAToneMapModeNever"
+        };
+        let tone_map_mode = address_of_symbol(name).cast::<CFStringRef>();
+        if !tone_map_mode.is_null() {
+            // SAFETY: The symbol is the NSString constant of the name.
+            let tone_map_mode = unsafe { *tone_map_mode };
+            set!(self, "setToneMapMode:", tone_map_mode);
+        }
+    }
+
     /// How many times brighter than SDR white the brightest content of the layer is, where the system takes it.
     pub fn set_contents_headroom(&self, headroom: CGFloat) {
         if self.0.responds_to(sel!("setContentsHeadroom:")) {

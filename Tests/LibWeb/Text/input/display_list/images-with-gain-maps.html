@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+
+    img {
+        display: block;
+        width: 128px;
+        height: 72px;
+    }
+
+    .rounded {
+        overflow: hidden;
+        border-radius: 12px;
+        width: 80px;
+    }
+
+    .rounded img {
+        width: 80px;
+        object-fit: cover;
+    }
+
+    .faded {
+        opacity: 0.5;
+    }
+
+    .masked {
+        position: relative;
+        mask-image: linear-gradient(black, transparent);
+    }
+
+    .masked canvas {
+        position: absolute;
+        left: 140px;
+        top: 0;
+    }
+
+    .repeated {
+        width: 256px;
+        height: 72px;
+        background-image: url("../../../Ref/data/gain-map-ultra-hdr.jpg");
+    }
+</style>
+<img src="../../../Ref/data/gain-map-ultra-hdr.jpg">
+<div class="rounded"><img src="../../../Ref/data/gain-map-ultra-hdr.jpg"></div>
+<div class="faded"><img src="../../../Ref/data/gain-map-ultra-hdr.jpg"></div>
+<div class="masked">
+    <img src="../../../Ref/data/gain-map-ultra-hdr.jpg">
+    <canvas width="16" height="16"></canvas>
+</div>
+<div class="repeated"></div>
+<script>
+    asyncTest((done) => {
+        window.addEventListener("load", () => {
+            // The canvas gives the compositor a reason to precompose this mask as a separate effect.
+            document.querySelector("canvas").getContext("2d").fillRect(0, 0, 16, 16);
+            println(internals.dumpDisplayList());
+            done();
+        });
+    });
+</script>

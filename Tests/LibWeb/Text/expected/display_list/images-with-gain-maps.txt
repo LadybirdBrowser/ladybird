@@ -1,0 +1,26 @@
+AccumulatedVisualContext Tree:
+  spatial:
+    [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
+      [s1] scroll (Viewport<#document>)
+  clips:
+    [c0 in s1] clip=[0,72 80x72] radii=(12,12,12,12) (BlockContainer<DIV>.rounded)
+  effects:
+    [e0 in s0] effects=[]
+      [e1 in s1] effects=[opacity=0.5] (BlockContainer<DIV>.faded)
+      [e2 in s1] mask=[0,216 800x72] kind=alpha origin=css-mask-layers (BlockContainer<DIV>.masked)
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport (images with gain maps: can be rastered in extended range)
+  [L1] painted space=viewport inside e2 (images with gain maps: drawn as base images: inside a precomposited effect)
+  [L2] canvas #0 space=viewport inside e2 region=[137,213 22x22] replayed: inside an effect the compositor composites
+  composited e2 space=viewport: it holds a canvas with a layer of its own, precomposited into a surface the window server can show: it masks
+
+DisplayList:
+L0 DrawRepeatedDecodedImageFrame@s1/e0 dst_rect=[0,288 64x36] clip_rect=[0,288 256x72] frame_id=image1 scaling_mode=Bilinear repeat={x=true y=true} inline_clips=[clip=[0,288 256x72]] owner=BlockContainer<DIV>.repeated phase=background
+L0 DrawScaledDecodedImageFrame@s1/e0 dst_rect=[0,0 128x72] frame_id=image1 scaling_mode=Bilinear gain_map=32x18 owner=ImageBox<IMG> phase=foreground
+L0 DrawScaledDecodedImageFrame@s1/c0/e0 dst_rect=[-24,72 128x72] frame_id=image1 scaling_mode=Bilinear gain_map=32x18 inline_clips=[clip=[0,72 80x72]] owner=ImageBox<IMG> phase=foreground
+L0 DrawScaledDecodedImageFrame@s1/e1 dst_rect=[0,144 128x72] frame_id=image1 scaling_mode=Bilinear gain_map=32x18 owner=ImageBox<IMG> phase=foreground
+L1 DeclareMaskContent@s1/e2 rect=[0,216 800x72] effect=e2 owner=BlockContainer<DIV>.masked phase=preamble
+     PaintLinearGradient@s1/e2 gradient_rect=[0,216 800x72] gradient_angle=180 color_stops=[rgb(0, 0, 0) 0, rgba(0, 0, 0, 0) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} inline_clips=[clip=[0,216 800x72]] owner=BlockContainer<DIV>.masked phase=preamble
+L1 DrawScaledDecodedImageFrame@s1/e2 dst_rect=[0,216 128x72] frame_id=image1 scaling_mode=Bilinear gain_map=32x18 owner=ImageBox<IMG> phase=foreground
+L2 DrawCanvas@s1/e2 dst_rect=[140,216 16x16] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS> phase=foreground

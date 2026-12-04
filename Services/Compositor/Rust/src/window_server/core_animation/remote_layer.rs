@@ -17,6 +17,7 @@ use super::quartz_core::{
 use super::video::{MATRIX_COEFFICIENTS_IDENTITY, describe_colours_of_video_surface, enqueue_video_surface};
 use super::{changes_are_held_off_screen, changes_last_released_on_screen, commit_layer_changes, size_of_io_surface};
 use crate::presenting::rect_of_size;
+use crate::surfaces::painting_surface::PixelRange;
 use crate::surfaces::presentable_surface::PresentableSurfaceLease;
 use crate::window_server::shown_sublayers::{NativeSublayers, ShownSublayers, SublayerKind};
 use crate::window_server::{
@@ -592,6 +593,9 @@ impl Natives {
             rect_in_surface,
             surface.surface().size(),
         ));
+        let holds_extended_range = surface.surface().pixel_range() == PixelRange::Extended;
+        tile_layer.let_show_high_dynamic_range(holds_extended_range);
+        tile_layer.let_window_server_tone_map_contents(!holds_extended_range);
         tile_layer.set_contents(io_surface.cast_const());
         native.content = ShownContent::Surface(surface);
     }

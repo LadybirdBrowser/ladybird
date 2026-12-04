@@ -137,11 +137,14 @@ impl FfiVideoColorMetadata {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(C)]
 pub struct FfiImageFrameContent {
     pub id: u64,
     pub pixel_generation: u64,
+    /// How many times brighter than SDR white the image gets with its gain map on a display with room for it. At most
+    /// 1 for an image without a gain map.
+    pub gain_map_headroom: f32,
 }
 
 /// The live content of a context as it is now: the canvases asked about, every video sink the context draws and every
@@ -176,7 +179,7 @@ pub struct VideoSinkContent {
 pub struct LiveContent {
     pub canvases: HashMap<u64, CanvasContent>,
     pub video_sinks: HashMap<u64, VideoSinkContent>,
-    pub image_frames: HashMap<u64, u64>,
+    pub image_frames: HashMap<u64, FfiImageFrameContent>,
 }
 
 /// What the display list and the visual context tree of a context draw, by their IDs: the fonts and the image frames,
@@ -243,9 +246,16 @@ pub struct FfiRasterHost {
     pub flush_surface: unsafe extern "C" fn(*const PaintingSurface),
 
     /// Arguments: the host, the context, the surface, whose resources it draws with, whether it allows LCD text,
-    /// and where the painter is written. The painting lasts until `end_painting`, and paintings nest.
-    pub begin_painting:
-        unsafe extern "C" fn(*mut c_void, u64, *const PaintingSurface, PaintingResources, bool, *mut FfiRasterPainter),
+    /// the gain map headroom (1.0 where it is disabled), and where the painter is written. The painting lasts until `end_painting`, and paintings nest.
+    pub begin_painting: unsafe extern "C" fn(
+        *mut c_void,
+        u64,
+        *const PaintingSurface,
+        PaintingResources,
+        bool,
+        f32,
+        *mut FfiRasterPainter,
+    ),
     pub end_painting: unsafe extern "C" fn(*mut c_void),
 
     /// Makes a store of the context, writing what it made. Answers false where none could be made.
@@ -574,6 +584,7 @@ impl RasterHost {
         surface: &Rc<PaintingSurface>,
         resources: PaintingResources,
         allows_lcd_text: bool,
+        gain_map_headroom: Option<f32>,
         paint: impl FnOnce(&mut FfiRasterPainter),
     ) {
         let mut painter = std::mem::MaybeUninit::<FfiRasterPainter>::uninit();
@@ -585,6 +596,7 @@ impl RasterHost {
                 Rc::as_ptr(surface),
                 resources,
                 allows_lcd_text,
+                gain_map_headroom.unwrap_or(1.0),
                 painter.as_mut_ptr(),
             );
             painter.assume_init()
@@ -713,7 +725,7 @@ impl RasterHost {
                 .image_frames
                 .as_slice()
                 .iter()
-                .map(|image| (image.id, image.pixel_generation))
+                .map(|image| (image.id, *image))
                 .collect();
         }
         let mut content = LiveContent::default();

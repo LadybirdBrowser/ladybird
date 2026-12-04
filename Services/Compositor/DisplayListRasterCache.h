@@ -85,7 +85,11 @@ public:
     // Drops the rasters of every SVG image but these, which are the ones that the display list of the context draws.
     void forget_vector_images_other_than(ReadonlySpan<u64> drawn_vector_image_ids);
 
-    sk_sp<SkImage> image_for_image_frame(Gfx::DecodedImageFrame const&, Compositing::ImageFrameResourceId, RefPtr<Gfx::SkiaBackendContext> const&);
+    enum class ImageRendition {
+        Primary,
+        GainMap,
+    };
+    sk_sp<SkImage> image_for_image_frame(Gfx::DecodedImageFrame const&, Compositing::ImageFrameResourceId, RefPtr<Gfx::SkiaBackendContext> const&, ImageRendition = ImageRendition::Primary);
     // The image of the frame that the video sink shows. The image can be larger than the frame, whose visible size is
     // the part of it to draw.
     sk_sp<SkImage> image_for_video_sink(Media::VideoSinkHandle, Media::VideoFrame const&, RefPtr<Gfx::SkiaBackendContext> const&, Gfx::IntSize& visible_size);
