@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+//! The members of UIEvent that are implemented in Rust, https://w3c.github.io/uievents/#uievent
+
 use crate::bindings::conversions::CppInterface;
 use crate::dom::event::EventInit;
 
@@ -12,4 +14,86 @@ pub(crate) struct UIEventInit {
     pub(crate) parent: EventInit,
     pub(crate) view: Option<CppInterface>,
     pub(crate) detail: i32,
+}
+
+// NB: The members run on the JS runtime, which the tests of the crate do not link.
+#[cfg(not(test))]
+pub(crate) use members::*;
+
+#[cfg(not(test))]
+mod members {
+    use core::ffi::c_void;
+
+    use ak::Utf16String;
+    use libweb_rust::dom::bindings::{self as dom_bindings, EventBoolean};
+
+    use crate::bindings::conversions::CppInterface;
+    use crate::bindings::dom_event::DomEvent;
+    use crate::bindings::{CallContext, WebIdlResult};
+
+    unsafe extern "C" {
+        fn web_ui_events_ui_event_which(event: *mut c_void) -> u32;
+        fn web_ui_events_ui_event_init(
+            event: *mut c_void,
+            r#type: usize,
+            bubbles: bool,
+            cancelable: bool,
+            view: *mut c_void,
+            detail: i32,
+        );
+    }
+
+    /// The UIEvent that the wrapper `this` wraps.
+    #[inline(always)]
+    fn event(this: &CppInterface) -> DomEvent {
+        DomEvent::of_wrapper(this).expect("a wrapper of a UIEvent wraps one")
+    }
+
+    /// https://w3c.github.io/uievents/#dom-uievent-detail
+    pub(crate) fn detail(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<i32> {
+        // SAFETY: The event is a live UIEvent.
+        Ok(unsafe { dom_bindings::ui_event_detail(event(this).cell()) })
+    }
+
+    /// https://w3c.github.io/uievents/#dom-uievent-which
+    pub(crate) fn which(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<u32> {
+        // NB: The interfaces that inherit from UIEvent answer this in C++, see the overrides of UIEvent::which().
+        // SAFETY: The event is a live UIEvent.
+        Ok(unsafe { web_ui_events_ui_event_which(event(this).as_ptr()) })
+    }
+
+    /// https://w3c.github.io/uievents/#dom-uievent-inituievent
+    pub(crate) fn init_ui_event(
+        this: &CppInterface,
+        _: &mut CallContext,
+        type_arg: Utf16String,
+        bubbles_arg: bool,
+        cancelable_arg: bool,
+        view_arg: Option<CppInterface>,
+        detail_arg: i32,
+    ) -> WebIdlResult<()> {
+        // Initializes attributes of an UIEvent object. This method has the same behavior as initEvent().
+        let this = event(this);
+
+        // 1. If this’s dispatch flag is set, then return.
+        // SAFETY: The event is live, and the bindings run on the main thread.
+        if unsafe { dom_bindings::event_boolean(this.cell(), EventBoolean::Dispatch) } {
+            return Ok(());
+        }
+
+        // 2. Initialize this with type, bubbles, and cancelable.
+        // NB: C++ initializes the event, and keeps the view and the detail.
+        // SAFETY: The event is a live UIEvent, the type is lent for the call, and the view is live.
+        unsafe {
+            web_ui_events_ui_event_init(
+                this.as_ptr(),
+                type_arg.raw_identity(),
+                bubbles_arg,
+                cancelable_arg,
+                view_arg.map_or(core::ptr::null_mut(), |view| view.wrapper().as_ptr().cast()),
+                detail_arg,
+            );
+        }
+        Ok(())
+    }
 }

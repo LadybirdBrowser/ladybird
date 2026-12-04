@@ -253,6 +253,8 @@ pub enum EventBoolean {
     Composed,
     /// https://dom.spec.whatwg.org/#dom-event-istrusted
     IsTrusted,
+    /// https://dom.spec.whatwg.org/#dispatch-flag
+    Dispatch,
 }
 
 /// The boolean `which` of `this`, an event.
@@ -279,6 +281,24 @@ pub unsafe fn event_boolean(this: &EventCell, which: EventBoolean) -> bool {
         EventBoolean::Composed => core.composed(),
         // The isTrusted attribute must return the value it was initialized to.
         EventBoolean::IsTrusted => core.is_trusted(),
+        EventBoolean::Dispatch => core.dispatch(),
+    }
+}
+
+/// https://w3c.github.io/uievents/#dom-uievent-detail
+///
+/// # Safety
+///
+/// The event must be a live UIEvent.
+#[inline(always)]
+pub unsafe fn ui_event_detail(this: &EventCell) -> i32 {
+    // SAFETY: A UIEvent keeps its detail UI_EVENT_DETAIL_OFFSET bytes into its cell, which UIEvent.cpp asserts, and the
+    //         caller passes a live one.
+    unsafe {
+        core::ptr::from_ref(this)
+            .byte_add(crate::dom::event::UI_EVENT_DETAIL_OFFSET)
+            .cast::<i32>()
+            .read()
     }
 }
 
