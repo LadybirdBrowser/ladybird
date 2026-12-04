@@ -158,7 +158,7 @@ JS::ThrowCompletionOr<void> upgrade_custom_element(DOM::Element& element, GC::Re
         element.enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::connectedCallback);
 
     // 6. Add element to the end of definition's construction stack.
-    custom_element_definition->construction_stack().append(GC::Ref { element });
+    custom_element_definition->push_onto_construction_stack(element);
 
     // 7. Let C be definition's constructor.
     auto& constructor = custom_element_definition->constructor();
@@ -198,7 +198,7 @@ JS::ThrowCompletionOr<void> upgrade_custom_element(DOM::Element& element, GC::Re
     surrounding_agent.active_custom_element_constructor_map.remove(static_cast<JS::FunctionObject&>(*constructor.callback));
 
     // 2. Remove the last entry from the end of definition's construction stack.
-    (void)custom_element_definition->construction_stack().take_last();
+    custom_element_definition->pop_construction_stack();
 
     // Finally, if the above steps threw an exception, then:
     if (maybe_exception.is_throw_completion()) {

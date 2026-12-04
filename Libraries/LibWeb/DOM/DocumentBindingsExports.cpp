@@ -128,8 +128,8 @@ u8 web_dom_document_ready_state(Document*);
 Element* web_dom_document_element(Document*, DocumentElement);
 void* web_dom_document_object(Document*, DocumentObject);
 JSValue web_dom_document_default_view(Document*, JS::Realm*);
-JSCompletion web_dom_document_create_element(Document*, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, JSObject* registry, Element** result);
-JSCompletion web_dom_document_import_node(Document*, Node*, bool self_only, JSObject* registry, Node** result);
+JSCompletion web_dom_document_create_element(Document*, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, HTML::CustomElementRegistry* registry, Element** result);
+JSCompletion web_dom_document_import_node(Document*, Node*, bool self_only, HTML::CustomElementRegistry* registry, Node** result);
 JSCompletion web_dom_document_create_event(Document*, FlatPtr interface, Event** result);
 JSCompletion web_dom_document_open(Document*);
 JSCompletion web_dom_document_open_window(Document*, JS::Realm*, FlatPtr url, FlatPtr name, FlatPtr features);
@@ -253,7 +253,7 @@ JSValue web_dom_document_default_view(Document* document, JS::Realm* realm)
     return JS::HostABI::value_to_abi(window_proxy_value(*realm, document->default_view()));
 }
 
-JSCompletion web_dom_document_create_element(Document* document, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, JSObject* registry, Element** result)
+JSCompletion web_dom_document_create_element(Document* document, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, HTML::CustomElementRegistry* registry, Element** result)
 {
     *result = nullptr;
     Document::ElementCreationOptions options;
@@ -262,12 +262,8 @@ JSCompletion web_dom_document_create_element(Document* document, bool is_namespa
     } else {
         if (has_is)
             options.is = Utf16FlyString { Utf16String::from_raw(is) };
-        if (has_registry) {
-            GC::Ptr<HTML::CustomElementRegistry> custom_element_registry;
-            if (registry)
-                custom_element_registry = &Bindings::impl_from<HTML::CustomElementRegistry>(*JS::HostABI::object_from_abi(registry));
-            options.custom_element_registry = custom_element_registry;
-        }
+        if (has_registry)
+            options.custom_element_registry = GC::Ptr<HTML::CustomElementRegistry> { registry };
     }
 
     auto element = [&] {
@@ -284,13 +280,13 @@ JSCompletion web_dom_document_create_element(Document* document, bool is_namespa
     return completion_of(document->vm(), JS::js_undefined());
 }
 
-JSCompletion web_dom_document_import_node(Document* document, Node* node, bool self_only, JSObject* registry, Node** result)
+JSCompletion web_dom_document_import_node(Document* document, Node* node, bool self_only, HTML::CustomElementRegistry* registry, Node** result)
 {
     *result = nullptr;
     Document::ImportNodeOptions options;
     options.self_only = self_only;
     if (registry)
-        options.custom_element_registry = &Bindings::impl_from<HTML::CustomElementRegistry>(*JS::HostABI::object_from_abi(registry));
+        options.custom_element_registry = registry;
     auto imported_node = document->import_node(*node, options);
     if (imported_node.is_exception())
         return completion_of(document->vm(), imported_node.release_error());

@@ -37,6 +37,7 @@ use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css::ScrollToOptions;
 use crate::css::css_style_properties::CSSStyleProperties;
 use crate::css::media_query_list::MediaQueryList;
+use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::mime_type::MimeType;
@@ -528,6 +529,7 @@ unsafe extern "C" {
     ) -> RawNativeFunctionResult;
     fn web_html_window_match_media(window: *mut c_void, query: usize) -> *mut c_void;
     fn web_html_window_get_selection(window: *mut c_void) -> *mut c_void;
+    fn web_html_window_custom_elements(window: *mut c_void) -> *mut c_void;
     fn web_html_window_scroll(
         window: *mut c_void,
         kind: WindowScroll,
@@ -575,8 +577,6 @@ object_attributes! {
     history => History,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation
     navigation => Navigation,
-    /// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-window-customelements
-    custom_elements => CustomElements,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-locationbar
     locationbar => Locationbar,
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-menubar
@@ -609,6 +609,14 @@ object_attributes! {
     local_storage => LocalStorage,
     /// https://html.spec.whatwg.org/multipage/webstorage.html#dom-sessionstorage
     session_storage => SessionStorage,
+}
+
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-window-customelements
+pub(crate) fn custom_elements(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<Ref<CustomElementRegistry>> {
+    // SAFETY: The Window is live, and its associated Document keeps its custom element registry.
+    let registry = unsafe { web_html_window_custom_elements(window_cell(this)) };
+    // SAFETY: LibWeb returns the cell of a live CustomElementRegistry.
+    Ok(unsafe { cell_from_abi(registry) })
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-name

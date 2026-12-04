@@ -116,13 +116,6 @@ static JSCompletion void_completion_of(JS::VM& vm, WebIDL::ExceptionOr<void> res
     return completion_of(vm, JS::js_undefined());
 }
 
-static GC::Ptr<HTML::CustomElementRegistry> custom_element_registry_of(JSObject* registry)
-{
-    if (!registry)
-        return nullptr;
-    return &Bindings::impl_from<HTML::CustomElementRegistry>(*JS::HostABI::object_from_abi(registry));
-}
-
 extern "C" {
 
 // Called by Bindings/Rust/src/css/css.rs and Bindings/Rust/src/html/html_element.rs.
@@ -138,7 +131,7 @@ bool web_dom_element_check_visibility(Element*, u8 flags);
 void web_dom_element_scroll(Element*, ElementScroll, u8 behavior, bool has_left, double left, bool has_top, double top, WebIDL::Promise*);
 void web_dom_element_scroll_to_coordinates(Element*, ElementScroll, double x, double y, WebIDL::Promise*);
 void web_dom_element_scroll_into_view(Element*, u8 behavior, u8 block, u8 inline_, u8 container, WebIDL::Promise*);
-JSCompletion web_dom_element_attach_shadow(Element*, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, JSObject* registry, ShadowRoot** result);
+JSCompletion web_dom_element_attach_shadow(Element*, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result);
 JSCompletion web_dom_element_pointer_capture(Element*, PointerCapture, i32 pointer_id, bool* result);
 WebIDL::Promise* web_dom_element_request_pointer_lock(Element*, bool unadjusted_movement);
 void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
@@ -299,7 +292,7 @@ void web_dom_element_scroll_into_view(Element* element, u8 behavior, u8 block, u
     element->scroll_into_view(options, promise);
 }
 
-JSCompletion web_dom_element_attach_shadow(Element* element, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, JSObject* registry, ShadowRoot** result)
+JSCompletion web_dom_element_attach_shadow(Element* element, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result)
 {
     *result = nullptr;
     Element::ShadowRootOptions init {
@@ -311,7 +304,7 @@ JSCompletion web_dom_element_attach_shadow(Element* element, u8 mode, bool deleg
         .custom_element_registry = {},
     };
     if (has_registry)
-        init.custom_element_registry = custom_element_registry_of(registry);
+        init.custom_element_registry = GC::Ptr<HTML::CustomElementRegistry> { registry };
     auto shadow_root = element->attach_shadow(init);
     if (shadow_root.is_exception())
         return completion_of(element->vm(), shadow_root.release_error());

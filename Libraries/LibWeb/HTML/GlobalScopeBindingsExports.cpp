@@ -79,7 +79,6 @@ enum class WindowMoveOrResize : u8 {
 enum class GlobalScopeObject : u8 {
     History,
     Navigation,
-    CustomElements,
     Locationbar,
     Menubar,
     Personalbar,
@@ -200,6 +199,7 @@ double web_html_window_metric(DOM::EventTarget*, WindowMetric);
 void web_html_window_move_or_resize(DOM::EventTarget*, WindowMoveOrResize, i32, i32);
 JSCompletion web_html_global_scope_object(DOM::EventTarget*, bool is_window, JS::Realm*, GlobalScopeObject);
 CSS::FontFaceSet* web_html_worker_global_scope_fonts(DOM::EventTarget*);
+CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget*);
 FlatPtr web_html_global_scope_string(DOM::EventTarget*, bool is_window, GlobalScopeString);
 void web_html_global_scope_set_string(DOM::EventTarget*, GlobalScopeString, FlatPtr);
 bool web_html_global_scope_boolean(DOM::EventTarget*, bool is_window, GlobalScopeBoolean);
@@ -285,8 +285,6 @@ JSCompletion web_html_global_scope_object(DOM::EventTarget* target, bool is_wind
             return wrapped(*realm, as_window(target).history());
         case GlobalScopeObject::Navigation:
             return wrapped(*realm, as_window(target).navigation());
-        case GlobalScopeObject::CustomElements:
-            return wrapped(*realm, as_window(target).custom_elements());
         case GlobalScopeObject::Locationbar:
             return wrapped(*realm, as_window(target).locationbar());
         case GlobalScopeObject::Menubar:
@@ -510,6 +508,11 @@ void* web_html_window_get_computed_style(DOM::EventTarget* target, DOM::Element*
 CSS::FontFaceSet* web_html_worker_global_scope_fonts(DOM::EventTarget* target)
 {
     return as_worker_global_scope(target).fonts().ptr();
+}
+
+CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget* target)
+{
+    return as_window(target).custom_elements().ptr();
 }
 
 CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget* target, FlatPtr query)
