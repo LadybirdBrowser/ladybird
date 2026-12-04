@@ -1,0 +1,11 @@
+With the Website color scheme setting on System, Ladybird hands pages
+the Interface theme’s scheme when that’s Light or Dark, and the
+desktop’s appearance only when the Interface theme follows the desktop
+too. Chrome does the same for regular pages: In chrome_content_browser_
+client.cc, GetPreferredColorScheme() takes the browser theme’s color
+mode from WebContents::GetColorMode() (incognito pages follow the device
+instead). Firefox’s default for layout.css.prefers-color-scheme.content-
+override, 2, also follows the browser theme, and takes the system scheme
+only when the theme doesn’t set one. WebKit has no browser theme apart
+from the system appearance. Both comparisons come from reading source,
+not from running the browsers.
