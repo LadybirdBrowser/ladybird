@@ -380,21 +380,12 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
     done(idl_value, credential_type_is_webauthn)
 }
 
-/// The IDL-exposed autofill value of `element`, an input, select or textarea element, which the autocomplete IDL
-/// attribute returns on getting. Returns the raw word of the string, owned. Runs no script.
+/// The autocomplete IDL attribute of `element`, an input, select or textarea element, on getting. Runs no script.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fe-autocomplete
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_autocomplete(element: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    // The autocomplete IDL attribute, on getting, must return the element's IDL-exposed autofill value.
-    ak::Utf16String::from_utf16(&autofill_processing_model(&main_thread, element).value).into_raw()
+pub(crate) fn autocomplete(main_thread: &MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // The autocomplete IDL attribute, on getting, must return the element's IDL-exposed autofill value, and on setting,
+    // must reflect the content attribute of the same name.
+    ak::Utf16String::from_utf16(&autofill_processing_model(main_thread, element).value)
 }
 
 /// Whether the non-autofill credential type of `element`, an input, select or textarea element, is "webauthn". Runs no

@@ -6,6 +6,7 @@
 
 //! The members of HTMLInputElement that are implemented in Rust.
 
+pub(crate) use super::autocomplete_element::{autocomplete, set_autocomplete};
 use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -131,20 +132,13 @@ enum InputElementDimension {
     Width = 1,
 }
 
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum InputElementString {
-    Autocomplete = 0,
-    Type = 1,
-}
-
 unsafe extern "C" {
     fn web_html_input_element_boolean(element: *mut c_void, which: InputElementBoolean) -> bool;
     fn web_html_input_element_set_boolean(element: *mut c_void, which: InputElementBoolean, value: bool);
     fn web_html_input_element_dimension(element: *mut c_void, which: InputElementDimension) -> u32;
     fn web_html_input_element_set_dimension(element: *mut c_void, which: InputElementDimension, value: u32);
-    fn web_html_input_element_string(element: *mut c_void, which: InputElementString) -> usize;
-    fn web_html_input_element_set_string(element: *mut c_void, which: InputElementString, value: usize);
+    fn web_html_input_element_type(element: *mut c_void) -> usize;
+    fn web_html_input_element_set_type(element: *mut c_void, value: usize);
     fn web_html_input_element_files(element: *mut c_void) -> *mut c_void;
     fn web_html_input_element_set_files(element: *mut c_void, files: *mut c_void);
     fn web_html_input_element_show_picker(element: *mut c_void) -> RawNativeFunctionResult;
@@ -168,28 +162,6 @@ fn dimension(this: &DomNode, which: InputElementDimension) -> u32 {
 fn set_dimension(this: &DomNode, which: InputElementDimension, value: u32) {
     // SAFETY: The node is a live input element.
     unsafe { web_html_input_element_set_dimension(this.as_ptr(), which, value) }
-}
-
-fn set_string(this: &DomNode, which: InputElementString, value: &Utf16String) {
-    // SAFETY: The node is a live input element, and the string is lent for the call.
-    unsafe { web_html_input_element_set_string(this.as_ptr(), which, value.raw_identity()) }
-}
-
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fe-autocomplete
-pub(crate) fn autocomplete(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live input element, and LibWeb returns an owned string.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_html_input_element_string(
-            this.as_ptr(),
-            InputElementString::Autocomplete,
-        ))
-    })
-}
-
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fe-autocomplete
-pub(crate) fn set_autocomplete(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_string(this, InputElementString::Autocomplete, &value);
-    Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
@@ -244,14 +216,13 @@ pub(crate) fn set_indeterminate(this: &DomNode, _: &mut CallContext, value: bool
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-type
 pub(crate) fn r#type(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16FlyString> {
     // SAFETY: The node is a live input element, and LibWeb returns an owned fly string.
-    Ok(unsafe {
-        Utf16FlyString::from_raw_owned(web_html_input_element_string(this.as_ptr(), InputElementString::Type))
-    })
+    Ok(unsafe { Utf16FlyString::from_raw_owned(web_html_input_element_type(this.as_ptr())) })
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-type
 pub(crate) fn set_type(this: &DomNode, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_string(this, InputElementString::Type, &value);
+    // SAFETY: The node is a live input element, and the string is lent for the call.
+    unsafe { web_html_input_element_set_type(this.as_ptr(), value.raw_identity()) };
     Ok(())
 }
 

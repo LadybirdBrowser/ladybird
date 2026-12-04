@@ -7,6 +7,7 @@
 //! The members of HTMLSelectElement that are implemented in Rust,
 //! https://html.spec.whatwg.org/multipage/form-elements.html#htmlselectelement
 
+pub(crate) use super::autocomplete_element::{autocomplete, set_autocomplete};
 use ak::Utf16String;
 use libweb_rust::dom::bindings::{self as dom_bindings, CollectionFilter, OptionsAddBefore, OptionsException};
 use libweb_rust::dom::node::NodeCell;

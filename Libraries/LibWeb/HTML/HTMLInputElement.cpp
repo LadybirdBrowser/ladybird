@@ -2707,18 +2707,13 @@ enum class InputElementDimension : u8 {
     Width,
 };
 
-enum class InputElementString : u8 {
-    Autocomplete,
-    Type,
-};
-
 extern "C" {
 bool web_html_input_element_boolean(HTMLInputElement*, InputElementBoolean);
 void web_html_input_element_set_boolean(HTMLInputElement*, InputElementBoolean, bool value);
 u32 web_html_input_element_dimension(HTMLInputElement*, InputElementDimension);
 void web_html_input_element_set_dimension(HTMLInputElement*, InputElementDimension, u32 value);
-FlatPtr web_html_input_element_string(HTMLInputElement*, InputElementString);
-void web_html_input_element_set_string(HTMLInputElement*, InputElementString, FlatPtr value);
+FlatPtr web_html_input_element_type(HTMLInputElement*);
+void web_html_input_element_set_type(HTMLInputElement*, FlatPtr value);
 Bindings::RustInterfaceCell* web_html_input_element_files(HTMLInputElement*);
 void web_html_input_element_set_files(HTMLInputElement*, Bindings::RustInterfaceCell* files);
 JSCompletion web_html_input_element_show_picker(HTMLInputElement*);
@@ -2772,29 +2767,15 @@ void web_html_input_element_set_dimension(HTMLInputElement* element, InputElemen
     VERIFY_NOT_REACHED();
 }
 
-FlatPtr web_html_input_element_string(HTMLInputElement* element, InputElementString which)
+FlatPtr web_html_input_element_type(HTMLInputElement* element)
 {
-    switch (which) {
-    case InputElementString::Autocomplete:
-        return element->autocomplete().into_raw();
-    case InputElementString::Type:
-        return element->type().into_raw();
-    }
-    VERIFY_NOT_REACHED();
+    return element->type().into_raw();
 }
 
-void web_html_input_element_set_string(HTMLInputElement* element, InputElementString which, FlatPtr value)
+void web_html_input_element_set_type(HTMLInputElement* element, FlatPtr value)
 {
     auto string = Utf16String::from_raw(value);
-    switch (which) {
-    case InputElementString::Autocomplete:
-        element->set_autocomplete(string);
-        return;
-    case InputElementString::Type:
-        element->set_type(string);
-        return;
-    }
-    VERIFY_NOT_REACHED();
+    element->set_type(string);
 }
 
 Bindings::RustInterfaceCell* web_html_input_element_files(HTMLInputElement* element)

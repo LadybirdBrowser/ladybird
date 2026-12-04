@@ -156,6 +156,7 @@ use crate::html::all_collection::AllNamedElements;
 use crate::html::all_collection::HTML_ALL_COLLECTION_ROOT_OFFSET;
 use crate::html::attr_associated;
 pub use crate::html::attr_associated::ReflectedElementAttribute;
+use crate::html::autocomplete as html_autocomplete;
 use crate::html::button;
 pub use crate::html::close_watcher::CloseWatcherException;
 pub use crate::html::close_watcher::CloseWatcherId;
@@ -2097,6 +2098,20 @@ pub unsafe fn set_select_value(this: &NodeCell, value: &ak::Utf16String) {
     // SAFETY: The node is live.
     let select = unsafe { NodeRef::from_cell(this, &main_thread) };
     select::set_value(&mut main_thread, select, value);
+}
+
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fe-autocomplete
+///
+/// # Safety
+///
+/// The node must be a live input, select or textarea element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn autocomplete(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    html_autocomplete::autocomplete(&main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-type

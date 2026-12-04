@@ -3,7 +3,7 @@
 interface HTMLTextAreaElement : HTMLElement {
     [HTMLConstructor] constructor();
 
-    [CEReactions] attribute DOMString autocomplete;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString autocomplete;
     [CEReactions, Reflect, ReflectDefault=20, ReflectPositiveWithFallback] attribute unsigned long cols;
     [CEReactions, Reflect=dirname] attribute DOMString dirName;
     [CEReactions, Reflect] attribute boolean disabled;
