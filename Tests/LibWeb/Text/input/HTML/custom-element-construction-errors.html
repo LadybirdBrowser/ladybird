@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function describe(error) {
+        if (error instanceof DOMException)
+            return `DOMException ${error.name}`;
+        if (error instanceof TypeError)
+            return "TypeError";
+        if (error instanceof Error)
+            return `Error ${error.message}`;
+        return String(error);
+    }
+
+    test(() => {
+        removeTestErrorHandler();
+        let reported = [];
+        window.addEventListener("error", event => reported.push(describe(event.error)));
+
+        function check(name, create) {
+            reported = [];
+            let element;
+            try {
+                element = create();
+            } catch (error) {
+                println(`${name}: threw ${describe(error)}`);
+                return;
+            }
+            const state = element.matches(":defined") ? "defined" : "not defined";
+            println(`${name}: ${element.constructor.name}, ${state}, reported: ${reported.join(", ") || "nothing"}`);
+        }
+
+        // Constructing an autonomous custom element while creating an element.
+        customElements.define("x-returns-object", class extends HTMLElement {
+            constructor() {
+                super();
+                return {};
+            }
+        });
+        check("constructor returns an object", () => document.createElement("x-returns-object"));
+
+        customElements.define("x-sets-attribute", class extends HTMLElement {
+            constructor() {
+                super();
+                this.setAttribute("a", "b");
+            }
+        });
+        check("constructor sets an attribute", () => document.createElement("x-sets-attribute"));
+
+        customElements.define("x-appends-child", class extends HTMLElement {
+            constructor() {
+                super();
+                this.append("text");
+            }
+        });
+        check("constructor appends a child", () => document.createElement("x-appends-child"));
+
+        customElements.define("x-inserts-itself", class extends HTMLElement {
+            constructor() {
+                super();
+                document.body.append(this);
+            }
+        });
+        check("constructor inserts the element", () => document.createElement("x-inserts-itself"));
+
+        customElements.define("x-returns-div", class extends HTMLElement {
+            constructor() {
+                super();
+                return document.createElement("div");
+            }
+        });
+        check("constructor returns another element", () => document.createElement("x-returns-div"));
+
+        customElements.define("x-throws", class extends HTMLElement {
+            constructor() {
+                super();
+                throw new Error("constructor");
+            }
+        });
+        check("constructor throws", () => document.createElement("x-throws"));
+
+        customElements.define("x-works", class extends HTMLElement {});
+        check("constructor completes", () => document.createElement("x-works"));
+        const prefixed = document.createElementNS("http://www.w3.org/1999/xhtml", "p:x-works");
+        println(`prefix: ${prefixed.prefix}, local name: ${prefixed.localName}`);
+
+        // Upgrading an element.
+        const upgraded = {};
+        for (const name of ["x-upgrade-throws", "x-upgrade-returns-other", "x-upgrade-disables-shadow", "x-upgrade-works"]) {
+            upgraded[name] = document.createElement(name);
+            document.body.append(upgraded[name]);
+        }
+        upgraded["x-upgrade-disables-shadow"].attachShadow({ mode: "open" });
+        upgraded["x-upgrade-works"].setAttribute("observed", "value");
+
+        function checkUpgrade(name, constructor) {
+            reported = [];
+            customElements.define(name, constructor);
+            const element = upgraded[name];
+            const state = element.matches(":defined") ? "defined" : "not defined";
+            println(`${name}: ${state}, instance: ${element instanceof constructor}, reported: ${reported.join(", ") || "nothing"}`);
+        }
+
+        checkUpgrade("x-upgrade-throws", class extends HTMLElement {
+            constructor() {
+                super();
+                throw new Error("upgrade");
+            }
+        });
+        checkUpgrade("x-upgrade-returns-other", class extends HTMLElement {
+            constructor() {
+                super();
+                return document.createElement("div");
+            }
+        });
+        checkUpgrade("x-upgrade-disables-shadow", class extends HTMLElement {
+            static disabledFeatures = ["shadow"];
+        });
+        const callbacks = [];
+        checkUpgrade("x-upgrade-works", class extends HTMLElement {
+            static observedAttributes = ["observed"];
+            attributeChangedCallback(name, oldValue, newValue) {
+                callbacks.push(`attributeChanged ${name} ${oldValue} ${newValue}`);
+            }
+            connectedCallback() {
+                callbacks.push("connected");
+            }
+        });
+        println(`callbacks: ${callbacks.join(", ")}`);
+    });
+</script>
