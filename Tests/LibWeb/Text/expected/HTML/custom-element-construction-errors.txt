@@ -1,0 +1,13 @@
+constructor returns an object: HTMLUnknownElement, not defined, reported: TypeError
+constructor sets an attribute: HTMLUnknownElement, not defined, reported: DOMException NotSupportedError
+constructor appends a child: HTMLUnknownElement, not defined, reported: DOMException NotSupportedError
+constructor inserts the element: HTMLUnknownElement, not defined, reported: DOMException NotSupportedError
+constructor returns another element: HTMLUnknownElement, not defined, reported: DOMException NotSupportedError
+constructor throws: HTMLUnknownElement, not defined, reported: Error constructor
+constructor completes: , defined, reported: nothing
+prefix: p, local name: x-works
+x-upgrade-throws: not defined, instance: true, reported: Error upgrade
+x-upgrade-returns-other: not defined, instance: true, reported: TypeError
+x-upgrade-disables-shadow: not defined, instance: false, reported: DOMException NotSupportedError
+x-upgrade-works: defined, instance: true, reported: nothing
+callbacks: attributeChanged observed null value, connected
