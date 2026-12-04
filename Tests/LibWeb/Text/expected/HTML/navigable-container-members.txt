@@ -1,0 +1,31 @@
+HTMLIFrameElement.contentDocument: get contentDocument 0
+  wrong this: TypeError Not an object of type HTMLIFrameElement
+HTMLIFrameElement.contentWindow: get contentWindow 0
+  wrong this: TypeError Not an object of type HTMLIFrameElement
+HTMLObjectElement.contentDocument: get contentDocument 0
+  wrong this: TypeError Not an object of type HTMLObjectElement
+HTMLObjectElement.contentWindow: get contentWindow 0
+  wrong this: TypeError Not an object of type HTMLObjectElement
+HTMLFrameElement.contentDocument: get contentDocument 0
+  wrong this: TypeError Not an object of type HTMLFrameElement
+HTMLFrameElement.contentWindow: get contentWindow 0
+  wrong this: TypeError Not an object of type HTMLFrameElement
+HTMLIFrameElement.getSVGDocument: getSVGDocument 0
+  wrong this: TypeError Not an object of type HTMLIFrameElement
+HTMLObjectElement.getSVGDocument: getSVGDocument 0
+  wrong this: TypeError Not an object of type HTMLObjectElement
+HTMLEmbedElement.getSVGDocument: getSVGDocument 0
+  wrong this: TypeError Not an object of type HTMLEmbedElement
+same: contentDocument HTMLDocument text/html, contentWindow true same true, getSVGDocument null
+opaque: contentDocument null, contentWindow true same true, getSVGDocument null
+svg: contentDocument null, contentWindow true same true, getSVGDocument null
+object: contentDocument null, contentWindow true same true, getSVGDocument null
+empty: contentDocument null, contentWindow null, getSVGDocument null
+frame: contentDocument HTMLDocument text/html, contentWindow true same true
+embed: getSVGDocument null
+same document each time: true, window true
+contentWindow is the window of contentDocument: true
+contentWindow through the iframe's getter: true
+removed: contentDocument null, contentWindow null, old window closed false
+not connected: contentDocument null, contentWindow null
+connected: contentDocument HTMLDocument text/html about:blank, contentWindow true same true

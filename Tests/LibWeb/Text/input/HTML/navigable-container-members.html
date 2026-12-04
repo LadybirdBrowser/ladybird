@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="same" srcdoc="<p>same origin</p>"></iframe>
+<iframe id="opaque" src="data:text/html,<p>opaque</p>"></iframe>
+<iframe id="svg" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>"></iframe>
+<object id="object" data="data:text/html,<p>object</p>"></object>
+<object id="empty"></object>
+<embed id="embed">
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        const frame = document.createElement("frame");
+        frame.id = "frame";
+        document.body.appendChild(frame);
+        const describeDocument = document => document === null ? "null" : `${Object.getPrototypeOf(document).constructor.name} ${document.contentType}`;
+        const describeWindow = window => window === null ? "null" : `${window === window.window} same ${window === window.self}`;
+        const attempt = (label, steps) => {
+            try {
+                println(`${label}: ${steps()}`);
+            } catch (e) {
+                println(`${label}: ${e.name} ${e.message}`);
+            }
+        };
+
+        for (const [name, members] of [["HTMLIFrameElement", ["contentDocument", "contentWindow"]], ["HTMLObjectElement", ["contentDocument", "contentWindow"]], ["HTMLFrameElement", ["contentDocument", "contentWindow"]]]) {
+            for (const member of members) {
+                const getter = Object.getOwnPropertyDescriptor(window[name].prototype, member).get;
+                println(`${name}.${member}: ${getter.name} ${getter.length}`);
+                attempt("  wrong this", () => getter.call(document.body));
+            }
+        }
+        for (const name of ["HTMLIFrameElement", "HTMLObjectElement", "HTMLEmbedElement"]) {
+            const method = window[name].prototype.getSVGDocument;
+            println(`${name}.getSVGDocument: ${method.name} ${method.length}`);
+            attempt("  wrong this", () => method.call(document.body));
+        }
+
+        for (const id of ["same", "opaque", "svg", "object", "empty", "frame", "embed"]) {
+            const element = document.getElementById(id);
+            const parts = [];
+            if ("contentDocument" in element)
+                parts.push(`contentDocument ${describeDocument(element.contentDocument)}`);
+            if ("contentWindow" in element)
+                parts.push(`contentWindow ${describeWindow(element.contentWindow)}`);
+            if ("getSVGDocument" in element)
+                parts.push(`getSVGDocument ${describeDocument(element.getSVGDocument())}`);
+            println(`${id}: ${parts.join(", ")}`);
+        }
+
+        const same = document.getElementById("same");
+        println(`same document each time: ${same.contentDocument === same.contentDocument}, window ${same.contentWindow === same.contentWindow}`);
+        println(`contentWindow is the window of contentDocument: ${same.contentWindow.document === same.contentDocument}`);
+        println(`contentWindow through the iframe's getter: ${Object.getOwnPropertyDescriptor(same.contentWindow.HTMLIFrameElement.prototype, "contentWindow").get.call(same) === same.contentWindow}`);
+        const oldWindow = same.contentWindow;
+        same.remove();
+        println(`removed: contentDocument ${same.contentDocument}, contentWindow ${same.contentWindow}, old window closed ${oldWindow.closed}`);
+        const created = document.createElement("iframe");
+        println(`not connected: contentDocument ${created.contentDocument}, contentWindow ${created.contentWindow}`);
+        document.body.appendChild(created);
+        println(`connected: contentDocument ${describeDocument(created.contentDocument)} ${created.contentDocument.URL}, contentWindow ${describeWindow(created.contentWindow)}`);
+        done();
+    });
+</script>
