@@ -158,9 +158,8 @@ TEST_CASE(gamepad_exposure)
         auto& traversable = view->traversable();
         give_user_attention(*view, true);
 
-        size_t loads_finished = 0;
-        view->on_load_finish = [&](auto const&) { ++loads_finished; };
-        Core::EventLoop::current().spin_until([&] { return loads_finished >= 1; });
+        bool loaded = false;
+        view->on_load_finish = [&](auto const&) { loaded = true; };
         view->load_html("<!DOCTYPE html><iframe srcdoc=\"<!DOCTYPE html>\"></iframe>"sv);
         WebView::CanonicalNavigable* iframe = nullptr;
         Core::EventLoop::current().spin_until([&] {
@@ -168,7 +167,7 @@ TEST_CASE(gamepad_exposure)
                 iframe = &navigable;
                 return IterationDecision::Break;
             });
-            return loads_finished >= 2 && iframe && page.hosts_active_document_of(*iframe);
+            return loaded && iframe && page.hosts_active_document_of(*iframe);
         });
         start_using_gamepads(*view);
         VERIFY(iframe->active_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention());
