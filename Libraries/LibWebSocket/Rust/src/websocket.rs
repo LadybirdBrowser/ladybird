@@ -124,7 +124,7 @@ pub struct WebSocket {
     state: InternalState,
     connection: ConnectionInfo,
     random_source: RandomSource,
-    /// Random bytes that masking keys are taken from, and how many of them were taken.
+    /// Random bytes that masking keys are taken from, and how many of them have been used.
     masking_key_pool: [u8; MASKING_KEY_POOL_SIZE],
     masking_key_pool_offset: usize,
 
@@ -231,8 +231,8 @@ impl WebSocket {
         self.send_bytes(request, 0);
     }
 
-    /// The value of the `Sec-WebSocket-Key` header of the opening handshake, which is for a transport that sends the
-    /// opening handshake by itself to send.
+    /// The value of the `Sec-WebSocket-Key` header of the opening handshake, for a transport that sends the opening
+    /// handshake itself.
     pub fn opening_handshake_key(&mut self) -> &str {
         if self.websocket_key.is_empty() {
             // 7. The request MUST include a header field with the name |Sec-WebSocket-Key|. The value of this header
@@ -244,8 +244,8 @@ impl WebSocket {
         &self.websocket_key
     }
 
-    /// The transport is connected to the server, and has sent the opening handshake with the key from
-    /// [`Self::opening_handshake_key`] by itself. This is what the server answered, up to the end of its headers.
+    /// The transport is connected to the server, and has itself sent the opening handshake with the key from
+    /// [`Self::opening_handshake_key`]. `response` is what the server answered, up to the end of its headers.
     pub fn transport_connected_and_received_handshake_response(&mut self, response: &[u8]) {
         if self.state != InternalState::EstablishingProtocolConnection {
             return;
@@ -360,11 +360,8 @@ impl WebSocket {
     pub fn send(&mut self, message: &Message) {
         // Calling send on a socket that is not opened is not allowed
         assert!(self.state == InternalState::Open);
-        if message.is_text {
-            self.send_frame(OpCode::Text, &message.data, true);
-        } else {
-            self.send_frame(OpCode::Binary, &message.data, true);
-        }
+        let op_code = if message.is_text { OpCode::Text } else { OpCode::Binary };
+        self.send_frame(op_code, &message.data);
     }
 
     /// Starts the closing handshake, or fails a connection that is not established yet. A `code` of
@@ -396,7 +393,7 @@ impl WebSocket {
                     close_payload.extend_from_slice(&code.to_be_bytes());
                     close_payload.extend_from_slice(reason);
                 }
-                self.send_frame(OpCode::ConnectionClose, &close_payload, true);
+                self.send_frame(OpCode::ConnectionClose, &close_payload);
                 self.set_state(InternalState::Closing);
             }
         }
@@ -574,7 +571,7 @@ impl WebSocket {
                 // received a Close frame."
                 // AD-HOC: We also don't reply once we've sent a Close frame of our own.
                 if self.state == InternalState::Open {
-                    self.send_frame(OpCode::Pong, &payload, true);
+                    self.send_frame(OpCode::Pong, &payload);
                 }
                 return FrameResult::Processed;
             }
@@ -631,11 +628,13 @@ impl WebSocket {
         FrameResult::Failed
     }
 
-    fn send_frame(&mut self, op_code: OpCode, payload: &[u8], is_final: bool) {
+    /// Sends an unfragmented frame.
+    fn send_frame(&mut self, op_code: OpCode, payload: &[u8]) {
         assert!(self.state == InternalState::Open);
 
+        const FINAL_BIT: u8 = 0x80;
         let mut frame = Vec::with_capacity(1 + 9 + 4 + payload.len());
-        frame.push(if is_final { 0x80 } else { 0x00 } | op_code as u8);
+        frame.push(FINAL_BIT | op_code as u8);
 
         // Section 5.1: a client MUST mask all frames that it sends to the server
         const MASK_BIT: u8 = 0x80;
@@ -655,8 +654,8 @@ impl WebSocket {
         // Section 10.3:
         // > Clients MUST choose a new masking key for each frame, using an algorithm
         // > that cannot be predicted by end applications that provide data
-        // OPTIMIZATION: The keys are taken from random bytes that are asked for many at a time, as asking for the 4
-        //               bytes of one key costs about as much as asking for all of them.
+        // OPTIMIZATION: Keys are taken from a pool of random bytes that is refilled in one go, as asking the random
+        //               source for 4 bytes costs about as much as asking it for the whole pool.
         if self.masking_key_pool_offset == MASKING_KEY_POOL_SIZE {
             (self.random_source)(&mut self.masking_key_pool);
             self.masking_key_pool_offset = 0;
@@ -665,8 +664,7 @@ impl WebSocket {
         masking_key.copy_from_slice(&self.masking_key_pool[self.masking_key_pool_offset..][..4]);
         self.masking_key_pool_offset += 4;
         frame.extend_from_slice(&masking_key);
-        // Mask the payload
-        // OPTIMIZATION: The payload is copied in one go and then masked 8 bytes at a time.
+        // OPTIMIZATION: The payload is copied in one go and then masked in place, 8 bytes at a time.
         let payload_start = frame.len();
         frame.extend_from_slice(payload);
         let wide_key = u64::from_ne_bytes([masking_key, masking_key].concat().try_into().unwrap());
@@ -692,7 +690,7 @@ impl WebSocket {
             });
         }
         self.bytes_passed_to_connection = end;
-        // OPTIMIZATION: Bytes that have nothing waiting ahead of them are passed on as they are.
+        // OPTIMIZATION: With nothing queued ahead of them, the bytes are moved instead of copied.
         if self.outgoing_bytes.is_empty() {
             self.outgoing_bytes = bytes;
         } else {
