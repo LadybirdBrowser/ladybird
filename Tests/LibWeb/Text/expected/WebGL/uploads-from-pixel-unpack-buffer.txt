@@ -1,0 +1,43 @@
+texImage2D: NO_ERROR
+texSubImage2D: NO_ERROR
+2D pixels: 5,6,7,8,9,10,11,12,13,14,15,16,33,34,35,36
+texSubImage2D with UNPACK_ROW_LENGTH and UNPACK_SKIP_PIXELS: NO_ERROR
+2D pixels: 5,6,7,8,9,10,11,12,21,22,23,24,25,26,27,28
+texImage3D: NO_ERROR
+texSubImage3D: NO_ERROR
+layer 0 pixels: 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16
+layer 1 pixels: 61,62,63,64,21,22,23,24,25,26,27,28,29,30,31,32
+No buffer bound to PIXEL_UNPACK_BUFFER:
+  texImage2D: INVALID_OPERATION
+  texSubImage2D: INVALID_OPERATION
+  texImage3D: INVALID_OPERATION
+  texSubImage3D: INVALID_OPERATION
+  compressedTexImage2D: INVALID_OPERATION
+  compressedTexSubImage2D: INVALID_OPERATION
+  compressedTexImage3D: INVALID_OPERATION
+  compressedTexSubImage3D: INVALID_OPERATION
+Buffer bound to PIXEL_UNPACK_BUFFER: NO_ERROR
+Negative offset:
+  texImage2D: INVALID_VALUE
+  texSubImage2D: INVALID_VALUE
+  texImage3D: INVALID_VALUE
+  texSubImage3D: INVALID_VALUE
+Uncompressed format given to the compressed uploads:
+  compressedTexImage2D: INVALID_ENUM
+  compressedTexImage3D: INVALID_ENUM
+Pixels past the end of the buffer:
+  texImage2D: INVALID_OPERATION
+  texImage3D: INVALID_OPERATION
+UNPACK_SKIP_PIXELS + width > UNPACK_ROW_LENGTH:
+  texImage2D: INVALID_OPERATION
+  texImage3D: INVALID_OPERATION
+UNPACK_FLIP_Y_WEBGL:
+  texImage2D: INVALID_OPERATION
+  texSubImage2D: INVALID_OPERATION
+  texImage3D: INVALID_OPERATION
+  texSubImage3D: INVALID_OPERATION
+UNPACK_PREMULTIPLY_ALPHA_WEBGL:
+  texImage2D: INVALID_OPERATION
+  texSubImage2D: INVALID_OPERATION
+  texImage3D: INVALID_OPERATION
+  texSubImage3D: INVALID_OPERATION
