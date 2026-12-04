@@ -917,12 +917,6 @@ public:
     // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#implicitly-potentially-render-blocking
     virtual bool is_implicitly_potentially_render_blocking() const { return false; }
 
-    struct PointerLockOptions {
-        bool unadjusted_movement { false };
-    };
-
-    WebIDL::ExceptionOr<void> request_pointer_lock(PointerLockOptions const&);
-
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
     void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry>);
 
