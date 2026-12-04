@@ -374,14 +374,14 @@ fn close_reason_with_lone_surrogate_fails_connection() {
 }
 
 #[test]
-fn client_empty_close_preserves_status_and_masks_its_reply() {
+fn empty_close_frame_has_no_status_and_is_answered_with_one() {
     let result = receive_chunks(&[&[0x88, 0]], CloseConnection::Yes);
-    assert_eq!(result.close_code, 1000);
-    let reply = &result.sent_bytes;
-    assert_eq!(reply[0], 0x88);
-    assert_eq!(reply[1], 0x82);
-    assert_eq!(reply[6] ^ reply[2], 0x03);
-    assert_eq!(reply[7] ^ reply[3], 0xe8);
+    assert_eq!(result.close_code, CloseStatusCode::NoStatusReceived as u16);
+    assert!(result.closed_cleanly);
+    assert_eq!(result.error, None);
+    // The reply is a masked Close frame without a payload.
+    assert_eq!(result.sent_bytes.len(), 6);
+    assert_eq!(result.sent_bytes[..2], [0x88, 0x80]);
 }
 
 fn connection_for_handshake() -> ConnectionInfo {
