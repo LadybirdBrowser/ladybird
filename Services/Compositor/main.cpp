@@ -10,6 +10,7 @@
 #include <Compositor/MainDispatchQueue.h>
 #include <Compositor/Sandbox.h>
 #include <Compositor/SkiaBackendContext.h>
+#include <Compositor/VideoFrameSkia.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/CrashHandler.h>
 #include <LibCore/EventLoop.h>
@@ -139,7 +140,12 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (skia_backend_context && features.is_enabled(PlatformFeatures::Feature::YCbCrImport) && skia_backend_context->vulkan_context().can_sample_through_ycbcr_conversion) {
         gpu_device_identity = skia_backend_context->vulkan_context().device_identity;
         gpu_render_node = skia_backend_context->vulkan_context().render_node;
+        Compositor::allow_video_surface_import();
     }
+#endif
+#ifdef AK_OS_MACOS
+    // Any GPU the Compositor paints with can sample an IOSurface, so importing one needs no device to be named.
+    Compositor::allow_video_surface_import();
 #endif
 
     auto client = TRY(IPC::take_over_accepted_client_from_system_server<Compositor::ConnectionFromClient>(
