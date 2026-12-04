@@ -218,6 +218,17 @@ static Optional<String> missing_capability(Feature feature, SystemFacts const& f
         return missing_vaapi_codec(facts, &PlatformFeatures::VAAPIFacts::h264, "H.264"sv);
     case Feature::VAAPIVideoSystemFFmpegH265:
         return missing_vaapi_codec(facts, &PlatformFeatures::VAAPIFacts::h265, "HEVC"sv);
+    case Feature::Direct3DVideoImport:
+    case Feature::D3D12Video:
+    case Feature::D3D12VideoMediaFoundation:
+    case Feature::D3D12VideoMediaFoundationH264:
+    case Feature::D3D12VideoMediaFoundationH265:
+    case Feature::D3D12VideoBundledFFmpeg:
+    case Feature::D3D12VideoBundledFFmpegVP9:
+    case Feature::D3D12VideoBundledFFmpegAV1:
+        // The probe describes no Direct3D device, so the Compositor and the decoders find out for themselves whether
+        // the GPU can decode a stream and show the frames.
+        return {};
     }
     VERIFY_NOT_REACHED();
 }
