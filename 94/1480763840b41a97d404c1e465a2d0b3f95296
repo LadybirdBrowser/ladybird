@@ -1,0 +1,8 @@
+Ladybird now fills a textarea’s editing text with its API value, so a
+CRLF that a script sets is edited as an LF. Every engine edits the same
+text: Blink’s HTMLTextAreaElement::SetValueCommon() runs the value
+through NormalizeLineEndingsToLf(), Gecko’s TextControlState converts
+it with nsContentUtils::PlatformToDOMLineBreaks(), and WebKit’s
+HTMLTextAreaElement drops the CR of each CRLF it’s given. That’s from
+reading their sources: The caret movement needs real key presses, which
+engine-compare.mjs can’t send.
