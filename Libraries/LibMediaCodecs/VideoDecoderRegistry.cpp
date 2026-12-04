@@ -17,6 +17,11 @@ static Vector<VideoDecoderSet>& installed_video_decoder_sets()
 
 void install_video_decoders(Vector<VideoDecoderSet> sets)
 {
+    VERIFY(sets.size() <= MAXIMUM_DECODER_SET_COUNT);
+    for (auto const& set : sets) {
+        if (auto const* registrations = set.get_pointer<ReadonlySpan<VideoDecoderRegistration>>())
+            VERIFY(registrations->size() <= MAXIMUM_DECODER_COUNT_IN_SET);
+    }
     installed_video_decoder_sets() = move(sets);
 }
 
@@ -76,6 +81,7 @@ DecoderErrorOr<CreatedVideoDecoder> create_video_decoder(ParsedCodec const& code
         if (decoder_or_error.is_error() && decoder_or_error.error().category() == DecoderErrorCategory::NotImplemented)
             continue;
         auto decoder = TRY(move(decoder_or_error));
+        VERIFY(decoder.index < MAXIMUM_DECODER_COUNT_IN_SET);
         return CreatedVideoDecoder { move(decoder.decoder), VideoDecoderSelection { set_index, decoder.index } };
     }
     return DecoderError::format(DecoderErrorCategory::NotImplemented, "Could not find a video decoder for codec {}", codec.codec_id());
