@@ -20,6 +20,8 @@ pub(crate) mod audio_track;
 #[cfg(not(test))]
 pub(crate) mod audio_track_list;
 #[cfg(not(test))]
+pub(crate) mod autocomplete_element;
+#[cfg(not(test))]
 pub(crate) mod bar_prop;
 #[cfg(not(test))]
 pub(crate) mod before_unload_event;

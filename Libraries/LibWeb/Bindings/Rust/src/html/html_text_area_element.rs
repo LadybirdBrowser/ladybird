@@ -12,6 +12,7 @@ pub(crate) use super::form_associated_element::{
 
 pub(crate) use super::text_control::{select, set_range_text, set_range_text_in_range, set_selection_range};
 
+pub(crate) use super::autocomplete_element::{autocomplete, set_autocomplete};
 use ak::Utf16String;
 use libweb_rust::dom::bindings as dom_bindings;
 

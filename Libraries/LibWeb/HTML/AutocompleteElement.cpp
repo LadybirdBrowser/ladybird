@@ -6,24 +6,11 @@
 
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/AutocompleteElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/Page/Page.h>
 
 namespace Web::HTML {
-
-Utf16String AutocompleteElement::autocomplete() const
-{
-    // NB: libweb_rust runs the autofill processing model, see Rust/src/html/autocomplete.rs.
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_autocomplete(&autocomplete_element_to_html_element()));
-}
-
-void AutocompleteElement::set_autocomplete(Utf16View value)
-{
-    // The autocomplete IDL attribute [...] on setting, must reflect the content attribute of the same name.
-    autocomplete_element_to_html_element().set_attribute_value(AttributeNames::autocomplete, value);
-}
 
 void AutocompleteElement::user_interacted_with_web_authentication_field()
 {

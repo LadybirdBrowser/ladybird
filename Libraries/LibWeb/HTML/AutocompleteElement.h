@@ -6,8 +6,6 @@
 
 #pragma once
 
-#include <AK/Utf16String.h>
-#include <AK/Utf16View.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWebCommon/HTML/FocusTrigger.h>
@@ -25,9 +23,6 @@ private:                                                                 \
 
 class WEB_API AutocompleteElement {
 public:
-    Utf16String autocomplete() const;
-    void set_autocomplete(Utf16View);
-
     // https://w3c.github.io/webauthn/#GetAssn-ConditionalMediation-Interact-FormControl
     // NB: The browser process holds the request with conditional mediation, if the document has one, and offers the
     //     credentials for it when the user interacts with a form control that has the "webauthn" token.
