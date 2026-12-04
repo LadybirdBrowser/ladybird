@@ -115,7 +115,7 @@ FFmpegHardwareVideoDecoder::~FFmpegHardwareVideoDecoder()
     // it was stopped.
     free_decoding_frames(m_completion_queue.discard_all());
 
-    m_surfaces_by_key.clear();
+    m_surface_cache.clear();
     m_functions.av_buffer_unref(&m_frames_context_of_surfaces);
 
     m_functions.av_packet_free(&m_packet);
@@ -353,18 +353,14 @@ void FFmpegHardwareVideoDecoder::free_decoding_frames(Vector<DecodingFrame> deco
 DecoderErrorOr<NonnullRefPtr<VideoSurface>> FFmpegHardwareVideoDecoder::cached_surface_for_frame(AVFrame const& frame, u64 key, Function<DecoderErrorOr<NonnullRefPtr<VideoSurface>>()> const& create)
 {
     if (m_frames_context_of_surfaces == nullptr || m_frames_context_of_surfaces->data != frame.hw_frames_ctx->data) {
-        m_surfaces_by_key.clear();
+        m_surface_cache.clear();
         m_functions.av_buffer_unref(&m_frames_context_of_surfaces);
         m_frames_context_of_surfaces = m_functions.av_buffer_ref(frame.hw_frames_ctx);
         if (m_frames_context_of_surfaces == nullptr)
             return DecoderError::with_description(DecoderErrorCategory::Memory, "Could not reference the exported frames' context"sv);
     }
 
-    if (auto surface = m_surfaces_by_key.get(key); surface.has_value())
-        return NonnullRefPtr { **surface };
-    auto surface = TRY(create());
-    DECODER_TRY_ALLOC(m_surfaces_by_key.try_set(key, surface));
-    return surface;
+    return m_surface_cache.surface_for(key, create);
 }
 
 DecoderErrorOr<NonnullRefPtr<VideoFrame>> FFmpegHardwareVideoDecoder::take_next_output(ColorMetadata const& container_color_metadata, Optional<AK::Duration>)
