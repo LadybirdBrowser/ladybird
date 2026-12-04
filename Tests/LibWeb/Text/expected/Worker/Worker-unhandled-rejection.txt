@@ -1,0 +1,2 @@
+unhandledrejection: reason not handled, same promise true, cancelable true
+rejectionhandled: reason not handled, same promise true

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A worker fires unhandledrejection at its global for a promise rejected without a handler, and rejectionhandled
+    // once a handler is added to it later.
+    const workerScript = `
+        let rejected;
+        self.addEventListener("unhandledrejection", event => {
+            postMessage(\`unhandledrejection: reason \${event.reason}, same promise \${event.promise === rejected}, cancelable \${event.cancelable}\`);
+            setTimeout(() => rejected.catch(() => {}), 0);
+        });
+        self.addEventListener("rejectionhandled", event => {
+            postMessage(\`rejectionhandled: reason \${event.reason}, same promise \${event.promise === rejected}\`);
+        });
+        const handled = Promise.reject("handled in the same task");
+        handled.catch(() => {});
+        rejected = Promise.reject("not handled");
+    `;
+
+    asyncTest(done => {
+        const worker = new Worker(URL.createObjectURL(new Blob([workerScript], { type: "text/javascript" })));
+        worker.onmessage = event => {
+            println(event.data);
+            if (event.data.startsWith("rejectionhandled"))
+                done();
+        };
+    });
+</script>
