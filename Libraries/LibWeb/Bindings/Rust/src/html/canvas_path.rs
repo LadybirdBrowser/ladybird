@@ -448,15 +448,13 @@ pub(crate) fn ellipse(
 
     let end_point = resolve_point_with_angle(end_angle);
 
-    let mut delta_theta = if counterclockwise {
+    // NB: Both angles are within a full turn of zero, on either side of it, so they can differ by almost two turns.
+    let delta_theta = if counterclockwise {
         start_angle - end_angle
     } else {
         end_angle - start_angle
-    };
-
-    if delta_theta < 0.0 {
-        delta_theta += core::f32::consts::PI * 2.0;
     }
+    .rem_euclid(tau);
 
     // 4. Add the start and end points of the arc to the subpath, and connect them with an arc.
     path.elliptical_arc_to(
