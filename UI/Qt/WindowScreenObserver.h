@@ -26,11 +26,12 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     explicit WindowScreenObserver(QWidget& window);
+    virtual ~WindowScreenObserver() override;
 
     double device_pixel_ratio() const { return m_device_pixel_ratio; }
     Optional<u64> display_id() const { return m_display_id; }
     double refresh_rate() const { return m_refresh_rate; }
-    bool screen_shows_high_dynamic_range() const { return m_screen_shows_high_dynamic_range; }
+    Optional<float> high_dynamic_range_headroom() const { return m_high_dynamic_range_headroom; }
 
     Function<void()> on_device_pixel_ratio_change;
     Function<void()> on_display_metadata_change;
@@ -44,7 +45,7 @@ private:
     void disconnect_screen_signals(QScreen*);
     void screen_changed(QScreen*);
     void update_device_pixel_ratio();
-    void update_display_metadata(Optional<u64> display_id, double refresh_rate, bool screen_shows_high_dynamic_range);
+    void update_display_metadata(Optional<u64> display_id, double refresh_rate, Optional<float> high_dynamic_range_headroom);
 
     QWidget& m_window;
     QScreen* m_current_screen { nullptr };
@@ -53,7 +54,10 @@ private:
     Optional<u64> m_display_id;
     double m_device_pixel_ratio { 0 };
     double m_refresh_rate { 60.0 };
-    bool m_screen_shows_high_dynamic_range { false };
+    Optional<float> m_high_dynamic_range_headroom;
+#if defined(AK_OS_MACOS)
+    Function<void()> m_remove_screen_parameters_observer;
+#endif
 };
 
 }

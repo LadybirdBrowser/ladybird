@@ -52,12 +52,12 @@ static Optional<u64> display_id_for_window([[maybe_unused]] QWidget& window, [[m
 #endif
 }
 
-static bool screen_of_window_shows_high_dynamic_range([[maybe_unused]] QWidget& window)
+static Optional<float> screen_of_window_high_dynamic_range_headroom([[maybe_unused]] QWidget& window)
 {
 #if defined(AK_OS_MACOS)
-    return appkit_window_screen_shows_high_dynamic_range(window);
+    return appkit_window_screen_high_dynamic_range_headroom(window);
 #else
-    return false;
+    return {};
 #endif
 }
 
@@ -67,6 +67,7 @@ WindowScreenObserver::WindowScreenObserver(QWidget& window)
     , m_current_screen(window.screen())
     , m_display_id(display_id_for_window(window, m_current_screen))
     , m_device_pixel_ratio(window.devicePixelRatio())
+    , m_high_dynamic_range_headroom(screen_of_window_high_dynamic_range_headroom(window))
 {
     if (m_current_screen)
         m_refresh_rate = m_current_screen->refreshRate();
@@ -78,6 +79,19 @@ WindowScreenObserver::WindowScreenObserver(QWidget& window)
     connect_screen_signals(m_current_screen);
     connect_window_screen_changed_signal();
     window.installEventFilter(this);
+#if defined(AK_OS_MACOS)
+    m_remove_screen_parameters_observer = observe_appkit_screen_parameters_changes(*this, [](QObject& object) {
+        auto& observer = static_cast<WindowScreenObserver&>(object);
+        observer.screen_changed(observer.m_window.screen());
+    });
+#endif
+}
+
+WindowScreenObserver::~WindowScreenObserver()
+{
+#if defined(AK_OS_MACOS)
+    m_remove_screen_parameters_observer();
+#endif
 }
 
 bool WindowScreenObserver::eventFilter(QObject* object, QEvent* event)
@@ -151,7 +165,7 @@ void WindowScreenObserver::connect_screen_signals(QScreen* screen)
         });
     }
     QObject::connect(screen, &QScreen::refreshRateChanged, this, [this](qreal refresh_rate) {
-        update_display_metadata(m_display_id, refresh_rate, m_screen_shows_high_dynamic_range);
+        update_display_metadata(m_display_id, refresh_rate, m_high_dynamic_range_headroom);
     });
 }
 
@@ -172,7 +186,7 @@ void WindowScreenObserver::screen_changed(QScreen* screen)
     update_device_pixel_ratio();
 
     auto refresh_rate = m_current_screen ? m_current_screen->refreshRate() : m_refresh_rate;
-    update_display_metadata(display_id_for_window(m_window, m_current_screen), refresh_rate, screen_of_window_shows_high_dynamic_range(m_window));
+    update_display_metadata(display_id_for_window(m_window, m_current_screen), refresh_rate, screen_of_window_high_dynamic_range_headroom(m_window));
 }
 
 void WindowScreenObserver::update_device_pixel_ratio()
@@ -186,14 +200,14 @@ void WindowScreenObserver::update_device_pixel_ratio()
         on_device_pixel_ratio_change();
 }
 
-void WindowScreenObserver::update_display_metadata(Optional<u64> display_id, double refresh_rate, bool screen_shows_high_dynamic_range)
+void WindowScreenObserver::update_display_metadata(Optional<u64> display_id, double refresh_rate, Optional<float> high_dynamic_range_headroom)
 {
-    if (m_display_id == display_id && m_refresh_rate == refresh_rate && m_screen_shows_high_dynamic_range == screen_shows_high_dynamic_range)
+    if (m_display_id == display_id && m_refresh_rate == refresh_rate && m_high_dynamic_range_headroom == high_dynamic_range_headroom)
         return;
 
     m_display_id = display_id;
     m_refresh_rate = refresh_rate;
-    m_screen_shows_high_dynamic_range = screen_shows_high_dynamic_range;
+    m_high_dynamic_range_headroom = high_dynamic_range_headroom;
     if (on_display_metadata_change)
         on_display_metadata_change();
 }
