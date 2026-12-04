@@ -254,6 +254,11 @@ NO_SANITIZE_ADDRESS void CrashHandler::handle_sandbox_violation(siginfo_t* info,
     handle_fatal_signal_with_reason(SIGSYS, info, context, description);
 }
 
+ErrorOr<void> CrashHandler::initialize(Handle const& report)
+{
+    return initialize(report.fd());
+}
+
 ErrorOr<void> CrashHandler::initialize(int fd)
 {
     TRY(Core::System::set_close_on_exec(fd, true));

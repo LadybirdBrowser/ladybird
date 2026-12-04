@@ -61,10 +61,9 @@ static ChildCrash run_child(StringView mode, StringView child = "TestLibCoreCras
 {
     auto record_handle = Core::Handle::adopt(create_record_file());
     auto* record = record_handle.native();
-    auto record_fd = to_fd(record);
 
     auto output_pipe = MUST(Core::System::pipe2(O_CLOEXEC));
-    Vector<ByteString> arguments { ByteString::number(record_fd), ByteString { mode } };
+    Vector<ByteString> arguments { ByteString { mode } };
     Core::ProcessSpawnOptions options {
         .executable = child_path(child),
         .arguments = arguments,

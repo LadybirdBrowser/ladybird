@@ -8,6 +8,7 @@
 #include <LibCore/ArgsParser.h>
 #include <LibCore/CrashHandler.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/InheritedHandles.h>
 #include <LibCore/Platform/TaskRole.h>
 #include <LibCore/Platform/ThreadQoS.h>
 #include <LibCore/Process.h>
@@ -52,10 +53,18 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     auto stats_log = TRY(Core::StatsLog::create(stats_log_directory, "ladybird-media"sv));
 
+#if defined(AK_OS_WINDOWS)
+    if (auto crash_report = Core::take_inherited_handle("crash-report"sv); !crash_report.is_error()) {
+        if (auto result = Core::CrashHandler::initialize(crash_report.value()); result.is_error())
+            warnln("Could not install crash report handler: {}", result.error());
+        (void)crash_report.release_value().release();
+    }
+#else
     if (crash_report_fd >= 0) {
         if (auto result = Core::CrashHandler::initialize(crash_report_fd); result.is_error())
             warnln("Could not install crash report handler: {}", result.error());
     }
+#endif
 
     if (wait_for_debugger)
         Core::Process::wait_for_debugger_and_break();

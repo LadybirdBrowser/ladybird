@@ -7,6 +7,7 @@
 #include <AK/Assertions.h>
 #include <AK/StringView.h>
 #include <LibCore/CrashHandler.h>
+#include <LibCore/InheritedHandles.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,13 +42,13 @@ static void print_relative_address(void const* function)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3)
+    if (argc != 2)
         return 2;
-    auto handle = StringView { argv[1], strlen(argv[1]) }.to_number<int>();
-    if (!handle.has_value() || Core::CrashHandler::initialize(*handle).is_error())
+    auto record = Core::take_inherited_handle("crash-report"sv);
+    if (record.is_error() || Core::CrashHandler::initialize(record.value()).is_error())
         return 2;
 
-    StringView mode { argv[2], strlen(argv[2]) };
+    StringView mode { argv[1], strlen(argv[1]) };
     if (mode == "trap"sv) {
         print_relative_address(reinterpret_cast<void const*>(&trap));
         trap();

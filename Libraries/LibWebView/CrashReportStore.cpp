@@ -775,11 +775,10 @@ ErrorOr<void> CrashReportStore::initialize_browser_crash_handler()
     if (!TRY(try_lock_for_lifetime(*file)))
         return Error::from_string_literal("Could not lock the browser crash record");
 
-    auto fd = file->fd();
     *s_browser_crash_report = make<CrashReport>(move(file), ProcessType::Browser);
     if (auto result = (*s_browser_crash_report)->record_build_description(CrashReport::describe_current_build(ProcessType::Browser)); result.is_error())
         warnln("Could not record the build for Browser crash reports: {}", result.error());
-    TRY(Core::CrashHandler::initialize(fd));
+    TRY(Core::CrashHandler::initialize((*s_browser_crash_report)->handle()));
     if (atexit(remove_clean_browser_report) != 0)
         return Error::from_string_literal("Could not register browser crash report cleanup");
     return {};

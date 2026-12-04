@@ -51,7 +51,7 @@ static ByteString child_path()
 
 static u32 crash_child(WebView::CrashReport& report, StringView mode)
 {
-    Vector<ByteString> arguments { ByteString::number(report.fd()), ByteString { mode } };
+    Vector<ByteString> arguments { ByteString { mode } };
     Core::ProcessSpawnOptions options {
         .executable = child_path(),
         .arguments = arguments,
