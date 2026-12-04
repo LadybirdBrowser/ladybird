@@ -277,7 +277,7 @@ impl ContextState {
 
     /// Empties the list of subpaths of the current default path.
     pub(crate) fn clear_path(&self) {
-        self.path.replace(empty_path());
+        self.path.borrow_mut().clear();
     }
 
     /// The matrix in whose coordinates the current default path is.

@@ -358,7 +358,12 @@ pub(crate) fn ellipse(
     // positions is just whether our angle is on one of the left quadrants.
     // NB: The C++ took the sine and the cosine of the rotation with the x87 instruction, in extended precision. Taken
     //     in double precision, they round to the same floats but in rare cases.
-    let (sin_rotation, cos_rotation) = math::sincos(f64::from(rotation));
+    // OPTIMIZATION: Most arcs are of an ellipse that is not rotated, and the sine and the cosine of zero are exact.
+    let (sin_rotation, cos_rotation) = if rotation.to_bits() == 0 {
+        (0.0, 1.0)
+    } else {
+        math::sincos(f64::from(rotation))
+    };
     #[allow(
         clippy::cast_possible_truncation,
         reason = "the C++ kept the sine and the cosine in floats"

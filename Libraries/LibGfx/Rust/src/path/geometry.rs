@@ -173,7 +173,27 @@ impl PathGeometry {
     }
 
     pub fn clear(&mut self) {
-        *self = Self::new();
+        // OPTIMIZATION: A path that is cleared is mostly built again at once, as a canvas does for each shape it draws,
+        //               so a small one keeps its room. A large one gives its room back.
+        const LARGEST_ROOM_KEPT_IN_POINTS: usize = 256;
+        if self.points.capacity() > LARGEST_ROOM_KEPT_IN_POINTS {
+            *self = Self::new();
+            return;
+        }
+        let (mut verbs, mut points, mut conic_weights) = (
+            std::mem::take(&mut self.verbs),
+            std::mem::take(&mut self.points),
+            std::mem::take(&mut self.conic_weights),
+        );
+        verbs.clear();
+        points.clear();
+        conic_weights.clear();
+        *self = Self {
+            verbs,
+            points,
+            conic_weights,
+            ..Self::new()
+        };
     }
 
     /// The elements of the path. A move that ends the path starts nothing, and is left out.

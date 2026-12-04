@@ -44,7 +44,12 @@ pub(super) fn append_elliptical_arc(
         return;
     }
 
-    let (sin_rotation, cos_rotation) = math::sincos(f64::from(x_axis_rotation));
+    // OPTIMIZATION: Most arcs are of an ellipse that is not rotated, and the sine and the cosine of zero are exact.
+    let (sin_rotation, cos_rotation) = if x_axis_rotation.to_bits() == 0 {
+        (0.0, 1.0)
+    } else {
+        math::sincos(f64::from(x_axis_rotation))
+    };
     let (start_x, start_y) = (f64::from(start.x), f64::from(start.y));
     let (end_x, end_y) = (f64::from(end.x), f64::from(end.y));
 
