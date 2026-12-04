@@ -90,6 +90,7 @@ from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
 from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import has_rust_bindings_module
 from Generators.libweb_bindings.rust_types import holds_cells
+from Generators.libweb_bindings.rust_types import holds_dom_node_handles
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_cpp_getter
 from Generators.libweb_bindings.rust_types import is_dom_node_handle_union
@@ -3275,12 +3276,7 @@ def write_rust_members_of_cpp_interface(out: TextIO, context: GenerationContext,
     the Rust module of the interface's IDL file implement them, and receive the object they run on: the node itself
     for a node interface, and the wrapper of the object for any other. The C++ bindings call an entry point for each to
     define it on the interface prototype object, in the order of the IDL."""
-    if (
-        node_class_name(interface, context) is not None
-        or range_interface_name(interface, context) is not None
-        or interface.name == "EventTarget"
-        or global_scope_event_target_flag(interface) is not None
-    ):
+    if holds_dom_node_handles(interface, context):
         with dom_node_handles():
             write_rust_members_of_cpp_interface_with_handles(out, context, interface)
         return

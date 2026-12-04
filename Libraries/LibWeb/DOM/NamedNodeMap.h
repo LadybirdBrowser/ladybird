@@ -14,7 +14,6 @@
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::DOM {
 
@@ -35,14 +34,9 @@ public:
     size_t length() const;
     bool is_empty() const { return length() == 0; }
 
-    // Methods defined by the spec for JavaScript:
+    // NB: The indexed and named property getters of the bindings call these.
     GC::Ptr<Attr> item(u32 index) const;
     GC::Ptr<Attr> get_named_item(Utf16FlyString const& qualified_name) const;
-    GC::Ptr<Attr> get_named_item_ns(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& local_name) const;
-    WebIDL::ExceptionOr<GC::Ptr<Attr>> set_named_item(Attr& attribute);
-    WebIDL::ExceptionOr<GC::Ptr<Attr>> set_named_item_ns(Attr& attribute) { return set_named_item(attribute); }
-    WebIDL::ExceptionOr<GC::Ref<Attr>> remove_named_item(Utf16FlyString const& qualified_name);
-    WebIDL::ExceptionOr<GC::Ref<Attr>> remove_named_item_ns(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& local_name);
 
     void move_attribute_nodes_to_document(Badge<Element>, Document&);
 
@@ -51,16 +45,14 @@ private:
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
-    Element& associated_element() { return *m_element; }
-    Element const& associated_element() const { return *m_element; }
+    Element& associated_element() { return *m_core.element; }
+    Element const& associated_element() const { return *m_core.element; }
 
     ReadonlySpan<GC::Member<Node>> attribute_nodes() const { return { m_core.attribute_nodes.items, m_core.attribute_nodes.size }; }
 
-    GC::NonnullMember<DOM::Element> m_element;
-
-    // The Attr nodes the map made, whose layout libweb_rust defines (see Rust/src/dom/attr.rs), which detaches them
-    // from the element as their attributes go.
-    RustFFI::NamedNodeMapCore m_core {};
+    // The element and the Attr nodes the map made, whose layout libweb_rust defines (see Rust/src/dom/attr.rs), which
+    // detaches them from the element as their attributes go.
+    RustFFI::NamedNodeMapCore m_core;
 };
 
 }

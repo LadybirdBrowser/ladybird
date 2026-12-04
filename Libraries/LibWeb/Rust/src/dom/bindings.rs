@@ -15,9 +15,12 @@ use core::ptr::NonNull;
 
 use super::adopt::adopt;
 use super::attr::AttrCore;
+use super::attr::NAMED_NODE_MAP_CORE_OFFSET;
+use super::attr::NamedNodeMapCore;
 use super::attr::GetOrRemove;
 use super::attr::attr_value as attr_core_value;
 use super::attr::get_or_remove_attribute_node;
+use super::attr::named_node_map_item as attr_named_node_map_item;
 use super::attr::set_an_attribute_node;
 use super::attr::set_an_existing_attribute_value;
 use super::attributes::HTML_NAMESPACE;
@@ -58,6 +61,7 @@ use super::id_map::get_an_element_by_id;
 use super::insert::with_nodes_to_insert;
 use super::node::Node;
 use super::node::NodeCell;
+use super::node::decompress;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::NodeCore;
@@ -3931,6 +3935,105 @@ pub unsafe fn set_attribute_node<'a>(
     // attribute given attr and this.
     let old_attr = set_an_attribute_node(&mut main_thread, exception, attr, element)?;
     Ok(old_attr.map(|old_attr| cell_of(this, old_attr)))
+}
+
+/// The element whose attribute list the NamedNodeMap whose cell starts at `map` is.
+///
+/// # Safety
+///
+/// `map` must be the start of the cell of a live NamedNodeMap, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn named_node_map_element<'a>(map: NonNull<c_void>) -> &'a NodeCell {
+    // SAFETY: A NamedNodeMap embeds its core NAMED_NODE_MAP_CORE_OFFSET bytes into its cell, which NamedNodeMap.cpp
+    //         asserts, and the caller passes a live one.
+    let core = unsafe {
+        &*map
+            .as_ptr()
+            .cast_const()
+            .byte_add(NAMED_NODE_MAP_CORE_OFFSET)
+            .cast::<NamedNodeMapCore>()
+    };
+    // SAFETY: The map keeps its element alive.
+    unsafe { decompress(core.element()).as_ref() }
+}
+
+/// The size of the attribute list of the element whose NamedNodeMap the bindings run on.
+/// https://dom.spec.whatwg.org/#dom-namednodemap-length
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn attribute_list_size(element: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    // NB: Script may have changed the declarations of the element's inline style since they were last written to its
+    //     style attribute, which may then have to be appended first.
+    synchronize_attribute(&mut main_thread, element, || true);
+    element
+        .element_core()
+        .expect("only an element has attributes")
+        .attributes()
+        .len()
+}
+
+/// https://dom.spec.whatwg.org/#dom-namednodemap-item
+///
+/// # Safety
+///
+/// The node must be a live element that has a NamedNodeMap, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn named_node_map_item(element: &NodeCell, index: u32) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element_ref = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let attr = attr_named_node_map_item(&mut main_thread, element_ref, index as usize)?;
+    Some(cell_of(element, attr))
+}
+
+/// The Attr node of the attribute that removing an attribute given `qualified_name` and the element removes, if any.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
+///
+/// # Safety
+///
+/// The node must be a live element that has a NamedNodeMap, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn remove_attribute_node_by_name<'a>(
+    element: &'a NodeCell,
+    qualified_name: &ak::Utf16String,
+) -> Option<&'a NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element_ref = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let index = get_an_attribute_by_name(&mut main_thread, element_ref, borrowed(qualified_name));
+    let attr = get_or_remove_attribute_node(&mut main_thread, element_ref, index, GetOrRemove::Remove)?;
+    Some(cell_of(element, attr))
+}
+
+/// The Attr node of the attribute that removing an attribute given `namespace`, `local_name` and the element removes,
+/// if any.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-namespace
+///
+/// # Safety
+///
+/// The node must be a live element that has a NamedNodeMap, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn remove_attribute_node_by_namespace_and_local_name<'a>(
+    element: &'a NodeCell,
+    namespace: Option<&ak::Utf16String>,
+    local_name: &ak::Utf16String,
+) -> Option<&'a NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element_ref = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element_ref, namespace, local_name);
+    let attr = get_or_remove_attribute_node(&mut main_thread, element_ref, index, GetOrRemove::Remove)?;
+    Some(cell_of(element, attr))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-removeattributenode

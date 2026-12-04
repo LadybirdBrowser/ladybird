@@ -33,7 +33,6 @@ use super::node_core::ElementMember;
 use super::node_core::NodePointer;
 use super::node_objects;
 use super::node_ref::NodeRef;
-use super::node_ref::NullableNodeRef;
 use super::qualified_name::QualifiedNameField;
 use super::qualified_name::QualifiedNameImpl;
 use super::slots::NodeListField;
@@ -110,19 +109,30 @@ impl AttrCore {
 }
 
 /// Where DOM::NamedNodeMap embeds its core, in bytes from the start of the map's cell, which NamedNodeMap.cpp asserts.
-pub const NAMED_NODE_MAP_CORE_OFFSET: usize = 32;
+pub const NAMED_NODE_MAP_CORE_OFFSET: usize = 24;
 
-/// The state of a NamedNodeMap beyond its element, which C++ embeds in DOM::NamedNodeMap as its only storage of it.
+/// The state of a NamedNodeMap, which C++ embeds in DOM::NamedNodeMap as its only storage of it.
 #[derive(Trace)]
 #[repr(C)]
 pub struct NamedNodeMapCore {
     /// The Attr nodes the map made for the attributes of its element, which they are the attributes of. C++ has Rust
     /// free the list as it destroys the map.
     attribute_nodes: NodeListField,
+    /// The element whose attribute list the map is, which C++ sets as it constructs the map, and never changes.
+    element: ElementMember,
 }
 
-const _: () = assert!(size_of::<NamedNodeMapCore>() == 16 && align_of::<NamedNodeMapCore>() == 8);
+const _: () = assert!(size_of::<NamedNodeMapCore>() == 24 && align_of::<NamedNodeMapCore>() == 8);
 const _: () = assert!(offset_of!(NamedNodeMapCore, attribute_nodes) == 0);
+const _: () = assert!(offset_of!(NamedNodeMapCore, element) == 16);
+
+impl NamedNodeMapCore {
+    /// The element whose attribute list the map is.
+    #[inline(always)]
+    pub(super) fn element(&self) -> NodePointer {
+        self.element.get().expect("a NamedNodeMap has an element")
+    }
+}
 
 /// Whether the names `a` and `b` have the same namespace and local name, which their interned strings tell.
 #[inline(always)]
@@ -509,52 +519,12 @@ pub(super) fn set_an_attribute_node(
     result
 }
 
-/// Sets the attribute `attr` given `element`, for DOM::NamedNodeMap, setting `old_attr` to what it returns where it
-/// does not throw.
-/// https://dom.spec.whatwg.org/#concept-element-attributes-set
-///
-/// # Safety
-///
-/// The nodes must be live, `attr` an Attr node, `element` an element with a NamedNodeMap, `exception`
-/// a slot that holds no exception and lives for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_set_an_attribute(
-    element: &NodeCell,
-    attr: &NodeCell,
-    exception: &mut HookException,
-    old_attr: &mut NullableNodeRef,
-) -> SetAnAttributeResult {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
-    let (element, attr) = (reference(element), reference(attr));
-    match set_an_attribute_node(&mut main_thread, exception, attr, element) {
-        Ok(node) => {
-            *old_attr = NullableNodeRef::from(node);
-            SetAnAttributeResult::Done
-        }
-        Err(result) => result,
-    }
-}
-
-/// The Attr node for the attribute at `index` of the element's attribute list, if it has one there, for
-/// DOM::NamedNodeMap.
+/// The Attr node for the attribute at `index` of the element's attribute list, if it has one there.
 /// https://dom.spec.whatwg.org/#dom-namednodemap-item
-///
-/// # Safety
-///
-/// `element` must be a live element with a NamedNodeMap, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_named_node_map_item(element: &NodeCell, index: usize) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-
+pub(super) fn named_node_map_item(main_thread: &mut MainThread<'_>, element: NodeRef, index: usize) -> Option<NodeRef> {
     // NB: Script may have changed the declarations of the element's inline style since they were last written to its
     //     style attribute, which may then have to be appended first.
-    attributes::synchronize_attribute(&mut main_thread, element, || true);
+    attributes::synchronize_attribute(main_thread, element, || true);
 
     // 1. If index is equal to or greater than this’s attribute list’s size, then return null.
     let length = element
@@ -567,7 +537,22 @@ pub unsafe extern "C" fn rust_dom_named_node_map_item(element: &NodeCell, index:
     }
 
     // 2. Otherwise, return this’s attribute list[index].
-    let attr = ensure_attribute_node_at(&mut main_thread, element, index);
+    Some(ensure_attribute_node_at(main_thread, element, index))
+}
+
+/// The Attr node for the attribute at `index` of the element's attribute list, if it has one there, for
+/// DOM::NamedNodeMap.
+///
+/// # Safety
+///
+/// `element` must be a live element with a NamedNodeMap, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_named_node_map_item(element: &NodeCell, index: usize) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let attr = named_node_map_item(&mut main_thread, element, index)?;
     // SAFETY: The NamedNodeMap of the element holds the node.
     Some(unsafe { &*core::ptr::from_ref(attr.cell()) })
 }
@@ -626,41 +611,6 @@ pub unsafe extern "C" fn rust_dom_named_node_map_attribute_node_by_name(
     // SAFETY: The string is live for the call.
     let qualified_name = unsafe { BorrowedString::from_raw(qualified_name) };
     let index = attributes::get_an_attribute_by_name(&mut main_thread, element, qualified_name);
-    let attr = get_or_remove_attribute_node(&mut main_thread, element, index, get_or_remove)?;
-    // SAFETY: The node is live, and the caller holds it from here on.
-    Some(unsafe { &*core::ptr::from_ref(attr.cell()) })
-}
-
-/// The Attr node of the attribute that getting an attribute given the interned strings whose raw words are
-/// `namespace_uri` (0 for null) and `local_name`, and the element finds, which is removed first where `get_or_remove`
-/// says to, for DOM::NamedNodeMap and DOM::Element.
-/// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-namespace
-/// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-namespace
-///
-/// # Safety
-///
-/// `element` must be a live element with a NamedNodeMap, `namespace_uri` the raw word of a live interned string or 0,
-/// `local_name` that of a live interned string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_named_node_map_attribute_node_by_namespace_and_local_name(
-    element: &NodeCell,
-    namespace_uri: usize,
-    local_name: usize,
-    get_or_remove: GetOrRemove,
-) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    // SAFETY: The strings are live for the call.
-    let (namespace_uri, local_name) = unsafe {
-        (
-            (namespace_uri != 0).then(|| BorrowedString::from_raw(namespace_uri)),
-            BorrowedString::from_raw(local_name),
-        )
-    };
-    let index =
-        attributes::get_an_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace_uri, local_name);
     let attr = get_or_remove_attribute_node(&mut main_thread, element, index, get_or_remove)?;
     // SAFETY: The node is live, and the caller holds it from here on.
     Some(unsafe { &*core::ptr::from_ref(attr.cell()) })

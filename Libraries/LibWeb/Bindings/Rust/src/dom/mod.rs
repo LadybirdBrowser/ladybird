@@ -40,6 +40,8 @@ pub(crate) mod mutation_observer;
 #[cfg(not(test))]
 pub(crate) mod mutation_record;
 #[cfg(not(test))]
+pub(crate) mod named_node_map;
+#[cfg(not(test))]
 pub(crate) mod node;
 #[cfg(not(test))]
 pub(crate) mod node_iterator;
