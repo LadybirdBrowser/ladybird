@@ -347,7 +347,7 @@ void NavigationParamsCreation::fetch_the_next_response()
 
         // Let processResponse be the following algorithm given a response fetchedResponse:
         auto weak_this = make_weak_ptr();
-        m_fetch_controller = WebView::fetch(m_session, *m_request, m_network_loader,
+        m_fetch_controller = WebView::fetch(m_session, *m_request, m_network_loader, FetchController::ResponseBody::LeftInRequestServer,
             {
                 .process_response = [weak_this](auto fetched_response, auto body) {
                     if (auto self = weak_this.strong_ref())

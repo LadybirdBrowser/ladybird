@@ -105,15 +105,26 @@ public:
         Function<void(Web::Fetch::Engine::Event::TransportActivity const&)> on_transport_activity;
     };
 
+    // Where the body of an HTTP(S) response goes: it stays in RequestServer for a document or download to adopt, or it
+    // is delivered to the Hub.
+    enum class ResponseBody : u8 {
+        LeftInRequestServer,
+        Delivered,
+    };
+
     ~FetchController();
 
-    friend WEBVIEW_API NonnullRefPtr<FetchController> fetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<NetworkLoader>, FetchAlgorithms);
+    friend WEBVIEW_API NonnullRefPtr<FetchController> fetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<NetworkLoader>, ResponseBody, FetchAlgorithms);
 
     Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info() const { return m_fetch_params->timing_info(); }
     Optional<Web::FileAPI::SerializedBlobURLEntry> const& blob_url_entry() const { return m_fetch_params->blob_url_entry(); }
 
     // What the process populating the navigation's document reports the response's completion to WebDriver BiDi with.
     JsonValue webdriver_bidi_network_response(Web::Fetch::Infrastructure::Response const&);
+
+    // Reports the response's completion to WebDriver BiDi. The owner of a fetch whose response body is delivered calls
+    // this once it has read the body to its end.
+    void did_read_response_body(Web::Fetch::Infrastructure::Response const&);
 
     void process_the_next_manual_redirect();
     void accept_redirect_as_final();
@@ -141,6 +152,6 @@ private:
 };
 
 // https://fetch.spec.whatwg.org/#concept-fetch
-WEBVIEW_API NonnullRefPtr<FetchController> fetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<NetworkLoader>, FetchController::FetchAlgorithms);
+WEBVIEW_API NonnullRefPtr<FetchController> fetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<NetworkLoader>, FetchController::ResponseBody, FetchController::FetchAlgorithms);
 
 }
