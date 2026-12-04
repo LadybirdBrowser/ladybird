@@ -1038,6 +1038,7 @@ impl Vm {
         }));
     }
 
+    #[inline]
     pub fn heap(&self) -> &Heap {
         self.heap.get().expect("the VM has a heap")
     }
@@ -1057,6 +1058,7 @@ impl Vm {
     }
 
     /// The Realm of the running execution context.
+    #[inline]
     pub fn current_realm(&self) -> Option<Gc<Realm>> {
         self.head.current_realm.get()
     }
@@ -1176,6 +1178,7 @@ impl Vm {
         );
     }
 
+    #[inline]
     pub fn push_execution_context(&self, context: NonNull<ExecutionContext>) {
         // SAFETY: The caller passes a live context.
         let realm = unsafe { context.as_ref() }.realm();
@@ -1210,6 +1213,7 @@ impl Vm {
         self.head.current_realm.set(realm);
     }
 
+    #[inline]
     pub fn pop_execution_context(&self) -> NonNull<ExecutionContext> {
         let length = self
             .head
@@ -1244,6 +1248,7 @@ impl Vm {
 
     /// The context at `index` of the execution context stack and the context that was running when it was pushed, or
     /// None past the top of the stack.
+    #[inline]
     fn execution_context_stack_entry(
         &self,
         index: usize,

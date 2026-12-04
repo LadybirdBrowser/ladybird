@@ -14,6 +14,7 @@ use crate::interpreter::vm::Vm;
 pub struct DeferGc<'heap>(&'heap Heap);
 
 impl<'heap> DeferGc<'heap> {
+    #[inline]
     pub(crate) fn new(vm: &'heap Vm) -> Self {
         Self::of_heap(vm.heap())
     }
@@ -23,6 +24,7 @@ impl<'heap> DeferGc<'heap> {
         body(&DeferGc::new(vm))
     }
 
+    #[inline]
     pub(super) fn of_heap(heap: &'heap Heap) -> Self {
         heap.defer_gc();
         Self(heap)
@@ -38,6 +40,7 @@ impl<'heap> DeferGc<'heap> {
 }
 
 impl Drop for DeferGc<'_> {
+    #[inline]
     fn drop(&mut self) {
         self.0.undefer_gc();
     }

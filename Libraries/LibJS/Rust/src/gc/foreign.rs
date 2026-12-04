@@ -23,11 +23,13 @@ impl ForeignCellSlot {
         Self(Cell::new(None))
     }
 
+    #[inline]
     pub fn get(&self) -> Option<NonNull<c_void>> {
         self.0.get()
     }
 
     /// The cell, or null, as the C ABI passes it.
+    #[inline]
     pub fn as_ptr(&self) -> *mut c_void {
         self.get().map_or(core::ptr::null_mut(), NonNull::as_ptr)
     }
@@ -35,6 +37,7 @@ impl ForeignCellSlot {
     /// # Safety
     ///
     /// `cell` must be a live cell of the heap the runtime allocates from, C++ or Rust, which the slot then keeps alive.
+    #[inline]
     pub unsafe fn set(&self, cell: Option<NonNull<c_void>>) {
         self.0.set(cell);
     }
