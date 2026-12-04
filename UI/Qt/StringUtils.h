@@ -40,7 +40,7 @@ QString qformatted(CheckedFormatString<Parameters...>&& format, Parameters const
 
 QByteArray qbytearray_from_ak_string(StringView);
 
-URL::URL ak_url_from_qurl(QUrl const&);
+Optional<URL::URL> ak_url_from_qurl(QUrl const&);
 
 namespace AK {
 

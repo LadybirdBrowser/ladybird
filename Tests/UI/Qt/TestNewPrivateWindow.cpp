@@ -43,7 +43,7 @@ struct BrowserSession {
         TRY(settings.complete_first_run());
         settings.set_background_networking_enabled(false);
         settings.set_restore_previous_session(restore_previous_session);
-        settings.set_new_tab_page_url(ak_url_from_qurl(QUrl(page_url + "new-tab")));
+        settings.set_new_tab_page_url(ak_url_from_qurl(QUrl(page_url + "new-tab")).release_value());
 
         auto environment = QProcessEnvironment::systemEnvironment();
         for (auto variable : { "XDG_DATA_HOME", "XDG_CACHE_HOME", "LOCALAPPDATA" })
