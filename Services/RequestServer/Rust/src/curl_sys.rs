@@ -145,6 +145,7 @@ pub const CURLINFO_QUEUE_TIME_T: c_int = 0x60_0041;
 pub const CURL_HTTP_VERSION_1_0: c_long = 1;
 pub const CURL_HTTP_VERSION_1_1: c_long = 2;
 pub const CURL_HTTP_VERSION_2_0: c_long = 3;
+pub const CURL_HTTP_VERSION_2TLS: c_long = 4;
 pub const CURL_HTTP_VERSION_3: c_long = 30;
 pub const CURL_HTTP_VERSION_3ONLY: c_long = 31;
 
