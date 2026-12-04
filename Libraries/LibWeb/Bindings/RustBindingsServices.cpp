@@ -137,8 +137,8 @@ struct FfiFileSystemResponse {
     u8 error;
     bool has_child;
     u8 child_kind;
-    i32 fd;
-    i32 lock_fd;
+    Core::Handle::NativeType fd;
+    Core::Handle::NativeType lock_fd;
     u64 handle;
     u64 capacity;
 };
@@ -439,8 +439,8 @@ void web_bindings_file_system_request(HTML::EnvironmentSettingsObject* environme
         FileSystem::did_take_lock(*environment);
 
     ffi_response->error = to_underlying(response.error);
-    ffi_response->fd = response.file.has_value() ? response.file->take_fd() : -1;
-    ffi_response->lock_fd = response.lock.has_value() ? response.lock->take_fd() : -1;
+    ffi_response->fd = response.file.has_value() ? response.file->take_handle().release() : Core::Handle {}.native();
+    ffi_response->lock_fd = response.lock.has_value() ? response.lock->take_handle().release() : Core::Handle {}.native();
     ffi_response->handle = response.handle;
     ffi_response->capacity = response.capacity;
     ffi_response->has_child = response.child_name.has_value();
