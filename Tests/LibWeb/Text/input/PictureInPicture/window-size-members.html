@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<video src="../../../Assets/test-webm.webm"></video>
+<script>
+    asyncTest(async done => {
+        for (const name of ["width", "height"]) {
+            const getter = Object.getOwnPropertyDescriptor(PictureInPictureWindow.prototype, name).get;
+            println(`${name}: ${getter.name} ${getter.length}`);
+            for (const wrongThis of [{}, null, document.body]) {
+                try {
+                    getter.call(wrongThis);
+                    println("  wrong this: no exception");
+                } catch (e) {
+                    println(`  wrong this: ${e.name}`);
+                }
+            }
+        }
+
+        const video = document.querySelector("video");
+        if (video.readyState === HTMLMediaElement.HAVE_NOTHING)
+            await new Promise(resolve => video.addEventListener("loadedmetadata", resolve, { once: true }));
+        internals.grantTransientActivation();
+        const pipWindow = await video.requestPictureInPicture();
+        println(`open: ${pipWindow.width}x${pipWindow.height} ${typeof pipWindow.width}`);
+        await document.exitPictureInPicture();
+        println(`closed: ${pipWindow.width}x${pipWindow.height}`);
+        done();
+    });
+</script>
