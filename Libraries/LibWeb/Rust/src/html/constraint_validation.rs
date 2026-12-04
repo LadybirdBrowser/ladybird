@@ -37,6 +37,10 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
+/// The offset of the target element of an ElementInternals into its cell, which ElementInternals.cpp asserts.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#internals-target
+pub const ELEMENT_INTERNALS_TARGET_ELEMENT_OFFSET: usize = 24;
+
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-missing
 pub const VALIDITY_VALUE_MISSING: u16 = 1 << 0;
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-type-mismatch
@@ -450,81 +454,33 @@ pub unsafe extern "C" fn rust_html_validation_message_to_show(element: &NodeCell
     validation_message(&mut main_thread, element).into_raw()
 }
 
-/// Runs the check validity steps on `element`, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_check_validity_steps(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    check_validity_steps(&mut main_thread, element)
-}
+/// Steps 6 to 8 of the setValidity() method of ElementInternals, for `element`, a form-associated custom element, with
+/// the VALIDITY_* bits of the flags that are true.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
+pub(crate) fn set_face_validity(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    flags: u16,
+    message: ak::Utf16String,
+) {
+    // 6. For each entry flag → value of flags, set element's validity flag with the name flag to value.
+    set_face_validity_flags(main_thread, element, flags);
 
-/// Runs the report validity steps on `element`, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_report_validity_steps(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    report_validity_steps(&mut main_thread, element)
-}
+    // 7. Set element's validation message to the empty string if all of element's validity flags are false; otherwise
+    //    to message.
+    let message = if flags == 0 {
+        ak::Utf16String::from_ascii(b"")
+    } else {
+        message
+    };
+    set_face_validation_message(main_thread, element, message.clone());
 
-/// Sets the validity flags of `element`, a form-associated custom element, to `flags`, its validation message to the
-/// string whose raw reference `message` passes in, and its custom validity error message to that string where `flags`
-/// has VALIDITY_CUSTOM_ERROR and to the empty string otherwise, for steps 4 to 6 of the setValidity() method of
-/// ElementInternals.
-///
-/// # Safety
-///
-/// The element must be live, `message` must be a raw reference to a string, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_set_face_validity(element: &NodeCell, flags: u16, message: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    // SAFETY: The caller passes one reference to the string.
-    let message = unsafe { ak::Utf16String::from_raw_owned(message) };
-    // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
-    // 4. For each entry flag → value of flags, set element's validity flag with the name flag to value.
-    set_face_validity_flags(&mut main_thread, element, flags);
-
-    // 5. Set element's validation message to the empty string if message is not given or all of element's validity
-    //    flags are false, or to message otherwise.
-    // NB: C++ passes the empty string in those cases.
-    set_face_validation_message(&mut main_thread, element, message.clone());
-
-    // 6. If element's customError validity flag is true, then set element's custom validity error message to element's
+    // 8. If element's customError validity flag is true, then set element's custom validity error message to element's
     //    validation message. Otherwise, set element's custom validity error message to the empty string.
     let custom_validity_error_message = if flags & VALIDITY_CUSTOM_ERROR != 0 {
         message
     } else {
         ak::Utf16String::from_ascii(b"")
     };
-    set_custom_validity_error_message(&mut main_thread, element, custom_validity_error_message);
-}
-
-/// The validation message of `element`, a form-associated custom element, which passes to the caller as a raw
-/// reference.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_face_validation_message(element: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    face_validation_message(element).into_raw()
+    set_custom_validity_error_message(main_thread, element, custom_validity_error_message);
 }

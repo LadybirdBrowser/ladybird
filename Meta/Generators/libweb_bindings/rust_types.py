@@ -370,8 +370,9 @@ def cpp_ancestor(interface: Interface, context: GenerationContext) -> Optional[I
 
 
 # The interfaces implemented in C++, other than those of nodes, ranges and event targets, whose Rust bindings hold the
-# nodes they receive and return as DomNode handles, see dom_node_handles(): the maps and collections of nodes.
-NODE_HANDLE_INTERFACES = {"HTMLCollection", "NamedNodeMap"}
+# nodes they receive and return as DomNode handles, see dom_node_handles(): the maps and collections of nodes, and the
+# internals of an element.
+NODE_HANDLE_INTERFACES = {"ElementInternals", "HTMLCollection", "NamedNodeMap"}
 
 
 def holds_dom_node_handles(interface: Interface, context: GenerationContext) -> bool:

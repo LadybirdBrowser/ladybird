@@ -18,6 +18,7 @@ use crate::bindings::dom_node::{DomNode, wrapped_cpp_object};
 use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::style_sheet_list::StyleSheetList;
+use crate::html::custom_state_set::CustomStateSet;
 
 /// The elements of a node that web_dom_node_element() reads.
 #[derive(Clone, Copy)]
@@ -37,6 +38,8 @@ pub(crate) enum NodeObject {
     StyleSheets = 1,
     Children = 2,
     ChildNodes = 3,
+    Labels = 4,
+    CustomStateSet = 5,
 }
 
 /// The collections of the elements of a node that web_dom_node_collection() makes.
@@ -130,6 +133,15 @@ pub(crate) fn style_sheets(this: &DomNode, _: &mut CallContext) -> WebIdlResult<
     let style_sheets = unsafe { web_dom_node_object(this.as_ptr(), NodeObject::StyleSheets) };
     // SAFETY: LibWeb returns the cell of a live StyleSheetList.
     Ok(unsafe { cell_from_abi(style_sheets) })
+}
+
+/// The states set of the element, which LibWeb makes on first use.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#states-set
+pub(crate) fn states_set(this: &DomNode) -> Ref<CustomStateSet> {
+    // SAFETY: The node is a live element, which keeps its states set.
+    let states_set = unsafe { web_dom_node_object(this.as_ptr(), NodeObject::CustomStateSet) };
+    // SAFETY: LibWeb returns the cell of a live CustomStateSet.
+    unsafe { cell_from_abi(states_set) }
 }
 
 /// https://drafts.csswg.org/cssom/#dom-documentorshadowroot-adoptedstylesheets

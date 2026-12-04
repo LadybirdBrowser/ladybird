@@ -15,7 +15,6 @@
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/FileAPI/File.h>
 #include <LibWeb/HTML/ElementInternals.h>
 #include <LibWeb/HTML/HTMLElement.h>
@@ -34,27 +33,8 @@ GC::Ref<ElementInternals> ElementInternals::create(HTMLElement& target_element)
 ElementInternals::ElementInternals(HTMLElement& target_element)
     : m_target_element(target_element)
 {
-}
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-shadowroot
-GC::Ptr<DOM::ShadowRoot> ElementInternals::shadow_root() const
-{
-    // 1. Let target be this's target element.
-    auto target = m_target_element;
-
-    // 2. If target is not a shadow host, then return null.
-    if (!target->is_shadow_host())
-        return nullptr;
-
-    // 3. Let shadow be target's shadow root.
-    auto shadow = target->shadow_root();
-
-    // 4. If shadow's available to element internals is false, then return null.
-    if (!shadow->available_to_element_internals())
-        return nullptr;
-
-    // 5. Return shadow.
-    return shadow;
+    // NB: The Rust bindings of ElementInternals find the target element at this offset into the cell.
+    static_assert(offsetof(ElementInternals, m_target_element) == DOM::RustFFI::ELEMENT_INTERNALS_TARGET_ELEMENT_OFFSET);
 }
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setformvalue
@@ -112,174 +92,14 @@ WebIDL::ExceptionOr<void> ElementInternals::set_form_value(ElementInternalsFormV
     return {};
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-elementinternals-form
-WebIDL::ExceptionOr<GC::Ptr<HTMLFormElement>> ElementInternals::form() const
+// NB: Step 11 of the setValidity() method, whose spec text the Rust bindings of ElementInternals have, see
+//     Bindings/Rust/src/html/element_internals.rs.
+void ElementInternals::set_validation_anchor(HTMLElement& element, HTMLElement& anchor)
 {
-    // Form-associated custom elements don't have form IDL attribute. Instead, their ElementInternals object has a form IDL attribute.
-    // On getting, it must throw a "NotSupportedError" DOMException if the target element is not a form-associated custom element.
-    // Otherwise, it must return the element's form owner, or null if there isn't one.
-    if (!m_target_element->is_form_associated_custom_element())
-        return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
-
-    return m_target_element->form();
-}
-
-// NB: The validity flags as the DOM::RustFFI::VALIDITY_* bits of libweb_rust, see Rust/src/html/constraint_validation.rs.
-static u16 validity_flags_bits(Bindings::ValidityStateFlags const& flags)
-{
-    u16 bits = 0;
-    if (flags.value_missing)
-        bits |= DOM::RustFFI::VALIDITY_VALUE_MISSING;
-    if (flags.type_mismatch)
-        bits |= DOM::RustFFI::VALIDITY_TYPE_MISMATCH;
-    if (flags.pattern_mismatch)
-        bits |= DOM::RustFFI::VALIDITY_PATTERN_MISMATCH;
-    if (flags.too_long)
-        bits |= DOM::RustFFI::VALIDITY_TOO_LONG;
-    if (flags.too_short)
-        bits |= DOM::RustFFI::VALIDITY_TOO_SHORT;
-    if (flags.range_underflow)
-        bits |= DOM::RustFFI::VALIDITY_RANGE_UNDERFLOW;
-    if (flags.range_overflow)
-        bits |= DOM::RustFFI::VALIDITY_RANGE_OVERFLOW;
-    if (flags.step_mismatch)
-        bits |= DOM::RustFFI::VALIDITY_STEP_MISMATCH;
-    if (flags.bad_input)
-        bits |= DOM::RustFFI::VALIDITY_BAD_INPUT;
-    if (flags.custom_error)
-        bits |= DOM::RustFFI::VALIDITY_CUSTOM_ERROR;
-    return bits;
-}
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
-WebIDL::ExceptionOr<void> ElementInternals::set_validity(Bindings::ValidityStateFlags const& flags, Optional<Utf16String> message, GC::Ptr<HTMLElement> anchor)
-{
-    // 1. Let element be this's target element.
-    auto element = m_target_element;
-
-    // 2. If element is not a form-associated custom element, then throw a "NotSupportedError" DOMException.
-    if (!element->is_form_associated_custom_element())
-        return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
-
-    // 3. If flags contains one or more true values and message is not given or is the empty string, then throw a TypeError.
-    auto flag_bits = validity_flags_bits(flags);
-    if (flag_bits != 0 && (!message.has_value() || message->is_empty())) {
-        return WebIDL::SimpleException {
-            WebIDL::SimpleExceptionType::TypeError,
-            "Invalid flag(s) and empty message"_utf16
-        };
-    }
-
-    // NB: libweb_rust runs steps 4 to 6, see Rust/src/html/constraint_validation.rs.
-    Utf16String validation_message;
-    if (message.has_value() && flag_bits != 0)
-        validation_message = message.release_value();
-    DOM::RustFFI::rust_html_set_face_validity(element.ptr(), flag_bits, move(validation_message).into_raw());
-
-    // 7. If anchor is not given, then set it to element.
-    if (!anchor) {
-        anchor = element;
-    }
-
-    // 8. Otherwise, if anchor is not a shadow-including inclusive descendant of element, then throw a "NotFoundError" DOMException.
-    else if (!anchor->is_shadow_including_inclusive_descendant_of(element)) {
-        return WebIDL::NotFoundError::create("Anchor is not a shadow-including descendant of element"_utf16);
-    }
-
-    // 9. Set element's validation anchor to anchor.
-    element->set_face_validation_anchor({}, anchor);
+    element.set_face_validation_anchor({}, anchor);
 
     // AD-HOC: Updating the validity flags changes which validity pseudo-classes match.
-    CSS::Invalidation::invalidate_style_after_validity_change(*element);
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-elementinternals-willvalidate
-WebIDL::ExceptionOr<bool> ElementInternals::will_validate() const
-{
-    // The willValidate attribute of ElementInternals interface, on getting, must throw a "NotSupportedError" DOMException if
-    // the target element is not a form-associated custom element. Otherwise, it must return true if the target element is a
-    // candidate for constraint validation, and false otherwise.
-    if (!m_target_element->is_form_associated_custom_element())
-        return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
-
-    return m_target_element->is_candidate_for_constraint_validation();
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-elementinternals-validity
-WebIDL::ExceptionOr<GC::Ref<ValidityState>> ElementInternals::validity() const
-{
-    // The validity attribute of ElementInternals interface, on getting, must throw a "NotSupportedError" DOMException if
-    // the target element is not a form-associated custom element. Otherwise, it must return a ValidityState object that
-    // represents the validity states of the target element. This object is live.
-    if (!m_target_element->is_form_associated_custom_element())
-        return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
-
-    return ValidityState::create(*m_target_element);
-}
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-validationmessage
-WebIDL::ExceptionOr<Utf16String> ElementInternals::validation_message() const
-{
-    // 1. Let element be this's target element.
-    auto element = m_target_element;
-
-    // 2. If element is not a form-associated custom element, then throw a "NotSupportedError" DOMException.
-    if (!element->is_form_associated_custom_element())
-        return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
-
-    // 3. Return element's validation message.
-    // NB: libweb_rust keeps the validation message, see Rust/src/html/constraint_validation.rs.
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_face_validation_message(element.ptr()));
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-elementinternals-checkvalidity
-WebIDL::ExceptionOr<bool> ElementInternals::check_validity() const
-{
-    // 1. Let element be this ElementInternals's target element.
-    auto element = m_target_element;
-
-    // 2. If element is not a form-associated custom element, then throw a "NotSupportedError" DOMException.
-    if (!element->is_form_associated_custom_element())
-        return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
-
-    // 3. Run the check validity steps on element.
-    // NB: libweb_rust runs the steps, see Rust/src/html/constraint_validation.rs.
-    return DOM::RustFFI::rust_html_check_validity_steps(element.ptr());
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-elementinternals-reportvalidity
-WebIDL::ExceptionOr<bool> ElementInternals::report_validity() const
-{
-    // 1. Let element be this ElementInternals's target element
-    auto element = m_target_element;
-
-    // 2. If element is not a form-associated custom element, then throw a "NotSupportedError" DOMException.
-    if (!element->is_form_associated_custom_element())
-        return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
-
-    // 3. Run the report validity steps on element.
-    // NB: libweb_rust runs the steps, see Rust/src/html/constraint_validation.rs.
-    return DOM::RustFFI::rust_html_report_validity_steps(element.ptr());
-}
-
-// https://html.spec.whatwg.org/multipage/forms.html#dom-elementinternals-labels
-WebIDL::ExceptionOr<GC::Ptr<DOM::NodeList>> ElementInternals::labels()
-{
-    // Form-associated custom elements don't have a labels IDL attribute. Instead, their ElementInternals object has a labels IDL attribute.
-    // On getting, it must throw a "NotSupportedError" DOMException if the target element is not a form-associated custom element.
-    // Otherwise, it must return that NodeList object, and that same value must always be returned.
-    if (!m_target_element->is_form_associated_custom_element())
-        return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
-
-    return m_target_element->labels();
-}
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-states
-GC::Ptr<CustomStateSet> ElementInternals::states()
-{
-    // The states getter steps are to return this's target element's states set.
-    return m_target_element->ensure_custom_state_set();
+    CSS::Invalidation::invalidate_style_after_validity_change(element);
 }
 
 // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#get-the-content-attribute
@@ -415,6 +235,14 @@ extern "C" {
 bool web_html_element_internals_reflected_attribute(JSObject* wrapper, FlatPtr content_attribute, FlatPtr* value);
 HTML::ElementInternals* web_html_element_internals_of_wrapper(JSObject* wrapper);
 void web_html_element_internals_set_reflected_attribute(HTML::ElementInternals*, FlatPtr content_attribute, FlatPtr value);
+
+// Called by Bindings/Rust/src/html/element_internals.rs.
+WEB_API void web_html_element_internals_set_validation_anchor(HTML::HTMLElement* element, HTML::HTMLElement* anchor);
+
+void web_html_element_internals_set_validation_anchor(HTML::HTMLElement* element, HTML::HTMLElement* anchor)
+{
+    HTML::ElementInternals::set_validation_anchor(*element, *anchor);
+}
 
 bool web_html_element_internals_reflected_attribute(JSObject* wrapper, FlatPtr content_attribute, FlatPtr* value)
 {

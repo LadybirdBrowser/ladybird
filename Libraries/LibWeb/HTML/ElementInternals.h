@@ -13,12 +13,9 @@
 #include <LibWeb/ARIA/ARIAMixin.h>
 #include <LibWeb/ARIA/AttributeNames.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/HTMLFormElement.h>
-#include <LibWeb/HTML/ValidityState.h>
 
 namespace Web::Bindings {
 
@@ -37,22 +34,11 @@ class ElementInternals final : public Bindings::GCAllocatedWrappable {
 public:
     static GC::Ref<ElementInternals> create(HTMLElement& target_element);
 
-    GC::Ptr<DOM::ShadowRoot> shadow_root() const;
-
     using ElementInternalsFormValue = Variant<GC::Ref<FileAPI::File>, Utf16String, GC::Ref<XHR::FormData>, Empty>;
     WebIDL::ExceptionOr<void> set_form_value(ElementInternalsFormValue value, Optional<ElementInternalsFormValue> state);
 
-    WebIDL::ExceptionOr<GC::Ptr<HTMLFormElement>> form() const;
-
-    WebIDL::ExceptionOr<void> set_validity(Bindings::ValidityStateFlags const& flags, Optional<Utf16String> message, GC::Ptr<HTMLElement> anchor);
-    WebIDL::ExceptionOr<bool> will_validate() const;
-    WebIDL::ExceptionOr<GC::Ref<ValidityState>> validity() const;
-    WebIDL::ExceptionOr<Utf16String> validation_message() const;
-    WebIDL::ExceptionOr<bool> check_validity() const;
-    WebIDL::ExceptionOr<bool> report_validity() const;
-
-    WebIDL::ExceptionOr<GC::Ptr<DOM::NodeList>> labels();
-    GC::Ptr<CustomStateSet> states();
+    // Sets the validation anchor of the form-associated custom element to the anchor.
+    static void set_validation_anchor(HTMLElement& element, HTMLElement& anchor);
 
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#explicitly-set-attr-element
 #define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute) \

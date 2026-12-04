@@ -2,27 +2,27 @@
 [Exposed=Window, RustBindings]
 interface ElementInternals {
     // Shadow root access
-    readonly attribute ShadowRoot? shadowRoot;
+    [ImplementedIn=Rust] readonly attribute ShadowRoot? shadowRoot;
 
     // Form-associated custom elements
     undefined setFormValue((File or USVString or FormData)? value,
                             optional (File or USVString or FormData)? state);
 
-    readonly attribute HTMLFormElement? form;
+    [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
 
-    undefined setValidity(optional ValidityStateFlags flags = {},
-                          optional DOMString message,
-                          optional HTMLElement anchor);
-    readonly attribute boolean willValidate;
-    readonly attribute ValidityState validity;
-    readonly attribute DOMString validationMessage;
-    boolean checkValidity();
-    boolean reportValidity();
+    [ImplementedIn=Rust] undefined setValidity(optional ValidityStateFlags flags = {},
+                                               optional DOMString message,
+                                               optional HTMLElement anchor);
+    [ImplementedIn=Rust] readonly attribute boolean willValidate;
+    [ImplementedIn=Rust] readonly attribute ValidityState validity;
+    [ImplementedIn=Rust] readonly attribute DOMString validationMessage;
+    [ImplementedIn=Rust] boolean checkValidity();
+    [ImplementedIn=Rust] boolean reportValidity();
 
-    readonly attribute NodeList labels;
+    [ImplementedIn=Rust] readonly attribute NodeList labels;
 
     // Custom state pseudo-class
-    [SameObject] readonly attribute CustomStateSet states;
+    [SameObject, ImplementedIn=Rust] readonly attribute CustomStateSet states;
 };
 
 // Accessibility semantics
