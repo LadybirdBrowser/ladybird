@@ -1041,6 +1041,10 @@ void HTMLParserEndState::advance_to_dom_content_loaded_phase()
         // 3. Set the Document's load timing info's DOM content loaded event end time to the current high resolution time given the Document's relevant global object.
         document->load_timing_info().dom_content_loaded_event_end_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document));
 
+        // NB: Run Job delays the service worker jobs that the document scheduled before this.
+        if (document->has_service_worker_jobs_waiting_for_dom_content_loaded())
+            document->page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(HTML::relevant_settings_object(*document).id);
+
         // FIXME: 4. Enable the client message queue of the ServiceWorkerContainer object whose associated service worker client is the Document object's relevant settings object.
 
         // 5. Invoke WebDriver BiDi DOM content loaded with the Document's browsing context, and a new WebDriver BiDi navigation status whose id is the Document object's during-loading navigation ID for WebDriver BiDi, status is "pending", and url is the Document object's URL.
@@ -2302,6 +2306,11 @@ void HTMLParser::abort(UpdateReadiness update_readiness)
     // 9. If updateReadiness is true, then update the current document readiness to "complete".
     if (update_readiness == UpdateReadiness::Yes)
         m_document->update_readiness(DocumentReadyState::Complete);
+
+    // NB: Run Job delays the service worker jobs of a document until it has dispatched DOMContentLoaded, which the
+    //     document of an aborted parser does not do.
+    if (m_document->has_service_worker_jobs_waiting_for_dom_content_loaded())
+        m_document->page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(HTML::relevant_settings_object(*m_document).id);
 }
 
 extern "C" void ladybird_html_parser_log_parse_error(void* parser, u8 const* message_ptr, size_t message_len)

@@ -29,6 +29,9 @@ use crate::gamepad::navigator_gamepad::NavigatorGamepadRef;
 use crate::html::mime_type::MimeType;
 use crate::html::plugin::Plugin;
 use crate::performance_timeline::performance_timeline::PerformanceTimelineRef;
+use crate::service_worker::service_worker::ServiceWorker;
+use crate::service_worker::service_worker_container::PendingRequestRef;
+use crate::service_worker::service_worker_registration::ServiceWorkerRegistration;
 use crate::web_assembly::tag::Tag;
 
 /// The wrapper world of a realm, Web::Bindings::WrapperWorld, which the realm keeps alive.
@@ -109,6 +112,12 @@ pub(crate) struct RealmData {
     /// The paths that the move() and remove() calls of FileSystemHandle objects that have yet to run hold.
     #[gc(untraced)]
     pub(crate) file_system_held_paths: HeldPaths,
+    /// https://w3c.github.io/ServiceWorker/#environment-settings-object-service-worker-object-map
+    pub(crate) service_worker_objects: GcRefCell<Vec<Ref<ServiceWorker>>>,
+    /// https://w3c.github.io/ServiceWorker/#environment-settings-object-service-worker-registration-object-map
+    pub(crate) service_worker_registration_objects: GcRefCell<Vec<Ref<ServiceWorkerRegistration>>>,
+    /// The requests to the Hub whose promises are of this realm.
+    pub(crate) service_worker_pending_requests: GcRefCell<Vec<PendingRequestRef>>,
 }
 
 impl RealmData {

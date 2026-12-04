@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	Registering same scope as the script directory without the last slash
+Pass	Registration scope outside the script directory
+Pass	Registering scope outside domain
+Pass	Registering script outside domain
+Pass	Registering redirected script
+Pass	Scope including parent-reference and not under the script directory
+Pass	Script URL including consecutive slashes
+Pass	Script URL is same-origin filesystem: URL

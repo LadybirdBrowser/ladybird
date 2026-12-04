@@ -14,6 +14,7 @@
 #include <LibWebView/IndexedDBRegistry.h>
 #include <LibWebView/IndexedDBStore.h>
 #include <LibWebView/PermissionManager.h>
+#include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/StorageJar.h>
 
 namespace WebView {
@@ -21,7 +22,8 @@ namespace WebView {
 static u64 s_next_id { 1 };
 
 BrowsingSession::BrowsingSession(IsPrivate is_private)
-    : m_id(s_next_id++)
+    : service_worker_registry(make<ServiceWorkerRegistry>(*this))
+    , m_id(s_next_id++)
     , m_is_private(is_private)
 {
 }

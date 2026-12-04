@@ -35,8 +35,6 @@
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/MixedContent/SettingsObject.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/ServiceWorker/ServiceWorker.h>
-#include <LibWeb/ServiceWorker/ServiceWorkerRegistration.h>
 #include <LibWeb/StorageAPI/StorageManager.h>
 #include <LibWeb/WebLocks/LockManager.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
@@ -110,8 +108,6 @@ void EnvironmentSettingsObject::visit_edges(Cell::Visitor& visitor)
     m_realm_execution_context->visit_edges(visitor);
     visitor.visit(m_storage_manager);
     visitor.visit(m_lock_manager);
-    visitor.visit(m_service_worker_registration_object_map);
-    visitor.visit(m_service_worker_object_map);
     visitor.visit(m_owned_worker_agents);
 
     // Keep the fetch records of the fetches that are still under way, since aborting the document or terminating its
@@ -619,60 +615,6 @@ GC::Ref<WebLocks::LockManager> EnvironmentSettingsObject::lock_manager()
     if (!m_lock_manager)
         m_lock_manager = WebLocks::LockManager::create(*this);
     return *m_lock_manager;
-}
-
-// https://w3c.github.io/ServiceWorker/#get-the-service-worker-registration-object
-GC::Ref<ServiceWorker::ServiceWorkerRegistration> EnvironmentSettingsObject::get_service_worker_registration_object(ServiceWorker::Registration const& registration)
-{
-    // 1. Let objectMap be environment’s service worker registration object map.
-    auto& object_map = this->m_service_worker_registration_object_map;
-
-    // 2. If objectMap[registration] does not exist, then:
-    if (!object_map.contains(&registration)) {
-        // 1. Let registrationObject be a new ServiceWorkerRegistration in environment’s Realm.
-        // 2. Set registrationObject’s service worker registration to registration.
-        // 3. Set registrationObject’s installing attribute to null.
-        // 4. Set registrationObject’s waiting attribute to null.
-        // 5. Set registrationObject’s active attribute to null.
-        // 6. If registration’s installing worker is not null, then set registrationObject’s installing attribute to the result of getting the service worker object that represents registration’s installing worker in environment.
-        // 7. If registration’s waiting worker is not null, then set registrationObject’s waiting attribute to the result of getting the service worker object that represents registration’s waiting worker in environment.
-        // 8. If registration’s active worker is not null, then set registrationObject’s active attribute to the result of getting the service worker object that represents registration’s active worker in environment.
-        // NB: The object is made with its attributes, once the objects of the workers are got.
-        auto get_worker_object = [&](ServiceWorker::ServiceWorkerRecord* worker) -> GC::Ptr<ServiceWorker::ServiceWorker> {
-            if (!worker)
-                return nullptr;
-            return get_service_worker_object(worker);
-        };
-        auto installing = get_worker_object(registration.installing_worker());
-        auto waiting = get_worker_object(registration.waiting_worker());
-        auto active = get_worker_object(registration.active_worker());
-        auto registration_object = ServiceWorker::ServiceWorkerRegistration::create(*this, registration, installing, waiting, active);
-
-        // 9. Set objectMap[registration] to registrationObject.
-        object_map.set(&registration, registration_object);
-    }
-
-    // 3. Return objectMap[registration].
-    return *object_map.get(&registration);
-}
-
-GC::Ref<ServiceWorker::ServiceWorker> EnvironmentSettingsObject::get_service_worker_object(ServiceWorker::ServiceWorkerRecord* service_worker)
-{
-    // 1. Let objectMap be environment’s service worker object map.
-    auto& object_map = this->m_service_worker_object_map;
-
-    // 2. If objectMap[serviceWorker] does not exist, then:
-    if (!object_map.contains(service_worker)) {
-        // 1. Let serviceWorkerObj be a new ServiceWorker in environment’s Realm, and associate it with serviceWorker.
-        // 2. Set serviceWorkerObj’s state to serviceWorker’s state.
-        auto service_worker_obj = ServiceWorker::ServiceWorker::create(*this, *service_worker);
-
-        // 3. Set objectMap[serviceWorker] to serviceWorkerObj.
-        object_map.set(service_worker, service_worker_obj);
-    }
-
-    // 3. Return objectMap[serviceWorker].
-    return *object_map.get(service_worker);
 }
 
 }

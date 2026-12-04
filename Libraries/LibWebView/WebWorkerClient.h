@@ -86,6 +86,9 @@ public:
     virtual void indexed_db_request(u64 client_id, ByteBuffer request) override;
     virtual void disconnect_from_indexed_db(u64 client_id) override;
     virtual void indexed_db_events(u64 client_id, ByteBuffer events) override;
+    virtual void did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest) override;
+    virtual void did_request_service_worker_registration(Web::HTML::EnvironmentId, u64 request_id, URL::URL client_url) override;
+    virtual void did_request_service_worker_registrations(Web::HTML::EnvironmentId, u64 request_id) override;
 
 private:
     virtual void did_misbehave(StringView message_name, StringView reason) override;

@@ -11,7 +11,9 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/ServiceWorkerContainer.h>
+#include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 
 namespace Web::ServiceWorker {
 
@@ -24,5 +26,8 @@ public:
     // A new ServiceWorkerContainer whose service worker client is the environment settings object.
     [[nodiscard]] static GC::Ref<ServiceWorkerContainer> create(HTML::EnvironmentSettingsObject&);
 };
+
+WEB_API void service_worker_job_settled(ServiceWorkerRequestId, ServiceWorkerJobResult);
+WEB_API void service_worker_registration_lookup_finished(ServiceWorkerRequestId, Vector<ServiceWorkerRegistrationSnapshot>);
 
 }

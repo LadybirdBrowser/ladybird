@@ -10,6 +10,7 @@
 #include <LibWebCommon/HTML/WorkerAgentForward.h>
 #include <LibWebCommon/HTML/WorkerAgentTypes.h>
 #include <LibWebCommon/Permissions/Permissions.h>
+#include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 
 endpoint WebWorkerClient {
     did_add_blob_url_entry(Web::HTML::EnvironmentId environment_id, Utf16String url, Web::FileAPI::SerializedBlobURLEntry entry) => (URL::BlobURLEntry::Token token)
@@ -35,4 +36,7 @@ endpoint WebWorkerClient {
     connect_to_indexed_db(Web::HTML::EnvironmentId environment_id) => (Optional<u64> client_id)
     indexed_db_request(u64 client_id, ByteBuffer request) =|
     disconnect_from_indexed_db(u64 client_id) =|
+    did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request) =|
+    did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL client_url) =|
+    did_request_service_worker_registrations(Web::HTML::EnvironmentId environment_id, u64 request_id) =|
 }

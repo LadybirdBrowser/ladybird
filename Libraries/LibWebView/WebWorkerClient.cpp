@@ -15,6 +15,7 @@
 #include <LibWebView/HelperProcess.h>
 #include <LibWebView/ImageDecoderManager.h>
 #include <LibWebView/PermissionManager.h>
+#include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebWorkerClient.h>
@@ -281,6 +282,48 @@ void WebWorkerClient::did_post_broadcast_channel_message(Web::HTML::PostedBroadc
 {
     if (auto settings = hosted_environment(message.environment_id); settings.has_value())
         WorkerAgentManager::the().post_broadcast_channel_message(move(message), *settings, *this, m_is_private);
+}
+
+void WebWorkerClient::did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request)
+{
+    auto session = m_session.strong_ref();
+    auto settings = hosted_environment(request.client.id);
+    if (!session || !settings.has_value())
+        return;
+    ServiceWorkerClientEnvironment client_environment {
+        .connection = ServiceWorkerClientConnection { *this },
+        .settings = *settings,
+        .has_cross_site_ancestor = static_cast<CanonicalWorkerEnvironmentSettingsObject const&>(*settings).has_cross_site_ancestor(),
+    };
+    session->service_worker_registry->schedule_job(client_environment, move(request));
+}
+
+void WebWorkerClient::did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL client_url)
+{
+    auto session = m_session.strong_ref();
+    auto settings = hosted_environment(environment_id);
+    if (!session || !settings.has_value())
+        return;
+    ServiceWorkerClientEnvironment client_environment {
+        .connection = ServiceWorkerClientConnection { *this },
+        .settings = *settings,
+        .has_cross_site_ancestor = static_cast<CanonicalWorkerEnvironmentSettingsObject const&>(*settings).has_cross_site_ancestor(),
+    };
+    session->service_worker_registry->get_registration(client_environment, request_id, move(client_url));
+}
+
+void WebWorkerClient::did_request_service_worker_registrations(Web::HTML::EnvironmentId environment_id, u64 request_id)
+{
+    auto session = m_session.strong_ref();
+    auto settings = hosted_environment(environment_id);
+    if (!session || !settings.has_value())
+        return;
+    ServiceWorkerClientEnvironment client_environment {
+        .connection = ServiceWorkerClientConnection { *this },
+        .settings = *settings,
+        .has_cross_site_ancestor = static_cast<CanonicalWorkerEnvironmentSettingsObject const&>(*settings).has_cross_site_ancestor(),
+    };
+    session->service_worker_registry->get_registrations(client_environment, request_id);
 }
 
 void WebWorkerClient::register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport)
