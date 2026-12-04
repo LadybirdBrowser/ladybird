@@ -1,6 +1,9 @@
 # NB: This is vcpkg's own mimalloc 2.2.7 port with the padding after each block turned off in release builds. The secure
 #     build pads every block to check for overflows when it is freed, which pushes many allocations into the next size
 #     class. Debug builds keep the check.
+#     medium-pages.diff makes the pages of medium blocks (8 KiB to 64 KiB) 128 KiB instead of 512 KiB, which holds as
+#     few as 2 blocks. One live block keeps its whole page, so smaller pages leave less memory stranded between live
+#     blocks. Blocks up to 64 KiB still come from these pages rather than from pages of their own.
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO microsoft/mimalloc
@@ -9,6 +12,7 @@ vcpkg_from_github(
     HEAD_REF master
     PATCHES
         pkgconfig-cxx.diff
+        medium-pages.diff
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS

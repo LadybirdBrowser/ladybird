@@ -423,7 +423,7 @@
     },
     {
       "name": "mimalloc",
-      "version": "2.2.7#1"
+      "version": "2.2.7#2"
     },
     {
       "name": "nghttp2",

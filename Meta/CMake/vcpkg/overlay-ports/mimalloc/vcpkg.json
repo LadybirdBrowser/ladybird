@@ -1,7 +1,7 @@
 {
   "name": "mimalloc",
   "version": "2.2.7",
-  "port-version": 1,
+  "port-version": 2,
   "description": "Compact general purpose allocator with excellent performance",
   "homepage": "https://github.com/microsoft/mimalloc",
   "license": "MIT",
