@@ -7,7 +7,6 @@
 #include <AK/AllOf.h>
 #include <AK/AnyOf.h>
 #include <AK/CharacterTypes.h>
-#include <AK/GenericShorthands.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
@@ -42,10 +41,6 @@ static constexpr auto longest_timer_wait = AK::Duration::from_seconds(24 * 60 * 
 
 // Restarting Ladybird soon after a check does not check again.
 static constexpr auto shortest_wait_before_check_at_start = AK::Duration::from_seconds(5 * 60);
-
-// The system updates a package by itself, so an automatic check only reminds the user of a release that the system has
-// left uninstalled for this long.
-static constexpr auto package_update_grace_period = AK::Duration::from_seconds(14 * 24 * 60 * 60);
 
 static constexpr i64 STATE_VERSION = 1;
 static constexpr auto VERSION_KEY = "version"sv;
@@ -218,7 +213,7 @@ static bool release_installs_on(JsonObject const& release, SystemDescription con
     VERIFY_NOT_REACHED();
 }
 
-ErrorOr<Optional<String>> newest_release_for_system(StringView releases_json, SystemDescription const& system, Optional<UnixDateTime> published_before)
+ErrorOr<Optional<String>> newest_release_for_system(StringView releases_json, SystemDescription const& system)
 {
     auto json = TRY(JsonValue::from_string(releases_json));
     if (!json.is_object())
@@ -239,11 +234,6 @@ ErrorOr<Optional<String>> newest_release_for_system(StringView releases_json, Sy
         auto parsed_version = parse_version(*version);
         if (!parsed_version.has_value() || !release_installs_on(release, system))
             continue;
-        if (published_before.has_value()) {
-            auto published = UnixDateTime::parse("%Y-%m-%dT%H:%M:%SZ"sv, release.get_string("published"sv).value_or({}), true);
-            if (!published.has_value() || *published > *published_before)
-                continue;
-        }
         if (!newest.has_value() || compare_versions(*parsed_version, newest_version) > 0) {
             newest = *version;
             newest_version = parsed_version.release_value();
@@ -593,9 +583,7 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
     auto triggers = move(m_waiting_triggers);
 
     auto system = describe_current_system();
-    auto is_package = first_is_one_of(system.install_method, InstallMethod::DEB, InstallMethod::RPM, InstallMethod::Flatpak);
     Optional<String> newest;
-    Optional<String> overdue;
     auto succeeded = false;
     if (payload.is_error()) {
         warnln("Unable to check for updates: {}", payload.error());
@@ -603,7 +591,6 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
         warnln("Unable to check for updates: {}", release.error());
     } else {
         newest = release.release_value();
-        overdue = is_package ? MUST(newest_release_for_system(payload.value(), system, UnixDateTime::now() - package_update_grace_period)) : newest;
         succeeded = true;
     }
 
@@ -617,14 +604,11 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
         write_state(state);
     }
 
-    // An automatic check of a package reminds the user once a release has gone uninstalled for the grace period, and then
-    // names the newest release, as that is the one that the system's updater installs.
     for (auto trigger : triggers) {
         UpdateCheckResult result;
-        auto outdated_by = trigger == UpdateCheckTrigger::Automatic ? overdue : newest;
         if (!succeeded)
             result.kind = UpdateCheckResult::Kind::Failed;
-        else if (outdated_by.has_value() && (trigger == UpdateCheckTrigger::Debug || is_newer_version(*outdated_by, BROWSER_VERSION ""sv)))
+        else if (newest.has_value() && (trigger == UpdateCheckTrigger::Debug || is_newer_version(*newest, BROWSER_VERSION ""sv)))
             result = { .kind = UpdateCheckResult::Kind::UpdateAvailable, .update = AvailableUpdate { *newest, system.install_method } };
         else
             result.kind = UpdateCheckResult::Kind::UpToDate;
