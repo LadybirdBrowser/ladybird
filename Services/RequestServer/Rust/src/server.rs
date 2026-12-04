@@ -322,8 +322,14 @@ impl Server {
             let mut last_push = tokio::time::Instant::now();
             let mut interval =
                 tokio::time::interval_at(last_push + NETWORK_USAGE_REPORT_INTERVAL, NETWORK_USAGE_REPORT_INTERVAL);
+            // NB: A report that is late puts off the ones after it, so that none follows another at once to make up
+            //     for it.
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
-                let now = interval.tick().await;
+                // NB: A tick says when it was due, which may be long before it is handled. The UI process works rates
+                //     out from the time that the bytes were really counted over.
+                interval.tick().await;
+                let now = tokio::time::Instant::now();
                 let Some(this) = this.upgrade() else {
                     return;
                 };
