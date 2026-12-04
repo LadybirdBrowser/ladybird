@@ -220,6 +220,14 @@ def rust_member_definition_entry_point(interface: Interface, member) -> str:
     return f"web_rust_{title_case_to_snake_case(interface.name)}_define_{title_case_to_snake_case(name)}"
 
 
+def rust_static_operation_definition_entry_point(interface: Interface, operation) -> str:
+    """The entry point of the Rust bindings that defines a [RustBindings] static operation of an interface implemented
+    in C++ on its interface object."""
+    return (
+        f"web_rust_{title_case_to_snake_case(interface.name)}_define_static_{title_case_to_snake_case(operation.name)}"
+    )
+
+
 def cpp_defines_rust_attribute(attribute) -> bool:
     """Whether the C++ bindings define an attribute of an interface implemented in C++ that the Rust bindings implement,
     with the functions that rust_attribute_function() names: an unforgeable one, which every object of the interface
@@ -274,8 +282,11 @@ def rust_implemented_members(interface: Optional[Interface]) -> Optional[Interfa
         for special_operation in named_special_operations(interface)
         if is_member_implemented_in_rust(special_operation)
     )
+    static_operations = [
+        operation for operation in interface.static_operations if is_member_implemented_in_rust(operation)
+    ]
     stringifier = interface.stringifier if is_stringifier_implemented_in_rust(interface) else None
-    if not attributes and not operations and stringifier is None:
+    if not attributes and not operations and not static_operations and stringifier is None:
         return None
 
     def without_implemented_in(member):
@@ -293,7 +304,7 @@ def rust_implemented_members(interface: Optional[Interface]) -> Optional[Interfa
         regular_attributes=[without_implemented_in(attribute) for attribute in attributes],
         static_attributes=[],
         regular_operations=[without_implemented_in(operation) for operation in operations],
-        static_operations=[],
+        static_operations=[without_implemented_in(operation) for operation in static_operations],
         constructors=[],
         stringifier=without_implemented_in(stringifier) if stringifier is not None else None,
         iterable=None,

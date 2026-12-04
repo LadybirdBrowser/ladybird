@@ -16,6 +16,7 @@ from Generators.libweb_bindings import iterables
 from Generators.libweb_bindings import named_and_indexed_properties
 from Generators.libweb_bindings import namespaces
 from Generators.libweb_bindings import operations
+from Generators.libweb_bindings import overload_resolution
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
 from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
@@ -34,6 +35,7 @@ from Generators.libweb_bindings.rust_types import cpp_defines_rust_attribute
 from Generators.libweb_bindings.rust_types import cpp_getter_export
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
+from Generators.libweb_bindings.rust_types import rust_static_operation_definition_entry_point
 from Generators.libweb_bindings.rust_types import rust_attribute_function
 from Generators.libweb_bindings.rust_types import wrapper_host_class_checks_this
 from Generators.libweb_bindings.rust_types import wrapper_host_class_pointer_symbol
@@ -359,6 +361,16 @@ namespace Web::Bindings {{
         constructor_length = min(
             parameter_list_length(constructor.parameters) for constructor in interface.constructors
         )
+
+    rust_members = rust_implemented_members(interface)
+    if rust_members is not None and rust_members.static_operations:
+        for operations_of_set in overload_resolution.operation_overload_sets(
+            rust_members, static=True, with_rust_operations=True
+        ).values():
+            out.write(
+                f'extern "C" void {rust_static_operation_definition_entry_point(interface, operations_of_set[0])}(void* vm, void* realm, void* constructor);\n'
+            )
+        out.write("\n")
 
     out.write(f"""void {interface.constructor_class}::initialize(JS::Realm& realm, JS::NativeFunction& object)
 {{

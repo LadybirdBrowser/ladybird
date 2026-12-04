@@ -41,6 +41,7 @@ from Generators.libweb_bindings.cpp_types import cpp_name
 from Generators.libweb_bindings.cpp_types import cpp_type
 from Generators.libweb_bindings.cpp_types import cpp_type_for_idl_type
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
+from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
 from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.cpp_types import implementation_header_for_interface
 from Generators.libweb_bindings.cpp_types import is_optional_without_default
@@ -165,9 +166,9 @@ def receives_dom_node_handles(interface: Interface, context: GenerationContext) 
 MemberKey = Tuple[str, str, Tuple[str, ...]]
 
 
-def operation_key(operation: Operation) -> MemberKey:
+def operation_key(operation: Operation, kind: str = "operation") -> MemberKey:
     return (
-        "operation",
+        kind,
         operation.name,
         tuple(f"{parameter.type}{parameter.optional}" for parameter in operation.parameters),
     )
@@ -180,7 +181,8 @@ class CppStepsMember:
 
 
 def cpp_steps_members(interface: Interface) -> List[CppStepsMember]:
-    """The getters, setters and operations whose C++ steps the export runs, in the order that numbers them."""
+    """The getters, setters, operations and static operations whose C++ steps the export runs, in the order that
+    numbers them."""
     members = []
     for attribute in interface.regular_attributes:
         if not has_cpp_steps(attribute):
@@ -194,17 +196,21 @@ def cpp_steps_members(interface: Interface) -> List[CppStepsMember]:
     for special_operation in named_special_operations(interface):
         if has_cpp_steps(special_operation):
             members.append(CppStepsMember("operation", special_operation_as_operation(special_operation)))
+    for operation in interface.static_operations:
+        if has_cpp_steps(operation):
+            if "CreatesPromise" in operation.extended_attributes:
+                raise UnsupportedByRustBindings(
+                    f"The static operation {interface.name}.{operation.name} is [CreatesPromise], which the C++ steps "
+                    "of a static operation do not create a promise for yet"
+                )
+            members.append(CppStepsMember("static operation", operation))
     return members
 
 
 def cpp_steps_member_numbers(interface: Interface) -> Dict[MemberKey, int]:
     numbers: Dict[MemberKey, int] = {}
     for number, entry in enumerate(cpp_steps_members(interface)):
-        if entry.kind == "operation":
-            assert isinstance(entry.member, Operation)
-            numbers[operation_key(entry.member)] = number
-        else:
-            numbers[(entry.kind, entry.member.name, ())] = number
+        numbers[key_of_member(entry.kind, entry.member)] = number
     return numbers
 
 
@@ -508,6 +514,8 @@ def rust_cpp_steps_call(
     """The expression of a WebIdlResult<Value> that runs the C++ steps of a member, given the values of its arguments
     with the Rust expressions of references to them, and whether each is a parameter."""
     number = cpp_steps_member_numbers(interface)[key]
+    # NB: A static operation runs on no object.
+    receiver = "core::ptr::null_mut()" if key[0] == "static operation" else "implementation_pointer(&implementation)"
     lines: List[str] = []
     offset = 0
     for value, expression, is_parameter in values:
@@ -519,18 +527,18 @@ def rust_cpp_steps_call(
         lines.extend(rust_slot_writes(value, expression, offset, interface, context, what, is_parameter))
         offset += count
     if offset == 0 and not lines:
-        return f"cpp_steps(implementation_pointer(&implementation), &cx, {number}, &[])"
+        return f"cpp_steps({receiver}, &cx, {number}, &[])"
     body = "".join(f"            {line}\n" for line in lines)
     slots = f"[0_u64; {offset}]"
     if offset == 0:
         return f"""{{
-{body}            cpp_steps(implementation_pointer(&implementation), &cx, {number}, &[])
+{body}            cpp_steps({receiver}, &cx, {number}, &[])
         }}"""
     if any(appends_slots(value.core_type, context) for value, _, _ in values):
         slots = f"crate::bindings::cpp_steps::SlotBuffer::new({offset})"
     return f"""{{
             let mut slots = {slots};
-{body}            cpp_steps(implementation_pointer(&implementation), &cx, {number}, &slots)
+{body}            cpp_steps({receiver}, &cx, {number}, &slots)
         }}"""
 
 
@@ -566,8 +574,9 @@ def write_rust_cpp_steps_export_declaration(out: TextIO, interface: Interface, t
     /// their result converted to a JS value.
     #[inline(always)]
     fn cpp_steps(receiver: *mut c_void, cx: &CallContext, member: u16, slots: &[u64]) -> WebIdlResult<Value> {{
-        // SAFETY: The receiver is a live object of the interface, the realm is live, and the slots hold the arguments
-        //         that the C++ steps of the member read, which the caller keeps alive for the call.
+        // SAFETY: The receiver is a live object of the interface, or null for a static operation, the realm is live,
+        //         and the slots hold the arguments that the C++ steps of the member read, which the caller keeps alive
+        //         for the call.
         Ok(unsafe {{ {export}(receiver, cx.realm().as_ptr().cast(), member, slots.as_ptr()) }}.into_completion()?)
     }}
 """
@@ -789,6 +798,25 @@ def cpp_receiver(interface: Interface, context: GenerationContext, includes: Gen
     return f"&static_cast<{cpp_class}&>(*static_cast<{base}*>(receiver))"
 
 
+def static_operation_call(
+    interface: Interface, operation: Operation, arguments: str, includes: GeneratedIncludes
+) -> str:
+    """The call of the C++ steps of a static operation."""
+    if "ImplementedInBindings" in operation.extended_attributes:
+        includes.add(bindings_glue_header_for_interface(interface))
+        return bindings_operation_call(operation, arguments, has_this_object=False)
+    callee = fully_qualified_name_for_interface(interface)
+    method = idl_implementation_cpp_name(operation)
+    if "NeedsCallerRealm" in operation.extended_attributes:
+        return f"{callee}::{method}({f'realm, {arguments}' if arguments else 'realm'})"
+    arguments_with_vm = f"vm, {arguments}" if arguments else "vm"
+    return f"""[&]<typename Implementation = {callee}> {{
+                return Web::Bindings::invoke_first_available_static<Implementation>(
+                    [&]<typename StaticImplementation>() -> decltype(StaticImplementation::{method}({arguments})) {{ return StaticImplementation::{method}({arguments}); }},
+                    [&]<typename StaticImplementation>() -> decltype(StaticImplementation::{method}({arguments_with_vm})) {{ return StaticImplementation::{method}({arguments_with_vm}); }});
+            }}()"""
+
+
 def write_cpp_steps_export(
     out: TextIO, context: GenerationContext, includes: GeneratedIncludes, interface: Interface
 ) -> None:
@@ -803,8 +831,10 @@ def write_cpp_steps_export(
     cases = []
     for number, entry in enumerate(members):
         member = entry.member
-        realm_argument = member_realm_expr(member, interface=interface)
-        lines = []
+        is_static = entry.kind == "static operation"
+        realm_argument = member_realm_expr(member, interface=interface, is_static=is_static)
+        # NB: A static operation runs on no object, and the Rust bindings pass it none.
+        lines = [] if is_static else [f"[[maybe_unused]] auto* idl_object = {receiver};"]
         if entry.kind == "getter":
             assert isinstance(member, Attribute)
             call = implementation_attribute_getter_call(interface, member, realm_argument)
@@ -860,7 +890,15 @@ def write_cpp_steps_export(
                 )
                 offset += slot_count(value, context, what)
             arguments = ", ".join(idl_identifier_cpp_name(parameter) for parameter in member.parameters)
-            if "CreatesPromise" in member.extended_attributes:
+            if is_static:
+                call = static_operation_call(interface, member, arguments, includes)
+                lines.append(
+                    f"[[maybe_unused]] auto R = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {call}; }}));"
+                )
+                lines.append(
+                    f"return {to_javascript_value(member.return_type, 'R', includes, context, realm_argument)};"
+                )
+            elif "CreatesPromise" in member.extended_attributes:
                 includes.add("LibWeb/WebIDL/Promise.h")
                 call = implementation_operation_call(
                     interface, member, arguments, realm_argument, extra_argument="promise"
@@ -894,7 +932,6 @@ JSCompletion {export}(void* receiver, void* this_realm, u16 member, [[maybe_unus
     auto& this_object_realm = *static_cast<JS::Realm*>(this_realm);
     auto& vm = this_object_realm.vm();
     [[maybe_unused]] auto& realm = *vm.current_realm();
-    [[maybe_unused]] auto* idl_object = {receiver};
     auto steps = [&]() -> JS::ThrowCompletionOr<JS::Value> {{
         switch (member) {{
 {"".join(cases)}        }}
@@ -908,9 +945,9 @@ JSCompletion {export}(void* receiver, void* this_realm, u16 member, [[maybe_unus
 
 
 def key_of_member(kind: str, member: Union[Attribute, Operation]) -> MemberKey:
-    if kind == "operation":
+    if kind in ("operation", "static operation"):
         assert isinstance(member, Operation)
-        return operation_key(member)
+        return operation_key(member, kind)
     return (kind, member.name, ())
 
 
