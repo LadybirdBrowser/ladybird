@@ -28,11 +28,13 @@ using Microsoft::WRL::ComPtr;
 MEDIACODECS_API i64 sample_time_from_duration(AK::Duration);
 MEDIACODECS_API AK::Duration duration_from_sample_time(i64 sample_time);
 
-// Activates the first decoder the system ranks for the input type's format that accepts the type.
-MEDIACODECS_API DecoderErrorOr<ComPtr<IMFTransform>> create_decoder_transform(CodecID, IMFMediaType& input_type);
+// Activates the first decoder the system ranks for the input type's format that can be prepared and accepts the type.
+// A decoder is prepared before it is given the type.
+MEDIACODECS_API DecoderErrorOr<ComPtr<IMFTransform>> create_decoder_transform(CodecID, IMFMediaType& input_type, Function<bool(IMFTransform&)> const& prepare_transform = {});
 
-// Sets the first output type the transform offers whose subtype is accepted, and returns it.
-MEDIACODECS_API DecoderErrorOr<ComPtr<IMFMediaType>> set_first_acceptable_output_type(IMFTransform&, Function<bool(GUID const& subtype)> const& subtype_is_acceptable);
+// Sets the first output type the transform offers whose subtype is accepted, after letting the caller amend it, and
+// returns it.
+MEDIACODECS_API DecoderErrorOr<ComPtr<IMFMediaType>> set_first_acceptable_output_type(IMFTransform&, Function<bool(GUID const& subtype)> const& subtype_is_acceptable, Function<void(IMFMediaType&)> const& amend_type = {});
 
 MEDIACODECS_API DecoderErrorOr<ComPtr<IMFSample>> create_input_sample(ReadonlyBytes, AK::Duration timestamp, AK::Duration duration);
 

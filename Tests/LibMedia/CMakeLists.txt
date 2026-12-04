@@ -63,6 +63,7 @@ if (APPLE)
 endif()
 if (WIN32)
     list(APPEND TEST_SOURCES
+        TestD3D12Decode.cpp
         TestWindowsMediaFoundationAudioDecode.cpp
         TestWindowsMediaFoundationDecode.cpp
     )
@@ -97,6 +98,10 @@ endif()
 
 if ("TestFFmpegVulkanDecode.cpp" IN_LIST TEST_SOURCES)
     target_link_libraries(TestLibMedia PRIVATE LibPlatformFeatures Vulkan::Vulkan)
+endif()
+
+if (WIN32)
+    target_link_libraries(TestLibMedia PRIVATE LibPlatformFeatures dxguid)
 endif()
 
 if ("TestSystemFFmpeg.cpp" IN_LIST TEST_SOURCES)

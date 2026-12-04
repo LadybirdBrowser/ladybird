@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ByteString.h>
 #include <AK/GenericShorthands.h>
 #include <AK/Random.h>
 #include <LibMediaCodecs/Direct3D12/D3D12VideoDevice.h>
+#include <LibMediaCodecs/GpuDeviceFailure.h>
 
 #include <AK/Windows.h>
 #include <d3d12.h>
@@ -168,6 +170,13 @@ bool D3D12VideoDevice::decodes(ParsedCodec const& codec) const
     if (!decode_profile.has_value())
         return false;
     return (m_decodable_profiles & (1u << to_underlying(decode_profile.value()))) != 0;
+}
+
+void D3D12VideoDevice::end_process_if_removed() const
+{
+    auto reason = device()->GetDeviceRemovedReason();
+    if (reason != S_OK)
+        end_process_after_gpu_device_failure(ByteString::formatted("The Direct3D 12 device was removed with reason {:#x}", static_cast<u32>(reason)));
 }
 
 ErrorOr<u8> D3D12VideoDevice::bit_depth_of_video_texture(ID3D12Resource& texture)

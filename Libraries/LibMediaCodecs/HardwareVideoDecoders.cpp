@@ -57,7 +57,7 @@ ReadonlySpan<VideoDecoderRegistration> hardware_video_decoders()
     };
     return decoders;
 #elif defined(AK_OS_WINDOWS)
-    // These are the system's software decoders until the transforms are given a D3D11 device to decode on.
+    // Media Foundation decodes H.264 and HEVC, on the GPU where it can and in software otherwise.
     static constexpr Array decoders {
         VideoDecoderRegistration { WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder::capabilities, create_windows_media_foundation_video_decoder },
     };
