@@ -12,6 +12,7 @@
 #include <LibWebCommon/HTML/WorkerTypes.h>
 #include <LibWebCommon/Loader/NavigatorCompatibilityMode.h>
 #include <LibWebCommon/Permissions/Permissions.h>
+#include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 
 endpoint WebWorkerServer {
     connect_to_request_server(IPC::TransportHandle handle, int client_id, Optional<Utf16String> top_level_site) =|
@@ -41,6 +42,8 @@ endpoint WebWorkerServer {
     close_worker() =|
 
     broadcast_channel_message(Web::HTML::BroadcastChannelMessage message) =|
+    service_worker_job_settled(u64 request_id, Web::ServiceWorker::ServiceWorkerJobResult result) =|
+    service_worker_registration_lookup_finished(u64 request_id, Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> registrations) =|
 
     report_violation_of_environment(Web::HTML::EnvironmentId environment_id, u64 policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective directive, URL::URL resource) =|
 

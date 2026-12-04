@@ -65,7 +65,12 @@ ALLOWED_REALM_MENTIONS = {
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
         "and the exports for the Rust bindings of the global scopes wrap objects in the realm of the call",
     ),
-    "ServiceWorker": (1, 1, "Cache.addAll() fetches in the realm of the call"),
+    "ServiceWorker": (
+        2,
+        4,
+        "Cache.addAll() fetches in the realm of the call, and the C++ glue of the Rust container reads the settings "
+        "object of a realm's global",
+    ),
     "Streams": (2, 2, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
     "WebGL": (4, 6, "WebGL contexts are created in the realm of their canvas, and their events in it"),
     "WebRTC": (

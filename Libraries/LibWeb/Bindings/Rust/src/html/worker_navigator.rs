@@ -61,7 +61,7 @@ impl WorkerNavigator {
     pub(crate) fn service_worker(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ServiceWorkerContainer>> {
         Ok(*self
             .service_worker_container
-            .get_or_init(|| ServiceWorkerContainer::create(cx.vm(), Self::settings(cx))))
+            .get_or_init(|| ServiceWorkerContainer::create(cx.vm(), Self::settings(cx).realm())))
     }
 
     pub(crate) fn permissions(&self, cx: &mut CallContext) -> WebIdlResult<Ref<Permissions>> {

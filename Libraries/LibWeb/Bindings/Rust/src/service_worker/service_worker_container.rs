@@ -7,141 +7,74 @@
  */
 
 //! ServiceWorkerContainer, https://w3c.github.io/ServiceWorker/#serviceworkercontainer-interface
-//!
-//! The service worker registrations and the jobs that change them stay in C++, which the steps here hand the origin of
-//! a storage key to.
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, Gc, GcWeak, IntegrityLevel, MarkedVec, Must, Object, PromiseCapability, Realm, Trace, Value, Vm,
+    Array, CellRoot, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, IntegrityLevel, MarkedVec,
+    Must, Object, Realm, Trace, Value, Vm,
 };
-use liburl_rust::{BasicParseOptions, FfiOrigin, RustUrl, Url, basic_parse};
+use liburl_rust::FfiOrigin;
+use liburl_rust::origin::Origin;
+use liburl_rust::url::{BasicParseOptions, ExcludeFragment, Url, basic_parse};
 
-use super::service_worker::ServiceWorker;
-use super::service_worker_registration::{ServiceWorkerRegistration, ServiceWorkerUpdateViaCache};
 use crate::bindings::conversions::UsvString;
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
-use crate::bindings::interface::{
-    Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap,
-};
+use crate::bindings::global_object::window_from_global_object;
+use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{
-    TaskSource, WebIdlPromise, create_promise, deferred_invoke, promise_realm, queue_a_task,
+    TaskSource, WebIdlPromise, create_promise, promise_realm, queue_a_global_task, queue_a_task,
     reject_promise_with_exception, resolve_promise,
 };
-use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::realm_data::{RealmData, realm_data};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::domurl::url_input;
 use crate::html::worker::WorkerType;
-use crate::storage_api::storage_key::{StorageKey, obtain_a_storage_key};
+use crate::service_worker::service_worker::{ServiceWorker, ServiceWorkerState, get_the_service_worker_object};
+use crate::service_worker::service_worker_registration::{
+    ServiceWorkerUpdateViaCache, get_the_service_worker_registration_object,
+};
+use crate::service_worker::{ServiceWorkerDescriptor, ServiceWorkerRegistrationSnapshot};
 use crate::trusted_types::trusted_script_url::TrustedScriptURLOrUSVString;
 use crate::trusted_types::trusted_type_policy::{
     SCRIPT_SINK_GROUP, TrustedTypeName, TrustedTypeOrString, get_trusted_type_compliant_string,
 };
 
 unsafe extern "C" {
-    /// The ServiceWorkerRegistration object in the relevant settings object of the promise that represents the result
-    /// of Match Service Worker Registration given the storage key and the URL, or null where there is none, or where
-    /// it has no active worker and one is required.
-    fn web_service_worker_match_registration_object(
-        storage_key_origin: &FfiOrigin,
-        url: &RustUrl,
-        promise: *mut c_void,
-        require_active_worker: bool,
-    ) -> *mut c_void;
-    /// Calls back with the ServiceWorkerRegistration object in the relevant settings object of the promise for each
-    /// registration of the registration map whose storage key equals the storage key.
-    fn web_service_worker_for_each_registration_object(
-        storage_key_origin: &FfiOrigin,
-        promise: *mut c_void,
-        registration_objects: *mut c_void,
-        on_registration_object: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    /// Calls the function with the API base URL and the origin of the realm's settings object, which it lends for the
+    /// call.
+    fn web_service_worker_service_worker_client(
+        realm: *mut c_void,
+        ctx: *mut c_void,
+        on_client: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, *const FfiOrigin),
     );
-    /// Steps 11 to 15 of Start Register.
-    fn web_service_worker_schedule_register_job(
-        storage_key_origin: &FfiOrigin,
-        scope_url: &RustUrl,
-        script_url: &RustUrl,
-        promise: *mut c_void,
-        client: *mut c_void,
-        referrer: &RustUrl,
-        worker_type: WorkerType,
-        update_via_cache: ServiceWorkerUpdateViaCache,
+
+    /// Calls the function with the active service worker of the realm's settings object, if it has one, which it lends
+    /// for the call.
+    fn web_service_worker_active_service_worker(
+        realm: *mut c_void,
+        ctx: *mut c_void,
+        on_service_worker: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, u8),
     );
-}
 
-/// The ServiceWorkerRegistration object in the promise's relevant settings object that represents the registration
-/// that Match Service Worker Registration gives for the storage key and the URL.
-fn match_registration_object(
-    storage_key: &StorageKey,
-    url: &Url,
-    promise: WebIdlPromise,
-    active_worker: ActiveWorker,
-) -> Option<Ref<ServiceWorkerRegistration>> {
-    let registration_object = FfiOrigin::with_origin(&storage_key.origin, |origin| {
-        // SAFETY: The promise is live, and the origin and the URL are lent for the call.
-        unsafe {
-            web_service_worker_match_registration_object(
-                origin,
-                &RustUrl::from_url(url),
-                promise.as_ptr().cast(),
-                matches!(active_worker, ActiveWorker::Required),
-            )
-        }
-    });
-    (!registration_object.is_null())
-        // SAFETY: LibWeb returns the live cell of a ServiceWorkerRegistration.
-        .then(|| unsafe { cell_from_abi::<ServiceWorkerRegistration>(registration_object) })
-}
+    /// Has the Hub schedule a job of the type, with the realm's settings object as its client, which settles as
+    /// web_rust_service_worker_job_settled() says.
+    fn web_service_worker_schedule_job(
+        realm: *mut c_void,
+        request_id: u64,
+        job_type: u8,
+        scope_url: ak::Span<'_, u8>,
+        script_url: ak::Span<'_, u8>,
+        worker_type: u8,
+        update_via_cache: u8,
+    );
 
-unsafe extern "C" fn on_registration_object(registration_objects: *mut c_void, registration_object: *mut c_void) {
-    // SAFETY: The list is that of the caller, and LibWeb passes the live cell of a ServiceWorkerRegistration.
-    unsafe {
-        (*registration_objects.cast::<MarkedVec<'_, Ref<ServiceWorkerRegistration>>>()).push(cell_from_abi::<
-            ServiceWorkerRegistration,
-        >(
-            registration_object
-        ));
-    }
-}
-
-/// What the steps that getRegistration() runs in parallel capture.
-#[derive(Clone, Trace)]
-struct RegistrationLookup {
-    promise: WebIdlPromise,
-    #[gc(untraced = "a storage key holds no cells")]
-    storage_key: StorageKey,
-    #[gc(untraced = "a URL holds no cells")]
-    client_url: Url,
-}
-
-/// What the steps that getRegistrations() runs in parallel capture.
-#[derive(Clone, Trace)]
-struct RegistrationsLookup {
-    promise: WebIdlPromise,
-    #[gc(untraced = "a storage key holds no cells")]
-    client_storage_key: StorageKey,
-}
-
-/// Whether Match Service Worker Registration only counts a registration with an active worker.
-#[derive(Clone, Copy)]
-enum ActiveWorker {
-    Required,
-    Optional,
-}
-
-/// Resolves the promise with the registration object, in the promise's relevant realm.
-fn resolve_with_registration_object(
-    vm: &Vm,
-    promise: WebIdlPromise,
-    registration_object: Ref<ServiceWorkerRegistration>,
-) {
-    let realm = promise_realm(promise);
-    let wrapper = wrap(&CallContext::new(vm, realm), registration_object);
-    resolve_promise(vm, promise, Value::from_object(wrapper));
+    /// Has the Hub look up the registration that matches the client URL, or every registration if the URL is
+    /// empty, for the realm's settings object, which web_rust_service_worker_registration_lookup_finished() reports.
+    fn web_service_worker_request_registrations(realm: *mut c_void, request_id: u64, client_url: ak::Span<'_, u8>);
 }
 
 // https://w3c.github.io/ServiceWorker/#dictdef-registrationoptions
@@ -155,17 +88,16 @@ pub(crate) struct RegistrationOptions {
 #[derive(Trace)]
 pub(crate) struct ServiceWorkerContainer {
     event_target: CppEventTarget,
-    // https://w3c.github.io/ServiceWorker/#serviceworkercontainer-service-worker-client
-    service_worker_client: CppEnvironmentSettingsObject,
+    realm: Gc<Realm>,
+
     // https://w3c.github.io/ServiceWorker/#serviceworkercontainer-ready-promise
-    // NB: There is a ready promise for each wrapper world that asked for one, which this does not keep alive.
-    #[gc(untraced = "the references are weak")]
-    ready_promises: RefCell<Vec<(WrapperWorld, GcWeak<PromiseCapability>)>>,
+    // NB: There is a ready promise for each wrapper world that asked for one.
+    ready_promises: GcRefCell<Vec<(Gc<Realm>, WebIdlPromise)>>,
 }
 
 impl Wrappable for ServiceWorkerContainer {
     fn relevant_realm(&self) -> Option<Gc<Realm>> {
-        Some(self.service_worker_client.realm())
+        Some(self.realm)
     }
 
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {
@@ -179,39 +111,214 @@ impl GetTheParent for ServiceWorkerContainer {
     }
 }
 
-fn has_invalid_path_segment(url: &Url) -> bool {
-    url.path_segments().any(|segment| {
-        let segment = segment.as_bytes();
-        segment
-            .windows(3)
-            .any(|window| window.eq_ignore_ascii_case(b"%2f") || window.eq_ignore_ascii_case(b"%5c"))
-    })
+/// What the methods of a container read of its service worker client.
+struct ServiceWorkerClient {
+    api_base_url: Url,
+    origin: Origin,
 }
 
-fn is_http_or_https(url: &Url) -> bool {
+// https://w3c.github.io/ServiceWorker/#serviceworkercontainer-service-worker-client
+fn service_worker_client(realm: Gc<Realm>) -> ServiceWorkerClient {
+    unsafe extern "C" fn on_client(ctx: *mut c_void, api_base_url: ak::Span<'_, u8>, origin: *const FfiOrigin) {
+        let api_base_url = core::str::from_utf8(api_base_url.as_slice()).expect("LibWeb lends a serialized URL");
+        // SAFETY: ctx is the client below, and LibWeb lends the origin for the call.
+        unsafe {
+            *ctx.cast::<Option<ServiceWorkerClient>>() = Some(ServiceWorkerClient {
+                api_base_url: basic_parse(api_base_url, BasicParseOptions::new())
+                    .expect("LibWeb lends a serialized URL"),
+                origin: (*origin).to_origin(),
+            });
+        }
+    }
+
+    let mut client: Option<ServiceWorkerClient> = None;
+    // SAFETY: The realm is live, and the client outlives the call.
+    unsafe { web_service_worker_service_worker_client(realm.as_ptr().cast(), (&raw mut client).cast(), on_client) };
+    client.expect("LibWeb lends the service worker client")
+}
+
+// https://url.spec.whatwg.org/#concept-url-parser
+fn parse_with_base(input: &UsvString, base: &Url) -> Option<Url> {
+    basic_parse(url_input(input.units()), BasicParseOptions::new().base_url(base))
+}
+
+fn has_scheme_http_or_https(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
 }
 
+fn path_contains_escaped_slash_or_backslash(url: &Url) -> bool {
+    url.path_segments().any(|segment| {
+        let segment = segment.to_ascii_lowercase();
+        segment.contains("%2f") || segment.contains("%5c")
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ServiceWorkerRequestKind {
+    Job,
+    GetRegistration,
+    GetRegistrations,
+}
+
+// SAFETY: A kind of request holds no cells.
+unsafe impl Trace for ServiceWorkerRequestKind {
+    fn trace<'c>(&'c self, _: &mut libjs_rust::api::Visitor<'c>) {}
+}
+
+#[derive(Trace)]
+pub(crate) struct PendingRequest {
+    promise: WebIdlPromise,
+    kind: ServiceWorkerRequestKind,
+}
+
+static PENDING_REQUEST_CLASS: EmbedderClass<PendingRequest> = EmbedderClass::new("ServiceWorkerPendingRequest");
+
+impl EmbedderValue for PendingRequest {
+    const CLASS: &'static EmbedderClass<Self> = &PENDING_REQUEST_CLASS;
+}
+
+pub(crate) type PendingRequestRef = Gc<EmbedderCell<PendingRequest>>;
+type PendingRequestRoot = CellRoot<EmbedderCell<PendingRequest>>;
+type PendingRequestWeak = GcWeak<EmbedderCell<PendingRequest>>;
+
+thread_local! {
+    static NEXT_REQUEST_ID: Cell<u64> = const { Cell::new(0) };
+    // Only the realm of a request's promise keeps the request alive, as an answer may never come.
+    static PENDING_REQUESTS: RefCell<Vec<(u64, PendingRequestWeak)>> = const { RefCell::new(Vec::new()) };
+}
+
+pub(crate) fn forget_pending_requests_of_agent() {
+    PENDING_REQUESTS.with_borrow_mut(Vec::clear);
+}
+
+fn add_pending_request(vm: &Vm, promise: WebIdlPromise, kind: ServiceWorkerRequestKind) -> u64 {
+    let request_id = NEXT_REQUEST_ID.with(|next| {
+        next.set(next.get() + 1);
+        next.get()
+    });
+    let request = PENDING_REQUEST_CLASS.allocate(vm, |_| PendingRequest { promise, kind });
+
+    realm_data(vm, promise_realm(promise))
+        .service_worker_pending_requests
+        .borrow_mut(vm)
+        .push(request);
+
+    PENDING_REQUESTS.with_borrow_mut(|requests| {
+        requests.retain(|(_, request)| request.get().is_some());
+        requests.push((request_id, GcWeak::new(vm.heap(), request)));
+    });
+    request_id
+}
+
+/// Has the realm of an answered request's promise let go of the request. The realm would otherwise keep the promise,
+/// and what the promise is settled with, alive.
+fn release_request(vm: &Vm, request: PendingRequestRef) {
+    let Some(data) = promise_realm(request.promise).embedder_data::<RealmData>() else {
+        return;
+    };
+    data.service_worker_pending_requests
+        .borrow_mut(vm)
+        .retain(|candidate| candidate.as_ptr() != request.as_ptr());
+}
+
+/// The request's promise, and a root that keeps it alive while its caller holds it.
+fn take_pending_request(
+    vm: &Vm,
+    request_id: u64,
+    kind: ServiceWorkerRequestKind,
+) -> Option<(PendingRequestRef, PendingRequestRoot)> {
+    let request = PENDING_REQUESTS.with_borrow_mut(|requests| {
+        let index = requests
+            .iter()
+            .position(|(id, request)| *id == request_id && request.get().is_some_and(|request| request.kind == kind))?;
+        requests.remove(index).1.get()
+    })?;
+    let root = CellRoot::new(request);
+    release_request(vm, request);
+    Some((request, root))
+}
+
+pub(crate) enum ServiceWorkerJobResult {
+    Registration(ServiceWorkerRegistrationSnapshot),
+    Boolean(bool),
+    TypeError,
+    SecurityError,
+}
+
+#[derive(Trace)]
+struct JobSettlement {
+    promise: WebIdlPromise,
+    #[gc(untraced)]
+    result: ServiceWorkerJobResult,
+}
+
+static JOB_SETTLEMENT_CLASS: EmbedderClass<JobSettlement> = EmbedderClass::new("ServiceWorkerJobSettlement");
+
+impl EmbedderValue for JobSettlement {
+    const CLASS: &'static EmbedderClass<Self> = &JOB_SETTLEMENT_CLASS;
+}
+
+#[derive(Trace)]
+struct RegistrationLookup {
+    promise: WebIdlPromise,
+    kind: ServiceWorkerRequestKind,
+    #[gc(untraced)]
+    registrations: Vec<ServiceWorkerRegistrationSnapshot>,
+}
+
+static REGISTRATION_LOOKUP_CLASS: EmbedderClass<RegistrationLookup> =
+    EmbedderClass::new("ServiceWorkerRegistrationLookup");
+
+impl EmbedderValue for RegistrationLookup {
+    const CLASS: &'static EmbedderClass<Self> = &REGISTRATION_LOOKUP_CLASS;
+}
+
 impl ServiceWorkerContainer {
-    pub(crate) fn create(vm: &Vm, service_worker_client: CppEnvironmentSettingsObject) -> Ref<Self> {
+    pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {
         let container = allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
-            service_worker_client,
-            ready_promises: RefCell::new(Vec::new()),
+            realm,
+            ready_promises: GcRefCell::new(Vec::new()),
         });
         container.event_target.set_owner(container);
         container
     }
 
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-controller
-    pub(crate) fn controller(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<ServiceWorker>>> {
+    pub(crate) fn controller(&self, cx: &mut CallContext) -> WebIdlResult<Option<Ref<ServiceWorker>>> {
+        unsafe extern "C" fn on_service_worker(ctx: *mut c_void, id: u64, script_url: ak::Span<'_, u8>, state: u8) {
+            // SAFETY: ctx is the service worker below, and LibWeb lends the script URL for the call.
+            unsafe {
+                *ctx.cast::<Option<ServiceWorkerDescriptor>>() = Some(ServiceWorkerDescriptor {
+                    id,
+                    script_url: String::from_utf8_lossy(script_url.as_slice()).into_owned(),
+                    state: ServiceWorkerState::from_u8(state).expect("LibWeb passes a ServiceWorkerState"),
+                });
+            }
+        }
+
         // 1. Let client be this's service worker client.
         // 2. If client's active service worker is null, then return null.
-        // FIXME: Track the active service worker of a service worker client, and do the rest of these steps. Until
-        //        then, no client has one.
-        // 3. Return the result of getting the service worker object that represents client's active service worker
-        //    in this's relevant settings object.
-        Ok(None)
+        let mut active_service_worker: Option<ServiceWorkerDescriptor> = None;
+        // SAFETY: The realm is live, and the service worker outlives the call.
+        unsafe {
+            web_service_worker_active_service_worker(
+                self.realm.as_ptr().cast(),
+                (&raw mut active_service_worker).cast(),
+                on_service_worker,
+            );
+        }
+        let Some(active_service_worker) = active_service_worker else {
+            return Ok(None);
+        };
+
+        // 3. Return the result of getting the service worker object that represents client's active service worker in
+        //    this's relevant settings object.
+        Ok(Some(get_the_service_worker_object(
+            cx.vm(),
+            self.realm,
+            &active_service_worker,
+        )))
     }
 
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-ready
@@ -219,69 +326,35 @@ impl ServiceWorkerContainer {
         let vm = cx.vm();
         // NB: The ready promise of a wrapper world is of the realm of the call.
         let realm = cx.realm();
-        let wrapper_world = wrapper_world_of(vm, realm);
 
-        // 1. If this’s ready promise is null, then set this’s ready promise to a new promise.
-        let cached = self
+        // 1. If this's ready promise is null, then set this's ready promise to a new promise.
+        // 2. Let readyPromise be this's ready promise.
+        let existing_promise = self
             .ready_promises
             .borrow()
             .iter()
-            .find(|(world, _)| *world == wrapper_world)
-            .and_then(|(_, promise)| promise.get());
-        if let Some(ready_promise) = cached {
-            return Ok(ready_promise);
-        }
-        let ready_promise = create_promise(vm, realm);
-        {
-            let mut ready_promises = self.ready_promises.borrow_mut();
-            ready_promises.retain(|(world, promise)| *world != wrapper_world && promise.get().is_some());
-            ready_promises.push((wrapper_world, GcWeak::new(vm.heap(), ready_promise)));
-        }
+            .find(|(promise_realm, _)| *promise_realm == realm)
+            .map(|(_, promise)| *promise);
+        let ready_promise = existing_promise.unwrap_or_else(|| {
+            let promise = create_promise(vm, realm);
+            self.ready_promises.borrow_mut(vm).push((realm, promise));
+            promise
+        });
 
-        // 2. Let readyPromise be this’s ready promise.
-        // 3. If readyPromise is pending, run the following substeps in parallel:
-        deferred_invoke(
-            vm,
-            (self.service_worker_client.clone(), ready_promise),
-            |vm, (client, ready_promise)| {
-                // 1. Let client be this’s service worker client.
-                // 2. Let storage key be the result of running obtain a storage key given client.
-                let Some(storage_key) = obtain_a_storage_key(&client) else {
-                    // AD-HOC: Spec doesn't say what to do here, but we can't continue without a storage key.
-                    return;
-                };
-
-                // 3. Let registration be the result of running Match Service Worker Registration given storage key
-                //    and client’s creation URL.
-                // 4. If registration is not null, and registration’s active worker is not null, queue a task on
-                //    readyPromise’s relevant settings object’s responsible event loop, using the DOM manipulation task
-                //    source, to resolve readyPromise with the result of getting the service worker registration object
-                //    that represents registration in readyPromise’s relevant settings object.
-                let registration_object = match_registration_object(
-                    &storage_key,
-                    &client.creation_url(),
-                    ready_promise,
-                    ActiveWorker::Required,
-                );
-                if let Some(registration_object) = registration_object {
-                    queue_a_task(
-                        vm,
-                        TaskSource::DOMManipulation,
-                        (ready_promise, registration_object),
-                        |vm, (ready_promise, registration_object)| {
-                            with_temporary_execution_context_and_callbacks(promise_realm(ready_promise), || {
-                                resolve_with_registration_object(vm, ready_promise, registration_object);
-                            });
-                        },
-                    );
-                }
-                // NOTE: The returned ready promise will never reject. If it does not resolve in this algorithm, it
-                //       will eventually resolve when a matching service worker registration is registered and its
-                //       active worker is set. (See the relevant Activate algorithm step.)
-            },
-        );
+        // FIXME: 3. If readyPromise is pending, run the following substeps in parallel:
+        // FIXME:    1. Let client by this's service worker client.
+        // FIXME:    2. Let storage key be the result of running obtain a storage key given client.
+        // FIXME:    3. Let registration be the result of running Match Service Worker Registration given storage key
+        //              and client's creation URL.
+        // FIXME:    4. If registration is not null, and registration's active worker is not null, queue a task on
+        //              readyPromise's relevant settings object's responsible event loop, using the DOM manipulation
+        //              task source, to resolve readyPromise with the result of getting the service worker registration
+        //              object that represents registration in readyPromise's relevant settings object.
 
         // 4. Return readyPromise.
+        // NOTE: The returned ready promise will never reject. If it does not resolve in this algorithm, it will
+        //       eventually resolve when a matching service worker registration is registered and its active worker is
+        //       set. (See the relevant Activate algorithm step.)
         Ok(ready_promise)
     }
 
@@ -293,50 +366,57 @@ impl ServiceWorkerContainer {
         script_url: TrustedScriptURLOrUSVString,
         options: RegistrationOptions,
     ) -> WebIdlResult<()> {
-        // NOTE: The register(scriptURL, options) method creates or updates a service worker registration for the
-        //       given scope url. If successful, a service worker registration ties the provided scriptURL to a scope
-        //       url, which is subsequently used for navigation matching.
+        let vm = cx.vm();
+
+        // NOTE: The register(scriptURL, options) method creates or updates a service worker registration for the given
+        //       scope url. If successful, a service worker registration ties the provided scriptURL to a scope url,
+        //       which is subsequently used for navigation matching.
+
+        // 1. Let p be a promise.
+        // NB: The bindings create p in the realm of the call.
 
         // 2. Set scriptURL to the result of invoking Get Trusted Type compliant string with TrustedScriptURL, this's
         //    relevant global object, scriptURL, "ServiceWorkerContainer register", and "script".
-        // NB: An exception rejects p, which the bindings made in this's relevant realm.
-        let compliant_script_url = match get_trusted_type_compliant_string(
-            cx.vm(),
+        // NB: An exception rejects p.
+        let script_url = match get_trusted_type_compliant_string(
+            vm,
             TrustedTypeName::TrustedScriptURL,
-            self.service_worker_client.global_object(),
+            self.realm.global_object(),
             &TrustedTypeOrString::from(script_url),
             &Utf16String::from_utf8("ServiceWorkerContainer register"),
             &Utf16String::from_utf8(SCRIPT_SINK_GROUP),
         ) {
-            Ok(compliant_script_url) => compliant_script_url,
+            Ok(script_url) => UsvString::from_utf16_string(&script_url),
             Err(exception) => {
-                reject_promise_with_exception(cx.vm(), promise, exception);
+                reject_promise_with_exception(vm, promise, exception);
                 return Ok(());
             }
         };
 
         // 3. Let client be this's service worker client.
-        let client = &self.service_worker_client;
+        let client = service_worker_client(self.realm);
 
-        // 4. Let scriptURL be the result of parsing scriptURL with this's relevant settings object’s API base URL.
-        let script_url = client.parse_url(&compliant_script_url);
+        // 4. Let scriptURL be the result of parsing scriptURL with this's relevant settings object's API base URL.
+        let script_url = parse_with_base(&script_url, &client.api_base_url);
 
         // 5. Let scopeURL be null.
         // 6. If options["scope"] exists, set scopeURL to the result of parsing options["scope"] with this's relevant
-        //    settings object’s API base URL.
-        let scope_url = options.scope.map(|scope| client.parse_url(&scope.into()));
+        //    settings object's API base URL.
+        let scope_url = options.scope.map(|scope| parse_with_base(&scope, &client.api_base_url));
 
-        // 7. Invoke Start Register with scopeURL, scriptURL, p, client, client’s creation URL, options["type"], and
+        // 7. Invoke Start Register with scopeURL, scriptURL, p, client, client's creation URL, options["type"], and
         //    options["updateViaCache"].
-        self.start_register(
-            cx.vm(),
+        start_register(
+            vm,
+            self.realm,
             scope_url,
             script_url,
             promise,
-            &client.creation_url(),
             options.r#type,
             options.update_via_cache,
         );
+
+        // 8. Return p.
         Ok(())
     }
 
@@ -347,238 +427,304 @@ impl ServiceWorkerContainer {
         promise: WebIdlPromise,
         client_url: UsvString,
     ) -> WebIdlResult<()> {
-        // NB: Each early return rejects promise, which the bindings made in this's relevant realm.
         let vm = cx.vm();
+        // NB: Each early return rejects the promise of step 7.
         let reject = |exception| {
             reject_promise_with_exception(vm, promise, exception);
             Ok(())
         };
 
         // 1. Let client be this's service worker client.
-        let client = &self.service_worker_client;
+        let client = service_worker_client(self.realm);
 
         // 2. Let storage key be the result of running obtain a storage key given client.
-        // FIXME: Ad-Hoc. Spec should handle this failure.
-        let Some(storage_key) = obtain_a_storage_key(client) else {
-            return reject(Exception::TypeError(Utf16String::from_utf8(
-                "Failed to obtain a storage key",
-            )));
-        };
+        // NB: The Hub obtains the storage key, with which it runs step 8.1.
 
-        // 3. Let clientURL be the result of parsing clientURL with this's relevant settings object’s API base URL.
+        // 3. Let clientURL be the result of parsing clientURL with this's relevant settings object's API base URL.
         // 4. If clientURL is failure, return a promise rejected with a TypeError.
-        let Some(mut client_url) = client.parse_url(&client_url.into()) else {
-            return reject(Exception::TypeError(Utf16String::from_utf8(
-                "clientURL is not a valid URL",
-            )));
+        let Some(mut client_url) = parse_with_base(&client_url, &client.api_base_url) else {
+            return reject(Exception::type_error("clientURL is not a valid URL"));
         };
 
-        // 5. Set clientURL’s fragment to null.
+        // 5. Set clientURL's fragment to null.
         client_url.set_fragment(None);
 
-        // 6. If the origin of clientURL is not client’s origin, return a promise rejected with a "SecurityError"
-        //    DOMException.
-        if !client_url.origin().is_same_origin(&client.origin()) {
+        // 6. If clientURL's origin is not same origin with client's origin, then return a promise rejected with a
+        //    "SecurityError" DOMException.
+        if !client_url.origin().is_same_origin(&client.origin) {
             return reject(Exception::Dom(
                 "SecurityError",
                 Utf16String::from_utf8("clientURL is not the same origin as the client's origin"),
             ));
         }
 
+        // 7. Let promise be a new promise.
+        // NB: The bindings create promise in the realm of the call.
+
         // 8. Run the following substeps in parallel:
-        let lookup = RegistrationLookup {
-            promise,
-            storage_key,
-            client_url,
-        };
-        deferred_invoke(vm, lookup, |vm, lookup| {
-            let promise = lookup.promise;
-            with_temporary_execution_context_and_callbacks(promise_realm(promise), || {
-                // 1. Let registration be the result of running Match Service Worker Registration given storage key
-                //    and clientURL.
-                let registration_object =
-                    match_registration_object(&lookup.storage_key, &lookup.client_url, promise, ActiveWorker::Optional);
-                match registration_object {
-                    // 3. Resolve promise with the result of getting the service worker registration object that
-                    //    represents registration in promise’s relevant settings object.
-                    Some(registration_object) => resolve_with_registration_object(vm, promise, registration_object),
-                    // 2. If registration is null, resolve promise with undefined and abort these steps.
-                    None => resolve_promise(vm, promise, Value::UNDEFINED),
-                }
-            });
-        });
+        //    1. Let registration be the result of running Match Service Worker Registration given storage key and
+        //       clientURL.
+        //    2. Queue a task on promise's relevant settings object's responsible event loop, using the DOM manipulation
+        //       task source, to run the following steps:
+        // NB: The Hub matches the registration, and service_worker_registration_lookup_finished() queues the
+        //     task.
+        let request_id = add_pending_request(vm, promise, ServiceWorkerRequestKind::GetRegistration);
+        let client_url = client_url.serialize(ExcludeFragment::No);
+        // SAFETY: The realm is live, and the URL is lent for the call.
+        unsafe {
+            web_service_worker_request_registrations(
+                self.realm.as_ptr().cast(),
+                request_id,
+                ak::Span::new(client_url.as_bytes()),
+            );
+        }
+
+        // 9. Return promise.
         Ok(())
     }
 
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-getRegistrations
     pub(crate) fn get_registrations(&self, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+        let vm = cx.vm();
+
         // 1. Let client be this's service worker client.
         // 2. Let client storage key be the result of running obtain a storage key given client.
-        let Some(client_storage_key) = obtain_a_storage_key(&self.service_worker_client) else {
-            // NB: This rejects promise, which the bindings made in this's relevant realm.
-            reject_promise_with_exception(
-                cx.vm(),
-                promise,
-                Exception::TypeError(Utf16String::from_utf8("Failed to obtain a storage key")),
-            );
-            return Ok(());
-        };
+        // NB: The Hub obtains the storage key, with which it runs step 4.
+
+        // 3. Let promise be a new promise.
+        // NB: The bindings create promise in the realm of the call.
 
         // 4. Run the following steps in parallel:
-        let lookup = RegistrationsLookup {
-            promise,
-            client_storage_key,
+        // NB: The Hub lists the registrations, and service_worker_registration_lookup_finished() queues the task
+        //     of step 4.3.
+        let request_id = add_pending_request(vm, promise, ServiceWorkerRequestKind::GetRegistrations);
+        // SAFETY: The realm is live.
+        unsafe {
+            web_service_worker_request_registrations(self.realm.as_ptr().cast(), request_id, ak::Span::default());
         };
-        deferred_invoke(cx.vm(), lookup, |vm, lookup| {
-            // 1. Let registrations be a new list.
-            // 2. For each (storage key, scope) -> registration of registration map:
-            //     1. If storage key equals client storage key, then append registration to registrations.
-            let registration_objects: MarkedVec<'_, Ref<ServiceWorkerRegistration>> = MarkedVec::new(vm);
-            FfiOrigin::with_origin(&lookup.client_storage_key.origin, |origin| {
-                // SAFETY: The promise and the list are live, and the origin is lent for the call.
-                unsafe {
-                    web_service_worker_for_each_registration_object(
-                        origin,
-                        lookup.promise.as_ptr().cast(),
-                        (&raw const registration_objects).cast_mut().cast(),
-                        on_registration_object,
-                    );
-                }
-            });
 
-            // NB: The frozen array of step 3 below is made here, where the registration objects are rooted, rather
-            //     than in the task. Nothing can see it before the task resolves promise with it.
-            let realm = promise_realm(lookup.promise);
-            let cx = CallContext::new(vm, realm);
-            let values = MarkedVec::with_capacity(vm, registration_objects.len());
-            for registration_object in
-                (0..registration_objects.len()).filter_map(|index| registration_objects.get(index))
-            {
-                values.push(Value::from_object(wrap(&cx, registration_object)));
-            }
-            let array = Array::create_from_list(vm, realm, &values);
-            array.set_integrity_level(vm, IntegrityLevel::Frozen).must();
-
-            // 3. Queue a task on promise's relevant settings object's responsible event loop, using the DOM
-            //    manipulation task source, to run the following steps:
-            queue_a_task(
-                vm,
-                TaskSource::DOMManipulation,
-                (lookup.promise, array),
-                |vm, (promise, array)| {
-                    with_temporary_execution_context_and_callbacks(promise_realm(promise), || {
-                        // 3. Resolve promise with a new frozen array of registrationObjects in promise's relevant
-                        //    Realm.
-                        resolve_promise(vm, promise, Value::from_object(array.upcast::<Object>()));
-                    });
-                },
-            );
-        });
+        // 5. Return promise.
         Ok(())
-    }
-
-    // https://w3c.github.io/ServiceWorker/#start-register-algorithm
-    #[expect(clippy::too_many_arguments, reason = "the algorithm takes these arguments")]
-    fn start_register(
-        &self,
-        vm: &Vm,
-        scope_url: Option<Option<Url>>,
-        script_url: Option<Url>,
-        promise: WebIdlPromise,
-        referrer: &Url,
-        worker_type: WorkerType,
-        update_via_cache: ServiceWorkerUpdateViaCache,
-    ) {
-        let reject = |message: &str| {
-            reject_promise_with_exception(vm, promise, Exception::TypeError(Utf16String::from_utf8(message)));
-        };
-
-        // 1. If scriptURL is failure, reject promise with a TypeError and abort these steps.
-        let Some(mut script_url) = script_url else {
-            return reject("scriptURL is not a valid URL");
-        };
-
-        // 2. Set scriptURL’s fragment to null.
-        // NOTE: The user agent does not store the fragment of the script’s url. This means that the fragment does not
-        //       have an effect on identifying service workers.
-        script_url.set_fragment(None);
-
-        // 3. If scriptURL’s scheme is not one of "http" and "https", reject promise with a TypeError and abort these
-        //    steps.
-        if !is_http_or_https(&script_url) {
-            return reject("scriptURL must have a scheme of 'http' or 'https'");
-        }
-
-        // 4. If any of the strings in scriptURL’s path contains either ASCII case-insensitive "%2f" or ASCII
-        //    case-insensitive "%5c", reject promise with a TypeError and abort these steps.
-        if has_invalid_path_segment(&script_url) {
-            return reject("scriptURL path must not contain '%2f' or '%5c'");
-        }
-
-        // 5. If scopeURL is null, set scopeURL to the result of parsing the string "./" with scriptURL.
-        // NOTE: The scope url for the registration is set to the location of the service worker script by default.
-        let scope_url = match scope_url {
-            Some(scope_url) => scope_url,
-            None => basic_parse("./", BasicParseOptions::new().base_url(&script_url)),
-        };
-
-        // 6. If scopeURL is failure, reject promise with a TypeError and abort these steps.
-        let Some(mut scope_url) = scope_url else {
-            return reject("scopeURL is not a valid URL");
-        };
-
-        // 7. Set scopeURL’s fragment to null.
-        // NOTE: The user agent does not store the fragment of the scope url. This means that the fragment does not
-        //       have an effect on identifying service worker registrations.
-        scope_url.set_fragment(None);
-
-        // 8. If scopeURL’s scheme is not one of "http" and "https", reject promise with a TypeError and abort these
-        //    steps.
-        if !is_http_or_https(&scope_url) {
-            return reject("scopeURL must have a scheme of 'http' or 'https'");
-        }
-
-        // 9. If any of the strings in scopeURL’s path contains either ASCII case-insensitive "%2f" or ASCII
-        //    case-insensitive "%5c", reject promise with a TypeError and abort these steps.
-        if has_invalid_path_segment(&scope_url) {
-            return reject("scopeURL path must not contain '%2f' or '%5c'");
-        }
-
-        // 10. Let storage key be the result of running obtain a storage key given client.
-        // FIXME: Ad-Hoc. Spec should handle this failure here, or earlier.
-        let Some(storage_key) = obtain_a_storage_key(&self.service_worker_client) else {
-            return reject("Failed to obtain a storage key");
-        };
-
-        // 11. Let job be the result of running Create Job with register, storage key, scopeURL, scriptURL, promise,
-        //     and client.
-        // 12. Set job’s worker type to workerType.
-        // 13. Set job’s update via cache to updateViaCache.
-        // 14. Set job’s referrer to referrer.
-        // 15. Invoke Schedule Job with job.
-        FfiOrigin::with_origin(&storage_key.origin, |origin| {
-            // SAFETY: The promise and the settings object are live, and the origin and the URLs are lent for the call.
-            unsafe {
-                web_service_worker_schedule_register_job(
-                    origin,
-                    &RustUrl::from_url(&scope_url),
-                    &RustUrl::from_url(&script_url),
-                    promise.as_ptr().cast(),
-                    self.service_worker_client.as_ptr(),
-                    &RustUrl::from_url(referrer),
-                    worker_type,
-                    update_via_cache,
-                );
-            }
-        });
     }
 }
 
-/// A new ServiceWorkerContainer whose service worker client is the environment settings object.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_container_create(service_worker_client: *mut c_void) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    // SAFETY: LibWeb passes a live environment settings object.
-    let service_worker_client = unsafe { CppEnvironmentSettingsObject::from_raw(service_worker_client) };
-    cell_into_abi(ServiceWorkerContainer::create(vm, service_worker_client))
+// https://w3c.github.io/ServiceWorker/#start-register-algorithm
+fn start_register(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    scope_url: Option<Option<Url>>,
+    script_url: Option<Url>,
+    promise: WebIdlPromise,
+    worker_type: WorkerType,
+    update_via_cache: ServiceWorkerUpdateViaCache,
+) {
+    let reject = |message: &str| reject_promise_with_exception(vm, promise, Exception::type_error(message));
+
+    // 1. If scriptURL is failure, reject promise with a TypeError and abort these steps.
+    let Some(mut script_url) = script_url else {
+        reject("scriptURL is not a valid URL");
+        return;
+    };
+
+    // 2. Set scriptURL's fragment to null.
+    // NOTE: The user agent does not store the fragment of the script's url. This means that the fragment does not have
+    //       an effect on identifying service workers.
+    script_url.set_fragment(None);
+
+    // 3. If scriptURL's scheme is not one of "http" and "https", reject promise with a TypeError and abort these steps.
+    if !has_scheme_http_or_https(&script_url) {
+        reject("scriptURL must have a scheme of 'http' or 'https'");
+        return;
+    }
+
+    // 4. If any of the strings in scriptURL's path contains either ASCII case-insensitive "%2f" or ASCII
+    //    case-insensitive "%5c", reject promise with a TypeError and abort these steps.
+    if path_contains_escaped_slash_or_backslash(&script_url) {
+        reject("scriptURL path must not contain '%2f' or '%5c'");
+        return;
+    }
+
+    // 5. If scopeURL is null, set scopeURL to the result of parsing the string "./" with scriptURL.
+    // NOTE: The scope url for the registration is set to the location of the service worker script by default.
+    let scope_url = scope_url.unwrap_or_else(|| basic_parse("./", BasicParseOptions::new().base_url(&script_url)));
+
+    // 6. If scopeURL is failure, reject promise with a TypeError and abort these steps.
+    let Some(mut scope_url) = scope_url else {
+        reject("scopeURL is not a valid URL");
+        return;
+    };
+
+    // 7. Set scopeURL's fragment to null.
+    // NOTE: The user agent does not store the fragment of the scope url. This means that the fragment does not have an
+    //       effect on identifying service worker registrations.
+    scope_url.set_fragment(None);
+
+    // 8. If scopeURL's scheme is not one of "http" and "https", reject promise with a TypeError and abort these steps.
+    if !has_scheme_http_or_https(&scope_url) {
+        reject("scopeURL must have a scheme of 'http' or 'https'");
+        return;
+    }
+
+    // 9. If any of the strings in scopeURL's path contains either ASCII case-insensitive "%2f" or ASCII
+    //    case-insensitive "%5c", reject promise with a TypeError and abort these steps.
+    if path_contains_escaped_slash_or_backslash(&scope_url) {
+        reject("scopeURL path must not contain '%2f' or '%5c'");
+        return;
+    }
+
+    // 10. Let storage key be the result of running obtain a storage key given client.
+    // 11. Let job be the result of running Create Job with register, storage key, scopeURL, scriptURL, promise, and
+    //     client.
+    // 12. Set job's worker type to workerType.
+    // 13. Set job's update via cache mode to updateViaCache.
+    // 14. Set job's referrer to referrer.
+    // 15. Invoke Schedule Job with job.
+    // NB: The Hub creates and schedules the job, with the storage key and the referrer it knows the client by.
+    // AD-HOC: The job of a client whose document is not fully active is rejected with an "InvalidStateError"
+    //         DOMException, matching other engines.
+    if let Some(window) = window_from_global_object(realm.global_object())
+        && !window.associated_document().is_fully_active()
+    {
+        reject_promise_with_exception(
+            vm,
+            promise,
+            Exception::Dom(
+                "InvalidStateError",
+                Utf16String::from_utf8("The service worker client's document is not fully active"),
+            ),
+        );
+        return;
+    }
+
+    let request_id = add_pending_request(vm, promise, ServiceWorkerRequestKind::Job);
+    let scope_url = scope_url.serialize(ExcludeFragment::No);
+    let script_url = script_url.serialize(ExcludeFragment::No);
+    // SAFETY: The realm is live, and the URLs are lent for the call.
+    unsafe {
+        web_service_worker_schedule_job(
+            realm.as_ptr().cast(),
+            request_id,
+            0,
+            ak::Span::new(scope_url.as_bytes()),
+            ak::Span::new(script_url.as_bytes()),
+            worker_type as u8,
+            update_via_cache as u8,
+        );
+    }
+}
+
+// https://w3c.github.io/ServiceWorker/#resolve-job-promise-algorithm
+// https://w3c.github.io/ServiceWorker/#reject-job-promise-algorithm
+pub(crate) fn service_worker_job_settled(vm: &Vm, request_id: u64, result: ServiceWorkerJobResult) {
+    let Some((request, _root)) = take_pending_request(vm, request_id, ServiceWorkerRequestKind::Job) else {
+        return;
+    };
+    let promise = request.promise;
+    let settlement = JOB_SETTLEMENT_CLASS.allocate(vm, |_| JobSettlement { promise, result });
+
+    // 1. If job's client is not null, queue a task, on job's client's responsible event loop using the DOM
+    //    manipulation task source, to run the following substeps:
+    queue_a_task(vm, TaskSource::DOMManipulation, settlement, |vm, settlement| {
+        let realm = promise_realm(settlement.promise);
+        with_temporary_execution_context_and_callbacks(realm, || match &settlement.result {
+            ServiceWorkerJobResult::Registration(registration) => {
+                // 1. Let convertedValue be null.
+                // 2. If job's job type is either register or update, set convertedValue to the result of getting
+                //    the service worker registration object that represents value in job's client.
+                let converted_value = get_the_service_worker_registration_object(vm, realm, registration);
+
+                // 4. Resolve job's job promise with convertedValue.
+                let cx = CallContext::new(vm, realm);
+                resolve_promise(vm, settlement.promise, Value::from_object(wrap(&cx, converted_value)));
+            }
+            ServiceWorkerJobResult::Boolean(value) => {
+                // 3. Else, set convertedValue to value, in job's client's Realm.
+                // 4. Resolve job's job promise with convertedValue.
+                resolve_promise(vm, settlement.promise, Value::from_bool(*value));
+            }
+            // 1. If job's client is not null, queue a task, on job's client's responsible event loop using the DOM
+            //    manipulation task source, to reject job's job promise with a new exception with errorData, in job's
+            //    client's Realm.
+            ServiceWorkerJobResult::TypeError => reject_promise_with_exception(
+                vm,
+                settlement.promise,
+                Exception::type_error("Service worker registration failed"),
+            ),
+            ServiceWorkerJobResult::SecurityError => reject_promise_with_exception(
+                vm,
+                settlement.promise,
+                Exception::Dom(
+                    "SecurityError",
+                    Utf16String::from_utf8("Service worker registration is not allowed"),
+                ),
+            ),
+        });
+    });
+}
+
+pub(crate) fn service_worker_registration_lookup_finished(
+    vm: &Vm,
+    request_id: u64,
+    registrations: Vec<ServiceWorkerRegistrationSnapshot>,
+) {
+    let request = take_pending_request(vm, request_id, ServiceWorkerRequestKind::GetRegistration)
+        .or_else(|| take_pending_request(vm, request_id, ServiceWorkerRequestKind::GetRegistrations));
+    let Some((request, _root)) = request else {
+        return;
+    };
+    let (promise, kind) = (request.promise, request.kind);
+    let lookup = REGISTRATION_LOOKUP_CLASS.allocate(vm, |_| RegistrationLookup {
+        promise,
+        kind,
+        registrations,
+    });
+
+    queue_a_global_task(
+        vm,
+        promise_realm(promise).global_object(),
+        TaskSource::DOMManipulation,
+        lookup,
+        |vm, lookup| {
+            let realm = promise_realm(lookup.promise);
+            with_temporary_execution_context_and_callbacks(realm, || resolve_registration_lookup(vm, realm, &lookup));
+        },
+    );
+}
+
+fn resolve_registration_lookup(vm: &Vm, realm: Gc<Realm>, lookup: &RegistrationLookup) {
+    let cx = CallContext::new(vm, realm);
+
+    // https://w3c.github.io/ServiceWorker/#dom-serviceworkercontainer-getregistration
+    if lookup.kind == ServiceWorkerRequestKind::GetRegistration {
+        // 1. If registration is null, resolve promise with undefined and abort these steps.
+        let Some(registration) = lookup.registrations.first() else {
+            resolve_promise(vm, lookup.promise, Value::UNDEFINED);
+            return;
+        };
+
+        // 2. Resolve promise with the result of getting the service worker registration object that represents
+        //    registration in promise's relevant settings object.
+        let registration_object = get_the_service_worker_registration_object(vm, realm, registration);
+        resolve_promise(vm, lookup.promise, Value::from_object(wrap(&cx, registration_object)));
+        return;
+    }
+
+    // https://w3c.github.io/ServiceWorker/#dom-serviceworkercontainer-getregistrations
+    // 1. Let registrationObjects be a new list.
+    let registration_objects = MarkedVec::new(vm);
+
+    // 2. For each registration of registrations:
+    for registration in &lookup.registrations {
+        // 1. Let registrationObj be the result of getting the service worker registration object that
+        //    represents registration in promise's relevant settings object.
+        let registration_object = get_the_service_worker_registration_object(vm, realm, registration);
+
+        // 2. Append registrationObj to registrationObjects.
+        registration_objects.push(Value::from_object(wrap(&cx, registration_object)));
+    }
+
+    // 3. Resolve promise with a new frozen array of registrationObjects in promise's relevant Realm.
+    let array = Array::create_from_list(vm, realm, &registration_objects);
+    array.set_integrity_level(vm, IntegrityLevel::Frozen).must();
+    resolve_promise(vm, lookup.promise, Value::from_object(array.upcast::<Object>()));
 }
