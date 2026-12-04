@@ -8,6 +8,7 @@
 
 #include <AK/AnyOf.h>
 #include <AK/Random.h>
+#include <LibCore/EventLoop.h>
 #include <LibCore/StatsLog.h>
 #include <LibFetch/Fetch/Fetching/Checks.h>
 #include <LibHTTP/HeaderList.h>
@@ -200,6 +201,13 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
     auto const& url = navigation.url;
     auto user_involvement = navigation.user_involvement;
     auto const& navigation_id = navigation.navigation_id;
+
+    // AD-HOC: Step 8 continues these steps given navigable's active window, which no page holds while the navigable is
+    //         handed to another page. They continue against the document activated next.
+    if (m_handoff.has_value()) {
+        m_handoff->waiting_navigations.append({ move(navigation), move(source_page) });
+        return;
+    }
 
     // 9. If navigable's active document's unload counter is greater than 0, then invoke WebDriver BiDi navigation failed
     //    with navigable and a WebDriver BiDi navigation status whose id is navigationId, status is "canceled", and url
@@ -1899,6 +1907,51 @@ void CanonicalNavigable::did_finish_finalizing_navigation(Utf16String const& nav
     if (!navigation || !navigation->is_finalizing())
         return;
     end_navigation(*navigation);
+}
+
+void CanonicalNavigable::begin_handoff(Web::HTML::CrossProcessId operation_id)
+{
+    // NB: Navigations still waiting on a handoff that is over wait on this one, behind no others.
+    Vector<WaitingNavigation> waiting_navigations;
+    if (m_handoff.has_value()) {
+        VERIFY(m_handoff->is_over);
+        waiting_navigations = move(m_handoff->waiting_navigations);
+    }
+    m_handoff = Handoff { .operation_id = operation_id, .is_over = false, .waiting_navigations = move(waiting_navigations) };
+}
+
+// The history job handing the navigable over ended, just before the page it was handed to activates its document, if
+// it does. The waiting navigations continue in arrival order, behind any arriving until then, once that is handled.
+void CanonicalNavigable::end_handoff(Web::HTML::CrossProcessId operation_id)
+{
+    if (!m_handoff.has_value() || m_handoff->operation_id != operation_id || m_handoff->is_over)
+        return;
+    m_handoff->is_over = true;
+
+    Core::deferred_invoke([weak_this = make_weak_ptr(), operation_id] {
+        if (!weak_this || !weak_this->m_handoff.has_value() || weak_this->m_handoff->operation_id != operation_id)
+            return;
+        auto handoff = weak_this->m_handoff.release_value();
+        for (auto& waiting : handoff.waiting_navigations) {
+            if (!weak_this)
+                return;
+            weak_this->begin_navigation(move(waiting.navigation), move(waiting.source_page));
+        }
+        if (weak_this)
+            weak_this->top_level_traversable().run_webdriver_commands_waiting_for_a_document();
+    });
+}
+
+void CanonicalNavigable::cancel_navigations_waiting_for_handoff()
+{
+    if (!m_handoff.has_value())
+        return;
+    auto waiting_navigations = move(m_handoff->waiting_navigations);
+    auto* webdriver_bidi = WebDriverBiDi::the();
+    if (!webdriver_bidi)
+        return;
+    for (auto const& waiting : waiting_navigations)
+        webdriver_bidi->navigation_failed(*this, { .id = waiting.navigation.navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = waiting.navigation.url });
 }
 
 void CanonicalNavigable::cancel_uncommitted_navigation(CanonicalNavigation& navigation)

@@ -226,6 +226,7 @@ void ApplyHistoryStep::end_changing_navigable_job(ChangingNavigable& changing_na
     if (auto document = move(changing_navigable.populated_document))
         navigable.abandon_populated_document(changing_navigable.target_entry->document_state, *document);
     navigable.clear_ongoing_navigation_traversal(m_operation_id);
+    navigable.end_handoff(m_operation_id);
 
     m_changing_navigable_continuations.remove_first_matching([&](auto* continuation) { return continuation == &changing_navigable; });
     if (m_continuation_being_applied == &changing_navigable)

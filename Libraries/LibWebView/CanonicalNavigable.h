@@ -248,6 +248,12 @@ public:
     bool has_uncommitted_navigation() const { return uncommitted_navigation(); }
     RefPtr<CanonicalNavigation> navigation_being_finalized() const;
 
+    // The navigable moving from the page hosting its active document to the page activating the document replacing it.
+    bool is_being_handed_over() const { return m_handoff.has_value(); }
+    void begin_handoff(Web::HTML::CrossProcessId operation_id);
+    void end_handoff(Web::HTML::CrossProcessId operation_id);
+    void cancel_navigations_waiting_for_handoff();
+
     // Held so that revoking a blob URL cannot take the entry away from a navigation on its way to this navigable, or
     // from the document it loaded. Session history holds none, so a revoked blob URL cannot be traversed back to.
     void retain_blob_url_token(URL::BlobURLEntry::Token);
@@ -284,6 +290,19 @@ private:
     void cancel_uncommitted_navigation(CanonicalNavigation&);
     OngoingNavigation m_ongoing_navigation;
     Vector<NonnullRefPtr<CanonicalNavigation>> m_navigations;
+
+    struct WaitingNavigation {
+        Web::HTML::PreparedNavigationDescriptor navigation;
+        RefPtr<WebContentPage> source_page;
+    };
+    struct Handoff {
+        Web::HTML::CrossProcessId operation_id;
+        // The document replacing the active one was activated, or the job ended without it.
+        bool is_over { false };
+        // Navigations that reached step 8 of navigate during the handoff, in arrival order.
+        Vector<WaitingNavigation> waiting_navigations;
+    };
+    Optional<Handoff> m_handoff;
 
     RefPtr<WebContentClient> process_to_host_for_site_isolation(CanonicalDocument const&, Optional<URL::Origin> const& initiator_origin) const;
     ErrorOr<NonnullRefPtr<WebContentPage>> obtain_page_to_host_in(RefPtr<WebContentClient> process);

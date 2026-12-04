@@ -747,6 +747,10 @@ void CanonicalTraversable::stop_loading()
     //         page after the user stopped the load.
     abandon_browser_traversal_load();
 
+    // AD-HOC: Navigations waiting for this navigable to change pages are canceled, so that none loads after the user
+    //         stopped.
+    cancel_navigations_waiting_for_handoff();
+
     // 3. Abort a document and its descendants given document.
     // NB: The page hosting document runs this step.
     if (auto page = display_page(); page && page->is_open())
@@ -1612,6 +1616,10 @@ void CanonicalTraversable::deactivate_a_document_for_cross_document_navigation(H
     auto endpoint = changing_job_endpoint(changing_navigable);
     endpoint->async_clear_ongoing_history_traversal(operation.operation_id, changing_navigable.id);
 
+    // NB: The page hosting displayedDocument unloads it, and another page activates targetEntry's document.
+    if (auto displayed_document_host = page_hosting(changing_navigable.navigable()); displayed_document_host && displayed_document_host != endpoint)
+        changing_navigable.navigable().begin_handoff(operation.operation_id);
+
     // 3. Unload a document and its descendants given displayedDocument, targetEntry's document,
     //    afterPotentialUnloads, and firePageSwapBeforeUnload.
     unload_a_document_and_its_descendants(changing_navigable.navigable(), endpoint, Web::HTML::ChildNavigableDestruction::No, [this, operation_id = operation.operation_id, navigable_id = changing_navigable.id] {
@@ -1692,9 +1700,7 @@ void CanonicalTraversable::unload_a_document_and_its_descendants(CanonicalNaviga
     //     activates. That is the page continuing the invoking algorithm for the traversable's document, unless another
     //     page displays it while the view's process populates the document replacing it.
     NonnullRefPtr document = navigable.active_document();
-    RefPtr<WebContentPage> document_host = document->host();
-    if (!document_host)
-        document_host = page_hosting(navigable);
+    auto document_host = page_hosting(navigable);
     document->increment_unload_counter();
 
     unload_the_documents_of_child_navigables(navigable, [this, document, navigable_id = navigable.id(), continuing_endpoint = move(continuing_endpoint), child_navigable_destruction, document_host = move(document_host), queue_document_unload_task = move(queue_document_unload_task)] mutable {
@@ -1803,23 +1809,10 @@ void CanonicalTraversable::complete_document_unload_task(Web::HTML::CrossProcess
         (*after_unload)();
 }
 
-// Whether the page hosting the navigable's active document is unloading it, or has, for a document another page hosts.
-// That page stops hosting the navigable once the document is unloaded, and the other page takes it over only when the
-// document replacing it is activated.
-bool CanonicalTraversable::is_handing_navigable_to_another_page(CanonicalNavigable const& navigable) const
+void CanonicalTraversable::run_webdriver_commands_waiting_for_a_document()
 {
-    for (auto const& operation : m_history_operations) {
-        auto const* changing_navigable = operation.value->pending_changing_job(navigable.id());
-        if (changing_navigable
-            && changing_navigable->continuation.has_value()
-            // NB: Step 14.11 of apply the history step applies the continuation, which deactivates displayedDocument.
-            && !changing_navigable->update_only
-            && changing_navigable->target_document(*changing_job_endpoint(*changing_navigable)) != changing_navigable->displayed_document
-            && changing_job_endpoint(*changing_navigable) != navigable.active_document().host()) {
-            return true;
-        }
-    }
-    return false;
+    if (auto view = this->view(); view.has_value())
+        view->run_webdriver_commands_waiting_for_a_document({});
 }
 
 RefPtr<WebContentPage> CanonicalTraversable::changing_job_endpoint(CanonicalNavigable const& navigable, CanonicalDocumentState const& target_document_state) const
@@ -2756,8 +2749,7 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
     if (operation->queue_promise)
         operation->queue_promise->resolve({});
 
-    if (auto view = this->view(); view.has_value())
-        view->run_webdriver_commands_waiting_for_a_document({});
+    run_webdriver_commands_waiting_for_a_document();
 
     // NB: The run of apply the history step that finished the operation can be on the stack; destroy the operation
     //     only once the stack has unwound.
@@ -2952,8 +2944,7 @@ void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(W
         operation->algorithm->process_changing_navigable_continuations();
     }
 
-    if (auto view = this->view(); view.has_value())
-        view->run_webdriver_commands_waiting_for_a_document({});
+    run_webdriver_commands_waiting_for_a_document();
 }
 
 void CanonicalTraversable::did_receive_nonchanging_navigable_history_state_updated(WebContentPage& source_page, Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id)
