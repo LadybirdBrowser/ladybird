@@ -1,0 +1,13 @@
+function filter: this is undefined: true, argument: div
+object filter: this is the object: true, argument: div
+acceptNode getter calls: 1
+non-callable acceptNode: TypeError
+throwing acceptNode getter: rethrown: true
+start: this is the underlying source: true
+throwing cancel: rejected with the exception: true
+reported: main: main observer, frame: frame observer
+message sources: main window, caller frame
+order: first observer, microtask, second observer
+inactive function filter: NotSupportedError, from the inactive realm: true
+inactive object filter: NotSupportedError, from the inactive realm: true
+inactive cancel: NotSupportedError, from the inactive realm: true
