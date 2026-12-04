@@ -80,6 +80,7 @@ public:
 
     // Every RequestServer of the session accepts these, including those launched after the user trusted them.
     Vector<CertificateException> trusted_certificates;
+    NonnullOwnPtr<ServiceWorkerRegistry> service_worker_registry;
 
 private:
     explicit BrowsingSession(IsPrivate);

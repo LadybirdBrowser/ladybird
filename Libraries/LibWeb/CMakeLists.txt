@@ -554,13 +554,8 @@ set(SOURCES
     Selection/SelectionModifier.cpp
     ServiceWorker/Cache.cpp
     ServiceWorker/EventNames.cpp
-    ServiceWorker/Job.cpp
-    ServiceWorker/Registration.cpp
-    ServiceWorker/ServiceWorker.cpp
-    ServiceWorker/ServiceWorkerContainer.cpp
+    ServiceWorker/RustIntegration.cpp
     ServiceWorker/ServiceWorkerGlobalScope.cpp
-    ServiceWorker/ServiceWorkerRecord.cpp
-    ServiceWorker/ServiceWorkerRegistration.cpp
     Speech/SpeechSynthesis.cpp
     StorageAPI/StorageAreaMirrorClient.cpp
     StorageAPI/StorageKey.cpp

@@ -88,6 +88,25 @@ void WebContentClient::did_remove_blob_url_entries(Web::PageId page_id, Web::HTM
         m_session->blob_url_store->remove_entries_added_by(urls, WeakPtr<WebContentClient> { *this });
 }
 
+// The process lets go of a lookup once it has a result, so it gets one even when the page that asked has closed.
+void WebContentClient::did_request_service_worker_registration(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL client_url)
+{
+    if (auto* open_page = page(page_id)) {
+        open_page->did_request_service_worker_registration(move(environment_id), request_id, move(client_url));
+        return;
+    }
+    async_service_worker_registration_lookup_finished(request_id, {});
+}
+
+void WebContentClient::did_request_service_worker_registrations(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, u64 request_id)
+{
+    if (auto* open_page = page(page_id)) {
+        open_page->did_request_service_worker_registrations(move(environment_id), request_id);
+        return;
+    }
+    async_service_worker_registration_lookup_finished(request_id, {});
+}
+
 void WebContentClient::close_worker_agent(Web::PageId page_id, Web::HTML::WorkerAgentId agent_id, Web::HTML::WorkerAgentOwnerToken owner_token)
 {
     // NB: A page's workers are closed as its documents are destroyed, which happens after the tab's page has closed.

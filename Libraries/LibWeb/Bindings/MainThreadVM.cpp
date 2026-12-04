@@ -59,8 +59,6 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/Platform/ThreadPoolWork.h>
-#include <LibWeb/ServiceWorker/Job.h>
-#include <LibWeb/ServiceWorker/Registration.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/ExceptionOrUtils.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/KeywordSources.h>
@@ -226,8 +224,6 @@ void shut_down_agent()
     Fetch::Fetching::disarm_all_body_stream_wakes();
     FileAPI::forget_blob_url_store_of_this_agent();
     Fetch::Fetching::clear_http_memory_cache();
-    ServiceWorker::forget_job_queues_of_this_agent();
-    ServiceWorker::Registration::forget_registrations_of_this_agent();
 
     // An event that is still queued can hold roots as well, and a stopped request only lets go of its roots in one. As
     // the task queues discard everything by now, no script runs from these. What a deferred invocation of LibWeb or a

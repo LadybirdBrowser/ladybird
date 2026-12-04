@@ -187,6 +187,13 @@ class ReloadHandler(http.server.BaseHTTPRequestHandler):
             # The connection closes with the body unfinished, which fails the body.
             self.close_connection = True
             return
+        if self.path == "/network-events/service-worker.js":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
         if self.path == "/network-events/whole-body":
             body = b"BiDi whole body\n"
             self.send_response(200)
@@ -640,6 +647,35 @@ def check_network_subscription_changes(bidi, context, server):
         server.release_held_body.set()
         if sys.exc_info()[0] is None and subscription is not None:
             bidi.command("session.unsubscribe", {"subscriptions": [subscription]})
+
+
+def check_network_service_worker_script(bidi, context, server):
+    # The script of a service worker that a page registers is fetched outside the page's process, and is still
+    # reported as a request of the page's context.
+    url = f"http://127.0.0.1:{server.server_port}/network-events/service-worker.js"
+    methods = ["network.beforeRequestSent", "network.responseStarted", "network.responseCompleted"]
+    subscription = bidi.command("session.subscribe", {"events": methods, "contexts": [context]})["subscription"]
+    try:
+        registration = bidi.send(
+            "script.evaluate",
+            {
+                "target": {"context": context},
+                "expression": f"navigator.serviceWorker.register({json.dumps(url)}).then(() => 0, () => 0)",
+                "awaitPromise": True,
+            },
+        )
+        reported = [next_network_event(bidi, url, methods) for _ in methods]
+        assert [event["method"] for event in reported] == methods, reported
+        assert len({event["params"]["request"]["request"] for event in reported}) == 1, reported
+        assert all(event["params"]["context"] == context for event in reported), reported
+        headers = {
+            header["name"].lower(): header["value"]["value"] for header in reported[0]["params"]["request"]["headers"]
+        }
+        assert headers.get("service-worker") == "script", reported[0]
+        result = bidi.response(registration)
+        assert result["type"] == "success" and result["result"]["type"] == "success", result
+    finally:
+        bidi.command("session.unsubscribe", {"subscriptions": [subscription]})
 
 
 def check_network_isolated_contexts(bidi, context, server):
@@ -2014,6 +2050,8 @@ def check_network_interception(bidi, context, server, case="all"):
         check_network_authentication_gates(bidi, context, server, kinds)
     if case in ["all", "subscription-changes"]:
         check_network_subscription_changes(bidi, context, server)
+    if case in ["all", "service-worker-script"]:
+        check_network_service_worker_script(bidi, context, server)
     if case in ["all", "isolated-contexts"]:
         check_network_isolated_contexts(bidi, context, server)
     if case in ["all", "removed-intercept"]:
@@ -3239,6 +3277,7 @@ def run_test(
             webdriver, port = webdriver_helpers.launch_webdriver(
                 webdriver_binary,
                 "--headless",
+                "--expose-experimental-interfaces",
                 "--expose-internals-object",
                 f"--profile-path={profile}",
                 env={**os.environ, "XDG_DOWNLOAD_DIR": downloads},
@@ -3545,6 +3584,7 @@ if __name__ == "__main__":
             "auth-continue-response-default",
             "auth-continue-response-credentials",
             "subscription-changes",
+            "service-worker-script",
             "isolated-contexts",
             "removed-intercept",
             "terminated-while-blocked",

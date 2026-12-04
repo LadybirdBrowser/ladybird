@@ -1,0 +1,68 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+// NB: The IPC compiler cannot check that each struct here lists every field of its C++ type. A field left out
+//     here does not cross IPC.
+
+#include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
+
+// Each enum here is refused over IPC when a peer sends a value it does not declare. A message that sends one of them
+// must include ServiceWorkerTypes.h for the value to be checked.
+
+[ExistingCpp]
+enum Web::Bindings::ServiceWorkerState : u8 {
+    Parsed,
+    Installing,
+    Installed,
+    Activating,
+    Activated,
+    Redundant,
+}
+
+[ExistingCpp]
+enum Web::Bindings::ServiceWorkerUpdateViaCache : u8 {
+    Imports,
+    All,
+    None,
+}
+
+[ExistingCpp]
+enum Web::ServiceWorker::ServiceWorkerJobType : u8 {
+    Register,
+    Update,
+    Unregister,
+}
+
+[ExistingCpp]
+enum Web::ServiceWorker::ServiceWorkerJobError : u8 {
+    TypeError,
+    SecurityError,
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::ServiceWorkerDescriptor {
+    u64 id;
+    URL::URL script_url;
+    Web::ServiceWorker::ServiceWorkerState state;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::ServiceWorkerRegistrationSnapshot {
+    u64 id;
+    URL::URL scope_url;
+    Web::ServiceWorker::ServiceWorkerUpdateViaCache update_via_cache;
+    Optional<Web::ServiceWorker::ServiceWorkerDescriptor> installing_worker;
+    Optional<Web::ServiceWorker::ServiceWorkerDescriptor> waiting_worker;
+    Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_worker;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::ServiceWorkerJobRequest {
+    u64 request_id;
+    Web::ServiceWorker::ServiceWorkerJobType job_type;
+    Web::HTML::SerializedEnvironmentSettingsObject client;
+    URL::URL scope_url;
+    URL::URL script_url;
+    Web::HTML::WorkerType worker_type;
+    Web::ServiceWorker::ServiceWorkerUpdateViaCache update_via_cache;
+    bool client_has_dispatched_dom_content_loaded;
+}
