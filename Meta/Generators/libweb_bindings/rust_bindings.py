@@ -3755,7 +3755,11 @@ def check_rust_members_of_interface(interface: Interface, context: GenerationCon
             fail(member.name, "the interface is implemented in Rust as a whole")
         if interface.is_namespace:
             fail(member.name, "the interface is a namespace")
-        if "Global" in interface.extended_attributes and global_scope_event_target_flag(interface) is None:
+        if (
+            "Global" in interface.extended_attributes
+            and global_scope_event_target_flag(interface) is None
+            and not has_cpp_steps(member)
+        ):
             fail(member.name, "the Rust bindings implement no member of this global interface yet")
         if isinstance(member, Attribute) and has_default_to_json:
             fail(member.name, "the default toJSON() of the interface reads its attributes through the C++ bindings")
