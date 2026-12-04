@@ -100,7 +100,42 @@ fn compute_free_disk_space(path: &Path) -> Result<u64, Error> {
         #[allow(clippy::unnecessary_cast)]
         Ok((stats.f_bavail as u64).wrapping_mul(stats.f_frsize as u64))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetDiskFreeSpaceExW(
+                directory_name: *const u16,
+                free_bytes_available_to_caller: *mut u64,
+                total_number_of_bytes: *mut u64,
+                total_number_of_free_bytes: *mut u64,
+            ) -> i32;
+        }
+
+        let path: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        if path[..path.len() - 1].contains(&0) {
+            return Err(Error::Message("Cache directory contains an embedded NUL"));
+        }
+
+        let mut free_bytes = 0;
+        // SAFETY: The path ends in a NUL, and the call writes how much the caller may use to the place that it is
+        //         given. It leaves out the totals that it has no place for.
+        let result = unsafe {
+            GetDiskFreeSpaceExW(
+                path.as_ptr(),
+                &raw mut free_bytes,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if result == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        Ok(free_bytes)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         // FIXME: Ask the system how much space is free where the path is.
         let _ = path;
