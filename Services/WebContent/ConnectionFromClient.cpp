@@ -883,7 +883,7 @@ void ConnectionFromClient::abort_navigable_document(Web::PageId page_id, Web::HT
             return;
         // NOTE: This is not in the spec but we need to abort ongoing navigations in all descendant navigables.
         //       See https://github.com/whatwg/html/issues/9711
-        navigable->set_ongoing_navigation({});
+        navigable->stop_ongoing_navigation();
 
         // 1. Abort descendantNavigable's active document.
         // NB: With its own descendants, hosted here or elsewhere, which the requesting process could not reach.

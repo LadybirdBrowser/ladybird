@@ -194,6 +194,8 @@ public:
     Variant<Empty, Traversal, Utf16String> ongoing_navigation() const { return m_ongoing_navigation; }
     void set_ongoing_navigation(Variant<Empty, Traversal, Utf16String> ongoing_navigation);
     void set_ongoing_navigation_without_informing_navigation_api(Variant<Empty, Traversal, Utf16String> ongoing_navigation);
+    // Sets the ongoing navigation to null, and tells the UI process of a navigation ID that this stops.
+    void stop_ongoing_navigation();
     void clear_ongoing_history_traversal();
 
     void cancel_navigation_parked_for_population(Utf16String const& navigation_id);
