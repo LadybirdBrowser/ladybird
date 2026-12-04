@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<iframe></iframe>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const otherWindow = document.querySelector("iframe").contentWindow;
+        const getter = Object.getOwnPropertyDescriptor(UIEvent.prototype, "view").get;
+        const otherGetter = Object.getOwnPropertyDescriptor(otherWindow.UIEvent.prototype, "view").get;
+        println(`getter: ${getter.name} ${getter.length}`);
+
+        for (const [label, view] of [["window", window], ["iframe window", otherWindow], ["null", null]]) {
+            for (const [constructorLabel, constructor] of [["UIEvent", UIEvent], ["iframe UIEvent", otherWindow.UIEvent], ["MouseEvent", MouseEvent]]) {
+                const event = new constructor("test", { view });
+                const name = value => value === window ? "window" : value === otherWindow ? "iframe window" : String(value);
+                println(`${label} in ${constructorLabel}: ${name(event.view)}, from iframe getter ${name(otherGetter.call(event))}, same ${event.view === event.view}`);
+            }
+        }
+
+        const detached = document.createElement("iframe");
+        document.body.appendChild(detached);
+        const detachedWindow = detached.contentWindow;
+        const event = new UIEvent("test", { view: detachedWindow });
+        detached.remove();
+        println(`detached view: ${event.view === detachedWindow} ${event.view === null}`);
+
+        for (const wrongThis of [new Event("x"), {}, null]) {
+            try {
+                getter.call(wrongThis);
+                println("wrong this: no exception");
+            } catch (e) {
+                println(`wrong this: ${e.name} ${e instanceof TypeError}`);
+            }
+        }
+    });
+</script>

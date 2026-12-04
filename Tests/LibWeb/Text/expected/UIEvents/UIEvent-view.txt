@@ -1,0 +1,14 @@
+getter: get view 0
+window in UIEvent: window, from iframe getter window, same true
+window in iframe UIEvent: window, from iframe getter window, same true
+window in MouseEvent: window, from iframe getter window, same true
+iframe window in UIEvent: iframe window, from iframe getter iframe window, same true
+iframe window in iframe UIEvent: iframe window, from iframe getter iframe window, same true
+iframe window in MouseEvent: iframe window, from iframe getter iframe window, same true
+null in UIEvent: null, from iframe getter null, same true
+null in iframe UIEvent: null, from iframe getter null, same true
+null in MouseEvent: null, from iframe getter null, same true
+detached view: true false
+wrong this: TypeError true
+wrong this: TypeError true
+wrong this: TypeError true
