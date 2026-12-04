@@ -55,6 +55,7 @@ impl ServerResponse {
 /// What the server knows of one of its connections.
 #[derive(Clone, Copy, Default)]
 struct ConnectionRecord {
+    has_received_request: bool,
     /// How many connections the server had seen by the time it wrote the last piece of the response.
     connection_count_when_finished: Option<usize>,
     has_peer_closed: bool,
@@ -104,6 +105,8 @@ impl ScriptedHttpServer {
                             Ok(byte_count) => request.extend_from_slice(&buffer[..byte_count]),
                         }
                     }
+
+                    records.borrow_mut()[connection_index].has_received_request = true;
 
                     // The request head is complete. Either start answering it now, or never.
                     let respond = async {
@@ -164,6 +167,29 @@ impl ScriptedHttpServer {
     /// Waits until the server has seen as many connections as `count`.
     pub async fn wait_for_connections(&self, count: usize) {
         self.wait_until(|| self.connection_count() >= count).await;
+    }
+
+    /// How many connections the head of a request has arrived on.
+    pub fn received_request_count(&self) -> usize {
+        let connections = self.connections.borrow();
+        connections
+            .iter()
+            .filter(|connection| connection.has_received_request)
+            .count()
+    }
+
+    /// How many connections their client has closed.
+    pub fn closed_connection_count(&self) -> usize {
+        let connections = self.connections.borrow();
+        connections
+            .iter()
+            .filter(|connection| connection.has_peer_closed)
+            .count()
+    }
+
+    /// Waits until the head of a request has arrived on as many connections as `count`.
+    pub async fn wait_for_requests(&self, count: usize) {
+        self.wait_until(|| self.received_request_count() >= count).await;
     }
 
     /// Waits until the client of a connection has closed it.

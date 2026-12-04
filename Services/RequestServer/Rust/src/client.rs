@@ -14,7 +14,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use libipc_rust::transport::Transport;
-use libipc_rust::wire::{EndpointMessage, Utf16String};
+use libipc_rust::wire::{ByteString, EndpointMessage, Utf16String};
 
 use crate::aia::{add_fetched_aia_intermediates, mark_aia_url_failed};
 use crate::curl::Multi;
@@ -35,7 +35,7 @@ use libhttp_rust::header::Header;
 use libhttp_rust::proxy::Proxy;
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, Url};
-use libwebsocket_rust::{Error as WebSocketError, ReadyState};
+use libwebsocket_rust::{CloseStatusCode, Error as WebSocketError, ReadyState};
 
 pub fn post(transport: &Transport, message: impl EndpointMessage) {
     match message.encode_message() {
@@ -244,6 +244,12 @@ impl Client {
         self.post(request_client::messages::WebsocketErrored {
             websocket_id,
             message: error as i32,
+        });
+        self.post(request_client::messages::WebsocketClosed {
+            websocket_id,
+            code: CloseStatusCode::AbnormalClosure as u16,
+            reason: ByteString(Vec::new()),
+            clean: false,
         });
     }
 
