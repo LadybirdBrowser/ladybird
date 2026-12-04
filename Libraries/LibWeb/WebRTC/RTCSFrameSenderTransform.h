@@ -6,9 +6,7 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Forward.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::WebRTC {
 
@@ -18,7 +16,6 @@ class RTCSFrameSenderTransform final : public Bindings::GCAllocatedWrappable {
 
 public:
     static GC::Ref<RTCSFrameSenderTransform> create();
-    static WebIDL::ExceptionOr<GC::Ref<RTCSFrameSenderTransform>> construct_impl(Bindings::RTCSFrameSenderTransformOptions const&);
     virtual ~RTCSFrameSenderTransform() override;
 
 private:
