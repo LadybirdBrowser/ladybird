@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const attempt = (label, steps) => {
+            try {
+                println(`${label}: ${steps()}`);
+            } catch (e) {
+                println(`${label}: ${e.name} ${e.message} ${e.constructor === window[e.name]}`);
+            }
+        };
+        const proto = SVGGraphicsElement.prototype;
+        for (const name of ["requiredExtensions", "systemLanguage"]) {
+            const descriptor = Object.getOwnPropertyDescriptor(proto, name);
+            println(`${name}: ${descriptor.get.name} ${descriptor.set} ${descriptor.enumerable} ${descriptor.configurable}`);
+            for (const wrongThis of [{}, null, document.createElementNS("http://www.w3.org/2000/svg", "svg").createSVGLength()])
+                attempt(`${name} with a wrong this`, () => descriptor.get.call(wrongThis));
+            attempt(`${name} on an SVGElement that is not graphics`, () => descriptor.get.call(document.createElementNS("http://www.w3.org/2000/svg", "stop")));
+        }
+
+        const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        rect.setAttribute("requiredExtensions", "  http://a  http://b ");
+        rect.setAttribute("systemLanguage", "en, fr ,de");
+        const extensions = rect.requiredExtensions;
+        const languages = rect.systemLanguage;
+        println(`same object: ${extensions === rect.requiredExtensions} ${languages === rect.systemLanguage} ${extensions !== languages}`);
+        println(`extensions: ${extensions.length} ${[...Array(extensions.length).keys()].map(i => extensions.getItem(i)).join("|")}`);
+        println(`languages: ${languages.length} ${[...Array(languages.length).keys()].map(i => languages.getItem(i)).join("|")}`);
+        rect.setAttribute("systemLanguage", "ja");
+        println(`after setAttribute: ${languages.length} ${languages.getItem(0)}`);
+        extensions.appendItem("http://c");
+        println(`after appendItem: ${rect.getAttribute("requiredExtensions")}`);
+        languages.clear();
+        println(`after clear: ${rect.getAttribute("systemLanguage")} ${rect.hasAttribute("systemLanguage")}`);
+        const fresh = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        println(`fresh: ${fresh.requiredExtensions.length} ${fresh.systemLanguage.length}`);
+    });
+</script>

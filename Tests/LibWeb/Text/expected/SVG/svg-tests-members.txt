@@ -1,0 +1,17 @@
+requiredExtensions: get requiredExtensions undefined true true
+requiredExtensions with a wrong this: TypeError Not an object of type SVGGraphicsElement true
+requiredExtensions with a wrong this: TypeError Not an object of type SVGGraphicsElement true
+requiredExtensions with a wrong this: TypeError Not an object of type SVGGraphicsElement true
+requiredExtensions on an SVGElement that is not graphics: TypeError Not an object of type SVGGraphicsElement true
+systemLanguage: get systemLanguage undefined true true
+systemLanguage with a wrong this: TypeError Not an object of type SVGGraphicsElement true
+systemLanguage with a wrong this: TypeError Not an object of type SVGGraphicsElement true
+systemLanguage with a wrong this: TypeError Not an object of type SVGGraphicsElement true
+systemLanguage on an SVGElement that is not graphics: TypeError Not an object of type SVGGraphicsElement true
+same object: true true true
+extensions: 2 http://a|http://b
+languages: 3 en|fr|de
+after setAttribute: 1 ja
+after appendItem: http://a http://b http://c
+after clear:  true
+fresh: 0 0
