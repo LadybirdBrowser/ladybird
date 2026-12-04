@@ -2699,7 +2699,7 @@ void Application::display_update_check_result(WebView::UpdateCheckResult::Kind k
                     } });
 
     auto text = qformatted("You have Ladybird {}.", current_version);
-    if (first_is_one_of(install_method, WebView::InstallMethod::DEB, WebView::InstallMethod::RPM, WebView::InstallMethod::Flatpak)) {
+    if (first_is_one_of(install_method, WebView::InstallMethod::DEB, WebView::InstallMethod::Flatpak, WebView::InstallMethod::Pacman, WebView::InstallMethod::RPM)) {
         text = qformatted("You have Ladybird {}. Update it with your system's software updater.", current_version);
         buttons.append({ "Remind me later", PageCard::ButtonRole::Primary, {} });
 #    if defined(LADYBIRD_HAS_SPARKLE)
@@ -2732,7 +2732,7 @@ void Application::display_update_check_result(WebView::UpdateCheckResult::Kind k
 // processes that Ladybird starts from then on would be of the new version, so the user is asked to restart it.
 void Application::watch_for_replaced_installation()
 {
-    if (!first_is_one_of(WebView::describe_current_system().install_method, WebView::InstallMethod::DEB, WebView::InstallMethod::RPM))
+    if (!first_is_one_of(WebView::describe_current_system().install_method, WebView::InstallMethod::DEB, WebView::InstallMethod::Pacman, WebView::InstallMethod::RPM))
         return;
     // /proc/self/exe stays the file that this process runs, even once another one took its place at its path.
     auto running = Core::System::stat("/proc/self/exe"sv);
@@ -2748,8 +2748,8 @@ void Application::watch_for_replaced_installation()
         offer_restart_after_update();
     };
 
-    // A package manager writes the new executable under another name, and renames it over the old one. That takes a
-    // link away from the file that this process started from, which changes its metadata.
+    // A package manager either renames the new executable over the old one, or removes the old one before it writes the
+    // new one. Both take a link away from the file that this process started from, which changes its metadata.
     m_installation_watcher = watcher.release_value();
     m_installation_watcher->on_change = [notice_replacement](auto const&) { notice_replacement(); };
     if (auto result = m_installation_watcher->add_watch(m_restart_command.executable, Core::FileWatcherEvent::Type::MetadataModified); result.is_error()) {
