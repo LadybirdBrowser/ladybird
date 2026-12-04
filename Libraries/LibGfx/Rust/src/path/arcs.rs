@@ -17,10 +17,45 @@
 use super::geometry::PathGeometry;
 use crate::geometry::FloatPoint;
 use ak::math;
-use std::f64::consts::PI;
+use std::f64::consts::{FRAC_PI_4, PI};
 
 /// The largest angle of the ellipse that one conic covers.
 const LARGEST_ANGLE_OF_ONE_CONIC: f64 = 2.0 * PI / 3.0;
+
+/// The sine and the cosine of `FRAC_PI_4`, correctly rounded, as `math::sincos()` gives them.
+const SINE_OF_FRAC_PI_4: f64 = f64::from_bits(0x3FE6_A09E_667F_3BCC);
+const COSINE_OF_FRAC_PI_4: f64 = f64::from_bits(0x3FE6_A09E_667F_3BCD);
+
+/// An ellipse, as the mapping of the unit circle that scales it by the radii, turns it by the rotation and moves it
+/// to the center.
+struct Ellipse {
+    center_x: f64,
+    center_y: f64,
+    radius_x: f64,
+    radius_y: f64,
+    sin_rotation: f64,
+    cos_rotation: f64,
+}
+
+impl Ellipse {
+    fn point(&self, unit_x: f64, unit_y: f64) -> FloatPoint {
+        let x = self.radius_x * snap_to_axis(unit_x);
+        let y = self.radius_y * snap_to_axis(unit_y);
+        FloatPoint {
+            x: (self.center_x + self.cos_rotation * x - self.sin_rotation * y) as f32,
+            y: (self.center_y + self.sin_rotation * x + self.cos_rotation * y) as f32,
+        }
+    }
+}
+
+fn sine_and_cosine_of_rotation(x_axis_rotation: f32) -> (f64, f64) {
+    // OPTIMIZATION: Most arcs are of an ellipse that is not rotated, and the sine and the cosine of zero are exact.
+    if x_axis_rotation.to_bits() == 0 {
+        (0.0, 1.0)
+    } else {
+        math::sincos(f64::from(x_axis_rotation))
+    }
+}
 
 pub(super) fn append_elliptical_arc(
     geometry: &mut PathGeometry,
@@ -44,12 +79,7 @@ pub(super) fn append_elliptical_arc(
         return;
     }
 
-    // OPTIMIZATION: Most arcs are of an ellipse that is not rotated, and the sine and the cosine of zero are exact.
-    let (sin_rotation, cos_rotation) = if x_axis_rotation.to_bits() == 0 {
-        (0.0, 1.0)
-    } else {
-        math::sincos(f64::from(x_axis_rotation))
-    };
+    let (sin_rotation, cos_rotation) = sine_and_cosine_of_rotation(x_axis_rotation);
     let (start_x, start_y) = (f64::from(start.x), f64::from(start.y));
     let (end_x, end_y) = (f64::from(end.x), f64::from(end.y));
 
@@ -114,15 +144,81 @@ pub(super) fn append_elliptical_arc(
         return;
     }
 
-    let to_ellipse = |unit_x: f64, unit_y: f64| {
-        let x = radius_x * snap_to_axis(unit_x);
-        let y = radius_y * snap_to_axis(unit_y);
-        FloatPoint {
-            x: (center_x + cos_rotation * x - sin_rotation * y) as f32,
-            y: (center_y + sin_rotation * x + cos_rotation * y) as f32,
-        }
+    let ellipse = Ellipse {
+        center_x,
+        center_y,
+        radius_x,
+        radius_y,
+        sin_rotation,
+        cos_rotation,
     };
+    append_conics(geometry, &ellipse, start_on_circle, sweep_angle, end);
+}
 
+/// An arc of the ellipse with the given center, radii and rotation, from the last point of the path, which is on the
+/// ellipse, to the given end, which is where the arc gets to when it turns by the sweep angle on the unit circle that
+/// the ellipse is a mapping of. A positive angle turns from the x axis to the y axis. Unlike the endpoint form, this
+/// does not grow radii that are too small.
+pub(super) fn append_elliptical_arc_around_center(
+    geometry: &mut PathGeometry,
+    end: FloatPoint,
+    center: FloatPoint,
+    radii: (f32, f32),
+    x_axis_rotation: f32,
+    sweep_angle: f64,
+) {
+    if ![end.x, end.y, center.x, center.y, radii.0, radii.1, x_axis_rotation]
+        .iter()
+        .all(|value| value.is_finite())
+        || !sweep_angle.is_finite()
+    {
+        return;
+    }
+
+    let start = geometry.last_point();
+    let (radius_x, radius_y) = (f64::from(radii.0.abs()), f64::from(radii.1.abs()));
+    if start == end || radius_x == 0.0 || radius_y == 0.0 {
+        geometry.contour_line_to(end);
+        return;
+    }
+
+    let (sin_rotation, cos_rotation) = sine_and_cosine_of_rotation(x_axis_rotation);
+    let (center_x, center_y) = (f64::from(center.x), f64::from(center.y));
+
+    // The start point on the unit circle that the ellipse is a mapping of, which it is on but for rounding.
+    let offset_x = f64::from(start.x) - center_x;
+    let offset_y = f64::from(start.y) - center_y;
+    let start_on_circle = (
+        (cos_rotation * offset_x + sin_rotation * offset_y) / radius_x,
+        (-sin_rotation * offset_x + cos_rotation * offset_y) / radius_y,
+    );
+    let start_length = (start_on_circle.0 * start_on_circle.0 + start_on_circle.1 * start_on_circle.1).sqrt();
+    let start_on_circle = (start_on_circle.0 / start_length, start_on_circle.1 / start_length);
+    if !(start_on_circle.0.is_finite() && start_on_circle.1.is_finite()) {
+        geometry.contour_line_to(end);
+        return;
+    }
+
+    let ellipse = Ellipse {
+        center_x,
+        center_y,
+        radius_x,
+        radius_y,
+        sin_rotation,
+        cos_rotation,
+    };
+    append_conics(geometry, &ellipse, start_on_circle, sweep_angle, end);
+}
+
+/// The conics of the arc of the ellipse from the start point on its unit circle, turning by the sweep angle, to the
+/// end, which ends the last conic as it is given.
+fn append_conics(
+    geometry: &mut PathGeometry,
+    ellipse: &Ellipse,
+    start_on_circle: (f64, f64),
+    sweep_angle: f64,
+    end: FloatPoint,
+) {
     let conic_count = ((sweep_angle.abs() / LARGEST_ANGLE_OF_ONE_CONIC) - 1e-9)
         .ceil()
         .max(1.0) as usize;
@@ -130,7 +226,14 @@ pub(super) fn append_elliptical_arc(
     // NB: Each point is the one before it turned by half the angle of a conic. That takes one sine and one cosine for
     //     the whole arc. The angles of the points themselves are often whole quarter turns, where a correctly rounded
     //     sine or cosine is at its slowest.
-    let (half_angle_sine, half_angle_cosine) = math::sincos(angle_per_conic / 2.0);
+    let half_angle = angle_per_conic / 2.0;
+    // OPTIMIZATION: A half turn, as a whole ellipse is drawn in, is two conics of a quarter turn each, so their half
+    //               angle is an eighth of a turn, whose sine and cosine are known.
+    let (half_angle_sine, half_angle_cosine) = if half_angle.abs() == FRAC_PI_4 {
+        (SINE_OF_FRAC_PI_4.copysign(half_angle), COSINE_OF_FRAC_PI_4)
+    } else {
+        math::sincos(half_angle)
+    };
     let turned_by_half_angle = |(x, y): (f64, f64)| {
         (
             x * half_angle_cosine - y * half_angle_sine,
@@ -142,14 +245,14 @@ pub(super) fn append_elliptical_arc(
     for index in 0..conic_count {
         let middle_on_circle = turned_by_half_angle(from_on_circle);
         let to_on_circle = turned_by_half_angle(middle_on_circle);
-        let control = to_ellipse(
+        let control = ellipse.point(
             middle_on_circle.0 / half_angle_cosine,
             middle_on_circle.1 / half_angle_cosine,
         );
         let conic_end = if index + 1 == conic_count {
             end
         } else {
-            to_ellipse(to_on_circle.0, to_on_circle.1)
+            ellipse.point(to_on_circle.0, to_on_circle.1)
         };
         from_on_circle = to_on_circle;
         geometry.contour_conic_to(control, conic_end, weight);
@@ -166,4 +269,17 @@ fn snap_to_axis(value: f64) -> f64 {
         }
     }
     value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{COSINE_OF_FRAC_PI_4, SINE_OF_FRAC_PI_4};
+    use ak::math;
+    use std::f64::consts::FRAC_PI_4;
+
+    #[test]
+    fn the_known_sine_and_cosine_of_an_eighth_turn_are_those_of_sincos() {
+        assert_eq!(math::sincos(FRAC_PI_4), (SINE_OF_FRAC_PI_4, COSINE_OF_FRAC_PI_4));
+        assert_eq!(math::sincos(-FRAC_PI_4), (-SINE_OF_FRAC_PI_4, COSINE_OF_FRAC_PI_4));
+    }
 }
