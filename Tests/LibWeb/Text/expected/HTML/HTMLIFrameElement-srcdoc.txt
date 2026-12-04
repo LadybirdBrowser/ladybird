@@ -1,0 +1,18 @@
+initial: "" null
+attribute: "<b>attribute</b>" "<b>attribute</b>"
+string: "<i>string</i>" "<i>string</i>"
+null: "null" "null"
+undefined: "undefined" "undefined"
+object: "object" "object"
+empty: "" ""
+removed: "" null
+TrustedHTML: "[trusted]" "[trusted]"
+getter returns a string: string
+throwing toString: RangeError
+after throwing toString: "[trusted]" "[trusted]"
+descriptor: function function true true
+names: get srcdoc set srcdoc 0 1
+get: TypeError
+set: TypeError
+set without argument: no exception
+after set without argument: "undefined" "undefined"
