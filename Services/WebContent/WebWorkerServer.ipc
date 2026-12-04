@@ -3,6 +3,7 @@
 #include <LibIPC/File.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/ContentSecurityPolicy/RemoteViolationDirective.h>
 #include <LibWebCommon/HTML/BroadcastChannelMessage.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
@@ -40,6 +41,8 @@ endpoint WebWorkerServer {
     close_worker() =|
 
     broadcast_channel_message(Web::HTML::BroadcastChannelMessage message) =|
+
+    report_violation_of_environment(Web::HTML::EnvironmentId environment_id, u64 policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective directive, URL::URL resource) =|
 
     compositor_process_reconnected(u64 compositor_generation) =|
 

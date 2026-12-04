@@ -16,6 +16,7 @@ enum class RemoteViolationDirective : u8 {
     ObjectSrc,
     FormAction,
     ConnectSrc,
+    WorkerSrc,
 };
 
 }
