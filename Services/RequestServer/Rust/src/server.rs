@@ -425,6 +425,9 @@ impl Server {
                     Ok(pair) => pair,
                     Err(error) => {
                         ak::warnln!("RequestServer: Failed to create client socket: {error}");
+                        // NB: The UI process waits for an answer, and there is no handle to answer with. Closing the
+                        //     connection is what ends its wait.
+                        self.control.close();
                         return;
                     }
                 };
