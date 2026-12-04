@@ -43,28 +43,33 @@ GC::Ptr<Bindings::Wrappable> PictureInPictureWindow::relevant_global_impl() cons
     return m_video->document().window();
 }
 
-// https://w3c.github.io/picture-in-picture/#dom-pictureinpicturewindow-width
-WebIDL::Long PictureInPictureWindow::width() const
-{
-    // The width attribute MUST return the width in CSS pixels of the Picture-in-Picture window associated with
-    // pictureInPictureElement if the state is opened. Otherwise, it MUST return 0.
-    return is_open() ? m_size.width() : 0;
-}
-
-// https://w3c.github.io/picture-in-picture/#dom-pictureinpicturewindow-height
-WebIDL::Long PictureInPictureWindow::height() const
-{
-    // The height attribute MUST return the height in CSS pixels of the Picture-in-Picture window associated with
-    // pictureInPictureElement if the state is opened. Otherwise, it MUST return 0.
-    return is_open() ? m_size.height() : 0;
-}
-
 // https://w3c.github.io/picture-in-picture/#close-window-algorithm
 void PictureInPictureWindow::close()
 {
     // When the close window algorithm with an instance of PictureInPictureWindow is invoked, its state is set to
     // closed.
     m_state = State::Closed;
+}
+
+// The state and the size of a Picture-in-Picture window, as Bindings/Rust/src/picture_in_picture/picture_in_picture_window.rs
+// reads them.
+struct PictureInPictureWindowSize {
+    bool is_open;
+    i32 width;
+    i32 height;
+};
+static_assert(sizeof(PictureInPictureWindowSize) == 12);
+static_assert(offsetof(PictureInPictureWindowSize, width) == 4);
+static_assert(offsetof(PictureInPictureWindowSize, height) == 8);
+
+extern "C" {
+
+WEB_API PictureInPictureWindowSize web_picture_in_picture_window_size(PictureInPictureWindow const*);
+
+PictureInPictureWindowSize web_picture_in_picture_window_size(PictureInPictureWindow const* window)
+{
+    return { window->is_open(), window->size().width(), window->size().height() };
+}
 }
 
 }

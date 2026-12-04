@@ -26,10 +26,8 @@ public:
     HTML::HTMLVideoElement& video() const { return m_video; }
     HTML::LocalTraversableNavigable& traversable() const { return m_traversable; }
 
-    WebIDL::Long width() const;
-    WebIDL::Long height() const;
-
     bool is_open() const { return m_state == State::Opened; }
+    Gfx::IntSize size() const { return m_size; }
     void set_size(Gfx::IntSize size) { m_size = size; }
     void close();
 
