@@ -18,8 +18,11 @@ use crate::bindings::callback::CallbackFunction;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FromJs;
 use crate::bindings::conversions::{to_dom_string, to_usv_string};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, cell_into_abi, create_dictionary_object, wrap};
+use crate::bindings::services::web_bindings_a_require_trusted_types_for_directive_was_made;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::dom::element::relevant_global_object_of_node_document;
 use crate::html::sanitizer::SetHTMLUnsafeOptions;
 use crate::html::sanitizer_configuration::{
     SanitizerConfiguration, SanitizerInput, SanitizerInputKind, get_a_sanitizer_from_sanitizer_input, input_from_abi,
@@ -666,6 +669,32 @@ pub(crate) fn process_value_with_a_default_policy(
 
     //  6. Return a new instance of an interface with a type name trustedTypeName, with its associated data value set to dataString.
     Ok(Some(TrustedType::create(vm, trusted_type_name, data_string)))
+}
+
+/// The result of calling Get Trusted Type compliant string with expectedType, this's relevant global object, input,
+/// sink, and script.
+/// https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-string-algorithm
+pub(crate) fn get_trusted_type_compliant_string_for_script(
+    this: &DomNode,
+    cx: &CallContext,
+    expected_type: TrustedTypeName,
+    input: TrustedTypeOrString,
+    sink: &str,
+) -> WebIdlResult<Utf16String> {
+    // OPTIMIZATION: Where no require-trusted-types-for directive was ever made, no sink requires Trusted Types, and the
+    //               algorithm returns stringified input.
+    // SAFETY: The service only reads a flag.
+    if !unsafe { web_bindings_a_require_trusted_types_for_directive_was_made() } {
+        return Ok(input.stringified());
+    }
+    get_trusted_type_compliant_string(
+        cx.vm(),
+        expected_type,
+        relevant_global_object_of_node_document(this),
+        &input,
+        &Utf16String::from_utf8(sink),
+        &Utf16String::from_utf8(SCRIPT_SINK_GROUP),
+    )
 }
 
 // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-string-algorithm

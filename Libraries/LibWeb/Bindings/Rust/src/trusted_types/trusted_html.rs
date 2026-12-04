@@ -14,12 +14,22 @@ use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::trusted_types::trusted_type_policy::{TrustedType, TrustedTypeOrString};
 
 /// (TrustedHTML or DOMString), which the IDL of several interfaces names without a typedef.
 #[derive(Clone, Trace)]
 pub(crate) enum TrustedHTMLOrDOMString {
     TrustedHTML(Ref<TrustedHTML>),
     DOMString(Utf16String),
+}
+
+impl From<TrustedHTMLOrDOMString> for TrustedTypeOrString {
+    fn from(value: TrustedHTMLOrDOMString) -> Self {
+        match value {
+            TrustedHTMLOrDOMString::TrustedHTML(value) => Self::TrustedType(TrustedType::TrustedHTML(value)),
+            TrustedHTMLOrDOMString::DOMString(value) => Self::String(value),
+        }
+    }
 }
 
 impl TrustedHTMLOrDOMString {

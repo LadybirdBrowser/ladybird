@@ -13,18 +13,12 @@ use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::services::{
-    web_bindings_a_require_trusted_types_for_directive_was_made,
-    web_bindings_encoding_parse_and_serialize_url_relative_to_node_document,
-};
+use crate::bindings::services::web_bindings_encoding_parse_and_serialize_url_relative_to_node_document;
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::dom::element::relevant_global_object_of_node_document;
 use crate::html::html_element::get_the_text;
 use crate::trusted_types::trusted_script::TrustedScriptOrDOMString;
 use crate::trusted_types::trusted_script_url::TrustedScriptURLOrUSVString;
-use crate::trusted_types::trusted_type_policy::{
-    SCRIPT_SINK_GROUP, TrustedTypeName, TrustedTypeOrString, get_trusted_type_compliant_string,
-};
+use crate::trusted_types::trusted_type_policy::{TrustedTypeName, get_trusted_type_compliant_string_for_script};
 
 /// The setters of HTMLScriptElement that set the script text, which C++ keeps, as
 /// web_html_script_element_set_script_text() takes them.
@@ -50,32 +44,6 @@ fn async_name() -> Utf16String {
 
 fn src_attribute() -> ReflectedAttribute {
     ReflectedAttribute::short("src").expect("src is a short string")
-}
-
-/// The result of calling Get Trusted Type compliant string with expectedType, this's relevant global object, input,
-/// sink, and script.
-/// https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-string-algorithm
-fn get_trusted_type_compliant_string_for_script(
-    this: &DomNode,
-    cx: &CallContext,
-    expected_type: TrustedTypeName,
-    input: TrustedTypeOrString,
-    sink: &str,
-) -> WebIdlResult<Utf16String> {
-    // OPTIMIZATION: Where no require-trusted-types-for directive was ever made, no sink requires Trusted Types, and the
-    //               algorithm returns stringified input.
-    // SAFETY: The service only reads a flag.
-    if !unsafe { web_bindings_a_require_trusted_types_for_directive_was_made() } {
-        return Ok(input.stringified());
-    }
-    get_trusted_type_compliant_string(
-        cx.vm(),
-        expected_type,
-        relevant_global_object_of_node_document(this),
-        &input,
-        &Utf16String::from_utf8(sink),
-        &Utf16String::from_utf8(SCRIPT_SINK_GROUP),
-    )
 }
 
 /// Sets the script text of this to `value`, the steps that follow getting the Trusted Type compliant string in the
