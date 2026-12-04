@@ -11,7 +11,7 @@ use core::cell::Cell;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::typed_om::serialize_a_number;
 
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::element::CppElement;
 
@@ -378,10 +378,4 @@ pub(crate) fn create_detached(vm: &Vm) -> Ref<SVGAngle> {
         source: Source::Detached(Cell::new(AngleValue::default())),
         read_only: false,
     })
-}
-
-/// The valueAsString of the SVGAngle that `angle` is, with a reference of its own.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_angle_value_as_string(angle: &InterfaceCell) -> usize {
-    serialize(angle.implementation::<SVGAngle>().internal_value()).into_raw()
 }

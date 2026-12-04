@@ -67,18 +67,4 @@ GC::Ref<SVGAnimatedAngle> SVGMarkerElement::orient_angle()
     return *m_orient_angle;
 }
 
-// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__setOrientToAuto
-void SVGMarkerElement::set_orient_to_auto()
-{
-    // When setOrientToAuto() is called, the ‘orient’ attribute is simply set to 'auto'.
-    set_attribute_value(AttributeNames::orient, "auto"_utf16);
-}
-
-// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__setOrientToAngle
-void SVGMarkerElement::set_orient_to_angle(GC::Ref<SVGAngle> angle)
-{
-    // When setOrientToAngle(angle) is called, the ‘orient’ attribute is reserialized using angle as the value.
-    set_attribute_value(AttributeNames::orient, angle->value_as_string());
-}
-
 }

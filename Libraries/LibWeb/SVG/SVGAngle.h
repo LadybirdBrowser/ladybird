@@ -27,8 +27,6 @@ public:
     };
 
     static Optional<Value> parse(Utf16View);
-
-    Utf16String value_as_string() const;
 };
 
 }

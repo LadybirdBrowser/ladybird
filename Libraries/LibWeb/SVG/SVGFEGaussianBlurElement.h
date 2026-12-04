@@ -30,8 +30,6 @@ public:
     GC::Ref<SVGAnimatedNumber> std_deviation_y();
     GC::Ref<SVGAnimatedEnumeration> edge_mode();
 
-    void set_std_deviation(float std_deviation_x, float std_deviation_y);
-
 private:
     explicit SVGFEGaussianBlurElement(DOM::RustMadePrefix);
     virtual void visit_edges(Cell::Visitor&) override;
