@@ -9,7 +9,7 @@
 
 use core::ffi::{c_int, c_long};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::CString;
 use std::net::IpAddr;
 use std::rc::{Rc, Weak};
@@ -92,28 +92,40 @@ impl Options {
     }
 }
 
-enum Event {
-    Control(ReceivedMessage),
-    ControlClosed,
-    Client(i32, ReceivedMessage),
-    ClientClosed(i32),
+/// The messages that arrived at a transport, in the order that they arrived in across all transports.
+struct Arrival {
+    /// The client whose transport it is, or none for that of the UI process.
+    client_id: Option<i32>,
+    message_count: usize,
+    /// Whether nothing comes after these messages.
+    is_over: bool,
 }
 
-/// Waits for the messages of a transport on a thread of its own, and hands them to the thread of the service.
-fn read_messages(
-    transport: Arc<Transport>,
-    events: UnboundedSender<Event>,
-    received: impl Fn(ReceivedMessage) -> Event + Send + 'static,
-    closed: impl FnOnce() -> Event + Send + 'static,
-) {
-    std::thread::spawn(move || {
-        while let Some(message) = transport.receive() {
-            if events.send(received(message)).is_err() {
-                return;
-            }
+/// Has the thread of the service hear of what arrives at a transport.
+// NB: A client is handed from one client to another with messages on three transports, and the service has to act on
+//     them in the order that they were sent in: a request is adopted before the client that had it lets go of it.
+fn listen_for_arrivals(transport: &Transport, arrivals: UnboundedSender<Arrival>, client_id: Option<i32>) {
+    transport.set_arrival_listener(Box::new(move |message_count, is_over| {
+        let _ = arrivals.send(Arrival {
+            client_id,
+            message_count,
+            is_over,
+        });
+    }));
+}
+
+/// The messages that were taken from a transport, and that the service has not heard the arrival of yet.
+#[derive(Default)]
+struct TakenMessages(VecDeque<ReceivedMessage>);
+
+impl TakenMessages {
+    /// The next message of the transport, which has arrived.
+    fn next(&mut self, transport: &Transport) -> Option<ReceivedMessage> {
+        if self.0.is_empty() {
+            self.0.extend(transport.take_incoming().0);
         }
-        let _ = events.send(closed());
-    });
+        self.0.pop_front()
+    }
 }
 
 /// Decodes a message on the thread of the service. A transport that sent a malformed message is closed, and what
@@ -156,7 +168,7 @@ pub enum Transfer {
 pub struct Server {
     control: Arc<Transport>,
     is_control_open: Cell<bool>,
-    events: UnboundedSender<Event>,
+    arrivals: UnboundedSender<Arrival>,
     pub options: Options,
     this: Weak<Server>,
 
@@ -469,12 +481,7 @@ impl Server {
                     self.resolver_for(is_private),
                     self.this.clone(),
                 );
-                read_messages(
-                    client.transport.clone(),
-                    self.events.clone(),
-                    move |message| Event::Client(client_id, message),
-                    move || Event::ClientClosed(client_id),
-                );
+                listen_for_arrivals(&client.transport, self.arrivals.clone(), Some(client_id));
                 self.clients.borrow_mut().insert(client_id, client);
 
                 self.post_to_control(ConnectNewClientResponse {
@@ -1437,9 +1444,9 @@ pub async fn run(control: Transport, options: Options) {
     // NB: A message with a transport handle in it carries attachments, so this is far from what a transport refuses.
     const _: () = assert!(MAX_MESSAGE_ATTACHMENT_COUNT > 2);
 
-    let (events, mut received_events) = unbounded_channel();
+    let (arrivals, mut received_arrivals) = unbounded_channel();
     let control = Arc::new(control);
-    read_messages(control.clone(), events.clone(), Event::Control, || Event::ControlClosed);
+    listen_for_arrivals(&control, arrivals.clone(), None);
 
     let mut dns_settings = DnsSettings::default();
     if options.is_test_mode {
@@ -1449,7 +1456,7 @@ pub async fn run(control: Transport, options: Options) {
     let server = Rc::new_cyclic(|this| Server {
         control,
         is_control_open: Cell::new(true),
-        events,
+        arrivals,
         options,
         this: this.clone(),
         process_top_level_site: RefCell::default(),
@@ -1510,37 +1517,58 @@ pub async fn run(control: Transport, options: Options) {
 
     let mut asked_to_quit = std::pin::pin!(wait_until_asked_to_quit());
 
+    let mut taken_messages: HashMap<Option<i32>, TakenMessages> = HashMap::new();
+
     // NB: The service outlives the UI process's connection to it for as long as it has clients.
     while server.is_control_open.get() || !server.clients.borrow().is_empty() {
-        let event = tokio::select! {
-            event = received_events.recv() => event,
+        let arrival = tokio::select! {
+            arrival = received_arrivals.recv() => arrival,
             () = &mut asked_to_quit => None,
         };
-        let Some(event) = event else {
+        let Some(arrival) = arrival else {
             break;
         };
-        match event {
-            Event::Control(message) => {
+
+        let Some(client_id) = arrival.client_id else {
+            for _ in 0..arrival.message_count {
+                let Some(message) = taken_messages.entry(None).or_default().next(&server.control) else {
+                    break;
+                };
                 if let Some(message) = decode_message(&server.control, message, request_server_control::Message::decode)
                 {
                     server.handle_control_message(message);
                 }
             }
-            Event::ControlClosed => {
+            if arrival.is_over {
+                taken_messages.remove(&None);
                 server.is_control_open.set(false);
                 server.set_performance_monitor_enabled(false);
                 // No answer comes for a lookup that is still waiting on the UI process.
                 server.system_resolutions.borrow_mut().clear();
             }
-            Event::Client(client_id, message) => {
-                let client = server.clients.borrow().get(&client_id).cloned();
-                if let Some(client) = client
-                    && let Some(message) = decode_message(&client.transport, message, request_server::Message::decode)
-                {
-                    server.handle_client_message(client, message);
-                }
+            continue;
+        };
+
+        for _ in 0..arrival.message_count {
+            // NB: Handling a message may disconnect the client that sent it, and what it sent after that is dropped.
+            let client = server.clients.borrow().get(&client_id).cloned();
+            let Some(client) = client else {
+                break;
+            };
+            let Some(message) = taken_messages
+                .entry(Some(client_id))
+                .or_default()
+                .next(&client.transport)
+            else {
+                break;
+            };
+            if let Some(message) = decode_message(&client.transport, message, request_server::Message::decode) {
+                server.handle_client_message(client, message);
             }
-            Event::ClientClosed(client_id) => server.client_disconnected(client_id),
+        }
+        if arrival.is_over {
+            taken_messages.remove(&Some(client_id));
+            server.client_disconnected(client_id);
         }
     }
 }
