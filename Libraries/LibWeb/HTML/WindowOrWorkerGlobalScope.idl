@@ -26,8 +26,8 @@ interface mixin WindowOrWorkerGlobalScope {
     [ImplementedIn=Rust] undefined queueMicrotask(VoidFunction callback);
 
     // ImageBitmap
-    [CreatesPromise] Promise<ImageBitmap> createImageBitmap(ImageBitmapSource image, optional ImageBitmapOptions options = {});
-    [CreatesPromise] Promise<ImageBitmap> createImageBitmap(ImageBitmapSource image, long sx, long sy, long sw, long sh, optional ImageBitmapOptions options = {});
+    [CreatesPromise, RustBindings] Promise<ImageBitmap> createImageBitmap(ImageBitmapSource image, optional ImageBitmapOptions options = {});
+    [CreatesPromise, RustBindings] Promise<ImageBitmap> createImageBitmap(ImageBitmapSource image, long sx, long sy, long sw, long sh, optional ImageBitmapOptions options = {});
 
     // structured cloning
     [ImplementedIn=Rust] any structuredClone(any value, optional StructuredSerializeOptions options = {});
