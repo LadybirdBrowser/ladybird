@@ -34,6 +34,8 @@ public:
         m_leading_discard = other.m_leading_discard;
         m_trailing_discard = other.m_trailing_discard;
         m_maximum_scene_luminance = other.m_maximum_scene_luminance;
+        if (!other.m_alpha_data.is_empty())
+            m_alpha_data = MUST(other.m_alpha_data.clone());
     }
 
     CodedFrame(CodedFrame&&) = default;
@@ -80,6 +82,14 @@ public:
         return {};
     }
     void set_maximum_scene_luminance(Optional<float> luminance) { m_maximum_scene_luminance = luminance.value_or(0); }
+    // The alpha of the frame's picture, coded as a separate frame that the container carries beside this one.
+    Optional<ReadonlyBytes> alpha_data() const LIFETIME_BOUND
+    {
+        if (m_alpha_data.is_empty())
+            return {};
+        return m_alpha_data.span();
+    }
+    void set_alpha_data(FixedArray<u8> alpha_data) { m_alpha_data = move(alpha_data); }
     bool is_keyframe() const { return has_flag(m_flags, FrameFlags::Keyframe); }
     ReadonlyBytes data() const LIFETIME_BOUND { return m_data.span(); }
     Optional<ReadonlyBytes> new_codec_configuration() const LIFETIME_BOUND
@@ -115,6 +125,7 @@ private:
     AK::Duration m_trailing_discard;
     FixedArray<u8> m_data;
     FixedArray<u8> m_new_codec_configuration;
+    FixedArray<u8> m_alpha_data;
 };
 
 }
