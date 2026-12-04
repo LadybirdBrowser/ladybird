@@ -200,6 +200,11 @@ impl Path {
         &mut self.geometry
     }
 
+    /// Empties the path, which stays ready to be built again.
+    pub fn clear(&mut self) {
+        self.geometry_mut().clear();
+    }
+
     #[inline]
     pub fn identity(&self) -> u64 {
         // The counter is LibGfx's: this crate is compiled into more than one library, and a counter

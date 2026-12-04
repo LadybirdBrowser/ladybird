@@ -89,7 +89,8 @@ impl<K: CanvasKind> RenderingContext2D<K> {
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-fill
     pub(crate) fn fill(&self, _: &mut CallContext, fill_rule: CanvasFillRule) -> WebIdlResult<()> {
-        let path = self.path().clone();
+        // NB: The draw reads the current default path where it is: nothing it does changes the path.
+        let path = self.path();
         self.fill_internal(&path, fill_rule.into());
         Ok(())
     }
@@ -107,7 +108,8 @@ impl<K: CanvasKind> RenderingContext2D<K> {
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-stroke
     pub(crate) fn stroke(&self, _: &mut CallContext) -> WebIdlResult<()> {
-        let path = self.path().clone();
+        // NB: The draw reads the current default path where it is: nothing it does changes the path.
+        let path = self.path();
         self.stroke_internal(&path);
         Ok(())
     }
@@ -120,7 +122,8 @@ impl<K: CanvasKind> RenderingContext2D<K> {
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-clip
     pub(crate) fn clip(&self, _: &mut CallContext, fill_rule: CanvasFillRule) -> WebIdlResult<()> {
-        let path = self.path().clone();
+        // NB: The draw reads the current default path where it is: nothing it does changes the path.
+        let path = self.path();
         self.clip_internal(&path, fill_rule.into());
         Ok(())
     }
