@@ -9,11 +9,9 @@
 #include <LibGC/Heap.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/ArrayBuffer.h>
-#include <LibJS/Runtime/PrimitiveString.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibJS/Runtime/TypedArray.h>
 #include <LibJS/Runtime/VM.h>
-#include <LibTextCodec/Decoder.h>
 #include <LibWeb/Bindings/RustSerialization.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -21,9 +19,7 @@
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/Streams/ReadableStream.h>
-#include <LibWeb/Streams/ReadableStreamDefaultReader.h>
 #include <LibWeb/WebIDL/ExceptionOrUtils.h>
-#include <LibWeb/WebIDL/Promise.h>
 
 namespace Web::FileAPI {
 
@@ -62,9 +58,6 @@ bool web_blob_is_file(void* blob);
 // Called by Bindings/Rust/src/file_api/blob.rs.
 void web_blob_bytes_destroy(BlobBytes*);
 void* web_blob_get_stream(void* realm, ReadonlyBytes);
-WebIDL::Promise* web_blob_text(void* realm, ReadonlyBytes);
-WebIDL::Promise* web_blob_array_buffer(void* realm, ReadonlyBytes);
-WebIDL::Promise* web_blob_bytes(void* realm, ReadonlyBytes);
 }
 
 GC::Ref<Blob> Blob::create(ByteBuffer bytes, Utf16String type)
@@ -183,69 +176,11 @@ GC::Ref<Streams::ReadableStream> Blob::get_stream(JS::Realm& realm) const
     return FileAPI::get_stream(realm, raw_bytes());
 }
 
-static GC::Ref<WebIDL::Promise> read_all_blob_bytes(JS::Realm& realm, ReadonlyBytes blob_bytes)
-{
-    auto stream = get_stream(realm, blob_bytes);
-    auto reader_or_exception = stream->get_a_reader();
-    if (reader_or_exception.is_exception())
-        return WebIDL::create_rejected_promise_from_exception(realm, reader_or_exception.release_error());
-    return reader_or_exception.release_value()->read_all_bytes_deprecated();
-}
-
 // https://w3c.github.io/FileAPI/#dom-blob-stream
 void* web_blob_get_stream(void* realm, ReadonlyBytes blob_bytes)
 {
     // The stream() method, when invoked, must return the result of calling get stream on this.
     return get_stream(*static_cast<JS::Realm*>(realm), blob_bytes).ptr();
-}
-
-// https://w3c.github.io/FileAPI/#dom-blob-text
-WebIDL::Promise* web_blob_text(void* realm, ReadonlyBytes blob_bytes)
-{
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-
-    auto promise = read_all_blob_bytes(js_realm, blob_bytes);
-    promise = WebIDL::upon_fulfillment(*promise, GC::create_function(GC::Heap::the(), GC::captures(js_realm), [](auto& js_realm, JS::Value first_argument) -> WebIDL::ExceptionOr<JS::Value> {
-        JS::VM& vm = js_realm.vm();
-        auto const& object = first_argument.as_object();
-        VERIFY(is<JS::ArrayBuffer>(object));
-        auto const& array_buffer = static_cast<JS::ArrayBuffer const&>(object);
-
-        auto text = TRY_OR_THROW_OOM(vm, TextCodec::utf8_decode_to_utf16(ReadonlyBytes { array_buffer.data_at(0), array_buffer.byte_length() }));
-        return JS::PrimitiveString::create(vm, move(text));
-    }));
-    return promise.ptr();
-}
-
-// https://w3c.github.io/FileAPI/#dom-blob-arraybuffer
-WebIDL::Promise* web_blob_array_buffer(void* realm, ReadonlyBytes blob_bytes)
-{
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-
-    auto promise = read_all_blob_bytes(js_realm, blob_bytes);
-    promise = WebIDL::upon_fulfillment(*promise, GC::create_function(GC::Heap::the(), GC::captures(js_realm), [](auto& js_realm, JS::Value first_argument) -> WebIDL::ExceptionOr<JS::Value> {
-        auto const& object = first_argument.as_object();
-        VERIFY(is<JS::ArrayBuffer>(object));
-        auto const& array_buffer = static_cast<JS::ArrayBuffer const&>(object);
-
-        return JS::ArrayBuffer::create(js_realm, MUST(ByteBuffer::copy(ReadonlyBytes { array_buffer.data_at(0), array_buffer.byte_length() })));
-    }));
-    return promise.ptr();
-}
-
-// https://w3c.github.io/FileAPI/#dom-blob-bytes
-WebIDL::Promise* web_blob_bytes(void* realm, ReadonlyBytes blob_bytes)
-{
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-
-    auto promise = read_all_blob_bytes(js_realm, blob_bytes);
-    promise = WebIDL::upon_fulfillment(*promise, GC::create_function(GC::Heap::the(), GC::captures(js_realm), [](auto& js_realm, JS::Value first_argument) -> WebIDL::ExceptionOr<JS::Value> {
-        auto& object = first_argument.as_object();
-        VERIFY(is<JS::ArrayBuffer>(object));
-        auto& array_buffer = static_cast<JS::ArrayBuffer&>(object);
-        return JS::Uint8Array::create(js_realm, array_buffer.byte_length(), array_buffer);
-    }));
-    return promise.ptr();
 }
 
 void web_blob_bytes_destroy(BlobBytes* bytes)

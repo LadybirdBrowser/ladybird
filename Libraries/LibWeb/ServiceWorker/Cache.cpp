@@ -45,7 +45,6 @@ bool web_service_worker_request_urls_equal(Request* query, Request* cached, bool
 bool web_service_worker_request_header_values_match(Request*, Request* query, ReadonlyBytes name);
 void web_service_worker_request_opt_out_of_service_workers_if_needed(Request*);
 bool web_service_worker_response_for_each_vary_header(ResponseView*, void* context, bool (*callback)(void*, ReadonlyBytes field_value));
-WebIDL::Promise* web_service_worker_read_all_bytes(Streams::ReadableStreamDefaultReader*);
 Fetch::Infrastructure::FetchController* web_service_worker_fetch(void* realm, Request*, void* fetch);
 }
 
@@ -97,11 +96,6 @@ bool web_service_worker_response_for_each_vary_header(ResponseView* response, vo
         return IterationDecision::Break;
     });
     return completed;
-}
-
-WebIDL::Promise* web_service_worker_read_all_bytes(Streams::ReadableStreamDefaultReader* reader)
-{
-    return reader->read_all_bytes_deprecated().ptr();
 }
 
 // Fetches the request, and hands the response to processResponse of the fetch, a cell of the Rust caller.
