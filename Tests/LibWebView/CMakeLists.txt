@@ -145,7 +145,7 @@ if (APPLE)
 endif()
 
 if (LINUX)
-    list(APPEND TEST_SOURCES TestAudioDaemonSocket.cpp TestCameraDaemonSocket.cpp TestGeolocationProviderPortal.cpp)
+    list(APPEND TEST_SOURCES TestAudioDaemonSocket.cpp TestCameraDaemonSocket.cpp TestDesktopPortals.cpp)
 endif()
 
 if (WIN32)

@@ -148,10 +148,11 @@ endif()
 
 if (LINUX OR CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     # Web notifications reach the desktop's notification daemon over the session bus, and a sandboxed browser's
-    # positions come from the location portal over it. On Linux, the passkeys of the browser reach the keyring of the
-    # user over it too, and a passkey ceremony with a phone reaches the Bluetooth daemon over the system bus.
+    # positions and external URLs go through the desktop portals on it. On Linux, the passkeys of the browser reach the
+    # keyring of the user over it too, and a passkey ceremony with a phone reaches the Bluetooth daemon over the system
+    # bus.
     pkg_check_modules(DBUS REQUIRED IMPORTED_TARGET dbus-1)
-    list(APPEND SOURCES DBusEventLoopConnection.cpp GeolocationProviderPortal.cpp NotificationBackendFreedesktop.cpp)
+    list(APPEND SOURCES DBusEventLoopConnection.cpp DesktopPortal.cpp GeolocationProviderPortal.cpp NotificationBackendFreedesktop.cpp)
 endif()
 
 set(GENERATED_SOURCES ${CURRENT_LIB_GENERATED})

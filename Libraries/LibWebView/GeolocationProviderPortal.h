@@ -25,6 +25,7 @@ struct DBusMessage;
 namespace WebView {
 
 class DBusEventLoopConnection;
+struct PortalOwnerChange;
 
 class WEBVIEW_API GeolocationProviderPortal final
     : public Core::GeolocationProvider
@@ -70,7 +71,7 @@ private:
     void did_respond_to_start(DBusMessage&);
     void did_update_location(DBusMessage&);
     void did_close_session_from_portal();
-    void did_change_portal_owner(DBusMessage&);
+    void did_change_portal_owner(PortalOwnerChange const&);
     void restart_session_for_watchers();
     void retry_later_for_watchers();
     void deliver(Core::GeolocationCoordinates const&);
