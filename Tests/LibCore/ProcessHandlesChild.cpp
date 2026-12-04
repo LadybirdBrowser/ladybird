@@ -59,9 +59,9 @@ static ErrorOr<void> echo_input()
     }
 }
 
-static ErrorOr<void> write_to_standard_stream(int fd, StringView text)
+static ErrorOr<void> write_to_standard_stream(ErrorOr<NonnullOwnPtr<Core::File>> standard_stream, StringView text)
 {
-    auto stream = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::Write, Core::File::ShouldCloseFileDescriptor::No));
+    auto stream = TRY(move(standard_stream));
     TRY(stream->write_until_depleted(text.bytes()));
     return {};
 }
@@ -152,9 +152,9 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         } else if (command == "echo-input"sv) {
             add_outcome(echo_input());
         } else if (command == "write-output"sv) {
-            add_outcome(write_to_standard_stream(STDOUT_FILENO, next_argument()));
+            add_outcome(write_to_standard_stream(Core::File::standard_output(), next_argument()));
         } else if (command == "write-error"sv) {
-            add_outcome(write_to_standard_stream(STDERR_FILENO, next_argument()));
+            add_outcome(write_to_standard_stream(Core::File::standard_error(), next_argument()));
         } else if (command == "describe-standard-streams"sv) {
 #if defined(AK_OS_WINDOWS)
             add_word(describe_standard_stream(STD_INPUT_HANDLE));

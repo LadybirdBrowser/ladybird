@@ -486,18 +486,18 @@ ErrorOr<Handle> open_socket_poller()
     return Handle::adopt(poller, Handle::IO::Overlapped);
 }
 
-ErrorOr<bool> isatty(int handle)
+ErrorOr<bool> isatty(Handle const& handle)
 {
     // GetFileType() cannot answer this: it reports FILE_TYPE_CHAR for every character device, including NUL.
     // Only real consoles have a console mode.
     DWORD mode = 0;
-    return GetConsoleMode(to_handle(handle), &mode) != 0;
+    return GetConsoleMode(handle.native(), &mode) != 0;
 }
 
-ErrorOr<TerminalSize> terminal_size(int fd)
+ErrorOr<TerminalSize> terminal_size(Handle const& handle)
 {
     CONSOLE_SCREEN_BUFFER_INFO info {};
-    if (!GetConsoleScreenBufferInfo(to_handle(fd), &info))
+    if (!GetConsoleScreenBufferInfo(handle.native(), &info))
         return Error::from_windows_error();
     return TerminalSize {
         static_cast<size_t>(info.srWindow.Right - info.srWindow.Left + 1),
@@ -505,12 +505,12 @@ ErrorOr<TerminalSize> terminal_size(int fd)
     };
 }
 
-ErrorOr<void> enable_ansi_escape_sequence_processing(int fd)
+ErrorOr<void> enable_ansi_escape_sequence_processing(Handle const& handle)
 {
     DWORD mode = 0;
-    if (!GetConsoleMode(to_handle(fd), &mode))
+    if (!GetConsoleMode(handle.native(), &mode))
         return Error::from_windows_error();
-    if (!SetConsoleMode(to_handle(fd), mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING))
+    if (!SetConsoleMode(handle.native(), mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING))
         return Error::from_windows_error();
     return {};
 }

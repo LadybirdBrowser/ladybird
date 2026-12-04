@@ -12,6 +12,8 @@
 #    include <unistd.h>
 #else
 #    include <AK/Windows.h>
+#    include <io.h>
+#    include <stdio.h>
 #endif
 
 namespace Core {
@@ -71,13 +73,39 @@ int File::fd() const
 #endif
 }
 
+#if defined(AK_OS_WINDOWS)
+static ErrorOr<NonnullOwnPtr<File>> adopt_standard_stream(FILE* stream, File::OpenMode mode)
+{
+    auto handle = _get_osfhandle(_fileno(stream));
+    if (handle < 0)
+        return Error::from_errno(EBADF);
+    return File::adopt_handle(Handle::adopt(reinterpret_cast<HANDLE>(handle)), mode, File::ShouldCloseFileDescriptor::No);
+}
+#endif
+
 ErrorOr<NonnullOwnPtr<File>> File::standard_input()
 {
+#if defined(AK_OS_WINDOWS)
+    return adopt_standard_stream(stdin, OpenMode::Read);
+#else
     return File::adopt_fd(STDIN_FILENO, OpenMode::Read, ShouldCloseFileDescriptor::No);
+#endif
 }
 ErrorOr<NonnullOwnPtr<File>> File::standard_output()
 {
+#if defined(AK_OS_WINDOWS)
+    return adopt_standard_stream(stdout, OpenMode::Write);
+#else
     return File::adopt_fd(STDOUT_FILENO, OpenMode::Write, ShouldCloseFileDescriptor::No);
+#endif
+}
+ErrorOr<NonnullOwnPtr<File>> File::standard_error()
+{
+#if defined(AK_OS_WINDOWS)
+    return adopt_standard_stream(stderr, OpenMode::Write);
+#else
+    return File::adopt_fd(STDERR_FILENO, OpenMode::Write, ShouldCloseFileDescriptor::No);
+#endif
 }
 ErrorOr<ByteBuffer> File::read_until_eof(size_t block_size)
 {

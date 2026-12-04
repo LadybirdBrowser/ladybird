@@ -70,8 +70,14 @@ private:
         Optional<int> original_fd;
     };
 
+    enum class TeeStream : u8 {
+        StandardOutput,
+        StandardError,
+    };
+
     ViewOutputCapture* output_capture_for_view(TestWebView const&);
-    void log_helper_message(HelperOutputSource, int tee_fd, StringView);
+    void tee(TeeStream, StringView);
+    void log_helper_message(HelperOutputSource, TeeStream, StringView);
     void restore_stderr();
     void setup_output_capture_for_helper_process(WebView::Process&);
     void setup_output_capture_for_view(TestWebView&, ViewOutputCapture&);

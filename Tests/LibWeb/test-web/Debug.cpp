@@ -16,6 +16,11 @@
 
 namespace TestWeb {
 
+static bool is_terminal(ErrorOr<NonnullOwnPtr<Core::File>> const& stream)
+{
+    return !stream.is_error() && Core::System::isatty(stream.value()->handle()).value_or(false);
+}
+
 static void maybe_attach_lldb_to_process(pid_t pid)
 {
     if (pid <= 0)
@@ -70,8 +75,8 @@ static void maybe_attach_gdb_to_process(pid_t pid)
 void maybe_attach_on_fail_fast_timeout(pid_t pid)
 {
     if (pid <= 0
-        || !Core::System::isatty(STDIN_FILENO).value_or(false)
-        || !Core::System::isatty(STDOUT_FILENO).value_or(false))
+        || !is_terminal(Core::File::standard_input())
+        || !is_terminal(Core::File::standard_output()))
         return;
 
     outln("Fail-fast timeout in WebContent pid {}.", pid);

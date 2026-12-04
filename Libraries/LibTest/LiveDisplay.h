@@ -13,6 +13,7 @@
 #include <AK/StringBuilder.h>
 #include <AK/StringView.h>
 #include <AK/Types.h>
+#include <LibCore/File.h>
 #include <LibCore/System.h>
 
 #include <fcntl.h>
@@ -26,25 +27,34 @@
 
 namespace Test {
 
-// Returns the given stdio stream's fd in the form Core::System expects. (The CRT's fileno() namespace differs
-// from the native handle namespace on Windows, so fileno() alone is not usable with Core::System there.)
-inline int system_fd_for_stream(FILE* stream)
+// Returns a File that borrows the handle behind the given stdio stream, in the form Core::System expects. (The CRT's
+// fileno() namespace differs from the native handle namespace on Windows, so fileno() alone is not usable with
+// Core::System there.)
+inline ErrorOr<NonnullOwnPtr<Core::File>> system_file_for_stream(FILE* stream)
 {
 #if defined(AK_OS_WINDOWS)
-    return to_fd(reinterpret_cast<void*>(_get_osfhandle(fileno(stream))));
+    auto native_handle = _get_osfhandle(fileno(stream));
+    if (native_handle < 0)
+        return Error::from_errno(EBADF);
+    auto handle = Core::Handle::adopt(reinterpret_cast<void*>(native_handle));
 #else
-    return fileno(stream);
+    auto handle = Core::Handle::adopt(fileno(stream));
 #endif
+    return Core::File::adopt_handle(move(handle), Core::File::OpenMode::Write, Core::File::ShouldCloseFileDescriptor::No);
 }
 
 inline bool stdout_is_tty()
 {
-    return Core::System::isatty(system_fd_for_stream(stdout)).value_or(false);
+    auto file = Core::File::standard_output();
+    return !file.is_error() && Core::System::isatty(file.value()->handle()).value_or(false);
 }
 
-inline size_t query_terminal_width(int fd, size_t fallback = 80)
+inline size_t query_terminal_width(FILE* stream, size_t fallback = 80)
 {
-    if (auto size = Core::System::terminal_size(fd); !size.is_error() && size.value().columns > 0)
+    auto file = system_file_for_stream(stream);
+    if (file.is_error())
+        return fallback;
+    if (auto size = Core::System::terminal_size(file.value()->handle()); !size.is_error() && size.value().columns > 0)
         return size.value().columns;
     return fallback;
 }
@@ -216,7 +226,8 @@ public:
             m_output = stdout;
         }
 
-        (void)Core::System::enable_ansi_escape_sequence_processing(system_fd_for_stream(m_output));
+        if (auto output = system_file_for_stream(m_output); !output.is_error())
+            (void)Core::System::enable_ansi_escape_sequence_processing(output.value()->handle());
         refresh_terminal_width();
 
         for (size_t i = 0; i < m_reserved_lines; ++i)
@@ -268,7 +279,7 @@ public:
 
     void refresh_terminal_width()
     {
-        m_terminal_width = query_terminal_width(system_fd_for_stream(m_output ? m_output : stdout));
+        m_terminal_width = query_terminal_width(m_output ? m_output : stdout);
     }
 
     // Erase the reserved display area, leaving the cursor at the top of it.
