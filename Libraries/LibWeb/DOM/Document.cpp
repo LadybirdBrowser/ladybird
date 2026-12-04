@@ -2430,11 +2430,14 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
     // Read before anything below writes the render state, while the main thread knows it from the round.
     bool const collects_boxes_with_auto_content_visibility = layout_tree_changed == LayoutTreeChanged::Yes
         && Layout::RustFFI::render_state_may_have_auto_content_visibility(layout_node_arena().host(), &read);
-    Layout::RustFFI::render_state_invalidate_searchable_text(layout_node_arena().host());
     // A committed layout may be stale relative to style changes made while its frame was in flight. This callback
     // reconciles caches against that committed tree, so use the node from the read rather than asking whether it is
     // the latest tree for the document.
-    if (auto* viewport = unsafe_layout_node(read))
+    // OPTIMIZATION: The node is read before the write below, as a read behind a write waits for the render state to
+    //               take the write in.
+    auto* viewport = unsafe_layout_node(read);
+    Layout::RustFFI::render_state_invalidate_searchable_text(layout_node_arena().host());
+    if (viewport)
         viewport->invalidate_searchable_text_cache();
 
     set_needs_to_record_display_list();
