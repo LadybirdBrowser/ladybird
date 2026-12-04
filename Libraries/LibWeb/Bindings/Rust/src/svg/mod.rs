@@ -21,6 +21,7 @@ pub(crate) mod svg_animated_rect;
 pub(crate) mod svg_animated_string;
 pub(crate) mod svg_animated_transform_list;
 pub(crate) mod svg_element;
+pub(crate) mod svg_graphics_element;
 pub(crate) mod svg_length;
 pub(crate) mod svg_length_list;
 pub(crate) mod svg_list;
