@@ -7,6 +7,7 @@
 #include <LibGfx/Direct3DContext.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibMediaCodecs/Direct3D12/D3D12VideoDevice.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegD3D12VAVideoDecoder.h>
 #include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.h>
 
 #include "HardwareDecodeTestHarness.h"
@@ -34,6 +35,13 @@ bool create_process_device()
     return true;
 }
 
+Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_d3d12va_decoder(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data)
+{
+    if (!create_process_device())
+        return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "No Direct3D 12 device can decode video"sv);
+    return Media::FFmpeg::FFmpegD3D12VAVideoDecoder::try_create(codec_id, codec_initialization_data);
+}
+
 Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_media_foundation_decoder(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data)
 {
     if (!create_process_device())
@@ -45,6 +53,16 @@ Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_media_foundatio
     return NonnullOwnPtr<Media::VideoDecoder> { move(decoder) };
 }
 
+}
+
+TEST_CASE(vp9_frames_are_shared)
+{
+    expect_every_frame_exported("D3D12VA"sv, "./vp9_in_webm.webm"sv, Media::CodecID::VP9, create_d3d12va_decoder, 8, DXGI_FORMAT_NV12);
+}
+
+TEST_CASE(av1_frames_are_shared)
+{
+    expect_every_frame_exported("D3D12VA"sv, "./av1_in_webm.webm"sv, Media::CodecID::AV1, create_d3d12va_decoder, 8, DXGI_FORMAT_NV12);
 }
 
 TEST_CASE(h264_frames_are_shared)
@@ -103,6 +121,11 @@ TEST_CASE(h265_10_bit_frames_are_shared)
     expect_every_frame_exported("Media Foundation"sv, "./hevc_10bit.mp4"sv, Media::CodecID::H265, create_media_foundation_decoder, 10, DXGI_FORMAT_P010);
 }
 
+TEST_CASE(vp9_keyframe_size_change_continues_in_a_new_codec_context)
+{
+    expect_every_frame_across_a_size_change("D3D12VA"sv, "./vp9_resize.webm"sv, Media::CodecID::VP9, create_d3d12va_decoder, 2, { 320, 240 }, { 640, 480 });
+}
+
 TEST_CASE(h264_size_change_keeps_reordered_frames)
 {
     expect_every_frame_across_a_size_change("Media Foundation"sv, "./h264_keyframe_resize.mkv"sv, Media::CodecID::H264, create_media_foundation_decoder, 20, { 320, 240 }, { 160, 120 });
@@ -111,6 +134,23 @@ TEST_CASE(h264_size_change_keeps_reordered_frames)
 TEST_CASE(h265_size_change_keeps_reordered_frames)
 {
     expect_every_frame_across_a_size_change("Media Foundation"sv, "./h265_keyframe_resize.mkv"sv, Media::CodecID::H265, create_media_foundation_decoder, 20, { 320, 240 }, { 256, 160 });
+}
+
+TEST_CASE(vp9_inter_frame_size_change_needs_another_decoder)
+{
+    expect_an_inter_frame_size_change_to_need_another_decoder("D3D12VA"sv, create_d3d12va_decoder);
+}
+
+// A quality switch can start a sequence with larger frames, which FFmpeg does not renegotiate while the pixel format stays
+// the same.
+TEST_CASE(av1_sequence_with_larger_frames_continues_in_a_new_codec_context)
+{
+    expect_every_frame_across_a_size_change("D3D12VA"sv, "./av1_sequence_size_increase.webm"sv, Media::CodecID::AV1, create_d3d12va_decoder, 12, { 320, 240 }, { 640, 480 });
+}
+
+TEST_CASE(frames_carry_the_high_dynamic_range_metadata_in_their_bitstream)
+{
+    expect_the_high_dynamic_range_metadata_in_the_bitstream("D3D12VA"sv, create_d3d12va_decoder);
 }
 
 // The HEVC decoder decodes small pictures in software, and handing those out as textures leaves the device removed, so a
