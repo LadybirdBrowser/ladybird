@@ -16,6 +16,8 @@ use libjs_rust::api::{
     Vm,
 };
 
+use crate::bindings::CallContext;
+use crate::bindings::conversions::ToJs;
 use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
 
 unsafe extern "C" {
@@ -193,12 +195,23 @@ impl CallbackFunction {
     }
 
     pub(crate) fn callback_realm(&self) -> Gc<Realm> {
+        self.callback_object().shape().realm()
+    }
+
+    /// The callback function object, https://webidl.spec.whatwg.org/#dfn-callback-function
+    pub(crate) fn callback_object(&self) -> Gc<Object> {
         // SAFETY: The slot keeps the callback alive, and LibWeb returns its live callback function object.
         let callback = unsafe { web_bindings_callback_function_callback(self.0.0.as_ptr()) };
         // SAFETY: The callback function object is live.
-        let callback: Gc<Object> =
-            unsafe { Gc::from_non_null(NonNull::new(callback.cast()).expect("a callback has a function object")) };
-        callback.shape().realm()
+        unsafe { Gc::from_non_null(NonNull::new(callback.cast()).expect("a callback has a function object")) }
+    }
+}
+
+/// https://webidl.spec.whatwg.org/#js-callback-function
+impl ToJs for CallbackFunction {
+    fn to_js(self, _: &CallContext) -> ThrowCompletionOr<Value> {
+        // The result of converting an IDL callback function type value to a JS value is the callback function object.
+        Ok(Value::from_object(self.callback_object()))
     }
 }
 

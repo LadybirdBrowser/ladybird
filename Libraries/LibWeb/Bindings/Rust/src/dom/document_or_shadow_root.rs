@@ -18,6 +18,7 @@ use crate::bindings::dom_node::{DomNode, wrapped_cpp_object};
 use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::style_sheet_list::StyleSheetList;
+use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::custom_state_set::CustomStateSet;
 
 /// The elements of a node that web_dom_node_element() reads.
@@ -123,8 +124,14 @@ pub(crate) fn node_collection(
 }
 
 /// https://dom.spec.whatwg.org/#dom-documentorshadowroot-customelementregistry
-pub(crate) fn custom_element_registry(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
-    Ok(node_object(this, cx, NodeObject::CustomElementRegistry))
+pub(crate) fn custom_element_registry(
+    this: &DomNode,
+    _: &mut CallContext,
+) -> WebIdlResult<Option<Ref<CustomElementRegistry>>> {
+    // SAFETY: The node is a live document, shadow root or element.
+    let registry = unsafe { web_dom_node_object(this.as_ptr(), NodeObject::CustomElementRegistry) };
+    // SAFETY: LibWeb returns the cell of a live CustomElementRegistry, or null.
+    Ok((!registry.is_null()).then(|| unsafe { cell_from_abi(registry) }))
 }
 
 /// https://drafts.csswg.org/cssom/#dom-documentorshadowroot-stylesheets

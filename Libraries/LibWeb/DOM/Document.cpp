@@ -10544,7 +10544,9 @@ GC::Ptr<HTML::CustomElementRegistry> Document::effective_global_custom_element_r
 
     // 1. If document’s custom element registry is a global custom element registry, then return document’s custom
     //    element registry.
-    if (HTML::is_a_global_custom_element_registry(custom_element_registry()))
+    // OPTIMIZATION: Whether the registry is a global custom element registry is kept when it is set, so that this does
+    //               not ask the registry each time an element looks its registry up.
+    if (m_document_core.custom_element_registry_is_global)
         return custom_element_registry();
 
     // 2. Return null.

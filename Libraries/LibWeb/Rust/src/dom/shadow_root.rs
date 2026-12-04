@@ -41,22 +41,26 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// https://html.spec.whatwg.org/multipage/custom-elements.html#valid-custom-element-name
 pub(super) fn is_valid_custom_element_name(name: &FlyStringField) -> bool {
+    is_valid_custom_element_name_units(name.units())
+}
+
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#valid-custom-element-name
+pub fn is_valid_custom_element_name_units(name: Utf16StringUnits<'_>) -> bool {
     // OPTIMIZATION: A valid custom element name must contain a hyphen. Check this first so ordinary built-in element
     //               names do not need the more expensive element local name validation below.
-    if !units_contain_ascii(name.units(), b'-') {
+    if !units_contain_ascii(name, b'-') {
         return false;
     }
 
     // A string name is a valid custom element name if all of the following are true:
     // - name is a valid element local name;
-    if !is_valid_element_local_name(name.units()) {
+    if !is_valid_element_local_name(name) {
         return false;
     }
 
     // - name's 0th code point is an ASCII lower alpha;
-    let first = match name.units() {
+    let first = match name {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.first().copied().map(u16::from),
         Utf16StringUnits::Utf16(units) => units.first().copied(),
     };
@@ -66,7 +70,7 @@ pub(super) fn is_valid_custom_element_name(name: &FlyStringField) -> bool {
 
     // - name does not contain any ASCII upper alphas;
     // - name contains a U+002D (-); and
-    if units_contain_ascii_uppercase(name.units()) {
+    if units_contain_ascii_uppercase(name) {
         return false;
     }
 
@@ -90,7 +94,7 @@ pub(super) fn is_valid_custom_element_name(name: &FlyStringField) -> bool {
         "missing-glyph",
     ]
     .iter()
-    .any(|reserved| units_equal_ascii(name.units(), reserved))
+    .any(|reserved| units_equal_ascii(name, reserved))
 }
 
 /// https://dom.spec.whatwg.org/#valid-shadow-host-name

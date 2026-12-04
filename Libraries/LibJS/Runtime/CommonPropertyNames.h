@@ -124,7 +124,6 @@ namespace JS {
     P(dir)                                   \
     P(direction)                             \
     P(dirxml)                                \
-    P(disabledFeatures)                      \
     P(disambiguation)                        \
     P(disposeAsync)                          \
     P(disposed)                              \
@@ -173,7 +172,6 @@ namespace JS {
     P(fontcolor)                             \
     P(fontsize)                              \
     P(forEach)                               \
-    P(formAssociated)                        \
     P(format)                                \
     P(formatMatcher)                         \
     P(formatRange)                           \
@@ -376,7 +374,6 @@ namespace JS {
     P(Number)                                \
     P(numberingSystem)                       \
     P(numeric)                               \
-    P(observedAttributes)                    \
     P(of)                                    \
     P(offset)                                \
     P(offsetNanoseconds)                     \

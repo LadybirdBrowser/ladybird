@@ -28,7 +28,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{
     DomNode, dom_exception, hook_exception, validate_and_extract_exception, wrap_wrappable,
 };
-use crate::bindings::interface::{Interface, Ref, cell_from_abi};
+use crate::bindings::interface::{Interface, Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
@@ -44,6 +44,7 @@ use crate::dom::dom_token_list::DOMTokenList;
 use crate::dom::shadow_root::{ShadowRootMode, SlotAssignmentMode};
 use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::dom_rect_list::DOMRectList;
+use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::trusted_types::require_trusted_types_for_directive::does_sink_require_trusted_types;
 use crate::trusted_types::trusted_html::TrustedHTML;
 use crate::trusted_types::trusted_script::TrustedScript;
@@ -662,7 +663,7 @@ pub(crate) fn current_css_zoom(this: &DomNode, _: &mut CallContext) -> WebIdlRes
 /// https://dom.spec.whatwg.org/#dictdef-shadowrootinit
 pub(crate) struct ShadowRootInit {
     pub(crate) clonable: bool,
-    pub(crate) custom_element_registry: Option<Option<CppInterface>>,
+    pub(crate) custom_element_registry: Option<Option<Ref<CustomElementRegistry>>>,
     pub(crate) delegates_focus: bool,
     pub(crate) mode: ShadowRootMode,
     pub(crate) serializable: bool,
@@ -815,9 +816,7 @@ pub(crate) fn attach_shadow(this: &DomNode, _: &mut CallContext, init: ShadowRoo
             init.clonable,
             init.serializable,
             registry.is_some(),
-            registry
-                .flatten()
-                .map_or(core::ptr::null_mut(), |registry| registry.wrapper().as_ptr().cast()),
+            registry.flatten().map_or(core::ptr::null_mut(), cell_into_abi),
             &raw mut shadow_root,
         )
     }

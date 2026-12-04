@@ -42,6 +42,7 @@ use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
+use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::navigable::CppNavigable;
 use crate::html::visibility_state::VisibilityState;
 use crate::navigation_timing::performance_navigation_timing::PerformanceNavigationTiming;
@@ -917,7 +918,7 @@ pub(crate) use crate::html::visibility_state::VisibilityState as DocumentVisibil
 
 /// https://dom.spec.whatwg.org/#dictdef-elementcreationoptions
 pub(crate) struct ElementCreationOptions {
-    pub(crate) custom_element_registry: Option<Option<CppInterface>>,
+    pub(crate) custom_element_registry: Option<Option<Ref<CustomElementRegistry>>>,
     pub(crate) is: Option<Utf16String>,
 }
 
@@ -929,7 +930,7 @@ pub(crate) enum DOMStringOrElementCreationOptions {
 
 /// https://dom.spec.whatwg.org/#dictdef-importnodeoptions
 pub(crate) struct ImportNodeOptions {
-    pub(crate) custom_element_registry: Option<CppInterface>,
+    pub(crate) custom_element_registry: Option<Ref<CustomElementRegistry>>,
     pub(crate) self_only: bool,
 }
 
@@ -949,8 +950,8 @@ fn document_ptr(this: &DomNode) -> *mut c_void {
     this.as_ptr()
 }
 
-fn wrapper_pointer(interface: Option<CppInterface>) -> *mut c_void {
-    interface.map_or(core::ptr::null_mut(), |interface| interface.wrapper().as_ptr().cast())
+fn registry_pointer(registry: Option<Ref<CustomElementRegistry>>) -> *mut c_void {
+    registry.map_or(core::ptr::null_mut(), cell_into_abi)
 }
 
 /// The object of the document, which LibWeb keeps or makes, as its wrapper in the realm of the call.
@@ -1104,7 +1105,7 @@ fn create_an_element(
             is.is_some(),
             is.map_or(0, Utf16String::raw_identity),
             registry.is_some(),
-            wrapper_pointer(registry.flatten()),
+            registry_pointer(registry.flatten()),
             &raw mut element,
         )
     }
@@ -1152,7 +1153,7 @@ pub(crate) fn import_node(
             document_ptr(this),
             node.as_ptr(),
             self_only,
-            wrapper_pointer(registry),
+            registry_pointer(registry),
             &raw mut imported_node,
         )
     }

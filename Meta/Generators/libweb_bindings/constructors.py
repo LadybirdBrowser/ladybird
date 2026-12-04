@@ -220,7 +220,8 @@ def write_html_constructor_steps(
     }}
 
     // 9. If definition's construction stack is empty:
-    if (definition->construction_stack().is_empty()) {{
+    auto last_entry = definition->last_entry_in_construction_stack();
+    if (last_entry.is_empty_stack) {{
         // 1. Let element be the result of internally creating a new object implementing the interface to which the active function object corresponds, given the current Realm Record and NewTarget.
         // 2. Set element's node document to the current global object's associated Document.
         // 3. Set element's namespace to the HTML namespace.
@@ -263,21 +264,23 @@ def write_html_constructor_steps(
     VERIFY(prototype.is_object());
 
     // 12. Let element be the last entry in definition's construction stack.
-    auto& element = definition->construction_stack().last();
+    // NB: The prototype steps above can run script, which can change the stack.
+    last_entry = definition->last_entry_in_construction_stack();
+    VERIFY(!last_entry.is_empty_stack);
 
     // 13. If element is an already constructed marker, then throw a TypeError.
-    if (element.has<HTML::AlreadyConstructedCustomElementMarker>())
+    if (!last_entry.element)
         return vm.throw_completion<JS::TypeError>("Custom element has already been constructed"_utf16);
 
     // 14. Perform ? element.[[SetPrototypeOf]](prototype).
-    auto actual_element = element.get<GC::Ref<DOM::Element>>();
+    GC::Ref<DOM::Element> actual_element = *last_entry.element;
     auto wrapper = wrap(host_defined_wrapper_world(realm), realm, actual_element);
     remember_custom_element_definition_prototype(*definition, prototype.as_object());
     TRY(wrapper->internal_set_prototype_of(&prototype.as_object()));
     TRY(set_prototype_of_cached_main_world_wrapper(actual_element, prototype.as_object()));
 
     // 15. Replace the last entry in definition's construction stack with an already constructed marker.
-    definition->construction_stack().last() = HTML::AlreadyConstructedCustomElementMarker {{}};
+    definition->replace_last_entry_in_construction_stack_with_already_constructed_marker();
 
     // 16. Return element.
     return *wrapper;
