@@ -18,11 +18,11 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::interface::{Ref, Wrappable, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap};
+use crate::bindings::interface::{Ref, Wrappable, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{
     TaskSource, WebIdlPromise, create_promise, create_resolved_promise, deferred_invoke, exception_value,
-    get_promise_for_wait_for_all, promise_from_abi, queue_a_task, react_to_promise, reject_promise,
-    reject_promise_with_exception, resolve_promise,
+    get_promise_for_wait_for_all, queue_a_task, react_to_promise, reject_promise, reject_promise_with_exception,
+    resolve_promise,
 };
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
@@ -33,6 +33,7 @@ use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::request::{Request, RequestInfo, RequestInit};
 use crate::fetch::response::Response;
 use crate::streams::readable_stream::{ReadableStream, is_readable_stream_locked};
+use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
 
 unsafe extern "C" {
     fn web_service_worker_request_method_is_get(request: *mut c_void) -> bool;
@@ -49,7 +50,6 @@ unsafe extern "C" {
         context: *mut c_void,
         callback: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>) -> bool,
     ) -> bool;
-    fn web_service_worker_read_all_bytes(reader: *mut c_void) -> *mut c_void;
     fn web_service_worker_fetch(realm: *mut c_void, request: *mut c_void, fetch: *mut c_void) -> *mut c_void;
 }
 
@@ -755,8 +755,7 @@ impl Cache {
                 let reader = ReadableStream::get_a_reader(stream, vm).must();
 
                 // 3. Set bodyReadPromise to the result of reading all bytes from reader.
-                // SAFETY: The reader is live, and LibWeb returns a live promise.
-                unsafe { promise_from_abi(web_service_worker_read_all_bytes(cell_into_abi(reader))) }
+                ReadableStreamDefaultReader::read_all_bytes_deprecated(vm, reader)
             }
         };
 

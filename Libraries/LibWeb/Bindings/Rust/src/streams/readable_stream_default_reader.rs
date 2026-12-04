@@ -11,14 +11,15 @@ use std::collections::VecDeque;
 use core::cell::Cell;
 
 use libjs_rust::api::{
-    DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Realm, Trace, TypedArrayBase,
-    TypedArrayKind, Value, Vm,
+    ArrayBuffer, ArrayBufferShared, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec,
+    Realm, Trace, TypedArrayBase, TypedArrayKind, Value, Vm,
 };
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{
-    WebIdlPromise, create_promise, create_rejected_promise_from_exception, exception_value,
+    WebIdlPromise, create_promise, create_rejected_promise_from_exception, exception_value, reject_promise,
+    resolve_promise,
 };
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::fetch::body::FullyReadSteps;
@@ -193,6 +194,43 @@ impl ReadableStreamDefaultReader {
     }
 }
 
+impl ReadableStreamDefaultReader {
+    /// Reads all bytes from the reader, and returns a promise in the realm of its closed promise that is fulfilled
+    /// with an ArrayBuffer of the bytes or rejected with the error.
+    // FIXME: This function is a promise-based wrapper around "read all bytes". The spec changed this function to not
+    //        use promises in https://github.com/whatwg/streams/commit/f894acdd417926a2121710803cef593e15127964 -
+    //        however, it seems that the FileAPI blob specification has not been updated to match, see:
+    //        https://github.com/w3c/FileAPI/issues/187.
+    pub(crate) fn read_all_bytes_deprecated(vm: &Vm, reader: Ref<Self>) -> WebIdlPromise {
+        let realm = reader.generic.closed_promise_realm();
+        let promise = create_promise(vm, realm);
+        Self::read_all_bytes(
+            vm,
+            reader,
+            ReadAllBytesSteps::IntoPromise(ReadAllBytesIntoPromise { realm, promise }),
+        );
+        promise
+    }
+}
+
+/// The successSteps and the failureSteps of reading all bytes into a promise.
+#[derive(Trace)]
+pub(crate) struct ReadAllBytesIntoPromise {
+    realm: Gc<Realm>,
+    promise: WebIdlPromise,
+}
+
+impl ReadAllBytesIntoPromise {
+    fn success_steps(&self, vm: &Vm, bytes: Vec<u8>) {
+        let buffer = ArrayBuffer::create_from_bytes(vm, self.realm, &bytes, ArrayBufferShared::No);
+        resolve_promise(vm, self.promise, Value::from_object(buffer));
+    }
+
+    fn failure_steps(&self, vm: &Vm, error: Value) {
+        reject_promise(vm, self.promise, error);
+    }
+}
+
 /// The successSteps and the failureSteps of reading all bytes, which C++ or Rust gives.
 #[derive(Trace)]
 pub(crate) enum ReadAllBytesSteps {
@@ -202,6 +240,8 @@ pub(crate) enum ReadAllBytesSteps {
     },
     /// The steps of fully reading a Fetch body.
     FullyRead(FullyReadSteps),
+    /// The steps of reading all bytes into a promise.
+    IntoPromise(ReadAllBytesIntoPromise),
 }
 
 impl ReadAllBytesSteps {
@@ -210,6 +250,7 @@ impl ReadAllBytesSteps {
         match self {
             Self::Cpp { success_steps, .. } => success_steps.call(&bytes),
             Self::FullyRead(steps) => steps.success_steps(vm, bytes),
+            Self::IntoPromise(steps) => steps.success_steps(vm, bytes),
         }
     }
 
@@ -218,6 +259,7 @@ impl ReadAllBytesSteps {
         match self {
             Self::Cpp { failure_steps, .. } => failure_steps.call(error),
             Self::FullyRead(steps) => steps.failure_steps(vm, error),
+            Self::IntoPromise(steps) => steps.failure_steps(vm, error),
         }
     }
 }

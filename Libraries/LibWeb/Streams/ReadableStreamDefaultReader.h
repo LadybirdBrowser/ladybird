@@ -49,11 +49,6 @@ public:
     // https://streams.spec.whatwg.org/#readablestreamdefaultreader-read-all-bytes
     void read_all_bytes(GC::Ref<SuccessSteps>, GC::Ref<FailureSteps>);
 
-    // FIXME: This function is a promise-based wrapper around "read all bytes". The spec changed this function to not use promises
-    //        in https://github.com/whatwg/streams/commit/f894acdd417926a2121710803cef593e15127964 - however, it seems that the
-    //        FileAPI blob specification has not been updated to match, see: https://github.com/w3c/FileAPI/issues/187.
-    GC::Ref<WebIDL::Promise> read_all_bytes_deprecated();
-
     // https://streams.spec.whatwg.org/#generic-reader-cancel
     GC::Ref<WebIDL::Promise> cancel(JS::Value reason);
 

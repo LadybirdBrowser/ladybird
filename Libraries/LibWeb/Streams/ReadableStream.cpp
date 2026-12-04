@@ -201,29 +201,6 @@ void ReadableStreamDefaultReader::read_all_bytes(GC::Ref<SuccessSteps> success_s
     web_rust_readable_stream_default_reader_read_all_bytes(vm_abi(), this, success_steps.ptr(), failure_steps.ptr());
 }
 
-// FIXME: This function is a promise-based wrapper around "read all bytes". The spec changed this function to not use promises
-//        in https://github.com/whatwg/streams/commit/f894acdd417926a2121710803cef593e15127964 - however, it seems that the
-//        FileAPI blob specification has not been updated to match, see: https://github.com/w3c/FileAPI/issues/187.
-GC::Ref<WebIDL::Promise> ReadableStreamDefaultReader::read_all_bytes_deprecated()
-{
-    auto& realm = closed_promise_realm();
-
-    auto promise = WebIDL::create_promise(realm);
-
-    auto success_steps = GC::create_function(GC::Heap::the(), GC::captures(promise, realm), [](auto& promise, auto& realm, ByteBuffer bytes) {
-        auto buffer = JS::ArrayBuffer::create(realm, move(bytes));
-        WebIDL::resolve_promise(promise, buffer);
-    });
-
-    auto failure_steps = GC::create_function(GC::Heap::the(), GC::captures(promise), [](auto& promise, JS::Value error) {
-        WebIDL::reject_promise(promise, error);
-    });
-
-    read_all_bytes(success_steps, failure_steps);
-
-    return promise;
-}
-
 GC::Ref<WebIDL::Promise> ReadableStreamDefaultReader::cancel(JS::Value reason)
 {
     return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_default_reader_cancel(vm_abi(), this, JS::HostABI::value_to_abi(reason))) };

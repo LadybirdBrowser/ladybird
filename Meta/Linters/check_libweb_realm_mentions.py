@@ -79,7 +79,7 @@ ALLOWED_REALM_MENTIONS = {
         "each in its stream's realm; Body.textStream() creates its empty stream or streaming decoder in the receiver's "
         "realm; the Rust XMLHttpRequest extracts bodies and aborts fetch controllers in its relevant realm",
     ),
-    "FileAPI": (2, 9, "Blob glue still creates streams and buffers in selected realms"),
+    "FileAPI": (2, 5, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (
         69,
         177,

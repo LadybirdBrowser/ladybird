@@ -12,23 +12,41 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 
 use ak::{Utf16String, Utf16StringUnits};
-use libjs_rust::api::{MarkedVec, ThrowCompletionOr, Trace, Value};
+use encoding_rs::UTF_8;
+use libjs_rust::api::{
+    ArrayBuffer, ArrayBufferShared, Gc, MarkedVec, Object, PrimitiveString, Realm, ThrowCompletionOr, Trace,
+    TypedArrayKind, Value, create_typed_array_on_buffer,
+};
 
 use super::file::File;
 use crate::bindings::conversions::{BufferSource, ToJs, UsvString};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_if_abi, cell_into_abi};
-use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
+use crate::bindings::promise::{
+    ReactionSteps, WebIdlPromise, create_rejected_promise_from_exception, upon_fulfillment,
+};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::encoding::text_decoder_stream::TextDecoderStream;
 use crate::streams::readable_stream::ReadableStream;
+use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
+
+/// The result of get stream on a blob of the bytes in the realm, https://w3c.github.io/FileAPI/#blob-get-stream
+fn web_blob_get_stream_of(realm: Gc<Realm>, bytes: &[u8]) -> Ref<ReadableStream> {
+    // SAFETY: The realm is live, LibWeb copies the bytes, and it returns a new ReadableStream.
+    unsafe { cell_from_abi(web_blob_get_stream(realm.as_ptr().cast(), ak::Span::new(bytes))) }
+}
+
+/// The ArrayBuffer that reading all bytes fulfills its promise with.
+fn array_buffer_of(value: Value) -> Gc<ArrayBuffer> {
+    value
+        .as_object()
+        .downcast::<ArrayBuffer>()
+        .expect("reading all bytes fulfills its promise with an ArrayBuffer")
+}
 
 unsafe extern "C" {
     fn web_blob_bytes_destroy(owner: *mut c_void);
     fn web_blob_get_stream(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
-    fn web_blob_text(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
-    fn web_blob_array_buffer(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
-    fn web_blob_bytes(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
 }
 
 /// The enumeration EndingType of FileAPI/Blob.idl.
@@ -496,33 +514,40 @@ impl Blob {
 
     // https://w3c.github.io/FileAPI/#dom-blob-stream
     pub(crate) fn stream(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ReadableStream>> {
-        // SAFETY: The realm is live, LibWeb copies the bytes, and it returns a new ReadableStream.
-        unsafe {
-            let stream = web_blob_get_stream(cx.realm().as_ptr().cast(), ak::Span::new(&self.raw_bytes()));
-            Ok(cell_from_abi(stream))
-        }
+        // The stream() method, when invoked, must return the result of calling get stream on this.
+        Ok(web_blob_get_stream_of(cx.realm(), &self.raw_bytes()))
     }
 
     // https://w3c.github.io/FileAPI/#dom-blob-text
     pub(crate) fn text(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
-        // SAFETY: The realm is live, LibWeb copies the bytes, and it returns a new promise.
-        Ok(unsafe {
-            promise_from_abi(web_blob_text(
-                cx.realm().as_ptr().cast(),
-                ak::Span::new(&self.raw_bytes()),
-            ))
-        })
+        Ok(self.read_all_bytes_then(cx, |cx, _, bytes| {
+            // NB: UTF-8 decode the bytes.
+            let bytes = array_buffer_of(bytes);
+            // SAFETY: Decoding the bytes neither runs script nor allocates a cell.
+            let text = unsafe {
+                BufferSource::ArrayBuffer(bytes).with_bytes(|bytes| {
+                    let (text, _) = UTF_8.decode_with_bom_removal(bytes);
+                    Utf16String::from_utf8(&text)
+                })
+            };
+            Ok(Value::from_string(PrimitiveString::create(cx.vm(), text)))
+        }))
     }
 
     // https://w3c.github.io/FileAPI/#dom-blob-arraybuffer
     pub(crate) fn array_buffer(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
-        // SAFETY: The realm is live, LibWeb copies the bytes, and it returns a new promise.
-        Ok(unsafe {
-            promise_from_abi(web_blob_array_buffer(
-                cx.realm().as_ptr().cast(),
-                ak::Span::new(&self.raw_bytes()),
-            ))
-        })
+        Ok(self.read_all_bytes_then(cx, |cx, realm, bytes| {
+            // NB: Return a new ArrayBuffer of the bytes.
+            let bytes = array_buffer_of(bytes);
+            // SAFETY: Copying the bytes neither runs script nor allocates a cell.
+            let copy = unsafe { BufferSource::ArrayBuffer(bytes).with_bytes(<[u8]>::to_vec) };
+            Ok(Value::from_object(ArrayBuffer::create_from_bytes(
+                cx.vm(),
+                realm,
+                &copy,
+                ArrayBufferShared::No,
+            )))
+        }))
     }
 
     // https://w3c.github.io/FileAPI/#dom-blob-textstream
@@ -548,13 +573,32 @@ impl Blob {
 
     // https://w3c.github.io/FileAPI/#dom-blob-bytes
     pub(crate) fn bytes(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
-        // SAFETY: The realm is live, LibWeb copies the bytes, and it returns a new promise.
-        Ok(unsafe {
-            promise_from_abi(web_blob_bytes(
-                cx.realm().as_ptr().cast(),
-                ak::Span::new(&self.raw_bytes()),
-            ))
-        })
+        Ok(self.read_all_bytes_then(cx, |cx, realm, bytes| {
+            // NB: Return a new Uint8Array over the bytes.
+            let bytes = array_buffer_of(bytes);
+            let typed_array =
+                create_typed_array_on_buffer(cx.vm(), realm, TypedArrayKind::Uint8Array, bytes.byte_length(), bytes);
+            Ok(Value::from_object(typed_array.upcast::<Object>()))
+        }))
+    }
+
+    /// Reads all bytes of a new stream of the blob, and returns the promise of transforming the promise of reading
+    /// them, which is fulfilled with an ArrayBuffer of the bytes, by the fulfillment handler, which is given the realm
+    /// of the call.
+    fn read_all_bytes_then(&self, cx: &mut CallContext, handler: ReactionSteps<Gc<Realm>>) -> WebIdlPromise {
+        let (vm, realm) = (cx.vm(), cx.realm());
+
+        // NB: Get a stream of the blob, and a reader for it.
+        let stream = web_blob_get_stream_of(realm, &self.raw_bytes());
+        let reader = match ReadableStream::get_a_reader(stream, vm) {
+            Ok(reader) => reader,
+            // NB: If getting the reader throws, return a promise rejected with the exception.
+            Err(exception) => return create_rejected_promise_from_exception(vm, realm, exception),
+        };
+
+        // NB: Read all bytes from the reader, and transform the promise by the fulfillment handler.
+        let promise = ReadableStreamDefaultReader::read_all_bytes_deprecated(vm, reader);
+        upon_fulfillment(vm, promise, realm, handler)
     }
 
     pub(crate) fn serialize(&self, serialized: &mut SerializationWriter) {
