@@ -66,6 +66,12 @@ bool VideoFrameMetadata::is_valid() const
         return false;
     if (alpha_type.has_value() && alpha_type != Gfx::AlphaType::Premultiplied && alpha_type != Gfx::AlphaType::Unpremultiplied)
         return false;
+    if (attached_alpha_bit_depth.has_value()) {
+        if (!alpha_type.has_value())
+            return false;
+        if (attached_alpha_bit_depth != 8 && attached_alpha_bit_depth != 10 && attached_alpha_bit_depth != 12)
+            return false;
+    }
     return color_metadata.cicp.is_valid_or_unspecified();
 }
 
@@ -79,6 +85,7 @@ VideoFrameMetadata VideoFrameMetadata::for_frame(VideoFrame const& frame)
         .subsampling = frame.subsampling(),
         .color_metadata = frame.color_metadata(),
         .alpha_type = frame.alpha_type(),
+        .attached_alpha_bit_depth = frame.attached_alpha().map([](auto const& attached_alpha) { return attached_alpha.bit_depth; }),
     };
 }
 
@@ -97,6 +104,7 @@ ErrorOr<void> encode(Encoder& encoder, Media::VideoFrameMetadata const& metadata
     TRY(encoder.encode(metadata.subsampling.y()));
     TRY(encoder.encode(metadata.color_metadata));
     TRY(encoder.encode(metadata.alpha_type));
+    TRY(encoder.encode(metadata.attached_alpha_bit_depth));
     return {};
 }
 
@@ -114,6 +122,7 @@ ErrorOr<Media::VideoFrameMetadata> decode(Decoder& decoder)
     };
     metadata.color_metadata = TRY(decoder.decode<Media::ColorMetadata>());
     metadata.alpha_type = TRY(decoder.decode<Optional<Gfx::AlphaType>>());
+    metadata.attached_alpha_bit_depth = TRY(decoder.decode<Optional<u8>>());
     if (!metadata.is_valid())
         return Error::from_string_literal("Video frame metadata describes a frame that could not have been decoded");
     return metadata;

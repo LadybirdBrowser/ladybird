@@ -125,4 +125,22 @@ ErrorOr<NonnullRefPtr<Bitmap>> bitmap_from_video_surface(Core::IOSurfaceHandle c
     return biplanar_yuv_to_bitmap(size, format->bit_depth, format->subsampling, cicp, plane(0), plane(1), alpha);
 }
 
+ErrorOr<void> apply_luma_of_video_surface_as_alpha(Core::IOSurfaceHandle const& io_surface, Bitmap& bitmap, AlphaType alpha_type)
+{
+    auto format = video_surface_pixel_format(io_surface.pixel_format());
+    if (!format.has_value() || io_surface.plane_count() != format->plane_count())
+        return Error::from_string_literal("Unsupported video surface pixel format");
+    if (io_surface.plane_width(0) < static_cast<size_t>(bitmap.width()) || io_surface.plane_height(0) < static_cast<size_t>(bitmap.height()))
+        return Error::from_string_literal("Video surface is smaller than the bitmap it gives alpha to");
+
+    if (!io_surface.lock_read_only())
+        return Error::from_string_literal("Could not lock a video surface to read it");
+    ScopeGuard unlock_surface = [&] { io_surface.unlock_read_only(); };
+
+    auto stride = io_surface.bytes_per_row_of_plane(0);
+    ReadonlyBytes luma { io_surface.data_of_plane(0), stride * io_surface.plane_height(0) };
+    u8 padding_bit_count = format->bit_depth > 8 ? 16 - format->bit_depth : 0;
+    return apply_alpha_plane_to_bitmap(bitmap, luma, stride, format->bit_depth, padding_bit_count, alpha_type);
+}
+
 }

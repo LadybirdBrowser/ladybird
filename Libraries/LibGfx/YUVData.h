@@ -74,6 +74,10 @@ struct BiplanarYUVPlane {
     size_t stride;
 };
 
+// Gives the pixels of an opaque RGBA bitmap the alpha in a plane with a sample for each of them, leaving them
+// premultiplied. Samples deeper than 8 bits hold padding_bit_count unused bits below their value.
+ErrorOr<void> apply_alpha_plane_to_bitmap(Bitmap&, ReadonlyBytes plane, size_t stride, u8 bit_depth, u8 padding_bit_count, AlphaType);
+
 struct BiplanarYUVAlphaPlane {
     BiplanarYUVPlane plane;
     AlphaType type;
