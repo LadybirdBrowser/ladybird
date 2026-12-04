@@ -242,7 +242,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     clone_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id) =|
     remove_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id) =|
 
-    take_document_screenshot(Web::PageId page_id) =|
+    take_document_screenshot(Web::PageId page_id, bool from_the_viewport) =|
     take_dom_node_screenshot(Web::PageId page_id, Web::UniqueNodeID node_id) =|
 
     request_internal_page_info(Web::PageId page_id, WebView::PageInfoType type) =|
