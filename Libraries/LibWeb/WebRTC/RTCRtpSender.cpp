@@ -233,4 +233,15 @@ RTCRtpSendParameters RTCRtpSender::get_parameters()
     return result;
 }
 
+extern "C" {
+
+// Called by the Rust bindings of RTCRtpSender, see Bindings/Rust/src/web_rtc/rtc_rtp_sender.rs.
+WEB_API MediaCapture::MediaStreamTrack* web_rtc_rtp_sender_track(RTCRtpSender const*);
+
+MediaCapture::MediaStreamTrack* web_rtc_rtp_sender_track(RTCRtpSender const* sender)
+{
+    return sender->track().ptr();
+}
+}
+
 }

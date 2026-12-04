@@ -25,10 +25,10 @@ use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::EventInit;
 
 unsafe extern "C" {
-    fn web_media_stream_track_kind_is(track: *mut c_void, kind: TrackKind) -> bool;
-    fn web_media_stream_track_id(track: *mut c_void) -> usize;
-    fn web_media_stream_track_has_ended(track: *mut c_void) -> bool;
-    fn web_media_stream_track_clone(track: *mut c_void) -> *mut c_void;
+    pub(super) fn web_media_stream_track_kind_is(track: *mut c_void, kind: TrackKind) -> bool;
+    pub(super) fn web_media_stream_track_id(track: *mut c_void) -> usize;
+    pub(super) fn web_media_stream_track_has_ended(track: *mut c_void) -> bool;
+    pub(super) fn web_media_stream_track_clone(track: *mut c_void) -> *mut c_void;
     fn web_media_stream_observer_notify(observer: *mut c_void);
     fn web_media_stream_observer_is_gone_or(observer: *mut c_void, target: *mut c_void) -> bool;
     fn web_media_stream_observer_destroy(observer: *mut c_void);

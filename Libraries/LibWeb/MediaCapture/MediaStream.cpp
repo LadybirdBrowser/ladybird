@@ -17,6 +17,14 @@ enum class TrackKind : u8 {
     Video,
 };
 
+// The steps of the members of MediaStreamTrack that C++ runs, as media_stream_track.rs numbers them.
+enum class MediaStreamTrackSteps : u8 {
+    Enabled,
+    SetEnabled,
+    Muted,
+    Stop,
+};
+
 using Observer = MediaStream::Observer;
 
 // A weak reference to an observer of a stream, which media_stream.rs owns.
@@ -48,6 +56,10 @@ bool web_media_stream_track_kind_is(MediaStreamTrack*, TrackKind);
 FlatPtr web_media_stream_track_id(MediaStreamTrack*);
 bool web_media_stream_track_has_ended(MediaStreamTrack*);
 MediaStreamTrack* web_media_stream_track_clone(MediaStreamTrack*);
+
+// Called by Bindings/Rust/src/media_capture/media_stream_track.rs.
+WEB_API bool web_media_stream_track_steps(MediaStreamTrack*, MediaStreamTrackSteps, bool enabled);
+WEB_API FlatPtr web_media_stream_track_label(MediaStreamTrack*);
 void web_media_stream_observer_notify(ObserverReference*);
 bool web_media_stream_observer_is_gone_or(ObserverReference*, Observer*);
 void web_media_stream_observer_destroy(ObserverReference*);
@@ -140,6 +152,28 @@ bool web_media_stream_track_has_ended(MediaStreamTrack* track)
 MediaStreamTrack* web_media_stream_track_clone(MediaStreamTrack* track)
 {
     return track->clone().ptr();
+}
+
+bool web_media_stream_track_steps(MediaStreamTrack* track, MediaStreamTrackSteps steps, bool enabled)
+{
+    switch (steps) {
+    case MediaStreamTrackSteps::Enabled:
+        return track->enabled();
+    case MediaStreamTrackSteps::SetEnabled:
+        track->set_enabled(enabled);
+        return false;
+    case MediaStreamTrackSteps::Muted:
+        return track->muted();
+    case MediaStreamTrackSteps::Stop:
+        track->stop();
+        return false;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+FlatPtr web_media_stream_track_label(MediaStreamTrack* track)
+{
+    return Utf16String { track->label() }.into_raw();
 }
 
 void web_media_stream_observer_notify(ObserverReference* observer)

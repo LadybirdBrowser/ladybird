@@ -3,7 +3,7 @@
 
 [Exposed=Window, RustBindings]
 interface RTCRtpReceiver {
-    readonly attribute MediaStreamTrack track;
+    [ImplementedIn=Rust] readonly attribute MediaStreamTrack track;
     [FIXME] readonly attribute RTCDtlsTransport? transport;
     static RTCRtpCapabilities? getCapabilities(DOMString kind);
     [FIXME] RTCRtpReceiveParameters getParameters();
