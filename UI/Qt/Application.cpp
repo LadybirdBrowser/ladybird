@@ -380,7 +380,8 @@ public:
             auto const& open_event = *static_cast<QFileOpenEvent const*>(event);
             auto const qurl = open_event.url();
             if (!qurl.isEmpty()) {
-                application.on_open_file(ak_url_from_qurl(qurl));
+                if (auto url = ak_url_from_qurl(qurl); url.has_value())
+                    application.on_open_file(url.release_value());
                 break;
             }
 
@@ -1908,8 +1909,8 @@ void Application::open_file()
 {
     if (!m_active_window) {
         auto filename = QFileDialog::getOpenFileUrl(nullptr, "Open file", QDir::homePath(), "All Files (*.*)");
-        if (filename.isValid())
-            new_window({ ak_url_from_qurl(filename) });
+        if (auto url = ak_url_from_qurl(filename); url.has_value())
+            new_window({ url.release_value() });
         return;
     }
 
