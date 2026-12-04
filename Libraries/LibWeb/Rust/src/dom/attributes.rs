@@ -24,6 +24,7 @@ use core::ptr::NonNull;
 use super::attr;
 use super::collection::collection_attributes_changed;
 use super::element_core::ELEMENT_EXTRA_HAS_CLASS_LIST;
+use super::element_core::ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS;
 use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
 use super::element_steps;
@@ -64,6 +65,7 @@ use super::strings::units_start_with_ascii;
 use super::tree_version::bump_dom_tree_version;
 use super::tree_version::dom_tree_version;
 use crate::css::style::dom_inputs;
+use crate::html::reflected_token_lists;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
 
@@ -521,6 +523,18 @@ pub(super) fn handle_attribute_changes(
         // SAFETY: The caller holds a reference to the old value.
         let old_value = old_value.map(|old_value| unsafe { BorrowedString::from_raw(old_value) });
         element_steps::run_attribute_change_steps(main_thread, element, parts, old_value, value_changed);
+    }
+    // NB: The DOMTokenLists of the reflected IDL attributes of an element that keeps them in its rarer extras follow
+    //     the changes to the content attributes they reflect.
+    if parts.namespace().is_none()
+        && element
+            .element_core()
+            .expect("only an element has attributes")
+            .extra_flags()
+            & ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS
+            != 0
+    {
+        reflected_token_lists::attribute_changed(main_thread, element, parts.local_name().units());
     }
 
     // NB: The attribute change steps of every element that C++ does not run: those of slots and slottables, which

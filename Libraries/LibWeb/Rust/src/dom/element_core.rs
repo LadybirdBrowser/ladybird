@@ -679,6 +679,9 @@ pub const ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER: u8 = 1 << 3;
 pub const ELEMENT_EXTRA_FULLSCREEN: u8 = 1 << 4;
 /// Whether the element was last made fullscreen through the prefixed API, which Rust keeps, see fullscreen.rs.
 pub const ELEMENT_EXTRA_FULLSCREEN_WEBKIT_REQUEST: u8 = 1 << 5;
+/// Whether the element has a DOMTokenList of a reflected IDL attribute in its rarer extras, which Rust sets as it makes
+/// one, and never clears, see html/reflected_token_lists.rs.
+pub const ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS: u8 = 1 << 6;
 
 /// The type attribute states of an input element that Rust tells apart, as the class state of the element, numbered
 /// as C++'s HTML::HTMLInputElement::TypeAttributeState numbers them.

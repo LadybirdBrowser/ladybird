@@ -59,6 +59,7 @@ use super::event_target::EventTargetRef;
 use super::hooks;
 pub use super::hooks::FallbackRegistry;
 pub use super::hooks::HookException;
+pub use super::hooks::TokenListAttribute;
 use super::id_map::get_an_element_by_id;
 use super::insert::with_nodes_to_insert;
 use super::node::Node;
@@ -206,6 +207,7 @@ pub use crate::html::options_collection::OptionsException;
 use crate::html::output;
 use crate::html::popover;
 pub use crate::html::popover::PopoverException;
+use crate::html::reflected_token_lists;
 use crate::html::script;
 use crate::html::select;
 use crate::html::table;
@@ -2952,6 +2954,22 @@ pub unsafe fn hyperlink_element_rel_list(this: &NodeCell) -> NonNull<c_void> {
     // SAFETY: The node is live.
     let element = unsafe { NodeRef::from_cell(this, &main_thread) };
     hyperlink::rel_list(&mut main_thread, element)
+}
+
+/// The DOMTokenList of the reflected IDL attribute of `this` that reflects `attribute`, as the start of its cell.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
+///
+/// # Safety
+///
+/// The node must be a live element of a class whose payload Rust does not define, and the call must be made on the main
+/// thread.
+#[inline(always)]
+pub unsafe fn reflected_token_list(this: &NodeCell, attribute: TokenListAttribute) -> NonNull<c_void> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    reflected_token_lists::reflected_token_list(&mut main_thread, element, attribute)
 }
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text

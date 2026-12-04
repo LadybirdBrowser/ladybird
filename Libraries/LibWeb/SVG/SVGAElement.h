@@ -22,8 +22,6 @@ public:
 
     GC::Ref<SVGAnimatedString> target();
 
-    GC::Ref<DOM::DOMTokenList> rel_list();
-
     virtual CSS::ElementBoxKind box_kind() const override;
 
 private:
@@ -37,8 +35,6 @@ private:
 
     // NB: libweb_rust runs the activation behavior, see Rust/src/html/hyperlink.rs.
     virtual bool has_activation_behavior() const override { return true; }
-
-    GC::Ptr<DOM::DOMTokenList> m_rel_list;
 
     GC::Ptr<SVGAnimatedString> m_target;
 };

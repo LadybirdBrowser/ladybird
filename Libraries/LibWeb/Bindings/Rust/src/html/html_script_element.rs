@@ -8,13 +8,15 @@
 //! https://html.spec.whatwg.org/multipage/scripting.html#htmlscriptelement
 
 use ak::Utf16String;
-use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute};
+use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute, TokenListAttribute};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::Ref;
 use crate::bindings::services::web_bindings_encoding_parse_and_serialize_url_relative_to_node_document;
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 use crate::html::html_element::get_the_text;
 use crate::trusted_types::trusted_script::TrustedScriptOrDOMString;
 use crate::trusted_types::trusted_script_url::TrustedScriptURLOrUSVString;
@@ -222,4 +224,9 @@ pub(crate) fn set_inner_text(
     // 3. Run set the inner text steps with this and value.
     set_script_text(this, ScriptTextSetter::InnerText, &value);
     Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-blocking
+pub(crate) fn blocking(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
+    reflected_token_list(this, TokenListAttribute::Blocking)
 }
