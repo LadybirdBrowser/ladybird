@@ -1,0 +1,85 @@
+constructor: CustomElementRegistry 0
+members: define,get,getName,whenDefined,upgrade,initialize,constructor
+define: define 2 true true true
+define with a wrong this: TypeError Not an object of type CustomElementRegistry true
+define with a wrong this: TypeError Not an object of type CustomElementRegistry true
+define with a wrong this: TypeError Not an object of type CustomElementRegistry true
+get: get 1 true true true
+get with a wrong this: TypeError Not an object of type CustomElementRegistry true
+get with a wrong this: TypeError Not an object of type CustomElementRegistry true
+get with a wrong this: TypeError Not an object of type CustomElementRegistry true
+getName: getName 1 true true true
+getName with a wrong this: TypeError Not an object of type CustomElementRegistry true
+getName with a wrong this: TypeError Not an object of type CustomElementRegistry true
+getName with a wrong this: TypeError Not an object of type CustomElementRegistry true
+whenDefined: whenDefined 1 true true true
+whenDefined with a wrong this: [object Promise]
+whenDefined with a wrong this: [object Promise]
+whenDefined with a wrong this: [object Promise]
+upgrade: upgrade 1 true true true
+upgrade with a wrong this: TypeError Not an object of type CustomElementRegistry true
+upgrade with a wrong this: TypeError Not an object of type CustomElementRegistry true
+upgrade with a wrong this: TypeError Not an object of type CustomElementRegistry true
+initialize: initialize 1 true true true
+initialize with a wrong this: TypeError Not an object of type CustomElementRegistry true
+initialize with a wrong this: TypeError Not an object of type CustomElementRegistry true
+initialize with a wrong this: TypeError Not an object of type CustomElementRegistry true
+call without new: TypeError CustomElementRegistry constructor must be called with 'new' true
+define with a non-callable constructor: TypeError [object Object] is not a function true
+define with a non-constructor: TypeError [object ECMAScriptFunctionObject] is not a constructor true
+define with too few arguments: TypeError define() needs 2 arguments true
+define with an invalid name: SyntaxError 'invalid' is not a valid custom element name true
+define with an extends getter: undefined
+define extending a custom name: NotSupportedError 'x-other' is a custom element name, only non-custom elements can be extended true
+define extending an unknown element: NotSupportedError 'bogus' is an unknown HTML element true
+log: name.toString name.toString options.extends
+define watched: undefined
+log: C.prototype P.connectedCallback P.disconnectedCallback P.connectedMoveCallback P.adoptedCallback P.attributeChangedCallback C.observedAttributes C.disabledFeatures C.formAssociated P.formAssociatedCallback P.formResetCallback P.formDisabledCallback P.formStateRestoreCallback
+define the same name: NotSupportedError A custom element with name 'x-watched' is already defined true
+define the same constructor: NotSupportedError The given constructor is already in use by another custom element true
+attributeChangedCallback a null 1
+attachInternals of a definition that disables internals: NotSupportedError ElementInternals are disabled for this custom element true
+define with a throwing getter: RangeError from formAssociated true
+get after a throwing getter: undefined
+reentrant define: NotSupportedError Cannot recursively define custom elements true
+define with a reentrant getter: undefined
+get of the reentrant name: undefined
+define with a non-object prototype: TypeError 1 is not an object true
+define with a non-callable callback: TypeError 1 is not a function true
+define with a non-iterable observedAttributes: TypeError 1 is not an object true
+get: true undefined true
+getName: x-watched null null
+getName with a non-function: TypeError [object Object] is not a function true
+getName without arguments: TypeError getName() needs one argument true
+define customized built-in: undefined
+customized built-in: true true x-fancy
+whenDefined: true true false
+whenDefined with an invalid name: true
+whenDefined after define: false
+resolved: true true
+rejected: SyntaxError 'invalid' is not a valid custom element name true
+before upgrade: false
+constructed UpgradeMe
+constructed UpgradeMe
+constructed UpgradeMe
+upgrade: undefined
+after upgrade: true true true
+upgrade with a non-node: TypeError Not an object of type Node true
+scoped: true true true
+scoped define extending: NotSupportedError Cannot define a custom element that extends another in a scoped registry true
+scoped define: undefined
+scoped get: true undefined x-scoped null
+initialize the global registry with the document: NotSupportedError CustomElementRegistry must either be scoped or the document's custom element registry. true
+initialize the global registry with an element: undefined
+initialize the global registry with another document: NotSupportedError CustomElementRegistry must either be scoped or the document's custom element registry. true
+shadow registry before: null
+initialize a scoped registry: undefined
+shadow registry after: true
+scoped element: true true
+initialize with a non-node: TypeError Not an object of type Node true
+scoped upgrade on define: true
+other realm: true true
+define in another realm through this realm: undefined
+other realm get: function undefined
+other realm promise: false true
+other realm rejection: false true

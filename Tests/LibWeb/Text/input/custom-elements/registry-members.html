@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const attempt = (label, steps) => {
+            try {
+                println(`${label}: ${steps()}`);
+            } catch (e) {
+                println(`${label}: ${e.name} ${e.message} ${e.constructor === window[e.name] || e instanceof DOMException}`);
+            }
+        };
+        const proto = CustomElementRegistry.prototype;
+        println(`constructor: ${CustomElementRegistry.name} ${CustomElementRegistry.length}`);
+        println(`members: ${Object.getOwnPropertyNames(proto).join(",")}`);
+        for (const name of ["define", "get", "getName", "whenDefined", "upgrade", "initialize"]) {
+            const descriptor = Object.getOwnPropertyDescriptor(proto, name);
+            println(`${name}: ${descriptor.value.name} ${descriptor.value.length} ${descriptor.writable} ${descriptor.enumerable} ${descriptor.configurable}`);
+            for (const wrongThis of [{}, null, document])
+                attempt(`${name} with a wrong this`, () => proto[name].call(wrongThis, "x-wrong", class extends HTMLElement {}));
+        }
+        attempt("call without new", () => CustomElementRegistry());
+
+        const log = [];
+        const watched = (target, label) => new Proxy(target, {
+            get(object, key, receiver) {
+                if (typeof key === "string")
+                    log.push(`${label}.${key}`);
+                return Reflect.get(object, key, receiver);
+            },
+        });
+
+        // Argument conversion order and errors of define().
+        const nameObject = { toString() { log.push("name.toString"); return "x-conversion"; } };
+        attempt("define with a non-callable constructor", () => customElements.define(nameObject, {}));
+        attempt("define with a non-constructor", () => customElements.define(nameObject, () => {}));
+        attempt("define with too few arguments", () => customElements.define("x-few"));
+        attempt("define with an invalid name", () => customElements.define("invalid", class extends HTMLElement {}));
+        attempt("define with an extends getter", () => customElements.define("x-extends-getter", class extends HTMLElement {}, { get extends() { log.push("options.extends"); return "p"; } }));
+        attempt("define extending a custom name", () => customElements.define("x-extends-custom", class extends HTMLElement {}, { extends: "x-other" }));
+        attempt("define extending an unknown element", () => customElements.define("x-extends-unknown", class extends HTMLElement {}, { extends: "bogus" }));
+        println(`log: ${log.splice(0).join(" ")}`);
+
+        // The lookups that define() does on the constructor and its prototype.
+        function Watched() { return Reflect.construct(HTMLElement, [], new.target); }
+        Watched.prototype = watched(Object.create(HTMLElement.prototype, {
+            constructor: { value: Watched, writable: true, configurable: true },
+            connectedCallback: { value() {} },
+            attributeChangedCallback: { value(name, oldValue, newValue) { println(`attributeChangedCallback ${name} ${oldValue} ${newValue}`); } },
+            formResetCallback: { value() {} },
+        }), "P");
+        Watched.observedAttributes = ["a", "b"];
+        Watched.formAssociated = true;
+        Watched.disabledFeatures = ["internals"];
+        const WatchedProxy = watched(Watched, "C");
+        attempt("define watched", () => customElements.define("x-watched", WatchedProxy));
+        println(`log: ${log.splice(0).join(" ")}`);
+        attempt("define the same name", () => customElements.define("x-watched", class extends HTMLElement {}));
+        attempt("define the same constructor", () => customElements.define("x-watched-again", WatchedProxy));
+        const watchedElement = document.createElement("x-watched");
+        watchedElement.setAttribute("a", "1");
+        watchedElement.setAttribute("c", "2");
+        attempt("attachInternals of a definition that disables internals", () => watchedElement.attachInternals());
+
+        // Exceptions from the lookups, and reentrant definitions.
+        class Throwing extends HTMLElement {}
+        Object.defineProperty(Throwing, "formAssociated", { get() { throw new RangeError("from formAssociated"); } });
+        attempt("define with a throwing getter", () => customElements.define("x-throwing", Throwing));
+        attempt("get after a throwing getter", () => customElements.get("x-throwing"));
+        class Reentrant extends HTMLElement {}
+        Object.defineProperty(Reentrant, "formAssociated", { get() { attempt("reentrant define", () => customElements.define("x-inner", class extends HTMLElement {})); return false; } });
+        attempt("define with a reentrant getter", () => customElements.define("x-reentrant", Reentrant));
+        attempt("get of the reentrant name", () => customElements.get("x-inner"));
+        attempt("define with a non-object prototype", () => {
+            function NoPrototype() {}
+            NoPrototype.prototype = 1;
+            return customElements.define("x-no-prototype", NoPrototype);
+        });
+        attempt("define with a non-callable callback", () => {
+            class BadCallback extends HTMLElement {}
+            BadCallback.prototype.connectedCallback = 1;
+            return customElements.define("x-bad-callback", BadCallback);
+        });
+        attempt("define with a non-iterable observedAttributes", () => {
+            class BadObserved extends HTMLElement { attributeChangedCallback() {} }
+            BadObserved.observedAttributes = 1;
+            return customElements.define("x-bad-observed", BadObserved);
+        });
+
+        // get() and getName().
+        println(`get: ${customElements.get("x-watched") === WatchedProxy} ${customElements.get("x-missing")} ${customElements.get({ toString: () => "x-watched" }) === WatchedProxy}`);
+        println(`getName: ${customElements.getName(WatchedProxy)} ${customElements.getName(Watched)} ${customElements.getName(class extends HTMLElement {})}`);
+        attempt("getName with a non-function", () => customElements.getName({}));
+        attempt("getName without arguments", () => customElements.getName());
+
+        // Customized built-in elements.
+        class FancyParagraph extends HTMLParagraphElement {}
+        attempt("define customized built-in", () => customElements.define("x-fancy", FancyParagraph, { extends: "p" }));
+        println(`customized built-in: ${document.createElement("p", { is: "x-fancy" }) instanceof FancyParagraph} ${customElements.get("x-fancy") === FancyParagraph} ${customElements.getName(FancyParagraph)}`);
+
+        // whenDefined().
+        const pending = customElements.whenDefined("x-later");
+        println(`whenDefined: ${pending === customElements.whenDefined("x-later")} ${pending instanceof Promise} ${customElements.whenDefined("x-watched") === customElements.whenDefined("x-watched")}`);
+        let invalid;
+        attempt("whenDefined with an invalid name", () => { invalid = customElements.whenDefined("invalid"); return invalid instanceof Promise; });
+        class Later extends HTMLElement {}
+        customElements.define("x-later", Later);
+        println(`whenDefined after define: ${customElements.whenDefined("x-later") === pending}`);
+        println(`resolved: ${(await pending) === Later} ${(await customElements.whenDefined("x-watched")) === WatchedProxy}`);
+        await invalid.catch(error => println(`rejected: ${error.name} ${error.message} ${error instanceof DOMException}`));
+
+        // upgrade().
+        const container = document.createElement("div");
+        container.innerHTML = "<x-upgrade-me></x-upgrade-me><span><x-upgrade-me></x-upgrade-me></span>";
+        const host = document.createElement("div");
+        host.attachShadow({ mode: "open" }).innerHTML = "<x-upgrade-me></x-upgrade-me>";
+        container.appendChild(host);
+        class UpgradeMe extends HTMLElement { constructor() { super(); println("constructed UpgradeMe"); } }
+        customElements.define("x-upgrade-me", UpgradeMe);
+        println(`before upgrade: ${container.firstChild instanceof UpgradeMe}`);
+        attempt("upgrade", () => customElements.upgrade(container));
+        println(`after upgrade: ${container.firstChild instanceof UpgradeMe} ${container.querySelector("span").firstChild instanceof UpgradeMe} ${host.shadowRoot.firstChild instanceof UpgradeMe}`);
+        attempt("upgrade with a non-node", () => customElements.upgrade({}));
+
+        // Scoped registries and initialize().
+        const scoped = new CustomElementRegistry();
+        println(`scoped: ${scoped instanceof CustomElementRegistry} ${scoped !== customElements} ${Object.getPrototypeOf(scoped) === proto}`);
+        attempt("scoped define extending", () => scoped.define("x-scoped-extends", class extends HTMLParagraphElement {}, { extends: "p" }));
+        class ScopedElement extends HTMLElement {}
+        attempt("scoped define", () => scoped.define("x-scoped", ScopedElement));
+        println(`scoped get: ${scoped.get("x-scoped") === ScopedElement} ${customElements.get("x-scoped")} ${scoped.getName(ScopedElement)} ${customElements.getName(ScopedElement)}`);
+        attempt("initialize the global registry with the document", () => customElements.initialize(document));
+        attempt("initialize the global registry with an element", () => customElements.initialize(document.createElement("div")));
+        const otherDocument = document.implementation.createHTMLDocument();
+        attempt("initialize the global registry with another document", () => customElements.initialize(otherDocument.body));
+        const shadowHost = document.createElement("div");
+        const shadow = shadowHost.attachShadow({ mode: "open", customElementRegistry: null });
+        println(`shadow registry before: ${shadow.customElementRegistry}`);
+        attempt("initialize a scoped registry", () => scoped.initialize(shadow));
+        println(`shadow registry after: ${shadow.customElementRegistry === scoped}`);
+        shadow.innerHTML = "<x-scoped></x-scoped>";
+        println(`scoped element: ${shadow.firstChild instanceof ScopedElement} ${shadow.firstChild.customElementRegistry === scoped}`);
+        attempt("initialize with a non-node", () => scoped.initialize({}));
+        class ScopedUpgrade extends HTMLElement {}
+        const scopedElement = document.createElement("x-scoped-upgrade", { customElementRegistry: scoped });
+        document.body.appendChild(scopedElement);
+        scoped.define("x-scoped-upgrade", ScopedUpgrade);
+        println(`scoped upgrade on define: ${scopedElement instanceof ScopedUpgrade}`);
+        scopedElement.remove();
+
+        // The registry of another realm.
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        const otherRegistry = iframe.contentWindow.customElements;
+        println(`other realm: ${otherRegistry !== customElements} ${Object.getPrototypeOf(otherRegistry) === iframe.contentWindow.CustomElementRegistry.prototype}`);
+        attempt("define in another realm through this realm", () => proto.define.call(otherRegistry, "x-other-realm", class extends iframe.contentWindow.HTMLElement {}));
+        println(`other realm get: ${typeof otherRegistry.get("x-other-realm")} ${customElements.get("x-other-realm")}`);
+        const otherRealmPromise = proto.whenDefined.call(otherRegistry, "invalid");
+        println(`other realm promise: ${otherRealmPromise instanceof Promise} ${otherRealmPromise instanceof iframe.contentWindow.Promise}`);
+        await otherRealmPromise.catch(error => println(`other realm rejection: ${error instanceof DOMException} ${error instanceof iframe.contentWindow.DOMException}`));
+        iframe.remove();
+        done();
+    });
+</script>
