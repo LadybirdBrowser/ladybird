@@ -3045,6 +3045,7 @@ def write_generated_enumeration(out: TextIO, enumeration: Enumeration) -> None:
         f"""
     /// The enumeration {enumeration.name}, whose values the bindings hand to C++ steps.
     #[derive(Clone, Copy, PartialEq, Eq)]
+    #[allow(non_camel_case_types)]
     pub(crate) enum {enumeration.name} {{
 {variants}    }}
 """
