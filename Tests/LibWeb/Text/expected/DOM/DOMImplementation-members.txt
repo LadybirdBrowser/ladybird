@@ -1,0 +1,19 @@
+html: html|| owner=true parent=null
+ids: svg:svg|-//W3C//DTD SVG 1.1//EN|http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd owner=true parent=null
+null and undefined: null|undefined|null owner=true parent=null
+empty: || owner=true parent=null
+odd but valid: <!x:yé😀|a b|" owner=true parent=null
+space: DOMException InvalidCharacterError Invalid doctype name
+greater than: DOMException InvalidCharacterError Invalid doctype name
+null character: DOMException InvalidCharacterError Invalid doctype name
+tab: DOMException InvalidCharacterError Invalid doctype name
+too few arguments: TypeError TypeError createDocumentType() needs 3 arguments
+conversion order: DOMException InvalidCharacterError Invalid doctype name
+converted: name,public,system
+throwing public ID: RangeError RangeError from toString
+other document: true
+new objects: true
+hasFeature: true true true
+wrong this createDocumentType: TypeError
+wrong this hasFeature: TypeError
+lengths: 3 0
