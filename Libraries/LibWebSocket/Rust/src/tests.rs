@@ -214,17 +214,26 @@ fn frame_header_split_after_first_byte_is_delivered_intact() {
 
 #[test]
 fn server_closing_connection_closes_websocket() {
+    // The server closes the connection without a Close frame.
     let result = receive_chunks(&[], CloseConnection::Yes);
     assert!(result.closed);
-    assert!(result.closed_cleanly);
-    assert_eq!(result.close_code, CloseStatusCode::NoStatusReceived as u16);
+    assert!(!result.closed_cleanly);
+    assert_eq!(result.error, Some(Error::ServerClosedSocket));
+    assert_eq!(result.close_code, CloseStatusCode::AbnormalClosure as u16);
 
     // The server closes the connection 1 byte into a frame's header.
     let result = receive_chunks(&[&[0x81]], CloseConnection::Yes);
     assert!(result.messages.is_empty());
     assert!(result.closed);
+    assert!(!result.closed_cleanly);
+    assert_eq!(result.close_code, CloseStatusCode::AbnormalClosure as u16);
+
+    // The server closes the connection after a Close frame.
+    let result = receive_chunks(&[&[0x88, 2, 0x03, 0xe8]], CloseConnection::Yes);
+    assert!(result.closed);
     assert!(result.closed_cleanly);
-    assert_eq!(result.close_code, CloseStatusCode::NoStatusReceived as u16);
+    assert_eq!(result.error, None);
+    assert_eq!(result.close_code, CloseStatusCode::Normal as u16);
 }
 
 #[test]

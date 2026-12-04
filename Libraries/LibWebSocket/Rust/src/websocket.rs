@@ -308,11 +308,7 @@ impl WebSocket {
             InternalState::EstablishingProtocolConnection | InternalState::WaitingForServerHandshake => {
                 self.transport_failed();
             }
-            InternalState::Open | InternalState::Closing => {
-                // The connection got closed by the server
-                self.set_state(InternalState::Closed);
-                self.notify_close(self.last_close_code, self.last_close_message.clone(), true);
-            }
+            InternalState::Open | InternalState::Closing => self.connection_ended(),
         }
     }
 
@@ -322,19 +318,7 @@ impl WebSocket {
             return;
         }
         if self.state == InternalState::Closing {
-            // If the connection drops while we are waiting for the server's close frame, check if we actually received
-            // one in the last read. If we did, we can consider this a clean close.
-            let was_clean = self.last_close_code != CloseStatusCode::NoStatusReceived as u16;
-            self.set_state(if was_clean {
-                InternalState::Closed
-            } else {
-                InternalState::Errored
-            });
-            if !was_clean {
-                self.notify_error(Error::ServerClosedSocket);
-            }
-            self.notify_close(self.last_close_code, self.last_close_message.clone(), was_clean);
-            return;
+            return self.connection_ended();
         }
         self.fail_connection(
             CloseStatusCode::AbnormalClosure,
@@ -676,6 +660,19 @@ impl WebSocket {
         }
         self.bytes_passed_to_connection = end;
         self.outgoing_bytes.extend_from_slice(bytes);
+    }
+
+    /// The connection is over, with or without the server having sent a Close frame.
+    fn connection_ended(&mut self) {
+        // https://datatracker.ietf.org/doc/html/rfc6455#section-7.1.5
+        // If _The WebSocket Connection is Closed_ and no Close control frame was received by the endpoint (such as
+        // could occur if the underlying transport connection is lost), _The WebSocket Connection Close Code_ is
+        // considered to be 1006.
+        if self.last_close_code == CloseStatusCode::NoStatusReceived as u16 {
+            return self.fail_connection(CloseStatusCode::AbnormalClosure, Error::ServerClosedSocket, "");
+        }
+        self.set_state(InternalState::Closed);
+        self.notify_close(self.last_close_code, self.last_close_message.clone(), true);
     }
 
     fn fail_connection(&mut self, close_status_code: CloseStatusCode, error: Error, reason: &str) {
