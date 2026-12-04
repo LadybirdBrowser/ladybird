@@ -10,18 +10,15 @@
 //! A ValidityState object is live: each getter asks libweb_rust what its element is suffering from right then, see
 //! Rust/src/html/constraint_validation.rs.
 
-use core::ffi::c_void;
-
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, VALIDITY_ALL, VALIDITY_BAD_INPUT, VALIDITY_CUSTOM_ERROR, VALIDITY_PATTERN_MISMATCH,
     VALIDITY_RANGE_OVERFLOW, VALIDITY_RANGE_UNDERFLOW, VALIDITY_STEP_MISMATCH, VALIDITY_STOP_AT_FIRST,
     VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT, VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING,
 };
-use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 
 #[derive(Trace)]
@@ -102,16 +99,4 @@ impl ValidityState {
             )
         } == 0)
     }
-}
-
-/// A new ValidityState object that represents the validity states of `element`, a form-associated element, for the
-/// validity attribute of ElementInternals.
-///
-/// # Safety
-///
-/// The caller passes the live VM and a live form-associated element.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_validity_state_create(vm: &Vm, element: &NodeCell) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    cell_into_abi(ValidityState::create(vm, unsafe { DomNode::from_cell(element) }))
 }

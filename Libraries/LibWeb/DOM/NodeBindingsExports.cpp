@@ -17,6 +17,8 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
+#include <LibWeb/HTML/CustomElements/CustomStateSet.h>
+#include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 
 // NB: The engine functions that the Rust bindings of the members that several node interfaces share, those of the
@@ -39,6 +41,8 @@ enum class NodeObject : u8 {
     StyleSheets,
     Children,
     ChildNodes,
+    Labels,
+    CustomStateSet,
 };
 
 // The collections of the elements of a node that web_dom_node_collection() makes.
@@ -136,6 +140,10 @@ void* web_dom_node_object(Node* node, NodeObject which)
         return as<ParentNode>(*node).children().ptr();
     case NodeObject::ChildNodes:
         return node->child_nodes().ptr();
+    case NodeObject::Labels:
+        return as<HTML::HTMLElement>(*node).labels().ptr();
+    case NodeObject::CustomStateSet:
+        return static_cast<Bindings::RustInterfaceCell*>(&as<Element>(*node).ensure_custom_state_set());
     }
     VERIFY_NOT_REACHED();
 }

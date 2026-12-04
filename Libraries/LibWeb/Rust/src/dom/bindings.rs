@@ -138,6 +138,7 @@ use super::remove::remove;
 use super::replace::replace;
 use super::rooted_nodes::with_rooted_node_list;
 use super::slots;
+use super::slots::SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS;
 use super::slots::SHADOW_ROOT_CLONABLE;
 use super::slots::SHADOW_ROOT_DELEGATES_FOCUS;
 use super::slots::SHADOW_ROOT_SERIALIZABLE;
@@ -159,6 +160,7 @@ pub use crate::html::close_watcher::destroy_for_script as close_watcher_destroy;
 pub use crate::html::close_watcher::establish_for_script as close_watcher_establish;
 pub use crate::html::close_watcher::request_to_close_for_script as close_watcher_request_close;
 use crate::html::constraint_validation;
+use crate::html::constraint_validation::ELEMENT_INTERNALS_TARGET_ELEMENT_OFFSET;
 pub use crate::html::constraint_validation::{
     VALIDITY_ALL, VALIDITY_BAD_INPUT, VALIDITY_CUSTOM_ERROR, VALIDITY_PATTERN_MISMATCH, VALIDITY_RANGE_OVERFLOW,
     VALIDITY_RANGE_UNDERFLOW, VALIDITY_STEP_MISMATCH, VALIDITY_STOP_AT_FIRST, VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT,
@@ -944,6 +946,63 @@ pub unsafe fn constraint_validation_report_validity(this: &NodeCell) -> bool {
     let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
     // The reportValidity() method, when invoked, must run the report validity steps on this element.
     constraint_validation::report_validity_steps(&mut main_thread, element)
+}
+
+/// The target element of the ElementInternals whose cell starts at `internals`.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#internals-target
+///
+/// # Safety
+///
+/// `internals` must be the start of the cell of a live ElementInternals.
+#[inline(always)]
+pub unsafe fn element_internals_target_element<'a>(internals: NonNull<c_void>) -> &'a NodeCell {
+    // SAFETY: An ElementInternals holds a pointer to its target element ELEMENT_INTERNALS_TARGET_ELEMENT_OFFSET bytes
+    //         into its cell, which keeps the element alive, and the caller passes a live one.
+    unsafe {
+        &**internals
+            .as_ptr()
+            .cast_const()
+            .byte_add(ELEMENT_INTERNALS_TARGET_ELEMENT_OFFSET)
+            .cast::<*const NodeCell>()
+    }
+}
+
+/// Whether the element is a form-associated custom element.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#form-associated-custom-element
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn is_form_associated_custom_element(this: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (_, element) = unsafe { constraint_validation_element(this) };
+    form_owner::is_form_associated_custom_element(element)
+}
+
+/// The validation message of the form-associated custom element.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-message
+///
+/// # Safety
+///
+/// The node must be a live form-associated custom element, and the call must be made on the main thread.
+pub unsafe fn face_validation_message(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let (_, element) = unsafe { constraint_validation_element(this) };
+    constraint_validation::face_validation_message(element)
+}
+
+/// Steps 6 to 8 of the setValidity() method of ElementInternals, with the VALIDITY_* bits of
+/// html/constraint_validation.rs of the flags that are true.
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
+///
+/// # Safety
+///
+/// The node must be a live form-associated custom element, and the call must be made on the main thread.
+pub unsafe fn set_face_validity(this: &NodeCell, flags: u16, message: ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
+    constraint_validation::set_face_validity(&mut main_thread, element, flags, message);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-setcustomvalidity
@@ -4474,6 +4533,19 @@ pub unsafe fn open_shadow_root(this: &NodeCell) -> Option<&NodeCell> {
     Some(cell_of(this, shadow))
 }
 
+/// The shadow root of the element, which is null if the element is no shadow host.
+/// https://dom.spec.whatwg.org/#concept-element-shadow-root
+///
+/// # Safety
+///
+/// The node must be a live element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn shadow_root(this: &NodeCell) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let element = unsafe { node(this) };
+    Some(cell_of(this, element.shadow_root()?))
+}
+
 /// https://dom.spec.whatwg.org/#dom-shadowroot-mode
 ///
 /// Answers whether the mode is "closed", rather than "open".
@@ -4498,6 +4570,8 @@ pub enum ShadowRootFlag {
     Serializable,
     /// https://dom.spec.whatwg.org/#shadowroot-clonable
     Clonable,
+    /// https://dom.spec.whatwg.org/#shadowroot-available-to-element-internals
+    AvailableToElementInternals,
 }
 
 /// https://dom.spec.whatwg.org/#dom-shadowroot-delegatesfocus
@@ -4514,6 +4588,7 @@ pub unsafe fn shadow_root_flag(this: &NodeCell, flag: ShadowRootFlag) -> bool {
         ShadowRootFlag::DelegatesFocus => SHADOW_ROOT_DELEGATES_FOCUS,
         ShadowRootFlag::Serializable => SHADOW_ROOT_SERIALIZABLE,
         ShadowRootFlag::Clonable => SHADOW_ROOT_CLONABLE,
+        ShadowRootFlag::AvailableToElementInternals => SHADOW_ROOT_AVAILABLE_TO_ELEMENT_INTERNALS,
     };
     // SAFETY: Guaranteed by the caller.
     unsafe { shadow_root_core_of(this) }.flags() & bit != 0
