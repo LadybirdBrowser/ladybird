@@ -20,8 +20,6 @@ class HTMLStyleElement final
 public:
     virtual ~HTMLStyleElement() override;
 
-    GC::Ref<DOM::DOMTokenList> blocking();
-
     virtual void children_changed(ChildrenChangedMetadata const&) override;
     virtual void inserted() override;
     virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
@@ -33,8 +31,6 @@ public:
 
 private:
     explicit HTMLStyleElement(DOM::RustMadePrefix);
-
-    GC::Ptr<DOM::DOMTokenList> m_blocking;
 
     // ^DOM::Node
 

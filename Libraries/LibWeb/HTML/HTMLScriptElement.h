@@ -24,8 +24,6 @@ class HTMLScriptElement final
 public:
     virtual ~HTMLScriptElement() override;
 
-    GC::Ref<DOM::DOMTokenList> blocking();
-
     virtual void children_changed(ChildrenChangedMetadata const&) override;
     virtual void post_connection() override;
 
@@ -43,8 +41,6 @@ protected:
 
 private:
     explicit HTMLScriptElement(DOM::RustMadePrefix);
-
-    GC::Ptr<DOM::DOMTokenList> m_blocking;
 
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void adopted_from(DOM::Document&) override;

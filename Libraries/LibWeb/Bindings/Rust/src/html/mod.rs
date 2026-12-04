@@ -140,6 +140,8 @@ pub(crate) mod html_label_element;
 #[cfg(not(test))]
 pub(crate) mod html_legend_element;
 #[cfg(not(test))]
+pub(crate) mod html_link_element;
+#[cfg(not(test))]
 pub(crate) mod html_map_element;
 #[cfg(not(test))]
 pub(crate) mod html_media_element;
@@ -163,6 +165,8 @@ pub(crate) mod html_script_element;
 pub(crate) mod html_select_element;
 #[cfg(not(test))]
 pub(crate) mod html_slot_element;
+#[cfg(not(test))]
+pub(crate) mod html_style_element;
 #[cfg(not(test))]
 pub(crate) mod html_table_cell_element;
 #[cfg(not(test))]

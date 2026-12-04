@@ -2651,6 +2651,23 @@ pub(crate) fn remove_task(main_thread: &mut MainThread<'_>, task_id: u64) {
 pub enum TokenListAttribute {
     For,
     Rel,
+    Sizes,
+    Blocking,
+    Sandbox,
+}
+
+impl TokenListAttribute {
+    /// The local name of the content attribute that the DOMTokenList reflects.
+    #[inline(always)]
+    pub(crate) const fn local_name(self) -> &'static str {
+        match self {
+            Self::For => "for",
+            Self::Rel => "rel",
+            Self::Sizes => "sizes",
+            Self::Blocking => "blocking",
+            Self::Sandbox => "sandbox",
+        }
+    }
 }
 
 /// A new DOMTokenList that C++ allocates, whose element is `element` and whose attribute name is `attribute`, as the

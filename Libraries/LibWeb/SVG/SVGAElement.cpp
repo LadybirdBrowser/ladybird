@@ -7,7 +7,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
-#include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/SVG/AttributeNames.h>
@@ -27,7 +26,6 @@ void SVGAElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     SVGURIReferenceMixin::visit_edges(visitor);
-    visitor.visit(m_rel_list);
     visitor.visit(m_target);
 }
 
@@ -37,10 +35,6 @@ void SVGAElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
 
     if (name == SVG::AttributeNames::href && (!namespace_.has_value() || namespace_ == Namespace::XLink))
         DOM::RustFFI::rust_html_hyperlink_href_attribute_changed(this);
-    if (!namespace_.has_value() && name == HTML::AttributeNames::rel) {
-        if (m_rel_list)
-            m_rel_list->associated_attribute_changed();
-    }
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
@@ -78,15 +72,6 @@ GC::Ref<SVGAnimatedString> SVGAElement::target()
     if (!m_target)
         m_target = SVGAnimatedString::create(*this, HTML::AttributeNames::target);
     return *m_target;
-}
-
-// https://svgwg.org/svg2-draft/linking.html#__svg__SVGAElement__relList
-GC::Ref<DOM::DOMTokenList> SVGAElement::rel_list()
-{
-    // The relList IDL attribute reflects the ‘rel’ content attribute.
-    if (!m_rel_list)
-        m_rel_list = DOM::DOMTokenList::create(*this, HTML::AttributeNames::rel);
-    return *m_rel_list;
 }
 
 CSS::ElementBoxKind SVGAElement::box_kind() const

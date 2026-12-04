@@ -30,8 +30,6 @@ class WEB_API HTMLLinkElement final : public HTMLElement {
 public:
     virtual ~HTMLLinkElement() override;
 
-    GC::Ref<DOM::DOMTokenList> blocking();
-
     virtual void inserted() override;
     virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
     virtual void moved_from(IsSubtreeRoot, GC::Ptr<Node> old_ancestor) override;
@@ -42,9 +40,6 @@ public:
     void set_type(Utf16View value) { set_attribute_value(HTML::AttributeNames::type, value); }
     Utf16String href() const { return get_attribute_value(HTML::AttributeNames::href); }
     void set_href(Utf16View value) { set_attribute_value(HTML::AttributeNames::href, value); }
-
-    GC::Ref<DOM::DOMTokenList> rel_list();
-    GC::Ref<DOM::DOMTokenList> sizes();
 
     bool has_loaded_icon() const;
     bool has_icon_keyword() const;
@@ -159,7 +154,6 @@ private:
 
     explicit HTMLLinkElement(DOM::RustMadePrefix);
 
-    GC::Ptr<DOM::DOMTokenList> m_blocking;
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void adopted_from(DOM::Document&) override;
 
@@ -228,8 +222,6 @@ private:
     RefPtr<CSS::StyleSheetState> m_style_sheet_kept_while_disabled;
     u64 m_style_sheet_kept_while_disabled_fetch_generation { 0 };
 
-    GC::Ptr<DOM::DOMTokenList> m_rel_list;
-    GC::Ptr<DOM::DOMTokenList> m_sizes;
     unsigned m_relationship { 0 };
     u64 m_current_fetch_generation { 0 };
     bool m_stylesheet_processing_pending { false };

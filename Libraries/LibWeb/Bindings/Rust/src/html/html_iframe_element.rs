@@ -8,10 +8,12 @@
 //! https://html.spec.whatwg.org/multipage/iframe-embed-object.html#htmliframeelement
 
 use ak::Utf16String;
-use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute};
+use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute, TokenListAttribute};
 
 use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::Ref;
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 use crate::trusted_types::trusted_type_policy::{TrustedTypeName, get_trusted_type_compliant_string_for_script};
 
@@ -47,4 +49,9 @@ pub(crate) fn set_srcdoc(this: &DomNode, cx: &mut CallContext, value: TrustedHTM
     // SAFETY: The node is a live element, and the bindings run on the main thread.
     unsafe { dom_bindings::set_reflected_attribute(this.cell(), srcdoc_attribute(), compliant_string) };
     Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-sandbox
+pub(crate) fn sandbox(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
+    reflected_token_list(this, TokenListAttribute::Sandbox)
 }

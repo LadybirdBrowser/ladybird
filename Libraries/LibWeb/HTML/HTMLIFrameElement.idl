@@ -7,7 +7,7 @@ interface HTMLIFrameElement : HTMLElement {
     [CEReactions, Reflect, URL] attribute USVString src;
     [CEReactions, ImplementedIn=Rust] attribute (TrustedHTML or DOMString) srcdoc;
     [CEReactions, Reflect] attribute DOMString name;
-    [SameObject, PutForwards=value] readonly attribute DOMTokenList sandbox;
+    [SameObject, PutForwards=value, ImplementedIn=Rust] readonly attribute DOMTokenList sandbox;
     [CEReactions, Reflect] attribute DOMString allow;
     [CEReactions, Reflect=allowfullscreen] attribute boolean allowFullscreen;
     [CEReactions, Reflect] attribute DOMString width;

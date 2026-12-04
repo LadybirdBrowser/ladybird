@@ -25,7 +25,6 @@
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/HTMLCollection.h>
@@ -54,7 +53,7 @@
 namespace Web::HTML {
 
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLLinkElement) == 472);
+static_assert(sizeof(HTMLLinkElement) == 448);
 #endif
 
 static double device_pixel_ratio_of(EnvironmentSettingsObject& environment)
@@ -76,23 +75,12 @@ HTMLLinkElement::HTMLLinkElement(DOM::RustMadePrefix prefix)
 
 HTMLLinkElement::~HTMLLinkElement() = default;
 
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#blocking-attribute
-GC::Ref<DOM::DOMTokenList> HTMLLinkElement::blocking()
-{
-    if (!m_blocking)
-        m_blocking = DOM::DOMTokenList::create(*this, AttributeNames::blocking);
-    return *m_blocking;
-}
-
 void HTMLLinkElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_blocking);
     visitor.visit(m_fetch_controller);
     visitor.visit(m_loaded_style_sheet);
     visitor.visit(m_style_sheet_kept_while_disabled);
-    visitor.visit(m_rel_list);
-    visitor.visit(m_sizes);
 }
 
 void HTMLLinkElement::adopted_from(DOM::Document& old_document)
@@ -160,24 +148,6 @@ void HTMLLinkElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> ol
         return as<DOM::Document>(owning_root).style_scope();
     }();
     source.move_sheet(*m_loaded_style_sheet, document_or_shadow_root_style_scope());
-}
-
-// https://html.spec.whatwg.org/multipage/semantics.html#dom-link-rellist
-GC::Ref<DOM::DOMTokenList> HTMLLinkElement::rel_list()
-{
-    // The relList IDL attribute must reflect the rel content attribute.
-    if (!m_rel_list)
-        m_rel_list = DOM::DOMTokenList::create(*this, HTML::AttributeNames::rel);
-    return *m_rel_list;
-}
-
-// https://html.spec.whatwg.org/multipage/semantics.html#dom-link-sizes
-GC::Ref<DOM::DOMTokenList> HTMLLinkElement::sizes()
-{
-    // The size IDL attribute must reflect the size content attribute.
-    if (!m_sizes)
-        m_sizes = DOM::DOMTokenList::create(*this, HTML::AttributeNames::sizes);
-    return *m_sizes;
 }
 
 void HTMLLinkElement::set_media(Utf16View media)
@@ -250,18 +220,11 @@ static bool is_supported_style_sheet_type_attribute(Optional<Utf16String> const&
 void HTMLLinkElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     Base::attribute_changed(name, old_value, value, namespace_);
-    if (!namespace_.has_value() && name == AttributeNames::blocking && m_blocking)
-        m_blocking->associated_attribute_changed();
-    if (!namespace_.has_value() && name == AttributeNames::sizes && m_sizes)
-        m_sizes->associated_attribute_changed();
 
     // 4.6.7 Link types - https://html.spec.whatwg.org/multipage/links.html#linkTypes
     auto old_relationship = m_relationship;
     if (name == HTML::AttributeNames::rel) {
         m_relationship = DOM::RustFFI::rust_html_link_types(value.has_value() ? value->raw_identity() : 0);
-
-        if (!namespace_.has_value() && m_rel_list)
-            m_rel_list->associated_attribute_changed();
 
         // NB: A link that no longer represents a stylesheet will not run stylesheet completion steps.
         if ((old_relationship & Relationship::Stylesheet) && !(m_relationship & Relationship::Stylesheet))

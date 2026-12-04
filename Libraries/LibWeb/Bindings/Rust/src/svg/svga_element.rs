@@ -4,10 +4,23 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The members of SVGAElement that are implemented in Rust, those of HyperlinkElementUtils,
+//! The members of SVGAElement that are implemented in Rust,
 //! https://svgwg.org/svg2-draft/linking.html#InterfaceSVGAElement
+
+use libweb_rust::dom::bindings::TokenListAttribute;
+
+use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::Ref;
+use crate::bindings::{CallContext, WebIdlResult};
+use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 
 pub(crate) use crate::html::hyperlink_element_utils::{
     hash, host, hostname, origin, password, pathname, port, protocol, search, set_hash, set_host, set_hostname,
     set_password, set_pathname, set_port, set_protocol, set_search, set_username, username,
 };
+
+/// https://svgwg.org/svg2-draft/linking.html#__svg__SVGAElement__relList
+pub(crate) fn rel_list(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
+    // The relList IDL attribute reflects the ‘rel’ content attribute.
+    reflected_token_list(this, TokenListAttribute::Rel)
+}

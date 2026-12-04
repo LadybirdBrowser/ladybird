@@ -4142,6 +4142,12 @@ public:
             return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::for_).ptr();
         case RustFFI::TokenListAttribute::Rel:
             return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::rel).ptr();
+        case RustFFI::TokenListAttribute::Sizes:
+            return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::sizes).ptr();
+        case RustFFI::TokenListAttribute::Blocking:
+            return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::blocking).ptr();
+        case RustFFI::TokenListAttribute::Sandbox:
+            return DOMTokenList::create(as<Element>(*element), HTML::AttributeNames::sandbox).ptr();
         }
         VERIFY_NOT_REACHED();
     }

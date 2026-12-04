@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -21,18 +20,9 @@ HTMLScriptElement::HTMLScriptElement(DOM::RustMadePrefix prefix)
 
 HTMLScriptElement::~HTMLScriptElement() = default;
 
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#blocking-attribute
-GC::Ref<DOM::DOMTokenList> HTMLScriptElement::blocking()
-{
-    if (!m_blocking)
-        m_blocking = DOM::DOMTokenList::create(*this, AttributeNames::blocking);
-    return *m_blocking;
-}
-
 void HTMLScriptElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_blocking);
     visit_script_element_edges(visitor);
 }
 
@@ -45,8 +35,6 @@ void HTMLScriptElement::adopted_from(DOM::Document& old_document)
 void HTMLScriptElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     Base::attribute_changed(name, old_value, value, namespace_);
-    if (!namespace_.has_value() && name == AttributeNames::blocking && m_blocking)
-        m_blocking->associated_attribute_changed();
 
     if (!namespace_.has_value() && name == HTML::AttributeNames::crossorigin) {
         m_crossorigin = cors_setting_attribute_from_keyword(value.map([](auto const& value) { return value.utf16_view(); }));

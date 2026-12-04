@@ -43,8 +43,6 @@ public:
     Optional<Utf16String> const& pending_resource_timing_navigation_id() const { return m_pending_resource_timing_navigation_id; }
     void set_pending_resource_timing_navigation_id(Optional<Utf16String> navigation_id) { m_pending_resource_timing_navigation_id = move(navigation_id); }
 
-    GC::Ref<DOM::DOMTokenList> sandbox();
-
     SandboxingFlagSet iframe_sandboxing_flag_set() const { return m_iframe_sandboxing_flag_set; }
 
     virtual void visit_edges(Cell::Visitor&) override;
@@ -81,8 +79,6 @@ private:
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-pending-resource-timing-url
     Optional<URL::URL> m_pending_resource_timing_url {};
     Optional<Utf16String> m_pending_resource_timing_navigation_id {};
-
-    GC::Ptr<DOM::DOMTokenList> m_sandbox;
 
     // https://html.spec.whatwg.org/multipage/browsers.html#iframe-sandboxing-flag-set
     SandboxingFlagSet m_iframe_sandboxing_flag_set {};

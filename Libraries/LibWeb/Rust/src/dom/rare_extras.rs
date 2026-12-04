@@ -11,7 +11,8 @@
 //! the explicitly set attr-elements of elements (see html/attr_associated.rs), the state of popovers and the popover
 //! lists of documents (see html/popover.rs), the open dialogs lists of documents (see html/dialog.rs), the top
 //! layers of documents (see top_layer.rs), the lists of pending fullscreen events of documents (see fullscreen.rs), and
-//! the constraint validation state of submittable elements (see html/constraint_validation.rs). Most nodes have none of
+//! the constraint validation state of submittable elements (see html/constraint_validation.rs), and the DOMTokenLists
+//! of the reflected IDL attributes of elements (see html/reflected_token_lists.rs). Most nodes have none of
 //! these, so a node spends no more than the one pointer of its rare data on them.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
@@ -37,6 +38,7 @@ use crate::html::hyperlink::HyperlinkUrlField;
 use crate::html::popover::PopoverField;
 use crate::html::popover::PopoverListsField;
 use crate::html::radio_button_group::RadioButtonGroupsField;
+use crate::html::reflected_token_lists::ReflectedTokenListsField;
 use crate::stage::MainThread;
 
 /// Where Node::RareData keeps its RareExtrasField, in bytes from its start, right after the registered observer list,
@@ -86,6 +88,8 @@ pub(crate) struct RarerExtras {
     pub(crate) constraint_validation: ConstraintValidationState,
     /// The radio button groups of a form, document or shadow root.
     pub(crate) radio_button_groups: RadioButtonGroupsField,
+    /// The DOMTokenLists of the reflected IDL attributes of an element.
+    pub(crate) reflected_token_lists: ReflectedTokenListsField,
 }
 
 impl RareExtras {
@@ -117,6 +121,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.top_layer.trace(visitor);
                 rarer.pending_fullscreen_events.trace(visitor);
                 rarer.radio_button_groups.trace(visitor);
+                rarer.reflected_token_lists.trace(visitor);
             }
         }
     }
