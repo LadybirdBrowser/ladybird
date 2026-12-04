@@ -138,6 +138,7 @@
 #include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/WebDriver/Actions.h>
+#include <LibWeb/WebDriver/ElementReference.h>
 #include <LibWeb/WebDriver/InputState.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/Buffers.h>
@@ -851,8 +852,10 @@ void Internals::perform_actions(Utf16String const& json, GC::Ref<WebIDL::Promise
         return;
     }
     auto& input_state = WebDriver::get_input_state(*window().navigable()->top_level_traversable());
-    WebDriver::ActionsOptions options;
-    options.is_element_origin = [](JsonValue const&) { return false; };
+    WebDriver::ActionsOptions options {
+        .is_element_origin = &WebDriver::represents_a_web_element,
+        .get_element_origin = &WebDriver::get_web_element_origin,
+    };
     auto actions = WebDriver::extract_an_action_sequence(input_state, value.release_value(), options);
     if (actions.is_error()) {
         reject(actions.error().message);
@@ -876,6 +879,11 @@ void Internals::perform_actions(Utf16String const& json, GC::Ref<WebIDL::Promise
         }));
     if (m_actions_running)
         m_actions_executor = GC::make_root(executor);
+}
+
+String Internals::web_element_reference(DOM::Element& element)
+{
+    return WebDriver::get_or_create_a_web_element_reference(*window().associated_document().browsing_context(), element);
 }
 
 // https://w3c.github.io/webdriver/#release-actions
