@@ -47,7 +47,8 @@ public:
 
     // Exports the surface as one dma-buf image with a plane for luma and one for interleaved chroma.
     ErrorOr<Gfx::LinuxDmaBufHandle> export_surface(u32 surface) const;
-    // Waits for the decoding into the surface to finish, which must happen before another device reads it.
+    // Waits for the decoding into the surface to finish, which must happen before another device reads it. Fails only
+    // when the bitstream could not be decoded, and ends the process when the driver fails in any other way.
     ErrorOr<void> wait_for_surface(u32 surface) const;
 
 private:

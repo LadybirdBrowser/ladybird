@@ -23,6 +23,7 @@ set(SOURCES
     FFmpeg/FFmpegVideoDecoder.cpp
     FFmpeg/MallocTuning.cpp
     FFmpeg/VideoFramesAwaitingOutput.cpp
+    GpuDeviceFailure.cpp
     HardwareVideoDecoders.cpp
     NonReferenceFrameDetector.cpp
     RawYUVVideoDecoder.cpp
