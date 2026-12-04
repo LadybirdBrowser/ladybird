@@ -219,6 +219,9 @@ if (WIN32)
     set(windows_application_name "Ladybird")
     set(windows_application_description "A truly independent web browser")
     set(windows_prog_id "LadybirdHTML")
+    set_property(GLOBAL PROPERTY LADYBIRD_WINDOWS_APPLICATION_NAME "${windows_application_name}")
+    set_property(GLOBAL PROPERTY LADYBIRD_WINDOWS_APPLICATION_DESCRIPTION "${windows_application_description}")
+    set_property(GLOBAL PROPERTY LADYBIRD_WINDOWS_PROG_ID "${windows_prog_id}")
     target_compile_definitions(${LADYBIRD_TARGET}
         LADYBIRD_WINDOWS_APPLICATION_NAME="${windows_application_name}"
         LADYBIRD_WINDOWS_APPLICATION_DESCRIPTION="${windows_application_description}"

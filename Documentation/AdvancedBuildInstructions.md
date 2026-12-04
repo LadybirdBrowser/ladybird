@@ -175,8 +175,9 @@ cpack -G INNOSETUP
 ```
 
 This writes `ladybird-Windows-AMD64.exe`, which installs Ladybird for the current user without administrator rights,
-or for all users with them, and adds it to the Start menu and to the list of installed apps. The installer is not
-signed, so Windows SmartScreen warns before it runs a downloaded copy.
+or for all users with them. It adds Ladybird to the Start menu, to the list of installed apps, and to the browsers that
+can be chosen as the default under Default apps in the Windows settings. The installer is not signed, so Windows
+SmartScreen warns before it runs a downloaded copy.
 
 The same files also fit in an archive, which runs from wherever it is unpacked:
 
