@@ -13,6 +13,7 @@ use ak::Utf16FlyString;
 use libjs_rust::api::{Gc, PrimitiveString, Set, Trace, Value, Vm};
 
 use crate::bindings::CallContext;
+use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::interface::{InterfaceCell, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::setlike::{Setlike, WorldEntries, WritableSetlike};
@@ -112,7 +113,9 @@ impl WritableSetlike for CustomStateSet {
 ///
 /// `element` must be a live Element.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_custom_state_set_create(vm: &Vm, element: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn web_rust_custom_state_set_create(element: *mut c_void) -> *mut c_void {
+    // SAFETY: The caller passes a live element.
+    let vm = unsafe { vm_of_cell(element) };
     // SAFETY: The caller passes a live element.
     let element = unsafe { CppElement::from_raw(element) };
     cell_into_abi(allocate(vm, |_| CustomStateSet {

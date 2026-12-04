@@ -13,7 +13,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Trace, Utf16StringBuilder, Utf16View, Vm, utf16_string_external_memory_size};
+use libjs_rust::api::{Trace, Utf16StringBuilder, Utf16View, utf16_string_external_memory_size};
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 use libweb_rust::dom::bindings::{self as dom_bindings, TokenListAttribute};
@@ -483,10 +483,10 @@ pub(crate) fn reflected_token_list(this: &DomNode, attribute: TokenListAttribute
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_token_list_create(
-    vm: &Vm,
     element: &LentCppCell<cpp_class::Element>,
     attribute: LentUtf16FlyString<'_>,
 ) -> *mut c_void {
+    let vm = element.vm();
     let (element, attribute) = (CppElement::from_lent(element), attribute.to_utf16_fly_string());
     cell_into_abi(allocate(vm, |_| DOMTokenList::new(element, attribute)))
 }

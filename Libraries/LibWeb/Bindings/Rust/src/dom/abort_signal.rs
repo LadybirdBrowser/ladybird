@@ -367,11 +367,11 @@ pub extern "C" fn web_rust_abort_signal_reason(signal: &InterfaceCell) -> u64 {
 /// Adds a C++ abort algorithm and returns its identifier if the signal accepts it.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_abort_signal_add_abort_algorithm(
-    vm: &Vm,
     signal: &InterfaceCell,
     algorithm: &LentCppCell<cpp_class::AbortAlgorithm>,
     id: &mut u64,
 ) -> bool {
+    let vm = signal.vm();
     let signal = signal.object::<AbortSignal>();
     let algorithm = AbortAlgorithm::Cpp(CppAbortAlgorithm::from_lent(algorithm));
     let Some(algorithm_id) = signal.add_abort_algorithm(vm, algorithm) else {
@@ -383,8 +383,8 @@ pub extern "C" fn web_rust_abort_signal_add_abort_algorithm(
 
 /// Removes the abort algorithm with the identifier.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_signal_remove_abort_algorithm(vm: &Vm, signal: &InterfaceCell, id: u64) {
-    signal.object::<AbortSignal>().remove_abort_algorithm(vm, id);
+pub extern "C" fn web_rust_abort_signal_remove_abort_algorithm(signal: &InterfaceCell, id: u64) {
+    signal.object::<AbortSignal>().remove_abort_algorithm(signal.vm(), id);
 }
 
 /// Signals abort with the reason in the realm.

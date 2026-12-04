@@ -7,7 +7,6 @@
 
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/FunctionObject.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -21,16 +20,16 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/custom_element_registry.rs.
-CustomElementRegistry* web_rust_custom_element_registry_create_global(JSVM*, DOM::Document*);
+CustomElementRegistry* web_rust_custom_element_registry_create_global(DOM::Document*);
 bool web_rust_custom_element_registry_is_scoped(CustomElementRegistry const*);
-void web_rust_custom_element_registry_append_scoped_document(JSVM*, CustomElementRegistry*, DOM::Document*);
+void web_rust_custom_element_registry_append_scoped_document(CustomElementRegistry*, DOM::Document*);
 CustomElementDefinition* web_rust_custom_element_registry_definition_with_name_and_local_name(CustomElementRegistry const*, FlatPtr name, FlatPtr local_name);
 CustomElementDefinition* web_rust_custom_element_registry_definition_with_constructor(CustomElementRegistry const*, JS::FunctionObject const*);
 }
 
 GC::Ref<CustomElementRegistry> CustomElementRegistry::create_global(DOM::Document& document)
 {
-    return *web_rust_custom_element_registry_create_global(JS::HostABI::vm_to_abi(JS::VM::the()), &document);
+    return *web_rust_custom_element_registry_create_global(&document);
 }
 
 bool CustomElementRegistry::is_scoped() const
@@ -40,7 +39,7 @@ bool CustomElementRegistry::is_scoped() const
 
 void CustomElementRegistry::append_scoped_document(GC::Ref<DOM::Document> document)
 {
-    web_rust_custom_element_registry_append_scoped_document(JS::HostABI::vm_to_abi(JS::VM::the()), this, document.ptr());
+    web_rust_custom_element_registry_append_scoped_document(this, document.ptr());
 }
 
 GC::Ptr<CustomElementDefinition> CustomElementRegistry::get_definition_with_name_and_local_name(Utf16FlyString const& name, Utf16FlyString const& local_name) const

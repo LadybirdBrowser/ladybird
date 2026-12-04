@@ -5,7 +5,6 @@
  */
 
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
@@ -43,7 +42,7 @@ FlatPtr web_rust_custom_element_definition_name(CustomElementDefinition const*, 
 WebIDL::CallbackType* web_rust_custom_element_definition_callback(CustomElementDefinition const*, u8 which);
 bool web_rust_custom_element_definition_flag(CustomElementDefinition const*, DefinitionFlag);
 bool web_rust_custom_element_definition_observes_attribute(CustomElementDefinition const*, FlatPtr attribute_name);
-FlatPtr web_rust_custom_element_definition_construction_stack(JSVM*, CustomElementDefinition const*, ConstructionStackOperation);
+FlatPtr web_rust_custom_element_definition_construction_stack(CustomElementDefinition const*, ConstructionStackOperation);
 }
 
 CustomElementDefinition::LifecycleCallback CustomElementDefinition::lifecycle_callback_with_name(Utf16FlyString const& callback_name)
@@ -110,7 +109,7 @@ bool CustomElementDefinition::disable_shadow() const
 
 CustomElementDefinition::ConstructionStackEntry CustomElementDefinition::last_entry_in_construction_stack() const
 {
-    auto last = web_rust_custom_element_definition_construction_stack(JS::HostABI::vm_to_abi(JS::VM::the()), this, ConstructionStackOperation::Last);
+    auto last = web_rust_custom_element_definition_construction_stack(this, ConstructionStackOperation::Last);
     if (last == 0)
         return { .is_empty_stack = true, .element = nullptr };
     if (last == 1)
@@ -120,7 +119,7 @@ CustomElementDefinition::ConstructionStackEntry CustomElementDefinition::last_en
 
 void CustomElementDefinition::replace_last_entry_in_construction_stack_with_already_constructed_marker()
 {
-    (void)web_rust_custom_element_definition_construction_stack(JS::HostABI::vm_to_abi(JS::VM::the()), this, ConstructionStackOperation::ReplaceLastWithAlreadyConstructedMarker);
+    (void)web_rust_custom_element_definition_construction_stack(this, ConstructionStackOperation::ReplaceLastWithAlreadyConstructedMarker);
 }
 
 }
