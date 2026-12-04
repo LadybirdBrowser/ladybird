@@ -158,7 +158,6 @@ enum ResponseBodyState {
     Failed,
 }
 
-/// The socket pair that a response body goes to its client through.
 /// Whether the response that a cache entry was to store arrived in full.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DiskCacheEntryOutcome {
@@ -341,6 +340,7 @@ async fn watch_socket_for_request(
     }
 }
 
+/// The socket pair that a response body goes to its client through.
 struct RequestPipe {
     reader: Socket,
     // NB: The runtime watches the end that is written to from the start. Whatever waits for the client to read then has
