@@ -17,50 +17,49 @@ mod rust_panic;
 
 pub mod ipc_types;
 
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod aia;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod alternative_services;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod certificate_exceptions;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod client;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod curl;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod curl_sys;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod dns;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod network_usage;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod openssl_sys;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod request;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod resource_substitution;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod server;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod stats_log;
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(target_os = "macos")]
+mod system_trust_macos;
+#[cfg(unix)]
 mod tls;
 
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod websocket;
 
-#[cfg(all(test, unix, not(target_vendor = "apple")))]
+#[cfg(all(test, unix))]
 mod tests;
 
-#[cfg(all(unix, not(target_vendor = "apple")))]
+#[cfg(unix)]
 mod entry {
     use core::ffi::c_void;
-    use std::ffi::CString;
-    use std::os::fd::{FromRawFd, RawFd};
-    use std::os::unix::net::UnixStream;
-
     use libhttp_rust::disk_cache::{DiskCache, Mode as DiskCacheMode};
     use libipc_rust::transport::Transport;
+    use std::ffi::CString;
 
     use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
     use crate::resource_substitution::ResourceSubstitutionMap;
@@ -70,7 +69,11 @@ mod entry {
 
     /// Takes over the connection to the UI process, which it hands over as an inherited socket that
     /// `SOCKET_TAKEOVER=ipc:<fd>` names.
-    fn take_over_transport() -> Result<Transport, String> {
+    #[cfg(not(target_vendor = "apple"))]
+    fn take_over_transport(_: &str) -> Result<Transport, String> {
+        use std::os::fd::{FromRawFd, RawFd};
+        use std::os::unix::net::UnixStream;
+
         let takeover = std::env::var("SOCKET_TAKEOVER").map_err(|_| "SOCKET_TAKEOVER is not set".to_owned())?;
         let fd: RawFd = takeover
             .split(';')
@@ -83,6 +86,25 @@ mod entry {
         // SAFETY: The UI process gave this process its end of a connected socket, which nothing else here owns.
         let socket = unsafe { UnixStream::from_raw_fd(fd) };
         Transport::new(socket.into()).map_err(|error| format!("could not start the transport: {error}"))
+    }
+
+    /// Takes over the connection to the UI process, which hands it over through the Mach bootstrap server that it
+    /// registered under `server_name`.
+    #[cfg(target_vendor = "apple")]
+    fn take_over_transport(server_name: &str) -> Result<Transport, String> {
+        use libipc_rust::mach;
+
+        if server_name.is_empty() {
+            return Err("no --mach-server-name was given".to_owned());
+        }
+        let server_port = mach::look_up_from_bootstrap_server(server_name)
+            .map_err(|error| format!("could not look up Mach server '{server_name}': {error}"))?;
+        let (receive_right, send_right) = mach::bootstrap_transport_from_server_port(
+            &server_port,
+            mach::DEFAULT_BOOTSTRAP_REPLY_TIMEOUT_IN_MILLISECONDS,
+        )
+        .map_err(|error| format!("could not bootstrap the transport: {error}"))?;
+        Transport::new(receive_right, send_right).map_err(|error| format!("could not start the transport: {error}"))
     }
 
     /// Bytes that the C++ entry point lends for the length of a call.
@@ -249,13 +271,15 @@ mod entry {
             return Err("could not initialize libcurl".to_owned());
         }
 
-        tls::initialize();
+        tls::initialize(options.certificate_path.is_some());
 
         // NB: The sandbox goes in before the runtime starts its threads, since Landlock only confines threads that
         //     start after it is applied.
         apply_sandbox(ffi_options, &substituted_files, disk_cache_directory.as_deref())?;
 
-        let transport = take_over_transport()?;
+        // SAFETY: The caller promises that the bytes are readable.
+        let mach_server_name = unsafe { ffi_options.mach_server_name.to_string() };
+        let transport = take_over_transport(&mach_server_name)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

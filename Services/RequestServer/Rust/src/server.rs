@@ -1219,9 +1219,7 @@ impl Server {
     fn allocate_client_id(&self) -> i32 {
         loop {
             let mut bytes = [0; 4];
-            // SAFETY: This writes as many random bytes as `bytes` holds.
-            let byte_count = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) };
-            assert_eq!(byte_count, 4, "the system has random bytes to give");
+            getrandom::fill(&mut bytes).expect("the system has random bytes to give");
             let client_id = i32::from_ne_bytes(bytes) & i32::MAX;
             if client_id != 0 && !self.clients.borrow().contains_key(&client_id) {
                 return client_id;

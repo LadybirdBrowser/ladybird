@@ -451,6 +451,20 @@ impl VerificationFailure {
         }
         self.details.push_str(description);
     }
+
+    /// # Safety
+    /// `leaf` and every one of `intermediates` must point to a live certificate.
+    #[cfg(target_os = "macos")]
+    unsafe fn add_system_verdict(&mut self, leaf: *mut X509, intermediates: &[*mut X509]) {
+        // SAFETY: The caller gave live certificates.
+        let verdict = unsafe { crate::system_trust_macos::system_trust_verdict(leaf, intermediates) };
+        self.errors
+            .insert(verdict.errors.difference(Requests_CertificateError::OTHER));
+        if verdict.errors.has_flag(Requests_CertificateError::OTHER) {
+            self.add_unnamed_error(&verdict.details);
+        }
+        self.is_decided_by_system_verifier = false;
+    }
 }
 
 unsafe extern "C" fn record_verification_error(_: c_int, context: *mut X509_STORE_CTX) -> c_int {
@@ -545,7 +559,8 @@ unsafe fn apply_certificate_exception(context: *mut X509_STORE_CTX, result: c_in
     }
 
     // SAFETY: The context is alive and verified the leaf.
-    let failure = unsafe { verification_failure(context, result, leaf, &collector.host) };
+    #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
+    let mut failure = unsafe { verification_failure(context, result, leaf, &collector.host) };
     if result > 0 && failure.errors.is_none() {
         return false;
     }
@@ -557,33 +572,47 @@ unsafe fn apply_certificate_exception(context: *mut X509_STORE_CTX, result: c_in
     }
 
     if failure.is_decided_by_system_verifier {
-        // FIXME: On macOS, an exception bypasses curl's system verification, so when verification checks the host
-        //        name, the system verifier has to be asked for its verdict here first (SystemTrustMacOS), and an
-        //        exception may then cover what it refuses. Until then no exception applies to such a certificate.
-        #[cfg(target_os = "macos")]
-        if !collector.checks_host_name.get() {
-            // Otherwise, curl asks after the handshake and we collect the reasons only if it fails.
-            let mut certificates = Vec::new();
-            // SAFETY: The leaf is alive, and so are the untrusted certificates of the live context.
-            unsafe {
-                certificates.extend(Certificate::from_borrowed(leaf));
-                let untrusted = X509_STORE_CTX_get0_untrusted(context);
-                for i in 0..stack_length(untrusted) {
-                    certificates.extend(Certificate::from_borrowed(OPENSSL_sk_value(untrusted, i).cast()));
-                }
-            }
-            collector
-                .chain_for_system_verifier
-                .replace(Some(ChainForSystemVerifier {
-                    rejection: RejectedCertificate {
-                        fingerprint,
-                        errors: failure.errors,
-                        details: failure.details,
-                    },
-                    certificates,
-                }));
-        }
+        #[cfg(not(target_os = "macos"))]
         return false;
+
+        #[cfg(target_os = "macos")]
+        {
+            // SAFETY: The live context keeps its untrusted certificates alive.
+            let intermediates: Vec<*mut X509> = unsafe {
+                let untrusted = X509_STORE_CTX_get0_untrusted(context);
+                (0..stack_length(untrusted))
+                    .map(|i| OPENSSL_sk_value(untrusted, i).cast())
+                    .collect()
+            };
+            // An exception bypasses curl's system verification, so ask here first. Otherwise, curl asks after the
+            // handshake and we collect the reasons only if it fails.
+            if collector.checks_host_name.get() {
+                // SAFETY: The leaf and the intermediates are alive.
+                unsafe { failure.add_system_verdict(leaf, &intermediates) };
+                if failure.errors.is_none() {
+                    return false;
+                }
+            } else {
+                // SAFETY: The leaf and the intermediates are alive.
+                let certificates = unsafe {
+                    std::iter::once(leaf)
+                        .chain(intermediates)
+                        .filter_map(|certificate| Certificate::from_borrowed(certificate))
+                        .collect()
+                };
+                collector
+                    .chain_for_system_verifier
+                    .replace(Some(ChainForSystemVerifier {
+                        rejection: RejectedCertificate {
+                            fingerprint,
+                            errors: failure.errors,
+                            details: failure.details,
+                        },
+                        certificates,
+                    }));
+                return false;
+            }
+        }
     }
 
     // NB: curl still checks the name itself unless an exception existed when the connection was set up.
@@ -614,12 +643,36 @@ unsafe fn apply_certificate_exception(context: *mut X509_STORE_CTX, result: c_in
 
 /// Call after curl rejects the certificate to record any deferred system verification errors.
 pub fn explain_system_verifier_refusal(collector: &AiaCollector) {
-    // FIXME: On macOS, ask the system verifier (SystemTrustMacOS) why it refuses the chain that verification kept for
-    //        it, and record the certificate as rejected for those reasons.
-    #[cfg(target_os = "macos")]
-    collector.chain_for_system_verifier.take();
     #[cfg(not(target_os = "macos"))]
     let _ = collector;
+
+    #[cfg(target_os = "macos")]
+    {
+        let Some(chain) = collector.chain_for_system_verifier.take() else {
+            return;
+        };
+        let Some((leaf, intermediates)) = chain.certificates.split_first() else {
+            return;
+        };
+
+        let mut failure = VerificationFailure {
+            errors: chain.rejection.errors,
+            details: chain.rejection.details,
+            is_decided_by_system_verifier: true,
+        };
+        let intermediates: Vec<*mut X509> = intermediates.iter().map(Certificate::as_ptr).collect();
+        // SAFETY: The chain keeps its certificates alive.
+        unsafe { failure.add_system_verdict(leaf.as_ptr(), &intermediates) };
+        if failure.errors.is_none() {
+            return;
+        }
+
+        collector.rejected_certificate.replace(Some(RejectedCertificate {
+            fingerprint: chain.rejection.fingerprint,
+            errors: failure.errors,
+            details: failure.details,
+        }));
+    }
 }
 
 /// Installed with SSL_CTX_set_cert_verify_callback(). On failure, this records the caIssuers URLs of the failing

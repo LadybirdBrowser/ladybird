@@ -45,6 +45,9 @@ opaque_types!(
     X509_VERIFY_PARAM,
 );
 
+#[cfg(target_os = "macos")]
+opaque_types!(ASN1_TIME);
+
 #[cfg(test)]
 opaque_types!(X509_NAME);
 
@@ -232,6 +235,21 @@ unsafe extern "C" {
     pub fn X509_STORE_CTX_set_ex_data(context: *mut X509_STORE_CTX, index: c_int, data: *mut c_void) -> c_int;
     pub fn X509_STORE_CTX_get_ex_data(context: *const X509_STORE_CTX, index: c_int) -> *mut c_void;
     pub fn X509_VERIFY_PARAM_set1(to: *mut X509_VERIFY_PARAM, from: *const X509_VERIFY_PARAM) -> c_int;
+}
+
+// What only the macOS system trust support uses.
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    pub fn i2d_X509(certificate: *const X509, output: *mut *mut c_uchar) -> c_int;
+    pub fn CRYPTO_free(memory: *mut c_void, file: *const c_char, line: c_int);
+    pub fn X509_cmp_current_time(time: *const ASN1_TIME) -> c_int;
+    pub fn X509_get0_notBefore(certificate: *const X509) -> *const ASN1_TIME;
+    pub fn X509_get0_notAfter(certificate: *const X509) -> *const ASN1_TIME;
+    pub fn X509_STORE_get0_objects(store: *const X509_STORE) -> *mut OPENSSL_STACK;
+    pub fn X509_STORE_up_ref(store: *mut X509_STORE) -> c_int;
+    pub fn X509_STORE_free(store: *mut X509_STORE);
+    pub fn SSL_CTX_get_cert_store(context: *const SSL_CTX) -> *mut X509_STORE;
+    pub fn SSL_CTX_set_cert_store(context: *mut SSL_CTX, store: *mut X509_STORE);
 }
 
 // libssl

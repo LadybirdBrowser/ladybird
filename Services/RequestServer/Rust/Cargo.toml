@@ -13,6 +13,7 @@ crate-type = ["staticlib"]
 
 [dependencies]
 ak = { path = "../../../AK/Rust" }
+getrandom = "0.4"
 ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = true }
 libhttp_rust = { path = "../../../Libraries/LibHTTP/Rust", features = ["disk-cache"] }
 libc = "0.2"
