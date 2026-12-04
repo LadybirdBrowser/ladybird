@@ -1,0 +1,48 @@
+Event: name Event, length 1
+UIEvent: name UIEvent, length 1
+EventTarget: name EventTarget, length 0
+Range: name Range, length 0
+StaticRange: name StaticRange, length 1
+Document: name Document, length 0
+DOMParser: name DOMParser, length 0
+Event type=a bubbles=false cancelable=false composed=false isTrusted=false timeStamp>0=true defaultPrevented=false
+Event type=b bubbles=true cancelable=true composed=true isTrusted=false timeStamp>0=true defaultPrevented=false
+Event type=1 bubbles=false cancelable=false composed=false isTrusted=false timeStamp>0=true defaultPrevented=false
+UIEvent type=c bubbles=false cancelable=false composed=false isTrusted=false timeStamp>0=true defaultPrevented=false view=null detail=0
+UIEvent type=d bubbles=true cancelable=false composed=false isTrusted=false timeStamp>0=true defaultPrevented=false view=window detail=4
+UIEvent type=e bubbles=false cancelable=false composed=false isTrusted=false timeStamp>0=true defaultPrevented=false view=iframe window detail=-1
+UIEvent conversion order: type,bubbles,cancelable,composed,detail,view
+Event without type: TypeError "Event() needs one argument" TypeError
+UIEvent without type: TypeError "UIEvent() needs one argument" TypeError
+UIEvent with a non-window view: TypeError "Not an object of type WindowProxy" TypeError
+Event with a non-object init: TypeError "Not an object of type EventInit" TypeError
+Event called: TypeError "Event constructor must be called with 'new'" TypeError
+EventTarget called: TypeError "EventTarget constructor must be called with 'new'" TypeError
+StaticRange without init: TypeError "StaticRange() needs one argument" TypeError
+StaticRange with a missing member: TypeError "Required property endOffset is missing or undefined" TypeError
+StaticRange with a non-node: TypeError "Not an object of type Node" TypeError
+StaticRange with a doctype start: InvalidNodeTypeError "startContainer cannot be a DocumentType or Attribute node." DOMException
+StaticRange with an attr end: InvalidNodeTypeError "endContainer cannot be a DocumentType or Attribute node." DOMException
+StaticRange with both invalid: InvalidNodeTypeError "startContainer cannot be a DocumentType or Attribute node." DOMException
+Range called: TypeError "Range constructor must be called with 'new'" TypeError
+Document called: TypeError "Document constructor must be called with 'new'" TypeError
+DOMParser called: TypeError "DOMParser constructor must be called with 'new'" TypeError
+EventTarget: EventTarget heard=1
+StaticRange: StaticRange true 9 true 1 collapsed=false
+StaticRange conversion order: endContainer,endOffset,startContainer,startOffset
+StaticRange offset conversion: 4294967295 1
+Range: Range start=true end=true 0 0
+iframe Range: iframe Range start=true
+iframe Range with this new.target: Range start=true
+Document: Document about:blank application/xml CSS1Compat UTF-8 children=0 origin same=true
+iframe Document: iframe Document about:blank
+DOMParser: DOMParser x
+iframe DOMParser: iframe DOMParser
+Event with an iframe new.target with a non-object prototype: iframe Event
+UIEvent with an iframe new.target with a non-object prototype: iframe UIEvent
+EventTarget with an iframe new.target with a non-object prototype: iframe EventTarget
+Range with an iframe new.target with a non-object prototype: iframe Range
+Document with an iframe new.target with a non-object prototype: iframe Document
+DOMParser with an iframe new.target with a non-object prototype: iframe DOMParser
+StaticRange with an iframe new.target with a non-object prototype: iframe StaticRange
+subclasses: Event:true UIEvent:true EventTarget:true Range:true Document:true DOMParser:true StaticRange:true
