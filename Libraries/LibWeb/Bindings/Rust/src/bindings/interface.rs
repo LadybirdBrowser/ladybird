@@ -566,9 +566,8 @@ impl InterfaceCell {
 
     /// The VM whose heap the cell lives in.
     pub(crate) fn vm(&self) -> &Vm {
-        // SAFETY: An InterfaceCell is a cell of the heap of the VM, which creates the heap with itself as the context
-        //         and outlives every cell in it.
-        unsafe { &*libgc_api::capi::gc_cell_heap_context(core::ptr::from_ref(self).cast()).cast::<Vm>() }
+        // SAFETY: An InterfaceCell is live for as long as the reference to it.
+        unsafe { crate::bindings::cpp_cell::vm_of_cell(core::ptr::from_ref(self).cast()) }
     }
 
     /// The object of the interface whose cell this is.

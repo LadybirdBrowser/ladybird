@@ -25,7 +25,7 @@ use libjs_rust::api::{
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{CppInterface, sequence_from_js, to_dom_string};
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
@@ -772,7 +772,9 @@ pub(crate) unsafe fn definition_from_abi<'a>(definition: *mut c_void) -> &'a Cus
 ///
 /// `document` must be a live Document.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_custom_element_registry_create_global(vm: &Vm, document: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn web_rust_custom_element_registry_create_global(document: *mut c_void) -> *mut c_void {
+    // SAFETY: The caller passes a live Document.
+    let vm = unsafe { vm_of_cell(document) };
     // SAFETY: The caller passes a live Document.
     let document = unsafe { CppDocument::from_raw(document) };
     cell_into_abi(CustomElementRegistry::create(vm, Some(document), false))
@@ -790,10 +792,10 @@ pub extern "C" fn web_rust_custom_element_registry_is_scoped(registry: &Interfac
 /// `document` must be a live Document.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_custom_element_registry_append_scoped_document(
-    vm: &Vm,
     registry: &InterfaceCell,
     document: *mut c_void,
 ) {
+    let vm = registry.vm();
     let registry = registry.implementation::<CustomElementRegistry>();
     // NB: The set is weak, so the documents that are gone leave it here.
     let mut documents = registry.scoped_documents.borrow_mut();
@@ -955,10 +957,11 @@ pub(crate) enum ConstructionStackOperation {
 /// `definition` must be the live cell of a custom element definition.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_custom_element_definition_construction_stack(
-    vm: &Vm,
     definition: *mut c_void,
     operation: ConstructionStackOperation,
 ) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let vm = unsafe { vm_of_cell(definition) };
     // SAFETY: Guaranteed by the caller.
     let definition = unsafe { definition_from_abi(definition) };
     match operation {

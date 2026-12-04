@@ -8,10 +8,10 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::Trace;
 
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
@@ -80,11 +80,12 @@ impl CaretPosition {
 /// `offset_node` must be a live Node, and `client_rect` null or valid for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_caret_position_create(
-    vm: &Vm,
     offset_node: *mut c_void,
     offset: u32,
     client_rect: *const CaretRect,
 ) -> *mut c_void {
+    // SAFETY: The caller passes a live node.
+    let vm = unsafe { vm_of_cell(offset_node) };
     // SAFETY: The caller passes a live node, and a valid rectangle or null.
     let (offset_node, client_rect) = unsafe { (CppCell::from_raw(offset_node), client_rect.as_ref().copied()) };
     cell_into_abi(allocate(vm, |_| CaretPosition {

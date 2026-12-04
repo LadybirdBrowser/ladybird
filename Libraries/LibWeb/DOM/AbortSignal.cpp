@@ -18,8 +18,8 @@ extern "C" {
 void* web_rust_abort_signal_create(JSVM*);
 bool web_rust_abort_signal_aborted(AbortSignal const*);
 JSValue web_rust_abort_signal_reason(AbortSignal const*);
-bool web_rust_abort_signal_add_abort_algorithm(JSVM*, AbortSignal*, GC::Function<void()>*, u64* id);
-void web_rust_abort_signal_remove_abort_algorithm(JSVM*, AbortSignal*, u64 id);
+bool web_rust_abort_signal_add_abort_algorithm(AbortSignal*, GC::Function<void()>*, u64* id);
+void web_rust_abort_signal_remove_abort_algorithm(AbortSignal*, u64 id);
 void web_rust_abort_signal_signal_abort(JSVM*, AbortSignal*, JSValue reason, void* realm);
 void* web_rust_abort_signal_create_dependent_abort_signal(JSVM*, ReadonlySpan<GC::Ref<AbortSignal>>);
 void web_dom_run_abort_algorithm(GC::Function<void()>*);
@@ -43,14 +43,14 @@ JS::Value AbortSignal::reason() const
 Optional<AbortSignal::AbortAlgorithmID> AbortSignal::add_abort_algorithm(GC::Ref<GC::Function<void()>> algorithm)
 {
     u64 id = 0;
-    if (!web_rust_abort_signal_add_abort_algorithm(JS::HostABI::vm_to_abi(JS::VM::the()), this, algorithm.ptr(), &id))
+    if (!web_rust_abort_signal_add_abort_algorithm(this, algorithm.ptr(), &id))
         return {};
     return id;
 }
 
 void AbortSignal::remove_abort_algorithm(AbortAlgorithmID id)
 {
-    web_rust_abort_signal_remove_abort_algorithm(JS::HostABI::vm_to_abi(JS::VM::the()), this, id);
+    web_rust_abort_signal_remove_abort_algorithm(this, id);
 }
 
 void AbortSignal::signal_abort(JS::Value reason, JS::Object& relevant_global_object)

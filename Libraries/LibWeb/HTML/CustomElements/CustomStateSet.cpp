@@ -13,7 +13,7 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/custom_state_set.rs.
-CustomStateSet* web_rust_custom_state_set_create(JSVM*, DOM::Element*);
+CustomStateSet* web_rust_custom_state_set_create(DOM::Element*);
 bool web_rust_custom_state_set_has_state(CustomStateSet const*, size_t state);
 void web_rust_custom_state_set_for_each_state(CustomStateSet const*, void* context, void (*callback)(void*, size_t));
 
@@ -28,7 +28,7 @@ void web_custom_state_set_invalidate_style(DOM::Element* element)
 
 GC::Ref<CustomStateSet> CustomStateSet::create(DOM::Element& element)
 {
-    return *web_rust_custom_state_set_create(JS::HostABI::vm_to_abi(JS::VM::the()), &element);
+    return *web_rust_custom_state_set_create(&element);
 }
 
 bool CustomStateSet::has_state(Utf16FlyString const& state) const
