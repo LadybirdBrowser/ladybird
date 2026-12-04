@@ -9,7 +9,6 @@
 #include <LibCore/File.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibTest/TestCase.h>
-#include <RequestServer/ResourceSubstitutionMap.h>
 #include <RequestServer/Sandbox.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -31,13 +30,6 @@ static bool landlock_is_available()
     return false;
 }
 
-static Vector<ByteString> substituted_files()
-{
-    if (!RequestServer::g_resource_substitution_map)
-        return {};
-    return RequestServer::g_resource_substitution_map->file_paths();
-}
-
 TEST_CASE(resource_map_files_are_readable_without_granting_access_to_neighbors)
 {
     if (!landlock_is_available())
@@ -52,7 +44,6 @@ TEST_CASE(resource_map_files_are_readable_without_granting_access_to_neighbors)
 
     auto mapped_path = ByteString::formatted("{}/mapped.txt", directory);
     auto unmapped_path = ByteString::formatted("{}/unmapped.txt", directory);
-    auto map_path = ByteString::formatted("{}/resources.json", directory);
     auto cache_path = ByteString::formatted("{}/cache", directory);
     auto write_file = [](ByteString const& path, StringView content) {
         auto file = MUST(Core::File::open(path, Core::File::OpenMode::Write));
@@ -60,13 +51,11 @@ TEST_CASE(resource_map_files_are_readable_without_granting_access_to_neighbors)
     };
     write_file(mapped_path, "mapped resource"sv);
     write_file(unmapped_path, "unmapped resource"sv);
-    write_file(map_path, ByteString::formatted("{{\"substitutions\":[{{\"url\":\"https://example.com/\",\"file\":\"{}\"}}]}}", mapped_path));
 
     auto child = fork();
     VERIFY(child >= 0);
     if (child == 0) {
-        RequestServer::g_resource_substitution_map = MUST(RequestServer::ResourceSubstitutionMap::load_from_file(map_path));
-        MUST(RequestServer::apply_sandbox({}, {}, substituted_files(), cache_path));
+        MUST(RequestServer::apply_sandbox({}, {}, { mapped_path }, cache_path));
 
         auto mapped_file = MUST(Core::File::open(mapped_path, Core::File::OpenMode::Read));
         auto contents = MUST(mapped_file->read_until_eof());
@@ -111,7 +100,7 @@ TEST_CASE(certificate_files_are_readable_without_granting_access_to_neighbors)
     auto child = fork();
     VERIFY(child >= 0);
     if (child == 0) {
-        MUST(RequestServer::apply_sandbox({}, { certificate_path }, substituted_files(), cache_path));
+        MUST(RequestServer::apply_sandbox({}, { certificate_path }, {}, cache_path));
 
         auto certificate_file = MUST(Core::File::open(certificate_path, Core::File::OpenMode::Read));
         auto contents = MUST(certificate_file->read_until_eof());
@@ -173,7 +162,7 @@ TEST_CASE(certificate_directory_links_are_readable_without_granting_access_to_ne
     if (child == 0) {
         // A list may name directories that don't exist or can't be searched, and OpenSSL skips those.
         VERIFY(setenv("SSL_CERT_DIR", ByteString::formatted("{}/missing:{}/certificate.pem/store:{}", directory, shared_path, store_path).characters(), 1) == 0);
-        MUST(RequestServer::apply_sandbox({}, {}, substituted_files(), {}));
+        MUST(RequestServer::apply_sandbox({}, {}, {}, {}));
 
         auto certificate_file = MUST(Core::File::open(certificate_link_path, Core::File::OpenMode::Read));
         auto contents = MUST(certificate_file->read_until_eof());
@@ -209,7 +198,7 @@ TEST_CASE(vectored_io_and_permission_changes_work_in_the_sandbox)
     auto child = fork();
     VERIFY(child >= 0);
     if (child == 0) {
-        MUST(RequestServer::apply_sandbox({}, {}, substituted_files(), StringView { directory, strlen(directory) }));
+        MUST(RequestServer::apply_sandbox({}, {}, {}, StringView { directory, strlen(directory) }));
 
         auto fd = open(file_path.characters(), O_CREAT | O_RDWR | O_EXCL, 0600);
         VERIFY(fd >= 0);

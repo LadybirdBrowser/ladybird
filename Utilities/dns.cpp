@@ -4,12 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "DNSStreamCurl.h"
 #include <LibCore/ArgsParser.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Socket.h>
 #include <LibDNS/Resolver.h>
 #include <LibMain/Main.h>
-#include <RequestServer/DNSStreamCurl.h>
 
 #if defined(AK_OS_WINDOWS)
 #    include <AK/Windows.h> // Needed because curl.h includes winsock2.h
