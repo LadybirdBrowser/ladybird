@@ -16,7 +16,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
-use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
+use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 
@@ -58,6 +58,16 @@ impl BeforeUnloadEvent {
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-beforeunloadevent-returnvalue
     pub(crate) fn return_value(&self, _: &mut CallContext) -> WebIdlResult<Utf16String> {
         Ok(self.return_value.borrow().clone())
+    }
+
+    /// Whether the value of the returnValue attribute is the empty string.
+    pub(crate) fn return_value_is_empty(&self) -> bool {
+        self.return_value.borrow().is_empty()
+    }
+
+    /// Sets the value of the returnValue attribute.
+    pub(crate) fn set_return_value_to(&self, return_value: Utf16String) {
+        *self.return_value.borrow_mut() = return_value;
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-beforeunloadevent-returnvalue
@@ -105,14 +115,4 @@ pub extern "C" fn web_rust_before_unload_event_create_for_create_event(vm: &Vm, 
 pub extern "C" fn web_rust_before_unload_event_return_value(event: &InterfaceCell) -> usize {
     let event = event.implementation::<BeforeUnloadEvent>();
     event.return_value.borrow().clone().into_raw()
-}
-
-/// Sets the returnValue of the BeforeUnloadEvent.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_before_unload_event_set_return_value(
-    event: &InterfaceCell,
-    return_value: LentUtf16String<'_>,
-) {
-    let event = event.implementation::<BeforeUnloadEvent>();
-    *event.return_value.borrow_mut() = return_value.to_utf16_string();
 }

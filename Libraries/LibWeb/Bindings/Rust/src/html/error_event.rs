@@ -16,7 +16,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
@@ -91,6 +91,17 @@ impl ErrorEvent {
         Ok(self.message.clone())
     }
 
+    /// The values of the message, filename, lineno, colno and error attributes.
+    pub(crate) fn error_information(&self) -> (Utf16String, Utf16String, u32, u32, Value) {
+        (
+            self.message.clone(),
+            self.filename.clone().into_utf16_string(),
+            self.lineno,
+            self.colno,
+            self.error,
+        )
+    }
+
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-errorevent-filename
     pub(crate) fn filename(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
         Ok(self.filename.clone())
@@ -143,22 +154,4 @@ pub extern "C" fn web_rust_error_event_create(
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
     let event = ErrorEvent::create(vm, realm, &r#type, event_init);
     event.event().as_ptr()
-}
-
-/// Stores the attributes of the ErrorEvent, whose strings the caller adopts.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_error_event_attributes(
-    event: &InterfaceCell,
-    message: &mut usize,
-    filename: &mut usize,
-    lineno: &mut u32,
-    colno: &mut u32,
-    error: &mut u64,
-) {
-    let event = event.implementation::<ErrorEvent>();
-    *message = event.message.clone().into_raw();
-    *filename = event.filename.clone().into_utf16_string().into_raw();
-    *lineno = event.lineno;
-    *colno = event.colno;
-    *error = event.error.to_raw();
 }

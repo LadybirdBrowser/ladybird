@@ -16,7 +16,6 @@ extern "C" {
 DOM::Event* web_rust_before_unload_event_create(JSVM*, void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed);
 DOM::Event* web_rust_before_unload_event_create_for_create_event(JSVM*, void* realm);
 FlatPtr web_rust_before_unload_event_return_value(Bindings::RustInterfaceCell* event);
-void web_rust_before_unload_event_set_return_value(Bindings::RustInterfaceCell* event, FlatPtr return_value);
 }
 
 GC::Ref<DOM::Event> create_before_unload_event(JS::Realm& realm, Utf16FlyString const& type, DOM::EventInit const& event_init)
@@ -35,13 +34,6 @@ Optional<Utf16String> before_unload_event_return_value(DOM::Event const& event)
     if (!owner)
         return {};
     return Utf16String::adopt_raw(web_rust_before_unload_event_return_value(owner));
-}
-
-void set_before_unload_event_return_value(DOM::Event& event, Utf16String const& return_value)
-{
-    auto* owner = event.rust_event_owner(Bindings::InterfaceName::BeforeUnloadEvent);
-    VERIFY(owner);
-    web_rust_before_unload_event_set_return_value(owner, return_value.raw_identity());
 }
 
 }

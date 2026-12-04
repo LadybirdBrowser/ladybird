@@ -25,7 +25,4 @@ GC::Ref<DOM::Event> create_before_unload_event(JS::Realm&);
 // The returnValue of the event, if it is a BeforeUnloadEvent.
 Optional<Utf16String> before_unload_event_return_value(DOM::Event const&);
 
-// Sets the returnValue of the event, which is a BeforeUnloadEvent.
-void set_before_unload_event_return_value(DOM::Event&, Utf16String const&);
-
 }
