@@ -1,5 +1,5 @@
 // https://webaudio.github.io/web-audio-api/#AudioWorkletGlobalScope
-[Global=(Worklet,AudioWorklet), Exposed=AudioWorklet]
+[Global=(Worklet,AudioWorklet), Exposed=AudioWorklet, RustBindings]
 interface AudioWorkletGlobalScope : WorkletGlobalScope {
     undefined registerProcessor(DOMString name, AudioWorkletProcessorConstructor processorCtor);
     readonly attribute unsigned long long currentFrame;
