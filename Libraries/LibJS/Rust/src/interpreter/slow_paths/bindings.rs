@@ -39,7 +39,7 @@ use crate::runtime::function_environment::FunctionEnvironment;
 use crate::runtime::global_environment::GlobalEnvironment;
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableGetPropertyMetadataType, CacheableSetPropertyMetadata,
-    CacheableSetPropertyMetadataType, PropertyLookupPhase,
+    CacheableSetPropertyMetadataType, PropertyLookupPhase, accessor_this_value,
 };
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
@@ -993,10 +993,11 @@ pub fn set_global(vm: &Vm, pc: u32, instruction: &op::SetGlobal, values: &mut op
                 // 5. If setter is undefined, return false.
                 // NB: The path with no cache does that.
                 if let Some(setter) = value.as_accessor().setter() {
+                    let this_value = accessor_this_value(&setter, Value::from_object(binding_object));
                     let setter = Value::from_object(setter);
 
                     // 6. Perform ? Call(setter, Receiver, « V »).
-                    asm_try!(vm, pc, call(vm, setter, Value::from_object(binding_object), &[src]));
+                    asm_try!(vm, pc, call(vm, setter, this_value, &[src]));
 
                     // 7. Return true.
                     return SlowPathControl::continue_at(pc + op::SetGlobal::LENGTH);
