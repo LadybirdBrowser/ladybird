@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script id="first">
+    const lines = [];
+    const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, "currentScript");
+    lines.push(`descriptor: ${descriptor.get.name} ${descriptor.set} ${descriptor.enumerable} ${descriptor.configurable}`);
+    for (const wrongThis of [{}, null, document.body ?? document.documentElement]) {
+        try {
+            lines.push(`wrong this: ${descriptor.get.call(wrongThis)}`);
+        } catch (e) {
+            lines.push(`wrong this: ${e.name} ${e.message}`);
+        }
+    }
+    lines.push(`classic: ${document.currentScript?.id} ${document.currentScript === document.getElementById("first")} ${document.currentScript instanceof HTMLScriptElement}`);
+    const other = document.implementation.createHTMLDocument("");
+    lines.push(`other document: ${other.currentScript}`);
+</script>
+<svg><script id="svg">
+    lines.push(`svg: ${document.currentScript?.id} ${document.currentScript instanceof SVGScriptElement}`);
+</script></svg>
+<script type="module">
+    lines.push(`module: ${document.currentScript}`);
+</script>
+<script id="outer">
+    const inserted = document.createElement("script");
+    inserted.id = "inserted";
+    inserted.textContent = `lines.push("inserted: " + document.currentScript.id + " " + (document.currentScript === inserted));`;
+    document.head.appendChild(inserted);
+    lines.push(`after insertion: ${document.currentScript === inserted} ${document.currentScript?.id}`);
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const inShadowTree = document.createElement("script");
+    inShadowTree.textContent = `lines.push("in a shadow tree: " + document.currentScript);`;
+    host.attachShadow({ mode: "open" }).appendChild(inShadowTree);
+    lines.push(`after the shadow tree: ${document.currentScript?.id}`);
+    setTimeout(() => lines.push(`in a task: ${document.currentScript}`));
+    document.addEventListener("DOMContentLoaded", () => lines.push(`in an event listener: ${document.currentScript}`));
+    asyncTest(done => {
+        window.addEventListener("load", () => {
+            setTimeout(() => {
+                for (const line of lines.sort())
+                    println(line);
+                done();
+            });
+        });
+    });
+</script>
