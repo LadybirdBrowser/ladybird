@@ -247,6 +247,19 @@ impl WatchedSocket {
             socket: &self.socket,
         })
     }
+
+    /// Waits until the socket is ready for any of what the interest is in, as the system has it right now.
+    pub async fn wait_until_ready(&self, interest: Interest) -> io::Result<()> {
+        loop {
+            let readiness = self.ready(interest).await?;
+            // NB: The runtime goes on saying that a socket is ready until it is told otherwise, which whoever found the
+            //     socket to block did not do.
+            if is_ready(&self.socket(), interest) {
+                return Ok(());
+            }
+            readiness.clear();
+        }
+    }
 }
 
 /// What a watched socket was found to be ready for.
