@@ -3468,7 +3468,8 @@ void WebContentPage::did_take_text_directive_user_activation(u64 request_id, boo
 
 void WebContentPage::did_fail_navigation_population(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id, Web::HTML::ResponseBodyAdopted response_body_adopted)
 {
-    auto navigable = population_worker_navigable(navigable_id);
+    // NB: The page populating a navigable's next document need not host the navigable yet.
+    auto navigable = traversable().top_level_traversable().find(navigable_id);
     if (!navigable.has_value())
         return;
 
