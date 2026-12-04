@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<form id="form">
+    <label for="a">A</label>
+    <input type="radio" name="r" id="a" value="one">
+    <input type="radio" name="r" id="b">
+    <input type="checkbox" name="r" id="c" value="three" checked>
+    <input type="text" name="r" id="d" value="four">
+    <label>B <input id="e"></label>
+</form>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const describe = node => node === null ? "null" : node === undefined ? "undefined" : node.nodeType === 1 ? `<${node.localName}${node.id ? " #" + node.id : ""}>` : `#${node.nodeName}`;
+        const lengthGetter = Object.getOwnPropertyDescriptor(NodeList.prototype, "length").get;
+        println(`length getter: ${lengthGetter.name} ${lengthGetter.length}`);
+        println(`item: ${NodeList.prototype.item.name} ${NodeList.prototype.item.length}`);
+
+        const form = document.getElementById("form");
+        const lists = [
+            ["childNodes", form.childNodes],
+            ["querySelectorAll", form.querySelectorAll("input")],
+            ["getElementsByName", document.getElementsByName("r")],
+            ["labels", document.getElementById("a").labels],
+            ["radio node list", form.elements.namedItem("r")],
+        ];
+        for (const [name, list] of lists) {
+            println(`${name}: ${Object.getPrototypeOf(list).constructor.name} length ${list.length}`);
+            println(`  item(0) ${describe(list.item(0))} item(1) ${describe(list.item(1))} item("2") ${describe(list.item("2"))}`);
+            println(`  item(-1) ${describe(list.item(-1))} item(4294967296) ${describe(list.item(4294967296))} item(1.9) ${describe(list.item(1.9))} item(NaN) ${describe(list.item(NaN))}`);
+            println(`  item(length) ${describe(list.item(list.length))} [0] ${describe(list[0])} [length] ${describe(list[list.length])}`);
+            try {
+                list.item();
+                println("  item(): no exception");
+            } catch (e) {
+                println(`  item(): ${e.name}`);
+            }
+            const order = [];
+            list.item({ valueOf() { order.push("valueOf"); return 0; } });
+            println(`  conversion: ${order.join(",")}`);
+        }
+
+        const live = document.getElementsByName("r");
+        const added = document.createElement("input");
+        added.name = "r";
+        form.appendChild(added);
+        println(`live after append: ${live.length} ${describe(live.item(4))}`);
+        added.remove();
+        println(`live after remove: ${live.length} ${describe(live.item(4))}`);
+
+        for (const wrongThis of [{}, document.body.children, null]) {
+            try {
+                lengthGetter.call(wrongThis);
+                println("wrong this length: no exception");
+            } catch (e) {
+                println(`wrong this length: ${e.name}`);
+            }
+            try {
+                NodeList.prototype.item.call(wrongThis, 0);
+                println("wrong this item: no exception");
+            } catch (e) {
+                println(`wrong this item: ${e.name}`);
+            }
+        }
+
+        const radios = form.elements.namedItem("r");
+        const valueDescriptor = Object.getOwnPropertyDescriptor(RadioNodeList.prototype, "value");
+        println(`value accessor: ${valueDescriptor.get.name} ${valueDescriptor.set.name} ${valueDescriptor.enumerable} ${valueDescriptor.configurable}`);
+        const checkedIds = () => Array.from(form.querySelectorAll("input")).filter(input => input.checked).map(input => input.id).join(",");
+        println(`value: "${radios.value}" checked ${checkedIds()}`);
+        for (const value of ["four", "three", "one", "on", "missing", "one", "", null, undefined, 1]) {
+            radios.value = value;
+            println(`set ${JSON.stringify(value) ?? "undefined"}: value "${radios.value}" checked ${checkedIds()}`);
+        }
+        document.getElementById("b").setAttribute("value", "on");
+        radios.value = "on";
+        println(`set "on" with value attribute: value "${radios.value}" checked ${checkedIds()}`);
+        document.getElementById("b").removeAttribute("value");
+        println(`value attribute removed: value "${radios.value}"`);
+        document.getElementById("b").type = "checkbox";
+        println(`checked radio turned into a checkbox: value "${radios.value}"`);
+
+        try {
+            radios.value = { toString() { throw new RangeError("from toString"); } };
+        } catch (e) {
+            println(`throwing toString: ${e.name}`);
+        }
+        try {
+            radios.value = Symbol("s");
+        } catch (e) {
+            println(`symbol: ${e.name}`);
+        }
+        for (const wrongThis of [{}, document.body.childNodes]) {
+            try {
+                valueDescriptor.get.call(wrongThis);
+                println("wrong this value getter: no exception");
+            } catch (e) {
+                println(`wrong this value getter: ${e.name}`);
+            }
+            try {
+                valueDescriptor.set.call(wrongThis, "x");
+                println("wrong this value setter: no exception");
+            } catch (e) {
+                println(`wrong this value setter: ${e.name}`);
+            }
+        }
+    });
+</script>

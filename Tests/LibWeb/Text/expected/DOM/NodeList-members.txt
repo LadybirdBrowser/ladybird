@@ -1,0 +1,61 @@
+length getter: get length 0
+item: item 1
+childNodes: NodeList length 13
+  item(0) ##text item(1) <label> item("2") ##text
+  item(-1) null item(4294967296) ##text item(1.9) <label> item(NaN) ##text
+  item(length) null [0] ##text [length] undefined
+  item(): TypeError
+  conversion: valueOf
+querySelectorAll: NodeList length 5
+  item(0) <input #a> item(1) <input #b> item("2") <input #c>
+  item(-1) null item(4294967296) <input #a> item(1.9) <input #b> item(NaN) <input #a>
+  item(length) null [0] <input #a> [length] undefined
+  item(): TypeError
+  conversion: valueOf
+getElementsByName: NodeList length 4
+  item(0) <input #a> item(1) <input #b> item("2") <input #c>
+  item(-1) null item(4294967296) <input #a> item(1.9) <input #b> item(NaN) <input #a>
+  item(length) null [0] <input #a> [length] undefined
+  item(): TypeError
+  conversion: valueOf
+labels: NodeList length 1
+  item(0) <label> item(1) null item("2") null
+  item(-1) null item(4294967296) <label> item(1.9) null item(NaN) <label>
+  item(length) null [0] <label> [length] undefined
+  item(): TypeError
+  conversion: valueOf
+radio node list: RadioNodeList length 4
+  item(0) <input #a> item(1) <input #b> item("2") <input #c>
+  item(-1) null item(4294967296) <input #a> item(1.9) <input #b> item(NaN) <input #a>
+  item(length) null [0] <input #a> [length] undefined
+  item(): TypeError
+  conversion: valueOf
+live after append: 5 <input>
+live after remove: 4 null
+wrong this length: TypeError
+wrong this item: TypeError
+wrong this length: TypeError
+wrong this item: TypeError
+wrong this length: TypeError
+wrong this item: TypeError
+value accessor: get value set value true true
+value: "" checked c
+set "four": value "" checked c
+set "three": value "" checked c
+set "one": value "one" checked a,c
+set "on": value "on" checked b,c
+set "missing": value "on" checked b,c
+set "one": value "one" checked a,c
+set "": value "one" checked a,c
+set null: value "one" checked a,c
+set undefined: value "one" checked a,c
+set 1: value "one" checked a,c
+set "on" with value attribute: value "on" checked b,c
+value attribute removed: value "on"
+checked radio turned into a checkbox: value ""
+throwing toString: RangeError
+symbol: TypeError
+wrong this value getter: TypeError
+wrong this value setter: TypeError
+wrong this value getter: TypeError
+wrong this value setter: TypeError
