@@ -46,6 +46,7 @@ private:
 
     FFmpegFunctions const& m_functions;
     String m_name;
+    bool m_decodes_alpha_layers { false };
     AVCodecContext* m_codec_context;
     AVPacket* m_packet;
     AVFrame* m_frame;

@@ -184,6 +184,8 @@ static Optional<PlatformFeatures::FeatureProcess> feature_process_for(ProcessTyp
         return PlatformFeatures::FeatureProcess::Compositor;
     case ProcessType::VideoDecoderServer:
         return PlatformFeatures::FeatureProcess::VideoDecoderServer;
+    case ProcessType::MediaServer:
+        return PlatformFeatures::FeatureProcess::MediaServer;
     default:
         return {};
     }
@@ -506,7 +508,9 @@ static ErrorOr<NonnullRefPtr<CameraServerControlClient>> launch_camera_server_pr
 
 ErrorOr<NonnullRefPtr<MediaClient::Client>> launch_media_server_process(u64 owner_child_id, IsPrivate is_private)
 {
-    return launch_server_process_for<MediaClient::Client>(owner_child_id, is_private, "ladybird-media"sv, {}, MediaServer::sandbox_policy());
+    Vector<ByteString> arguments;
+    arguments.append(ByteString::formatted("--platform-features={}", WebView::Application::the().platform_features_for(PlatformFeatures::FeatureProcess::MediaServer).to_byte_string()));
+    return launch_server_process_for<MediaClient::Client>(owner_child_id, is_private, "ladybird-media"sv, arguments, MediaServer::sandbox_policy());
 }
 
 static NeverDestroyed<Vector<WeakPtr<VideoDecoderServerControlClient>>> s_video_decoder_servers;

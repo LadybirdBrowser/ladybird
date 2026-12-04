@@ -14,6 +14,7 @@
 
 endpoint WebWorkerServer {
     connect_to_request_server(IPC::TransportHandle handle, int client_id, Optional<Utf16String> top_level_site) =|
+    media_server_connection_ready(Optional<IPC::TransportHandle> handle) =|
     simulate_request_server_connection_loss_and_reconnect_for_testing(IPC::TransportHandle replacement_handle, int client_id, Optional<Utf16String> top_level_site) => ()
     set_site_compatibility_data(JsonValue data) =|
     set_permission_snapshot(Web::Permissions::PermissionSnapshot snapshot) =|

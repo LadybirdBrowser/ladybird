@@ -104,6 +104,10 @@ if (WIN32)
     target_link_libraries(TestLibMedia PRIVATE LibPlatformFeatures dxguid)
 endif()
 
+if ("TestH265Decode.cpp" IN_LIST TEST_SOURCES)
+    target_link_libraries(TestLibMedia PRIVATE LibPlatformFeatures)
+endif()
+
 if ("TestSystemFFmpeg.cpp" IN_LIST TEST_SOURCES)
     set_property(SOURCE TestSystemFFmpeg.cpp APPEND PROPERTY COMPILE_DEFINITIONS LADYBIRD_BUNDLED_LIBAVCODEC_PATH="${LADYBIRD_BUNDLED_LIBAVCODEC}")
 endif()
