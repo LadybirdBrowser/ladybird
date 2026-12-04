@@ -63,6 +63,7 @@ Window* web_html_navigator_window(JSObject* navigator_wrapper);
 Window* web_html_navigator_window_and_current_window(JSObject* navigator_wrapper, Window** current_window);
 void* web_html_navigator_object(JSObject* navigator_wrapper, NavigatorObject);
 bool web_html_navigator_boolean(JSObject* navigator_wrapper, NavigatorBoolean);
+void web_html_navigator_set_battery_promise(JSObject* navigator_wrapper, WebIDL::Promise*);
 JSCompletion web_html_navigator_send_beacon(JSObject* navigator_wrapper, FlatPtr url, Fetch::BodyInitABI const* data, bool* result);
 
 // Called by Bindings/Rust/src/html/navigator_mixins.rs.
@@ -234,34 +235,6 @@ void Navigator::webkit_get_user_media(MediaCapture::MediaStreamConstraints const
     WebIDL::react_to_promise(promise, on_fulfilled, on_rejected);
 }
 
-// https://w3c.github.io/battery/#the-getbattery-method
-GC::Ref<WebIDL::Promise> Navigator::get_battery()
-{
-    // 1. If this.[[BatteryPromise]] is null, then set it to a new promise in this's relevant realm.
-    if (!m_battery_promise) {
-        m_battery_promise = WebIDL::create_promise_for(*m_window);
-        start_get_battery_steps(*m_battery_promise);
-    }
-
-    // 4. Return this.[[BatteryPromise]].
-    return *m_battery_promise;
-}
-
-void Navigator::start_get_battery_steps(GC::Ref<WebIDL::Promise> promise)
-{
-    // 2. If this's relevant global object's associated Document is not allowed to use the "battery" policy-controlled
-    //    feature, then reject this.[[BatteryPromise]] with a "NotAllowedError" DOMException.
-    if (true) {
-        WebIDL::reject_promise(promise, WebIDL::NotAllowedError::create("Battery Status API is not yet implemented"_utf16));
-    }
-    // 3. Otherwise:
-    else {
-        // FIXME: 1. If this.[[BatteryManager]] is null, then set it to the result of creating a new BatteryManager in this's
-        //           relevant realm.
-        // FIXME: 2. Resolve this.[[BatteryPromise]] with this.[[BatteryManager]].
-    }
-}
-
 GC::Ref<PermissionsAPI::Permissions> Navigator::permissions()
 {
     if (!m_permissions)
@@ -312,9 +285,15 @@ void* web_html_navigator_object(JSObject* navigator_wrapper, NavigatorObject whi
     case NavigatorObject::MimeTypes:
         return navigator.mime_types().ptr();
     case NavigatorObject::BatteryPromise:
-        return navigator.get_battery().ptr();
+        // NB: This is null until getBattery() sets it.
+        return navigator.battery_promise().ptr();
     }
     VERIFY_NOT_REACHED();
+}
+
+void web_html_navigator_set_battery_promise(JSObject* navigator_wrapper, WebIDL::Promise* promise)
+{
+    navigator_of(navigator_wrapper).set_battery_promise(*promise);
 }
 
 bool web_html_navigator_boolean(JSObject* navigator_wrapper, NavigatorBoolean which)
