@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = new EventTarget();
+        const show = (label, callback) => {
+            try {
+                println(`${label}: ${callback()}`);
+            } catch (e) {
+                println(`${label}: ${e.constructor.name} ${e.name} ${e.message}`);
+            }
+        };
+
+        target.addEventListener("plain", event => println(`listener: isTrusted=${event.isTrusted} eventPhase=${event.eventPhase} target=${event.target === target}`));
+        show("plain", () => target.dispatchEvent(new Event("plain")));
+        target.addEventListener("cancel", event => event.preventDefault());
+        show("canceled", () => target.dispatchEvent(new Event("cancel", { cancelable: true })));
+        show("not cancelable", () => target.dispatchEvent(new Event("cancel")));
+
+        const uninitialized = document.createEvent("Event");
+        show("uninitialized", () => target.dispatchEvent(uninitialized));
+        uninitialized.initEvent("plain");
+        show("initialized later", () => target.dispatchEvent(uninitialized));
+
+        const nested = new Event("nested");
+        target.addEventListener("nested", () => show("while dispatching", () => target.dispatchEvent(nested)));
+        show("nested", () => target.dispatchEvent(nested));
+        show("again after dispatch", () => target.dispatchEvent(nested));
+
+        show("not an event", () => target.dispatchEvent({}));
+        show("null", () => target.dispatchEvent(null));
+        show("no argument", () => target.dispatchEvent());
+        show("on a node", () => document.body.dispatchEvent(new CustomEvent("x", { detail: 1 })));
+        show("on the window", () => window.dispatchEvent(new Event("x")));
+        show("wrong this", () => EventTarget.prototype.dispatchEvent.call({}, new Event("x")));
+        show("nullish this", () => EventTarget.prototype.dispatchEvent.call(undefined, new Event("x")));
+        println(`length: ${EventTarget.prototype.dispatchEvent.length}`);
+    });
+</script>
