@@ -17,6 +17,9 @@ class QAbstractEventDispatcher;
 class QEvent;
 class QEventLoop;
 class QSocketNotifier;
+#if defined(AK_OS_WINDOWS)
+class QWinEventNotifier;
+#endif
 
 namespace Ladybird {
 
@@ -54,8 +57,13 @@ private:
     static void handle_signal(int);
 
     NonnullOwnPtr<EventLoopImplementationQtEventTarget> m_main_thread_event_target;
+#if defined(AK_OS_WINDOWS)
+    QWinEventNotifier* m_signal_event_notifier { nullptr };
+    Core::Handle m_signal_event;
+#else
     QSocketNotifier* m_signal_socket_notifier { nullptr };
     Array<Core::SocketHandle, 2> m_signal_sockets;
+#endif
 };
 
 class EventLoopImplementationQt final : public Core::EventLoopImplementation {
