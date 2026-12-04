@@ -368,6 +368,23 @@ def cpp_ancestor(interface: Interface, context: GenerationContext) -> Optional[I
     return ancestor
 
 
+# The interfaces implemented in C++, other than those of nodes, ranges and event targets, whose Rust bindings hold the
+# nodes they receive and return as DomNode handles, see dom_node_handles(): the maps and collections of nodes.
+NODE_HANDLE_INTERFACES = {"NamedNodeMap"}
+
+
+def holds_dom_node_handles(interface: Interface, context: GenerationContext) -> bool:
+    """Whether the Rust bindings of the members of an interface implemented in C++ hold the nodes they receive and
+    return as DomNode handles, and its ranges as DomRange handles, see dom_node_handles()."""
+    return (
+        node_class_name(interface, context) is not None
+        or range_interface_name(interface, context) is not None
+        or interface.name == "EventTarget"
+        or global_scope_event_target_flag(interface) is not None
+        or interface.name in NODE_HANDLE_INTERFACES
+    )
+
+
 def wrapper_host_class_checks_this(interface: Interface, context: GenerationContext) -> bool:
     """Whether the Rust bindings of the members of an interface implemented in C++ that are [ImplementedIn=Rust] check
     their this value against the host class of the interface's wrappers, without calling into C++: only a wrapper of an

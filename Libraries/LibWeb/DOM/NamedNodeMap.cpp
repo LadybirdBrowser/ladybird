@@ -22,7 +22,7 @@ GC::Ref<NamedNodeMap> NamedNodeMap::create(Element& element)
 }
 
 NamedNodeMap::NamedNodeMap(Element& element)
-    : m_element(element)
+    : m_core { .attribute_nodes = {}, .element = &element }
 {
     // NB: libweb_rust finds the core of a map at this offset into its cell.
     static_assert(offsetof(NamedNodeMap, m_core) == RustFFI::NAMED_NODE_MAP_CORE_OFFSET);
@@ -30,7 +30,8 @@ NamedNodeMap::NamedNodeMap(Element& element)
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.
     static_assert(offsetof(NamedNodeMap, m_core) >= sizeof(Bindings::GCAllocatedWrappable));
-    static_assert(sizeof(RustFFI::NamedNodeMapCore) == 16 && alignof(RustFFI::NamedNodeMapCore) == 8);
+    static_assert(sizeof(RustFFI::NamedNodeMapCore) == 24 && alignof(RustFFI::NamedNodeMapCore) == 8);
+    static_assert(offsetof(RustFFI::NamedNodeMapCore, element) == 16);
 }
 
 NamedNodeMap::~NamedNodeMap()
@@ -41,7 +42,6 @@ NamedNodeMap::~NamedNodeMap()
 void NamedNodeMap::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_element);
     RustFFI::rust_dom_trace_named_node_map_core(&m_core, reinterpret_cast<GCVisitor*>(&visitor));
 }
 
@@ -79,7 +79,7 @@ static Attr* as_attr(Node const* node)
 // https://dom.spec.whatwg.org/#dom-namednodemap-item
 GC::Ptr<Attr> NamedNodeMap::item(u32 index) const
 {
-    // NB: libweb_rust runs the method steps, see Rust/src/dom/attr.rs, as for the other methods below.
+    // NB: libweb_rust runs the method steps, see Rust/src/dom/attr.rs, as for the method below.
     return as_attr(RustFFI::rust_dom_named_node_map_item(&associated_element(), index));
 }
 
@@ -89,61 +89,6 @@ GC::Ptr<Attr> NamedNodeMap::get_named_item(Utf16FlyString const& qualified_name)
     // The getNamedItem(qualifiedName) method steps are to return the result of getting an attribute given qualifiedName
     // and element.
     return as_attr(RustFFI::rust_dom_named_node_map_attribute_node_by_name(&associated_element(), qualified_name.raw_identity(), RustFFI::GetOrRemove::Get));
-}
-
-// https://dom.spec.whatwg.org/#dom-namednodemap-getnameditemns
-GC::Ptr<Attr> NamedNodeMap::get_named_item_ns(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& local_name) const
-{
-    // The getNamedItemNS(namespace, localName) method steps are to return the result of getting an attribute given
-    // namespace, localName, and element.
-    return as_attr(RustFFI::rust_dom_named_node_map_attribute_node_by_namespace_and_local_name(&associated_element(), namespace_.has_value() ? namespace_->raw_identity() : 0, local_name.raw_identity(), RustFFI::GetOrRemove::Get));
-}
-
-// https://dom.spec.whatwg.org/#dom-namednodemap-setnameditem
-// https://dom.spec.whatwg.org/#dom-namednodemap-setnameditemns
-WebIDL::ExceptionOr<GC::Ptr<Attr>> NamedNodeMap::set_named_item(Attr& attribute)
-{
-    // The setNamedItem(attr) and setNamedItemNS(attr) method steps are to return the result of setting an attribute
-    // given attr and element.
-    RustFFI::HookException exception {};
-    GC::Ptr<Node> old_attribute;
-    switch (RustFFI::rust_dom_set_an_attribute(&associated_element(), &attribute, &exception, &old_attribute)) {
-    case RustFFI::SetAnAttributeResult::Done:
-        return static_cast<Attr*>(old_attribute.ptr());
-    case RustFFI::SetAnAttributeResult::InUseAttribute:
-        return WebIDL::InUseAttributeError::create("Attribute must not already be in use"_utf16);
-    case RustFFI::SetAnAttributeResult::Thrown:
-        return take_hook_exception(exception);
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// https://dom.spec.whatwg.org/#dom-namednodemap-removenameditem
-WebIDL::ExceptionOr<GC::Ref<Attr>> NamedNodeMap::remove_named_item(Utf16FlyString const& qualified_name)
-{
-    // 1. Let attr be the result of removing an attribute given qualifiedName and element.
-    auto* attribute = as_attr(RustFFI::rust_dom_named_node_map_attribute_node_by_name(&associated_element(), qualified_name.raw_identity(), RustFFI::GetOrRemove::Remove));
-
-    // 2. If attr is null, then throw a "NotFoundError" DOMException.
-    if (!attribute)
-        return WebIDL::NotFoundError::create(Utf16String::formatted("Attribute with name '{}' not found", qualified_name));
-
-    // 3. Return attr.
-    return GC::Ref { *attribute };
-}
-
-// https://dom.spec.whatwg.org/#dom-namednodemap-removenameditemns
-WebIDL::ExceptionOr<GC::Ref<Attr>> NamedNodeMap::remove_named_item_ns(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& local_name)
-{
-    // 1. Let attr be the result of removing an attribute given namespace, localName, and element.
-    auto* attribute = as_attr(RustFFI::rust_dom_named_node_map_attribute_node_by_namespace_and_local_name(&associated_element(), namespace_.has_value() ? namespace_->raw_identity() : 0, local_name.raw_identity(), RustFFI::GetOrRemove::Remove));
-
-    // 2. If attr is null, then throw a "NotFoundError" DOMException.
-    if (!attribute)
-        return WebIDL::NotFoundError::create(Utf16String::formatted("Attribute with namespace '{}' and local name '{}' not found", namespace_, local_name));
-
-    // 3. Return attr.
-    return GC::Ref { *attribute };
 }
 
 void NamedNodeMap::move_attribute_nodes_to_document(Badge<Element>, Document& document)

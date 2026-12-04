@@ -1,14 +1,14 @@
 // https://dom.spec.whatwg.org/#interface-namednodemap
 [Exposed=Window, LegacyUnenumerableNamedProperties, RustBindings]
 interface NamedNodeMap {
-    readonly attribute unsigned long length;
+    [ImplementedIn=Rust] readonly attribute unsigned long length;
 
-    getter Attr? item(unsigned long index);
-    getter Attr? getNamedItem([FlyString] DOMString qualifiedName);
-    Attr? getNamedItemNS([FlyString] DOMString? namespace, [FlyString] DOMString localName);
+    [ImplementedIn=Rust] getter Attr? item(unsigned long index);
+    [ImplementedIn=Rust] getter Attr? getNamedItem([FlyString] DOMString qualifiedName);
+    [ImplementedIn=Rust] Attr? getNamedItemNS([FlyString] DOMString? namespace, [FlyString] DOMString localName);
 
-    [CEReactions] Attr? setNamedItem(Attr attr);
-    [CEReactions] Attr? setNamedItemNS(Attr attr);
-    [CEReactions] Attr removeNamedItem([FlyString] DOMString qualifiedName);
-    [CEReactions] Attr removeNamedItemNS([FlyString] DOMString? namespace, [FlyString] DOMString localName);
+    [CEReactions, ImplementedIn=Rust] Attr? setNamedItem(Attr attr);
+    [CEReactions, ImplementedIn=Rust] Attr? setNamedItemNS(Attr attr);
+    [CEReactions, ImplementedIn=Rust] Attr removeNamedItem([FlyString] DOMString qualifiedName);
+    [CEReactions, ImplementedIn=Rust] Attr removeNamedItemNS([FlyString] DOMString? namespace, [FlyString] DOMString localName);
 };

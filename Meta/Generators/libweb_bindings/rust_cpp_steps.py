@@ -63,6 +63,7 @@ from Generators.libweb_bindings.rust_types import cpp_constructors
 from Generators.libweb_bindings.rust_types import cpp_interface
 from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
 from Generators.libweb_bindings.rust_types import has_cpp_steps
+from Generators.libweb_bindings.rust_types import holds_dom_node_handles
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
 from Generators.libweb_bindings.rust_types import is_window_proxy
@@ -161,12 +162,7 @@ def receives_dom_node_handles(interface: Interface, context: GenerationContext) 
     """Whether the Rust bindings of the members of the interface hold the nodes of their arguments as DomNode handles,
     see rust_types.dom_node_handles(), which the export then receives for them. A dictionary or a union holds them as
     wrappers, see in_definition()."""
-    return not _in_definition and (
-        node_class_name(interface, context) is not None
-        or range_interface_name(interface, context) is not None
-        or interface.name == "EventTarget"
-        or global_scope_event_target_flag(interface) is not None
-    )
+    return not _in_definition and holds_dom_node_handles(interface, context)
 
 
 MemberKey = Tuple[str, str, Tuple[str, ...]]
