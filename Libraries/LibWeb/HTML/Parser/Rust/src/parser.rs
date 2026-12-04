@@ -1283,8 +1283,8 @@ impl TreeBuilder {
         // An end tag whose tag name is one of: "body", "html", "br"
         if token.is_end_tag_one_of(tag_set!["body", "html", "br"]) {
             // Act as described in the "anything else" entry below.
-            // FIXME: Set the frameset-ok flag to "ok" after inserting the implicit body element.
             self.insert_html_element_named("body");
+            self.frameset_ok = true;
             self.insertion_mode = InsertionMode::InBody;
             self.process_using_the_rules_for(InsertionMode::InBody, token);
             return;
@@ -1302,7 +1302,8 @@ impl TreeBuilder {
         {
             // Insert an HTML element for a "body" start tag token with no attributes.
             self.insert_html_element_named("body");
-            // FIXME: Set the frameset-ok flag to "ok".
+            // Set the frameset-ok flag to "ok".
+            self.frameset_ok = true;
             // Switch the insertion mode to "in body".
             self.insertion_mode = InsertionMode::InBody;
             // Reprocess the current token.
