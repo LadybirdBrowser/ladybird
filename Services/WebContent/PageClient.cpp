@@ -3077,9 +3077,9 @@ Web::Compositor::CompositorHost const* PageClient::compositor_host() const
     return m_owner.compositor_host();
 }
 
-void PageClient::queue_screenshot_task(Optional<Web::UniqueNodeID> node_id)
+void PageClient::queue_screenshot_task(Optional<Web::UniqueNodeID> node_id, Web::ScreenshotOrigin origin)
 {
-    page().queue_screenshot_task(node_id);
+    page().queue_screenshot_task(node_id, origin);
 }
 
 }

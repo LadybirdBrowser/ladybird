@@ -139,6 +139,11 @@ struct MediaSessionState;
 
 }
 
+enum class ScreenshotOrigin : u8 {
+    Document,
+    Viewport,
+};
+
 class WEB_API Page final : public GC::Cell {
     GC_CELL(Page, GC::Cell);
     GC_DECLARE_ALLOCATOR(Page);
@@ -212,7 +217,7 @@ public:
     void focused_navigable_changed_in_another_page(HTML::CrossProcessId);
     void navigable_document_destroyed(Badge<DOM::Document>, HTML::LocalNavigable&);
 
-    void queue_screenshot_task(Optional<UniqueNodeID> node_id);
+    void queue_screenshot_task(Optional<UniqueNodeID> node_id, ScreenshotOrigin = ScreenshotOrigin::Document);
     void process_screenshot_requests();
 
     CSSPixelPoint device_to_css_point(DevicePixelPoint) const;
@@ -661,6 +666,7 @@ private:
 
     struct ScreenshotTask {
         Optional<UniqueNodeID> node_id;
+        ScreenshotOrigin origin { ScreenshotOrigin::Document };
     };
     Queue<ScreenshotTask> m_screenshot_tasks;
 

@@ -5875,7 +5875,7 @@ NonnullRefPtr<Core::Promise<LexicalPath>> ViewImplementation::take_screenshot(Sc
 
     auto promise = Core::Promise<LexicalPath>::construct();
     m_pending_screenshot = promise;
-    page().async_take_document_screenshot();
+    page().async_take_document_screenshot(type == ScreenshotType::Visible);
     return promise;
 }
 
