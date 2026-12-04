@@ -42,6 +42,7 @@ public:
 
     DecoderErrorOr<Block> next_block();
     DecoderErrorOr<Frames> get_frames(Block);
+    DecoderErrorOr<Optional<FixedArray<u8>>> get_alpha_data(Block const&);
     Optional<AK::Duration> const& last_timestamp() const { return m_last_timestamp; }
     MediaStreamCursor& cursor() { return m_stream_cursor; }
     size_t position() const { return m_position; }

@@ -134,6 +134,8 @@ public:
     struct VideoTrack {
         u64 pixel_width { 0 };
         u64 pixel_height { 0 };
+        // AlphaMode. Whether blocks hold alpha is answered by track_has_alpha_in_block_additions().
+        bool says_block_additions_hold_alpha { false };
 
         ColorFormat color_format;
     };
@@ -303,6 +305,15 @@ inline CodecID codec_id_from_matroska_track_entry(TrackEntry const& track)
     return CodecID::Unknown;
 }
 
+// https://www.matroska.org/technical/codec_specs.html
+inline bool track_has_alpha_in_block_additions(TrackEntry const& track)
+{
+    auto video_track = track.video_track();
+    if (!video_track.has_value() || !video_track.value().says_block_additions_hold_alpha)
+        return false;
+    return first_is_one_of(codec_id_from_matroska_track_entry(track), CodecID::VP8, CodecID::VP9);
+}
+
 inline Track track_from_track_entry(TrackEntry const& track_entry, bool is_first_of_type)
 {
     // https://dev.w3.org/html5/html-sourcing-inband-tracks/#webm
@@ -400,6 +411,13 @@ public:
         m_data_position = position;
         m_data_size = size;
     }
+    // The BlockAdditional of BlockAddID 1, which is alpha only where track_has_alpha_in_block_additions() is true.
+    struct DataExtent {
+        size_t position { 0 };
+        size_t size { 0 };
+    };
+    Optional<DataExtent> alpha_extent() const { return m_alpha_extent; }
+    void set_alpha_extent(Optional<DataExtent> extent) { m_alpha_extent = extent; }
 
 private:
     u64 m_track_number { 0 };
@@ -412,6 +430,7 @@ private:
     Optional<float> m_maximum_scene_luminance;
     size_t m_data_position { 0 };
     size_t m_data_size { 0 };
+    Optional<DataExtent> m_alpha_extent;
 };
 
 class Cluster {

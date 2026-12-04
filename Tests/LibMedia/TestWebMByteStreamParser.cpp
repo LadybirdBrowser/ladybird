@@ -60,3 +60,13 @@ TEST_CASE(coded_frames_carry_the_hdr10_plus_scene_peaks_of_their_block_additions
         scene_peaks.check(coded_frame.presentation_timestamp(), coded_frame.maximum_scene_luminance());
     scene_peaks.expect_every_frame_checked();
 }
+
+TEST_CASE(coded_frames_of_a_track_with_alpha_carry_the_alpha_of_their_block_additions)
+{
+    auto coded_frames = parse_every_coded_frame("./vp9_alpha_ramp.webm"sv);
+    EXPECT_EQ(coded_frames.size(), 10u);
+    for (auto const& coded_frame : coded_frames) {
+        EXPECT(has_flag(coded_frame.flags(), Media::FrameFlags::AlphaIsCodedBesidePictures));
+        EXPECT(coded_frame.alpha_data().has_value());
+    }
+}

@@ -182,3 +182,65 @@ TEST_CASE(the_demuxer_tells_webm_apart_from_other_matroska)
     EXPECT_EQ(name_of_demuxer_for("./vp9_in_webm.webm"sv), "WebM Demuxer"sv);
     EXPECT_EQ(name_of_demuxer_for("./avc_in_matroska.mkv"sv), "Matroska Demuxer"sv);
 }
+
+TEST_CASE(frames_of_a_track_with_alpha_carry_the_alpha_of_their_block_additions)
+{
+    auto file = MUST(Core::File::open("./vp9_alpha_ramp.webm"sv, Core::File::OpenMode::Read));
+    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
+    auto demuxer = MUST(Media::Matroska::MatroskaDemuxer::from_stream(stream));
+    auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video)).release_value();
+    MUST(demuxer->create_context_for_track(track));
+
+    size_t frame_count = 0;
+    while (true) {
+        auto sample = demuxer->get_next_sample_for_track(track);
+        if (sample.is_error())
+            break;
+        frame_count++;
+        EXPECT(has_flag(sample.value().flags(), Media::FrameFlags::AlphaIsCodedBesidePictures));
+        auto alpha_data = sample.value().alpha_data();
+        EXPECT(alpha_data.has_value());
+        // VP9 Bitstream Specification v0.6, 6.2 and 7.2: the alpha is a VP9 frame, whose leading frame_marker is 2.
+        if (alpha_data.has_value())
+            EXPECT_EQ(alpha_data.value()[0] >> 6, 0b10);
+    }
+    EXPECT_EQ(frame_count, 10u);
+}
+
+TEST_CASE(a_frame_keeps_its_alpha_when_reading_it_is_aborted)
+{
+    demux_with_each_read_aborted_in_turn("./vp9_alpha_ramp.webm"sv, 10, [](Media::CodedFrame const& frame) {
+        EXPECT(frame.alpha_data().has_value());
+    });
+}
+
+TEST_CASE(only_the_codecs_that_define_alpha_in_block_additions_are_taken_to_have_it)
+{
+    auto has_alpha = [](StringView matroska_codec_id, bool says_block_additions_hold_alpha) {
+        auto track_entry = make_ref_counted<Media::Matroska::TrackEntry>();
+        track_entry->set_codec_id(MUST(String::from_utf8(matroska_codec_id)));
+        Media::Matroska::TrackEntry::VideoTrack video_track;
+        video_track.says_block_additions_hold_alpha = says_block_additions_hold_alpha;
+        track_entry->set_video_track(video_track);
+        return Media::Matroska::track_has_alpha_in_block_additions(*track_entry);
+    };
+    EXPECT(has_alpha("V_VP8"sv, true));
+    EXPECT(has_alpha("V_VP9"sv, true));
+    EXPECT(!has_alpha("V_VP9"sv, false));
+    EXPECT(!has_alpha("V_AV1"sv, true));
+    EXPECT(!has_alpha("V_MPEGH/ISO/HEVC"sv, true));
+    EXPECT(!has_alpha("V_MPEG4/ISO/AVC"sv, true));
+}
+
+TEST_CASE(frames_of_a_track_without_alpha_carry_none_from_their_block_additions)
+{
+    // The track's blocks have additions, but nothing says that they are alpha.
+    auto file = MUST(Core::File::open("./vp9_hdr10_plus_in_block_additions.webm"sv, Core::File::OpenMode::Read));
+    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
+    auto demuxer = MUST(Media::Matroska::MatroskaDemuxer::from_stream(stream));
+    auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video)).release_value();
+    MUST(demuxer->create_context_for_track(track));
+    auto sample = MUST(demuxer->get_next_sample_for_track(track));
+    EXPECT(!has_flag(sample.flags(), Media::FrameFlags::AlphaIsCodedBesidePictures));
+    EXPECT(!sample.alpha_data().has_value());
+}

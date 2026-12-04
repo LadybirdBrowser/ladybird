@@ -160,6 +160,12 @@ DecoderErrorOr<SampleIterator::Frames> SampleIterator::get_frames(Block block)
     return frames;
 }
 
+DecoderErrorOr<Optional<FixedArray<u8>>> SampleIterator::get_alpha_data(Block const& block)
+{
+    Streamer streamer { m_stream_cursor };
+    return Reader::read_alpha_of_block(streamer, block);
+}
+
 DecoderErrorOr<void> SampleIterator::seek_to_cue_point(TrackCuePoint const& cue_point, CuePointTarget target)
 {
     // This is a private function. The position getter can return optional, but the caller should already know that this track has a position.

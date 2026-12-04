@@ -50,6 +50,12 @@ public:
         return Media::Matroska::codec_id_from_matroska_track_entry(*entry.value());
     }
 
+    bool track_has_alpha_in_block_additions(u64 track_number) const
+    {
+        auto entry = m_track_entries.get(track_number);
+        return entry.has_value() && Media::Matroska::track_has_alpha_in_block_additions(*entry.value());
+    }
+
     ReadonlyBytes codec_initialization_data_for_track(u64 track_number) const
     {
         auto entry = m_track_entries.get(track_number);

@@ -44,6 +44,8 @@ public:
     static DecoderErrorOr<SegmentInformation> parse_segment_information_element(Streamer&);
     static DecoderErrorOr<NonnullRefPtr<TrackEntry>> parse_track_entry(Streamer&);
     static DecoderErrorOr<Cluster> parse_cluster_element(Streamer&, u64 timestamp_scale);
+    // Empty for a block that came without alpha.
+    static DecoderErrorOr<Optional<FixedArray<u8>>> read_alpha_of_block(Streamer&, Block const&);
     static DecoderErrorOr<Block> parse_simple_block(Streamer&, AK::Duration cluster_timestamp, u64 segment_timestamp_scale, TrackBlockContexts&);
     static DecoderErrorOr<Block> parse_block_group(Streamer&, AK::Duration cluster_timestamp, u64 segment_timestamp_scale, TrackBlockContexts&);
 
