@@ -41,19 +41,20 @@ fn take_over_transport(_: &str, startup_socket: i32) -> Result<Transport> {
 #[cfg(windows)]
 fn take_over_transport(_: &str, _: i32) -> Result<Transport> {
     use anyhow::anyhow;
-    use libipc_rust::transport_windows::{DescriptorKind, OwnedDescriptor};
+    use libipc_rust::transport_windows::OwnedDescriptor;
+    use std::os::windows::io::{FromRawHandle, OwnedHandle, RawHandle};
 
     unsafe extern "C" {
-        fn ipc_windows_take_over_startup_descriptor(descriptor: *mut i32) -> bool;
+        fn ipc_windows_take_over_startup_descriptor(handle: *mut RawHandle) -> bool;
     }
 
-    let mut descriptor = -1;
-    if !unsafe { ipc_windows_take_over_startup_descriptor(&raw mut descriptor) } {
+    let mut handle: RawHandle = std::ptr::null_mut();
+    if !unsafe { ipc_windows_take_over_startup_descriptor(&raw mut handle) } {
         return Err(anyhow!("the Browser handed this process no transport"));
     }
-    Ok(Transport::new(unsafe {
-        OwnedDescriptor::from_raw(descriptor, DescriptorKind::OverlappedHandle)
-    })?)
+    Ok(Transport::new(OwnedDescriptor::from_overlapped_handle(unsafe {
+        OwnedHandle::from_raw_handle(handle)
+    }))?)
 }
 
 #[cfg(target_vendor = "apple")]

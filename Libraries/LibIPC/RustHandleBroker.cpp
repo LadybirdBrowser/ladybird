@@ -42,19 +42,19 @@ void ipc_handle_broker_discard(u64 token)
     IPC::HandleBroker::the().discard(token);
 }
 
-bool ipc_handle_broker_make_duplex_pipe(int* ends)
+bool ipc_handle_broker_make_duplex_pipe(Core::Handle::NativeType* ends)
 {
     auto pipe = IPC::HandleBroker::the().make_pipe(IPC::HandleBroker::Pipe::Duplex);
     if (pipe.is_error()) {
         dbgln("Rust IPC: Could not make a pipe: {}", pipe.error());
         return false;
     }
-    ends[0] = to_fd(pipe.value()[0].release());
-    ends[1] = to_fd(pipe.value()[1].release());
+    ends[0] = pipe.value()[0].release();
+    ends[1] = pipe.value()[1].release();
     return true;
 }
 
-bool ipc_windows_take_over_startup_descriptor(int* descriptor)
+bool ipc_windows_take_over_startup_descriptor(Core::Handle::NativeType* handle)
 {
     auto taken = IPC::take_over_startup_descriptor();
     if (taken.is_error()) {
@@ -65,6 +65,6 @@ bool ipc_windows_take_over_startup_descriptor(int* descriptor)
         warnln("Rust IPC: The startup pipe was not opened for overlapped I/O");
         return false;
     }
-    *descriptor = to_fd(taken.value().release());
+    *handle = taken.value().release();
     return true;
 }

@@ -308,7 +308,7 @@ enum ReadProgress {
 }
 
 struct Shared {
-    descriptor: i32,
+    descriptor: usize,
     stream: Stream,
     registry_token: u64,
     channel: Channel,

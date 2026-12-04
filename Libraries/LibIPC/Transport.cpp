@@ -24,13 +24,9 @@ struct ReadNotificationPipe {
     Core::Handle write_end;
 };
 
-static int release_into_descriptor(Core::Handle handle)
+static Core::Handle::NativeType release_into_descriptor(Core::Handle handle)
 {
-#if defined(AK_OS_WINDOWS)
-    return handle.is_valid() ? to_fd(handle.release()) : -1;
-#else
     return handle.release();
-#endif
 }
 
 // NB: The transport has the pipe from the start, so that what arrives before set_up_read_hook() still leaves a byte in
@@ -141,7 +137,7 @@ ErrorOr<NonnullOwnPtr<Transport>> Transport::adopt_attachment(Attachment attachm
         return Error::from_errno(EBADF);
     auto pipe = TRY(create_read_notification_pipe());
     auto kind = to_underlying(attachment.kind());
-    auto* transport = FFI::ipc_transport_create_from_handle(static_cast<int>(attachment.release_native()), kind, release_into_descriptor(move(pipe.write_end)), unprocessed_bytes.bytes());
+    auto* transport = FFI::ipc_transport_create_from_handle(attachment.release_native(), kind, release_into_descriptor(move(pipe.write_end)), unprocessed_bytes.bytes());
     if (!transport)
         return Error::from_string_literal("Transport: Unable to take over the socket");
     return adopt_own(*new Transport(transport, move(pipe.read_end)));
@@ -180,9 +176,9 @@ ErrorOr<NonnullOwnPtr<Transport>> Transport::adopt_fd(int fd, ByteBuffer unproce
 ErrorOr<TransportHandle> Transport::release_for_transfer()
 {
     Optional<TransportHandle> handle;
-    auto take_handle = [](void* handle, int descriptor, u32 kind, ReadonlyBytes unprocessed_bytes) {
+    auto take_handle = [](void* handle, size_t descriptor, u32 kind, ReadonlyBytes unprocessed_bytes) {
         *static_cast<Optional<TransportHandle>*>(handle) = TransportHandle {
-            File::adopt_attachment(MUST(Attachment::adopt_native(static_cast<u64>(static_cast<i64>(descriptor)), kind))),
+            File::adopt_attachment(MUST(Attachment::adopt_native(descriptor, kind))),
             MUST(ByteBuffer::copy(unprocessed_bytes)),
             {},
         };
@@ -237,7 +233,7 @@ void Transport::set_up_read_hook(Function<void()> hook)
     m_read_hook_notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, m_read_hook_pipe, Core::NotificationType::Read);
     m_read_hook_notifier->on_activation = [this] {
 #if defined(AK_OS_WINDOWS)
-        FFI::ipc_drain_read_notification_pipe(to_fd(m_read_hook_pipe.native()));
+        FFI::ipc_drain_read_notification_pipe(m_read_hook_pipe.native());
 #else
         char buf[64];
         (void)Core::System::read(m_read_hook_pipe.fd(), { buf, sizeof(buf) });

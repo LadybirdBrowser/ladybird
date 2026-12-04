@@ -23,8 +23,9 @@ mod broker {
     use super::{Channel, Token};
     use crate::Attachment;
     use crate::cpp_connection::RawAttachment;
-    use crate::windows_descriptor::{DescriptorKind, OwnedDescriptor};
+    use crate::windows_descriptor::OwnedDescriptor;
     use std::io;
+    use std::os::windows::io::{FromRawHandle, OwnedHandle, RawHandle};
 
     unsafe extern "C" {
         fn ipc_handle_broker_park(
@@ -36,18 +37,18 @@ mod broker {
         fn ipc_handle_broker_redeem(token: u64, expected_count: usize, attachments: *mut RawAttachment) -> bool;
         fn ipc_handle_broker_forget_channel(channel: u64);
         fn ipc_handle_broker_discard(token: u64);
-        fn ipc_handle_broker_make_duplex_pipe(ends: *mut i32) -> bool;
+        fn ipc_handle_broker_make_duplex_pipe(ends: *mut RawHandle) -> bool;
     }
 
     pub(super) fn make_duplex_pipe() -> io::Result<(OwnedDescriptor, OwnedDescriptor)> {
-        let mut ends = [-1; 2];
+        let mut ends: [RawHandle; 2] = [std::ptr::null_mut(); 2];
         if !unsafe { ipc_handle_broker_make_duplex_pipe(ends.as_mut_ptr()) } {
             return Err(io::Error::other("the handle broker could not make a pipe"));
         }
         Ok(unsafe {
             (
-                OwnedDescriptor::from_raw(ends[0], DescriptorKind::OverlappedHandle),
-                OwnedDescriptor::from_raw(ends[1], DescriptorKind::OverlappedHandle),
+                OwnedDescriptor::from_overlapped_handle(OwnedHandle::from_raw_handle(ends[0])),
+                OwnedDescriptor::from_overlapped_handle(OwnedHandle::from_raw_handle(ends[1])),
             )
         })
     }
