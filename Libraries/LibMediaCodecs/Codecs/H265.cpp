@@ -485,16 +485,30 @@ Optional<H265::SequenceParameterSet> H265::parse_sequence_parameter_set(Readonly
 
     auto sps_seq_parameter_set_id = reader.read_unsigned_exp_golomb();
     auto chroma_format_idc = reader.read_unsigned_exp_golomb();
+    auto separate_colour_plane_flag = false;
     if (chroma_format_idc == 3)
-        reader.skip_bits(1); // separate_colour_plane_flag
+        separate_colour_plane_flag = reader.read_bit();
     auto pic_width_in_luma_samples = reader.read_unsigned_exp_golomb();
     auto pic_height_in_luma_samples = reader.read_unsigned_exp_golomb();
-    if (reader.read_bit()) {               // conformance_window_flag
-        reader.read_unsigned_exp_golomb(); // conf_win_left_offset
-        reader.read_unsigned_exp_golomb(); // conf_win_right_offset
-        reader.read_unsigned_exp_golomb(); // conf_win_top_offset
-        reader.read_unsigned_exp_golomb(); // conf_win_bottom_offset
+    u64 conf_win_left_offset = 0;
+    u64 conf_win_right_offset = 0;
+    u64 conf_win_top_offset = 0;
+    u64 conf_win_bottom_offset = 0;
+    if (reader.read_bit()) { // conformance_window_flag
+        conf_win_left_offset = reader.read_unsigned_exp_golomb();
+        conf_win_right_offset = reader.read_unsigned_exp_golomb();
+        conf_win_top_offset = reader.read_unsigned_exp_golomb();
+        conf_win_bottom_offset = reader.read_unsigned_exp_golomb();
     }
+    // ITU-T H.265 (07/2024), 7.4.3.2.1: the conformance window is offset in units of SubWidthC and SubHeightC, which
+    // Table 6-1 gives as 2 horizontally for 4:2:0 and 4:2:2, 2 vertically for 4:2:0, and 1 otherwise.
+    auto chroma_array_type = separate_colour_plane_flag ? 0 : chroma_format_idc;
+    u64 sub_width_c = chroma_array_type == 1 || chroma_array_type == 2 ? 2 : 1;
+    u64 sub_height_c = chroma_array_type == 1 ? 2 : 1;
+    u64 crop_width = sub_width_c * (conf_win_left_offset + conf_win_right_offset);
+    u64 crop_height = sub_height_c * (conf_win_top_offset + conf_win_bottom_offset);
+    // NB: The size is left unknown, rather than the parameter set rejected, when the window is out of range.
+    auto window_is_in_range = crop_width < pic_width_in_luma_samples && crop_height < pic_height_in_luma_samples;
     auto bit_depth_luma_minus8 = reader.read_unsigned_exp_golomb();
     auto bit_depth_chroma_minus8 = reader.read_unsigned_exp_golomb();
     auto log2_max_pic_order_cnt_lsb_minus4 = reader.read_unsigned_exp_golomb();
@@ -530,8 +544,27 @@ Optional<H265::SequenceParameterSet> H265::parse_sequence_parameter_set(Readonly
         .bit_depth_chroma = static_cast<u8>(bit_depth_chroma_minus8 + 8),
         .pic_width_in_luma_samples = pic_width_in_luma_samples,
         .pic_height_in_luma_samples = pic_height_in_luma_samples,
+        .width = window_is_in_range ? static_cast<u32>(pic_width_in_luma_samples - crop_width) : 0,
+        .height = window_is_in_range ? static_cast<u32>(pic_height_in_luma_samples - crop_height) : 0,
         .cicp = cicp,
     };
+}
+
+// ITU-T H.265 (07/2024), 7.3.6.1: slice_segment_header(), through slice_pic_parameter_set_id.
+Optional<u8> H265::picture_parameter_set_id_of_slice(ReadonlyBytes nal_unit)
+{
+    auto header = parse_nal_unit_header(nal_unit);
+    if (!header.has_value() || header->nuh_layer_id != 0 || !is_coded_slice(header.value()))
+        return {};
+    RBSPBitReader reader { nal_unit.slice(NAL_UNIT_HEADER_SIZE) };
+    reader.skip_bits(1); // first_slice_segment_in_pic_flag
+    if (is_random_access_point(header.value()))
+        reader.skip_bits(1); // no_output_of_prior_pics_flag
+    auto slice_pic_parameter_set_id = reader.read_unsigned_exp_golomb();
+    // ITU-T H.265 (07/2024), 7.4.7.1: slice_pic_parameter_set_id is in the range 0 to 63.
+    if (reader.has_overrun() || slice_pic_parameter_set_id > 63)
+        return {};
+    return static_cast<u8>(slice_pic_parameter_set_id);
 }
 
 // ITU-T H.265 (07/2024), 7.3.2.3.1: pic_parameter_set_rbsp(), whose two IDs open the payload.

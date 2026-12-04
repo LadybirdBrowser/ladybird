@@ -938,6 +938,43 @@ TEST_CASE(h264_picture_size_is_that_of_the_sequence_parameter_set_its_slices_use
     EXPECT_EQ(tracker->picture_size(), Gfx::IntSize(1918, 1080));
 }
 
+// The HEVC sequence parameter set above, with a conformance window that crops 8 columns on the right and 4 rows at the
+// bottom.
+static constexpr Array<u8, 43> hevc_cropped_sequence_parameter_set {
+    0x42, 0x01, 0x01, 0x01, 0x60, 0x00, 0x00, 0x03, 0x00, 0x90, 0x00, 0x00, 0x03, 0x00, 0x00, 0x03,
+    0x00, 0x3f, 0xa0, 0x05, 0x02, 0x01, 0x69, 0xcb, 0x79, 0x65, 0x66, 0x92, 0x4c, 0xaf, 0x01, 0x01,
+    0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x03, 0x00, 0x1e, 0x08
+};
+
+// The pictures are the size, within its conformance window, of the SPS that the slices' PPS refers to.
+TEST_CASE(h265_picture_size_is_that_of_the_sequence_parameter_set_its_slices_use)
+{
+    // An IDR slice segment that starts a picture, with slice_pic_parameter_set_id 0.
+    constexpr Array<u8, 3> idr_slice { 0x26, 0x01, 0xa0 };
+    EXPECT_EQ(Media::Codecs::H265::picture_parameter_set_id_of_slice(idr_slice), 0);
+
+    auto frame_of = [](std::initializer_list<ReadonlyBytes> nal_units) {
+        ByteBuffer frame;
+        for (auto nal_unit : nal_units) {
+            frame.append(Array<u8, 4> { 0, 0, 0, static_cast<u8>(nal_unit.size()) }.span());
+            frame.append(nal_unit);
+        }
+        return frame;
+    };
+
+    auto configuration = hevc_configuration_record_from(hevc_video_parameter_set, hevc_sequence_parameter_set, hevc_picture_parameter_set);
+    auto tracker = MUST(Media::Codecs::StreamFormatTracker::create(Media::ParsedCodec { Media::CodecID::H265 }, configuration));
+    EXPECT_EQ(tracker->picture_size(), OptionalNone {});
+    auto keyframe = frame_of({ idr_slice });
+    EXPECT_EQ(MUST(tracker->apply_frame_data(keyframe)), true);
+    EXPECT_EQ(tracker->picture_size(), Gfx::IntSize(640, 360));
+
+    // The cropped set is also SPS 0, so it replaces the first.
+    auto cropped_keyframe = frame_of({ hevc_cropped_sequence_parameter_set, idr_slice });
+    EXPECT_EQ(MUST(tracker->apply_frame_data(cropped_keyframe)), true);
+    EXPECT_EQ(tracker->picture_size(), Gfx::IntSize(632, 356));
+}
+
 // A record built from the parameter sets of a record that an encoder wrote holds the same sets and format.
 TEST_CASE(h265_configuration_record_holds_the_stored_parameter_sets)
 {
