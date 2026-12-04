@@ -1,0 +1,6 @@
+Ladybird logs a string that Date.parse() finds no date in, once per
+process, as a way to find dates its parser misses. Blink, WebKit, and
+Gecko have no equivalent log: V8’s DateParser, JavaScriptCore’s
+parseDate(), and SpiderMonkey’s date parsing each return NaN for such
+a string without reporting it. Node v26.13.1 returns NaN for “UTC”,
+“1795878000000”, and “1795878000”, as Ladybird does.
