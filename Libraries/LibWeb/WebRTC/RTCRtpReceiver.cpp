@@ -151,4 +151,15 @@ WebIDL::ExceptionOr<void> RTCRtpReceiver::set_transform(RTCRtpReceiverTransform 
     return {};
 }
 
+extern "C" {
+
+// Called by the Rust bindings of RTCRtpReceiver, see Bindings/Rust/src/web_rtc/rtc_rtp_receiver.rs.
+WEB_API MediaCapture::MediaStreamTrack* web_rtc_rtp_receiver_track(RTCRtpReceiver const*);
+
+MediaCapture::MediaStreamTrack* web_rtc_rtp_receiver_track(RTCRtpReceiver const* receiver)
+{
+    return receiver->track().ptr();
+}
+}
+
 }

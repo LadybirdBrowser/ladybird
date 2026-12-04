@@ -5,17 +5,17 @@ enum MediaStreamTrackKind { "audio", "video" };
 
 [Exposed=Window, RustBindings]
 interface MediaStreamTrack : EventTarget {
-    [ImplementedAs=track_kind] readonly attribute MediaStreamTrackKind kind;
-    readonly attribute DOMString id;
-    readonly attribute DOMString label;
-    attribute boolean enabled;
-    readonly attribute boolean muted;
+    [ImplementedIn=Rust] readonly attribute MediaStreamTrackKind kind;
+    [ImplementedIn=Rust] readonly attribute DOMString id;
+    [ImplementedIn=Rust] readonly attribute DOMString label;
+    [ImplementedIn=Rust] attribute boolean enabled;
+    [ImplementedIn=Rust] readonly attribute boolean muted;
     attribute EventHandler onmute;
     attribute EventHandler onunmute;
-    [ImplementedAs=track_ready_state] readonly attribute MediaStreamTrackState readyState;
+    [ImplementedIn=Rust] readonly attribute MediaStreamTrackState readyState;
     attribute EventHandler onended;
-    MediaStreamTrack clone();
-    undefined stop();
+    [ImplementedIn=Rust] MediaStreamTrack clone();
+    [ImplementedIn=Rust] undefined stop();
     [ImplementedAs=get_capabilities] MediaTrackCapabilities getCapabilities();
     MediaTrackConstraints getConstraints();
     MediaTrackSettings getSettings();
