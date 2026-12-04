@@ -376,7 +376,8 @@ void HTMLParser::configure_element_created_by_rust_parser(DOM::Element& element)
 
     if (!m_parsing_fragment && m_scripting_mode != ParserScriptingMode::Fragment)
         script_element->set_parser_document(Badge<HTMLParser> {}, document());
-    script_element->set_force_async(Badge<HTMLParser> {}, false);
+    if (m_scripting_mode != ParserScriptingMode::Fragment)
+        script_element->set_force_async(Badge<HTMLParser> {}, false);
     if (m_parsing_fragment && m_scripting_mode != ParserScriptingMode::Fragment)
         script_element->set_already_started(Badge<HTMLParser> {}, true);
 }

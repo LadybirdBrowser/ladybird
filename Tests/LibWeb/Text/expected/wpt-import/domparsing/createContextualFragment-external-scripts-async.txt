@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	External scripts from createContextualFragment() have async=true and execute as async once connected
+1 Pass
+Pass	External scripts from createContextualFragment() have async=true and execute as async once connected
