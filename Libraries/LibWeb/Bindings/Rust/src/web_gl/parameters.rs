@@ -70,7 +70,9 @@ use super::constants::{
     GL_VERTEX_ATTRIB_ARRAY_STRIDE, GL_VERTEX_ATTRIB_ARRAY_TYPE, GL_VIEWPORT,
 };
 use super::gl_string::utf16_string_from_gl_string;
-use super::state::{ContextState, RenderingContext, Version, VertexArrayBinding, VertexAttribValueType, WebGL2};
+use super::state::{
+    ContextState, RenderingContext, TextureTargets, Version, VertexArrayBinding, VertexAttribValueType, WebGL2,
+};
 use super::values::{object_or_null, string_value};
 use super::web_gl_program::WebGLProgram;
 use super::web_gl_rendering_context_base::{
@@ -687,6 +689,9 @@ impl<V: Version> RenderingContext<V> {
     }
 
     pub(crate) fn get_tex_parameter(&self, _: &mut CallContext, target: u32, pname: u32) -> WebIdlResult<Value> {
+        if !self.has_texture_bound_to(target, TextureTargets::Texture) {
+            return Ok(Value::NULL);
+        }
         match pname {
             GL_TEXTURE_MAG_FILTER | GL_TEXTURE_MIN_FILTER | GL_TEXTURE_WRAP_S | GL_TEXTURE_WRAP_T => {
                 return Ok(Value::from_i32(integer_tex_parameter(self, target, pname)));

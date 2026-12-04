@@ -12,7 +12,7 @@ use super::buffer_source::{destination_bytes, source_bytes, write_checked};
 use super::constants::{GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_OUT_OF_MEMORY};
 use super::pixel_unpacking::is_valid_2d_pixel_unpack_state;
 use super::proxy::recorder::Proxy;
-use super::state::{RenderingContext, WebGL2};
+use super::state::{RenderingContext, TextureTargets, WebGL2};
 use super::types::Float32List;
 use super::web_gl_rendering_context_overloads::{Int32List, TexImageSource};
 use super::web_gl_uniform_location::WebGLUniformLocation;
@@ -147,6 +147,9 @@ impl RenderingContext<WebGL2> {
         if !self.no_pixel_unpack_buffer_is_bound() {
             return Ok(());
         }
+        if !self.has_texture_bound_to(target, TextureTargets::Image2D) {
+            return Ok(());
+        }
         let Some(pixels) = pixels else {
             self.proxy.tex_image2d_robust_angle(
                 target,
@@ -201,6 +204,9 @@ impl RenderingContext<WebGL2> {
         if !self.no_pixel_unpack_buffer_is_bound() {
             return Ok(());
         }
+        if !self.has_texture_bound_to_upload(target, TextureTargets::Image2D, &source)? {
+            return Ok(());
+        }
         let Some((frame, upload)) = self.read_texture_image_source(&source, format, r#type)? else {
             return Ok(());
         };
@@ -223,6 +229,9 @@ impl RenderingContext<WebGL2> {
         source: TexImageSource,
     ) -> WebIdlResult<()> {
         if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
+        if !self.has_texture_bound_to_upload(target, TextureTargets::Image2D, &source)? {
             return Ok(());
         }
         // https://registry.khronos.org/OpenGL-Refpages/es3.0/html/glTexImage2D.xhtml
@@ -256,6 +265,9 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
     ) -> WebIdlResult<()> {
         if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
+        if !self.has_texture_bound_to(target, TextureTargets::Image2D) {
             return Ok(());
         }
         let Ok(texture_data) = self.texture_data_for_2d_upload(src_data, src_offset, width, height, format, r#type)
@@ -298,6 +310,9 @@ impl RenderingContext<WebGL2> {
         pixels: Option<ArrayBufferView>,
     ) -> WebIdlResult<()> {
         if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
+        if !self.has_texture_bound_to(target, TextureTargets::Image2D) {
             return Ok(());
         }
         let Some(pixels) = pixels else {
@@ -349,6 +364,9 @@ impl RenderingContext<WebGL2> {
         if !self.no_pixel_unpack_buffer_is_bound() {
             return Ok(());
         }
+        if !self.has_texture_bound_to_upload(target, TextureTargets::Image2D, &source)? {
+            return Ok(());
+        }
         let Some((frame, upload)) = self.read_texture_image_source(&source, format, r#type)? else {
             return Ok(());
         };
@@ -371,6 +389,9 @@ impl RenderingContext<WebGL2> {
         source: TexImageSource,
     ) -> WebIdlResult<()> {
         if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
+        if !self.has_texture_bound_to_upload(target, TextureTargets::Image2D, &source)? {
             return Ok(());
         }
         let Some((frame, mut upload)) = self.read_texture_image_source(&source, format, r#type)? else {
@@ -397,6 +418,9 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
     ) -> WebIdlResult<()> {
         if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
+        if !self.has_texture_bound_to(target, TextureTargets::Image2D) {
             return Ok(());
         }
         let Ok(texture_data) = self.texture_data_for_2d_upload(src_data, src_offset, width, height, format, r#type)
@@ -495,6 +519,9 @@ impl RenderingContext<WebGL2> {
         if !self.no_pixel_unpack_buffer_is_bound() {
             return Ok(());
         }
+        if !self.has_texture_bound_to(target, TextureTargets::Image2D) {
+            return Ok(());
+        }
         if !self
             .enabled_compressed_texture_formats
             .borrow()
@@ -542,6 +569,9 @@ impl RenderingContext<WebGL2> {
         src_length_override: u32,
     ) -> WebIdlResult<()> {
         if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
+        if !self.has_texture_bound_to(target, TextureTargets::Image2D) {
             return Ok(());
         }
         if !self.enabled_compressed_texture_formats.borrow().contains(&format) {
