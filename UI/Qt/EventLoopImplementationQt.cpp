@@ -32,6 +32,7 @@
 #include <QThread>
 #include <QTimer>
 #if defined(AK_OS_WINDOWS)
+#    include <AK/Atomic.h>
 #    include <AK/Windows.h>
 #    include <LibCore/Process.h>
 #    include <QPointer>
@@ -309,6 +310,21 @@ static void dispatch_signal(int signal_number)
     }
 }
 
+#if defined(AK_OS_WINDOWS)
+static Array<Atomic<u32>, NSIG> s_pending_signal_counts;
+
+static void dispatch_pending_signals()
+{
+    for (int signal_number = 1; signal_number < NSIG; ++signal_number) {
+        auto pending_count = s_pending_signal_counts[signal_number].exchange(0, AK::MemoryOrder::memory_order_acq_rel);
+        for (u32 i = 0; i < pending_count; ++i)
+            dispatch_signal(signal_number);
+    }
+    if (auto* event_dispatcher = QAbstractEventDispatcher::instance())
+        event_dispatcher->wakeUp();
+}
+#endif
+
 EventLoopImplementationQt::EventLoopImplementationQt()
     : m_event_loop(make<QEventLoop>())
     , m_event_dispatcher(QAbstractEventDispatcher::instance())
@@ -482,9 +498,15 @@ void EventLoopManagerQt::unregister_notifier(Core::Notifier& notifier)
 void EventLoopManagerQt::handle_signal(int signal_number)
 {
     auto& that = static_cast<EventLoopManagerQt&>(Core::EventLoopManager::the());
+#if defined(AK_OS_WINDOWS)
+    (void)signal(signal_number, handle_signal);
+    s_pending_signal_counts[signal_number].fetch_add(1, AK::MemoryOrder::memory_order_release);
+    SetEvent(that.m_signal_event.native());
+#else
     // https://gcc.gnu.org/bugzilla/show_bug.cgi?id=66425
     // Apparently warn_unused_result ignoring (void) casts is a feature
     [[maybe_unused]] auto _ = ::send(that.m_signal_sockets[1].native(), reinterpret_cast<char const*>(&signal_number), sizeof(signal_number), 0);
+#endif
 }
 
 int EventLoopManagerQt::register_signal(int signal_number, Function<void(int)> handler)
@@ -601,16 +623,27 @@ bool EventLoopManagerQt::event_target_received_event(Badge<EventLoopImplementati
 
 EventLoopManagerQt::EventLoopManagerQt()
     : m_main_thread_event_target(make<EventLoopImplementationQtEventTarget>())
+#if defined(AK_OS_WINDOWS)
+    , m_signal_event(Core::Handle::adopt(CreateEventW(nullptr, FALSE, FALSE, nullptr)))
+#endif
 {
+#if defined(AK_OS_WINDOWS)
+    VERIFY(m_signal_event.is_valid());
+#endif
 }
 
 void EventLoopManagerQt::set_main_loop_signal_notifiers(Badge<EventLoopImplementationQt>)
 {
-#if defined(AK_OS_LINUX)
-    constexpr auto socket_type = SOCK_STREAM | SOCK_CLOEXEC;
+#if defined(AK_OS_WINDOWS)
+    delete m_signal_event_notifier;
+    m_signal_event_notifier = new QWinEventNotifier(m_signal_event.native());
+    QObject::connect(m_signal_event_notifier, &QWinEventNotifier::activated, &dispatch_pending_signals);
 #else
+#    if defined(AK_OS_LINUX)
+    constexpr auto socket_type = SOCK_STREAM | SOCK_CLOEXEC;
+#    else
     constexpr auto socket_type = SOCK_STREAM;
-#endif
+#    endif
     m_signal_sockets = MUST(Core::System::socketpair(AF_LOCAL, socket_type, 0));
     m_signal_socket_notifier = new QSocketNotifier(static_cast<qintptr>(m_signal_sockets[0].native()), QSocketNotifier::Read);
     QObject::connect(m_signal_socket_notifier, &QSocketNotifier::activated, [this] {
@@ -626,11 +659,16 @@ void EventLoopManagerQt::set_main_loop_signal_notifiers(Badge<EventLoopImplement
         dispatch_signal(signal_number);
     });
     m_signal_socket_notifier->setEnabled(true);
+#endif
 }
 
 EventLoopManagerQt::~EventLoopManagerQt()
 {
+#if defined(AK_OS_WINDOWS)
+    delete m_signal_event_notifier;
+#else
     delete m_signal_socket_notifier;
+#endif
 }
 
 NonnullOwnPtr<Core::EventLoopImplementation> EventLoopManagerQt::make_implementation()
