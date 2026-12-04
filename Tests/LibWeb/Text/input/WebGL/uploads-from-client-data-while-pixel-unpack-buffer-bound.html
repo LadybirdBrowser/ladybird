@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const errorNames = { 0: "NO_ERROR", 0x500: "INVALID_ENUM", 0x501: "INVALID_VALUE", 0x502: "INVALID_OPERATION" };
+
+    test(() => {
+        const gl = document.createElement("canvas").getContext("webgl2");
+        const source = document.createElement("canvas");
+        source.width = 1;
+        source.height = 1;
+        source.getContext("2d").fillRect(0, 0, 1, 1);
+        const data = new Uint8Array(64);
+
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+        gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        println(`textures: ${errorNames[gl.getError()]}`);
+
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.PIXEL_UNPACK_BUFFER, data, gl.STATIC_DRAW);
+
+        const uploads = {
+            "texImage2D with null pixels": () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null),
+            "texImage2D with pixels": () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data),
+            "texImage2D with srcData and srcOffset": () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data, 0),
+            "texImage2D with a source": () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source),
+            "texImage2D with a size and a source": () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, source),
+            "texSubImage2D with null pixels": () => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, null),
+            "texSubImage2D with pixels": () => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, data),
+            "texSubImage2D with srcData and srcOffset": () => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, data, 0),
+            "texSubImage2D with a source": () => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source),
+            "texSubImage2D with a size and a source": () => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, source),
+            "texImage3D with null srcData": () => gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null),
+            "texImage3D with srcData": () => gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data),
+            "texImage3D with srcData and srcOffset": () => gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, data, 0),
+            "texImage3D with a source": () => gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, source),
+            "texSubImage3D with null srcData": () => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, null),
+            "texSubImage3D with srcData": () => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, data),
+            "texSubImage3D with a source": () => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, source),
+            "compressedTexImage2D with srcData": () => gl.compressedTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 4, 4, 0, data),
+            "compressedTexSubImage2D with srcData": () => gl.compressedTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 4, 4, gl.RGBA8, data),
+            "compressedTexImage3D with srcData": () => gl.compressedTexImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 4, 4, 1, 0, data),
+            "compressedTexSubImage3D with srcData": () => gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 4, 4, 1, gl.RGBA8, data),
+        };
+        for (const [name, upload] of Object.entries(uploads)) {
+            upload();
+            println(`${name}: ${errorNames[gl.getError()]}`);
+        }
+    });
+</script>
