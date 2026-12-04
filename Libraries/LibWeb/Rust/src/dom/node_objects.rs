@@ -827,6 +827,10 @@ pub(super) fn create_processing_instruction(
     })
 }
 
+/// Where a DOM::DOMImplementation keeps the pointer to its associated document, in bytes from the start of its cell,
+/// which DOMImplementation.cpp asserts.
+pub const DOM_IMPLEMENTATION_DOCUMENT_OFFSET: usize = 24;
+
 /// A new DocumentType node with the node document `document`, and the name, public ID and system ID given.
 pub(super) fn create_document_type(
     main_thread: &mut MainThread<'_>,

@@ -44,6 +44,4 @@ private:
     RustFFI::DocumentTypeCore m_document_type_core;
 };
 
-bool is_valid_doctype_name(Utf16View const&);
-
 }
