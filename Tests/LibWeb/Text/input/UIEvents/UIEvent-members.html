@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const event = new UIEvent("custom", { bubbles: true, view: window, detail: 7 });
+        println(`initial: ${event.type} ${event.bubbles} ${event.cancelable} ${event.view === window} ${event.detail} ${event.which}`);
+
+        event.initUIEvent("other", false, true, null, -3);
+        println(`after initUIEvent: ${event.type} ${event.bubbles} ${event.cancelable} ${event.view} ${event.detail}`);
+
+        event.initUIEvent("third");
+        println(`with defaults: ${event.type} ${event.bubbles} ${event.cancelable} ${event.view} ${event.detail}`);
+
+        event.initUIEvent("fourth", true, false, window, 4294967297.5);
+        println(`converted: ${event.type} ${event.view === window} ${event.detail}`);
+
+        try {
+            event.initUIEvent("fifth", true, false, {}, 1);
+        } catch (e) {
+            println(`non-window view: ${e.constructor.name} ${event.type}`);
+        }
+
+        try {
+            event.initUIEvent();
+        } catch (e) {
+            println(`no arguments: ${e.constructor.name}`);
+        }
+
+        const target = document.createElement("div");
+        target.addEventListener("dispatched", e => {
+            e.initUIEvent("changed", false, false, null, 99);
+            println(`during dispatch: ${e.type} ${e.detail} ${e.view === window}`);
+        });
+        const dispatched = new UIEvent("dispatched", { view: window, detail: 5 });
+        target.dispatchEvent(dispatched);
+        dispatched.initUIEvent("changed", false, false, null, 99);
+        println(`after dispatch: ${dispatched.type} ${dispatched.detail} ${dispatched.view}`);
+
+        println(`mouse: ${new MouseEvent("click", { button: 2, detail: 3 }).which} ${new MouseEvent("click", { detail: 3 }).detail}`);
+        println(`keyboard: ${new KeyboardEvent("keydown", { keyCode: 65 }).which} ${new KeyboardEvent("keydown", { charCode: 66 }).which}`);
+        println(`input: ${new InputEvent("input", { detail: 8 }).detail} ${new InputEvent("input").which}`);
+        const mouse = new MouseEvent("click", { detail: 1 });
+        mouse.initUIEvent("dblclick", true, true, window, 2);
+        println(`mouse initUIEvent: ${mouse.type} ${mouse.detail} ${mouse.view === window}`);
+
+        for (const name of ["detail", "which", "view"]) {
+            try {
+                Object.getOwnPropertyDescriptor(UIEvent.prototype, name).get.call(new Event("x"));
+            } catch (e) {
+                println(`wrong this ${name}: ${e.constructor.name}`);
+            }
+        }
+        try {
+            UIEvent.prototype.initUIEvent.call(new Event("x"), "y");
+        } catch (e) {
+            println(`wrong this initUIEvent: ${e.constructor.name}`);
+        }
+        println(`length: ${UIEvent.prototype.initUIEvent.length}`);
+    });
+</script>

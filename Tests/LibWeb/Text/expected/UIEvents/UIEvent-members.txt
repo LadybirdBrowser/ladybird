@@ -1,0 +1,17 @@
+initial: custom true false true 7 0
+after initUIEvent: other false true null -3
+with defaults: third false false null 0
+converted: fourth true 1
+non-window view: TypeError fourth
+no arguments: TypeError
+during dispatch: dispatched 5 true
+after dispatch: changed 99 null
+mouse: 3 3
+keyboard: 65 0
+input: 8 0
+mouse initUIEvent: dblclick 2 true
+wrong this detail: TypeError
+wrong this which: TypeError
+wrong this view: TypeError
+wrong this initUIEvent: TypeError
+length: 1
