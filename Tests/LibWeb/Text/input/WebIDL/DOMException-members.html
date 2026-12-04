@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<iframe></iframe>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const otherWindow = document.querySelector("iframe").contentWindow;
+        const describe = e => `${Object.getPrototypeOf(e) === DOMException.prototype ? "DOMException" : Object.getPrototypeOf(e) === QuotaExceededError.prototype ? "QuotaExceededError" : Object.getPrototypeOf(e) === otherWindow.DOMException.prototype ? "iframe DOMException" : Object.getPrototypeOf(e) === otherWindow.QuotaExceededError.prototype ? "iframe QuotaExceededError" : "other"} name=${JSON.stringify(e.name)} message=${JSON.stringify(e.message)} code=${e.code}`;
+        const describeQuota = e => `${describe(e)} quota=${e.quota} requested=${e.requested}`;
+
+        for (const name of ["name", "message", "code"]) {
+            const getter = Object.getOwnPropertyDescriptor(DOMException.prototype, name).get;
+            println(`${name} getter: ${getter.name} ${getter.length}`);
+        }
+        for (const name of ["quota", "requested"]) {
+            const getter = Object.getOwnPropertyDescriptor(QuotaExceededError.prototype, name).get;
+            println(`${name} getter: ${getter.name} ${getter.length}`);
+        }
+        println(`DOMException: ${DOMException.name} ${DOMException.length}, QuotaExceededError: ${QuotaExceededError.name} ${QuotaExceededError.length}`);
+
+        println(describe(new DOMException()));
+        println(describe(new DOMException(undefined, undefined)));
+        println(describe(new DOMException("msg")));
+        println(describe(new DOMException(null, null)));
+        println(describe(new DOMException(1, 2)));
+        for (const name of ["IndexSizeError", "DOMStringSizeError", "HierarchyRequestError", "WrongDocumentError", "InvalidCharacterError", "NoDataAllowedError", "NoModificationAllowedError", "NotFoundError", "NotSupportedError", "InUseAttributeError", "InvalidStateError", "SyntaxError", "InvalidModificationError", "NamespaceError", "InvalidAccessError", "ValidationError", "TypeMismatchError", "SecurityError", "NetworkError", "AbortError", "URLMismatchError", "QuotaExceededError", "TimeoutError", "InvalidNodeTypeError", "DataCloneError", "EncodingError", "NotReadableError", "UnknownError", "ConstraintError", "DataError", "TransactionInactiveError", "ReadOnlyError", "VersionError", "OperationError", "NotAllowedError", "indexsizeerror", "Custom", ""]) {
+            println(`  ${name}: ${new DOMException("m", name).code}`);
+        }
+        const order = [];
+        new DOMException({ toString() { order.push("message"); return "m"; } }, { toString() { order.push("name"); return "n"; } });
+        println(`conversion order: ${order.join(",")}`);
+        for (const args of [[Symbol()], ["m", Symbol()]]) {
+            try {
+                new DOMException(...args);
+                println("symbol: no exception");
+            } catch (e) {
+                println(`symbol: ${e.name}`);
+            }
+        }
+        try {
+            DOMException();
+            println("call without new: no exception");
+        } catch (e) {
+            println(`call without new: ${e.name}`);
+        }
+        println(`from iframe: ${describe(new otherWindow.DOMException("m", "NotFoundError"))}`);
+        println(`iframe constructor with this new.target: ${describe(Reflect.construct(otherWindow.DOMException, ["m"], DOMException))}`);
+        const otherTarget = new otherWindow.Function();
+        otherTarget.prototype = 1;
+        println(`new.target from the iframe with a non-object prototype: ${describe(Reflect.construct(DOMException, ["m"], otherTarget))}`);
+
+        println(describeQuota(new QuotaExceededError()));
+        println(describeQuota(new QuotaExceededError("m", { quota: 1, requested: 2 })));
+        println(describeQuota(new QuotaExceededError("m", { quota: 0 })));
+        println(describeQuota(new QuotaExceededError("m", { requested: 0.5 })));
+        println(describeQuota(new QuotaExceededError("m", { quota: 3, requested: 3 })));
+        println(describeQuota(new QuotaExceededError("m", { quota: undefined, requested: undefined })));
+        println(describeQuota(new QuotaExceededError("m", null)));
+        for (const options of [{ quota: -1 }, { requested: -1 }, { quota: 2, requested: 1 }, { quota: NaN }, { quota: Infinity }, { quota: -0 }, { quota: -1, requested: -1 }, 1]) {
+            try {
+                println(`  ${JSON.stringify(options)}: ${describeQuota(new QuotaExceededError("m", options))}`);
+            } catch (e) {
+                println(`  ${JSON.stringify(options)}: ${e.name} ${e.message} ${e instanceof RangeError}`);
+            }
+        }
+        const quotaOrder = [];
+        new QuotaExceededError({ toString() { quotaOrder.push("message"); return "m"; } }, {
+            get quota() { quotaOrder.push("quota"); return 1; },
+            get requested() { quotaOrder.push("requested"); return 2; },
+        });
+        println(`quota conversion order: ${quotaOrder.join(",")}`);
+        try {
+            otherWindow.eval(`new QuotaExceededError("m", { quota: -1 })`);
+        } catch (e) {
+            println(`iframe RangeError realm: ${e instanceof otherWindow.RangeError}`);
+        }
+        try {
+            Reflect.construct(otherWindow.QuotaExceededError, ["m", { quota: -1 }], QuotaExceededError);
+        } catch (e) {
+            println(`iframe constructor RangeError realm: ${e instanceof otherWindow.RangeError} ${e instanceof RangeError}`);
+        }
+        println(`iframe: ${describeQuota(new otherWindow.QuotaExceededError("m", { quota: 5 }))}`);
+        println(`instanceof: ${new QuotaExceededError() instanceof DOMException} ${new QuotaExceededError() instanceof Error}`);
+
+        for (const wrongThis of [{}, new Error("e"), null]) {
+            for (const name of ["name", "message", "code"]) {
+                try {
+                    Object.getOwnPropertyDescriptor(DOMException.prototype, name).get.call(wrongThis);
+                    println(`wrong this ${name}: no exception`);
+                } catch (e) {
+                    println(`wrong this ${name}: ${e.name}`);
+                }
+            }
+        }
+        for (const wrongThis of [new DOMException("m", "QuotaExceededError"), {}]) {
+            try {
+                Object.getOwnPropertyDescriptor(QuotaExceededError.prototype, "quota").get.call(wrongThis);
+                println("wrong this quota: no exception");
+            } catch (e) {
+                println(`wrong this quota: ${e.name}`);
+            }
+        }
+
+        class Derived extends DOMException {
+            constructor() {
+                super("derived message", "AbortError");
+                this.extra = "extra";
+            }
+        }
+        const kept = [new Derived()];
+        const cloned = structuredClone(new QuotaExceededError("cloned", { quota: 1, requested: 4 }));
+        await internals.gcAsync();
+        println(`subclass: ${kept[0] instanceof Derived} ${kept[0].extra} ${describe(kept[0])}`);
+        println(`structured clone: ${describeQuota(cloned)}`);
+        println(`thrown by the engine: ${(() => { try { document.querySelector("!"); } catch (e) { return describe(e); } })()}`);
+        done();
+    });
+</script>

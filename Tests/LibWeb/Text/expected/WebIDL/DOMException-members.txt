@@ -1,0 +1,90 @@
+name getter: get name 0
+message getter: get message 0
+code getter: get code 0
+quota getter: get quota 0
+requested getter: get requested 0
+DOMException: DOMException 0, QuotaExceededError: QuotaExceededError 0
+DOMException name="Error" message="" code=0
+DOMException name="Error" message="" code=0
+DOMException name="Error" message="msg" code=0
+DOMException name="null" message="null" code=0
+DOMException name="2" message="1" code=0
+  IndexSizeError: 1
+  DOMStringSizeError: 0
+  HierarchyRequestError: 3
+  WrongDocumentError: 4
+  InvalidCharacterError: 5
+  NoDataAllowedError: 0
+  NoModificationAllowedError: 7
+  NotFoundError: 8
+  NotSupportedError: 9
+  InUseAttributeError: 10
+  InvalidStateError: 11
+  SyntaxError: 12
+  InvalidModificationError: 13
+  NamespaceError: 14
+  InvalidAccessError: 15
+  ValidationError: 0
+  TypeMismatchError: 17
+  SecurityError: 18
+  NetworkError: 19
+  AbortError: 20
+  URLMismatchError: 21
+  QuotaExceededError: 22
+  TimeoutError: 23
+  InvalidNodeTypeError: 24
+  DataCloneError: 25
+  EncodingError: 0
+  NotReadableError: 0
+  UnknownError: 0
+  ConstraintError: 0
+  DataError: 0
+  TransactionInactiveError: 0
+  ReadOnlyError: 0
+  VersionError: 0
+  OperationError: 0
+  NotAllowedError: 0
+  indexsizeerror: 0
+  Custom: 0
+  : 0
+conversion order: message,name
+symbol: TypeError
+symbol: TypeError
+call without new: TypeError
+from iframe: iframe DOMException name="NotFoundError" message="m" code=8
+iframe constructor with this new.target: DOMException name="Error" message="m" code=0
+new.target from the iframe with a non-object prototype: iframe DOMException name="Error" message="m" code=0
+QuotaExceededError name="QuotaExceededError" message="" code=22 quota=null requested=null
+QuotaExceededError name="QuotaExceededError" message="m" code=22 quota=1 requested=2
+QuotaExceededError name="QuotaExceededError" message="m" code=22 quota=0 requested=null
+QuotaExceededError name="QuotaExceededError" message="m" code=22 quota=null requested=0.5
+QuotaExceededError name="QuotaExceededError" message="m" code=22 quota=3 requested=3
+QuotaExceededError name="QuotaExceededError" message="m" code=22 quota=null requested=null
+QuotaExceededError name="QuotaExceededError" message="m" code=22 quota=null requested=null
+  {"quota":-1}: RangeError Quota cannot be less than 0 true
+  {"requested":-1}: RangeError Requested cannot be less than 0 true
+  {"quota":2,"requested":1}: RangeError Requested cannot be less than quota true
+  {"quota":null}: TypeError Expected quota to be a finite floating-point number false
+  {"quota":null}: TypeError Expected quota to be a finite floating-point number false
+  {"quota":0}: QuotaExceededError name="QuotaExceededError" message="m" code=22 quota=0 requested=null
+  {"quota":-1,"requested":-1}: RangeError Quota cannot be less than 0 true
+  1: TypeError Not an object of type QuotaExceededErrorOptions false
+quota conversion order: message,quota,requested
+iframe RangeError realm: true
+iframe constructor RangeError realm: true false
+iframe: iframe QuotaExceededError name="QuotaExceededError" message="m" code=22 quota=5 requested=null
+instanceof: true true
+wrong this name: TypeError
+wrong this message: TypeError
+wrong this code: TypeError
+wrong this name: TypeError
+wrong this message: TypeError
+wrong this code: TypeError
+wrong this name: TypeError
+wrong this message: TypeError
+wrong this code: TypeError
+wrong this quota: TypeError
+wrong this quota: TypeError
+subclass: true extra other name="AbortError" message="derived message" code=20
+structured clone: QuotaExceededError name="QuotaExceededError" message="cloned" code=22 quota=1 requested=4
+thrown by the engine: DOMException name="SyntaxError" message="Failed to parse selector" code=12
