@@ -1,0 +1,10 @@
+width: get width 0
+  wrong this: TypeError
+  wrong this: TypeError
+  wrong this: TypeError
+height: get height 0
+  wrong this: TypeError
+  wrong this: TypeError
+  wrong this: TypeError
+open: 480x269 number
+closed: 0x0
