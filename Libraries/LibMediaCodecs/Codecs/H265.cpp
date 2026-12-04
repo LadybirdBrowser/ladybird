@@ -231,6 +231,85 @@ ColorMetadata H265::high_dynamic_range_metadata_of_nal_unit(ReadonlyBytes nal_un
     return {};
 }
 
+// ITU-T H.265 (07/2024), 7.3.2.1: vps_max_layers_minus1 is the six bits after the two flags that follow the set's ID,
+// which puts it across the first two bytes of the payload. 7.4.2.2: nuh_temporal_id_plus1 is never 0, so neither
+// byte can need an emulation prevention byte.
+static constexpr size_t VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET = NAL_UNIT_HEADER_SIZE;
+static constexpr u8 LAYER_COUNT_MASK_IN_FIRST_BYTE = 0x03;
+static constexpr u8 LAYER_COUNT_MASK_IN_SECOND_BYTE = 0xf0;
+
+bool H265::video_parameter_set_declares_enhancement_layers(ReadonlyBytes nal_unit)
+{
+    auto header = parse_nal_unit_header(nal_unit);
+    if (!header.has_value() || header.value().nal_unit_type != VIDEO_PARAMETER_SET_NAL_UNIT_TYPE)
+        return false;
+    if (nal_unit.size() < VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET + 2)
+        return false;
+    auto first_byte = nal_unit[VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET];
+    auto second_byte = nal_unit[VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET + 1];
+    return (first_byte & LAYER_COUNT_MASK_IN_FIRST_BYTE) != 0 || (second_byte & LAYER_COUNT_MASK_IN_SECOND_BYTE) != 0;
+}
+
+void H265::restrict_video_parameter_set_to_base_layer(Bytes nal_unit)
+{
+    if (!video_parameter_set_declares_enhancement_layers(nal_unit))
+        return;
+    nal_unit[VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET] &= static_cast<u8>(~LAYER_COUNT_MASK_IN_FIRST_BYTE);
+    nal_unit[VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET + 1] &= static_cast<u8>(~LAYER_COUNT_MASK_IN_SECOND_BYTE);
+}
+
+Optional<ByteBuffer> H265::BaseLayerRestriction::restricted_configuration(ReadonlyBytes configuration_record)
+{
+    auto sets = parse_parameter_sets_from_configuration_record(configuration_record);
+    if (!sets.has_value())
+        return {};
+    m_nal_unit_length_size = sets.value().nal_unit_length_size;
+    if (!any_of(sets.value().video, video_parameter_set_declares_enhancement_layers))
+        return {};
+    auto restricted_record = MUST(ByteBuffer::copy(configuration_record));
+    for (auto nal_unit : sets.value().video) {
+        auto offset = static_cast<size_t>(nal_unit.data() - configuration_record.data());
+        restrict_video_parameter_set_to_base_layer(restricted_record.bytes().slice(offset, nal_unit.size()));
+    }
+    return restricted_record;
+}
+
+static Optional<ByteBuffer> restricted_frame_data(ReadonlyBytes frame_data, u8 nal_unit_length_size)
+{
+    Optional<ByteBuffer> restricted_data;
+    NALUnitIterator iterator { frame_data, nal_unit_length_size };
+    for (auto nal_unit = iterator.next(); nal_unit.has_value(); nal_unit = iterator.next()) {
+        if (!H265::video_parameter_set_declares_enhancement_layers(nal_unit.value()))
+            continue;
+        if (!restricted_data.has_value())
+            restricted_data = MUST(ByteBuffer::copy(frame_data));
+        auto offset = static_cast<size_t>(nal_unit.value().data() - frame_data.data());
+        H265::restrict_video_parameter_set_to_base_layer(restricted_data.value().bytes().slice(offset, nal_unit.value().size()));
+    }
+    return restricted_data;
+}
+
+Optional<CodedFrame> H265::BaseLayerRestriction::restricted_frame(CodedFrame const& frame)
+{
+    auto configuration = frame.new_codec_configuration();
+    Optional<ByteBuffer> restricted_configuration;
+    if (configuration.has_value())
+        restricted_configuration = this->restricted_configuration(configuration.value());
+    auto restricted_data = restricted_frame_data(frame.data(), m_nal_unit_length_size);
+    if (!restricted_configuration.has_value() && !restricted_data.has_value())
+        return {};
+
+    auto data = frame.data();
+    if (restricted_data.has_value())
+        data = restricted_data.value().bytes();
+    if (restricted_configuration.has_value())
+        configuration = restricted_configuration.value().bytes();
+    Optional<FixedArray<u8>> new_codec_configuration;
+    if (configuration.has_value())
+        new_codec_configuration = MUST(FixedArray<u8>::create(configuration.value()));
+    return frame.with_data(MUST(FixedArray<u8>::create(data)), move(new_codec_configuration));
+}
+
 Optional<Gfx::AlphaType> H265::alpha_type_of_nal_unit(ReadonlyBytes nal_unit)
 {
     auto header = parse_nal_unit_header(nal_unit);

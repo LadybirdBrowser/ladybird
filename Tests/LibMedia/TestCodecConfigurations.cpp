@@ -1290,6 +1290,71 @@ TEST_CASE(h265_parameter_store_keeps_enhancement_layer_sets_apart)
     EXPECT_EQ(store.enhancement_layer_sets().size(), 1u);
 }
 
+static Media::CodedFrame first_video_sample_of(StringView path)
+{
+    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
+    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
+    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video)).release_value();
+    MUST(demuxer->create_context_for_track(track));
+    return MUST(demuxer->get_next_sample_for_track(track));
+}
+
+static bool declares_enhancement_layers(ReadonlyBytes configuration_record)
+{
+    auto sets = Media::Codecs::H265::parse_parameter_sets_from_configuration_record(configuration_record).release_value();
+    return any_of(sets.video, Media::Codecs::H265::video_parameter_set_declares_enhancement_layers);
+}
+
+TEST_CASE(h265_streams_are_only_copied_to_restrict_them_where_they_declare_more_layers)
+{
+    Media::Codecs::H265::BaseLayerRestriction restriction;
+    auto opaque_sample = first_video_sample_of("./hevc_10bit.mp4"sv);
+    EXPECT(!restriction.restricted_configuration(opaque_sample.new_codec_configuration().value()).has_value());
+    EXPECT(!restriction.restricted_frame(opaque_sample).has_value());
+
+    auto sample_with_alpha = first_video_sample_of("./hevc_alpha_ramp_premultiplied.mp4"sv);
+    auto configuration = sample_with_alpha.new_codec_configuration().value();
+    EXPECT(declares_enhancement_layers(configuration));
+
+    auto restricted_configuration = restriction.restricted_configuration(configuration);
+    EXPECT(restricted_configuration.has_value());
+    if (restricted_configuration.has_value()) {
+        EXPECT_EQ(restricted_configuration.value().size(), configuration.size());
+        EXPECT(!declares_enhancement_layers(restricted_configuration.value()));
+    }
+
+    // The frame brings the configuration, so it is copied with that restricted and its data as it was.
+    auto restricted_frame = restriction.restricted_frame(sample_with_alpha);
+    EXPECT(restricted_frame.has_value());
+    if (restricted_frame.has_value()) {
+        EXPECT_EQ(restricted_frame.value().new_codec_configuration().value(), restricted_configuration.value().bytes());
+        EXPECT_EQ(restricted_frame.value().data().size(), sample_with_alpha.data().size());
+        EXPECT_EQ(restricted_frame.value().presentation_timestamp(), sample_with_alpha.presentation_timestamp());
+    }
+}
+
+TEST_CASE(h265_video_parameter_sets_can_be_restricted_to_the_base_layer)
+{
+    // The start of a video parameter set of two layers, as VideoToolbox writes for a stream with alpha.
+    Array<u8, 8> two_layers { 0x40, 0x01, 0x0c, 0x11, 0xff, 0xff, 0x01, 0x60 };
+    EXPECT(Media::Codecs::H265::video_parameter_set_declares_enhancement_layers(two_layers));
+
+    auto restricted = two_layers;
+    Media::Codecs::H265::restrict_video_parameter_set_to_base_layer(restricted);
+    EXPECT(!Media::Codecs::H265::video_parameter_set_declares_enhancement_layers(restricted));
+    // Only the layer count changes, which leaves the set its ID, its flags and its sub-layer count.
+    Array<u8, 8> expected { 0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x01, 0x60 };
+    EXPECT_EQ(restricted, expected);
+
+    // A set of one layer is left alone, as is anything that is not a video parameter set.
+    EXPECT(!Media::Codecs::H265::video_parameter_set_declares_enhancement_layers(hevc_video_parameter_set));
+    auto untouched_set = hevc_video_parameter_set;
+    Media::Codecs::H265::restrict_video_parameter_set_to_base_layer(untouched_set);
+    EXPECT_EQ(untouched_set, hevc_video_parameter_set);
+    EXPECT(!Media::Codecs::H265::video_parameter_set_declares_enhancement_layers(hevc_sequence_parameter_set));
+}
+
 TEST_CASE(h265_alpha_channel_information_says_whether_colour_is_premultiplied)
 {
     // A prefix SEI NAL unit holding alpha_channel_info() with alpha_channel_use_idc of 1, as Apple's encoder writes it.

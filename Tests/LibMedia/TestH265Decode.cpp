@@ -117,6 +117,19 @@ TEST_CASE(h265_frames_carry_their_own_dolby_vision_scene_peaks)
     scene_peaks.expect_every_frame_checked();
 }
 
+// This runs before any test gives the process its features, so the feature for decoding alpha layers is off.
+TEST_CASE(a_stream_with_an_alpha_layer_is_decoded_opaque_without_the_feature)
+{
+    auto const* library = h265_library();
+    if (library == nullptr)
+        return;
+
+    auto frame_count = for_each_frame(*library, "./hevc_alpha_ramp_premultiplied.mp4"sv, [](Media::VideoFrame const& frame) {
+        EXPECT(!frame.alpha_type().has_value());
+    });
+    EXPECT(frame_count > 0);
+}
+
 TEST_CASE(an_alpha_layer_is_decoded_into_a_plane_of_the_frame)
 {
     auto const* library = h265_library();
