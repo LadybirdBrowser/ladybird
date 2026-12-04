@@ -59,6 +59,7 @@ from Generators.libweb_bindings.rust_types import UnsupportedByRustBindings
 from Generators.libweb_bindings.rust_types import cpp_interface
 from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
 from Generators.libweb_bindings.rust_types import has_cpp_steps
+from Generators.libweb_bindings.rust_types import rust_any_interface_path
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_promise_type
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
@@ -467,8 +468,18 @@ def rust_core_slot_writes(
             )
         return [f"slots[{offset}] = {expression}.wrapper().as_ptr() as u64;"]
     named_rust_interface = rust_interface(idl_type, context)
-    if named_rust_interface is not None and not inheriting_interfaces(named_rust_interface, context):
-        return [f"slots[{offset}] = {expression}.as_ptr() as u64;"]
+    if named_rust_interface is not None:
+        inheriting = inheriting_interfaces(named_rust_interface, context)
+        if not inheriting:
+            return [f"slots[{offset}] = {expression}.as_ptr() as u64;"]
+        # NB: The value is an object of the interface or of one that inherits from it, whose cell C++ holds as one of
+        #     the interface.
+        path = rust_any_interface_path(named_rust_interface)
+        arms = " ".join(
+            f"{path}::{variant.name}(object) => object.as_ptr() as u64,"
+            for variant in [named_rust_interface, *inheriting]
+        )
+        return [f"slots[{offset}] = match {scrutinee} {{ {arms} }};"]
     raise UnsupportedByRustBindings(f"{what} has the type {idl_type}, which the C++ steps do not read yet")
 
 
@@ -733,8 +744,9 @@ def cpp_core_slot_value(
         # NB: The Rust bindings have checked that the wrapper is one of an object of the interface.
         return f"GC::Ref {{ static_cast<{cpp_class}&>(*Bindings::wrappable_impl_from(JS::HostABI::object_from_abi(reinterpret_cast<JSObject*>({slot})))) }}"
     named_rust_interface = rust_interface(idl_type, context)
-    if named_rust_interface is not None and not inheriting_interfaces(named_rust_interface, context):
-        # NB: The slot holds the cell of the object, as the C++ class of the interface names it.
+    if named_rust_interface is not None:
+        # NB: The slot holds the cell of the object, as the C++ class of the interface names it, which is that of an
+        #     object of an interface that inherits from it too.
         includes.add(implementation_header_for_interface(named_rust_interface))
         cpp_class = fully_qualified_name_for_interface(named_rust_interface)
         return f"GC::Ref {{ *GC::static_cell_cast<{cpp_class}>(reinterpret_cast<GC::Cell*>({slot})) }}"
