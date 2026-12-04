@@ -24,7 +24,7 @@ interface Node : EventTarget {
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? parentNode;
     [ImplementedIn=Rust] readonly attribute Element? parentElement;
     [ImplementedIn=Rust] boolean hasChildNodes();
-    [SameObject] readonly attribute NodeList childNodes;
+    [SameObject, ImplementedIn=Rust] readonly attribute NodeList childNodes;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? firstChild;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? lastChild;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? previousSibling;

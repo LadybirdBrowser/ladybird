@@ -36,6 +36,7 @@ pub(crate) enum NodeObject {
     CustomElementRegistry = 0,
     StyleSheets = 1,
     Children = 2,
+    ChildNodes = 3,
 }
 
 /// The collections of the elements of a node that web_dom_node_collection() makes.
