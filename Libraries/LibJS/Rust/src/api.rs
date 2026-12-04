@@ -31,6 +31,7 @@ pub use crate::gc::shared_memory::{
 pub use crate::gc::weak::GcWeak;
 pub use crate::interpreter::vm::{TypeErrorRealmScope, Vm};
 pub use crate::layout::cell::{CellHeader, CellKind, Gc};
+pub use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
 pub use crate::layout::function_object::FunctionObject;
 pub use crate::layout::host_class::{
     JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JS_HOST_CLASS_MODULE,

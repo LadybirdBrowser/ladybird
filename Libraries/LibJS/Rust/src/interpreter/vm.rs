@@ -33,6 +33,7 @@ use crate::debugger::Debugger;
 use crate::embedding::hooks::Embedder;
 use crate::embedding::host::registry::HostClassRegistry;
 use crate::gc::class::{GcCell, define_cell};
+use crate::gc::embedder_cell::{EmbedderCell, EmbedderValue};
 use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::gc_ref_cell::ref_cell_for_trace;
@@ -778,6 +779,8 @@ pub struct Vm {
     options: VmOptions,
     embedder: Cell<Option<Embedder>>,
     agent: Cell<AgentRecord>,
+    /// The data of the surrounding agent that an embedder written in Rust keeps, which the VM keeps alive.
+    agent_data: ForeignCellSlot,
     /// How Error.prototype.stack writes its frames, and how Function.prototype.toString writes a built-in function:
     /// the embedder's choice, since scripts read both to tell engines apart.
     saved_execution_context_stacks: RefCell<Vec<SavedExecutionContextStack>>,
@@ -946,6 +949,7 @@ impl Vm {
             options,
             embedder: Cell::new(None),
             agent: Cell::new(AgentRecord::default()),
+            agent_data: ForeignCellSlot::empty(),
             saved_execution_context_stacks: RefCell::new(Vec::new()),
             host_classes: RefCell::new(HashMap::default()),
             jit: JitState::new(JitOptions::from_environment()),
@@ -1471,6 +1475,7 @@ impl Vm {
         self.head.type_error_realm_override.trace(visitor);
         self.job_queues.trace(visitor);
         self.loaded_modules.trace(visitor);
+        self.agent_data.trace(visitor);
         self.finalization_registries_with_dead_cells.trace(visitor);
         if let Some(debugger) = debugger {
             debugger.trace(visitor);
@@ -1636,6 +1641,22 @@ impl Vm {
 
     pub fn set_agent(&self, agent: AgentRecord) {
         self.agent.set(agent);
+    }
+
+    /// The data of the surrounding agent that an embedder written in Rust set, if it is a cell of the embedder's type.
+    #[inline]
+    pub fn agent_data<T: EmbedderValue>(&self) -> Option<Gc<EmbedderCell<T>>> {
+        let cell = self.agent_data.get()?;
+        // SAFETY: The slot only holds what set_agent_data() stores, which is a live cell of an embedder's type, and
+        //         the VM keeps the cell alive.
+        unsafe { T::CLASS.downcast(cell) }
+    }
+
+    /// Sets the data of the surrounding agent, a cell that the VM keeps alive from then on. A VM holds the data of one
+    /// embedder.
+    pub fn set_agent_data<T: EmbedderValue>(&self, data: Gc<EmbedderCell<T>>) {
+        // SAFETY: The cell is a live cell of the VM's heap.
+        unsafe { self.agent_data.set(Some(data.as_non_null().cast())) };
     }
 
     pub fn stack_frame_syntax(&self) -> StackFrameSyntax {
