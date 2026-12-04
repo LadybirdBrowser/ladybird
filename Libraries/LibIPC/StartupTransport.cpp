@@ -44,7 +44,7 @@ ErrorOr<void> take_over_startup_handle_broker()
         return {};
 
     auto channel = TRY(Core::take_inherited_handle("handle-broker"sv));
-    auto broker = TRY(HandleBrokerClient::create(to_fd(channel.release())));
+    auto broker = TRY(HandleBrokerClient::create(move(channel)));
     // NB: The broker lives for as long as this process does.
     Core::AccessBroker::install(*broker);
     HandleBroker::install(move(broker));

@@ -207,9 +207,9 @@ ErrorOr<Array<Core::Handle, 2>> LocalHandleBroker::make_pipe(Pipe pipe)
     VERIFY_NOT_REACHED();
 }
 
-ErrorOr<NonnullOwnPtr<HandleBrokerClient>> HandleBrokerClient::create(int channel_handle)
+ErrorOr<NonnullOwnPtr<HandleBrokerClient>> HandleBrokerClient::create(Core::Handle channel_handle)
 {
-    auto* channel = FFI::ipc_blocking_channel_create(channel_handle);
+    auto* channel = FFI::ipc_blocking_channel_create(channel_handle.release());
     if (!channel)
         return Error::from_string_literal("Unable to open the channel to the handle broker");
     return adopt_own(*new HandleBrokerClient(channel));

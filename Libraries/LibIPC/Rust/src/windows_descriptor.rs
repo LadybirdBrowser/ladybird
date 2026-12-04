@@ -14,16 +14,16 @@ use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, Duplica
 use windows_sys::Win32::Networking::WinSock::{SOCKET, WSADATA, WSAGetLastError, WSAStartup, closesocket};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-pub(crate) fn handle_of(descriptor: i32) -> HANDLE {
-    descriptor as isize as HANDLE
+pub(crate) fn handle_of(descriptor: usize) -> HANDLE {
+    descriptor as HANDLE
 }
 
-pub(crate) fn socket_of(descriptor: i32) -> SOCKET {
-    descriptor as isize as SOCKET
+pub(crate) fn socket_of(descriptor: usize) -> SOCKET {
+    descriptor as SOCKET
 }
 
-pub(crate) fn descriptor_of_handle(handle: HANDLE) -> i32 {
-    handle as isize as i32
+pub(crate) fn descriptor_of_handle(handle: HANDLE) -> usize {
+    handle as usize
 }
 
 pub(crate) fn start_winsock() {
@@ -59,24 +59,24 @@ impl DescriptorKind {
 
 #[derive(Debug)]
 pub struct OwnedDescriptor {
-    descriptor: i32,
+    descriptor: usize,
     kind: DescriptorKind,
 }
 
 impl OwnedDescriptor {
     /// # Safety
-    /// The caller transfers sole ownership of a valid LibCore descriptor of the given kind.
-    pub unsafe fn from_raw(descriptor: i32, kind: DescriptorKind) -> Self {
+    /// The caller transfers sole ownership of a valid handle or socket of the given kind.
+    pub unsafe fn from_raw(descriptor: usize, kind: DescriptorKind) -> Self {
         Self { descriptor, kind }
     }
 
-    pub fn into_raw(self) -> (i32, DescriptorKind) {
+    pub fn into_raw(self) -> (usize, DescriptorKind) {
         let raw = (self.descriptor, self.kind);
         std::mem::forget(self);
         raw
     }
 
-    pub fn as_raw(&self) -> i32 {
+    pub fn as_raw(&self) -> usize {
         self.descriptor
     }
 
@@ -140,7 +140,7 @@ impl From<OwnedDescriptor> for std::fs::File {
     fn from(descriptor: OwnedDescriptor) -> Self {
         use std::os::windows::io::FromRawHandle;
         let (raw, _) = descriptor.into_raw();
-        unsafe { Self::from_raw_handle(raw as isize as *mut c_void) }
+        unsafe { Self::from_raw_handle(raw as *mut c_void) }
     }
 }
 
@@ -148,7 +148,7 @@ impl From<std::os::windows::io::OwnedSocket> for OwnedDescriptor {
     fn from(socket: std::os::windows::io::OwnedSocket) -> Self {
         use std::os::windows::io::IntoRawSocket;
         Self {
-            descriptor: socket.into_raw_socket() as i32,
+            descriptor: socket.into_raw_socket() as usize,
             kind: DescriptorKind::Socket,
         }
     }

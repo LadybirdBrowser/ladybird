@@ -9,7 +9,9 @@
 
 #![allow(unsafe_code)]
 
-use core::ffi::{c_int, c_void};
+#[cfg(not(windows))]
+use core::ffi::c_int;
+use core::ffi::c_void;
 use core::marker::PhantomData;
 
 use crate::attachment::Attachment;
@@ -18,10 +20,14 @@ use crate::wire::{
     SyncMessage, decode_message_header,
 };
 
-/// A Mach port name and its disposition on Apple, and a descriptor elsewhere: `IPC::RawAttachment`.
+/// A Mach port name and its disposition on Apple, a handle or socket and its kind on Windows, and a descriptor elsewhere:
+/// `IPC::RawAttachment`.
 #[repr(C)]
 pub struct RawAttachment {
+    #[cfg(not(windows))]
     value: c_int,
+    #[cfg(windows)]
+    value: usize,
     disposition: u32,
 }
 
@@ -109,7 +115,7 @@ impl RawAttachment {
     #[cfg(all(windows, not(any(test, feature = "local_handle_broker"))))]
     pub(crate) fn placeholder() -> Self {
         Self {
-            value: -1,
+            value: 0,
             disposition: 0,
         }
     }
@@ -202,7 +208,10 @@ pub struct FfiConnection {
 }
 
 const _: () = {
+    #[cfg(not(windows))]
     assert!(size_of::<RawAttachment>() == 8);
+    #[cfg(windows)]
+    assert!(size_of::<RawAttachment>() == 16);
     assert!(size_of::<RawMessage<'_>>() == 7 * size_of::<usize>());
     assert!(size_of::<FfiThreadSafeMessagePoster>() == 4 * size_of::<usize>());
     assert!(size_of::<FfiConnection>() == 4 * size_of::<usize>());

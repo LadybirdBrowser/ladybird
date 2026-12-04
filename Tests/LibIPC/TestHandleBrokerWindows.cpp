@@ -43,7 +43,7 @@ static ServedProcess serve_this_process(RefPtr<Core::ProcessFileAccess const> fi
     auto channel = MUST(Core::System::duplex_pipe());
     auto server = IPC::HandleBrokerServer::create();
     server->add_child(process, move(channel[0]), move(files));
-    return { move(server), MUST(IPC::HandleBrokerClient::create(to_fd(channel[1].release()))) };
+    return { move(server), MUST(IPC::HandleBrokerClient::create(move(channel[1]))) };
 }
 
 namespace {

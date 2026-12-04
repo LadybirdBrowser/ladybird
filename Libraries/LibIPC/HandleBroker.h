@@ -102,7 +102,7 @@ class HandleBrokerClient final
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static ErrorOr<NonnullOwnPtr<HandleBrokerClient>> create(int channel_handle);
+    static ErrorOr<NonnullOwnPtr<HandleBrokerClient>> create(Core::Handle channel);
     virtual ~HandleBrokerClient() override;
 
     virtual ErrorOr<HandleBrokerToken> park(HandleBrokerChannel, Vector<Attachment>) override;

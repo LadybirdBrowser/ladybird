@@ -38,12 +38,12 @@ static NonnullOwnPtr<IPC::Transport> start_server()
     return MUST(IPC::Transport::create(move(our_receive_right), move(our_send_right)));
 }
 #elif defined(AK_OS_WINDOWS)
-extern "C" void rust_echo_server_serve(int descriptor);
+extern "C" void rust_echo_server_serve(void* handle);
 
 static NonnullOwnPtr<IPC::Transport> start_server()
 {
     auto handles = MUST(Core::System::duplex_pipe());
-    rust_echo_server_serve(to_fd(handles[1].release()));
+    rust_echo_server_serve(handles[1].release());
     return MUST(IPC::Transport::adopt_pipe(move(handles[0])));
 }
 #else
