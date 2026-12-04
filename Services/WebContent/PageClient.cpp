@@ -1937,6 +1937,11 @@ void PageClient::page_did_request_service_worker_ready(Web::HTML::EnvironmentId 
     client().async_did_request_service_worker_ready(m_id, environment_id, request_id, creation_url);
 }
 
+void PageClient::page_did_post_message_to_service_worker(Web::ServiceWorker::ServiceWorkerClientSnapshot source, Web::ServiceWorker::ServiceWorkerId service_worker_id, Web::HTML::SerializedTransferRecord message)
+{
+    client().async_did_post_message_to_service_worker(m_id, source, service_worker_id, move(message));
+}
+
 void PageClient::page_did_update_resource_count(i32 count_waiting)
 {
     client().async_did_update_resource_count(m_id, count_waiting);

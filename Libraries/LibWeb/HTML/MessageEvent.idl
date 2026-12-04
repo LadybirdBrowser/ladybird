@@ -1,5 +1,4 @@
-// FIXME: typedef (WindowProxy or MessagePort or ServiceWorker) MessageEventSource;
-typedef (WindowProxy or MessagePort) MessageEventSource;
+typedef (WindowProxy or MessagePort or ServiceWorker) MessageEventSource;
 
 // https://html.spec.whatwg.org/multipage/comms.html#messageevent
 [Exposed=(Window,Worker), ImplementedIn=Rust]

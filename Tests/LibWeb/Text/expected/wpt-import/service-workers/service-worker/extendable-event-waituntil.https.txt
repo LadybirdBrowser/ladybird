@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	Test install event waitUntil fulfilled
+Pass	Test ExtendableEvent multiple waitUntil fulfilled.
+Pass	Test ExtendableEvent waitUntil reject precedence.
+Pass	Test activate event waitUntil fulfilled
+Pass	Test install event waitUntil rejected
+Pass	Test activate event waitUntil rejected.

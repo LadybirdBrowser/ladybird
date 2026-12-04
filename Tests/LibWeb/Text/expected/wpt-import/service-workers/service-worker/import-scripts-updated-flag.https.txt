@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	initialize global state
+Pass	import script previously imported at worker evaluation time
+Pass	import script previously imported at worker install time
+Pass	import script not previously imported
+Pass	Tests for importScripts: import scripts updated flag

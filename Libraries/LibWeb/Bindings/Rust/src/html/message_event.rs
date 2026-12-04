@@ -25,12 +25,14 @@ use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::html::message_port::MessagePort;
+use crate::service_worker::service_worker::ServiceWorker;
 
 /// The union MessageEventSource of HTML/MessageEvent.idl, whose members the bindings convert.
 #[derive(Clone, Copy, Trace)]
 pub(crate) enum MessageEventSource {
     WindowProxy(CppInterface),
     MessagePort(Ref<MessagePort>),
+    ServiceWorker(Ref<ServiceWorker>),
 }
 
 /// The dictionary MessageEventInit of HTML/MessageEvent.idl, whose members the bindings convert.

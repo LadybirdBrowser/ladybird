@@ -1,0 +1,9 @@
+// https://w3c.github.io/ServiceWorker/#windowclient
+[Exposed=ServiceWorker, ImplementedIn=Rust]
+interface WindowClient : Client {
+    readonly attribute DocumentVisibilityState visibilityState;
+    readonly attribute boolean focused;
+    [SameObject, CachedAccessor] readonly attribute FrozenArray<USVString> ancestorOrigins;
+    [FIXME, NewObject] Promise<WindowClient> focus();
+    [FIXME, NewObject] Promise<WindowClient?> navigate(USVString url);
+};

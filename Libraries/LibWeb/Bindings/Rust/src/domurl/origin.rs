@@ -21,6 +21,7 @@ use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementa
 use crate::bindings::services::web_bindings_extract_an_origin;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::message_event::MessageEvent;
+use crate::service_worker::extendable_message_event::ExtendableMessageEvent;
 
 #[derive(Trace)]
 pub(crate) struct Origin {
@@ -107,6 +108,9 @@ fn extract_an_origin(value: Value) -> Option<OriginValue> {
     }
     if is_host_instance_of(&object, MessageEvent::wrapper_class()) {
         return implementation_of::<MessageEvent>(object).extract_an_origin();
+    }
+    if is_host_instance_of(&object, ExtendableMessageEvent::wrapper_class()) {
+        return implementation_of::<ExtendableMessageEvent>(object).extract_an_origin();
     }
 
     unsafe extern "C" fn on_origin(ctx: *mut core::ffi::c_void, ffi_origin: *const FfiOrigin) {

@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 10 tests
+
+10 Pass
+Pass	ServiceWorkerGlobalScope: ExtendableMessageEvent Constructor
+Pass	no initializer specified
+Pass	`bubbles` is specified
+Pass	`cancelable` is specified
+Pass	`data` is specified
+Pass	`origin` is specified
+Pass	`lastEventId` is specified
+Pass	`source` is specified
+Pass	`ports` is specified
+Pass	all initial values are specified
