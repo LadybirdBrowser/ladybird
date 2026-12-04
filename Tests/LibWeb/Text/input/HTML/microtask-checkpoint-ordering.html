@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    removeTestErrorHandler();
+
+    function waitForMessage(data) {
+        return new Promise(resolve => {
+            window.addEventListener("message", function listener(event) {
+                if (event.data !== data)
+                    return;
+                window.removeEventListener("message", listener);
+                resolve();
+            });
+        });
+    }
+
+    asyncTest(async done => {
+        window.onerror = message => {
+            println(`window.onerror: ${message.replace(/^Uncaught /, "")}`);
+            return true;
+        };
+
+        // A dispatch from script runs no microtask until the script that dispatched is done.
+        const target = document.getElementById("target");
+        target.addEventListener("test", () => {
+            println("script dispatch: listener A");
+            queueMicrotask(() => println("script dispatch: microtask of A"));
+            Promise.resolve().then(() => println("script dispatch: promise job of A"));
+        });
+        target.addEventListener("test", () => println("script dispatch: listener B"));
+        target.dispatchEvent(new Event("test"));
+        println("script dispatch: after dispatchEvent()");
+        await Promise.resolve();
+
+        // A dispatch from a task of the user agent performs a microtask checkpoint after each listener.
+        const listenerA = event => {
+            if (event.data !== "message")
+                return;
+            println("task dispatch: listener A");
+            queueMicrotask(() => {
+                println("task dispatch: microtask of A");
+                queueMicrotask(() => println("task dispatch: microtask queued by a microtask of A"));
+            });
+        };
+        const listenerB = event => {
+            if (event.data === "message")
+                println("task dispatch: listener B");
+        };
+        window.addEventListener("message", listenerA);
+        window.addEventListener("message", listenerB);
+        const messageDispatched = waitForMessage("message");
+        window.postMessage("message", "*");
+        await messageDispatched;
+        window.removeEventListener("message", listenerA);
+        window.removeEventListener("message", listenerB);
+
+        // Promise jobs and microtasks queued with queueMicrotask() share one queue.
+        await new Promise(resolve => {
+            Promise.resolve().then(() => println("queue: promise job 1")).then(() => println("queue: promise job 1, second reaction"));
+            queueMicrotask(() => println("queue: microtask 1"));
+            Promise.resolve().then(() => println("queue: promise job 2"));
+            queueMicrotask(() => {
+                println("queue: microtask 2");
+                queueMicrotask(resolve);
+            });
+        });
+
+        // An exception that a microtask throws is reported before the next microtask runs.
+        await new Promise(resolve => {
+            queueMicrotask(() => {
+                throw new Error("from a microtask");
+            });
+            queueMicrotask(() => {
+                println("exception: the next microtask runs");
+                resolve();
+            });
+        });
+
+        // An unhandled rejection is notified about after the microtask checkpoint, and handling it later fires
+        // rejectionhandled.
+        await new Promise(resolve => {
+            let rejected;
+            window.addEventListener("unhandledrejection", event => {
+                println(`unhandledrejection: ${event.reason}, same promise ${event.promise === rejected}`);
+                event.preventDefault();
+                setTimeout(() => rejected.catch(() => println("rejection: the late handler runs")), 0);
+            }, { once: true });
+            window.addEventListener("rejectionhandled", event => {
+                println(`rejectionhandled: ${event.reason}, same promise ${event.promise === rejected}`);
+                resolve();
+            }, { once: true });
+            Promise.reject("handled at once").catch(() => println("rejection: the handler of a promise handled at once runs"));
+            rejected = Promise.reject("not handled");
+            queueMicrotask(() => println("rejection: microtask after the rejections"));
+        });
+
+        done();
+    });
+</script>

@@ -1,0 +1,21 @@
+script dispatch: listener A
+script dispatch: listener B
+script dispatch: after dispatchEvent()
+script dispatch: microtask of A
+script dispatch: promise job of A
+task dispatch: listener A
+task dispatch: microtask of A
+task dispatch: microtask queued by a microtask of A
+task dispatch: listener B
+queue: promise job 1
+queue: microtask 1
+queue: promise job 2
+queue: microtask 2
+queue: promise job 1, second reaction
+window.onerror: Error: from a microtask
+exception: the next microtask runs
+rejection: the handler of a promise handled at once runs
+rejection: microtask after the rejections
+unhandledrejection: not handled, same promise true
+rejection: the late handler runs
+rejectionhandled: not handled, same promise true
