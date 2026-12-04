@@ -474,7 +474,7 @@ void initialize_agent(HTML::AgentType type)
                 HTML::prepare_to_run_script(*job_settings);
 
                 // IMPLEMENTATION DEFINED: Additionally to preparing to run a script, we also prepare to run a callback here. This matches WebIDL's
-                //                         invoke_callback() / call_user_object_operation() functions, and prevents a crash in host_make_job_callback()
+                //                         callback invocation, and prevents a crash in host_make_job_callback()
                 //                         when getting the incumbent settings object.
                 HTML::prepare_to_run_callback(*job_settings);
 
