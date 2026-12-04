@@ -17,6 +17,7 @@
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibIPC/SingleServer.h>
 #include <LibMain/Main.h>
+#include <LibMediaCodecs/Direct3D12/D3D12VideoDevice.h>
 #include <LibMediaCodecs/FFmpeg/BundledFFmpeg.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/MallocTuning.h>
@@ -99,7 +100,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto stats_log = TRY(Core::StatsLog::create(stats_log_directory, "ladybird-video"sv));
 
     Optional<Gfx::GpuDeviceIdentity> gpu_device_identity;
-    if (!gpu_device.is_empty() && features.is_enabled(PlatformFeatures::Feature::VulkanVideo)) {
+    auto decodes_on_a_gpu_device = features.is_enabled(PlatformFeatures::Feature::VulkanVideo) || features.is_enabled(PlatformFeatures::Feature::D3D12Video);
+    if (!gpu_device.is_empty() && decodes_on_a_gpu_device) {
         gpu_device_identity = Gfx::GpuDeviceIdentity::from_string(gpu_device);
         if (!gpu_device_identity.has_value())
             return Error::from_string_literal("Malformed GPU device identity");
@@ -134,6 +136,12 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if (vaapi_render_node.has_value()) {
         if (auto result = Media::VAAPIDisplay::create_for_process(*vaapi_render_node); result.is_error())
             warnln("Could not open a VA-API display for decoding video: {}", result.error());
+    }
+#endif
+#ifdef AK_OS_WINDOWS
+    if (gpu_device_identity.has_value()) {
+        if (auto result = Media::D3D12VideoDevice::create_for_process(gpu_device_identity.value()); result.is_error())
+            warnln("Could not create a Direct3D 12 device for decoding video: {}", result.error());
     }
 #endif
 

@@ -83,6 +83,10 @@ if (USE_VULKAN_DMABUF_IMAGES)
     target_sources(compositorservice PRIVATE VideoFrameSkiaVulkan.cpp)
 endif()
 
+if (HAS_DIRECTX)
+    target_sources(compositorservice PRIVATE VideoFrameSkiaDirect3D.cpp)
+endif()
+
 if (APPLE)
     target_sources(compositorservice PRIVATE MainDispatchQueue.mm VideoFrameSkia.mm)
     target_link_libraries(compositorservice PUBLIC "-framework AVFoundation" "-framework CoreGraphics" "-framework CoreMedia" "-framework CoreVideo" "-framework IOSurface" "-framework QuartzCore")

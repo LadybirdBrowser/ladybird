@@ -45,6 +45,7 @@ endif()
 
 if (WIN32)
     list(APPEND SOURCES
+        Direct3D12/D3D12VideoDevice.cpp
         WindowsMediaFoundation/WindowsMediaFoundation.cpp
         WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.cpp
     )
@@ -136,7 +137,7 @@ if (APPLE)
 endif()
 
 if (WIN32)
-    target_link_libraries(LibMediaCodecs PRIVATE mfplat mfuuid)
+    target_link_libraries(LibMediaCodecs PRIVATE dxguid mfplat mfuuid)
     ladybird_delay_load(LibMediaCodecs ole32.dll)
 endif()
 

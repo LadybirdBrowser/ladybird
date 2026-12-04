@@ -24,6 +24,20 @@ Optional<GpuDeviceIdentity> GpuDeviceIdentity::from_string(StringView string)
     return GpuDeviceIdentity { bytes.release_value() };
 }
 
+GpuDeviceIdentity GpuDeviceIdentity::from_direct3d_adapter_luid(u64 adapter_luid)
+{
+    return GpuDeviceIdentity { MUST(ByteBuffer::copy(&adapter_luid, sizeof(adapter_luid))) };
+}
+
+Optional<u64> GpuDeviceIdentity::direct3d_adapter_luid() const
+{
+    u64 adapter_luid = 0;
+    if (bytes.size() != sizeof(adapter_luid))
+        return {};
+    memcpy(&adapter_luid, bytes.data(), sizeof(adapter_luid));
+    return adapter_luid;
+}
+
 }
 
 namespace IPC {

@@ -147,6 +147,12 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     // Any GPU the Compositor paints with can sample an IOSurface, so importing one needs no device to be named.
     Compositor::allow_video_surface_import();
 #endif
+#ifdef USE_DIRECTX
+    if (skia_backend_context && features.is_enabled(PlatformFeatures::Feature::Direct3DVideoImport)) {
+        gpu_device_identity = Gfx::GpuDeviceIdentity::from_direct3d_adapter_luid(skia_backend_context->direct3d_context().adapter_luid());
+        Compositor::allow_video_surface_import();
+    }
+#endif
 
     auto client = TRY(IPC::take_over_accepted_client_from_system_server<Compositor::ConnectionFromClient>(
         mach_server_name, move(skia_backend_context), enable_test_mode));

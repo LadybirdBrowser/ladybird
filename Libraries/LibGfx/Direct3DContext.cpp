@@ -29,6 +29,14 @@ static u64 pack_adapter_luid(LUID luid)
     return (static_cast<u64>(static_cast<u32>(luid.HighPart)) << 32) | static_cast<u32>(luid.LowPart);
 }
 
+static LUID unpack_adapter_luid(u64 adapter_luid)
+{
+    LUID luid {};
+    luid.LowPart = static_cast<DWORD>(adapter_luid & 0xffffffff);
+    luid.HighPart = static_cast<LONG>(adapter_luid >> 32);
+    return luid;
+}
+
 struct Direct3DContext::Impl {
     AK_ALLOC_WITH_KMALLOC;
 
@@ -88,14 +96,21 @@ static ErrorOr<ComPtr<IDXGIAdapter1>> get_hardware_adapter(IDXGIFactory4& factor
     return Error::from_string_literal("No Direct3D 12 adapter found");
 }
 
-ErrorOr<NonnullRefPtr<Direct3DContext>> create_direct3d_context()
+ErrorOr<NonnullRefPtr<Direct3DContext>> create_direct3d_context(Optional<u64> adapter_luid)
 {
     ComPtr<IDXGIFactory4> factory;
     auto hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
     if (FAILED(hr))
         return Error::from_windows_error(hr);
 
-    auto adapter = TRY(get_hardware_adapter(*factory.Get()));
+    ComPtr<IDXGIAdapter1> adapter;
+    if (adapter_luid.has_value()) {
+        hr = factory->EnumAdapterByLuid(unpack_adapter_luid(adapter_luid.value()), IID_PPV_ARGS(&adapter));
+        if (FAILED(hr))
+            return Error::from_windows_error(hr);
+    } else {
+        adapter = TRY(get_hardware_adapter(*factory.Get()));
+    }
 
     ComPtr<ID3D12Device> device;
     hr = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device));

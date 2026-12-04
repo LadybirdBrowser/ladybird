@@ -36,10 +36,11 @@ private:
 
     NonnullOwnPtr<Impl> m_impl;
 
-    friend ErrorOr<NonnullRefPtr<Direct3DContext>> create_direct3d_context();
+    friend ErrorOr<NonnullRefPtr<Direct3DContext>> create_direct3d_context(Optional<u64>);
 };
 
-ErrorOr<NonnullRefPtr<Direct3DContext>> create_direct3d_context();
+// Creates the context on the adapter that the LUID names, or on the first adapter that has Direct3D 12 without one.
+ErrorOr<NonnullRefPtr<Direct3DContext>> create_direct3d_context(Optional<u64> adapter_luid = {});
 
 // LUID of the adapter that Qt's D3D11 backend will pick in the UI process (the first enumerated
 // adapter unless overridden by QT_D3D_ADAPTER_INDEX). Used to check that a texture shared by the
