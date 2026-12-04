@@ -1,7 +1,7 @@
 // https://dom.spec.whatwg.org/#interface-nodelist
 [Exposed=Window, RustBindings]
 interface NodeList {
-    getter Node? item(unsigned long index);
-    readonly attribute unsigned long length;
+    [ImplementedIn=Rust] getter Node? item(unsigned long index);
+    [ImplementedIn=Rust] readonly attribute unsigned long length;
     iterable<Node>;
 };

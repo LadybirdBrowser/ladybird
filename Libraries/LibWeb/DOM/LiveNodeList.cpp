@@ -137,23 +137,10 @@ void LiveNodeList::find_nodes_among_labels_of_document_if_needed() const
     RustFFI::rust_dom_collection_remember_nodes_in_own_order(this, nodes.span());
 }
 
-Node* LiveNodeList::first_matching(Function<bool(Node const&)> const& filter) const
-{
-    for (u32 index = 0;; ++index) {
-        auto* node = const_cast<Node*>(item(index));
-        if (!node)
-            return nullptr;
-        if (filter(*node))
-            return node;
-    }
-}
-
 // https://dom.spec.whatwg.org/#dom-nodelist-length
 u32 LiveNodeList::length() const
 {
-    forget_nodes_if_kind_changed();
-    if (is_list_of_labels_of_document()) [[unlikely]]
-        find_nodes_among_labels_of_document_if_needed();
+    update_nodes_for_kind();
     return RustFFI::rust_dom_collection_length(this);
 }
 
@@ -163,10 +150,19 @@ Node const* LiveNodeList::item(u32 index) const
     // The item(index) method must return the indexth node in the collection. If there is no indexth node in the collection, then the method must return null.
     if (index >= RustFFI::COLLECTION_LENGTH_UNKNOWN)
         return nullptr;
-    forget_nodes_if_kind_changed();
-    if (is_list_of_labels_of_document()) [[unlikely]]
-        find_nodes_among_labels_of_document_if_needed();
+    update_nodes_for_kind();
     return RustFFI::rust_dom_collection_item(this, index);
+}
+
+extern "C" {
+
+// Called by Bindings/Rust/src/html/radio_node_list.rs, before it walks the list in libweb_rust.
+WEB_API void web_dom_live_node_list_update_nodes_for_kind(LiveNodeList const*);
+
+void web_dom_live_node_list_update_nodes_for_kind(LiveNodeList const* list)
+{
+    list->update_nodes_for_kind();
+}
 }
 
 }

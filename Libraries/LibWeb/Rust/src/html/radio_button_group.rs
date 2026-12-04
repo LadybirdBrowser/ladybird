@@ -138,7 +138,7 @@ fn as_element<'a>(main_thread: &'a MainThread<'_>, input: NodeRef) -> Element<'a
     input.read(main_thread).as_element().expect("the node is an element")
 }
 
-fn is_checked(input: NodeRef) -> bool {
+pub(crate) fn is_checked(input: NodeRef) -> bool {
     text_control_core(&input).has(INPUT_CHECKED)
 }
 

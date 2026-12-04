@@ -52,6 +52,8 @@ pub(crate) mod node;
 #[cfg(not(test))]
 pub(crate) mod node_iterator;
 #[cfg(not(test))]
+pub(crate) mod node_list;
+#[cfg(not(test))]
 pub(crate) mod processing_instruction;
 #[cfg(not(test))]
 pub(crate) mod range;

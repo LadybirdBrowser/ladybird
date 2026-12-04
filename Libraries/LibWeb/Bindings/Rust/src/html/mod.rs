@@ -254,6 +254,8 @@ pub(crate) mod port_channel;
 #[cfg(not(test))]
 pub(crate) mod promise_rejection_event;
 #[cfg(not(test))]
+pub(crate) mod radio_node_list;
+#[cfg(not(test))]
 pub(crate) mod sanitizer;
 #[cfg(not(test))]
 pub(crate) mod sanitizer_configuration;

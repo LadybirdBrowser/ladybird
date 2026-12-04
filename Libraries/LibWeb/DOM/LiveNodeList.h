@@ -51,10 +51,17 @@ public:
     // Whether the filter matches node, for libweb_rust.
     bool node_matches_filter(Node const& node) const { return (*m_filter)(node); }
 
+    // Brings the nodes the core found up to date with the state of the document that a list of another kind than
+    // Generic reads, before libweb_rust walks the list.
+    void update_nodes_for_kind() const
+    {
+        forget_nodes_if_kind_changed();
+        if (is_list_of_labels_of_document()) [[unlikely]]
+            find_nodes_among_labels_of_document_if_needed();
+    }
+
 protected:
     LiveNodeList(Node const& root, Scope, Filter, Kind = Kind::Generic);
-
-    Node* first_matching(Function<bool(Node const&)> const& filter) const;
 
 private:
     explicit LiveNodeList(Node const& root);
