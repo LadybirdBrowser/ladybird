@@ -207,6 +207,7 @@ pub use crate::html::options_collection::OptionsException;
 use crate::html::output;
 use crate::html::popover;
 pub use crate::html::popover::PopoverException;
+use crate::html::radio_node_list;
 use crate::html::reflected_token_lists;
 use crate::html::script;
 use crate::html::select;
@@ -2200,6 +2201,38 @@ pub unsafe fn collection_item(collection: &CollectionCell, index: u32) -> Option
     let node = collection::item(&mut main_thread, collection, index)?;
     // SAFETY: The collection keeps the nodes it represents alive for as long as the caller holds the collection.
     Some(unsafe { &*core::ptr::from_ref(node.cell()) })
+}
+
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-radionodelist-value
+///
+/// # Safety
+///
+/// The list must be a live RadioNodeList whose nodes C++ brought up to date, and the call must be made on the main
+/// thread.
+#[inline(always)]
+pub unsafe fn radio_node_list_value(list: NonNull<c_void>) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: A RadioNodeList is a collection, see DOM::LiveNodeList.
+    radio_node_list::value(&mut main_thread, unsafe { list.cast::<CollectionCell>().as_ref() })
+}
+
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-radionodelist-value
+///
+/// # Safety
+///
+/// The list must be a live RadioNodeList whose nodes C++ brought up to date, and the call must be made on the main
+/// thread.
+#[inline(always)]
+pub unsafe fn set_radio_node_list_value(list: NonNull<c_void>, value: &ak::Utf16String) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: A RadioNodeList is a collection, see DOM::LiveNodeList.
+    radio_node_list::set_value(
+        &mut main_thread,
+        unsafe { list.cast::<CollectionCell>().as_ref() },
+        value.as_units(),
+    );
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#script-force-async
