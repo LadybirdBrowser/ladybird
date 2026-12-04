@@ -1,6 +1,6 @@
 // https://w3c.github.io/mediacapture-fromelement/#the-canvascapturemediastreamtrack
 [Exposed=Window, RustBindings]
 interface CanvasCaptureMediaStreamTrack : MediaStreamTrack {
-    readonly attribute HTMLCanvasElement canvas;
-    undefined requestFrame();
+    [ImplementedIn=Rust] readonly attribute HTMLCanvasElement canvas;
+    [ImplementedIn=Rust] undefined requestFrame();
 };
