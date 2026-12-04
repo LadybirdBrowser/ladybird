@@ -34,9 +34,6 @@
 #    include <io.h>
 
 #    define O_CLOEXEC O_NOINHERIT
-#    define STDIN_FILENO to_fd(reinterpret_cast<void*>(_get_osfhandle(_fileno(stdin))))
-#    define STDOUT_FILENO to_fd(reinterpret_cast<void*>(_get_osfhandle(_fileno(stdout))))
-#    define STDERR_FILENO to_fd(reinterpret_cast<void*>(_get_osfhandle(_fileno(stderr))))
 #    define S_ISDIR(mode) (((mode) & S_IFMT) == S_IFDIR)
 #    define S_ISREG(mode) (((mode) & S_IFMT) == S_IFREG)
 
@@ -211,19 +208,22 @@ ErrorOr<AddressInfoVector> getaddrinfo(char const* nodename, char const* servnam
 // Process and miscellaneous helpers; operation-named, native on all platforms.
 CORE_API ErrorOr<ByteString> getcwd();
 CORE_API ErrorOr<void> chdir(StringView path);
+CORE_API ErrorOr<bool> isatty(Handle const&);
+#if !defined(AK_OS_WINDOWS)
 CORE_API ErrorOr<bool> isatty(int fd);
+#endif
 
 struct TerminalSize {
     size_t columns { 0 };
     size_t rows { 0 };
 };
 
-// Queries the size of the terminal the given fd refers to.
-CORE_API ErrorOr<TerminalSize> terminal_size(int fd);
+// Queries the size of the terminal the given handle refers to.
+CORE_API ErrorOr<TerminalSize> terminal_size(Handle const&);
 
-// Makes the terminal the given fd refers to interpret ANSI escape sequences. This is a no-op on POSIX, where
+// Makes the terminal the given handle refers to interpret ANSI escape sequences. This is a no-op on POSIX, where
 // terminals interpret escape sequences natively; on Windows it must be called before writing them to a console.
-CORE_API ErrorOr<void> enable_ansi_escape_sequence_processing(int fd);
+CORE_API ErrorOr<void> enable_ansi_escape_sequence_processing(Handle const&);
 CORE_API unsigned hardware_concurrency();
 CORE_API u64 physical_memory_bytes();
 CORE_API ErrorOr<ByteString> current_executable_path();

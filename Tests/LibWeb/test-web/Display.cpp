@@ -52,8 +52,10 @@ void Display::begin_run()
         return;
 
     size_t terminal_rows = 24;
-    if (auto size = Core::System::terminal_size(::Test::system_fd_for_stream(stdout)); !size.is_error() && size.value().rows > 0)
-        terminal_rows = size.value().rows;
+    if (auto output = Core::File::standard_output(); !output.is_error()) {
+        if (auto size = Core::System::terminal_size(output.value()->handle()); !size.is_error() && size.value().rows > 0)
+            terminal_rows = size.value().rows;
+    }
     s_display_rows = AK::clamp(
         AK::saturating_sub(terminal_rows, LIVE_DISPLAY_TERMINAL_HEADROOM),
         LIVE_DISPLAY_STATUS_LINES + 1,
