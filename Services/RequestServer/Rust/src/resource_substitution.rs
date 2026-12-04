@@ -6,6 +6,7 @@
 
 //! Local files that stand in for the responses of some URLs.
 
+use libhttp_rust::status::is_valid_status_code;
 use std::collections::HashMap;
 
 use liburl_rust::url::ExcludeFragment;
@@ -62,17 +63,28 @@ impl ResourceSubstitutionMap {
                 continue;
             };
 
+            let status_code = match entry.get("status_code") {
+                None => 200,
+                Some(status_code) => {
+                    let status_code = status_code
+                        .as_u64()
+                        .and_then(|status_code| u32::try_from(status_code).ok())
+                        .filter(|&status_code| is_valid_status_code(status_code));
+                    let Some(status_code) = status_code else {
+                        ak::warnln!("Skipping entry without valid 'status_code' number");
+                        continue;
+                    };
+                    status_code
+                }
+            };
+
             let substitution = ResourceSubstitution {
                 file_path: file_path.to_owned(),
                 content_type: entry
                     .get("content_type")
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned),
-                status_code: entry
-                    .get("status_code")
-                    .and_then(serde_json::Value::as_u64)
-                    .and_then(|status_code| u32::try_from(status_code).ok())
-                    .unwrap_or(200),
+                status_code,
             };
 
             let Some(parsed_url) = liburl_rust::basic_parse(url, BasicParseOptions::new()) else {
