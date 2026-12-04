@@ -1,0 +1,26 @@
+baseURI getter: get baseURI 0
+document: small-members.html, body: small-members.html, detached text: small-members.html
+iframe document: https://example.com/dir/, iframe paragraph: https://example.com/dir/
+iframe getter on this document: small-members.html
+with a base element: https://example.org/a/b?c#d https://example.org/a/b?c#d
+with a relative base: relative/
+without it: small-members.html
+created document: about:blank about:blank
+new Document: about:blank
+wrong this baseURI: TypeError
+wrong this baseURI: TypeError
+wrong this baseURI: TypeError
+textarea type: textarea get type 0 setter undefined
+textarea type after setting: textarea text
+wrong this type: TypeError
+link media: screen get media set media sheet screen
+after setting print: print attribute print sheet print color rgb(0, 0, 0)
+after setting empty: "" attribute "" sheet "" color rgb(1, 2, 3)
+after setting null: null sheet null
+after removing: "" sheet ""
+after setAttribute: screen and (min-width: 1px) sheet screen and (min-width: 1px)
+after setting the sheet media: screen and (min-width: 1px) sheet all
+conversion: toString tv
+symbol: TypeError tv
+detached link: x null
+wrong this media: TypeError
