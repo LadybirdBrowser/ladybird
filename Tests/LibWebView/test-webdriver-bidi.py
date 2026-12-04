@@ -1725,7 +1725,7 @@ def check_network_intercepted_adopted_navigation(bidi, context, server, action):
             wait_for_value("document.URL", url)
             # The URL changes when the document is created, before the parser reaches its title.
             wait_for_value("document.title", "Provided document")
-        # A failed navigation settles too, with an error document, before the next navigation starts.
+        # A failed navigation answers before its error document replaces the page, which the next navigation follows.
         result = bidi.response(navigation)
         if action != "fail":
             assert result["type"] == "success", result

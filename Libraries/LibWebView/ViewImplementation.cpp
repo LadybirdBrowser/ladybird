@@ -4383,7 +4383,7 @@ void ViewImplementation::dispatch_webdriver_content_command(u64 command_id, Opti
 
     // No page holds the navigable's document between the displayed document's unload and the activation of the
     // document another page populated to replace it, so the command waits for that document.
-    if (traversable().is_handing_navigable_to_another_page(*navigable)) {
+    if (navigable->is_being_handed_over()) {
         m_webdriver_commands_waiting_for_a_document.set(command_id, { navigable_id, name, move(payload), move(arguments), protocol });
         return;
     }

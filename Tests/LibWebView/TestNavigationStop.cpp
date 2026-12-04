@@ -16,6 +16,7 @@
 #include <LibURL/Parser.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
+#include <LibWebCommon/WebView/ConsoleOutput.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalNavigation.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -307,4 +308,78 @@ TEST_CASE(a_stop_from_script_leaves_a_traversal_pending)
 TEST_CASE(a_stop_from_the_toolbar_abandons_a_traversal)
 {
     expect_stop_during_a_traversal("TestNavigationStopToolbarTraversal"sv, StopFrom::Toolbar, false);
+}
+
+TEST_CASE(a_browser_navigation_during_a_cross_site_handoff_preserves_the_intermediate_entry)
+{
+    TestFixture fixture { "TestBrowserNavigationDuringHandoff"sv };
+    Test::PageServer server { [](StringView path) {
+        if (path == "/a"sv)
+            return Test::PageResponse { .body = R"(<script>onpagehide = () => console.log("leaving A");</script>)"sv };
+        return Test::PageResponse { .body = "<title>B</title>"sv };
+    } };
+    auto view = fixture.create_view();
+    auto a = server.url("127.0.0.1"sv, "/a"sv);
+    auto b = server.url("localhost"sv, "/b"sv);
+    load_page(*view, a);
+
+    // The old page sends its pagehide message before acknowledging the unload on the same connection.
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool requested_a = false;
+    view->on_console_message = [&](WebView::ConsoleOutput output) {
+        auto const* log = output.output.get_pointer<WebView::ConsoleLog>();
+        if (requested_a || !log || log->arguments.size() != 1 || !log->arguments[0].is_string() || log->arguments[0].as_string() != "leaving A"sv)
+            return;
+        EXPECT(view->traversable().active_document().unload_counter() > 0);
+        requested_a = true;
+        view->load_from_browser_ui(a);
+    };
+    view->start_sending_console_output(true, false);
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool loaded_a_again = false;
+    view->on_load_finish = [&](auto const& url) { loaded_a_again |= requested_a && url == a; };
+    view->load_from_browser_ui(b);
+    spin_until("A loading again"sv, [&] { return loaded_a_again; });
+    view->on_console_message = nullptr;
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool went_back_to_b = false;
+    view->on_load_finish = [&](auto const& url) { went_back_to_b |= url == b; };
+    view->traverse_the_history_by_delta(-1);
+    spin_until("Back reaching B"sv, [&] { return went_back_to_b; });
+    view->on_load_finish = nullptr;
+}
+
+TEST_CASE(a_stop_during_a_cross_site_handoff_cancels_a_waiting_browser_navigation)
+{
+    TestFixture fixture { "TestStopDuringHandoff"sv };
+    IGNORE_USE_IN_ESCAPING_LAMBDA size_t requests_for_c = 0;
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/a"sv)
+            return Test::PageResponse { .body = R"(<script>onpagehide = () => console.log("leaving A");</script>)"sv };
+        if (path == "/c"sv)
+            ++requests_for_c;
+        return Test::PageResponse { .body = "<title>B</title>"sv };
+    } };
+    auto view = fixture.create_view();
+    auto a = server.url("127.0.0.1"sv, "/a"sv);
+    auto b = server.url("localhost"sv, "/b"sv);
+    auto c = server.url("127.0.0.1"sv, "/c"sv);
+    load_page(*view, a);
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool stopped = false;
+    view->on_console_message = [&](WebView::ConsoleOutput output) {
+        auto const* log = output.output.get_pointer<WebView::ConsoleLog>();
+        if (stopped || !log || log->arguments.size() != 1 || !log->arguments[0].is_string() || log->arguments[0].as_string() != "leaving A"sv)
+            return;
+        EXPECT(view->traversable().is_being_handed_over());
+        view->load_from_browser_ui(c);
+        view->stop_loading();
+        stopped = true;
+    };
+    view->start_sending_console_output(true, false);
+    view->load_from_browser_ui(b);
+    spin_until("the handoff to B ending"sv, [&] { return stopped && !view->traversable().is_being_handed_over(); });
+    view->on_console_message = nullptr;
+
+    EXPECT(!view->traversable().has_uncommitted_navigation());
+    EXPECT_EQ(view->traversable().active_document().creation_url(), b);
+    EXPECT_EQ(requests_for_c, 0u);
 }
