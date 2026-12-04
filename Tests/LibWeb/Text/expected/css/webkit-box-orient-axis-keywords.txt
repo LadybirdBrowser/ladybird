@@ -1,0 +1,4 @@
+vertical: vertical, height 40
+block-axis: vertical, height 40
+inline-axis: horizontal, height 60
+CSS.supports block-axis: true, inline-axis: true
