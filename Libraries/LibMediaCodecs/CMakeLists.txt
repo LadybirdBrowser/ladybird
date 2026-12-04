@@ -26,6 +26,7 @@ set(SOURCES
     GpuDeviceFailure.cpp
     HardwareVideoDecoders.cpp
     NonReferenceFrameDetector.cpp
+    PairedVideoDecoders.cpp
     RawYUVVideoDecoder.cpp
     VideoDecoderRegistry.cpp
     VideoDecoderServerConnection.cpp

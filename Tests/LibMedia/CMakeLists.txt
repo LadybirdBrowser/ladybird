@@ -38,6 +38,7 @@ set(TEST_SOURCES
     TestMP3StreamInfo.cpp
     TestNonReferenceFrameDetector.cpp
     TestOggDemuxer.cpp
+    TestPairedVideoDecoders.cpp
     TestParseMatroska.cpp
     TestPipelineNodes.cpp
     TestPlaybackManager.cpp
