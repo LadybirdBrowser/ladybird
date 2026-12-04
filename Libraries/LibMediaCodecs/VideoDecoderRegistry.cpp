@@ -70,9 +70,7 @@ DecoderErrorOr<CreatedVideoDecoder> create_video_decoder(ParsedCodec const& code
     for (; set_index < static_cast<i32>(sets.size()); set_index++, first_decoder_index = 0) {
         auto decoder_or_error = sets[set_index].visit(
             [&](ReadonlySpan<VideoDecoderRegistration> registrations) { return create_first_video_decoder_in_set(registrations, codec, codec_initialization_data, first_decoder_index); },
-            [&](DelegatedVideoDecoderSet const& delegated) -> DecoderErrorOr<VideoDecoderInSet> {
-                if (!delegated.capabilities(codec).has_value())
-                    return DecoderError::format(DecoderErrorCategory::NotImplemented, "No delegated decoder can decode codec {}", codec.codec_id());
+            [&](DelegatedVideoDecoderSet const& delegated) {
                 return delegated.create(codec, codec_initialization_data, first_decoder_index);
             });
         if (decoder_or_error.is_error() && decoder_or_error.error().category() == DecoderErrorCategory::NotImplemented)
