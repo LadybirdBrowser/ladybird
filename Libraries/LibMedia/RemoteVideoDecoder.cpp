@@ -453,7 +453,7 @@ private:
             if (server_was_waiting_for_storage && state->storage_freed_callback)
                 state->storage_freed_callback();
         };
-        auto frame_or_error = create_received_video_frame(metadata, move(pixels), 0, move(release_to_server));
+        auto frame_or_error = create_received_video_frame(metadata, move(pixels), {}, 0, move(release_to_server));
         if (frame_or_error.is_error()) {
             disconnect_misbehaving_server("unusable frame"sv, frame_or_error.release_error());
             return;

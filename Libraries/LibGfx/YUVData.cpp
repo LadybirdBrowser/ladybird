@@ -154,6 +154,24 @@ static void apply_alpha_plane(Bitmap& bitmap, u8 bit_depth, u8 padding_bit_count
     }
 }
 
+ErrorOr<void> apply_alpha_plane_to_bitmap(Bitmap& bitmap, ReadonlyBytes plane, size_t stride, u8 bit_depth, u8 padding_bit_count, AlphaType type)
+{
+    if (bitmap.format() != BitmapFormat::RGBA8888 || bitmap.size().is_empty())
+        return Error::from_string_literal("Alpha can only be applied to an RGBA bitmap");
+    size_t bytes_per_sample = bit_depth > 8 ? 2 : 1;
+    auto row_byte_count = static_cast<size_t>(bitmap.width()) * bytes_per_sample;
+    Checked<size_t> required_size = stride;
+    required_size *= static_cast<size_t>(bitmap.height());
+    if (stride < row_byte_count || required_size.has_overflow() || plane.size() < required_size.value())
+        return Error::from_string_literal("Alpha plane is smaller than the bitmap requires");
+
+    if (bytes_per_sample == 1)
+        apply_alpha_plane<u8>(bitmap, bit_depth, 0, plane.data(), stride, type);
+    else
+        apply_alpha_plane<u16>(bitmap, bit_depth, padding_bit_count, plane.data(), stride, type);
+    return {};
+}
+
 ErrorOr<NonnullRefPtr<Bitmap>> YUVData::to_bitmap() const
 {
     VERIFY(m_bit_depth <= 12);

@@ -1239,13 +1239,15 @@ void CompositorState::report_live_content(Web::CompositorContextId context_id, R
         void* frame_surface = nullptr;
         RustFFI::FfiVideoColorMetadata frame_color {};
         Optional<Gfx::AlphaType> frame_alpha_type;
+        // The window server shows one surface, so it cannot show a frame whose alpha is in another.
+        auto frame_has_surface = frame && frame->surface() && !frame->attached_alpha().has_value();
         if (frame) {
             frame_object.object = make<VideoFrameForRust>(*frame).leak_ptr();
             frame_object.destroy = [](void* object) { delete static_cast<VideoFrameForRust*>(object); };
 #ifdef AK_OS_MACOS
             // The frame holds its surface, so the IOSurface lives as long as the frame.
-            if (auto surface = frame->surface())
-                frame_surface = surface->io_surface().core_foundation_pointer();
+            if (frame_has_surface)
+                frame_surface = frame->surface()->io_surface().core_foundation_pointer();
 #endif
             frame_color = ffi_video_color_metadata_of(frame->color_metadata());
             frame_alpha_type = frame->alpha_type();
@@ -1253,7 +1255,7 @@ void CompositorState::report_live_content(Web::CompositorContextId context_id, R
         video_sinks.unchecked_append({
             .handle = handle.value(),
             .frame_id = frame ? frame->id() : 0,
-            .frame_has_surface = frame && frame->surface(),
+            .frame_has_surface = frame_has_surface,
             .frame = frame_object,
             .frame_surface = frame_surface,
             .frame_visible_size = frame ? frame->size().to_type<int>() : Gfx::IntSize {},

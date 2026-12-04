@@ -197,7 +197,7 @@ struct VideoEdgeTestHarness
                         if (auto harness = weak.strong_ref())
                             harness->sink->release_frame(lend_id);
                     };
-                    auto frame = MUST(create_received_video_frame(lent_frame.metadata, move(lent_frame.pixels), 1, move(release)));
+                    auto frame = MUST(create_received_video_frame(lent_frame.metadata, move(lent_frame.pixels), move(lent_frame.attached_alpha_pixels), 1, move(release)));
                     consumer->receive_frame(lent_frame.lend_id, lent_frame.seek_id, move(frame));
                 },
                 [&](StatusMessage const& status) {
@@ -270,7 +270,7 @@ NonnullRefPtr<VideoFrame> create_pooled_frame(VideoFramePool& pool, AK::Duration
 NonnullRefPtr<VideoFrame> create_received_frame(VideoFramePool& pool, AK::Duration timestamp, Function<void()> on_release = [] { })
 {
     auto frame = create_pooled_frame(pool, timestamp, AK::Duration::from_milliseconds(100));
-    return MUST(create_received_video_frame(VideoFrameMetadata::for_frame(*frame), frame->pixel_buffer(), 1, move(on_release)));
+    return MUST(create_received_video_frame(VideoFrameMetadata::for_frame(*frame), frame->pixel_buffer(), {}, 1, move(on_release)));
 }
 
 RemoteVideoProducer::Delegates make_consumer_delegates(size_t& upstream_seeks)

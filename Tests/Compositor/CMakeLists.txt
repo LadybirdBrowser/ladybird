@@ -20,5 +20,13 @@ if (APPLE)
     target_link_libraries(TestCompositor PRIVATE "-framework CoreVideo")
 endif()
 
+# Draws what a hardware decoder decodes onto surfaces.
+if (LINUX AND USE_VULKAN_DMABUF_IMAGES)
+    list(APPEND TEST_SOURCES TestVulkanVideoFrameAlpha.cpp)
+endif()
+
 target_sources(TestCompositor PRIVATE ${TEST_SOURCES})
 target_link_libraries(TestCompositor PRIVATE compositorservice LibCompositing LibGfx skia)
+if ("TestVulkanVideoFrameAlpha.cpp" IN_LIST TEST_SOURCES)
+    target_link_libraries(TestCompositor PRIVATE LibMedia LibMediaCodecs LibPlatformFeatures Vulkan::Vulkan)
+endif()

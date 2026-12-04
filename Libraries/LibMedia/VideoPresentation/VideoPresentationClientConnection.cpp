@@ -135,7 +135,7 @@ void VideoPresentationClientConnection::update_edge_time_reader(u64 edge_id, Med
         edge_state->sink->set_time_reader(move(time_reader));
 }
 
-void VideoPresentationClientConnection::lend_frame(u64 edge_id, u64 lend_id, u32 seek_id, VideoFrameMetadata metadata, VideoFramePixels pixels)
+void VideoPresentationClientConnection::lend_frame(u64 edge_id, u64 lend_id, u32 seek_id, VideoFrameMetadata metadata, VideoFramePixels pixels, Optional<VideoFramePixels> attached_alpha_pixels)
 {
     // The frame may be dropped on any thread.
     auto release = [weak_connection = make_weak_ref(), edge_id, lend_id] {
@@ -149,7 +149,7 @@ void VideoPresentationClientConnection::lend_frame(u64 edge_id, u64 lend_id, u32
         release();
         return;
     }
-    auto frame_or_error = create_received_video_frame(metadata, move(pixels), edge_state->sender_id, move(release));
+    auto frame_or_error = create_received_video_frame(metadata, move(pixels), move(attached_alpha_pixels), edge_state->sender_id, move(release));
     if (frame_or_error.is_error()) {
         dbgln("VideoPresentation: Dropping a lent frame that does not fit its storage: {}", frame_or_error.error());
         return;
@@ -157,6 +157,8 @@ void VideoPresentationClientConnection::lend_frame(u64 edge_id, u64 lend_id, u32
     auto frame = frame_or_error.release_value();
     // Every frame comes with a fresh mapping of its buffer, which is read in full to upload it.
     frame->pixel_buffer().populate_for_reading();
+    if (auto const& attached_alpha = frame->attached_alpha(); attached_alpha.has_value())
+        attached_alpha->storage->pixel_buffer().populate_for_reading();
     edge_state->consumer->receive_frame(lend_id, seek_id, move(frame));
 }
 

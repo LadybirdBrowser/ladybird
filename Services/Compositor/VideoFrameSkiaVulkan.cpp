@@ -54,7 +54,8 @@ static VkChromaLocation chroma_location(VkFormatFeatureFlags format_features, bo
     return VK_CHROMA_LOCATION_COSITED_EVEN;
 }
 
-sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, Media::CodingIndependentCodePoints cicp, Gfx::SkiaBackendContext& skia_backend_context)
+// Borrows the surface's image, sampled through a conversion of the given model and range.
+static sk_sp<SkImage> borrowed_image_of_video_surface(Media::VideoSurface const& surface, VkSamplerYcbcrModelConversion model, VkSamplerYcbcrRange range, sk_sp<SkColorSpace> color_space, Gfx::SkiaBackendContext& skia_backend_context)
 {
     auto* gr_context = skia_backend_context.sk_context();
     if (!gr_context)
@@ -74,12 +75,9 @@ sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, M
     auto chroma_filter = VK_FILTER_NEAREST;
     if ((format_features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT) != 0)
         chroma_filter = VK_FILTER_LINEAR;
-    auto range = VK_SAMPLER_YCBCR_RANGE_ITU_NARROW;
-    if (cicp.video_full_range_flag() == Media::VideoFullRangeFlag::Full)
-        range = VK_SAMPLER_YCBCR_RANGE_ITU_FULL;
     skgpu::VulkanYcbcrConversionInfo ycbcr_info {
         imported->format(),
-        ycbcr_model_for(cicp),
+        model,
         range,
         chroma_location(format_features, true),
         chroma_location(format_features, false),
@@ -110,7 +108,26 @@ sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, M
     auto color_type = kRGB_888x_SkColorType;
     if (imported->format() == VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16)
         color_type = kRGBA_1010102_SkColorType;
-    return SkImages::BorrowTextureFrom(gr_context, backend_texture, kTopLeft_GrSurfaceOrigin, color_type, kOpaque_SkAlphaType, Gfx::to_skia_color_space(color_space_of(cicp)), release_image, imported.leak_ptr());
+    return SkImages::BorrowTextureFrom(gr_context, backend_texture, kTopLeft_GrSurfaceOrigin, color_type, kOpaque_SkAlphaType, move(color_space), release_image, imported.leak_ptr());
+}
+
+sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, Media::CodingIndependentCodePoints cicp, Gfx::SkiaBackendContext& skia_backend_context, Media::VideoSurface const* attached_alpha_surface)
+{
+    // A YCbCr conversion samples the planes of one image only, so a second surface's luma is sampled from a separate
+    // image instead.
+    if (attached_alpha_surface != nullptr)
+        return nullptr;
+
+    auto range = VK_SAMPLER_YCBCR_RANGE_ITU_NARROW;
+    if (cicp.video_full_range_flag() == Media::VideoFullRangeFlag::Full)
+        range = VK_SAMPLER_YCBCR_RANGE_ITU_FULL;
+    return borrowed_image_of_video_surface(surface, ycbcr_model_for(cicp), range, Gfx::to_skia_color_space(color_space_of(cicp)), skia_backend_context);
+}
+
+sk_sp<SkImage> sk_image_of_video_surface_luma(Media::VideoSurface const& surface, Gfx::SkiaBackendContext& skia_backend_context)
+{
+    // The identity model passes each plane's samples through unconverted, with the luma as green.
+    return borrowed_image_of_video_surface(surface, VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_IDENTITY, VK_SAMPLER_YCBCR_RANGE_ITU_FULL, nullptr, skia_backend_context);
 }
 
 void video_surface_image_will_show_new_frame(SkImage& image)

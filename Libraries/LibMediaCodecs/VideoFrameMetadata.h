@@ -29,6 +29,8 @@ struct MEDIACODECS_API VideoFrameMetadata {
     Subsampling subsampling;
     ColorMetadata color_metadata;
     Optional<Gfx::AlphaType> alpha_type;
+    // Set for a frame whose alpha is the luma of a second picture of this depth, sent alongside the frame's pixels.
+    Optional<u8> attached_alpha_bit_depth;
 };
 
 // How a frame's planes lay out within a pool slot's bytes, aligned for cache- and
