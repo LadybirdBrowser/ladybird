@@ -1,0 +1,33 @@
+async initially: true
+async after false: false false
+async after true: true ""
+async after removing the attribute: false
+async of a parsed script: false
+blocking: true 0
+blocking after setting: render true
+createScript("a", TrustedScript, HTMLScriptElement text)
+text = "a": text "/*checked*/a", textContent "/*checked*/a", innerText "/*checked*/a", children 1
+createScript("b", TrustedScript, HTMLScriptElement textContent)
+textContent = "b": text "/*checked*/b", textContent "/*checked*/b", innerText "/*checked*/b", children 1
+createScript("c", TrustedScript, HTMLScriptElement innerText)
+innerText = "c": text "/*checked*/c", textContent "/*checked*/c", innerText "/*checked*/c", children 1
+createScript("reject", TrustedScript, HTMLScriptElement text)
+text = "reject": TypeError: Sink HTMLScriptElement text of type 'script' requires a TrustedType to be used
+createScript("throw", TrustedScript, HTMLScriptElement textContent)
+textContent = "throw": Error: thrown by the policy
+innerText = "d": text "d", textContent "d", innerText "d", children 1
+createScript("", TrustedScript, HTMLScriptElement textContent)
+textContent = "null": text "/*checked*/", textContent "/*checked*/", innerText "/*checked*/", children 1
+createScript("42", TrustedScript, HTMLScriptElement text)
+text = "42": text "/*checked*/42", textContent "/*checked*/42", innerText "/*checked*/42", children 1
+with an element child: text "/*checked*/42tail", textContent "/*checked*/42nestedtail"
+src initially: ""
+createScriptURL("relative.js", TrustedScriptURL, HTMLScriptElement src)
+src = "relative.js": "<base>/relative.js?checked" attribute "relative.js?checked"
+createScriptURL("reject", TrustedScriptURL, HTMLScriptElement src)
+src = "reject": TypeError: Sink HTMLScriptElement src of type 'script' requires a TrustedType to be used
+src = "https://example.com/own.js": "https://example.com/own.js" attribute "https://example.com/own.js"
+createScriptURL("http://[bad", TrustedScriptURL, HTMLScriptElement src)
+src = "http://[bad": "" attribute "http://[bad?checked"
+supports: true true true false false
+wrong this: TypeError
