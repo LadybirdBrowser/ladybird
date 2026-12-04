@@ -215,24 +215,41 @@ impl WebSocket {
             return;
         }
 
-        // 7. The request MUST include a header field with the name |Sec-WebSocket-Key|. The value of this header field
-        //    MUST be a nonce consisting of a randomly selected 16-byte value that has been base64-encoded.
-        let mut nonce = [0; 16];
-        (self.random_source)(&mut nonce);
-        self.websocket_key = handshake::key_for_nonce(&nonce);
-
-        let request = handshake::build_request(&self.connection, &self.websocket_key);
+        let key = self.opening_handshake_key().to_owned();
+        let request = handshake::build_request(&self.connection, &key);
         self.set_state(InternalState::WaitingForServerHandshake);
         self.send_bytes(&request, 0);
     }
 
-    /// The transport is connected to the server, and has completed the opening handshake with it by itself.
-    pub fn transport_connected_and_upgraded(&mut self) {
+    /// The value of the `Sec-WebSocket-Key` header of the opening handshake, which is for a transport that sends the
+    /// opening handshake by itself to send.
+    pub fn opening_handshake_key(&mut self) -> &str {
+        if self.websocket_key.is_empty() {
+            // 7. The request MUST include a header field with the name |Sec-WebSocket-Key|. The value of this header
+            //    field MUST be a nonce consisting of a randomly selected 16-byte value that has been base64-encoded.
+            let mut nonce = [0; 16];
+            (self.random_source)(&mut nonce);
+            self.websocket_key = handshake::key_for_nonce(&nonce);
+        }
+        &self.websocket_key
+    }
+
+    /// The transport is connected to the server, and has sent the opening handshake with the key from
+    /// [`Self::opening_handshake_key`] by itself. This is what the server answered, up to the end of its headers.
+    pub fn transport_connected_and_received_handshake_response(&mut self, response: &[u8]) {
         if self.state != InternalState::EstablishingProtocolConnection {
             return;
         }
-        self.set_state(InternalState::Open);
-        self.notify_open();
+        self.set_state(InternalState::WaitingForServerHandshake);
+        self.buffered_data.extend_from_slice(response);
+        self.read_server_handshake();
+        if self.state == InternalState::WaitingForServerHandshake {
+            self.fail_connection(
+                CloseStatusCode::AbnormalClosure,
+                Error::ConnectionUpgradeFailed,
+                "Server HTTP Handshake is incomplete",
+            );
+        }
     }
 
     /// The transport received these bytes from the server.

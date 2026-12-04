@@ -48,7 +48,7 @@ pub(crate) fn key_for_nonce(nonce: &[u8; 16]) -> String {
 }
 
 /// The value of the `Sec-WebSocket-Accept` header that answers a `Sec-WebSocket-Key` header.
-fn accept_for_key(key: &str) -> String {
+pub(crate) fn accept_for_key(key: &str) -> String {
     let mut accept_input = Vec::with_capacity(key.len() + 36);
     accept_input.extend_from_slice(key.as_bytes());
     accept_input.extend_from_slice(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
