@@ -70,6 +70,10 @@ pub(crate) struct RealmData {
     pub(crate) pdf_viewer_plugin_objects: GcRefCell<Vec<Ref<Plugin>>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-mime-type-objects
     pub(crate) pdf_viewer_mime_type_objects: GcRefCell<Vec<Ref<MimeType>>>,
+    /// Whether the settings object of the realm is known to have no responsible document that is a decoded SVG
+    /// document, which only the realm of a window of a decoded SVG image has.
+    #[gc(untraced)]
+    pub(crate) has_no_decoded_svg_documents: Cell<bool>,
     /// The paths that the move() and remove() calls of FileSystemHandle objects that have yet to run hold.
     #[gc(untraced)]
     pub(crate) file_system_held_paths: HeldPaths,

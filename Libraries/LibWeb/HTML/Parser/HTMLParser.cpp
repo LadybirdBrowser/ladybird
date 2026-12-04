@@ -797,7 +797,7 @@ static void perform_pre_progress_microtask_checkpoint()
     auto& vm = event_loop.vm();
     vm.save_execution_context_stack();
     vm.clear_execution_context_stack();
-    event_loop.perform_a_microtask_checkpoint();
+    perform_a_microtask_checkpoint();
     vm.restore_execution_context_stack();
 }
 

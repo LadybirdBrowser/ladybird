@@ -55,7 +55,6 @@ ALLOWED_HEADERS = {
     "LibJS/Runtime/HostObject.h",
     "LibJS/Runtime/Intrinsics.h",
     "LibJS/Runtime/Iterator.h",
-    "LibJS/Runtime/JobCallback.h",
     "LibJS/Runtime/JSONObject.h",
     "LibJS/Runtime/Map.h",
     "LibJS/Runtime/ModuleRequest.h",

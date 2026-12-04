@@ -54,6 +54,7 @@
 #include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
+#include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 
 namespace Web::HTML {
@@ -70,6 +71,7 @@ EventLoop::EventLoop(Type type)
         Layout::RustFFI::stage_thread_set_thread_setup([] { GC::forbid_heap_access_on_this_thread(); });
     }
     m_task_queue = GC::Heap::the().allocate<TaskQueue>(*this);
+    m_microtask_checkpoint_state.flushes_rendering_stats = Core::StatsLog::the();
 
     m_rendering_task_function = GC::create_function(GC::Heap::the(), GC::captures(*this), [](EventLoop& self) {
         VERIFY(self.m_rendering_task_queued);
@@ -114,7 +116,6 @@ void EventLoop::visit_edges(Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_reached_step_1_tasks);
     visitor.visit(m_task_queue);
-    m_microtask_queue.for_each([&](auto& task) { visitor.visit(task); });
     visitor.visit(m_currently_running_task);
     visitor.visit(m_rendering_task_function);
     visitor.visit(m_system_event_loop_timer);
@@ -245,7 +246,7 @@ void EventLoop::process()
         return;
 
     // If there are eligible tasks in the queue, schedule a new round of processing. :^)
-    if (has_runnable_tasks || (!m_microtask_queue.is_empty() && !m_performing_a_microtask_checkpoint)) {
+    if (has_runnable_tasks || (!microtask_queue_empty() && !m_microtask_checkpoint_state.performing_a_microtask_checkpoint)) {
         schedule();
         return;
     }
@@ -312,8 +313,11 @@ bool EventLoop::run_one_turn_of_the_processing_model()
 
         // 5. Set the event loop's currently running task to oldestTask.
         m_currently_running_task = oldest_task.ptr();
+        m_microtasks_run_when_task_started = m_microtask_checkpoint_state.microtasks_run;
         // NB: A task that spins the event loop runs other tasks in the middle of its own, so each restores what it found.
         TemporaryChange timer_nesting_level_for_microtasks { m_timer_nesting_level_for_microtasks, oldest_task->timer_nesting_level() };
+        // NB: A microtask that spins the event loop is not the currently running task while the tasks it runs do.
+        TemporaryChange running_a_microtask { m_microtask_checkpoint_state.running_a_microtask, false };
 
         // 6. Perform oldestTask's steps.
         oldest_task->execute();
@@ -1759,7 +1763,7 @@ void EventLoop::take_finished_frames_in()
 
     // NB: This runs between tasks, so no end of a task takes what the style drains above queued, such as the reaction
     //     to a promise an animation resolved, and no task may follow for a long time.
-    if (!m_microtask_queue.is_empty() && vm().execution_context_stack().is_empty())
+    if (!microtask_queue_empty() && vm().execution_context_stack().is_empty())
         perform_a_microtask_checkpoint();
 }
 
@@ -1806,10 +1810,9 @@ TaskID queue_a_task(HTML::Task::Source source, GC::Ptr<EventLoop> event_loop, GC
 
     // 8. Let queue be the task queue to which source is associated on event loop.
     // 9. Append task to queue.
-    if (source == HTML::Task::Source::Microtask)
-        event_loop->enqueue_microtask(task);
-    else
-        event_loop->task_queue().add(task);
+    // NB: Microtasks are queued with queue_a_microtask().
+    VERIFY(source != HTML::Task::Source::Microtask);
+    event_loop->task_queue().add(task);
 
     return task->id();
 }
@@ -1829,105 +1832,107 @@ TaskID queue_global_task(HTML::Task::Source source, JS::Object& global_object, G
     return queue_a_task(source, *event_loop, document, steps, priority, discard_steps);
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#queue-a-microtask
+// NB: The Rust bindings implement the microtask queue, in Libraries/LibWeb/Bindings/Rust/src/html/microtask_queue.rs.
+extern "C" {
+void web_html_queue_a_microtask(JS::VM&, GC::Function<void()>&, DOM::Document const* decoded_svg_document);
+void web_html_perform_a_microtask_checkpoint(JS::VM&);
+void web_html_run_microtask_steps(GC::Function<void()>&, DOM::Document const* decoded_svg_document);
+void web_html_notify_about_rejected_promises(EventLoop&);
+void web_html_flush_rendering_pending();
+DOM::Document* web_html_decoded_svg_responsible_document(EnvironmentSettingsObject&);
+void web_html_run_in_decoded_svg_document(DOM::Document&, void* context, void (*steps)(void*));
+}
+
+static_assert(sizeof(MicrotaskCheckpointState) == 32);
+static_assert(offsetof(MicrotaskCheckpointState, execution_pause_depth) == 4);
+static_assert(offsetof(MicrotaskCheckpointState, microtask_checkpoint_deferrals) == 8);
+static_assert(offsetof(MicrotaskCheckpointState, microtasks_run) == 16);
+static_assert(offsetof(MicrotaskCheckpointState, microtask_queue_size) == 24);
+
 void queue_a_microtask(GC::Ptr<DOM::Document const> document, GC::Ref<GC::Function<void()>> steps)
 {
-    // 1. If event loop was not given, set event loop to the implied event loop.
-    auto& event_loop = HTML::current_event_loop();
-
-    // FIXME: 2. If document was not given, set document to the implied document.
-
-    // 3. Let microtask be a new task.
-    // 4. Set microtask's steps to steps.
-    // 5. Set microtask's source to the microtask task source.
-    // 6. Set microtask's document to document.
-    auto microtask = HTML::Task::create(HTML::Task::Source::Microtask, document, steps);
-
-    // FIXME: 7. Set microtask's script evaluation environment settings object set to an empty set.
-
-    // 8. Enqueue microtask on event loop's microtask queue.
-    event_loop.enqueue_microtask(microtask);
+    // NB: The document of a microtask only matters for running it in a decoded SVG document.
+    auto const* decoded_svg_document = document && document->is_decoded_svg() ? document.ptr() : nullptr;
+    web_html_queue_a_microtask(JS::VM::the(), *steps, decoded_svg_document);
 }
 
 void perform_a_microtask_checkpoint()
 {
-    current_event_loop().perform_a_microtask_checkpoint();
+    web_html_perform_a_microtask_checkpoint(JS::VM::the());
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
-void EventLoop::perform_a_microtask_checkpoint()
+// NB: Runs the steps of a microtask that C++ queued, as Task::execute() runs those of a task.
+void web_html_run_microtask_steps(GC::Function<void()>& steps, DOM::Document const* decoded_svg_document)
 {
-    if (execution_paused())
-        return;
+    auto scope_guard = SVG::ScopedSVGImageDocument::create_if_needed(decoded_svg_document, SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage);
+    steps.function()();
+}
 
-    // NB: The checkpoint at the end of the task, or of taking finished frames in between tasks, takes what is queued
-    //     meanwhile.
-    if (m_microtask_checkpoint_deferrals > 0)
-        return;
+void web_html_notify_about_rejected_promises(EventLoop& event_loop)
+{
+    event_loop.notify_about_rejected_promises();
+}
 
-    // 1. If the event loop's performing a microtask checkpoint is true, then return.
-    if (m_performing_a_microtask_checkpoint)
-        return;
+void web_html_flush_rendering_pending()
+{
+    flush_rendering_pending();
+}
 
-    // NOTE: This assertion is per requirement 9.5 of the ECMA-262 spec, see: https://tc39.es/ecma262/#sec-jobs
-    // > At some future point in time, when there is no running context in the agent for which the job is scheduled and that agent's execution context stack is empty...
-    VERIFY(vm().execution_context_stack().is_empty());
-    VERIFY(!vm().has_running_execution_context());
+DOM::Document* web_html_decoded_svg_responsible_document(EnvironmentSettingsObject& settings_object)
+{
+    auto document = settings_object.responsible_document();
+    return document && document->is_decoded_svg() ? document.ptr() : nullptr;
+}
 
-    // 2. Set the event loop's performing a microtask checkpoint to true.
-    m_performing_a_microtask_checkpoint = true;
+void web_html_run_in_decoded_svg_document(DOM::Document& document, void* context, void (*steps)(void*))
+{
+    SVG::ScopedSVGImageDocument scope { document, SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage };
+    steps(context);
+}
 
-    // 3. While the event loop's microtask queue is not empty:
-    // AD-HOC: The script these would run was aborted, and nothing in the agent runs anymore.
-    while (!m_microtask_queue.is_empty() && !vm().interrupt_requested()) {
-        // 1. Let oldestMicrotask be the result of dequeuing from the event loop's microtask queue.
-        auto oldest_microtask = m_microtask_queue.dequeue();
-
-        // 2. Set the event loop's currently running task to oldestMicrotask.
-        m_currently_running_task = oldest_microtask;
-
-        // AD-HOC: The spec gives a microtask no timer nesting level, so a timer it schedules starts over at 0 — even
-        //         in the checkpoint that ends a deeply-nested timer callback. A page that re-arms a 0ms timer from a
-        //         promise reaction then never reaches the 4ms clamp, and spins. Instead, a microtask carries the
-        //         nesting level of the task whose checkpoint runs it, just as the timer callback itself would have.
-        oldest_microtask->set_timer_nesting_level(m_timer_nesting_level_for_microtasks);
-
-        // 3. Run oldestMicrotask.
-        oldest_microtask->execute();
-
-        // 4. Set the event loop's currently running task back to null.
-        m_currently_running_task = nullptr;
-    }
-
+// Step 4 of https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
+void EventLoop::notify_about_rejected_promises()
+{
     // 4. For each environment settings object settingsObject whose responsible event loop is this event loop, notify about rejected promises given settingsObject's global object.
-    // OPTIMIZATION: This runs for every callback, and only a promise rejected since the last time gives it anything to do.
-    if (exchange(m_has_rejected_promises_to_notify_about, false)) {
-        GC::RootVector<GC::Ref<EnvironmentSettingsObject>> environments;
-        for (auto const& entry : m_related_environment_settings_objects)
-            environments.append(*entry.value);
-        for (auto& environment_settings_object : environments) {
-            auto& global_object = environment_settings_object->global_object();
-            if (auto* worklet_global_scope = Bindings::impl_from<WorkletGlobalScope>(&global_object)) {
-                worklet_global_scope->notify_about_rejected_promises({});
-                continue;
-            }
-            relevant_window_or_worker_global_scope(global_object).notify_about_rejected_promises({});
+    GC::RootVector<GC::Ref<EnvironmentSettingsObject>> environments;
+    for (auto const& entry : m_related_environment_settings_objects)
+        environments.append(*entry.value);
+    for (auto& environment_settings_object : environments) {
+        auto& global_object = environment_settings_object->global_object();
+        if (auto* worklet_global_scope = Bindings::impl_from<WorkletGlobalScope>(&global_object)) {
+            worklet_global_scope->notify_about_rejected_promises({});
+            continue;
         }
+        relevant_window_or_worker_global_scope(global_object).notify_about_rejected_promises({});
     }
+}
 
-    // 5. Cleanup Indexed Database transactions.
-    IndexedDB::cleanup_indexed_database_transactions(*this);
+// https://html.spec.whatwg.org/multipage/webappapis.html#currently-running-task
+Optional<TaskID> EventLoop::currently_running_task_id()
+{
+    if (m_microtask_checkpoint_state.running_a_microtask) {
+        if (m_microtask_with_id != m_microtask_checkpoint_state.microtasks_run) {
+            m_microtask_with_id = m_microtask_checkpoint_state.microtasks_run;
+            m_microtask_id = Task::allocate_id();
+        }
+        return m_microtask_id;
+    }
+    if (m_currently_running_task && m_microtasks_run_when_task_started == m_microtask_checkpoint_state.microtasks_run)
+        return m_currently_running_task->id();
+    return {};
+}
 
-    // 6. Perform ClearKeptObjects().
-    vm().finish_execution_generation();
-
-    // 7. Set the event loop's performing a microtask checkpoint to false.
-    m_performing_a_microtask_checkpoint = false;
-
-    if (Core::StatsLog::the())
-        flush_rendering_pending();
-
-    // FIXME: 8. Record timing info for microtask checkpoint.
+u32 EventLoop::timer_nesting_level_of_currently_running_task() const
+{
+    // AD-HOC: The spec gives a microtask no timer nesting level, so a timer it schedules starts over at 0 — even in the
+    //         checkpoint that ends a deeply-nested timer callback. A page that re-arms a 0ms timer from a promise
+    //         reaction then never reaches the 4ms clamp, and spins. Instead, a microtask carries the nesting level of
+    //         the task whose checkpoint runs it, just as the timer callback itself would have.
+    if (m_microtask_checkpoint_state.running_a_microtask)
+        return m_timer_nesting_level_for_microtasks;
+    if (m_currently_running_task && m_microtasks_run_when_task_started == m_microtask_checkpoint_state.microtasks_run)
+        return m_currently_running_task->timer_nesting_level();
+    return 0;
 }
 
 Vector<GC::Root<DOM::Document>> EventLoop::documents_in_this_event_loop_matching(Function<bool(DOM::Document&)> callback) const
@@ -2125,7 +2130,7 @@ EventLoop::PauseHandle::~PauseHandle()
 // https://html.spec.whatwg.org/multipage/webappapis.html#pause
 EventLoop::PauseHandle EventLoop::pause(UpdateTheRendering should_update_the_rendering)
 {
-    ++m_execution_pause_depth;
+    ++m_microtask_checkpoint_state.execution_pause_depth;
 
     // 1. Let global be the current global object.
     auto& global = current_global_object();
@@ -2161,9 +2166,9 @@ EventLoop::PauseHandle EventLoop::pause(UpdateTheRendering should_update_the_ren
 
 void EventLoop::unpause(Badge<PauseHandle>, JS::Object const& global, HighResolutionTime::DOMHighResTimeStamp time_before_pause)
 {
-    VERIFY(m_execution_pause_depth > 0);
-    --m_execution_pause_depth;
-    if (m_execution_pause_depth == 0)
+    VERIFY(m_microtask_checkpoint_state.execution_pause_depth > 0);
+    --m_microtask_checkpoint_state.execution_pause_depth;
+    if (m_microtask_checkpoint_state.execution_pause_depth == 0)
         schedule();
 
     // FIXME: 5. Record pause duration given the duration from timeBeforePause to the current high resolution time given global.

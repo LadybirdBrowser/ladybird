@@ -28,7 +28,7 @@ static IDAllocator& unique_task_source_allocator()
     return allocator;
 }
 
-[[nodiscard]] static TaskID allocate_task_id()
+TaskID Task::allocate_id()
 {
     static thread_local u64 next_task_id = 1;
     return next_task_id++;
@@ -49,7 +49,7 @@ GC::Ref<Task> Task::create_following_element(Source source, DOM::Element& elemen
 }
 
 Task::Task(Source source, GC::Ptr<DOM::Document const> document, GC::Ref<GC::Function<void()>> steps, Priority priority, GC::Ptr<GC::Function<void()>> discard_steps)
-    : m_id(allocate_task_id())
+    : m_id(allocate_id())
     , m_source(source)
     , m_priority(priority)
     , m_steps(steps)

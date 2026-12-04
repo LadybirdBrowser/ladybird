@@ -191,19 +191,6 @@ WebIDL::ExceptionOr<Utf16String> WindowOrWorkerGlobalScopeMixin::atob(Utf16View 
     return builder.to_string();
 }
 
-// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-queuemicrotask
-void WindowOrWorkerGlobalScopeMixin::queue_microtask(WebIDL::CallbackType& callback)
-{
-    GC::Ptr<DOM::Document> document;
-    if (is<Window>(this_impl()))
-        document = &static_cast<Window&>(this_impl()).associated_document();
-
-    // The queueMicrotask(callback) method must queue a microtask to invoke callback with « » and "report".
-    HTML::queue_a_microtask(document, GC::create_function(GC::Heap::the(), GC::captures(callback), [](auto& callback) {
-        WebIDL::web_webidl_invoke_callback_and_report(callback.vm(), callback, JS::js_special_empty_value(), nullptr, 0);
-    }));
-}
-
 // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-createimagebitmap
 void WindowOrWorkerGlobalScopeMixin::create_image_bitmap(JS::Realm& realm, ImageBitmapSource image, ImageBitmapOptions options, GC::Ref<WebIDL::Promise> promise) const
 {
@@ -888,9 +875,7 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
     //    then let nesting level be the task's timer nesting level. Otherwise, let nesting level be 0.
     // NB: Only a task created by this algorithm, or a microtask run in such a task's checkpoint, carries a nonzero
     //     timer nesting level — so reading the level of whatever task is running covers both cases.
-    u32 nesting_level = 0;
-    if (auto currently_running_task = relevant_agent(relevant_global_object(*this)).event_loop->currently_running_task())
-        nesting_level = currently_running_task->timer_nesting_level();
+    u32 nesting_level = relevant_agent(relevant_global_object(*this)).event_loop->timer_nesting_level_of_currently_running_task();
 
     // 5. If timeout is less than 0, then set timeout to 0.
     if (timeout < 0)

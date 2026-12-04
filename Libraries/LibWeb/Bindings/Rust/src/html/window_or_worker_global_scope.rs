@@ -11,6 +11,7 @@
 //! WindowOrWorkerGlobalScope, https://html.spec.whatwg.org/multipage/webappapis.html#windoworworkerglobalscope
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::{Utf16String, Utf16StringUnits};
 use libjs_rust::api::{Gc, MarkedVec, Object, RawNativeFunctionResult, Trace, Value, Vm};
@@ -25,6 +26,7 @@ use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
 use crate::html::message_port::StructuredSerializeOptions;
+use crate::html::microtask_queue;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
 use crate::trusted_types::trusted_script::TrustedScript;
@@ -203,7 +205,6 @@ unsafe extern "C" {
         id: *mut i32,
     ) -> RawNativeFunctionResult;
     fn web_html_global_scope_clear_timer(global_scope: *mut c_void, is_window: bool, id: i32, repeat: bool);
-    fn web_html_global_scope_queue_microtask(global_scope: *mut c_void, is_window: bool, callback: *mut c_void);
 }
 
 /// The global scope that a binding runs on, as LibWeb's exports for the bindings take it: the start of its cell.
@@ -382,12 +383,17 @@ pub(crate) fn clear_interval(this: &DomEventTarget, _: &mut CallContext, id: i32
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-queuemicrotask
 pub(crate) fn queue_microtask(
     this: &DomEventTarget,
-    _: &mut CallContext,
+    cx: &mut CallContext,
     callback: CallbackFunction,
 ) -> WebIdlResult<()> {
-    let (global_scope, is_window) = window_or_worker(this);
-    // SAFETY: The global scope and the callback are live.
-    unsafe { web_html_global_scope_queue_microtask(global_scope, is_window, callback.as_ptr()) };
+    // NB: The realm of the global object, which is that of its wrapper in the main world.
+    // SAFETY: The global scope is a live Bindings::GCAllocatedWrappable.
+    let wrapper = unsafe { dom_bindings::wrappable_main_world_wrapper(NonNull::from(this.cell()).cast()) };
+    // SAFETY: The weak reference holds a live wrapper.
+    let global_realm = wrapper.map_or(cx.realm(), |wrapper| unsafe {
+        Gc::<Object>::from_non_null(wrapper.cast()).shape().realm()
+    });
+    microtask_queue::queue_microtask(cx.vm(), global_realm, callback);
     Ok(())
 }
 

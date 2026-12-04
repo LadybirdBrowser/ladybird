@@ -8,7 +8,6 @@
 #pragma once
 
 #include <LibJS/Forward.h>
-#include <LibJS/Runtime/JobCallback.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/MutationObserver.h>
@@ -19,31 +18,6 @@
 #include <LibWebCommon/HTML/WorkerTypes.h>
 
 namespace Web::Bindings {
-
-class WebEngineCustomJobCallbackData final : public JS::Cell {
-    GC_CELL(WebEngineCustomJobCallbackData, JS::Cell);
-    GC_DECLARE_ALLOCATOR(WebEngineCustomJobCallbackData);
-
-public:
-    virtual ~WebEngineCustomJobCallbackData() override = default;
-
-    GC::Ref<HTML::EnvironmentSettingsObject> incumbent_settings;
-
-    // The realm and script or module of [[ActiveScriptContext]], or a null realm if it is null. The execution context
-    // itself is only made when the callback is called, since most of these callbacks outlive it by far.
-    GC::Ptr<JS::Realm> active_script_realm;
-    JS::ScriptOrModule active_script_or_module;
-
-private:
-    WebEngineCustomJobCallbackData(HTML::EnvironmentSettingsObject& incumbent_settings, GC::Ptr<JS::Realm> active_script_realm, JS::ScriptOrModule active_script_or_module)
-        : incumbent_settings(incumbent_settings)
-        , active_script_realm(active_script_realm)
-        , active_script_or_module(active_script_or_module)
-    {
-    }
-
-    virtual void visit_edges(Cell::Visitor&) override;
-};
 
 HTML::Script* active_script();
 

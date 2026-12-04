@@ -220,6 +220,8 @@ pub(crate) mod message_event;
 #[cfg(not(test))]
 pub(crate) mod message_port;
 #[cfg(not(test))]
+pub(crate) mod microtask_queue;
+#[cfg(not(test))]
 pub(crate) mod mime_type;
 #[cfg(not(test))]
 pub(crate) mod mime_type_array;

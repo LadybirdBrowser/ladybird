@@ -11,7 +11,6 @@
 #include <AK/HashMap.h>
 #include <AK/Noncopyable.h>
 #include <AK/OwnPtr.h>
-#include <AK/Queue.h>
 #include <AK/Time.h>
 #include <LibCore/Forward.h>
 #include <LibFetch/HTML/Scripting/EnvironmentSettingsObjectAddress.h>
@@ -49,6 +48,25 @@ enum class ClockAnimations : u8 {
 enum class CommittedFrameRecords : bool {
     No,
     Yes,
+};
+
+// NB: What the microtask checkpoint of the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/microtask_queue.rs,
+//     reads and writes of an event loop, where it finds them without a call. The layout is shared with Rust.
+struct MicrotaskCheckpointState {
+    // https://html.spec.whatwg.org/multipage/webappapis.html#performing-a-microtask-checkpoint
+    bool performing_a_microtask_checkpoint { false };
+    bool has_rejected_promises_to_notify_about { false };
+    // Whether a microtask runs, which is then the currently running task.
+    bool running_a_microtask { false };
+    bool flushes_rendering_stats { false };
+    u32 execution_pause_depth { 0 };
+    // NB: Style and layout run no script. A temporary execution context they use ends with an empty stack, which would
+    //     otherwise perform a checkpoint in the middle of them, for microtasks queued outside any script.
+    u32 microtask_checkpoint_deferrals { 0 };
+    // How many microtasks have run so far, which tells one microtask from the next.
+    u64 microtasks_run { 0 };
+    // The size of the microtask queue, https://html.spec.whatwg.org/multipage/webappapis.html#microtask-queue
+    u64 microtask_queue_size { 0 };
 };
 
 class WEB_API EventLoop : public JS::Cell {
@@ -112,8 +130,7 @@ public:
     TaskQueue& task_queue() { return *m_task_queue; }
     TaskQueue const& task_queue() const { return *m_task_queue; }
 
-    bool microtask_queue_empty() const { return m_microtask_queue.is_empty(); }
-    void enqueue_microtask(GC::Ref<HTML::Task> task) { m_microtask_queue.enqueue(task); }
+    bool microtask_queue_empty() const { return m_microtask_checkpoint_state.microtask_queue_size == 0; }
 
     void spin_until(GC::Ref<GC::Function<bool()>> goal_condition);
     void process();
@@ -136,7 +153,10 @@ public:
     void increment_termination_nesting_level() { ++m_termination_nesting_level; }
     void decrement_termination_nesting_level() { --m_termination_nesting_level; }
 
-    GC::Ptr<Task const> currently_running_task() const { return m_currently_running_task; }
+    // https://html.spec.whatwg.org/multipage/webappapis.html#currently-running-task
+    Optional<TaskID> currently_running_task_id();
+    // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-nesting-level
+    u32 timer_nesting_level_of_currently_running_task() const;
 
     u64 task_generation() const { return m_task_generation; }
 
@@ -148,15 +168,14 @@ public:
     void set_on_destroyed(Function<void()> on_destroyed) { m_on_destroyed = move(on_destroyed); }
     void destroy_once_script_has_finished();
 
-    void perform_a_microtask_checkpoint();
+    MicrotaskCheckpointState& microtask_checkpoint_state() { return m_microtask_checkpoint_state; }
+    void notify_about_rejected_promises();
 
-    // NB: Style and layout run no script. A temporary execution context they use ends with an empty stack, which would
-    //     otherwise perform a checkpoint in the middle of them, for microtasks queued outside any script.
-    void defer_microtask_checkpoints() { ++m_microtask_checkpoint_deferrals; }
+    void defer_microtask_checkpoints() { ++m_microtask_checkpoint_state.microtask_checkpoint_deferrals; }
     void resume_microtask_checkpoints()
     {
-        VERIFY(m_microtask_checkpoint_deferrals > 0);
-        --m_microtask_checkpoint_deferrals;
+        VERIFY(m_microtask_checkpoint_state.microtask_checkpoint_deferrals > 0);
+        --m_microtask_checkpoint_state.microtask_checkpoint_deferrals;
     }
 
     void register_document(Badge<DOM::Document>, DOM::Document&);
@@ -175,7 +194,7 @@ public:
 
     double compute_deadline() const;
 
-    void did_reject_promise_without_handler() { m_has_rejected_promises_to_notify_about = true; }
+    void did_reject_promise_without_handler() { m_microtask_checkpoint_state.has_rejected_promises_to_notify_about = true; }
 
     void did_run_idle_callback() { m_task_generation_of_last_idle_callback = m_task_generation; }
     void did_request_idle_callback();
@@ -187,7 +206,7 @@ public:
 
     [[nodiscard]] PauseHandle pause(UpdateTheRendering = UpdateTheRendering::Yes);
     void unpause(Badge<PauseHandle>, JS::Object const& global, HighResolutionTime::DOMHighResTimeStamp);
-    bool execution_paused() const { return m_execution_pause_depth > 0; }
+    bool execution_paused() const { return m_microtask_checkpoint_state.execution_pause_depth > 0; }
 
     bool running_rendering_task() const { return m_running_rendering_task; }
 
@@ -274,10 +293,17 @@ private:
     Vector<GC::Ref<GC::Function<void()>>> m_reached_step_1_tasks;
 
     GC::Ptr<TaskQueue> m_task_queue;
-    Queue<GC::Ref<HTML::Task>> m_microtask_queue;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#currently-running-task
     GC::Ptr<Task> m_currently_running_task { nullptr };
+    // NB: A microtask that runs in the middle of a task sets the currently running task back to null after it, so the
+    //     task is only the currently running one while no microtask has run since it started.
+    u64 m_microtasks_run_when_task_started { 0 };
+    // NB: The id of the microtask that runs, which it gets when first asked.
+    u64 m_microtask_with_id { 0 };
+    TaskID m_microtask_id {};
+
+    MicrotaskCheckpointState m_microtask_checkpoint_state;
 
     u64 m_task_generation { 0 };
 
@@ -293,11 +319,6 @@ private:
     bool m_may_have_idle_callbacks { false };
     bool m_turn_requested_without_a_task { false };
 
-    // https://html.spec.whatwg.org/multipage/webappapis.html#performing-a-microtask-checkpoint
-    bool m_performing_a_microtask_checkpoint { false };
-    bool m_has_rejected_promises_to_notify_about { false };
-    u32 m_microtask_checkpoint_deferrals { 0 };
-
     mutable Vector<GC::Weak<DOM::Document>> m_documents;
     mutable bool m_documents_sort_dirty { false };
     void ensure_documents_sorted() const;
@@ -308,8 +329,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#termination-nesting-level
     size_t m_termination_nesting_level { 0 };
-
-    size_t m_execution_pause_depth { 0 };
 
     bool m_running_rendering_task { false };
     bool m_running_synchronous_rendering_update { false };

@@ -12,6 +12,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::collections::VecDeque;
 
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Realm, ScriptOrModule, Trace, Vm,
@@ -19,20 +20,21 @@ use libjs_rust::api::{
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
+use crate::html::microtask_queue::{EventLoopOfAgent, Microtask, perform_a_microtask_checkpoint};
 
 unsafe extern "C" {
     /// The offset of the realm execution context of an HTML::EnvironmentSettingsObject, which the settings object owns
     /// and holds in a pointer at that offset.
     static web_html_environment_settings_object_realm_execution_context_offset: usize;
-
-    /// Performs a microtask checkpoint on the event loop of the surrounding agent,
-    /// https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
-    fn web_html_perform_a_microtask_checkpoint();
 }
 
-/// What the algorithms of this module keep for the surrounding agent.
+/// What the algorithms of this module and of the microtask queue keep for the surrounding agent.
 #[derive(Default, Trace)]
-struct AgentData {
+pub(crate) struct AgentData {
+    /// The event loop of the agent, https://html.spec.whatwg.org/multipage/webappapis.html#concept-agent-event-loop
+    event_loop: Option<EventLoopOfAgent>,
+    /// The microtask queue of the agent's event loop, https://html.spec.whatwg.org/multipage/webappapis.html#microtask-queue
+    pub(crate) microtask_queue: GcRefCell<VecDeque<Microtask>>,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#backup-incumbent-settings-object-stack
     // NB: The spec gives every event loop one. An agent has one event loop, so its stack is kept here.
     backup_incumbent_settings_object_stack: GcRefCell<Vec<CppEnvironmentSettingsObject>>,
@@ -49,9 +51,27 @@ impl EmbedderValue for AgentData {
     const CLASS: &'static EmbedderClass<Self> = &AGENT_DATA_CLASS;
 }
 
+impl AgentData {
+    /// The event loop of the agent, which the agent has from its set up on.
+    #[inline]
+    pub(crate) fn event_loop(&self) -> &EventLoopOfAgent {
+        self.event_loop.as_ref().expect("the agent has an event loop")
+    }
+}
+
+/// Sets up the data of the surrounding agent, with its event loop, which the agent does before it runs any script.
+pub(crate) fn set_up_agent_data(vm: &Vm, event_loop: EventLoopOfAgent) {
+    assert!(vm.agent_data::<AgentData>().is_none(), "an agent is set up once");
+    let data = AGENT_DATA_CLASS.allocate(vm, |_| AgentData {
+        event_loop: Some(event_loop),
+        ..AgentData::default()
+    });
+    vm.set_agent_data(data);
+}
+
 /// The data of the surrounding agent, which the first use in an agent creates.
 #[inline]
-fn agent_data(vm: &Vm) -> Gc<EmbedderCell<AgentData>> {
+pub(crate) fn agent_data(vm: &Vm) -> Gc<EmbedderCell<AgentData>> {
     if let Some(data) = vm.agent_data::<AgentData>() {
         return data;
     }
@@ -66,7 +86,7 @@ fn create_agent_data(vm: &Vm) -> Gc<EmbedderCell<AgentData>> {
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
-fn realm_execution_context(settings: &CppEnvironmentSettingsObject) -> NonNull<ExecutionContext> {
+pub(crate) fn realm_execution_context(settings: &CppEnvironmentSettingsObject) -> NonNull<ExecutionContext> {
     // SAFETY: The settings object is live, and owns its realm execution context, which it holds in a pointer at that
     //         offset from its construction on.
     unsafe {
@@ -105,8 +125,7 @@ pub(crate) fn clean_up_after_running_script(vm: &Vm, settings: &CppEnvironmentSe
     // 3. If the JavaScript execution context stack is now empty, perform a microtask checkpoint. (If this runs scripts,
     //    these algorithms will be invoked reentrantly.)
     if vm.running_execution_context().is_none() {
-        // SAFETY: The surrounding agent has an event loop.
-        unsafe { web_html_perform_a_microtask_checkpoint() };
+        perform_a_microtask_checkpoint(vm);
     }
 }
 

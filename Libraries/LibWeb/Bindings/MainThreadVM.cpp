@@ -88,16 +88,6 @@
 
 namespace Web::Bindings {
 
-GC_DEFINE_ALLOCATOR(WebEngineCustomJobCallbackData);
-
-void WebEngineCustomJobCallbackData::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(incumbent_settings);
-    visitor.visit(active_script_realm);
-    active_script_or_module.visit_edges(visitor);
-}
-
 // The VM of the window agent. A process that hosts only workers has none.
 static auto& main_thread_vm_ptr()
 {
@@ -232,6 +222,10 @@ static void install_async_wait_hooks(JS::VM& vm)
     vm.set_async_wait_hooks(hooks);
 }
 
+// NB: The Rust bindings implement the microtask queue and the host hooks of promise jobs, in
+//     Libraries/LibWeb/Bindings/Rust/src/html/microtask_queue.rs, which this sets up for the agent.
+extern "C" void web_html_initialize_agent(JS::VM&, HTML::EventLoop&, HTML::MicrotaskCheckpointState&);
+
 void initialize_agent(HTML::AgentType type)
 {
     auto new_vm = JS::VM::create();
@@ -245,6 +239,8 @@ void initialize_agent(HTML::AgentType type)
         ladybird_did_start_short_lived_thread();
     }
     vm.set_agent(create_agent(vm.heap(), type));
+    auto& event_loop = *static_cast<HTML::Agent&>(*vm.agent()).event_loop;
+    web_html_initialize_agent(vm, event_loop, event_loop.microtask_checkpoint_state());
     if (Core::EventLoop::is_running())
         install_async_wait_hooks(vm);
 
@@ -371,46 +367,6 @@ void initialize_agent(HTML::AgentType type)
             track_promise_rejection(HTML::relevant_window_or_worker_global_scope(settings_object.global_object()));
     };
 
-    // 8.1.5.4.1 HostCallJobCallback(callback, V, argumentsList), https://html.spec.whatwg.org/multipage/webappapis.html#hostcalljobcallback
-    vm.host_call_job_callback = [](JS::JobCallback& callback, JS::Value this_value, ReadonlySpan<JS::Value> arguments_list) {
-        auto& callback_host_defined = as<WebEngineCustomJobCallbackData>(*callback.custom_data());
-
-        // 1. Let incumbent settings be callback.[[HostDefined]].[[IncumbentSettings]].
-        auto& incumbent_settings = callback_host_defined.incumbent_settings;
-
-        // 2. Let script execution context be callback.[[HostDefined]].[[ActiveScriptContext]].
-        OwnPtr<JS::ExecutionContext> script_execution_context;
-        if (callback_host_defined.active_script_realm) {
-            script_execution_context = JS::ExecutionContext::create(0, ReadonlySpan<JS::Value> {}, 0);
-            script_execution_context->function = nullptr;
-            script_execution_context->set_realm(callback_host_defined.active_script_realm);
-            script_execution_context->set_script_or_module(callback_host_defined.active_script_or_module);
-        }
-
-        // 3. Prepare to run a callback with incumbent settings.
-        HTML::prepare_to_run_callback(incumbent_settings);
-
-        // 4. If script execution context is not null, then push script execution context onto the JavaScript execution context stack.
-        auto& vm = JS::VM::the();
-        if (script_execution_context)
-            vm.push_execution_context(*script_execution_context);
-
-        // 5. Let result be Call(callback.[[Callback]], V, argumentsList).
-        auto result = JS::call(vm, callback.callback(), this_value, arguments_list);
-
-        // 6. If script execution context is not null, then pop script execution context from the JavaScript execution context stack.
-        if (script_execution_context) {
-            VERIFY(&vm.running_execution_context() == script_execution_context.ptr());
-            vm.pop_execution_context();
-        }
-
-        // 7. Clean up after running a callback with incumbent settings.
-        HTML::clean_up_after_running_callback(incumbent_settings);
-
-        // 8. Return result.
-        return result;
-    };
-
     // 8.1.5.4.2 HostEnqueueFinalizationRegistryCleanupJob(finalizationRegistry), https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuefinalizationregistrycleanupjob
     vm.host_enqueue_finalization_registry_cleanup_job = [](JS::FinalizationRegistry& finalization_registry) {
         // 1. Let global be finalizationRegistry.[[Realm]]'s global object.
@@ -442,113 +398,6 @@ void initialize_agent(HTML::AgentType type)
             if (result.is_error())
                 HTML::report_exception(result, finalization_registry.realm());
         }));
-    };
-
-    // 8.1.5.4.3 HostEnqueuePromiseJob(job, realm), https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuepromisejob
-    vm.host_enqueue_promise_job = [](JS::PromiseJob job, GC::Ptr<JS::Realm> realm) {
-        auto& vm = JS::VM::the();
-
-        // IMPLEMENTATION DEFINED: The JS spec says we must take implementation defined steps to make the currently active script or module at the time of HostEnqueuePromiseJob being invoked
-        //                         also be the active script or module of the job at the time of its invocation.
-        //                         This means taking it here now and passing it through to the lambda.
-        auto script_or_module = vm.get_active_script_or_module();
-
-        // 1. If realm is not null, then let job settings be the settings object for realm. Otherwise, let job settings be null.
-        GC::Ptr<HTML::EnvironmentSettingsObject> job_settings;
-        if (realm)
-            job_settings = &HTML::principal_realm_settings_object(*realm);
-
-        // 2. Queue a microtask to perform the following steps:
-        // This instance of "queue a microtask" uses the "implied document". The best fit for "implied document" here is "If the task is being queued by or for a script, then return the script's settings object's responsible document."
-        // Do note that "implied document" from the spec is handwavy and the spec authors are trying to get rid of it: https://github.com/whatwg/html/issues/4980
-        auto* script = active_script();
-
-        HTML::queue_a_microtask(script ? script->settings_object().responsible_document().ptr() : nullptr, GC::create_function(GC::Heap::the(), GC::captures(job_settings, move(job), move(script_or_module)), [](auto& job_settings, auto& job, auto& script_or_module) {
-            auto& vm = JS::VM::the();
-
-            // The dummy execution context has to be kept up here to keep it alive for the duration of the function.
-            OwnPtr<JS::ExecutionContext> dummy_execution_context;
-
-            if (job_settings) {
-                // 1. If job settings is not null, then prepare to run script with job settings.
-                HTML::prepare_to_run_script(*job_settings);
-
-                // IMPLEMENTATION DEFINED: Additionally to preparing to run a script, we also prepare to run a callback here. This matches WebIDL's
-                //                         callback invocation, and prevents a crash in host_make_job_callback()
-                //                         when getting the incumbent settings object.
-                HTML::prepare_to_run_callback(*job_settings);
-
-                // IMPLEMENTATION DEFINED: Per the previous "implementation defined" comment, we must now make the script or module the active script or module.
-                //                         Since the only active execution context currently is the realm execution context of job settings, lets attach it here.
-                job_settings->realm_execution_context().set_script_or_module(script_or_module);
-            } else {
-                // FIXME: We need to setup a dummy execution context in case a JS::NativeFunction is called when processing the job.
-                //        This is because JS::NativeFunction::call excepts something to be on the execution context stack to be able to get the caller context to initialize the environment.
-                //        Do note that the JS spec gives _no_ guarantee that the execution context stack has something on it if HostEnqueuePromiseJob was called with a null realm: https://tc39.es/ecma262/#job-preparedtoevaluatecode
-                dummy_execution_context = JS::ExecutionContext::create(0, ReadonlySpan<JS::Value> {}, 0);
-                dummy_execution_context->set_script_or_module(script_or_module);
-                vm.push_execution_context(*dummy_execution_context);
-            }
-
-            // 2. Let result be job().
-            auto result = job.run();
-
-            // 3. If job settings is not null, then clean up after running script with job settings.
-            if (job_settings) {
-                // IMPLEMENTATION DEFINED: Disassociate the realm execution context from the script or module.
-                job_settings->realm_execution_context().set_script_or_module(Empty {});
-
-                // IMPLEMENTATION DEFINED: See comment above, we need to clean up the non-standard prepare_to_run_callback() call.
-                HTML::clean_up_after_running_callback(*job_settings);
-
-                HTML::clean_up_after_running_script(*job_settings);
-            } else {
-                // Pop off the dummy execution context. See the above FIXME block about why this is done.
-                vm.pop_execution_context();
-            }
-
-            // 4. If result is an abrupt completion, then report the exception given by result.[[Value]].
-            if (result.is_error())
-                HTML::report_exception(result, job_settings->realm());
-        }));
-    };
-
-    vm.host_promise_job_queue_is_empty = []() -> bool {
-        return HTML::current_event_loop().microtask_queue_empty();
-    };
-
-    // 8.1.5.4.4 HostMakeJobCallback(callable), https://html.spec.whatwg.org/multipage/webappapis.html#hostmakejobcallback
-    vm.host_make_job_callback = [](JS::FunctionObject& callable) -> GC::Ref<JS::JobCallback> {
-        // 1. Let incumbent settings be the incumbent settings object.
-        auto& incumbent_settings = HTML::incumbent_settings_object();
-
-        // 2. Let active script be the active script.
-        auto* script = active_script();
-
-        // 3. Let script execution context be null.
-        // NB: We keep the Realm and ScriptOrModule fields of the execution context, which host_call_job_callback makes.
-        GC::Ptr<JS::Realm> script_realm;
-        JS::ScriptOrModule script_or_module;
-
-        // 4. If active script is not null, set script execution context to a new JavaScript execution context, with its Function field set to null,
-        //    its Realm field set to active script's settings object's realm, and its ScriptOrModule set to active script's record.
-        if (script) {
-            script_realm = &script->settings_object().realm();
-            if (is<HTML::ClassicScript>(script)) {
-                script_or_module = GC::Ref<JS::Script>(*as<HTML::ClassicScript>(script)->script_record());
-            } else if (is<HTML::ModuleScript>(script)) {
-                script_or_module = as<HTML::ModuleScript>(script)->record().visit(
-                    [](Empty) -> JS::ScriptOrModule { return {}; },
-                    [](auto& module) -> JS::ScriptOrModule { return GC::Ref<JS::Module> { module }; });
-            } else {
-                VERIFY_NOT_REACHED();
-            }
-        }
-
-        // 5. Return the JobCallback Record { [[Callback]]: callable, [[HostDefined]]: { [[IncumbentSettings]]: incumbent settings, [[ActiveScriptContext]]: script execution context } }.
-        auto& vm = JS::VM::the();
-        auto host_defined = vm.heap().allocate<WebEngineCustomJobCallbackData>(incumbent_settings, script_realm, script_or_module);
-        return JS::JobCallback::create(vm, callable, host_defined);
     };
 
     // 8.1.6.7.1 HostGetImportMetaProperties(moduleRecord), https://html.spec.whatwg.org/multipage/webappapis.html#hostgetimportmetaproperties
