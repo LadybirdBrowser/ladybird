@@ -35,6 +35,11 @@ pub type Transport = TransportWindows;
 /// once the peer is gone.
 pub type IncomingMessageObserver = Box<dyn Fn(&[u8]) + Send>;
 
+/// What the IO thread tells of every arrival, as it hands it to the transport's owner: how many messages there are to
+/// take that it has not told of before, and whether none can come after them. All transports share the IO thread, so
+/// what it tells of first arrived first, whichever transport it arrived at.
+pub type ArrivalListener = Box<dyn Fn(usize, bool) + Send>;
+
 /// The bytes of a message that waits to be sent, which it owns, wherever they are.
 pub type OwnedPayload = Box<dyn AsRef<[u8]> + Send>;
 
@@ -183,6 +188,7 @@ pub(crate) struct Incoming<Barrier> {
     wait_until_readable_interrupted: bool,
     read_notification_pending: bool,
     read_notification_pipe: Option<File>,
+    arrival_listener: Option<ArrivalListener>,
     // NB: The owner mostly hears of messages through the pipe, so a change wakes the condition variable only when
     //     something waits on it.
     waiter_count: usize,
@@ -272,6 +278,25 @@ impl<Barrier> Inbox<Barrier> {
         }
     }
 
+    fn tell_of_arrival(incoming: &Incoming<Barrier>, message_count: usize, is_over: bool) {
+        if let Some(listener) = &incoming.arrival_listener
+            && (message_count > 0 || is_over)
+        {
+            listener(message_count, is_over);
+        }
+    }
+
+    /// Sets what hears of every arrival from now on, after it has heard of what is there to take already.
+    pub(crate) fn set_arrival_listener(&self, listener: ArrivalListener) {
+        let mut incoming = self.lock();
+        incoming.arrival_listener = Some(listener);
+        Self::tell_of_arrival(
+            &incoming,
+            incoming.messages.len(),
+            self.peer_eof() || incoming.local_io_is_over,
+        );
+    }
+
     fn schedule_read_notification(incoming: &mut Incoming<Barrier>) {
         if incoming.read_notification_pending {
             return;
@@ -292,12 +317,13 @@ impl<Barrier> Inbox<Barrier> {
         change: impl FnOnce(&mut Incoming<Barrier>),
     ) {
         self.update(|incoming| {
-            let was_empty = incoming.messages.is_empty();
+            let message_count_before = incoming.messages.len();
             incoming.messages.extend(messages);
             change(incoming);
-            if was_empty && !incoming.messages.is_empty() {
+            if message_count_before == 0 && !incoming.messages.is_empty() {
                 Self::schedule_read_notification(incoming);
             }
+            Self::tell_of_arrival(incoming, incoming.messages.len() - message_count_before, false);
         });
     }
 
@@ -310,10 +336,12 @@ impl<Barrier> Inbox<Barrier> {
     ) {
         self.notify_incoming_message_observer([&[][..]]);
         self.update(|incoming| {
+            let message_count_before = incoming.messages.len();
             incoming.messages.extend(messages);
             change(incoming);
             self.peer_eof.store(true, Ordering::Release);
             Self::schedule_read_notification(incoming);
+            Self::tell_of_arrival(incoming, incoming.messages.len() - message_count_before, true);
         });
     }
 
@@ -324,7 +352,10 @@ impl<Barrier> Inbox<Barrier> {
     }
 
     pub(crate) fn end_local_io(&self) {
-        self.update(|incoming| incoming.local_io_is_over = true);
+        self.update(|incoming| {
+            incoming.local_io_is_over = true;
+            Self::tell_of_arrival(incoming, 0, true);
+        });
     }
 
     /// Waits for the next message, or returns `None` once the peer is gone and every message it sent was taken.

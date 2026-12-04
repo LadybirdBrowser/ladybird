@@ -25,9 +25,9 @@ use crate::mach::{
 };
 pub use crate::receive_queue::ReceivedMessage;
 use crate::transport::{
-    AtomicIoThreadState, AttentionList, IDLE_MEMORY_RELEASE_DELAY_IN_MILLISECONDS, Inbox, IncomingMessageObserver,
-    IoThreadMembership, IoThreadState, MonotonicDeadline, OutgoingPayload, OwnedPayload, SharesIoThread,
-    is_shared_io_thread, lock, release_unused_allocator_memory, start_shared_io_thread, wait_for,
+    ArrivalListener, AtomicIoThreadState, AttentionList, IDLE_MEMORY_RELEASE_DELAY_IN_MILLISECONDS, Inbox,
+    IncomingMessageObserver, IoThreadMembership, IoThreadState, MonotonicDeadline, OutgoingPayload, OwnedPayload,
+    SharesIoThread, is_shared_io_thread, lock, release_unused_allocator_memory, start_shared_io_thread, wait_for,
 };
 
 /// The receive right and send right that make up one end of a connection, as `IPC::TransportHandle` holds them.
@@ -1011,6 +1011,12 @@ impl TransportMachPort {
         {
             incoming = self.shared.inbox.wait(incoming);
         }
+    }
+
+    /// Sets what the IO thread tells of every arrival as it hands it over, and of what is there to take already. It
+    /// runs while the IO thread holds a lock, so it should only pass on what it hears.
+    pub fn set_arrival_listener(&self, listener: ArrivalListener) {
+        self.shared.inbox.set_arrival_listener(listener);
     }
 
     /// Sets what the IO thread shows every message that arrives, before the owner gets to see it, and empty bytes once
