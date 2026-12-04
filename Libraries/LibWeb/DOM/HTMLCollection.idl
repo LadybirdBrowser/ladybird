@@ -1,7 +1,7 @@
 // https://dom.spec.whatwg.org/#interface-htmlcollection
 [Exposed=Window, LegacyUnenumerableNamedProperties, RustBindings]
 interface HTMLCollection {
-    readonly attribute unsigned long length;
-    getter Element? item(unsigned long index);
-    getter Element? namedItem(DOMString name);
+    [ImplementedIn=Rust] readonly attribute unsigned long length;
+    [ImplementedIn=Rust] getter Element? item(unsigned long index);
+    [ImplementedIn=Rust] getter Element? namedItem(DOMString name);
 };

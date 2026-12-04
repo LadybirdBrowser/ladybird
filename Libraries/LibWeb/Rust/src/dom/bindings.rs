@@ -15,9 +15,9 @@ use core::ptr::NonNull;
 
 use super::adopt::adopt;
 use super::attr::AttrCore;
+use super::attr::GetOrRemove;
 use super::attr::NAMED_NODE_MAP_CORE_OFFSET;
 use super::attr::NamedNodeMapCore;
-use super::attr::GetOrRemove;
 use super::attr::attr_value as attr_core_value;
 use super::attr::get_or_remove_attribute_node;
 use super::attr::named_node_map_item as attr_named_node_map_item;
@@ -42,6 +42,8 @@ use super::character_data::split_text_after_checking_offset;
 use super::character_data::substring_data as character_data_substring_data;
 use super::character_data::whole_text as text_whole_text;
 use super::clone::{CloneError, Cloning, clone_a_node};
+use super::collection;
+use super::collection::COLLECTION_LENGTH_UNKNOWN;
 use super::collection::CollectionCell;
 pub use super::collection::CollectionFilter;
 use super::collection::cached_collection;
@@ -1887,6 +1889,50 @@ pub unsafe fn set_select_size(this: &NodeCell, size: u32) {
     // SAFETY: The node is live.
     let select = unsafe { NodeRef::from_cell(this, &main_thread) };
     select::set_size(&mut main_thread, select, size);
+}
+
+/// The HTMLCollection whose cell starts at `collection`, if C++ keeps no state of its own for it, which C++ otherwise
+/// needs to find the elements it represents.
+///
+/// # Safety
+///
+/// The collection must be a live HTMLCollection, which the caller holds for as long as it holds the reference, and the
+/// call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_collection_without_cpp_state<'a>(collection: NonNull<c_void>) -> Option<&'a CollectionCell> {
+    // SAFETY: Guaranteed by the caller.
+    let collection = unsafe { collection.cast::<CollectionCell>().as_ref() };
+    (!collection.has_cpp_state()).then_some(collection)
+}
+
+/// https://dom.spec.whatwg.org/#dom-htmlcollection-length
+///
+/// # Safety
+///
+/// The collection must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn collection_length(collection: &CollectionCell) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    collection::length(&mut main_thread, collection)
+}
+
+/// https://dom.spec.whatwg.org/#dom-htmlcollection-item
+///
+/// # Safety
+///
+/// The collection must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn collection_item(collection: &CollectionCell, index: u32) -> Option<&NodeCell> {
+    // NB: A collection never represents as many nodes as its length then tells it does not know.
+    if index == COLLECTION_LENGTH_UNKNOWN {
+        return None;
+    }
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    let node = collection::item(&mut main_thread, collection, index)?;
+    // SAFETY: The collection keeps the nodes it represents alive for as long as the caller holds the collection.
+    Some(unsafe { &*core::ptr::from_ref(node.cell()) })
 }
 
 /// The select element on which the options collection whose cell starts at `collection` is rooted.

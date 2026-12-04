@@ -21,12 +21,41 @@ GC_DEFINE_ALLOCATOR(HTMLCollection);
 static_assert(sizeof(RustFFI::CollectionCore) == 56 && alignof(RustFFI::CollectionCore) == 8);
 static_assert(offsetof(RustFFI::CollectionCore, stamp) == 32);
 static_assert(offsetof(RustFFI::CollectionCore, filter) == 40);
+static_assert(offsetof(RustFFI::CollectionCore, cpp_state) == 45);
 static_assert(offsetof(RustFFI::CollectionCore, list) == 48);
 static_assert(sizeof(RustFFI::CollectionNames) == 40 && alignof(RustFFI::CollectionNames) == 8);
 static_assert(offsetof(RustFFI::CollectionNames, class_names) == 16);
 
 // NB: DocumentCore counts the changes to the attributes of each type but None, see Rust/src/dom/attributes.rs.
 static_assert(to_underlying(HTMLCollection::AttributeInvalidationType::FormControls) == RustFFI::COLLECTION_ATTRIBUTE_TYPE_COUNT);
+
+// The steps of the members of HTMLCollection that need the state C++ keeps for a collection, as
+// web_dom_html_collection_steps() takes them.
+enum class HTMLCollectionSteps : u8 {
+    Length,
+    Item,
+    NamedItem,
+};
+
+extern "C" {
+// NB: The Rust bindings run the steps of the members of HTMLCollection, see Bindings/Rust/src/dom/html_collection.rs,
+//     and call this for those that need the state C++ keeps: the length and the indexth element of a collection that
+//     has C++ state, and the element that the name maps of any collection map a key to.
+WEB_API FlatPtr web_dom_html_collection_steps(HTMLCollection const*, HTMLCollectionSteps, u32 index, FlatPtr key);
+}
+
+FlatPtr web_dom_html_collection_steps(HTMLCollection const* collection, HTMLCollectionSteps steps, u32 index, FlatPtr key)
+{
+    switch (steps) {
+    case HTMLCollectionSteps::Length:
+        return collection->length();
+    case HTMLCollectionSteps::Item:
+        return bit_cast<FlatPtr>(collection->item(index));
+    case HTMLCollectionSteps::NamedItem:
+        return bit_cast<FlatPtr>(collection->named_item(Utf16String::from_raw(key)));
+    }
+    VERIFY_NOT_REACHED();
+}
 
 GC::Ref<HTMLCollection> HTMLCollection::create(ParentNode& root, Scope scope, Filter filter, AttributeInvalidationType attribute_invalidation_type, Kind kind)
 {
