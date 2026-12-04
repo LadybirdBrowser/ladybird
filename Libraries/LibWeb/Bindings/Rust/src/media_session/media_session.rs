@@ -9,11 +9,14 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 
-use libjs_rust::api::{GcRefCell, Trace, Vm};
+use libjs_rust::api::{GcRefCell, Must, PrimitiveString, PropertyKey, Trace, Value, Vm};
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, implementation_of};
+use crate::bindings::interface::{
+    InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, create_dictionary_object, implementation_of,
+    set_dictionary_member,
+};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::media_session::media_metadata::MediaMetadata;
 
@@ -55,6 +58,31 @@ pub(crate) enum MediaSessionAction {
     Nextslide,
     Enterpictureinpicture,
     Voiceactivity,
+}
+
+impl MediaSessionAction {
+    /// The string of the enumeration value.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Play => "play",
+            Self::Pause => "pause",
+            Self::Seekbackward => "seekbackward",
+            Self::Seekforward => "seekforward",
+            Self::Previoustrack => "previoustrack",
+            Self::Nexttrack => "nexttrack",
+            Self::Skipad => "skipad",
+            Self::Stop => "stop",
+            Self::Seekto => "seekto",
+            Self::Togglemicrophone => "togglemicrophone",
+            Self::Togglecamera => "togglecamera",
+            Self::Togglescreenshare => "togglescreenshare",
+            Self::Hangup => "hangup",
+            Self::Previousslide => "previousslide",
+            Self::Nextslide => "nextslide",
+            Self::Enterpictureinpicture => "enterpictureinpicture",
+            Self::Voiceactivity => "voiceactivity",
+        }
+    }
 }
 
 // https://w3c.github.io/mediasession/#dictdef-mediapositionstate
@@ -289,6 +317,65 @@ pub extern "C" fn web_rust_media_session_action_handler(
         .iter()
         .find(|entry| entry.action == action)
         .map_or(core::ptr::null_mut(), |entry| entry.handler.as_ptr())
+}
+
+/// The members of a MediaSessionActionDetails that handling a media session action gives, each with whether it is
+/// present. https://w3c.github.io/mediasession/#dictdef-mediasessionactiondetails
+#[repr(C)]
+pub struct MediaSessionActionDetails {
+    action: MediaSessionAction,
+    has_seek_offset: bool,
+    has_seek_time: bool,
+    has_fast_seek: bool,
+    fast_seek: bool,
+    seek_offset: f64,
+    seek_time: f64,
+}
+
+/// Runs the handler of the action in the MediaSession that `session` is with the details, step 7 of
+/// https://w3c.github.io/mediasession/#handle-media-session-action. The session has a handler for the action.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_media_session_run_action_handler(
+    session: &InterfaceCell,
+    details: &MediaSessionActionDetails,
+) {
+    let handler = session
+        .implementation::<MediaSession>()
+        .action_handlers
+        .borrow()
+        .iter()
+        .find(|entry| entry.action == details.action)
+        .map(|entry| entry.handler.clone())
+        .expect("the session has a handler for the action");
+
+    // SAFETY: A session is a cell of the heap of the VM, which creates the heap with itself as the context and
+    //         outlives every cell in it.
+    let vm = unsafe { &*libgc_api::capi::gc_cell_heap_context(core::ptr::from_ref(session).cast()).cast::<Vm>() };
+
+    // 7. Run handler with the details parameter set to: MediaSessionActionDetails.
+    // NB: The details object is created in the realm of the handler, with its members in this order.
+    let cx = CallContext::new(vm, handler.callback_realm());
+    let details_object = create_dictionary_object(&cx);
+    let set = |name: &str, value: Value| {
+        set_dictionary_member(&cx, details_object, &PropertyKey::from_utf8(name), value).must();
+    };
+    set(
+        "action",
+        Value::from_string(PrimitiveString::create_from_ascii(
+            vm,
+            details.action.as_str().as_bytes(),
+        )),
+    );
+    if details.has_seek_offset {
+        set("seekOffset", Value::from_f64(details.seek_offset));
+    }
+    if details.has_seek_time {
+        set("seekTime", Value::from_f64(details.seek_time));
+    }
+    if details.has_fast_seek {
+        set("fastSeek", if details.fast_seek { Value::TRUE } else { Value::FALSE });
+    }
+    handler.invoke_and_report(vm, &[Value::from_object(details_object)]);
 }
 
 /// The supported media session actions of the MediaSession that `session` is, as a mask of the bits that the actions
