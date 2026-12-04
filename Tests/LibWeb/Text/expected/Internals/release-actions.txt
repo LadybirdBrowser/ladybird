@@ -1,0 +1,5 @@
+Press without a release: pointerdown(button=0, buttons=1)
+Another press of the held button: 
+releaseActions(): pointerup(button=0, buttons=0)
+A press and release after it: pointerdown(button=0, buttons=1), pointerup(button=0, buttons=0)
+Test finished from a pointerup listener that releaseActions() dispatched

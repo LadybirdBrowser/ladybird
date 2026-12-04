@@ -1,0 +1,32 @@
+<!doctype html>
+<style>body{margin:0}#target{width:100px;height:100px}</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+function mouseActions(actions) {
+    return internals.performActions(JSON.stringify({ actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions }] }));
+}
+
+asyncTest(async done => {
+    const log = [];
+    for (const type of ["pointerdown", "pointerup"])
+        target.addEventListener(type, e => log.push(`${type}(button=${e.button}, buttons=${e.buttons})`));
+    const report = label => { println(`${label}: ${log.join(", ")}`); log.length = 0; };
+
+    await mouseActions([{ type: "pointerMove", x: 50, y: 50 }, { type: "pointerDown", button: 0 }]);
+    report("Press without a release");
+    await mouseActions([{ type: "pointerDown", button: 0 }]);
+    report("Another press of the held button");
+    await internals.releaseActions();
+    report("releaseActions()");
+    await mouseActions([{ type: "pointerMove", x: 50, y: 50 }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]);
+    report("A press and release after it");
+
+    await mouseActions([{ type: "pointerDown", button: 0 }]);
+    target.addEventListener("pointerup", () => {
+        println("Test finished from a pointerup listener that releaseActions() dispatched");
+        done();
+    }, { once: true });
+    await internals.releaseActions();
+});
+</script>

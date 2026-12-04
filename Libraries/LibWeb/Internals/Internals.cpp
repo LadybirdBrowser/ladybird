@@ -878,6 +878,47 @@ void Internals::perform_actions(Utf16String const& json, GC::Ref<WebIDL::Promise
         m_actions_executor = GC::make_root(executor);
 }
 
+// https://w3c.github.io/webdriver/#release-actions
+void Internals::release_actions(GC::Ref<WebIDL::Promise> promise)
+{
+    auto& realm = window().principal_realm();
+    if (m_actions_running) {
+        WebIDL::reject_promise(realm, promise, JS::PrimitiveString::create(vm(), "An action sequence is already running"_utf16));
+        return;
+    }
+    GC::Ref top_level_traversable = *window().navigable()->top_level_traversable();
+    auto& input_state = WebDriver::get_input_state(top_level_traversable);
+
+    // 6. Let undo actions be input state's input cancel list in reverse order.
+    auto undo_actions = input_state.input_cancel_list;
+    undo_actions.reverse();
+
+    // 7. Try to dispatch actions with input state, undo actions, current browsing context, and actions options.
+    WebDriver::ActionsOptions options;
+    options.is_element_origin = [](JsonValue const&) { return false; };
+    m_actions_running = true;
+    auto executor = WebDriver::dispatch_actions(input_state, { move(undo_actions) }, *window().associated_document().browsing_context(), options,
+        GC::create_function(heap(), GC::captures(*this, promise, realm, top_level_traversable), [](auto& self, auto& promise, auto& realm, auto& top_level_traversable, WebDriver::Response response) {
+            HTML::TemporaryExecutionContext context { realm };
+            self.m_actions_running = false;
+            self.m_actions_executor = {};
+
+            // 8. Reset the input state with session and session's current top-level browsing context.
+            WebDriver::reset_input_state(top_level_traversable);
+
+            if (response.is_error())
+                WebIDL::reject_promise(realm, promise, JS::PrimitiveString::create(realm.vm(), Utf16String::from_utf8(response.error().message)));
+            else
+                WebIDL::resolve_promise(realm, promise);
+            if (self.m_pending_action_test_result.has_value()) {
+                auto text = self.m_pending_action_test_result.release_value();
+                self.signal_test_is_done(text);
+            }
+        }));
+    if (m_actions_running)
+        m_actions_executor = GC::make_root(executor);
+}
+
 void Internals::mouse_event_through_ui_process(Bindings::MouseEventThroughUIProcessType type, double x, double y, Bindings::MouseEventThroughUIProcessOptions const& options, GC::Ref<WebIDL::Promise> promise)
 {
     auto event = mouse_event_through_ui_process_at(mouse_event_type_from(type), x, y);
