@@ -19,6 +19,7 @@ use libjs_rust::api::{
 use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::conversions::ToJs;
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise};
@@ -126,6 +127,11 @@ impl CallbackType {
 
     /// https://webidl.spec.whatwg.org/#dfn-associated-realm
     fn associated_realm(&self) -> Gc<Realm> {
+        // NB: The associated realm of a function is its own realm. LibWeb finds that of any other object.
+        let object = self.callback_object();
+        if object.is_function() {
+            return object.shape().realm();
+        }
         // SAFETY: The slot keeps the callback alive, and LibWeb returns its live associated realm.
         unsafe {
             Gc::from_non_null(
@@ -511,6 +517,12 @@ impl CallbackInterface {
         self.0.as_ptr()
     }
 
+    /// Keeps alive the callback interface value that C++ lends.
+    pub(crate) fn from_lent(callback: &LentCppCell<cpp_class::CallbackType>) -> Self {
+        // SAFETY: A lent WebIDL::CallbackType is live.
+        Self(unsafe { CallbackType::from_raw(NonNull::from(callback).as_ptr().cast()) })
+    }
+
     /// Calls the user object's operation `operation_name` with the arguments,
     /// https://webidl.spec.whatwg.org/#call-a-user-objects-operation
     pub(crate) fn call_user_object_operation(
@@ -521,6 +533,19 @@ impl CallbackInterface {
     ) -> ThrowCompletionOr<Value> {
         self.0
             .call_user_object_operation(vm, operation_name, None, arguments, true)
+    }
+
+    /// Calls the user object's handleEvent operation with the this value and the arguments, as inner invoke does for
+    /// an event listener, https://webidl.spec.whatwg.org/#call-a-user-objects-operation. Inner invoke has skipped the
+    /// listener already if the Window of its callback has a Document that is not fully active.
+    pub(crate) fn call_handle_event(
+        &self,
+        vm: &Vm,
+        this_argument: Option<Value>,
+        arguments: &[Value],
+    ) -> ThrowCompletionOr<Value> {
+        self.0
+            .call_user_object_operation(vm, "handleEvent", this_argument, arguments, false)
     }
 
     /// The object of the callback interface value.

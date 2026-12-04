@@ -98,24 +98,6 @@ DOM::EventTarget* current_target_global(WebIDL::CallbackType& callback, DOM::Eve
     return HTML::window_from_global_object(wrapper->shape().realm().global_object());
 }
 
-void report_exception_for_callback(WebIDL::CallbackType& callback, JS::Value exception)
-{
-    auto& realm = callback.associated_realm();
-    HTML::report_an_exception(realm.global_object(), exception);
-}
-
-JS::Completion invoke_event_listener(WebIDL::CallbackType& callback, DOM::Event& event)
-{
-    auto& callback_realm = callback.associated_realm();
-    auto this_value = current_target_wrapper(callback_realm, event);
-    auto& event_realm = this_value ? this_value->shape().realm() : callback_realm;
-    auto wrapped_event = Bindings::event(event_realm, GC::Ref { event });
-
-    static Utf16FlyString const& handle_event = *new Utf16FlyString("handleEvent"_utf16_fly_string);
-    // Inner invoke has just skipped the listener if its callback's Window has a document that isn't fully active.
-    return WebIDL::call_user_object_operation(callback, handle_event, this_value.ptr(), { { wrapped_event } }, WebIDL::RefuseCallbackFromInactiveWindow::No);
-}
-
 JS::Completion invoke_event_handler(WebIDL::CallbackType& callback, DOM::Event& event, bool special_error_event_handling)
 {
     // FIXME: This rewraps the this value from DOM::EventTarget::activate_event_handler().

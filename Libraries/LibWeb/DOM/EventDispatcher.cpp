@@ -27,6 +27,10 @@
 
 namespace Web::DOM {
 
+// NB: Step 13 of inner invoke, which the Rust bindings implement in
+//     Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
+extern "C" bool web_dom_invoke_event_listener(JS::VM&, WebIDL::CallbackType&, Event&);
+
 // https://dom.spec.whatwg.org/#concept-event-listener-invoke
 static Optional<Utf16FlyString> legacy_event_type_for_event_type(Utf16FlyString const& event_type)
 {
@@ -92,13 +96,10 @@ static void run_listener(Event& event, DOMEventListener& listener, bool invocati
     // FIXME: 12. If listenerGlobal is a Window object, then record timing info for event listener given event and listener.
 
     // 13. Call a user object’s operation with listener’s callback, "handleEvent", « event », and event’s currentTarget attribute value.
-    auto result = Bindings::invoke_event_listener(callback, event);
-
     // If this throws an exception, then:
-    if (result.is_error()) {
-        // 1. Report exception for listener’s callback’s corresponding JavaScript object’s associated realm’s global object.
-        Bindings::report_exception_for_callback(callback, result.release_error().value());
-
+    //     1. Report exception for listener’s callback’s corresponding JavaScript object’s associated realm’s global object.
+    // NB: The Rust bindings do these steps, and answer whether the callback threw.
+    if (web_dom_invoke_event_listener(event.vm(), callback, event)) {
         // 2. Set legacyOutputDidListenersThrowFlag if given. (Only used by IndexedDB currently)
         legacy_output_did_listeners_throw = true;
     }
