@@ -198,6 +198,9 @@ fn generate_named_colors(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
         };
         let (rgb, name) = entry.split_once(", \"").ok_or("malformed web_colors entry")?;
         let name = name.strip_suffix("\"sv },").ok_or("malformed web_colors name")?;
+        if !rgb.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("malformed web_colors color".into());
+        }
         let rgb = u32::from_str_radix(rgb, 16)?;
         colors.push((name, rgb));
     }

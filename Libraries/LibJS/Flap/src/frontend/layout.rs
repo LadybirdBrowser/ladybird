@@ -468,14 +468,19 @@ fn is_identifier(value: &str) -> bool {
 }
 
 fn parse_integer(value: &str) -> Result<i64, String> {
-    if let Some(value) = value.strip_prefix("0x") {
-        u64::from_str_radix(value, 16).map(|value| value as i64)
-    } else if let Some(value) = value.strip_prefix("0b") {
-        u64::from_str_radix(value, 2).map(|value| value as i64)
+    let (digits, radix) = if let Some(digits) = value.strip_prefix("0x") {
+        (digits, 16)
+    } else if let Some(digits) = value.strip_prefix("0b") {
+        (digits, 2)
     } else {
-        value.parse::<i64>()
+        return value.parse::<i64>().map_err(|error| error.to_string());
+    };
+    if !digits.chars().all(|character| character.is_digit(radix)) {
+        return Err(format!("invalid digit in {value}"));
     }
-    .map_err(|error| error.to_string())
+    u64::from_str_radix(digits, radix)
+        .map(|value| value as i64)
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

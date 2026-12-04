@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<style>
+@font-face {
+    font-family: foo;
+    src: url(http://example.com);
+}
+</style>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const rule = document.styleSheets[0].cssRules[0];
+        for (const input of ["u+41-5a", "u++41", "u++41-5a", "u+41-+5a", "u+0-+1"]) {
+            rule.style.setProperty("unicode-range", "U+1357");
+            rule.style.setProperty("unicode-range", input);
+            println(`${input}: ${rule.style.getPropertyValue("unicode-range")}`);
+        }
+    });
+</script>
