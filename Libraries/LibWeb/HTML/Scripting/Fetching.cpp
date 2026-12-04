@@ -632,7 +632,7 @@ WebIDL::ExceptionOr<GC::Ref<ClassicScript>> fetch_a_classic_worker_imported_scri
         holder->response = res;
     });
 
-    // 4. If performFetch was given, run performFetch with request, isTopLevel, and with processResponseConsumeBody as defined below.
+    // 4. If performFetch was given, run performFetch with request, true, and with processResponseConsumeBody as defined below.
     if (perform_fetch) {
         TRY(perform_fetch->function()(request, TopLevelModule::Yes, process_response_consume_body));
     }
