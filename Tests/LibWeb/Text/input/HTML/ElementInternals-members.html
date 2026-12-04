@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<form id="form"><face-element id="face"></face-element><label for="face">Label</label></form>
+<script>
+    class FACEElement extends HTMLElement {
+        static formAssociated = true;
+        constructor() {
+            super();
+            this.internals = this.attachInternals();
+        }
+    }
+    customElements.define("face-element", FACEElement);
+
+    class PlainElement extends HTMLElement {
+        constructor() {
+            super();
+            this.internals = this.attachInternals();
+        }
+    }
+    customElements.define("plain-element", PlainElement);
+
+    test(() => {
+        const describe = value => {
+            if (value === null || value === undefined)
+                return String(value);
+            if (typeof value === "object")
+                return value.constructor.name + (value.id ? `#${value.id}` : "");
+            return JSON.stringify(value);
+        };
+        const run = (label, callback) => {
+            try {
+                println(`${label}: ${describe(callback())}`);
+            } catch (e) {
+                println(`${label}: ${e.constructor.name} ${e.name}: ${e.message}`);
+            }
+        };
+
+        const face = document.getElementById("face");
+        const internals = face.internals;
+        const plain = document.createElement("plain-element").internals;
+
+        for (const [name, internalsObject] of [["face", internals], ["plain", plain]]) {
+            run(`${name} form`, () => internalsObject.form);
+            run(`${name} willValidate`, () => internalsObject.willValidate);
+            run(`${name} validity`, () => internalsObject.validity);
+            run(`${name} validationMessage`, () => internalsObject.validationMessage);
+            run(`${name} checkValidity`, () => internalsObject.checkValidity());
+            run(`${name} reportValidity`, () => internalsObject.reportValidity());
+            run(`${name} labels`, () => internalsObject.labels);
+            run(`${name} setValidity`, () => internalsObject.setValidity({}));
+            run(`${name} setFormValue`, () => internalsObject.setFormValue("v"));
+            run(`${name} states`, () => internalsObject.states);
+            run(`${name} shadowRoot`, () => internalsObject.shadowRoot);
+        }
+
+        println(`validity live: ${internals.validity !== internals.validity} ${internals.validity.valid}`);
+        println(`labels same: ${internals.labels === internals.labels} ${internals.labels.length} ${internals.labels[0].textContent}`);
+        println(`states same: ${internals.states === internals.states}`);
+        internals.states.add("on");
+        println(`states: ${face.matches(":state(on)")}`);
+
+        run("setValidity without message", () => internals.setValidity({ valueMissing: true }));
+        run("setValidity with empty message", () => internals.setValidity({ valueMissing: true }, ""));
+        run("setValidity with a foreign anchor", () => internals.setValidity({ valueMissing: true }, "missing", document.body));
+        println(`after failed: ${internals.validity.valueMissing} ${JSON.stringify(internals.validationMessage)}`);
+        run("setValidity", () => internals.setValidity({ valueMissing: true, customError: 1 }, "missing"));
+        println(`after: ${internals.validity.valueMissing} ${internals.validity.customError} ${internals.validity.valid} ${JSON.stringify(internals.validationMessage)} ${internals.willValidate} ${internals.checkValidity()} ${face.matches(":invalid")}`);
+        let invalidEvents = 0;
+        face.addEventListener("invalid", () => ++invalidEvents);
+        println(`checkValidity: ${internals.checkValidity()} ${invalidEvents}`);
+        run("setValidity with a message and no flags", () => internals.setValidity({}, "ignored"));
+        println(`cleared: ${internals.validity.valid} ${JSON.stringify(internals.validationMessage)} ${face.matches(":valid")}`);
+        run("setValidity with a non-object", () => internals.setValidity(1));
+        run("setValidity with a non-element anchor", () => internals.setValidity({}, "", document));
+
+        const shadowHost = document.createElement("face-element");
+        println(`no shadow: ${shadowHost.internals.shadowRoot}`);
+        const openShadow = shadowHost.attachShadow({ mode: "closed" });
+        println(`closed shadow: ${shadowHost.internals.shadowRoot === openShadow}`);
+        const lateHost = document.createElement("late-element");
+        lateHost.attachShadow({ mode: "open" });
+        customElements.define("late-element", class extends HTMLElement {});
+        customElements.upgrade(lateHost);
+        println(`shadow before upgrade: ${lateHost.attachInternals().shadowRoot}`);
+
+        for (const name of ["form", "willValidate", "validity", "validationMessage", "labels", "states", "shadowRoot"]) {
+            try {
+                Object.getOwnPropertyDescriptor(ElementInternals.prototype, name).get.call(face);
+            } catch (e) {
+                println(`wrong this ${name}: ${e.constructor.name}`);
+            }
+        }
+        try {
+            ElementInternals.prototype.setValidity.call({}, {});
+        } catch (e) {
+            println(`wrong this setValidity: ${e.constructor.name}`);
+        }
+        println(`lengths: ${ElementInternals.prototype.setValidity.length} ${ElementInternals.prototype.checkValidity.length} ${ElementInternals.prototype.setFormValue.length}`);
+    });
+</script>

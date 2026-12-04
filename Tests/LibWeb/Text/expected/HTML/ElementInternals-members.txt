@@ -1,0 +1,49 @@
+face form: HTMLFormElement#form
+face willValidate: true
+face validity: ValidityState
+face validationMessage: ""
+face checkValidity: true
+face reportValidity: true
+face labels: NodeList
+face setValidity: undefined
+face setFormValue: undefined
+face states: CustomStateSet
+face shadowRoot: null
+plain form: DOMException NotSupportedError: Element is not a form-associated custom element
+plain willValidate: DOMException NotSupportedError: Element is not a form-associated custom element
+plain validity: DOMException NotSupportedError: Element is not a form-associated custom element
+plain validationMessage: DOMException NotSupportedError: Element is not a form-associated custom element
+plain checkValidity: DOMException NotSupportedError: Element is not a form-associated custom element
+plain reportValidity: DOMException NotSupportedError: Element is not a form-associated custom element
+plain labels: DOMException NotSupportedError: Element is not a form-associated custom element
+plain setValidity: DOMException NotSupportedError: Element is not a form-associated custom element
+plain setFormValue: DOMException NotSupportedError: Element is not a form-associated custom element
+plain states: CustomStateSet
+plain shadowRoot: null
+validity live: true true
+labels same: true 1 Label
+states same: true
+states: true
+setValidity without message: TypeError TypeError: Invalid flag(s) and empty message
+setValidity with empty message: TypeError TypeError: Invalid flag(s) and empty message
+setValidity with a foreign anchor: DOMException NotFoundError: Anchor is not a shadow-including descendant of element
+after failed: true "missing"
+setValidity: undefined
+after: true true false "missing" true false true
+checkValidity: false 1
+setValidity with a message and no flags: undefined
+cleared: true "" true
+setValidity with a non-object: TypeError TypeError: Not an object of type ValidityStateFlags
+setValidity with a non-element anchor: TypeError TypeError: Not an object of type HTMLElement
+no shadow: null
+closed shadow: true
+shadow before upgrade: null
+wrong this form: TypeError
+wrong this willValidate: TypeError
+wrong this validity: TypeError
+wrong this validationMessage: TypeError
+wrong this labels: TypeError
+wrong this states: TypeError
+wrong this shadowRoot: TypeError
+wrong this setValidity: TypeError
+lengths: 0 0 1
