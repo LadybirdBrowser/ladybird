@@ -130,9 +130,13 @@ pub(crate) mod html_dialog_element;
 #[cfg(not(test))]
 pub(crate) mod html_element;
 #[cfg(not(test))]
+pub(crate) mod html_embed_element;
+#[cfg(not(test))]
 pub(crate) mod html_field_set_element;
 #[cfg(not(test))]
 pub(crate) mod html_form_element;
+#[cfg(not(test))]
+pub(crate) mod html_frame_element;
 #[cfg(not(test))]
 pub(crate) mod html_iframe_element;
 #[cfg(not(test))]
@@ -211,6 +215,8 @@ pub(crate) mod mime_type;
 pub(crate) mod mime_type_array;
 #[cfg(not(test))]
 pub(crate) mod navigable;
+#[cfg(not(test))]
+pub(crate) mod navigable_container;
 #[cfg(not(test))]
 pub(crate) mod navigate_event;
 #[cfg(not(test))]

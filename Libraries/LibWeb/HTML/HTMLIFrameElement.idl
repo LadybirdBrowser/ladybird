@@ -14,9 +14,9 @@ interface HTMLIFrameElement : HTMLElement {
     [CEReactions, Reflect] attribute DOMString height;
     [CEReactions, Reflect=referrerpolicy, Enumerated=ReferrerPolicy] attribute DOMString referrerPolicy;
     [CEReactions, Enumerated=LazyLoadingAttribute, Reflect] attribute DOMString loading;
-    readonly attribute Document? contentDocument;
-    readonly attribute WindowProxy? contentWindow;
-    Document? getSVGDocument();
+    [ImplementedIn=Rust] readonly attribute Document? contentDocument;
+    [ImplementedIn=Rust] readonly attribute WindowProxy? contentWindow;
+    [ImplementedIn=Rust] Document? getSVGDocument();
 
     // Obsolete
     [CEReactions, Reflect] attribute DOMString align;

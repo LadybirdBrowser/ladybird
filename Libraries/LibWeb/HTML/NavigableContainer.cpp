@@ -9,6 +9,7 @@
 #include <AK/NeverDestroyed.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibURL/Origin.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
@@ -748,6 +749,36 @@ void NavigableContainer::set_potentially_delays_the_load_event(bool value)
     m_potentially_delays_the_load_event = value;
     if (!value)
         document().schedule_html_parser_end_check();
+}
+
+// The steps of the members of the elements that are navigable containers, which the Rust bindings run in C++, see
+// Bindings/Rust/src/html/navigable_container.rs.
+enum class NavigableContainerSteps : u8 {
+    ContentDocument,
+    ContentWindow,
+    GetSVGDocument,
+};
+
+extern "C" {
+
+WEB_API void* web_html_navigable_container_steps(DOM::Node&, NavigableContainerSteps);
+
+// Returns the document, or the object of the WindowProxy, or null.
+void* web_html_navigable_container_steps(DOM::Node& node, NavigableContainerSteps steps)
+{
+    auto& container = static_cast<NavigableContainer&>(node);
+    switch (steps) {
+    case NavigableContainerSteps::ContentDocument:
+        return const_cast<DOM::Document*>(container.content_document());
+    case NavigableContainerSteps::ContentWindow: {
+        auto* window_proxy = container.content_window();
+        return window_proxy ? JS::HostABI::object_to_abi(&window_proxy->object()) : nullptr;
+    }
+    case NavigableContainerSteps::GetSVGDocument:
+        return const_cast<DOM::Document*>(container.get_svg_document());
+    }
+    VERIFY_NOT_REACHED();
+}
 }
 
 }

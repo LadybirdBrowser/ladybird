@@ -17,6 +17,8 @@ use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 use crate::trusted_types::trusted_type_policy::{TrustedTypeName, get_trusted_type_compliant_string_for_script};
 
+pub(crate) use crate::html::navigable_container::{content_document, content_window, get_svg_document};
+
 fn srcdoc_attribute() -> ReflectedAttribute {
     ReflectedAttribute::short("srcdoc").expect("srcdoc is a short string")
 }
