@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const context = document.createElement("canvas").getContext("2d");
+        const points = [[80, 50], [50, 80], [20, 50], [50, 20]];
+        const report = (description, startAngle, endAngle, counterclockwise) => {
+            context.beginPath();
+            context.arc(50, 50, 40, startAngle, endAngle, counterclockwise);
+            context.closePath();
+            const inside = points.map(([x, y]) => (context.isPointInPath(x, y) ? 1 : 0));
+            println(`${description}: ${inside.join("")}`);
+        };
+        report("clockwise from 6 to -0.5", 6, -0.5, false);
+        report("counterclockwise from -6 to 0.5", -6, 0.5, true);
+        report("clockwise from 6 to 5.5 + 2 pi", 6, 5.5 + 2 * Math.PI, false);
+        report("clockwise from 0 to 1", 0, 1, false);
+        report("counterclockwise from 0 to 1", 0, 1, true);
+    });
+</script>
