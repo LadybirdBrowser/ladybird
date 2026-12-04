@@ -1,0 +1,16 @@
+webgl: binding a 2D texture to TEXTURE_CUBE_MAP: INVALID_OPERATION
+webgl: TEXTURE_BINDING_CUBE_MAP is the cube map: true
+webgl: texParameteri(TEXTURE_CUBE_MAP): NO_ERROR
+webgl: after deleting the 2D texture, TEXTURE_BINDING_CUBE_MAP is the cube map: true
+webgl: texParameteri(TEXTURE_CUBE_MAP): NO_ERROR
+webgl: binding a texture to its own target again: NO_ERROR
+webgl: binding to an invalid target: INVALID_ENUM
+webgl: then binding it to TEXTURE_CUBE_MAP: NO_ERROR
+webgl2: binding a 2D texture to TEXTURE_CUBE_MAP: INVALID_OPERATION
+webgl2: TEXTURE_BINDING_CUBE_MAP is the cube map: true
+webgl2: texParameteri(TEXTURE_CUBE_MAP): NO_ERROR
+webgl2: after deleting the 2D texture, TEXTURE_BINDING_CUBE_MAP is the cube map: true
+webgl2: texParameteri(TEXTURE_CUBE_MAP): NO_ERROR
+webgl2: binding a texture to its own target again: NO_ERROR
+webgl2: binding to an invalid target: INVALID_ENUM
+webgl2: then binding it to TEXTURE_CUBE_MAP: NO_ERROR
