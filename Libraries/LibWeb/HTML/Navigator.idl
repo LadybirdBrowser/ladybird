@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/system-state.html#navigator
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface Navigator {
     // objects implementing this interface also implement the interfaces given below
 

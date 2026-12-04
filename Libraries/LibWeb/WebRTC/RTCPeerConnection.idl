@@ -3,7 +3,7 @@
 
 // AD-HOC: The spec defines no webkitRTCPeerConnection, but pages that detect a Chrome-like browser by its prefixed
 //         names expect the alias, and otherwise take us for an old Safari (WebRTC adapter libraries, e.g.).
-[Exposed=Window, LegacyWindowAlias=webkitRTCPeerConnection]
+[Exposed=Window, LegacyWindowAlias=webkitRTCPeerConnection, RustBindings]
 interface RTCPeerConnection : EventTarget {
     constructor(optional RTCConfiguration configuration = {});
 
