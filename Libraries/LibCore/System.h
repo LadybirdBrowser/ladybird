@@ -230,6 +230,8 @@ CORE_API ErrorOr<ByteString> current_executable_path();
 CORE_API int getpid();
 CORE_API ErrorOr<void> sleep_ms(u32 milliseconds);
 
+#if !defined(AK_OS_WINDOWS)
 CORE_API ErrorOr<size_t> transfer_file_through_socket(int source_fd, SocketHandle::NativeType target_socket, size_t source_offset, size_t source_length);
+#endif
 
 }

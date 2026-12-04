@@ -32,16 +32,6 @@ ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_file(NonnullOwnPtr<Core:
     return map_from_handle(stream->leak_handle(), path);
 }
 
-ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_fd_and_close(int fd, StringView path, Mode mode)
-{
-    return map_from_handle(Handle::adopt(fd < 0 ? nullptr : to_handle(fd)), path, mode);
-}
-
-ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_fd_range_and_close(int fd, StringView path, off_t offset, size_t size, Mode mode)
-{
-    return map_from_handle_range(Handle::adopt(fd < 0 ? nullptr : to_handle(fd)), path, offset, size, mode);
-}
-
 ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_handle(Handle handle, StringView path, Mode mode)
 {
     return map_from_handle_range(move(handle), path, 0, to_end_of_file, mode);

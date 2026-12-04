@@ -92,9 +92,9 @@ TEST_CASE(mapped_file_seeking_around)
 
 TEST_CASE(mapped_file_adopt_fd)
 {
-    int rc = TRY_OR_FAIL(Core::File::open("./long_lines.txt"sv, Core::File::OpenMode::Read))->leak_fd();
+    auto rc = TRY_OR_FAIL(Core::File::open("./long_lines.txt"sv, Core::File::OpenMode::Read))->leak_handle();
 
-    auto file = TRY_OR_FAIL(Core::MappedFile::map_from_fd_and_close(rc, "./long_lines.txt"sv));
+    auto file = TRY_OR_FAIL(Core::MappedFile::map_from_handle(move(rc), "./long_lines.txt"sv));
 
     EXPECT_EQ(file->size().release_value(), 8702ul);
 
@@ -112,9 +112,9 @@ TEST_CASE(mapped_file_adopt_fd)
 
 TEST_CASE(mapped_file_adopt_fd_range)
 {
-    int rc = TRY_OR_FAIL(Core::File::open("./long_lines.txt"sv, Core::File::OpenMode::Read))->leak_fd();
+    auto rc = TRY_OR_FAIL(Core::File::open("./long_lines.txt"sv, Core::File::OpenMode::Read))->leak_handle();
 
-    auto file = TRY_OR_FAIL(Core::MappedFile::map_from_fd_range_and_close(rc, "./long_lines.txt"sv, 500, 16));
+    auto file = TRY_OR_FAIL(Core::MappedFile::map_from_handle_range(move(rc), "./long_lines.txt"sv, 500, 16));
 
     EXPECT_EQ(file->size().release_value(), 16ul);
     EXPECT_EQ(file->bytes(), expected_seek_contents1.bytes());
@@ -127,9 +127,9 @@ TEST_CASE(mapped_file_adopt_fd_range)
 
 TEST_CASE(mapped_file_adopt_empty_fd_range)
 {
-    int rc = TRY_OR_FAIL(Core::File::open("./long_lines.txt"sv, Core::File::OpenMode::Read))->leak_fd();
+    auto rc = TRY_OR_FAIL(Core::File::open("./long_lines.txt"sv, Core::File::OpenMode::Read))->leak_handle();
 
-    auto file = TRY_OR_FAIL(Core::MappedFile::map_from_fd_range_and_close(rc, "./long_lines.txt"sv, 500, 0));
+    auto file = TRY_OR_FAIL(Core::MappedFile::map_from_handle_range(move(rc), "./long_lines.txt"sv, 500, 0));
 
     EXPECT_EQ(file->size().release_value(), 0ul);
     EXPECT(file->bytes().is_empty());
@@ -138,18 +138,18 @@ TEST_CASE(mapped_file_adopt_empty_fd_range)
 
 TEST_CASE(mapped_file_adopt_invalid_fd_range)
 {
-    int rc = TRY_OR_FAIL(Core::File::open("./long_lines.txt"sv, Core::File::OpenMode::Read))->leak_fd();
+    auto rc = TRY_OR_FAIL(Core::File::open("./long_lines.txt"sv, Core::File::OpenMode::Read))->leak_handle();
 
-    auto maybe_file = Core::MappedFile::map_from_fd_range_and_close(rc, "./long_lines.txt"sv, 8700, 16);
+    auto maybe_file = Core::MappedFile::map_from_handle_range(move(rc), "./long_lines.txt"sv, 8700, 16);
     EXPECT(maybe_file.is_error());
     EXPECT_EQ(maybe_file.error().code(), EINVAL);
 }
 
 TEST_CASE(immutable_bytes_from_mapped_file_range)
 {
-    int rc = TRY_OR_FAIL(Core::File::open("./long_lines.txt"sv, Core::File::OpenMode::Read))->leak_fd();
+    auto rc = TRY_OR_FAIL(Core::File::open("./long_lines.txt"sv, Core::File::OpenMode::Read))->leak_handle();
 
-    auto bytes = TRY_OR_FAIL(Core::ImmutableBytes::map_from_fd_range_and_close(rc, "./long_lines.txt"sv, 500, 16));
+    auto bytes = TRY_OR_FAIL(Core::ImmutableBytes::map_from_handle_range(move(rc), "./long_lines.txt"sv, 500, 16));
 
     EXPECT(bytes.is_file_backed());
     EXPECT_EQ(bytes.size(), 16ul);
@@ -161,7 +161,7 @@ TEST_CASE(immutable_bytes_from_mapped_file_range)
 
 TEST_CASE(mapped_file_adopt_invalid_fd)
 {
-    auto maybe_file = Core::MappedFile::map_from_fd_and_close(-1, "./long_lines.txt"sv);
+    auto maybe_file = Core::MappedFile::map_from_handle(Core::Handle {}, "./long_lines.txt"sv);
     EXPECT(maybe_file.is_error());
 #if !defined(AK_OS_WINDOWS)
     EXPECT_EQ(maybe_file.error().code(), EBADF);
