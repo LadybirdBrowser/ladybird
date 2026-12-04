@@ -26,6 +26,7 @@ from Generators.libweb_bindings.overload_resolution import operation_callback_na
 from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
+from Generators.libweb_bindings.rust_types import named_special_operations
 from Generators.libweb_bindings.rust_types import is_stringifier_implemented_in_rust
 from Generators.libweb_bindings.security_checks import write_cross_origin_function_declarations
 from Generators.libweb_bindings.wrappers import LOCATION_WRAPPER_HOOKS
@@ -155,14 +156,9 @@ private:
                 )
     if interface.stringifier is not None and not is_stringifier_implemented_in_rust(interface):
         out.write("    JS_DECLARE_NATIVE_FUNCTION(to_string);\n")
-    if interface.indexed_property_getter is not None and interface.indexed_property_getter.name:
-        out.write(f"    JS_DECLARE_NATIVE_FUNCTION({idl_identifier_cpp_name(interface.indexed_property_getter)});\n")
-    if interface.named_property_getter is not None and interface.named_property_getter.name:
-        out.write(f"    JS_DECLARE_NATIVE_FUNCTION({idl_identifier_cpp_name(interface.named_property_getter)});\n")
-    if interface.named_property_setter is not None and interface.named_property_setter.name:
-        out.write(f"    JS_DECLARE_NATIVE_FUNCTION({idl_identifier_cpp_name(interface.named_property_setter)});\n")
-    if interface.named_property_deleter is not None and interface.named_property_deleter.name:
-        out.write(f"    JS_DECLARE_NATIVE_FUNCTION({idl_identifier_cpp_name(interface.named_property_deleter)});\n")
+    for special_operation in named_special_operations(interface):
+        if not is_member_implemented_in_rust(special_operation):
+            out.write(f"    JS_DECLARE_NATIVE_FUNCTION({idl_identifier_cpp_name(special_operation)});\n")
     if interface.maplike is not None:
         out.write("    JS_DECLARE_NATIVE_FUNCTION(get_size);\n")
         out.write("    JS_DECLARE_NATIVE_FUNCTION(entries);\n")

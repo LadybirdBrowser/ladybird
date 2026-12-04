@@ -15,7 +15,7 @@ interface HTMLSelectElement : HTMLElement {
 
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLOptionsCollection options;
     [CEReactions, ImplementedIn=Rust] attribute unsigned long length;
-    getter HTMLOptionElement? item(unsigned long index);
+    [ImplementedIn=Rust] getter HTMLOptionElement? item(unsigned long index);
     [ImplementedIn=Rust] HTMLOptionElement? namedItem(DOMString name);
     [CEReactions, ImplementedIn=Rust] undefined add((HTMLOptionElement or HTMLOptGroupElement) element, optional (HTMLElement or long)? before = null);
     [CEReactions, ImplementedIn=Rust, ImplementedAs=remove] undefined remove(); // ChildNode overload

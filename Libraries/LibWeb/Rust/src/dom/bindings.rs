@@ -1924,6 +1924,21 @@ pub unsafe fn set_select_length(this: &NodeCell, value: u32) -> Result<(), Optio
     options_collection::set_length(&mut main_thread, select, value)
 }
 
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
+///
+/// # Safety
+///
+/// The node must be a live select element, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn select_item(this: &NodeCell, index: u32) -> Option<&NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let select = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let option = options_collection::item(&mut main_thread, select, index)?;
+    Some(cell_of(this, option))
+}
+
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-nameditem
 ///
 /// # Safety

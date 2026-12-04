@@ -14,6 +14,8 @@ from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
 from Generators.libweb_bindings.extended_attributes import wrap_with_ce_reactions
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.realms import member_realm_expr
+from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
+from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
 from Generators.libweb_bindings.security_checks import implementation_check
 from Generators.libweb_bindings.to_idl_value import to_idl_value
 from Generators.libweb_bindings.to_js_value import to_javascript_value
@@ -649,6 +651,18 @@ GC::Ref<JS::Object> {create_named_properties_object_function_name(interface)}(JS
     )
 
 
+def define_named_special_operation(out: TextIO, interface: Interface, operation: SpecialOperation) -> None:
+    """Defines the regular operation of a special operation with an identifier on the interface prototype object."""
+    if is_member_implemented_in_rust(operation):
+        # NB: The Rust bindings define the native function of an operation that they implement.
+        out.write(f"    {rust_member_definition_entry_point(interface, operation)}(&vm, &realm, &object);\n")
+        return
+    out.write(
+        f"""    object.define_native_function(realm, "{operation.name}"_utf16_fly_string, {idl_identifier_cpp_name(operation)}, {len(operation.parameters)}, default_attributes);
+"""
+    )
+
+
 def define_the_indexed_property_getter(
     out: TextIO,
     includes: GeneratedIncludes,
@@ -660,17 +674,10 @@ def define_the_indexed_property_getter(
     operation = interface.indexed_property_getter
 
     if operation.name:
-        out.write(
-            f"""    object.define_native_function(realm, "{operation.name}"_utf16_fly_string, {idl_identifier_cpp_name(operation)}, {len(operation.parameters)}, default_attributes);
-"""
-        )
+        define_named_special_operation(out, interface, operation)
 
     if interface.named_property_getter is not None and interface.named_property_getter.name:
-        operation = interface.named_property_getter
-        out.write(
-            f"""    object.define_native_function(realm, "{operation.name}"_utf16_fly_string, {idl_identifier_cpp_name(operation)}, {len(operation.parameters)}, default_attributes);
-"""
-        )
+        define_named_special_operation(out, interface, interface.named_property_getter)
 
     out.write(
         """    object.define_direct_property(vm.well_known_symbol_iterator(), realm.intrinsics().array_prototype()->get_without_side_effects(vm.names.values), JS::Attribute::Configurable | JS::Attribute::Writable);
@@ -699,11 +706,8 @@ def define_the_named_property_getter(out: TextIO, context: GenerationContext, in
     if not operation.name:
         return
 
-    out.write(
-        f"""    object.define_native_function(realm, "{operation.name}"_utf16_fly_string, {idl_identifier_cpp_name(operation)}, {len(operation.parameters)}, default_attributes);
-
-"""
-    )
+    define_named_special_operation(out, interface, operation)
+    out.write("\n")
 
 
 def define_the_named_property_setter(out: TextIO, context: GenerationContext, interface: Interface) -> None:
@@ -714,11 +718,8 @@ def define_the_named_property_setter(out: TextIO, context: GenerationContext, in
     if not operation.name:
         return
 
-    out.write(
-        f"""    object.define_native_function(realm, "{operation.name}"_utf16_fly_string, {idl_identifier_cpp_name(operation)}, {len(operation.parameters)}, default_attributes);
-
-"""
-    )
+    define_named_special_operation(out, interface, operation)
+    out.write("\n")
 
 
 def define_the_named_property_deleter(out: TextIO, context: GenerationContext, interface: Interface) -> None:
@@ -729,11 +730,8 @@ def define_the_named_property_deleter(out: TextIO, context: GenerationContext, i
     if not operation.name:
         return
 
-    out.write(
-        f"""    object.define_native_function(realm, "{operation.name}"_utf16_fly_string, {idl_identifier_cpp_name(operation)}, {len(operation.parameters)}, default_attributes);
-
-"""
-    )
+    define_named_special_operation(out, interface, operation)
+    out.write("\n")
 
 
 def write_indexed_property_getter(
@@ -746,7 +744,7 @@ def write_indexed_property_getter(
         return
 
     operation = interface.indexed_property_getter
-    if not operation.name:
+    if not operation.name or is_member_implemented_in_rust(operation):
         return
 
     if len(operation.parameters) != 1:
@@ -771,10 +769,6 @@ def write_indexed_property_getter(
     )
     write_operation_parameter_conversions(out, operation.parameters, includes, context)
     call = f"idl_object->{idl_implementation_cpp_name(operation)}({parameter_name})"
-    # NB: libweb_rust finds the indexed properties of a select element, which a free function in HTMLSelectElement.h
-    #     asks it for.
-    if interface.name == "HTMLSelectElement":
-        call = f"HTML::select_item(*idl_object, {parameter_name})"
     out.write(
         f"""
     auto R = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {call}; }}));
@@ -795,7 +789,7 @@ def write_named_property_getter(
         return
 
     operation = interface.named_property_getter
-    if not operation.name:
+    if not operation.name or is_member_implemented_in_rust(operation):
         return
 
     if len(operation.parameters) != 1:
@@ -840,7 +834,7 @@ def write_named_property_setter(
         return
 
     operation = interface.named_property_setter
-    if not operation.name:
+    if not operation.name or is_member_implemented_in_rust(operation):
         return
 
     write_named_property_operation(out, context, includes, interface, operation)
@@ -856,7 +850,7 @@ def write_named_property_deleter(
         return
 
     operation = interface.named_property_deleter
-    if not operation.name:
+    if not operation.name or is_member_implemented_in_rust(operation):
         return
 
     write_named_property_operation(out, context, includes, interface, operation)

@@ -119,6 +119,12 @@ pub(crate) fn set_length(this: &DomNode, _: &mut CallContext, value: u32) -> Web
     unsafe { dom_bindings::set_select_length(this.cell(), value) }.map_err(options_exception)
 }
 
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
+pub(crate) fn item(this: &DomNode, _: &mut CallContext, index: u32) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is a live select element, and the bindings run on the main thread.
+    Ok(unsafe { dom_bindings::select_item(this.cell(), index) }.map(node_of))
+}
+
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-nameditem
 pub(crate) fn named_item(this: &DomNode, _: &mut CallContext, name: Utf16String) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live select element, and the bindings run on the main thread.

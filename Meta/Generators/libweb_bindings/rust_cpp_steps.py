@@ -58,9 +58,11 @@ from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_promise_type
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
+from Generators.libweb_bindings.rust_types import named_special_operations
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import range_interface_name
 from Generators.libweb_bindings.rust_types import runtime_union_type
+from Generators.libweb_bindings.rust_types import special_operation_as_operation
 from Generators.libweb_bindings.rust_types import rust_enumeration_path
 from Generators.libweb_bindings.rust_types import rust_enumeration_variant
 from Generators.libweb_bindings.rust_types import rust_interface
@@ -148,6 +150,9 @@ def cpp_steps_members(interface: Interface) -> List[CppStepsMember]:
     for operation in interface.regular_operations:
         if has_cpp_steps(operation):
             members.append(CppStepsMember("operation", operation))
+    for special_operation in named_special_operations(interface):
+        if has_cpp_steps(special_operation):
+            members.append(CppStepsMember("operation", special_operation_as_operation(special_operation)))
     return members
 
 
