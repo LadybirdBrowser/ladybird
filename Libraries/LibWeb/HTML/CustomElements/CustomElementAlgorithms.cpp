@@ -97,33 +97,6 @@ void set_prototype_from_custom_element_definition_if_needed(DOM::Element& elemen
     VERIFY(did_set_prototype);
 }
 
-static GC::RootVector<JS::Value> custom_element_reaction_arguments_to_js(JS::Realm& realm, DOM::CustomElementCallbackReactionArguments const& arguments)
-{
-    auto& vm = realm.vm();
-    GC::RootVector<JS::Value> js_arguments;
-
-    arguments.visit(
-        [](Empty) { },
-        [&](DOM::CustomElementAdoptedCallbackReactionArguments const& adopted_arguments) {
-            js_arguments.append(Bindings::document(realm, adopted_arguments.old_document));
-            js_arguments.append(Bindings::document(realm, adopted_arguments.new_document));
-        },
-        [&](DOM::CustomElementAttributeChangedCallbackReactionArguments const& attribute_changed_arguments) {
-            js_arguments.append(JS::PrimitiveString::create(vm, attribute_changed_arguments.attribute_name));
-            js_arguments.append(!attribute_changed_arguments.old_value.has_value() ? JS::js_null() : JS::PrimitiveString::create(vm, attribute_changed_arguments.old_value.value()));
-            js_arguments.append(!attribute_changed_arguments.new_value.has_value() ? JS::js_null() : JS::PrimitiveString::create(vm, attribute_changed_arguments.new_value.value()));
-            js_arguments.append(!attribute_changed_arguments.namespace_uri.has_value() ? JS::js_null() : JS::PrimitiveString::create(vm, attribute_changed_arguments.namespace_uri.value()));
-        },
-        [&](DOM::CustomElementFormAssociatedCallbackReactionArguments const& form_associated_arguments) {
-            js_arguments.append(form_associated_arguments.form ? Bindings::element(realm, GC::Ref { static_cast<DOM::Element&>(*form_associated_arguments.form) }) : JS::js_null());
-        },
-        [&](DOM::CustomElementFormDisabledCallbackReactionArguments const& form_disabled_arguments) {
-            js_arguments.append(JS::Value(form_disabled_arguments.is_disabled));
-        });
-
-    return js_arguments;
-}
-
 // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element
 JS::ThrowCompletionOr<void> upgrade_custom_element(DOM::Element& element, GC::Ref<HTML::CustomElementDefinition> custom_element_definition)
 {
@@ -297,22 +270,6 @@ JS::ThrowCompletionOr<GC::Ref<HTML::HTMLElement>> construct_autonomous_custom_el
         return maybe_result.release_error();
 
     return maybe_result.release_value();
-}
-
-void invoke_custom_element_lifecycle_callback(DOM::Element& element, WebIDL::CallbackType& callback)
-{
-    auto& realm = callback.callback->shape().realm();
-    auto this_value = Bindings::element(realm, GC::Ref { element });
-    GC::RootVector<JS::Value> arguments;
-    (void)WebIDL::invoke_callback(callback, this_value, WebIDL::ExceptionBehavior::Report, arguments);
-}
-
-void invoke_custom_element_callback_reaction(DOM::Element& element, WebIDL::CallbackType& callback, DOM::CustomElementCallbackReactionArguments const& arguments)
-{
-    auto& realm = callback.callback->shape().realm();
-    auto this_value = Bindings::element(realm, GC::Ref { element });
-    auto js_arguments = custom_element_reaction_arguments_to_js(realm, arguments);
-    (void)WebIDL::invoke_callback(callback, this_value, WebIDL::ExceptionBehavior::Report, js_arguments);
 }
 
 void report_custom_element_upgrade_exception(HTML::CustomElementDefinition& custom_element_definition, JS::Value exception)
