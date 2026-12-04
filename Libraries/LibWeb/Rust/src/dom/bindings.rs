@@ -77,10 +77,12 @@ pub use super::node_mixins::NodeOrString;
 pub use super::node_mixins::NodeOrStringKind;
 pub use super::node_mixins::NodesOrStringsMethod;
 use super::node_mixins::insert_nodes_or_strings as node_mixins_insert_nodes_or_strings;
+use super::node_objects::DOM_IMPLEMENTATION_DOCUMENT_OFFSET;
 use super::node_objects::create_attr;
 use super::node_objects::create_cdata_section as node_objects_create_cdata_section;
 use super::node_objects::create_comment as node_objects_create_comment;
 use super::node_objects::create_document_fragment as node_objects_create_document_fragment;
+use super::node_objects::create_document_type as node_objects_create_document_type;
 use super::node_objects::create_processing_instruction as node_objects_create_processing_instruction;
 use super::node_objects::create_text;
 use super::node_ref::NodeRef;
@@ -1036,6 +1038,67 @@ pub unsafe fn html_all_collection_indexed_or_named<'a>(
         AllNamedElements::One(element) => AllIndexedOrNamed::One(cell_of(root, element)),
         AllNamedElements::Many => AllIndexedOrNamed::Many,
     }
+}
+
+/// The associated document of the DOMImplementation whose cell starts at `implementation`.
+/// https://dom.spec.whatwg.org/#interface-domimplementation
+///
+/// # Safety
+///
+/// `implementation` must be the start of the cell of a live DOMImplementation.
+#[inline(always)]
+pub unsafe fn dom_implementation_document<'a>(implementation: NonNull<c_void>) -> &'a NodeCell {
+    // SAFETY: A DOMImplementation holds a pointer to its associated document DOM_IMPLEMENTATION_DOCUMENT_OFFSET bytes
+    //         into its cell, which keeps the document alive, and the caller passes a live one.
+    unsafe {
+        &**implementation
+            .as_ptr()
+            .cast_const()
+            .byte_add(DOM_IMPLEMENTATION_DOCUMENT_OFFSET)
+            .cast::<*const NodeCell>()
+    }
+}
+
+/// https://dom.spec.whatwg.org/#valid-doctype-name
+fn is_valid_doctype_name(name: ak::Utf16StringUnits<'_>) -> bool {
+    // A string is a valid doctype name if it does not contain ASCII whitespace, U+0000 NULL, or U+003E (>).
+    let is_invalid = |unit: u16| matches!(unit, 0x09 | 0x0A | 0x0C | 0x0D | 0x20 | 0x00 | 0x3E);
+    match name {
+        ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => {
+            !units.iter().any(|&unit| is_invalid(u16::from(unit)))
+        }
+        ak::Utf16StringUnits::Utf16(units) => !units.iter().any(|&unit| is_invalid(unit)),
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-domimplementation-createdocumenttype
+///
+/// `document` is the associated document of this. Answers none where it throws an "InvalidCharacterError" DOMException.
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn create_document_type<'a>(
+    document: &'a NodeCell,
+    name: &ak::Utf16String,
+    public_id: ak::Utf16String,
+    system_id: ak::Utf16String,
+) -> Option<&'a NodeCell> {
+    // 1. If name is not a valid doctype name, then throw an "InvalidCharacterError" DOMException.
+    if !is_valid_doctype_name(name.as_units()) {
+        return None;
+    }
+
+    // 2. Return the result of creating a doctype given the associated document of this, name, publicId, and systemId.
+    // NB: A doctype keeps its name as an interned string.
+    let name = fly_string_of(borrowed(name));
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let document_ref = unsafe { NodeRef::from_cell(document, &main_thread) };
+    let doctype = node_objects_create_document_type(&mut main_thread, document_ref, name, public_id, system_id);
+    Some(cell_of(document, doctype))
 }
 
 /// The target element of the ElementInternals whose cell starts at `internals`.

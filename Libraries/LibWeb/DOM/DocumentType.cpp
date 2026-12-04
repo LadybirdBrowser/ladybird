@@ -22,12 +22,4 @@ DocumentType::DocumentType(VtableProbe probe)
     static_assert(offsetof(DocumentType, m_document_type_core) == offsetof(RustFFI::DocumentTypeObject, core));
 }
 
-// https://dom.spec.whatwg.org/#valid-doctype-name
-bool is_valid_doctype_name(Utf16View const& name)
-{
-    // A string is a valid doctype name if it does not contain ASCII whitespace, U+0000 NULL, or U+003E (>).
-    constexpr Array<u32, 7> INVALID_DOCTYPE_CHARACTERS { '\t', '\n', '\f', '\r', ' ', '\0', '>' };
-    return !name.contains_any_of(INVALID_DOCTYPE_CHARACTERS);
-}
-
 }

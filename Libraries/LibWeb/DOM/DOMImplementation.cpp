@@ -10,6 +10,7 @@
 #include <LibWeb/DOM/DOMImplementation.h>
 #include <LibWeb/DOM/DocumentType.h>
 #include <LibWeb/DOM/ElementFactory.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/HTML/HTMLDocument.h>
@@ -27,6 +28,8 @@ GC::Ref<DOMImplementation> DOMImplementation::create(Document& document)
 DOMImplementation::DOMImplementation(Document& document)
     : m_document(document)
 {
+    // NB: The Rust bindings of DOMImplementation find the associated document at this offset into the cell.
+    static_assert(offsetof(DOMImplementation, m_document) == RustFFI::DOM_IMPLEMENTATION_DOCUMENT_OFFSET);
 }
 
 DOMImplementation::~DOMImplementation() = default;
@@ -130,21 +133,6 @@ GC::Ref<Document> DOMImplementation::create_html_document(Optional<Utf16String> 
 
     // 9. Return doc.
     return html_document;
-}
-
-// https://dom.spec.whatwg.org/#dom-domimplementation-createdocumenttype
-WebIDL::ExceptionOr<GC::Ref<DocumentType>> DOMImplementation::create_document_type(Utf16FlyString const& name, Utf16View public_id, Utf16View system_id)
-{
-    // 1. If name is not a valid doctype name, then throw an "InvalidCharacterError" DOMException.
-    if (!is_valid_doctype_name(name))
-        return WebIDL::InvalidCharacterError::create("Invalid doctype name"_utf16);
-
-    // 2. Return a new doctype, with name as its name, publicId as its public ID, and systemId as its system ID, and with its node document set to the associated document of this.
-    auto document_type = DocumentType::create(document());
-    document_type->set_name(name);
-    document_type->set_public_id(public_id);
-    document_type->set_system_id(system_id);
-    return document_type;
 }
 
 }
