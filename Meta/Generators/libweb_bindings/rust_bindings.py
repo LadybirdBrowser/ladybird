@@ -36,6 +36,7 @@ from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.json_conversions import write_rust_dictionary_json_conversions
 from Generators.libweb_bindings.operations import idl_type_is_json_type
 from Generators.libweb_bindings.operations import operation_is_default_to_json
+from Generators.libweb_bindings.overload_resolution import parameter_list_length
 from Generators.libweb_bindings.rust_cpp_steps import SlotValue
 from Generators.libweb_bindings.rust_cpp_steps import cpp_steps_members
 from Generators.libweb_bindings.rust_cpp_steps import key_of_member
@@ -75,6 +76,7 @@ from Generators.libweb_bindings.rust_types import CPP_PARENT_INTERFACES
 from Generators.libweb_bindings.rust_types import GENERATED_DEFINITIONS_MODULE
 from Generators.libweb_bindings.rust_types import UnsupportedByRustBindings
 from Generators.libweb_bindings.rust_types import cpp_ancestor
+from Generators.libweb_bindings.rust_types import cpp_constructors
 from Generators.libweb_bindings.rust_types import cpp_defines_rust_attribute
 from Generators.libweb_bindings.rust_types import cpp_getter_attributes
 from Generators.libweb_bindings.rust_types import cpp_getter_export
@@ -86,6 +88,7 @@ from Generators.libweb_bindings.rust_types import dom_node_interface
 from Generators.libweb_bindings.rust_types import dom_range_interface
 from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
 from Generators.libweb_bindings.rust_types import has_cpp_steps
+from Generators.libweb_bindings.rust_types import has_rust_bindings_module
 from Generators.libweb_bindings.rust_types import holds_cells
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_cpp_getter
@@ -97,6 +100,7 @@ from Generators.libweb_bindings.rust_types import is_sequence_of_cells
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import range_interface_name
 from Generators.libweb_bindings.rust_types import rust_attribute_function
+from Generators.libweb_bindings.rust_types import rust_cpp_constructor_entry_point
 from Generators.libweb_bindings.rust_types import rust_dictionary_type
 from Generators.libweb_bindings.rust_types import rust_enumeration_variant
 from Generators.libweb_bindings.rust_types import rust_implemented_members
@@ -110,6 +114,7 @@ from Generators.libweb_bindings.rust_types import rust_union_path
 from Generators.libweb_bindings.rust_types import rust_union_variant
 from Generators.libweb_bindings.rust_types import union_holds_sequence_of_cells
 from Generators.libweb_bindings.rust_types import union_member_types
+from Generators.libweb_bindings.rust_types import without_rust_bindings
 from Generators.libweb_bindings.rust_types import wrapper_host_class_checks_this
 from Generators.libweb_bindings.rust_types import wrapper_host_class_pointer_symbol
 from Generators.libweb_bindings.rust_usage import ConversionDirections
@@ -372,16 +377,16 @@ static Vector<Utf16FlyString> {name}_supported_property_names(JS::HostObject con
 }}
 """
     )
-    for hook, entry_point in setter_hooks_and_entry_points:
-        out.write(
-            f"""
+    out.writelines(
+        f"""
 static WebIDL::ExceptionOr<void> {name}_{hook}(JS::HostObject& wrapper, JS::Realm& realm, Utf16FlyString const& name, JS::Value value)
 {{
     TRY(JS::HostABI::completion_from_abi<JS::Value>({entry_point}(JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::object_to_abi(&wrapper), name.raw_identity(), JS::HostABI::value_to_abi(value))));
     return {{}};
 }}
 """
-        )
+        for hook, entry_point in setter_hooks_and_entry_points
+    )
     if deleter is not None:
         # NB: An anonymous deleter's Rust method reports no failed deletion.
         deletion_result = "NotRelevant" if deleter.operation.name else "DidNotFail"
@@ -699,8 +704,10 @@ def write_ensure_web_prototype_implementation(
     cpp_parent_names = {
         interface.parent_name for interface in rust_interfaces if interface.parent_name in CPP_PARENT_INTERFACES
     }
+    # NB: The Rust bindings of the constructor of an interface implemented in C++ find the prototype of the new object
+    #     that the new target does not give.
     prototype_interfaces = rust_interfaces + [
-        interface for interface in intrinsics if interface.name in cpp_parent_names
+        interface for interface in intrinsics if interface.name in cpp_parent_names or cpp_constructors(interface)
     ]
 
     def write_switch(function: str, interfaces: List[Interface], object_of: Callable[[Interface], str]) -> None:
@@ -770,8 +777,10 @@ void web_bindings_define_unforgeable_attributes(void* realm, JSObject* wrapper, 
         ancestors = cpp_unforgeable_attribute_interfaces(interface, context)
         if ancestors:
             out.write(f"    case InterfaceName::{interface.name}:\n")
-            for ancestor in ancestors:
-                out.write(f"        {ancestor.prototype_class}::define_unforgeable_attributes(js_realm, object);\n")
+            out.writelines(
+                f"        {ancestor.prototype_class}::define_unforgeable_attributes(js_realm, object);\n"
+                for ancestor in ancestors
+            )
             out.write("        return;\n")
     out.write(
         """    default:
@@ -1100,11 +1109,11 @@ def write_rust_collection_properties(out: TextIO, members: RustMembers, defined_
     """Defines the properties of a setlike or maplike declaration on the interface prototype object."""
 
     def define_writable_operations(module: str, prefix: str, operations: list[str], lengths: dict[str, int]) -> None:
-        for name in operations:
-            out.write(
-                f'        define_operation(vm, realm, prototype, "{name}", '
-                f"raw_native!(crate::bindings::{module}::{prefix}_{name}::<Implementation>), {lengths[name]});\n"
-            )
+        out.writelines(
+            f'        define_operation(vm, realm, prototype, "{name}", '
+            f"raw_native!(crate::bindings::{module}::{prefix}_{name}::<Implementation>), {lengths[name]});\n"
+            for name in operations
+        )
         defined_property_names.extend(operations)
 
     if members.setlike is not None:
@@ -1296,7 +1305,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         sequence_from_js, sequence_to_js, to_array_buffer_view, to_boolean, to_buffer_source, to_byte_string, to_cpp_interface,
         to_cpp_interface_in_union, to_dom_string,
         to_dom_string_treating_null_as_empty, to_double, to_float, to_long, to_long_enforcing_range, to_long_long,
-        to_long_long_clamping, to_long_long_enforcing_range, to_object, to_octet, to_promise, to_shared_array_buffer, to_short, to_typed_array,
+        to_long_long_clamping, to_long_long_enforcing_range, to_object, to_octet, to_octet_enforcing_range, to_promise, to_shared_array_buffer, to_short, to_typed_array,
         to_unrestricted_double, to_unrestricted_float, to_unsigned_long, to_unsigned_long_clamping, to_unsigned_short,
         to_unsigned_short_clamping,
         to_unsigned_long_enforcing_range,
@@ -2977,6 +2986,61 @@ def write_rust_constructor(
     )
 
 
+def write_rust_cpp_constructors(out: TextIO, context: GenerationContext, interface: Interface) -> None:
+    """The bindings of the constructor of an interface implemented in C++, see cpp_constructors(), in the order of the
+    C++ bindings: the prototype of the new object is read from the new target before the arguments are counted and
+    converted, the conversions throw in the current realm, and the C++ steps create the object and its wrapper."""
+    constructors = cpp_constructors(interface)
+    if not constructors:
+        return
+    if len(constructors) > 1:
+        raise without_rust_bindings(interface, "its overloaded constructor")
+    constructor = constructors[0]
+    what = constructor_description(interface)
+    out.write(
+        f"""
+    /// The constructor steps of the interface, which internally create a new object implementing the interface,
+    /// https://webidl.spec.whatwg.org/#internally-create-a-new-object-implementing-the-interface
+    fn construct(vm: &Vm, new_target: Gc<Object>) -> ThrowCompletionOr<Value> {{
+        let realm = vm.current_realm().expect("a construction runs in a realm");
+        let prototype = prototype_from_new_target(vm, new_target, {cpp_interface_name_constant(interface)})?;
+"""
+    )
+    with cpp_steps_types():
+        write_argument_count_check(out, interface.name, parameter_list_length(constructor.parameters))
+        write_parameter_conversions(out, what, constructor.parameters, context)
+        call = rust_cpp_steps_call(
+            interface,
+            context,
+            key_of_member("constructor", constructor),
+            rust_parameter_values(constructor),
+            what,
+        )
+    out.write(
+        f"""        let cx = CallContext::new(vm, realm);
+        let result = {call};
+        result.map_err(|exception| exception.throw_in_current_realm(cx.vm()))
+    }}
+
+    /// {interface.constructor_class}::construct() of LibWeb's C++ bindings.
+    ///
+    /// # Safety
+    ///
+    /// The pointers must be the VM, the interface object and the new target of a construction.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn {rust_cpp_constructor_entry_point(interface)}(
+        vm: *mut c_void,
+        _constructor: *mut c_void,
+        new_target: *mut c_void,
+    ) -> RawNativeFunctionResult {{
+        // SAFETY: The caller passes the VM and the new target.
+        let (vm, new_target) = unsafe {{ construct_arguments(vm, new_target) }};
+        RawNativeFunctionResult::from_completion(construct(vm, new_target))
+    }}
+"""
+    )
+
+
 def write_cpp_interface_names(out: TextIO, usage: DefinitionUsage, interface_name_values: Dict[str, int]) -> None:
     """The values by which the bindings ask LibWeb whether an object implements an interface that it implements in
     C++."""
@@ -3035,7 +3099,7 @@ pub(crate) mod definitions {
         sequence_to_js, throw_no_union_types_matched, to_array_buffer_view, to_boolean, to_buffer_source,
         to_byte_string, to_cpp_interface, to_cpp_interface_in_union,
         to_dom_string, to_dom_string_treating_null_as_empty, to_double, to_enumeration_value, to_float, to_long,
-        to_long_enforcing_range, to_long_long, to_long_long_enforcing_range, to_object, to_octet, to_shared_array_buffer, to_short, to_typed_array,
+        to_long_enforcing_range, to_long_long, to_long_long_enforcing_range, to_object, to_octet, to_octet_enforcing_range, to_shared_array_buffer, to_short, to_typed_array,
         to_unrestricted_double, to_unrestricted_float, to_unsigned_long, to_unsigned_long_clamping, to_unsigned_short,
         to_unsigned_short_clamping, to_unsigned_short_enforcing_range,
         to_unsigned_long_enforcing_range,
@@ -3123,7 +3187,7 @@ def write_generated_union(out: TextIO, context: GenerationContext, union_type: I
         ):
             raise UnsupportedByRustBindings(f"{what} has a node or range member, which no generated enum holds yet")
         variants.append(
-            f"        {rust_union_variant(member_type)}({generated_rust_type(member_type, context, what)}),\n"
+            f"        {rust_union_variant(member_type, context)}({generated_rust_type(member_type, context, what)}),\n"
         )
     lifetime = ""
     if union_holds_sequence_of_cells(union_type, context):
@@ -3190,7 +3254,7 @@ def write_rust_bindings(
     write_rust_definitions(out, context, usage)
     for module in context.modules:
         interface = module.interface
-        if rust_implemented_members(interface) is not None:
+        if has_rust_bindings_module(interface):
             assert interface is not None
             write_rust_members_of_cpp_interface(out, context, interface)
             continue
@@ -3227,7 +3291,19 @@ def write_rust_members_of_cpp_interface_with_handles(
     out: TextIO, context: GenerationContext, interface: Interface
 ) -> None:
     rust_members_of_interface = rust_implemented_members(interface)
-    assert rust_members_of_interface is not None
+    if rust_members_of_interface is None:
+        # NB: Only the constructor of the interface has Rust bindings.
+        out.write(
+            f"""
+/// The bindings of the constructor of {interface.name}, whose steps are C++.
+pub(crate) mod {rust_module_name(interface)} {{
+{RUST_BINDINGS_IMPORTS}
+"""
+        )
+        write_rust_cpp_steps_export_declaration(out, interface, None)
+        write_rust_cpp_constructors(out, context, interface)
+        out.write("}\n")
+        return
     members = rust_members(rust_members_of_interface)
     implementation = rust_module_path(interface.path)
     node_class = node_class_name(interface, context)
@@ -3436,8 +3512,11 @@ pub(crate) mod {rust_module_name(interface)} {{
 {header}
 {this_implementation}"""
     )
-    if cpp_steps_members(interface):
-        write_rust_cpp_steps_export_declaration(out, interface, this_type)
+    steps_members = cpp_steps_members(interface)
+    if steps_members:
+        # NB: The C++ steps of a constructor run on no object of the interface.
+        runs_on_object = any(entry.kind != "constructor" for entry in steps_members)
+        write_rust_cpp_steps_export_declaration(out, interface, this_type if runs_on_object else None)
     write_rust_attributes(
         out, context, rust_members_of_interface, members.attributes, implementation_is_rust_interface=False
     )
@@ -3557,6 +3636,7 @@ pub(crate) mod {rust_module_name(interface)} {{
     }}
 """
         )
+    write_rust_cpp_constructors(out, context, interface)
     out.write("}\n")
 
 
@@ -3566,14 +3646,14 @@ def write_rust_attribute_functions(out: TextIO, interface: Interface, attribute:
     functions = [("getter", attribute.getter_function)]
     if attribute.has_setter:
         functions.append(("setter", attribute.setter_function))
-    for kind, function in functions:
-        out.write(
-            f"""
+    out.writelines(
+        f"""
     /// The {kind} of {interface.name}.{attribute.attribute.name}, with which the C++ bindings define the attribute.
     #[unsafe(no_mangle)]
     pub static {rust_attribute_function(interface, attribute.attribute, kind)}: RawNativeFunctionPointer = raw_native!({function});
 """
-        )
+        for kind, function in functions
+    )
 
 
 def operation_is_unforgeable(operation_set) -> bool:
