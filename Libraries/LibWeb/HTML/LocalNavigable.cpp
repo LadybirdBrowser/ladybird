@@ -1812,10 +1812,11 @@ void DocumentToCreate::discard()
 //     process reports which of the two it created, and the UI process takes up that origin for the document it holds.
 static void report_a_document_with_an_origin_of_its_own(LocalNavigable& navigable, PopulateSessionHistoryEntryDocumentOutput const& output)
 {
-    auto const* navigation_params = output.navigation_params.get_pointer<GC::Ref<NavigationParams>>();
-    if (!output.document_to_create || !navigation_params)
+    if (!output.document_to_create)
         return;
-    if (!output.document_to_create->replaces_response_origin() && output.document_to_create->origin().is_same_origin((*navigation_params)->origin))
+    // NB: Null navigation params leave the UI process no environment to name the error document's window after.
+    auto const* navigation_params = output.navigation_params.get_pointer<GC::Ref<NavigationParams>>();
+    if (navigation_params && !output.document_to_create->replaces_response_origin() && output.document_to_create->origin().is_same_origin((*navigation_params)->origin))
         return;
     auto origin = output.inline_content_origin.has_value() && output.document_to_create->origin().is_same_origin(*output.inline_content_origin)
         ? PopulatedDocumentOrigin::InlineContent
