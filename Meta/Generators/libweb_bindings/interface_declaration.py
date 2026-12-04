@@ -5,29 +5,16 @@
 
 from typing import TextIO
 
-from Generators.libweb_bindings import overload_resolution
-from Generators.libweb_bindings.attributes import attribute_getter_callback_name
-from Generators.libweb_bindings.attributes import attribute_has_setter
-from Generators.libweb_bindings.attributes import attribute_setter_callback_name
 from Generators.libweb_bindings.callback_interfaces import write_callback_interface_declaration
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
-from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.global_mixins import global_mixin_header_is_provided_by_bindings
 from Generators.libweb_bindings.global_mixins import write_global_mixin_declaration
 from Generators.libweb_bindings.includes import GeneratedIncludes
-from Generators.libweb_bindings.iterables import write_async_iterator_prototype_declaration
-from Generators.libweb_bindings.iterables import write_iterator_prototype_declaration
 from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
 from Generators.libweb_bindings.named_and_indexed_properties import write_legacy_platform_object_function_declarations
 from Generators.libweb_bindings.named_and_indexed_properties import write_named_properties_object_declaration
-from Generators.libweb_bindings.namespaces import write_namespace_declaration
-from Generators.libweb_bindings.overload_resolution import operation_callback_names
-from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
-from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
-from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
-from Generators.libweb_bindings.rust_types import named_special_operations
-from Generators.libweb_bindings.rust_types import is_stringifier_implemented_in_rust
+from Generators.libweb_bindings.rust_types import without_rust_bindings
 from Generators.libweb_bindings.security_checks import write_cross_origin_function_declarations
 from Generators.libweb_bindings.wrappers import LOCATION_WRAPPER_HOOKS
 from Generators.libweb_bindings.wrappers import create_wrapper_function_name
@@ -50,13 +37,11 @@ def write_declaration(
         return
 
     if interface.is_namespace:
-        write_namespace_declaration(out, includes, context, interface)
-        return
+        raise without_rust_bindings(interface, "its members, as a namespace,")
 
     includes.add("LibJS/Runtime/NativeFunction.h")
     includes.add("LibJS/Runtime/Object.h")
     includes.add("LibWeb/Bindings/InterfaceObject.h")
-    operation_callbacks = operation_callback_names(interface)
 
     if interface_needs_wrapper(interface):
         includes.add("LibJS/HostObjectABI.h")
@@ -91,27 +76,8 @@ GC::Ref<JS::HostObject> {create_wrapper_function_name(interface)}(JS::Realm&, GC
 public:
     static void initialize(JS::Realm&, JS::NativeFunction&);
     static JS::ThrowCompletionOr<GC::Ref<JS::Object>> construct(JS::HostFunction&, JS::FunctionObject&);
-
-private:
 """
     )
-    if len(interface.constructors) > 1:
-        for overload_index, _ in enumerate(interface.constructors):
-            out.write(
-                f"    static JS::ThrowCompletionOr<GC::Ref<JS::Object>> construct{overload_index}(JS::HostFunction&, JS::FunctionObject&);\n"
-            )
-    for operations in overload_resolution.operation_overload_sets(interface, static=True).values():
-        operation = operations[0]
-        out.write(f"    JS_DECLARE_NATIVE_FUNCTION({idl_identifier_cpp_name(operation)});\n")
-        if len(operations) > 1:
-            for overload_index, overloaded_operation in enumerate(operations):
-                out.write(
-                    f"    JS_DECLARE_NATIVE_FUNCTION({idl_identifier_cpp_name(overloaded_operation, suffix=overload_index)});\n"
-                )
-    for attribute in interface.static_attributes:
-        if "FIXME" in attribute.extended_attributes:
-            continue
-        out.write(f"    JS_DECLARE_NATIVE_FUNCTION({attribute_getter_callback_name(attribute)});\n")
     out.write(
         """\
 };
@@ -128,71 +94,6 @@ public:
     if "Global" not in interface.extended_attributes:
         out.write("    static void define_unforgeable_attributes(JS::Realm&, JS::Object&);\n")
     out.write(
-        """
-private:
-"""
-    )
-    if interface_is_location_object(interface):
-        for declaration in cross_origin_property_function_declarations(interface):
-            out.write(f"    friend {declaration};\n")
-        out.write("\n")
-    for attribute in interface.regular_attributes:
-        if "FIXME" in attribute.extended_attributes or is_member_implemented_in_rust(attribute):
-            continue
-        if is_reflected_in_rust(interface, attribute, context):
-            continue
-        if is_event_handler_in_rust(interface, attribute, context):
-            continue
-        out.write(f"    JS_DECLARE_NATIVE_FUNCTION({attribute_getter_callback_name(attribute)});\n")
-        if attribute_has_setter(attribute):
-            out.write(f"    JS_DECLARE_NATIVE_FUNCTION({attribute_setter_callback_name(attribute)});\n")
-    for operations in overload_resolution.operation_overload_sets(interface).values():
-        operation = operations[0]
-        out.write(f"    JS_DECLARE_NATIVE_FUNCTION({idl_identifier_cpp_name(operation)});\n")
-        if len(operations) > 1:
-            for overload_index, overloaded_operation in enumerate(operations):
-                out.write(
-                    f"    JS_DECLARE_NATIVE_FUNCTION({idl_identifier_cpp_name(overloaded_operation, suffix=overload_index)});\n"
-                )
-    if interface.stringifier is not None and not is_stringifier_implemented_in_rust(interface):
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(to_string);\n")
-    for special_operation in named_special_operations(interface):
-        if not is_member_implemented_in_rust(special_operation):
-            out.write(f"    JS_DECLARE_NATIVE_FUNCTION({idl_identifier_cpp_name(special_operation)});\n")
-    if interface.maplike is not None:
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(get_size);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(entries);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(keys);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(values);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(for_each);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(get);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(has);\n")
-        if not interface.maplike.readonly:
-            if "set" not in operation_callbacks:
-                out.write("    JS_DECLARE_NATIVE_FUNCTION(set);\n")
-            out.write("    JS_DECLARE_NATIVE_FUNCTION(delete_);\n")
-            out.write("    JS_DECLARE_NATIVE_FUNCTION(clear);\n")
-    if interface.setlike is not None:
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(get_size);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(entries);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(values);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(for_each);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(has);\n")
-        if not interface.setlike.readonly:
-            if "add" not in operation_callbacks:
-                out.write("    JS_DECLARE_NATIVE_FUNCTION(add);\n")
-            if "delete_" not in operation_callbacks:
-                out.write("    JS_DECLARE_NATIVE_FUNCTION(delete_);\n")
-            if "clear" not in operation_callbacks:
-                out.write("    JS_DECLARE_NATIVE_FUNCTION(clear);\n")
-    if interface.iterable is not None and interface.iterable.key_type is not None:
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(entries);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(for_each);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(keys);\n")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(values);\n")
-    if interface.async_iterable is not None:
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(values);\n")
-    out.write(
         """};
 
 """
@@ -203,5 +104,3 @@ private:
         write_global_mixin_declaration(out, context, interface)
     if interface_supports_named_properties(interface):
         write_named_properties_object_declaration(out, includes, interface)
-    write_iterator_prototype_declaration(out, interface)
-    write_async_iterator_prototype_declaration(out, interface)

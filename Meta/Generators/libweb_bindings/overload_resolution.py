@@ -4,16 +4,12 @@
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 from typing import Sequence
-from typing import TextIO
 from typing import Union
 
 from Generators.libweb_bindings.context import GenerationContext
-from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.cpp_types import is_numeric_type
 from Generators.libweb_bindings.cpp_types import is_string_type
-from Generators.libweb_bindings.includes import GeneratedIncludes
 from Utils.webidl_parser import Constructor
 from Utils.webidl_parser import IDLParameterizedType
 from Utils.webidl_parser import IDLType
@@ -34,154 +30,6 @@ class EffectiveOverloadItem:
     callable_id: int
     types: list[IDLType]
     optionality_values: list[Optionality]
-
-
-def write_overload_resolution_switch(
-    out: TextIO,
-    context: GenerationContext,
-    interface: Interface,
-    overloads: Sequence[Union[Constructor, Operation]],
-) -> None:
-    maximum_argument_count = 0
-    effective_overload_sets: dict[int, list[EffectiveOverloadItem]] = {}
-    for overload in compute_the_effective_overload_set(overloads):
-        maximum_argument_count = max(maximum_argument_count, len(overload.types))
-        effective_overload_sets.setdefault(len(overload.types), []).append(overload)
-
-    dictionary_types: set[str] = set()
-    out.write(
-        f"""    Optional<int> chosen_overload_callable_id;
-    Optional<WebIDL::EffectiveOverloadSet> effective_overload_set;
-
-    switch (min({maximum_argument_count}, vm.argument_count())) {{
-"""
-    )
-
-    for argument_count, effective_overload_set in sorted(effective_overload_sets.items()):
-        if len(effective_overload_set) == 1:
-            overload = effective_overload_set[0]
-            dictionary_types.update(context.dictionary_type_names(*overload.types))
-            out.write(
-                f"""    case {argument_count}:
-        chosen_overload_callable_id = {overload.callable_id};
-        break;
-"""
-            )
-            continue
-
-        distinguishing_argument_index = resolve_distinguishing_argument_index(
-            interface,
-            effective_overload_set,
-            argument_count,
-            context,
-        )
-        out.write(
-            f"""    case {argument_count}: {{
-        Vector<WebIDL::EffectiveOverloadSet::Item> overloads;
-        overloads.ensure_capacity({len(effective_overload_set)});
-"""
-        )
-        for overload in effective_overload_set:
-            dictionary_types.update(context.dictionary_type_names(*overload.types))
-            types = ", ".join(constructor_for_idl_type(idl_type, context) for idl_type in overload.types)
-            optionality_values = ", ".join(
-                f"WebIDL::Optionality::{optionality.value}" for optionality in overload.optionality_values
-            )
-            out.write(
-                f"""        overloads.empend({overload.callable_id}, Vector<NonnullRefPtr<WebIDL::Type const>> {{ {types} }}, Vector<WebIDL::Optionality> {{ {optionality_values} }});
-"""
-            )
-        out.write(
-            f"""        effective_overload_set.emplace(move(overloads), {distinguishing_argument_index});
-        break;
-    }}
-"""
-        )
-
-    out.write("""    }
-
-    Vector<StringView> dictionary_types {
-""")
-    for dictionary_type in sorted(dictionary_types):
-        out.write(f'        "{dictionary_type}"sv,\n')
-    out.write(
-        """    };
-
-    if (!chosen_overload_callable_id.has_value()) {
-        if (!effective_overload_set.has_value())
-            return vm.throw_completion<JS::TypeError>(JS::ErrorType::OverloadResolutionFailed);
-        chosen_overload_callable_id = TRY(WebIDL::resolve_overload(vm, effective_overload_set.value(), dictionary_types)).callable_id;
-    }
-
-"""
-    )
-
-
-def write_overload_arbiter(
-    out: TextIO,
-    context: GenerationContext,
-    includes: GeneratedIncludes,
-    interface: Interface,
-    operations: list[Operation],
-    receiver_class: Optional[str] = None,
-    emit_as_static: bool = False,
-) -> None:
-    if receiver_class is None:
-        receiver_class = interface.prototype_class
-
-    includes.add("AK/Optional.h")
-    includes.add("AK/Vector.h")
-    includes.add("LibWeb/WebIDL/OverloadTypes.h")
-    includes.add("LibWeb/WebIDL/OverloadResolution.h")
-
-    operation = operations[0]
-
-    # Web IDL overload sets cannot mix promise and non-promise return types.
-    should_wrap_promise_rejections = operation.return_type_is_promise()
-    if should_wrap_promise_rejections:
-        includes.add("LibWeb/WebIDL/Promise.h")
-
-    out.write(
-        f"""JS_DEFINE_NATIVE_FUNCTION({receiver_class}::{idl_identifier_cpp_name(operation)})
-{{
-
-"""
-    )
-    if should_wrap_promise_rejections:
-        out.write(
-            """    [[maybe_unused]] auto& realm = *vm.current_realm();
-
-    auto steps = [&]() -> JS::ThrowCompletionOr<JS::Value> {
-"""
-        )
-    write_overload_resolution_switch(out, context, interface, operations)
-    out.write(
-        """
-    switch (chosen_overload_callable_id.value()) {
-"""
-    )
-    for overload_index, overload in enumerate(operations):
-        out.write(
-            f"""    case {overload_index}:
-        return {idl_identifier_cpp_name(overload, suffix=overload_index)}(vm);
-"""
-        )
-    out.write("""    default:
-        VERIFY_NOT_REACHED();
-    }
-""")
-    if should_wrap_promise_rejections:
-        out.write("""    };
-
-    auto maybe_result = steps();
-    if (maybe_result.is_throw_completion())
-        return WebIDL::create_rejected_promise(realm, maybe_result.error_value())->promise();
-
-    return maybe_result.release_value();
-""")
-    out.write("""}
-
-""")
 
 
 # https://webidl.spec.whatwg.org/#compute-the-effective-overload-set
@@ -299,31 +147,6 @@ def resolve_distinguishing_argument_index(
             return argument_index
 
     raise RuntimeError(f"Could not resolve distinguishing argument index for overloads of '{items[0].callable_id}'")
-
-
-def constructor_for_idl_type(idl_type: IDLType, context: GenerationContext) -> str:
-    nullable = "true" if idl_type.nullable else "false"
-
-    if isinstance(idl_type, IDLParameterizedType):
-        parameters = ", ".join(constructor_for_idl_type(parameter, context) for parameter in idl_type.parameters)
-        return (
-            f'make_ref_counted<WebIDL::ParameterizedType>("{idl_type.name}", {nullable}, '
-            f"Vector<NonnullRefPtr<WebIDL::Type const>> {{ {parameters} }})"
-        )
-
-    if isinstance(idl_type, IDLUnionType):
-        member_types = ", ".join(
-            constructor_for_idl_type(member_type, context) for member_type in idl_type.member_types
-        )
-        return (
-            f'make_ref_counted<WebIDL::UnionType>("{idl_type.name}", {nullable}, '
-            f"Vector<NonnullRefPtr<WebIDL::Type const>> {{ {member_types} }})"
-        )
-
-    if context.enumeration(idl_type) is not None:
-        return f'make_ref_counted<WebIDL::Type>(WebIDL::Type::Kind::Enumeration, "{idl_type.name}", {nullable})'
-
-    return f'make_ref_counted<WebIDL::Type>("{idl_type.name}", {nullable})'
 
 
 # https://webidl.spec.whatwg.org/#dfn-distinguishable
@@ -524,27 +347,16 @@ def distinguishability_category(idl_type: IDLType, context: GenerationContext) -
     return "InterfaceLike"
 
 
-def operation_overload_sets(
-    interface: Interface, static: bool = False, with_rust_operations: bool = False
-) -> dict[str, list[Operation]]:
-    """The overload sets of the operations that the C++ bindings implement. With with_rust_operations, those of the
-    operations marked [ImplementedIn=Rust] as well, which the Rust bindings implement, in the order of the IDL."""
+def operation_overload_sets(interface: Interface, static: bool = False) -> dict[str, list[Operation]]:
+    """The overload sets of the operations of an interface, in the order of the IDL. Operations marked [FIXME] are
+    left out, as nothing implements them."""
     overload_sets: dict[str, list[Operation]] = {}
     operations = interface.static_operations if static else interface.regular_operations
     for operation in operations:
         if "FIXME" in operation.extended_attributes:
             continue
-        if not with_rust_operations and (
-            operation.extended_attributes.get("ImplementedIn") == "Rust"
-            or "RustBindings" in operation.extended_attributes
-        ):
-            continue
         overload_sets.setdefault(operation.name, []).append(operation)
     return overload_sets
-
-
-def operation_overload_set_length(operations: list[Operation]) -> int:
-    return min(operation_length(operation) for operation in operations)
 
 
 def operation_length(operation: Operation) -> int:
@@ -553,14 +365,3 @@ def operation_length(operation: Operation) -> int:
 
 def parameter_list_length(parameters: list[OperationParameter]) -> int:
     return sum(1 for parameter in parameters if not parameter.optional and not parameter.variadic)
-
-
-def operation_callback_names(interface: Interface) -> set[str]:
-    callbacks = set()
-    for operations in operation_overload_sets(interface).values():
-        operation = operations[0]
-        callbacks.add(idl_identifier_cpp_name(operation))
-        if len(operations) > 1:
-            for overload_index, overloaded_operation in enumerate(operations):
-                callbacks.add(idl_identifier_cpp_name(overloaded_operation, suffix=overload_index))
-    return callbacks
