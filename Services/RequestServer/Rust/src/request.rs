@@ -1565,6 +1565,11 @@ impl Request {
 
     /// Takes the result of the transfer that libcurl is done with.
     pub fn notify_fetch_complete(&mut self, result_code: c_int) {
+        // NB: A request that failed from inside one of libcurl's callbacks has told its client so already, and
+        //     libcurl then reports the transfer that the callback stopped.
+        if self.is_complete() {
+            return;
+        }
         self.mark_lifecycle_event(LifecycleEvent::CompleteObserved);
         self.handle_fetch_complete(result_code);
     }
