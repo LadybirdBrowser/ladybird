@@ -25,6 +25,7 @@ use libjs_abi::register::RESERVED_REGISTER_COUNT;
 impl ExecutionContext {
     /// The [[ScriptOrModule]] of the context. That of a frame with a function is the function's, which is null for a
     /// native function.
+    #[inline]
     pub fn script_or_module(&self) -> ScriptOrModule {
         match self.function.get() {
             Some(function) => as_ecmascript_function_object(function)
@@ -34,6 +35,7 @@ impl ExecutionContext {
     }
 
     /// The [[Realm]] of the context. That of a frame with a function is the function's.
+    #[inline]
     pub fn realm(&self) -> Option<Gc<Realm>> {
         match self.function.get() {
             Some(function) => function.function_realm(),

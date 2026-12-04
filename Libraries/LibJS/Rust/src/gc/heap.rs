@@ -227,18 +227,21 @@ impl Heap {
     }
 
     /// LibGC's heap, for the functions of its C API that only need it to be live.
+    #[inline]
     pub fn handle(&self) -> &GCHeap {
         // SAFETY: This owns the heap, which stays live for as long as this does.
         unsafe { self.raw.as_ref() }
     }
 
     /// GC::Heap::defer_gc(), without a call into LibGC.
+    #[inline]
     pub(super) fn defer_gc(&self) {
         // SAFETY: The count is a field of the live heap, which only this thread uses.
         unsafe { *self.deferrals.as_ptr() += 1 };
     }
 
     /// GC::Heap::undefer_gc(), without a call into LibGC unless a collection waits for the last deferral to end.
+    #[inline]
     pub(super) fn undefer_gc(&self) {
         // SAFETY: The count and the flag are fields of the live heap, which only this thread uses.
         unsafe {
