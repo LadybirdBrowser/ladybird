@@ -2589,6 +2589,7 @@ impl Request {
         self.easy = unsafe { curl_easy_init() };
         if self.easy.is_null() {
             ak::warnln!("Request::handle_connect_state: Failed to initialize curl easy handle");
+            self.transition_to_state(State::Error);
             return;
         }
 
