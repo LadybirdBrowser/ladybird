@@ -26,8 +26,8 @@ use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
     HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_IsPrivate, RequestServer_SiteBinding,
-    Requests_CertificateError, Requests_NetworkError, URL_URL, request_client, request_server, request_server_control,
-    request_server_control_client,
+    Requests_CertificateError, Requests_NetworkError, URL_URL, UnixDateTime, request_client, request_server,
+    request_server_control, request_server_control_client,
 };
 use crate::request::{MAXIMUM_WAIT_FOR_CACHE, REVALIDATION_STALL_TIMEOUT, WAIT_FOR_CACHE_TIMEOUT};
 use crate::server::{self, Options};
@@ -289,6 +289,28 @@ impl TestService {
         self.connection.wait_until_closed().await;
     }
 
+    /// Waits until the service has handled every message that the UI process posted so far, which shows that the
+    /// service still listens to the UI process. Whatever the service sends before then is dropped.
+    pub async fn wait_until_messages_are_handled(&mut self) {
+        static NEXT_CACHE_SIZE_ESTIMATION_ID: AtomicU64 = AtomicU64::new(0);
+
+        // NB: The service answers this message whatever state it is in, and answers it after the messages before it.
+        let cache_size_estimation_id = NEXT_CACHE_SIZE_ESTIMATION_ID.fetch_add(1, Ordering::Relaxed);
+        self.post(request_server_control::messages::EstimateCacheSizeAccessedSince {
+            cache_size_estimation_id,
+            since: UnixDateTime(libhttp_rust::time::UnixDateTime::from_parts(0, 0)),
+        });
+        self.wait_for(|message| match message {
+            request_server_control_client::Message::EstimatedCacheSize(estimated)
+                if estimated.cache_size_estimation_id == cache_size_estimation_id =>
+            {
+                Some(())
+            }
+            _ => None,
+        })
+        .await;
+    }
+
     /// Lets a bound client make requests for documents of a frame site under a top-level site.
     pub async fn bind_client_to_site(
         &mut self,
@@ -404,6 +426,7 @@ struct RequestBookkeeping {
     body_readers: Vec<tokio::task::JoinHandle<()>>,
     cache_statuses: HashMap<u64, String>,
     finished_requests: HashMap<u64, FinishedRequest>,
+    transferred_requests: HashSet<u64>,
 }
 
 impl RequestBookkeeping {
@@ -456,6 +479,9 @@ impl RequestBookkeeping {
                         cache_status: self.cache_statuses.get(&finished.request_id).cloned(),
                     },
                 );
+            }
+            request_client::Message::RequestTransferred(transferred) => {
+                self.transferred_requests.insert(transferred.request_id);
             }
             _ => {}
         }
@@ -619,6 +645,21 @@ impl TestClient {
         self.requests.finished_requests[&request_id].clone()
     }
 
+    /// Waits for the service to say that a request has left the client for another client or another RequestServer,
+    /// whether or not the client has read that it did already.
+    pub async fn wait_for_request_to_be_transferred(&mut self, request_id: u64) {
+        if self.requests.transferred_requests.contains(&request_id) {
+            return;
+        }
+        self.wait_for(|message| match message {
+            request_client::Message::RequestTransferred(transferred) if transferred.request_id == request_id => {
+                Some(())
+            }
+            _ => None,
+        })
+        .await;
+    }
+
     /// How many bytes of the body of a response the client has read so far.
     pub fn body_size_so_far(&self, request_id: u64) -> usize {
         self.requests
@@ -651,6 +692,19 @@ impl TestClient {
         };
         self.read_messages_until(has_ended).await;
         std::mem::take(&mut self.requests.bodies[&request_id].borrow_mut().bytes)
+    }
+
+    /// Waits until the service has handled every message that the client posted so far, which shows that the service
+    /// has not disconnected the client. What the service sends before then is noted, and otherwise dropped.
+    pub async fn wait_until_messages_are_handled(&mut self) {
+        self.post(request_server::messages::GetClientId);
+        let client_id = self
+            .wait_for_response(|response| match response {
+                request_server::Message::GetClientIdResponse(response) => Some(response.client_id),
+                _ => None,
+            })
+            .await;
+        assert_eq!(client_id, self.id);
     }
 
     /// Waits for the service to disconnect the client.

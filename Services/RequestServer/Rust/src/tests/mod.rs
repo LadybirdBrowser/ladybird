@@ -16,6 +16,7 @@ mod tls_server;
 mod certificate_exceptions;
 mod content_coding_retry;
 mod disk_cache_waiters;
+mod export_import;
 mod http2_connection_specific_fields;
 mod network_usage;
 mod proxy_host_resolution;
