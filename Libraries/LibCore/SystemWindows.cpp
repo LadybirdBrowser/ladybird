@@ -111,21 +111,6 @@ int getpid()
     return GetCurrentProcessId();
 }
 
-ErrorOr<int> dup(int handle)
-{
-    if (handle < 0) {
-        return Error::from_windows_error(ERROR_INVALID_HANDLE);
-    }
-    // NB: Winsock has a call of its own for copying a socket, which opens the process that the copy is for by its ID.
-    //     A process in a sandbox may be kept from opening anything that way, itself included. A socket is a handle like
-    //     any other, though, and Winsock takes up a handle to a socket that it has not seen before the first time it is
-    //     used, as it does for the sockets that a process inherits or is handed.
-    HANDLE new_handle = 0;
-    if (!DuplicateHandle(GetCurrentProcess(), to_handle(handle), GetCurrentProcess(), &new_handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
-        return Error::from_windows_error();
-    return to_fd(new_handle);
-}
-
 ErrorOr<void> bind(SocketHandle::NativeType sockfd, struct sockaddr const* name, socklen_t name_size)
 {
     if (::bind(sockfd, name, name_size) == SOCKET_ERROR)
@@ -413,13 +398,6 @@ u64 physical_memory_bytes()
 ErrorOr<ByteString> current_executable_path()
 {
     return TRY(Process::get_name()).to_byte_string();
-}
-
-ErrorOr<void> set_close_on_exec(int handle, bool enabled)
-{
-    if (!SetHandleInformation(to_handle(handle), HANDLE_FLAG_INHERIT, enabled ? 0 : HANDLE_FLAG_INHERIT))
-        return Error::from_windows_error();
-    return {};
 }
 
 ErrorOr<void> set_close_on_exec(Handle const& handle, bool enabled)
