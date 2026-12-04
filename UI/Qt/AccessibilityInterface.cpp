@@ -1482,6 +1482,14 @@ static Vector<Vector<WebView::AccessibilityNodeData const*>> table_row_groups(We
     return row_groups;
 }
 
+// NB: The spans come from the WebContent process, so bound them, and the width of the table, before they size anything.
+//     HTML caps colspan at 1000 and rowspan at 65534.
+static constexpr int max_column_span = 1000;
+static constexpr int max_row_span = 65534;
+static constexpr int max_column_count = 10'000;
+// NB: Row indices come from there too, and a row span is added to them.
+static constexpr int max_row_index = 1'000'000;
+
 // The cells of a table and the slots they cover, with the rows counted in tree order: the table's rows and the rows of
 // its row groups, looking through ignored generic containers as the rest of the bridge does.
 //
@@ -1493,14 +1501,6 @@ static Vector<Vector<WebView::AccessibilityNodeData const*>> table_row_groups(We
 // https://html.spec.whatwg.org/multipage/tables.html#forming-a-table
 static Vector<TableCellPlacement> table_cell_placements(WebView::AccessibilityTreeManager const& manager, WebView::AccessibilityNodeData const& table)
 {
-    // NB: The spans come from the WebContent process, so bound them, and the width of the table, before they size
-    //     anything. HTML caps colspan at 1000 and rowspan at 65534.
-    static constexpr int max_column_span = 1000;
-    static constexpr int max_row_span = 65534;
-    static constexpr int max_column_count = 10'000;
-    // NB: Row indices come from there too, and a row span is added to them.
-    static constexpr int max_row_index = 1'000'000;
-
     auto row_groups = table_row_groups(manager, table);
     auto every_row_has_table_index = all_of(row_groups, [](auto const& rows) {
         return all_of(rows, [](auto* row) {
