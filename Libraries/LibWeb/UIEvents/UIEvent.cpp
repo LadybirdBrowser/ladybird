@@ -53,8 +53,15 @@ void UIEvent::visit_edges(GC::Cell::Visitor& visitor)
 extern "C" {
 
 // Called by Bindings/Rust/src/ui_events/ui_event.rs.
+WEB_API JSObject* web_ui_events_ui_event_view(UIEvent*);
 WEB_API u32 web_ui_events_ui_event_which(UIEvent*);
 WEB_API void web_ui_events_ui_event_init(UIEvent*, FlatPtr type, bool bubbles, bool cancelable, JSObject* view, i32 detail);
+
+JSObject* web_ui_events_ui_event_view(UIEvent* event)
+{
+    auto view = event->view();
+    return view ? JS::HostABI::object_to_abi(&view->object()) : nullptr;
+}
 
 u32 web_ui_events_ui_event_which(UIEvent* event)
 {
