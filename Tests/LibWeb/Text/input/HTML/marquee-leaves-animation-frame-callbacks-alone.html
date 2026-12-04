@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<marquee>Moving</marquee>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const order = [];
+        // NB: The marquee has run frames by the time the page loads.
+        window.addEventListener("load", () => {
+            const first = requestAnimationFrame(() => order.push("first"));
+            const second = requestAnimationFrame(() => {
+                order.push("second");
+                println(`ids: ${first} ${second}`);
+                println(`order: ${order.join(" ")}`);
+                done();
+            });
+        });
+    });
+</script>

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<style>
+    marquee {
+        width: 200px;
+        height: 20px;
+    }
+    span {
+        display: inline-block;
+        width: 50px;
+        height: 10px;
+    }
+</style>
+<marquee id="slide-left" behavior="slide" scrollamount="1000" scrolldelay="1" truespeed><span></span></marquee>
+<marquee id="slide-right" behavior="slide" direction="right" scrollamount="1000" scrolldelay="1" truespeed><span></span></marquee>
+<marquee id="scroll-once" loop="1" scrollamount="1000" scrolldelay="1" truespeed><span></span></marquee>
+<marquee id="alternate-twice" behavior="alternate" loop="2" scrollamount="1000" scrolldelay="1" truespeed><span></span></marquee>
+<marquee id="alternate-oversized" behavior="alternate" loop="1" scrollamount="1000" scrolldelay="1" truespeed><span style="width: 300px"></span></marquee>
+<marquee id="alternate-oversized-up" behavior="alternate" direction="up" loop="1" scrollamount="1000" scrolldelay="1" truespeed><span style="height: 50px"></span></marquee>
+<marquee id="stopped" scrollamount="1000" scrolldelay="1" truespeed><span></span></marquee>
+<script>
+    document.getElementById("stopped").stop();
+</script>
+<marquee id="no-distance" scrollamount="0"><span></span></marquee>
+<marquee id="distance-restored" behavior="slide" direction="right" scrollamount="0" scrolldelay="1" truespeed><span></span></marquee>
+<marquee id="restarted" behavior="slide" loop="1" scrollamount="1000" scrolldelay="1" truespeed><span></span></marquee>
+<div style="transform: scale(2); transform-origin: 0 0"><marquee id="scaled" behavior="slide" direction="right" scrollamount="1000" scrolldelay="1" truespeed><span></span></marquee></div>
+<script src="../include.js"></script>
+<script>
+    function position(id) {
+        const marquee = document.getElementById(id);
+        return marquee.firstElementChild.getBoundingClientRect().left - marquee.getBoundingClientRect().left;
+    }
+
+    function top_position(id) {
+        const marquee = document.getElementById(id);
+        return marquee.firstElementChild.getBoundingClientRect().top - marquee.getBoundingClientRect().top;
+    }
+
+    // A marquee's frame runs in a rendering update, so two animation frames make sure one has run since the wait.
+    async function wait(milliseconds) {
+        await new Promise(resolve => setTimeout(resolve, milliseconds));
+        await animationFrame();
+        await animationFrame();
+    }
+
+    asyncTest(async done => {
+        // The marquee's first frame runs in the first rendering update.
+        await animationFrame();
+        document.getElementById("distance-restored").setAttribute("scrollamount", "1000");
+        await wait(400);
+        println(`slide left ends flush with the left edge: ${position("slide-left")}`);
+        println(`slide right ends flush with the right edge: ${position("slide-right")}`);
+        println(`scroll with loop 1 ends off the left edge: ${position("scroll-once")}`);
+        println(`alternate with loop 2 ends back at the right edge: ${position("alternate-twice")}`);
+        println(`alternate with larger contents ends having moved left: ${position("alternate-oversized")}`);
+        println(`alternate up with larger contents ends having moved up: ${top_position("alternate-oversized-up") < 0}`);
+        println(`a stopped marquee doesn't move: ${position("stopped")}`);
+        println(`a scroll distance of zero doesn't move: ${position("no-distance")}`);
+        println(`a scroll distance set later doesn't start it: ${position("distance-restored")}`);
+        println(`a transformed marquee ends in its own coordinates: ${position("scaled") / 2}`);
+        const restarted = document.getElementById("restarted");
+        println(`a slide with loop 1 ends: ${position("restarted")}`);
+        restarted.setAttribute("scrollamount", "1");
+        restarted.setAttribute("scrolldelay", "1000");
+        restarted.start();
+        await wait(100);
+        println(`start() after the loops ran leaves it where it ended: ${position("restarted")}`);
+        const scrollOnce = document.getElementById("scroll-once");
+        scrollOnce.setAttribute("scrollamount", "1");
+        scrollOnce.setAttribute("scrolldelay", "1000");
+        scrollOnce.loop = 2;
+        scrollOnce.start();
+        await wait(100);
+        println(`start() after raising loop runs it again from the start: ${Math.round(position("scroll-once"))}`);
+        const marquee = document.createElement("marquee");
+        println(`loop defaults to -1: ${marquee.loop}`);
+        marquee.loop = 0;
+        println(`setting loop to 0 is ignored: ${marquee.loop} ${marquee.hasAttribute("loop")}`);
+        marquee.loop = 3;
+        println(`setting loop to 3 sets the attribute: ${marquee.getAttribute("loop")}`);
+        done();
+    });
+</script>

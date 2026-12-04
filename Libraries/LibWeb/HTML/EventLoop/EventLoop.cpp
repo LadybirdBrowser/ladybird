@@ -1096,6 +1096,10 @@ void EventLoop::update_the_rendering()
         document->update_animations_and_send_events(relative_frame_timestamp_for(*document));
     };
 
+    // AD-HOC: Marquee elements move their contents in each rendering update, as animations do.
+    for (auto& document : docs)
+        document->run_marquee_frames(relative_frame_timestamp_for(*document));
+
     // 12. For each doc of docs, run the fullscreen steps for doc. [FULLSCREEN]
     for (auto& document : docs) {
         document->run_fullscreen_steps();

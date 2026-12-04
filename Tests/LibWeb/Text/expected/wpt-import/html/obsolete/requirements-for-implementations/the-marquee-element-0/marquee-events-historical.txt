@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Event handler IDL attributes must not be implemented
+Pass	No events must be fired, at least during the first 100 ms

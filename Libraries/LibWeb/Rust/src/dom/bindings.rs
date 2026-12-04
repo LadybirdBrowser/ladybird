@@ -182,6 +182,7 @@ pub use crate::html::input::InputException;
 use crate::html::input_state;
 use crate::html::label;
 use crate::html::legend;
+use crate::html::marquee;
 pub use crate::html::media::MediaException;
 use crate::html::option;
 pub use crate::html::option::OptionMember;
@@ -2499,6 +2500,50 @@ pub unsafe fn set_progress_member(
     // SAFETY: The node is live.
     let progress = unsafe { NodeRef::from_cell(this, &main_thread) };
     gauges::set_progress_member(&mut main_thread, progress, member, value, serialize);
+}
+
+/// The loop IDL attribute of `this`, a marquee element.
+/// https://html.spec.whatwg.org/multipage/obsolete.html#dom-marquee-loop
+///
+/// # Safety
+///
+/// The node must be a live marquee element, and the call must be made on the main thread.
+pub unsafe fn marquee_loop(this: &NodeCell) -> i32 {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let marquee = unsafe { NodeRef::from_cell(this, &main_thread) };
+    marquee::loop_count(&main_thread, marquee)
+}
+
+/// Sets the loop IDL attribute of `this`, a marquee element, to `value`.
+///
+/// # Safety
+///
+/// The node must be a live marquee element, and the call must be made on the main thread.
+pub unsafe fn set_marquee_loop(this: &NodeCell, value: i32) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let marquee = unsafe { NodeRef::from_cell(this, &main_thread) };
+    marquee::set_loop(&mut main_thread, marquee, value);
+}
+
+/// Turns `this`, a marquee element, on, where `start` is true, or off.
+///
+/// # Safety
+///
+/// The node must be a live marquee element, and the call must be made on the main thread.
+pub unsafe fn turn_marquee_on_or_off(this: &NodeCell, start: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let marquee = unsafe { NodeRef::from_cell(this, &main_thread) };
+    if start {
+        marquee::start(&mut main_thread, marquee);
+    } else {
+        marquee::stop(&mut main_thread, marquee);
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#api-for-a-and-area-elements

@@ -1023,6 +1023,12 @@ public:
 
     u32 increment_video_frame_request_callback_identifier() { return ++m_video_frame_request_callback_identifier; }
     void run_the_video_frame_request_callbacks(double now);
+
+    // Has the next rendering update of the document take frame `generation` of the animation of `marquee`.
+    void schedule_marquee_frame(GC::Ref<Element> marquee, u64 generation);
+    void cancel_marquee_frame(Element const& marquee);
+    bool has_pending_marquee_frames() const { return !m_pending_marquee_frames.is_empty(); }
+    void run_marquee_frames(double now);
     void release_video_frames_held_for_callbacks();
 
     void evaluate_media_queries_and_report_changes();
@@ -2033,6 +2039,12 @@ private:
 
     // https://wicg.github.io/video-rvfc/#video-frame-request-callback-identifier
     u32 m_video_frame_request_callback_identifier { 0 };
+
+    struct PendingMarqueeFrame {
+        GC::Ref<Element> marquee;
+        u64 generation { 0 };
+    };
+    Vector<PendingMarqueeFrame> m_pending_marquee_frames;
     bool m_active_parser_was_aborted { false };
 
     bool m_has_been_destroyed { false };

@@ -628,6 +628,8 @@ pub struct ElementStepHooks {
     pub bounding_client_rect_contains: unsafe extern "C" fn(element: RawNodeRef, x: f64, y: f64) -> bool,
     /// See [`details_step`].
     pub details_step: unsafe extern "C" fn(details: RawNodeRef, step: DetailsStep, flag: bool) -> RawNullableNodeRef,
+    /// See [`marquee_step`].
+    pub marquee_step: unsafe extern "C" fn(marquee: RawNodeRef, step: MarqueeStep, value: f64, generation: u64) -> f64,
     /// See [`queue_toggle_event_task`].
     pub queue_toggle_event_task: unsafe extern "C" fn(
         element: RawNodeRef,
@@ -1719,6 +1721,51 @@ pub(crate) fn details_step(
 ) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.details_step)(details, step, flag) }.into()
+}
+
+/// A step that C++ takes for a marquee element, whose internal shadow tree C++ builds, measures and moves, see
+/// [`marquee_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarqueeStep {
+    /// Gives the element its internal shadow tree, which it does not have yet: a container that fills its content box,
+    /// holding the mover, which holds a slot for its children.
+    CreateShadowTree,
+    /// Answers the width of the container, in CSS pixels, after updating the layout.
+    ContainerWidth,
+    /// Answers the height of the container, in CSS pixels, after updating the layout.
+    ContainerHeight,
+    /// Answers the width of the mover, in CSS pixels, after updating the layout.
+    MoverWidth,
+    /// Answers the height of the mover, in CSS pixels, after updating the layout.
+    MoverHeight,
+    /// Moves the mover horizontally to the value, in CSS pixels from the start of the container.
+    MoveHorizontally,
+    /// Moves the mover vertically to the value, in CSS pixels from the top of the container.
+    MoveVertically,
+    /// Puts the mover back where its contents lay it out.
+    ResetPosition,
+    /// Has the next rendering update of the document of the element run the next frame of its animation, with the
+    /// generation.
+    ScheduleFrame,
+    /// Drops the frame of the animation of the element that the next rendering update of its document would run.
+    CancelFrame,
+}
+
+/// Runs `step` for `marquee`, a marquee element, with `value` and `generation`, and answers what the step answers, or
+/// zero.
+///
+/// Allocates. Runs no script.
+#[inline]
+pub(crate) fn marquee_step(
+    main_thread: &mut MainThread<'_>,
+    marquee: NodeRef,
+    step: MarqueeStep,
+    value: f64,
+    generation: u64,
+) -> f64 {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe { (hooks(main_thread).element_steps.marquee_step)(marquee, step, value, generation) }
 }
 
 /// A step that C++ takes for the top layer algorithms in Rust, see [`top_layer_step`].
