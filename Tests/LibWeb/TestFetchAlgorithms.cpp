@@ -3016,7 +3016,7 @@ public:
             request.on_file_request_finish(file.release_error());
             return;
         }
-        request.on_file_request_finish(file.value()->leak_fd());
+        request.on_file_request_finish(file.value()->leak_handle());
     }
 
     virtual void page_did_start_network_request(u64 request_id, URL::URL const& url, ByteString const& method, Vector<HTTP::Header> const& request_headers, ReadonlyBytes request_body, Optional<String> initiator_type, String const& referrer_policy, bool is_navigation_request, Web::Fetch::Infrastructure::Request::Priority priority) override
