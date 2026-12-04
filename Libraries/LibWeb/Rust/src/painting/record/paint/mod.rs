@@ -193,6 +193,7 @@ fn paint_box_phase<O: Observer>(recorder: &mut PaintRecorder<'_, O>, paintable: 
         | NodeKind::SVGGraphicsBox
         | NodeKind::SVGMaskBox
         | NodeKind::SVGClipBox
+        | NodeKind::SVGMarkerBox
         | NodeKind::SVGPatternBox => paint_base(recorder, paintable, phase),
         NodeKind::SVGGeometryBox | NodeKind::SVGTextBox | NodeKind::SVGTextPathBox => {
             svg::paint_path(recorder, paintable, phase);

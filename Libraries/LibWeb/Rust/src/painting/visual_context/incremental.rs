@@ -54,7 +54,7 @@ fn incremental_tree_requires_fresh_build(tree: &VisualContextTree, delta: &Visua
 enum SvgResourceUser {
     /// The box that references the resource, whose nodes are made from the content of a mask or a clip path.
     Box(NodeSlotId),
-    /// No node is made from the content of a pattern.
+    /// No node is made from the content of a pattern or marker.
     NoNode,
     Unknown,
 }
@@ -80,10 +80,10 @@ impl SvgResourceUsers {
                 known_user = Some(user);
                 break;
             }
-            if matches!(
-                layout_arena.node_kind_if_live(current),
-                Some(NodeKind::SVGMaskBox | NodeKind::SVGClipBox | NodeKind::SVGPatternBox)
-            ) {
+            if layout_arena
+                .node_kind_if_live(current)
+                .is_some_and(crate::layout::node_facts::kind_is_svg_resource_box)
+            {
                 outermost_resource = Some(current);
             }
             node = layout_arena.node_parent_if_live(current);
@@ -113,7 +113,10 @@ impl SvgResourceUsers {
     }
 
     fn user_of(layout_arena: &impl PaintableRowsRead, resource: NodeSlotId) -> SvgResourceUser {
-        if layout_arena.node_kind_if_live(resource) == Some(NodeKind::SVGPatternBox) {
+        if matches!(
+            layout_arena.node_kind_if_live(resource),
+            Some(NodeKind::SVGPatternBox | NodeKind::SVGMarkerBox)
+        ) {
             return SvgResourceUser::NoNode;
         }
         let mut ancestor = layout_arena.node_parent_if_live(resource);

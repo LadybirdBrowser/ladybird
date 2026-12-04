@@ -202,6 +202,11 @@ public:
 
     bool is_svg_element() const { return fast_is<SVG::SVGElement>(); }
     bool is_svg_graphics_element() const { return fast_is<SVG::SVGGraphicsElement>(); }
+    bool is_svg_marker_element() const { return fast_is<SVG::SVGMarkerElement>(); }
+    bool is_svg_line_element() const { return fast_is<SVG::SVGLineElement>(); }
+    bool is_svg_polyline_element() const { return fast_is<SVG::SVGPolylineElement>(); }
+    bool is_svg_polygon_element() const { return fast_is<SVG::SVGPolygonElement>(); }
+    bool is_svg_path_element() const { return fast_is<SVG::SVGPathElement>(); }
     bool is_svg_mask_element() const { return fast_is<SVG::SVGMaskElement>(); }
     bool is_svg_script_element() const { return fast_is<SVG::SVGScriptElement>(); }
     bool is_svg_style_element() const { return fast_is<SVG::SVGStyleElement>(); }

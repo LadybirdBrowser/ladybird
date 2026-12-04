@@ -48,6 +48,7 @@ struct SVGElement::RareData final : DOM::Element::RareData {
         visitor.visit(corresponding_element);
     }
 
+    Array<Utf16FlyString, 3> referenced_marker_ids;
     GC::Ptr<SVGElement> corresponding_element;
 
     // https://svgwg.org/svg2-draft/struct.html#TermElementInstance
@@ -177,6 +178,9 @@ static ReadonlySpan<NamedPropertyID> attribute_style_properties()
         NamedPropertyID(CSS::PropertyID::Height, { SVG::TagNames::foreignObject, SVG::TagNames::image, SVG::TagNames::rect, SVG::TagNames::svg, SVG::TagNames::symbol, SVG::TagNames::use }),
         NamedPropertyID(CSS::PropertyID::ImageRendering),
         NamedPropertyID(CSS::PropertyID::LetterSpacing),
+        NamedPropertyID(CSS::PropertyID::MarkerEnd),
+        NamedPropertyID(CSS::PropertyID::MarkerMid),
+        NamedPropertyID(CSS::PropertyID::MarkerStart),
         NamedPropertyID(CSS::PropertyID::Mask),
         NamedPropertyID(CSS::PropertyID::MaskType),
         NamedPropertyID(CSS::PropertyID::Opacity),
@@ -482,18 +486,35 @@ void SVGElement::attribute_changed(Utf16FlyString const& local_name, Optional<Ut
     }
 }
 
-bool SVGElement::describes_svg_paint_resource() const
+void SVGElement::note_svg_paint_resource_description_may_have_changed()
 {
+    bool describes_paint_resource = false;
     for (auto const* element = this; element; element = as_if<SVGElement>(element->parent_element().ptr())) {
         if (is<SVGGradientElement>(*element) || is<SVGPatternElement>(*element) || is<SVGFilterElement>(*element))
-            return true;
+            describes_paint_resource = true;
+
+        // Each marker referrer has its own instance of the contents. Rebuild those subtrees when the contents change.
+        if (element->is_svg_marker_element())
+            document().svg_marker_content_changed({}, *element);
     }
-    return false;
+    if (describes_paint_resource)
+        document().note_svg_paint_resources_changed();
+}
+
+void SVGElement::set_referenced_marker_ids(Array<Utf16FlyString, 3> const& ids)
+{
+    if (!rare_data() && ids == Array<Utf16FlyString, 3> {})
+        return;
+    auto& previous = static_cast<RareData&>(ensure_rare_data()).referenced_marker_ids;
+    if (ids != previous) {
+        document().update_svg_marker_references({}, *this, previous, ids);
+        previous = ids;
+    }
 }
 
 bool SVGElement::is_resource_element() const
 {
-    return is_svg_gradient_element() || is_svg_pattern_element() || is_svg_clip_path_element() || is_svg_mask_element() || is_svg_filter_element();
+    return is_svg_marker_element() || is_svg_gradient_element() || is_svg_pattern_element() || is_svg_clip_path_element() || is_svg_mask_element() || is_svg_filter_element();
 }
 
 bool SVGElement::is_referenceable_in_display_none_subtree() const
@@ -507,18 +528,12 @@ bool SVGElement::is_referenceable_in_display_none_subtree() const
     return false;
 }
 
-void SVGElement::note_svg_paint_resource_description_may_have_changed()
-{
-    if (describes_svg_paint_resource())
-        document().note_svg_paint_resources_changed();
-}
-
 void SVGElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancestor)
 {
     Base::moved_from(is_subtree_root, old_ancestor);
-    auto const* old_svg_ancestor = as_if<SVGElement>(old_ancestor.ptr());
-    if (describes_svg_paint_resource() || (old_svg_ancestor && old_svg_ancestor->describes_svg_paint_resource()))
-        document().note_svg_paint_resources_changed();
+    note_svg_paint_resource_description_may_have_changed();
+    if (auto* old_svg_ancestor = as_if<SVGElement>(old_ancestor.ptr()))
+        old_svg_ancestor->note_svg_paint_resource_description_may_have_changed();
 }
 
 void SVGElement::adopted_from(DOM::Document& old_document)
@@ -598,6 +613,7 @@ void SVGElement::invalidate_element_instances(ElementInstancesToInvalidate eleme
 void SVGElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root)
 {
     Base::removed_from(is_subtree_root, old_ancestor, old_root);
+    set_referenced_marker_ids({});
     note_svg_paint_resource_description_may_have_changed();
 
     auto is_use_element_shadow_root = [](Node& node) {
@@ -652,6 +668,11 @@ void SVGElement::mark_resource_box_referencing_elements_for_layout_tree_update()
 
 void SVGElement::mark_resource_box_referencing_elements_for_content_change()
 {
+    if (is_svg_marker_element()) {
+        document().svg_marker_content_changed({}, *this);
+        return;
+    }
+
     m_resource_box_referencing_elements.remove_all_matching([](auto& weak_element) { return !weak_element; });
     for (auto& weak_referencing_element : m_resource_box_referencing_elements)
         weak_referencing_element->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::SVGResourceContentChange);

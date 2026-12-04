@@ -1,0 +1,12 @@
+<!doctype html>
+<link rel="match" href="../../expected/svg/marker-fixed-orient-ref.html" />
+<svg width="100" height="50">
+    <marker id="clockwise" markerWidth="10" markerHeight="4" refX="2" refY="1" orient="90">
+        <rect width="20" height="8" />
+    </marker>
+    <marker id="counterclockwise" markerWidth="10" markerHeight="4" refX="2" refY="1" orient="-100grad">
+        <rect width="20" height="8" />
+    </marker>
+    <line x2="20" y2="20" marker-end="url(#clockwise)" />
+    <line x2="60" y2="20" marker-end="url(#counterclockwise)" />
+</svg>

@@ -1,0 +1,16 @@
+<!doctype html>
+<link rel="match" href="../../expected/svg/marker-content-percentages-ref.html" />
+<svg width="200" height="100" fill="green">
+    <marker id="visible" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" overflow="visible">
+        <rect width="50%" height="50%" />
+    </marker>
+    <marker id="clipped" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10">
+        <rect width="50%" height="50%" />
+    </marker>
+    <marker id="fitted" markerUnits="userSpaceOnUse" viewBox="0 0 12 6" preserveAspectRatio="none" overflow="visible">
+        <rect width="50%" height="50%" />
+    </marker>
+    <line x2="10" y2="10" marker-end="url(#visible)" />
+    <line x2="10" y2="70" marker-end="url(#clipped)" />
+    <line x2="130" y2="10" marker-end="url(#fitted)" />
+</svg>

@@ -21,6 +21,7 @@
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
+#include <LibWeb/CSS/Units.h>
 #include <LibWeb/CSS/ValueType.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/CommitMessages.h>
@@ -44,11 +45,14 @@
 #include <LibWeb/MathML/AttributeNames.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 #include <LibWeb/Painting/ScrollSnap.h>
+#include <LibWeb/SVG/AttributeNames.h>
 #include <LibWeb/SVG/FragmentIdentifier.h>
+#include <LibWeb/SVG/SVGAngle.h>
 #include <LibWeb/SVG/SVGCircleElement.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGEllipseElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
+#include <LibWeb/SVG/SVGLength.h>
 #include <LibWeb/SVG/SVGLineElement.h>
 #include <LibWeb/SVG/SVGMaskElement.h>
 #include <LibWeb/SVG/SVGPathElement.h>
@@ -147,20 +151,29 @@ static CSS::StyleAtomID svg_style_reference_fragment_atom(DOM::Element& element,
     return element.document().style_computer().style_engine().intern_atom(*fragment);
 }
 
-// The four resources `mask`, `clip-path`, `fill` and `stroke` name. Read from the record's group payloads rather than
+// The resources an SVG graphics element's style names. Read from the record's group payloads rather than
 // through a materialized view: this runs for every SVG graphics element whose style record is replaced, and pinning a
-// record to look at four properties is most of the cost of looking at them.
-static Array<Optional<CSS::URL>, 4> svg_style_reference_urls(CSS::ComputedValuesFFI::StyleRecordGroups const* record_groups)
+// record to look at these properties is most of the cost of looking at them.
+static Array<Optional<CSS::URL>, 7> svg_style_reference_urls(DOM::Element const& element, CSS::ComputedValuesFFI::StyleRecordGroups const* record_groups)
 {
     if (!record_groups)
         return {};
     auto const& mask = CSS::style_record_group<CSS::ComputedValues::MaskValues>(record_groups);
     auto const& svg = CSS::style_record_group<CSS::ComputedValues::InheritedSVGValues>(record_groups);
+
+    // https://svgwg.org/svg2-draft/painting.html#VertexMarkerProperties
+    // AD-HOC: The spec says that markers apply to all shapes, but other browsers only support them on <line>,
+    //          <polyline>, <polygon> and <path> - match that.
+    bool const is_markable = element.is_svg_line_element() || element.is_svg_polyline_element() || element.is_svg_polygon_element() || element.is_svg_path_element();
+
     return {
         mask.mask_url_value(),
         mask.clip_path_value(),
         svg.fill_url_value(),
         svg.stroke_url_value(),
+        is_markable ? svg.marker_start_url_value() : Optional<CSS::URL> {},
+        is_markable ? svg.marker_mid_url_value() : Optional<CSS::URL> {},
+        is_markable ? svg.marker_end_url_value() : Optional<CSS::URL> {},
     };
 }
 
@@ -182,21 +195,34 @@ static Optional<CSS::URL> css_box_clip_path_url(DOM::Element const& element, Opt
     return url;
 }
 
-static Array<CSS::StyleAtomID, 4> svg_style_reference_atoms(DOM::Element& element)
+static RustFFI::FfiSvgStyleReferences svg_style_reference_atoms(DOM::Element& element)
 {
     if (!is<SVG::SVGElement>(element)) {
-        Array<CSS::StyleAtomID, 4> atoms {};
-        atoms[1] = svg_style_reference_fragment_atom(element, css_box_clip_path_url(element));
-        return atoms;
+        RustFFI::FfiSvgStyleReferences references {};
+        references.clip_path = svg_style_reference_fragment_atom(element, css_box_clip_path_url(element)).value();
+        return references;
     }
     if (!is<SVG::SVGGraphicsElement>(element))
         return {};
-    auto urls = svg_style_reference_urls(element.style_record_groups());
+    auto urls = svg_style_reference_urls(element, element.style_record_groups());
+    auto atom = [&](Utf16FlyString const& id) -> u32 {
+        return id.is_empty() ? 0 : element.document().style_computer().style_engine().intern_atom(id).value();
+    };
+    Array<Utf16FlyString, 3> marker_ids {
+        svg_style_reference_fragment(urls[4]).value_or({}),
+        svg_style_reference_fragment(urls[5]).value_or({}),
+        svg_style_reference_fragment(urls[6]).value_or({}),
+    };
+    if (element.is_connected())
+        static_cast<SVG::SVGElement&>(element).set_referenced_marker_ids(marker_ids);
     return {
-        svg_style_reference_fragment_atom(element, urls[0]),
-        svg_style_reference_fragment_atom(element, urls[1]),
-        svg_style_reference_fragment_atom(element, urls[2]),
-        svg_style_reference_fragment_atom(element, urls[3]),
+        .mask = svg_style_reference_fragment_atom(element, urls[0]).value(),
+        .clip_path = svg_style_reference_fragment_atom(element, urls[1]).value(),
+        .fill = svg_style_reference_fragment_atom(element, urls[2]).value(),
+        .stroke = svg_style_reference_fragment_atom(element, urls[3]).value(),
+        .marker_start = atom(marker_ids[0]),
+        .marker_mid = atom(marker_ids[1]),
+        .marker_end = atom(marker_ids[2]),
     };
 }
 
@@ -237,8 +263,8 @@ bool svg_style_references_differ(DOM::Element const& element, CSS::InstalledStyl
         return old_url.has_value() != new_url.has_value() || (old_url.has_value() && old_url->url() != new_url->url());
     }
 
-    auto old_urls = svg_style_reference_urls(old_groups);
-    auto new_urls = svg_style_reference_urls(new_groups);
+    auto old_urls = svg_style_reference_urls(element, old_groups);
+    auto new_urls = svg_style_reference_urls(element, new_groups);
     for (size_t i = 0; i < old_urls.size(); ++i) {
         if (old_urls[i].has_value() != new_urls[i].has_value())
             return true;
@@ -374,6 +400,28 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         view_box_aspect_ratio = SVG::SVGSVGElement::view_box_natural_aspect_ratio(*svg_element);
     }
 
+    RustFFI::FfiSvgMarkerAttributes marker {};
+    if (dom_node.is_svg_marker_element()) {
+        auto marker_length = [&](Utf16FlyString const& name, float initial) {
+            auto value = SVG::SVGLength::parse_scalar_value(dom_node.get_attribute_value(name));
+            return to_ffi_svg_length_value(value.value_or(SVG::SVGLengthValue::number(initial)));
+        };
+        marker.width = marker_length(SVG::AttributeNames::markerWidth, 3);
+        marker.height = marker_length(SVG::AttributeNames::markerHeight, 3);
+        marker.ref_x = marker_length(SVG::AttributeNames::refX, 0);
+        marker.ref_y = marker_length(SVG::AttributeNames::refY, 0);
+        marker.units = dom_node.get_attribute_value(SVG::AttributeNames::markerUnits) == "userSpaceOnUse"sv
+            ? RustFFI::FfiSvgMarkerUnits::UserSpaceOnUse
+            : RustFFI::FfiSvgMarkerUnits::StrokeWidth;
+        auto orient = dom_node.get_attribute_value(SVG::AttributeNames::orient);
+        if (orient == "auto"sv)
+            marker.orientation.tag = RustFFI::FfiSvgMarkerOrientation::Tag::Auto;
+        else if (orient == "auto-start-reverse"sv)
+            marker.orientation.tag = RustFFI::FfiSvgMarkerOrientation::Tag::AutoStartReverse;
+        else if (auto angle = SVG::SVGAngle::parse(orient); angle.has_value())
+            marker.orientation.angle.radians = static_cast<float>(CSS::ratio_between_units(angle->unit.value_or(CSS::AngleUnit::Deg), CSS::AngleUnit::Rad) * angle->factor);
+    }
+
     return {
         .is_graphics_element = is<SVG::SVGGraphicsElement>(dom_node),
         .is_use_element = is<SVG::SVGUseElement>(dom_node),
@@ -402,10 +450,7 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         .text_length = to_ffi_svg_length_value(text_length.text_length),
         .text_length_adjusts_glyphs = text_length.adjusts_glyphs,
         .reference_fragment_atom = reference_fragment.value(),
-        .mask_reference_atom = style_references[0].value(),
-        .clip_path_reference_atom = style_references[1].value(),
-        .fill_reference_atom = style_references[2].value(),
-        .stroke_reference_atom = style_references[3].value(),
+        .style_references = style_references,
         .before_clip_path_reference_atom = 0,
         .after_clip_path_reference_atom = 0,
         .text_path_start_offset = to_ffi_number_percentage(start_offset),
@@ -414,6 +459,7 @@ static RustFFI::FfiSvgAttributeFacts build_svg_attribute_facts(DOM::Element& dom
         .has_view_box_aspect_ratio = view_box_aspect_ratio.has_value(),
         .view_box_aspect_ratio_numerator = view_box_aspect_ratio.has_value() ? view_box_aspect_ratio->numerator() : 0,
         .view_box_aspect_ratio_denominator = view_box_aspect_ratio.has_value() ? view_box_aspect_ratio->denominator() : 0,
+        .marker = marker,
     };
 }
 
@@ -628,23 +674,16 @@ void publish_math_attribute_facts(DOM::Element const& element)
 }
 
 // Republished on its own when an element's style record is replaced: the presentation attributes it sits beside are
-// unchanged, and parsing all of them again for four names would make every style change on every SVG element pay for
+// unchanged, and parsing all of them again for these names would make every style change on every SVG element pay for
 // it.
 void publish_svg_style_references(DOM::Element& element)
 {
     VERIFY(element.style_node_id() != 0);
-    auto references = svg_style_reference_atoms(element);
     if (!is<SVG::SVGElement>(element)) {
         if (auto fragment = css_box_clip_path_fragment(element); fragment.has_value())
             element.document().register_css_box_clip_path_referrer(*fragment, element);
     }
-    RustFFI::render_state_set_svg_style_references(
-        element.document().layout_node_arena().host(),
-        element.style_node_id().value(),
-        references[0].value(),
-        references[1].value(),
-        references[2].value(),
-        references[3].value());
+    RustFFI::render_state_set_svg_style_references(element.document().layout_node_arena().host(), element.style_node_id().value(), svg_style_reference_atoms(element));
 }
 
 void publish_pseudo_element_clip_path_references(DOM::Element& element)

@@ -1132,6 +1132,14 @@ void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optio
                         SVG::AttributeNames::href,
                         SVG::AttributeNames::startOffset))
                     return true;
+                if (local_name.is_one_of(
+                        SVG::AttributeNames::markerWidth,
+                        SVG::AttributeNames::markerHeight,
+                        SVG::AttributeNames::markerUnits,
+                        SVG::AttributeNames::refX,
+                        SVG::AttributeNames::refY,
+                        SVG::AttributeNames::orient))
+                    return svg_element->is_svg_marker_element();
                 if (local_name.is_one_of(SVG::AttributeNames::x, SVG::AttributeNames::y))
                     return is<SVG::SVGTextPositioningElement>(*svg_element) || is<SVG::SVGMaskElement>(*svg_element);
                 if (local_name.is_one_of(SVG::AttributeNames::width, SVG::AttributeNames::height))
@@ -1641,7 +1649,7 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
         CSS::record_waiting_children_may_be_revealed(*this);
 
     if (has_flag(effects, CSS::MainEffects::SvgReferences)) {
-        // The resources an SVG graphics element's `mask`, `clip-path`, `fill` and `stroke` name are published beside its
+        // The resources named by an SVG graphics element's computed style are published beside its
         // attributes for the layout tree build to resolve, so they follow every record the element takes.
         if (Layout::element_publishes_svg_style_references(*this)) {
             Layout::publish_svg_style_references(*this);
@@ -4513,7 +4521,7 @@ void Element::replace_installed_style(Layout::BegunRead const& read, CSS::Instal
     if ((child_style_arrivals_wait() || descendant_style_arrival_pending()) && m_installed_style && !m_installed_style.display_is_none()
         && was_display_none)
         CSS::record_waiting_children_may_be_revealed(*this);
-    // The resources an SVG graphics element's `mask`, `clip-path`, `fill` and `stroke` name are published beside its
+    // The resources named by an SVG graphics element's computed style are published beside its
     // attributes for the layout tree build to resolve, so they follow every record the element takes.
     auto const style_names_svg_resources = is<SVG::SVGGraphicsElement>(*this)
         || (!is<SVG::SVGElement>(*this) && ((held_before && Layout::clip_path_is_url(held_before)) || Layout::clip_path_is_url(m_installed_style)));

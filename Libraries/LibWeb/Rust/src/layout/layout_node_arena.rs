@@ -8,6 +8,7 @@ use super::abspos_inputs::AbsposLayoutInputs;
 use super::layout_changes::{LayoutChange, queue};
 use super::rendered_text::{FfiTextSourceRange, PublishedTextSlot, RenderedTextBoundary, TextContent, TextFragments};
 use super::shell_reads::read_arena;
+use super::svg_formatting_context::FfiSvgStyleReferences;
 use super::tree_shape::{Chunk, PUBLISHED_ROWS_PER_CHUNK, ShapeWriter, ShapeWrites, TreeShape};
 use crate::cow_column::{ColumnSnapshot, CowColumn, CowVec};
 use crate::cow_map::{CowMap, CowSet};
@@ -1042,7 +1043,7 @@ pub(crate) struct StaleWalkFacts {
 }
 
 /// How many interned names one SVG element's attribute publication can name.
-const PUBLISHED_REFERENCE_ATOM_COUNT: usize = 7;
+const PUBLISHED_REFERENCE_ATOM_COUNT: usize = 10;
 
 /// The counters sets and the generated content of the elements, while a resolution of counters or generated content
 /// holds them apart from the arena.
@@ -3788,20 +3789,19 @@ impl LayoutNodeArena {
         }
     }
 
-    /// Replace only the four names a graphics element's style carries.
-    pub(crate) fn set_style_node_svg_style_references(&mut self, style_node: StyleNodeID, references: [u32; 4]) {
+    /// Replace only the resource names the element's style carries.
+    pub(crate) fn set_style_node_svg_style_references(
+        &mut self,
+        style_node: StyleNodeID,
+        references: FfiSvgStyleReferences,
+    ) {
         let published = &mut self.style_node_tables.svg_attribute_facts;
-        if references == [0; 4] && !published.contains_key(&style_node) {
+        if references == FfiSvgStyleReferences::default() && !published.contains_key(&style_node) {
             return;
         }
         let facts = published.get_or_insert_with(style_node, Default::default);
         let replaced = Self::published_reference_atoms(facts);
-        [
-            facts.mask_reference_atom,
-            facts.clip_path_reference_atom,
-            facts.fill_reference_atom,
-            facts.stroke_reference_atom,
-        ] = references;
+        facts.style_references = references;
         let retained = Self::published_reference_atoms(facts);
         self.retain_published_reference_atoms(retained, replaced);
     }
@@ -3843,17 +3843,20 @@ impl LayoutNodeArena {
             && self.with_style_store(|engine| engine.first_element_child(style_node).is_some())
     }
 
-    /// The names a publication holds a sweep retention on: the one an `href` names, the four
-    /// a graphics element's style names, and the two the styles of its `::before` and `::after` name.
+    /// The names a publication holds a sweep retention on: the one an `href` names, the ones
+    /// the element's style names, and the two the styles of its `::before` and `::after` name.
     fn published_reference_atoms(
         facts: &super::svg_formatting_context::FfiSvgAttributeFacts,
     ) -> [u32; PUBLISHED_REFERENCE_ATOM_COUNT] {
         [
             facts.reference_fragment_atom,
-            facts.mask_reference_atom,
-            facts.clip_path_reference_atom,
-            facts.fill_reference_atom,
-            facts.stroke_reference_atom,
+            facts.style_references.mask,
+            facts.style_references.clip_path,
+            facts.style_references.fill,
+            facts.style_references.stroke,
+            facts.style_references.marker_start,
+            facts.style_references.marker_mid,
+            facts.style_references.marker_end,
             facts.before_clip_path_reference_atom,
             facts.after_clip_path_reference_atom,
         ]

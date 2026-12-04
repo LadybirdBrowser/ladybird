@@ -55,6 +55,9 @@ line-height: normal
 list-style-image: none
 list-style-position: outside
 list-style-type: disc
+marker-end: none
+marker-mid: none
+marker-start: none
 math-depth: 0
 math-shift: normal
 math-style: normal

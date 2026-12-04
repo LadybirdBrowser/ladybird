@@ -1,0 +1,18 @@
+<!doctype html>
+<html class="reftest-wait">
+    <link rel="match" href="../../expected/svg/marker-orient-update-ref.html" />
+    <svg width="40" height="40">
+        <marker id="marker" markerWidth="12" markerHeight="4" orient="0">
+            <rect width="12" height="4" />
+        </marker>
+        <line x2="20" y2="20" marker-end="url(#marker)" />
+    </svg>
+    <script>
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                document.getElementById("marker").setAttribute("orient", "90");
+                document.documentElement.classList.remove("reftest-wait");
+            });
+        });
+    </script>
+</html>

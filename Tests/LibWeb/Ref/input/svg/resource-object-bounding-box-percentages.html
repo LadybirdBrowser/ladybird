@@ -1,0 +1,16 @@
+<!doctype html>
+<link rel="match" href="../../expected/svg/resource-object-bounding-box-percentages-ref.html" />
+<svg width="200" height="100" fill="green">
+    <pattern id="pattern" patternContentUnits="objectBoundingBox" width="1" height="1">
+        <rect width="0.5%" height="0.5%" />
+    </pattern>
+    <mask id="mask" maskContentUnits="objectBoundingBox">
+        <rect width="0.5%" height="0.5%" fill="white" />
+    </mask>
+    <clipPath id="clip" clipPathUnits="objectBoundingBox">
+        <rect width="0.5%" height="0.5%" />
+    </clipPath>
+    <rect width="100" height="50" fill="url(#pattern)" />
+    <rect x="100" width="100" height="50" mask="url(#mask)" />
+    <rect y="50" width="100" height="50" clip-path="url(#clip)" />
+</svg>

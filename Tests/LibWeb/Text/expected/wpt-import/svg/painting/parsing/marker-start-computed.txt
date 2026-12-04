@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Property marker-start value 'none'
+Pass	Property marker-start value 'url("https://example.com/")'
+Pass	url values are made absolute

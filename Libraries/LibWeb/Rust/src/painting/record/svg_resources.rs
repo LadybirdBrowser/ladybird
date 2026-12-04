@@ -5,6 +5,7 @@
  */
 
 use crate::css::css_pixels::CssPixelRect;
+use crate::layout::fragment_tree::SvgMarkerPlacement;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::commands::ContextRef;
@@ -40,6 +41,13 @@ pub(crate) struct SvgResourceWalk {
 
 fn affine_of_matrix(matrix: libgfx_rust::FloatMatrix4x4) -> AffineTransform {
     matrix.extract_2d_affine()
+}
+
+// Both spaces record in user units scaled by the device pixel ratio. That scale cancels out of the linear part.
+fn scale_affine_for_device_pixels(mut transform: AffineTransform, device_scale: f32) -> AffineTransform {
+    transform.values[4] *= device_scale;
+    transform.values[5] *= device_scale;
+    transform
 }
 
 fn transformed_rect_clip(transform: AffineTransform, rect: FloatRect, clip: &ClipData) -> PendingInlineClip {
@@ -201,8 +209,8 @@ impl<O: Observer> PaintRecorder<'_, O> {
             AffineTransform::identity()
         };
         let device_scale = self.inputs.device_pixels_per_css_pixel as f32;
-        content_units_transform_in_recorded_space.values[4] *= device_scale;
-        content_units_transform_in_recorded_space.values[5] *= device_scale;
+        content_units_transform_in_recorded_space =
+            scale_affine_for_device_pixels(content_units_transform_in_recorded_space, device_scale);
         let mut target_to_enclosing_space = target_to_enclosing_space;
         if self
             .source
@@ -302,6 +310,43 @@ impl<O: Observer> PaintRecorder<'_, O> {
             border::ALL_PIECE_EDGES,
             border_box_rect,
         );
+    }
+
+    // https://svgwg.org/svg2-draft/painting.html#RenderingMarkers
+    pub(crate) fn paint_svg_markers(&mut self, placements: &[SvgMarkerPlacement]) {
+        let device_scale = self.inputs.device_pixels_per_css_pixel as f32;
+        for placement in placements {
+            let marker = placement.marker;
+
+            // https://drafts.csswg.org/css-transforms-1/#transform-function-lists
+            // NB: With markerUnits="strokeWidth", a zero stroke-width makes the placement transform non-invertible.
+            if crate::painting::paintable_geometry::absolute_rect(self.source, marker).is_empty()
+                || placement.viewport_to_host.determinant() == 0.0
+            {
+                continue;
+            }
+
+            let mut viewport_to_recorded_space =
+                scale_affine_for_device_pixels(placement.viewport_to_host, device_scale);
+            if let Some(enclosing) = self.recorder.ambient_inline_transform() {
+                viewport_to_recorded_space = multiply_affine(enclosing, viewport_to_recorded_space);
+            }
+
+            let consumer_clip = crate::painting::visual_context::node_values::overflow_clip_rect(self.source, marker)
+                .map(|rect| {
+                    // The walk maps the consumer clip from outside the enclosing groups into each group's space.
+                    let mut viewport_to_clip_space = viewport_to_recorded_space;
+                    if let Some(group_transform) = self.recorder.enclosing_group_transform() {
+                        viewport_to_clip_space = multiply_affine(group_transform, viewport_to_clip_space);
+                    }
+                    viewport_to_clip_space.map_rect(self.converter.enclosing_device_rect(rect).to_float())
+                })
+                .or_else(|| self.svg_resource_walk.map(|walk| walk.consumer_clip_rect))
+                .unwrap_or_else(crate::painting::display_list::placement::extent_limit_rect);
+
+            // The placement supplies the root transform. Paint the marker as ordinary SVG content.
+            self.walk_svg_resource(marker, viewport_to_recorded_space, false, false, consumer_clip);
+        }
     }
 
     pub(crate) fn walk_svg_resource(

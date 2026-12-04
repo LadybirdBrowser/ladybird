@@ -12,7 +12,7 @@ use crate::css::style::RecordDemand;
 use crate::css::style::RetainedState;
 use crate::css::style::bridge::{
     ElementBoxKind, FfiDemandedPseudoElement, FfiPseudoElementRecordDemand, answer_record_demand,
-    element_adjustment_fact,
+    element_adjustment_fact, element_construction_fact,
 };
 use crate::css::style::index::StyleAtomID;
 use crate::css::style::layout_style::{AnonymousStyleKind, AnonymousStyleOverrides, DerivedStyleRecord, LayoutStyle};
@@ -87,12 +87,19 @@ pub enum ElementLayoutKind {
     SvgMask,
     SvgClipPath,
     SvgPattern,
+    SvgMarker,
     Normal,
 }
 
 /// The display the box of `kind`, with construction flags `flags`, uses for `display`, the computed display of its
 /// element or pseudo-element.
 pub(crate) fn used_display_of_box(kind: NodeKind, flags: u32, display: FfiDisplay) -> FfiDisplay {
+    // https://svgwg.org/svg2-draft/painting.html#RenderingMarkers
+    // ‘marker’ elements are available for referencing even when the display property on the ‘marker’ element or any of
+    // its ancestors is set to none.
+    if kind == NodeKind::SVGMarkerBox {
+        return FfiDisplay::inline();
+    }
     use crate::css::css_enums::{display_inside, display_outside};
     let flow = |outside| FfiDisplay::outside_and_inside(outside, display_inside::FLOW, false);
     // https://drafts.csswg.org/css-content-3/#content-property
@@ -235,14 +242,17 @@ pub(crate) fn node_kind_for_element_box_kind(
 pub(crate) fn element_layout_kind(
     has_content_replacement: bool,
     element_type_facts: u32,
-    layout_svg_mask_or_clip_path: bool,
+    construction_facts: u32,
+    layout_svg_resource_with_forced_root: bool,
     layout_svg_pattern: bool,
 ) -> ElementLayoutKind {
     let has = |fact: u32| element_type_facts & fact != 0;
     if has_content_replacement {
         ElementLayoutKind::ContentReplacement
-    } else if layout_svg_mask_or_clip_path {
-        if has(element_adjustment_fact::IS_SVG_MASK_ELEMENT) {
+    } else if layout_svg_resource_with_forced_root {
+        if construction_facts & element_construction_fact::IS_SVG_MARKER_ELEMENT != 0 {
+            ElementLayoutKind::SvgMarker
+        } else if has(element_adjustment_fact::IS_SVG_MASK_ELEMENT) {
             ElementLayoutKind::SvgMask
         } else {
             assert!(has(element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT));
@@ -267,7 +277,7 @@ pub(crate) fn display_contents_text_needs_style_wrapper(
 
 /// Whether an SVG resource box survives the clearing of a DOM subtree.
 ///
-/// SVGPatternBox, SVGMaskBox and SVGClipBox are created on behalf of a referencing element and
+/// SVGMarkerBox, SVGPatternBox, SVGMaskBox and SVGClipBox are created on behalf of a referencing element and
 /// attached to that element's layout subtree, so they survive cleanup of their DOM ancestor unless
 /// their layout attachment is inside the subtree being cleared too. The ancestors are arena rows,
 /// and the style mirror answers whether each one's node lies in the cleared subtree. An anonymous
@@ -2050,7 +2060,7 @@ fn fixup_tables_in_child_lists(
 
 #[cfg(test)]
 mod tests {
-    use crate::css::style::bridge::element_adjustment_fact;
+    use crate::css::style::bridge::{element_adjustment_fact, element_construction_fact};
     use crate::layout::node_data::NodeSlotId;
     use crate::layout::tree_builder::{
         ComputedContentType, ElementLayoutKind, FfiCodePointCategoryFacts, FfiPseudoElement, PseudoElementDecision,
@@ -2330,18 +2340,25 @@ mod tests {
 
     #[test]
     fn specialized_element_layout_kinds() {
-        assert_eq!(element_layout_kind(false, 0, false, false), ElementLayoutKind::Normal);
         assert_eq!(
-            element_layout_kind(true, 0, false, false),
+            element_layout_kind(false, 0, 0, false, false),
+            ElementLayoutKind::Normal
+        );
+        assert_eq!(
+            element_layout_kind(true, 0, 0, false, false),
             ElementLayoutKind::ContentReplacement
         );
         assert_eq!(
-            element_layout_kind(false, element_adjustment_fact::IS_SVG_MASK_ELEMENT, true, false),
+            element_layout_kind(false, element_adjustment_fact::IS_SVG_MASK_ELEMENT, 0, true, false),
             ElementLayoutKind::SvgMask
         );
         assert_eq!(
-            element_layout_kind(false, element_adjustment_fact::IS_SVG_PATTERN_ELEMENT, false, true),
+            element_layout_kind(false, element_adjustment_fact::IS_SVG_PATTERN_ELEMENT, 0, false, true),
             ElementLayoutKind::SvgPattern
+        );
+        assert_eq!(
+            element_layout_kind(false, 0, element_construction_fact::IS_SVG_MARKER_ELEMENT, true, false),
+            ElementLayoutKind::SvgMarker
         );
     }
 

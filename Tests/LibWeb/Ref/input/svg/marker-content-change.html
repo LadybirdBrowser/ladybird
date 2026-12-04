@@ -1,0 +1,19 @@
+<!doctype html>
+<html class="reftest-wait">
+    <link rel="match" href="../../expected/svg/marker-content-change-ref.html" />
+    <svg width="80" height="50">
+        <marker id="m" markerWidth="10" markerHeight="8"><rect id="box" width="5" height="8" /></marker>
+        <g marker-end="url(#m)">
+            <line id="source" x2="10" y2="10" />
+            <use href="#source" x="40" y="10" />
+        </g>
+    </svg>
+    <script>
+        requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+                box.setAttribute("width", "10");
+                document.documentElement.classList.remove("reftest-wait");
+            })
+        );
+    </script>
+</html>

@@ -1,0 +1,15 @@
+<!doctype html>
+<link rel="match" href="../../expected/svg/marker-poly-orient-ref.html" />
+<svg width="120" height="80">
+    <marker id="arrow" markerWidth="10" markerHeight="6" refX="10" refY="3" orient="auto">
+        <path d="M0 0 L10 3 L0 6 Z" />
+    </marker>
+    <polyline
+        points="10,30 30,30 30,30 30,50"
+        fill="none"
+        stroke="black"
+        marker-mid="url(#arrow)"
+        marker-end="url(#arrow)"
+    />
+    <polygon points="80,20 60,40 80,60 100,40" fill="none" stroke="black" marker-end="url(#arrow)" />
+</svg>

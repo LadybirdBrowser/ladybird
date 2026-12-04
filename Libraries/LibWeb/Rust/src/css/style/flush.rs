@@ -47,18 +47,23 @@ impl RetainedState {
     }
 
     pub(super) fn is_referenceable_in_display_none_subtree(&self, node: StyleNodeID) -> bool {
-        use bridge::element_adjustment_fact::IS_SVG_ELEMENT;
         use bridge::element_construction_fact::{IS_SVG_GEOMETRY_ELEMENT, IS_SVG_RESOURCE_ELEMENT};
         if self.projection.construction_facts(node) & IS_SVG_GEOMETRY_ELEMENT != 0
             && self.projection.facts(node).is_some_and(|facts| !facts.id().is_none())
         {
             return true;
         }
+        self.is_in_svg_resource(node, IS_SVG_RESOURCE_ELEMENT)
+    }
+
+    /// Whether the element or an SVG ancestor is a resource of the requested kind.
+    pub(super) fn is_in_svg_resource(&self, node: StyleNodeID, resource_kind: u32) -> bool {
+        use bridge::element_adjustment_fact::IS_SVG_ELEMENT;
         let mut current = Some(node);
         while let Some(element) = current
             && self.projection.adjustment_facts(element) & IS_SVG_ELEMENT != 0
         {
-            if self.projection.construction_facts(element) & IS_SVG_RESOURCE_ELEMENT != 0 {
+            if self.projection.construction_facts(element) & resource_kind != 0 {
                 return true;
             }
             current = self

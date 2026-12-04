@@ -129,6 +129,7 @@ StringView Node::class_name() const
         LAYOUT_NODE_KIND_NAME_CASE(SVGGeometryBox)
         LAYOUT_NODE_KIND_NAME_CASE(SVGGraphicsBox)
         LAYOUT_NODE_KIND_NAME_CASE(SVGImageBox)
+        LAYOUT_NODE_KIND_NAME_CASE(SVGMarkerBox)
         LAYOUT_NODE_KIND_NAME_CASE(SVGMaskBox)
         LAYOUT_NODE_KIND_NAME_CASE(SVGPatternBox)
         LAYOUT_NODE_KIND_NAME_CASE(SVGSVGBox)

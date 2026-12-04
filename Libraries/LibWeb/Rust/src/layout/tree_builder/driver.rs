@@ -219,8 +219,9 @@ fn marked_children_of_window_candidates(
     marked_children
 }
 
-/// Whether `node` is in the content of an SVG mask, clip path or pattern, or is one.
+/// Whether `node` is in the content of an SVG mask, clip path, pattern or marker, or is one.
 fn lies_in_svg_resource(arena: &LayoutNodeArena, node: StyleNodeID) -> bool {
+    use crate::css::style::bridge::element_construction_fact::IS_SVG_MARKER_ELEMENT;
     use element_adjustment_fact::{
         IS_SVG_CLIP_PATH_ELEMENT, IS_SVG_ELEMENT, IS_SVG_MASK_ELEMENT, IS_SVG_PATTERN_ELEMENT,
     };
@@ -235,7 +236,9 @@ fn lies_in_svg_resource(arena: &LayoutNodeArena, node: StyleNodeID) -> bool {
             if facts & IS_SVG_ELEMENT == 0 {
                 return false;
             }
-            if facts & (IS_SVG_MASK_ELEMENT | IS_SVG_CLIP_PATH_ELEMENT | IS_SVG_PATTERN_ELEMENT) != 0 {
+            if facts & (IS_SVG_MASK_ELEMENT | IS_SVG_CLIP_PATH_ELEMENT | IS_SVG_PATTERN_ELEMENT) != 0
+                || engine.element_construction_facts(element) & IS_SVG_MARKER_ELEMENT != 0
+            {
                 return true;
             }
             current = engine.parent_element_or_host(element);

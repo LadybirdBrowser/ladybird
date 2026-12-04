@@ -1,0 +1,6 @@
+Inherited marker references: a
+Marker viewport: 7 × 11
+Retargeting marker-mid: a,b
+An earlier non-marker takes the ID: a
+Removing the earlier element restores the marker: a,b
+Renaming the referenced marker: a

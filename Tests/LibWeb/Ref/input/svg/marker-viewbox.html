@@ -1,0 +1,29 @@
+<!doctype html>
+<link rel="match" href="../../expected/svg/marker-viewbox-ref.html" />
+<svg width="160" height="80">
+    <marker
+        id="mark"
+        viewBox="10 0 10 20"
+        preserveAspectRatio="xMaxYMid meet"
+        markerWidth="40"
+        markerHeight="40"
+        refX="15"
+        refY="25%"
+    >
+        <rect width="40" height="50" />
+        <rect x="10" y="0" width="4" height="3" fill="green" />
+    </marker>
+    <line x2="80" y2="40" marker-end="url(#mark)" />
+    <marker
+        id="fractional"
+        viewBox="0 0 0.1 0.2"
+        markerWidth="40"
+        markerHeight="80"
+        markerUnits="userSpaceOnUse"
+        refX="25%"
+        refY="25%"
+    >
+        <rect width="1" height="1" fill="green" />
+    </marker>
+    <line x2="125" y2="20" marker-end="url(#fractional)" />
+</svg>

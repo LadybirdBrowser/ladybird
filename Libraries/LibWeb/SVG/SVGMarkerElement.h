@@ -31,6 +31,8 @@ public:
 
     virtual ~SVGMarkerElement() override = default;
 
+    virtual SVGFitToViewBox const* fit_to_view_box() const override { return this; }
+
     // https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__refX
     REFLECT_ANIMATED_LENGTH_ATTRIBUTE_WITH_GETTER(refX, ref_x, Horizontal, SVGLengthValue::number(0));
 

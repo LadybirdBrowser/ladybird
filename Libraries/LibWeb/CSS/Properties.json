@@ -3839,6 +3839,53 @@
     ],
     "needs-layout-for-getcomputedstyle": true
   },
+  "marker": {
+    "initial": "none",
+    "longhands": [
+      "marker-start",
+      "marker-mid",
+      "marker-end"
+    ]
+  },
+  "marker-end": {
+    "style-group": "InheritedSVGValues",
+    "animation-type": "discrete",
+    "inherited": true,
+    "initial": "none",
+    "requires-computation": "cascaded-value",
+    "valid-identifiers": [
+      "none"
+    ],
+    "valid-types": [
+      "url"
+    ]
+  },
+  "marker-mid": {
+    "style-group": "InheritedSVGValues",
+    "animation-type": "discrete",
+    "inherited": true,
+    "initial": "none",
+    "requires-computation": "cascaded-value",
+    "valid-identifiers": [
+      "none"
+    ],
+    "valid-types": [
+      "url"
+    ]
+  },
+  "marker-start": {
+    "style-group": "InheritedSVGValues",
+    "animation-type": "discrete",
+    "inherited": true,
+    "initial": "none",
+    "requires-computation": "cascaded-value",
+    "valid-identifiers": [
+      "none"
+    ],
+    "valid-types": [
+      "url"
+    ]
+  },
   "mask": {
     "affects-layout": false,
     "initial": "none",

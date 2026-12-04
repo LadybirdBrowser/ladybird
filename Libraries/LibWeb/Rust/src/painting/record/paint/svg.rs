@@ -733,8 +733,8 @@ fn paint_path_parts<O: Observer>(
                         });
                     }
                 }
-                // FIXME: Implement marker painting
-                _ => {}
+                paint_order::MARKERS => recorder.paint_svg_markers(&computed_path.marker_placements),
+                _ => unreachable!("the three paint-order operations are fill, stroke and markers"),
             }
         }
     }
