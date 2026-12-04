@@ -26,8 +26,6 @@ public:
         Whitespace,
     };
 
-    [[nodiscard]] static GC::Ref<SVGStringList> create(SVGElement&, Utf16FlyString const& reflected_attribute, Separator);
-
     static Vector<Utf16String> parse(Utf16String const&, Separator);
 
     // https://svgwg.org/svg2-draft/types.html#TermSynchronizeList

@@ -48,8 +48,13 @@ public:
     GC::Ptr<DOM::Element> resolve_url_to_element(CSS::URL const& url) const;
 
     // https://svgwg.org/svg2-draft/types.html#InterfaceSVGTests
-    GC::Ref<SVGStringList> required_extensions_for_bindings();
-    GC::Ref<SVGStringList> system_language_for_bindings();
+    // The lists of SVGTests that reflect the requiredExtensions and systemLanguage content attributes, as
+    // svg_graphics_element.rs numbers them.
+    enum class TestsList : u8 {
+        RequiredExtensions,
+        SystemLanguage,
+    };
+    GC::Ptr<SVGStringList> tests_list(TestsList, GC::Ptr<SVGStringList> list_to_keep);
 
     // https://svgwg.org/svg2-draft/struct.html#ConditionalProcessing
     bool conditional_processing_attributes_evaluate_to_true() const;
