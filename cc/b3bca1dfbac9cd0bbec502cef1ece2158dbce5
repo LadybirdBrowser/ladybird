@@ -1,0 +1,11 @@
+Ladybird now takes the current time directly, rather than through a
+call to %Date.now%, when Intl.DateTimeFormat formats an undefined date.
+V8 does the same, with JSDate::CurrentTimeValue() in
+js-date-time-format.cc; so does WebKit, with dateNowImpl() in
+IntlDateTimeFormatPrototype.cpp; and so does Gecko, with DateNow() in
+DateTimeFormat.cpp. And Ladybird’s localeCompare() now propagates an
+exception from making its cached default collator, as each engine’s
+does: WebKit’s m_defaultCollator initializer returns early through
+RETURN_IF_EXCEPTION, V8’s Intl::StringLocaleCompare() returns an empty
+result when New<JSCollator>() fails, and Gecko’s localeCompare returns
+false when GetOrCreateCollator() fails.
