@@ -31,6 +31,7 @@ use crate::web_assembly::exported_function::{
 use crate::web_assembly::global::Global;
 use crate::web_assembly::memory::Memory;
 use crate::web_assembly::module::Module;
+use crate::web_assembly::promise_integration::{create_a_suspending_function, wrapped_function_of_suspending};
 use crate::web_assembly::table::Table;
 use crate::web_assembly::tag::Tag;
 use crate::web_assembly::values::to_webassembly_value;
@@ -247,32 +248,49 @@ pub(crate) fn read_the_imports(
         match &import.description {
             // 6.5. If externtype is of the form func functype,
             ImportDescription::Function(type_index) => {
-                // 6.5.1. If IsCallable(v) is false, throw a LinkError exception.
-                if !v.is_function() {
+                // NB: The steps of this branch are those of the JavaScript Promise Integration proposal,
+                //     https://webassembly.github.io/js-promise-integration/js-api/#read-the-imports
+                // 6.5.1. If IsCallable(v) is true,
+                let function = if v.is_function() {
+                    // 6.5.1.1. If v has a [[FunctionAddress]] internal slot, and therefore is an Exported Function,
+                    //     6.5.1.1.1. Let funcaddr be the value of v's [[FunctionAddress]] internal slot.
+                    // 6.5.1.2. Otherwise,
+                    //     6.5.1.2.1. Create a host function from v and functype, and let funcaddr be the result.
+                    exported_function_address(v.as_object()).unwrap_or_else(|| {
+                        create_host_function(
+                            vm,
+                            v.as_function(),
+                            function_type_in_store(vm, module, *type_index),
+                            imported_function_count,
+                        )
+                    })
+                }
+                // 6.5.2. Otherwise, if v has a [[WrappedFunction]] internal slot,
+                else if let Some(wrapped_function) = wrapped_function_of_suspending(v) {
+                    // 6.5.2.1. Let func be the value of v's [[WrappedFunction]] internal slot.
+                    // 6.5.2.2. Assert: IsCallable(func) is true.
+                    // 6.5.2.3. Create a suspending function from func and functype, and let funcaddr be the result.
+                    create_a_suspending_function(
+                        vm,
+                        wrapped_function,
+                        function_type_in_store(vm, module, *type_index),
+                        imported_function_count,
+                    )
+                }
+                // 6.5.3. Otherwise, throw a LinkError exception.
+                else {
                     let message = ErrorType::IsNotAEvaluatedFrom.message(&[
                         &v.to_utf16_string_without_side_effects(),
                         &"function",
                         &format!("[wasm import object][\"{}\"]", import.name),
                     ]);
                     return link_error(vm, &String::from_utf16_lossy(&message.to_utf16()));
-                }
+                };
 
-                // 6.5.2. If v has a [[FunctionAddress]] internal slot, and therefore is an Exported Function,
-                //     6.5.2.1. Let funcaddr be the value of v's [[FunctionAddress]] internal slot.
-                // 6.5.3. Otherwise,
-                //     6.5.3.1. Create a host function from v and functype, and let funcaddr be the result.
-                //     6.5.3.2. Let index be the number of external functions in imports. This value index is known as the index of the host function funcaddr.
-                let function = exported_function_address(v.as_object()).unwrap_or_else(|| {
-                    create_host_function(
-                        vm,
-                        v.as_function(),
-                        function_type_in_store(vm, module, *type_index),
-                        imported_function_count,
-                    )
-                });
-
-                // 6.5.4. Let externfunc be the external value func funcaddr.
-                // 6.5.5. Append externfunc to imports.
+                // 6.5.4. Let index be the number of external functions in imports. This value index is known as the
+                //        index of the host function funcaddr.
+                // 6.5.5. Let externfunc be the external value func funcaddr.
+                // 6.5.6. Append externfunc to imports.
                 imports.push(ExternValue::Function(function));
                 imported_function_count += 1;
             }

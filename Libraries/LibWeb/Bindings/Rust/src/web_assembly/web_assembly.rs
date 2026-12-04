@@ -15,10 +15,11 @@ use libjs_rust::api::ref_cell_for_trace;
 use std::sync::Arc;
 
 use libjs_rust::api::{
-    Attribute, EmbedderClass, EmbedderValue, Gc, Object, PropertyAttributes, PropertyKey, RawNativeFunctionResult,
-    Realm, Trace, Value, Visitor, Vm,
+    Attribute, EmbedderClass, EmbedderValue, FunctionObject, Gc, Object, PropertyAttributes, PropertyKey,
+    RawNativeFunctionResult, Realm, Trace, Value, Visitor, Vm,
 };
 
+use crate::bindings::callback::CallbackFunction;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::ToJs;
 use crate::bindings::conversions::{BufferSource, UsvString};
@@ -27,11 +28,13 @@ use crate::bindings::promise::{
     TaskSource, WebIdlPromise, create_promise, in_parallel, queue_a_task, react_to_promise, reject_promise,
     resolve_promise,
 };
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::web_assembly::builtins::validate_builtins_and_imported_strings;
 use crate::web_assembly::errors::{WebAssemblyError, error_constructor, throw_webassembly_error};
+use crate::web_assembly::exported_function::exported_function_address;
 use crate::web_assembly::instance::{Instance, instantiate_the_core_of_a_webassembly_module, read_the_imports};
 use crate::web_assembly::module::Module;
+use crate::web_assembly::promise_integration::create_promising_function;
 use crate::web_assembly::tag::Tag;
 use crate::web_assembly::{Agent, CompiledModule, compile_a_webassembly_module, stable_bytes_of};
 
@@ -418,15 +421,26 @@ fn compile_a_potential_webassembly_response(
 
 impl WebAssembly {
     // https://webassembly.github.io/spec/js-api/#error-objects
+    // https://webassembly.github.io/js-promise-integration/js-api/#error-objects
     pub(crate) fn initialize(cx: &mut CallContext, namespace_object: Gc<Object>) {
         let vm = cx.vm();
 
+        // AD-HOC: WebAssembly calls are not suspended on Windows, so the namespace has none of the members of
+        //         JavaScript Promise Integration there, and a page that looks for one finds that it cannot use them.
+        let has_promise_integration = cfg!(not(windows));
+        if !has_promise_integration {
+            namespace_object.storage_delete(vm, &PropertyKey::from_utf8("promising"));
+        }
+
         // 1. Let namespaceObject be the namespace object.
-        // 2. For each error of « "CompileError", "LinkError", "RuntimeError" »,
+        // 2. For each error of « "CompileError", "LinkError", "RuntimeError", "SuspendError" »,
         // 2.1. Let constructor be a new object, implementing the NativeError Object Structure, with NativeError set to error.
         // 2.2. ! DefineMethodProperty(namespaceObject, error, constructor, false).
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         for error in WebAssemblyError::ALL {
+            if error == WebAssemblyError::Suspend && !has_promise_integration {
+                continue;
+            }
             let constructor = error_constructor(vm, cx.realm(), error);
             namespace_object.define_direct_property(
                 vm,
@@ -444,6 +458,20 @@ impl WebAssembly {
         // 3. Return JSTagObject.
         let tag = Agent::the(cx.vm()).js_tag();
         Ok(Tag::from_address(cx.vm(), cx.realm(), tag))
+    }
+
+    // https://webassembly.github.io/js-promise-integration/js-api/#dom-webassembly-promising
+    pub(crate) fn promising(cx: &mut CallContext, wasm_func: CallbackFunction) -> WebIdlResult<Gc<FunctionObject>> {
+        // 1. If IsCallable(wasmFunc) is false, throw a TypeError.
+        // NB: Converting the argument to a Function has thrown it.
+        // 2. If wasmFunc does not have a [[FunctionAddress]] internal slot, throw a TypeError.
+        let Some(function) = exported_function_address(wasm_func.callback_object()) else {
+            return Err(Exception::type_error(
+                "The function is not a WebAssembly exported function",
+            ));
+        };
+
+        Ok(create_promising_function(cx.vm(), function).upcast())
     }
 
     // https://webassembly.github.io/spec/js-api/#dom-webassembly-validate

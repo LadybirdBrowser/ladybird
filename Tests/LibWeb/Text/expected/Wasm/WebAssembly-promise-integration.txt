@@ -1,0 +1,28 @@
+promising function: name "", length 1
+promising() makes a function each time: true
+Suspending object: [object WebAssembly.Suspending]
+SuspendError: SuspendError: message, cause 1, is an Error: true
+SuspendError extends Error: true
+WebAssembly catches what the constructor getter of a returned promise throws: true
+WebAssembly catches what the getter throws when it is read again: true
+constructor of a returned promise is read 2 times before WebAssembly gets its value
+WebAssembly catches the reason of a rejected promise: true
+reason that WebAssembly does not catch rejects the promise: true
+awaited value is converted once its promise is fulfilled: 42, import,returned,valueOf
+awaited value that has no conversion: TypeError
+argument that has no conversion rejects the promise: TypeError
+call that started another, which is suspended: 11
+call that it started: 102
+awaited list of values: 42
+promise of a list of values: [7,5]
+awaited value that is no list: TypeError
+promising function of an imported function: 42
+promising function of an imported Suspending function: 42
+imported Suspending function that JavaScript calls: SuspendError
+  is a WebAssembly.SuspendError: true
+promise of another realm's promising function: true
+  is of this realm: false
+call that another realm's Suspending object suspended returned: value
+call that there is no stack for: InternalError: Out of memory
+suspended calls all resume: true
+call that starts once others have ended: value

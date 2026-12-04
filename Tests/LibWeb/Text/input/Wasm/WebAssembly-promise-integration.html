@@ -1,0 +1,247 @@
+<!doctype html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<script>
+    // (module
+    //   (import "m" "suspend" (func $suspend (param externref) (result externref)))
+    //   (import "m" "suspendI32" (func $suspend_i32 (result i32)))
+    //   (import "m" "suspendPair" (func $suspend_pair (result i32 i32)))
+    //   (import "m" "plain" (func $plain (param i32) (result i32)))
+    //   (import "m" "jsTag" (tag $js (param externref)))
+    //   (func (export "pass") (param externref) (result externref)
+    //     (call $suspend (local.get 0)))
+    //   (func (export "catch") (result externref)
+    //     (block $caught (result externref)
+    //       (try_table (catch $js $caught)
+    //         (drop (call $suspend (ref.null extern))))
+    //       (ref.null extern)))
+    //   (func (export "add") (param i32) (result i32)
+    //     (i32.add (local.get 0) (call $suspend_i32)))
+    //   (func (export "sum") (result i32)
+    //     (i32.add (call $suspend_pair)))
+    //   (func (export "pair") (param i32) (result i32 i32)
+    //     (call $suspend_i32)
+    //     (local.get 0))
+    //   (func (export "plainThenAdd") (param i32) (result i32)
+    //     (i32.add (call $plain (local.get 0)) (call $suspend_i32)))
+    //   (export "suspendI32" (func $suspend_i32))
+    //   (export "plain" (func $plain)))
+    const bytes = new Uint8Array([
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x22, 0x07, 0x60, 0x01, 0x6f, 0x01, 0x6f,
+        0x60, 0x00, 0x01, 0x7f, 0x60, 0x00, 0x02, 0x7f, 0x7f, 0x60, 0x01, 0x7f, 0x01, 0x7f, 0x60, 0x01,
+        0x6f, 0x00, 0x60, 0x00, 0x01, 0x6f, 0x60, 0x01, 0x7f, 0x02, 0x7f, 0x7f, 0x02, 0x41, 0x05, 0x01,
+        0x6d, 0x07, 0x73, 0x75, 0x73, 0x70, 0x65, 0x6e, 0x64, 0x00, 0x00, 0x01, 0x6d, 0x0a, 0x73, 0x75,
+        0x73, 0x70, 0x65, 0x6e, 0x64, 0x49, 0x33, 0x32, 0x00, 0x01, 0x01, 0x6d, 0x0b, 0x73, 0x75, 0x73,
+        0x70, 0x65, 0x6e, 0x64, 0x50, 0x61, 0x69, 0x72, 0x00, 0x02, 0x01, 0x6d, 0x05, 0x70, 0x6c, 0x61,
+        0x69, 0x6e, 0x00, 0x03, 0x01, 0x6d, 0x05, 0x6a, 0x73, 0x54, 0x61, 0x67, 0x04, 0x00, 0x04, 0x03,
+        0x07, 0x06, 0x00, 0x05, 0x03, 0x01, 0x06, 0x03, 0x07, 0x47, 0x08, 0x04, 0x70, 0x61, 0x73, 0x73,
+        0x00, 0x04, 0x05, 0x63, 0x61, 0x74, 0x63, 0x68, 0x00, 0x05, 0x03, 0x61, 0x64, 0x64, 0x00, 0x06,
+        0x03, 0x73, 0x75, 0x6d, 0x00, 0x07, 0x04, 0x70, 0x61, 0x69, 0x72, 0x00, 0x08, 0x0c, 0x70, 0x6c,
+        0x61, 0x69, 0x6e, 0x54, 0x68, 0x65, 0x6e, 0x41, 0x64, 0x64, 0x00, 0x09, 0x0a, 0x73, 0x75, 0x73,
+        0x70, 0x65, 0x6e, 0x64, 0x49, 0x33, 0x32, 0x00, 0x01, 0x05, 0x70, 0x6c, 0x61, 0x69, 0x6e, 0x00,
+        0x03, 0x0a, 0x3b, 0x06, 0x06, 0x00, 0x20, 0x00, 0x10, 0x00, 0x0b, 0x13, 0x00, 0x02, 0x6f, 0x1f,
+        0x40, 0x01, 0x00, 0x00, 0x00, 0xd0, 0x6f, 0x10, 0x00, 0x1a, 0x0b, 0xd0, 0x6f, 0x0b, 0x0b, 0x07,
+        0x00, 0x20, 0x00, 0x10, 0x01, 0x6a, 0x0b, 0x05, 0x00, 0x10, 0x02, 0x6a, 0x0b, 0x06, 0x00, 0x10,
+        0x01, 0x20, 0x00, 0x0b, 0x09, 0x00, 0x20, 0x00, 0x10, 0x03, 0x10, 0x01, 0x6a, 0x0b,
+    ]);
+    const module = new WebAssembly.Module(bytes);
+
+    function instantiate(imports) {
+        const unused = { suspend() {}, suspendI32() {}, suspendPair() {}, plain() {}, jsTag: WebAssembly.JSTag };
+        return new WebAssembly.Instance(module, { m: { ...unused, ...imports } }).exports;
+    }
+
+    function suspending(callback) {
+        return new WebAssembly.Suspending(callback);
+    }
+
+    async function rejectionOf(promise) {
+        try {
+            await promise;
+        } catch (error) {
+            return error;
+        }
+        throw new Error("The promise was not rejected");
+    }
+
+    asyncTest(async done => {
+        {
+            const exports = instantiate({});
+            const promising = WebAssembly.promising(exports.pass);
+            println(`promising function: name ${JSON.stringify(promising.name)}, length ${promising.length}`);
+            println(`promising() makes a function each time: ${WebAssembly.promising(exports.pass) !== promising}`);
+            println(`Suspending object: ${Object.prototype.toString.call(suspending(() => {}))}`);
+
+            const error = new WebAssembly.SuspendError("message", { cause: 1 });
+            println(`SuspendError: ${String(error)}, cause ${error.cause}, is an Error: ${error instanceof Error}`);
+            println(`SuspendError extends Error: ${Object.getPrototypeOf(WebAssembly.SuspendError) === Error}`);
+        }
+
+        {
+            const error = new Error("constructor getter");
+            const promise = Promise.resolve();
+            Object.defineProperty(promise, "constructor", { get() { throw error; } });
+            const exports = instantiate({ suspend: suspending(() => promise) });
+            const caught = await WebAssembly.promising(exports.catch)();
+            println(`WebAssembly catches what the constructor getter of a returned promise throws: ${caught === error}`);
+        }
+
+        {
+            const error = new Error("second read");
+            const promise = Promise.resolve();
+            let reads = 0;
+            Object.defineProperty(promise, "constructor", {
+                get() {
+                    if (++reads === 2)
+                        throw error;
+                    return Promise;
+                },
+            });
+            const exports = instantiate({ suspend: suspending(() => promise) });
+            const caught = await WebAssembly.promising(exports.catch)();
+            println(`WebAssembly catches what the getter throws when it is read again: ${caught === error}`);
+        }
+
+        {
+            const promise = Promise.resolve("value");
+            let reads = 0;
+            Object.defineProperty(promise, "constructor", {
+                get() {
+                    ++reads;
+                    return Promise;
+                },
+            });
+            const exports = instantiate({ suspend: suspending(() => promise) });
+            const result = await WebAssembly.promising(exports.pass)(null);
+            println(`constructor of a returned promise is read ${reads} times before WebAssembly gets its ${result}`);
+        }
+
+        {
+            const reason = { name: "reason" };
+            const exports = instantiate({ suspend: suspending(() => Promise.reject(reason)) });
+            const caught = await WebAssembly.promising(exports.catch)();
+            println(`WebAssembly catches the reason of a rejected promise: ${caught === reason}`);
+            const rejection = await rejectionOf(WebAssembly.promising(exports.pass)(null));
+            println(`reason that WebAssembly does not catch rejects the promise: ${rejection === reason}`);
+        }
+
+        {
+            const order = [];
+            const value = {
+                valueOf() {
+                    order.push("valueOf");
+                    return 40;
+                },
+            };
+            const exports = instantiate({
+                suspendI32: suspending(() => {
+                    order.push("import");
+                    return Promise.resolve(value);
+                }),
+            });
+            const promise = WebAssembly.promising(exports.add)(2);
+            order.push("returned");
+            println(`awaited value is converted once its promise is fulfilled: ${await promise}, ${order.join()}`);
+
+            const unconvertible = instantiate({ suspendI32: suspending(() => Promise.resolve(Symbol())) });
+            const rejection = await rejectionOf(WebAssembly.promising(unconvertible.add)(2));
+            println(`awaited value that has no conversion: ${rejection.name}`);
+
+            const promiseOfNoCall = WebAssembly.promising(exports.add)(Symbol());
+            println(`argument that has no conversion rejects the promise: ${(await rejectionOf(promiseOfNoCall)).name}`);
+        }
+
+        {
+            // The plain import of the first call starts the second, which is suspended when the first calls suspendI32.
+            const first = Promise.withResolvers();
+            const second = Promise.withResolvers();
+            const secondExports = instantiate({ suspendI32: suspending(() => second.promise) });
+            let secondResult;
+            const firstExports = instantiate({
+                plain(value) {
+                    secondResult = WebAssembly.promising(secondExports.add)(100);
+                    return value;
+                },
+                suspendI32: suspending(() => first.promise),
+            });
+            const firstResult = WebAssembly.promising(firstExports.plainThenAdd)(10);
+            first.resolve(1);
+            println(`call that started another, which is suspended: ${await firstResult}`);
+            second.resolve(2);
+            println(`call that it started: ${await secondResult}`);
+        }
+
+        {
+            const exports = instantiate({
+                suspendPair: suspending(() => Promise.resolve(new Set([40, 2]))),
+                suspendI32: suspending(() => 7),
+            });
+            println(`awaited list of values: ${await WebAssembly.promising(exports.sum)()}`);
+            println(`promise of a list of values: ${JSON.stringify(await WebAssembly.promising(exports.pair)(5))}`);
+
+            const notIterable = instantiate({ suspendPair: suspending(() => Promise.resolve(5)) });
+            const rejection = await rejectionOf(WebAssembly.promising(notIterable.sum)());
+            println(`awaited value that is no list: ${rejection.name}`);
+        }
+
+        {
+            const exports = instantiate({
+                plain: value => value + 1,
+                suspendI32: suspending(() => Promise.resolve(42)),
+            });
+            println(`promising function of an imported function: ${await WebAssembly.promising(exports.plain)(41)}`);
+            const result = await WebAssembly.promising(exports.suspendI32)();
+            println(`promising function of an imported Suspending function: ${result}`);
+            try {
+                exports.suspendI32();
+                println("FAIL: An imported Suspending function returned to JavaScript");
+            } catch (error) {
+                println(`imported Suspending function that JavaScript calls: ${error.name}`);
+                println(`  is a WebAssembly.SuspendError: ${error instanceof WebAssembly.SuspendError}`);
+            }
+        }
+
+        {
+            const frameWindow = document.getElementById("frame").contentWindow;
+            const exports = instantiate({
+                suspend: new frameWindow.WebAssembly.Suspending(value => frameWindow.Promise.resolve(value)),
+            });
+            const promise = frameWindow.WebAssembly.promising(exports.pass)("value");
+            println(`promise of another realm's promising function: ${promise instanceof frameWindow.Promise}`);
+            println(`  is of this realm: ${promise instanceof Promise}`);
+            println(`call that another realm's Suspending object suspended returned: ${await promise}`);
+        }
+
+        {
+            const resumes = [];
+            const exports = instantiate({
+                suspend: suspending(value => new Promise(resolve => resumes.push(() => resolve(value)))),
+            });
+            const pass = WebAssembly.promising(exports.pass);
+
+            // A call that starts calls the import before the promising function returns.
+            const suspended = [];
+            let notStarted;
+            while (notStarted === undefined && suspended.length < 1000000) {
+                const promise = pass(suspended.length);
+                if (resumes.length === suspended.length)
+                    notStarted = promise;
+                else
+                    suspended.push(promise);
+            }
+            println(`call that there is no stack for: ${String(await rejectionOf(notStarted))}`);
+
+            for (const resume of resumes)
+                resume();
+            const results = await Promise.all(suspended);
+            const allResumed = results.length > 0 && results.every((result, index) => result === index);
+            println(`suspended calls all resume: ${allResumed}`);
+
+            const promise = pass("value");
+            resumes.at(-1)();
+            println(`call that starts once others have ended: ${await promise}`);
+        }
+
+        done();
+    });
+</script>

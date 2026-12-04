@@ -1,0 +1,5 @@
+// https://webassembly.github.io/js-promise-integration/js-api/#suspending
+[LegacyNamespace=WebAssembly, Exposed=*, ImplementedIn=Rust]
+interface Suspending {
+    constructor(Function jsFun);
+};

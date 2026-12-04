@@ -366,6 +366,11 @@ instantiateStreaming configurable: true
 instantiateStreaming enumerable: true
 instantiateStreaming value before: function instantiateStreaming() { [native code] }
 instantiateStreaming value after: replaced
+promising writable: true
+promising configurable: true
+promising enumerable: true
+promising value before: function promising() { [native code] }
+promising value after: replaced
 CompileError writable: true
 CompileError configurable: true
 CompileError enumerable: false
@@ -381,6 +386,11 @@ RuntimeError configurable: true
 RuntimeError enumerable: false
 RuntimeError value before: function RuntimeError() { [native code] }
 RuntimeError value after: replaced
+SuspendError writable: true
+SuspendError configurable: true
+SuspendError enumerable: false
+SuspendError value before: function SuspendError() { [native code] }
+SuspendError value after: replaced
 Exception writable: true
 Exception configurable: true
 Exception enumerable: false
@@ -406,6 +416,11 @@ Module configurable: true
 Module enumerable: false
 Module value before: function Module() { [native code] }
 Module value after: replaced
+Suspending writable: true
+Suspending configurable: true
+Suspending enumerable: false
+Suspending value before: function Suspending() { [native code] }
+Suspending value after: replaced
 Table writable: true
 Table configurable: true
 Table enumerable: false

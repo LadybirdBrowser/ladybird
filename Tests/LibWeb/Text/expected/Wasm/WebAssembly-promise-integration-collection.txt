@@ -1,0 +1,7 @@
+calls that start, of 3000 that suspend and that nothing resumes: 3000
+object is alive while the call that holds it is suspended: true
+suspended call returned: kept object
+object is collected with a suspended call that nothing resumes: true
+call is suspended between its two collections: true
+running call returned: kept object
+call ran its second collection once it was resumed: true

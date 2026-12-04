@@ -1,0 +1,18 @@
+Harness status: OK
+
+Found 13 tests
+
+13 Pass
+Pass	Valid use of API
+Pass	Promising function always entered
+Pass	Always get a Promise
+Pass	Suspend once
+Pass	Suspend/resume in a loop
+Pass	Suspending with mismatched args and via Proxy
+Pass	Make sure we actually suspend
+Pass	Do suspend even if the import's return value is not a Promise by wrapping it with Promise.resolve
+Pass	Catch rejected promise
+Pass	Test sandwich with suspension
+Pass	Test sandwich with no suspension
+Pass	Promising with no return
+Pass	Suspend two modules

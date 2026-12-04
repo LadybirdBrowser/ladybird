@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Throw after the first suspension
+Pass	Throw before suspending
+Pass	Throw and propagate via Promise
+Pass	Stack overflow
+Pass	Try to suspend JS
