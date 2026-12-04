@@ -7,7 +7,7 @@
 //! A WebSocket of a client. libcurl connects it and completes the opening handshake, and the protocol is then spoken
 //! over the connection that libcurl keeps.
 
-use core::ffi::{c_long, c_void};
+use core::ffi::{c_char, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::ffi::CString;
 use std::rc::{Rc, Weak};
@@ -67,6 +67,8 @@ pub struct WebSocket {
     pending_write: RefCell<Vec<u8>>,
     /// Tells the task that reads and writes the connection that there is more to write than libcurl took.
     has_more_to_write: Rc<Notify>,
+    /// What the server answered the opening handshake with, up to the end of its headers.
+    handshake_response: RefCell<Vec<u8>>,
     io_task: RefCell<Option<JoinHandle<()>>>,
     closing_handshake_timer: RefCell<Option<JoinHandle<()>>>,
     this: Weak<WebSocket>,
@@ -158,6 +160,7 @@ impl WebSocket {
             protocol: RefCell::new(libwebsocket_rust::WebSocket::new(connection_info)),
             pending_write: RefCell::default(),
             has_more_to_write: Rc::default(),
+            handshake_response: RefCell::default(),
             io_task: RefCell::default(),
             closing_handshake_timer: RefCell::default(),
             this: this.clone(),
@@ -204,7 +207,19 @@ impl WebSocket {
         set_long(CURLOPT_CONNECT_ONLY, 2);
         set_long(CURLOPT_NOSIGNAL, 1);
 
-        // FIXME: Add a header function to validate the Sec-WebSocket headers that curl currently doesn't validate.
+        // NB: libcurl sends the opening handshake and leaves what the server answers it with unchecked, so the answer is
+        //     kept for the protocol to check. A proxy's answer to CONNECT is not the server's.
+        set_long(CURLOPT_SUPPRESS_CONNECT_HEADERS, 1);
+        // SAFETY: The easy handle is alive, and the options take a callback and a pointer for it. The WebSocket owns the
+        //         handle, so it outlives every call of the callback.
+        unsafe {
+            curl_easy_setopt(
+                easy,
+                CURLOPT_HEADERFUNCTION,
+                on_handshake_response_header as curl_write_callback,
+            );
+            curl_easy_setopt(easy, CURLOPT_HEADERDATA, Rc::as_ptr(&websocket).cast::<c_void>());
+        }
 
         // Prevent curl from sending URL credentials in the handshake.
         set_string(CURLOPT_URL, url_without_credentials(&url).as_bytes());
@@ -229,6 +244,10 @@ impl WebSocket {
         }
 
         let mut curl_headers = append(std::ptr::null_mut(), &[b"Origin: ", origin.as_slice()].concat());
+        // NB: libcurl sends the key that it is given in place of one of its own, and the protocol checks the answer of
+        //     the server against the key that it knows.
+        let key = websocket.protocol.borrow_mut().opening_handshake_key().to_owned();
+        curl_headers = append(curl_headers, format!("Sec-WebSocket-Key: {key}").as_bytes());
         for header in &headers {
             // curl will discard headers with empty values unless we pass the header name followed by a semicolon.
             let header_string = if header.value.is_empty() {
@@ -300,7 +319,10 @@ impl WebSocket {
             return;
         };
 
-        self.protocol.borrow_mut().transport_connected_and_upgraded();
+        let handshake_response = self.handshake_response.take();
+        self.protocol
+            .borrow_mut()
+            .transport_connected_and_received_handshake_response(&handshake_response);
         self.pump();
         if self.easy.get().is_null() {
             return;
@@ -510,7 +532,7 @@ impl WebSocket {
     fn handle_event(&self, event: Event) {
         use request_client::messages::{
             WebsocketClosed, WebsocketConnected, WebsocketErrored, WebsocketReadyStateChanged, WebsocketReceived,
-            WebsocketReceivedShared, WebsocketTransmitted,
+            WebsocketReceivedShared, WebsocketSubprotocol, WebsocketTransmitted,
         };
 
         let client = self.client.upgrade();
@@ -548,8 +570,13 @@ impl WebSocket {
                     },
                 );
             }
-            // NB: libcurl completes the opening handshake, so the protocol never sees which subprotocol was chosen.
-            Event::Subprotocol(_) => {}
+            Event::Subprotocol(subprotocol) => post_with(
+                client.as_ref(),
+                WebsocketSubprotocol {
+                    websocket_id,
+                    subprotocol: ByteString(subprotocol),
+                },
+            ),
             Event::Open => post_with(client.as_ref(), WebsocketConnected { websocket_id }),
             Event::Message(message) => {
                 // NB: Large messages can exceed the limit of an IPC message, and need shared memory.
@@ -658,6 +685,31 @@ impl WebSocket {
         }
         self.pending_write.borrow_mut().clear();
     }
+}
+
+/// Keeps a line of the server's answer to the opening handshake.
+unsafe extern "C" fn on_handshake_response_header(
+    buffer: *mut c_char,
+    size: usize,
+    count: usize,
+    user_data: *mut c_void,
+) -> usize {
+    let total_size = size * count;
+    // SAFETY: libcurl passes the WebSocket that the easy handle was given, which is alive while the handle is, and
+    //         `total_size` bytes of a header line.
+    let (websocket, line) = unsafe {
+        (
+            &*user_data.cast::<WebSocket>(),
+            ak::slice_from_raw_parts(buffer.cast::<u8>().cast_const(), total_size),
+        )
+    };
+    let mut handshake_response = websocket.handshake_response.borrow_mut();
+    // A status line starts another response, such as the one that follows an interim response.
+    if line.starts_with(b"HTTP/") {
+        handshake_response.clear();
+    }
+    handshake_response.extend_from_slice(line);
+    total_size
 }
 
 impl Drop for WebSocket {

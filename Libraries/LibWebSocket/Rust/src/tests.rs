@@ -22,7 +22,14 @@ fn websocket_with_random_bytes(connection: ConnectionInfo, random_bytes: &'stati
 
 fn open_websocket() -> WebSocket {
     let mut websocket = websocket_with_random_bytes(ConnectionInfo::new("localhost", "/"), &[1, 2, 3, 4]);
-    websocket.transport_connected_and_upgraded();
+    let accept = crate::handshake::accept_for_key(websocket.opening_handshake_key());
+    websocket.transport_connected_and_received_handshake_response(
+        format!(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+             Sec-WebSocket-Accept: {accept}\r\n\r\n"
+        )
+        .as_bytes(),
+    );
     assert_eq!(websocket.ready_state(), ReadyState::Open);
     assert_eq!(websocket.poll_event(), Some(Event::ReadyStateChange(ReadyState::Open)));
     assert_eq!(websocket.poll_event(), Some(Event::Open));
