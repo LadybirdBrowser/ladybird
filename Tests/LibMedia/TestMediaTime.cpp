@@ -163,8 +163,7 @@ TEST_CASE(clock_is_readable_through_a_second_mapping)
 {
     auto writer = MUST(Media::MediaTimeWriter::create());
 
-    auto reader_fd = MUST(Core::System::dup(writer.buffer().fd()));
-    auto reader_buffer = MUST(Core::AnonymousBuffer::create_from_anon_fd(reader_fd, sizeof(Media::MediaTimeData)));
+    auto reader_buffer = MUST(Core::AnonymousBuffer::create_from_handle(MUST(writer.buffer().handle().duplicate()), sizeof(Media::MediaTimeData)));
     auto reader = MUST(Media::MediaTimeReader::create(reader_buffer));
 
     auto base = MonotonicTime::now();

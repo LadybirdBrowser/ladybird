@@ -61,11 +61,6 @@ ErrorOr<AnonymousBuffer> AnonymousBuffer::create_from_handle(Handle handle, size
     return AnonymousBuffer(move(impl));
 }
 
-ErrorOr<AnonymousBuffer> AnonymousBuffer::create_from_anon_fd(int fd, size_t size)
-{
-    return create_from_handle(Handle::adopt(to_handle(fd)), size);
-}
-
 ErrorOr<AnonymousBuffer> AnonymousBuffer::snapshot() const
 {
     return snapshot(0, size());

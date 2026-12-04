@@ -27,7 +27,7 @@ TEST_CASE(create_with_size)
 {
     auto buffer = MUST(Core::AnonymousBuffer::create_with_size(1024));
     EXPECT(buffer.is_valid());
-    EXPECT_NE(buffer.fd(), -1);
+    EXPECT(buffer.handle().is_valid());
     EXPECT_EQ(buffer.size(), 1024u);
     EXPECT_NE(buffer.data<void>(), nullptr);
     EXPECT_EQ(buffer.bytes().size(), 1024u);
@@ -51,7 +51,6 @@ TEST_CASE(default_constructed_is_invalid)
 {
     Core::AnonymousBuffer buffer;
     EXPECT(!buffer.is_valid());
-    EXPECT_EQ(buffer.fd(), -1);
     EXPECT_EQ(buffer.size(), 0u);
     EXPECT_EQ(buffer.data<void>(), nullptr);
     EXPECT(buffer.bytes().is_empty());
@@ -76,13 +75,13 @@ TEST_CASE(create_with_zero_size)
     EXPECT_EQ(buffer.size(), 0u);
     EXPECT(buffer.bytes().is_empty());
 
-    auto fd = MUST(Core::System::dup(buffer.fd()));
-    auto mirror = MUST(Core::AnonymousBuffer::create_from_anon_fd(fd, 0));
+    auto mirror = MUST(Core::AnonymousBuffer::create_from_handle(MUST(buffer.handle().duplicate()), 0));
     EXPECT(mirror.is_valid());
     EXPECT_EQ(mirror.size(), 0u);
     EXPECT(mirror.bytes().is_empty());
 }
 
+#if !defined(AK_OS_WINDOWS)
 TEST_CASE(reconstruct_from_anon_fd_shares_memory)
 {
     auto original = MUST(Core::AnonymousBuffer::create_with_size(128));
@@ -99,6 +98,7 @@ TEST_CASE(reconstruct_from_anon_fd_shares_memory)
     StringView mirrored { mirror.data<char const>(), payload.length() };
     EXPECT_EQ(mirrored, payload);
 }
+#endif
 
 TEST_CASE(reconstruct_from_handle_shares_memory)
 {
@@ -166,8 +166,7 @@ TEST_CASE(validate_backing_size_accepts_a_fully_backed_buffer)
     auto buffer = MUST(Core::AnonymousBuffer::create_with_size(2 * static_cast<size_t>(PAGE_SIZE)));
     EXPECT(!buffer.validate_backing_size().is_error());
 
-    auto fd = MUST(Core::System::dup(buffer.fd()));
-    auto mirror = MUST(Core::AnonymousBuffer::create_from_anon_fd(fd, buffer.size()));
+    auto mirror = MUST(Core::AnonymousBuffer::create_from_handle(MUST(buffer.handle().duplicate()), buffer.size()));
     EXPECT(!mirror.validate_backing_size().is_error());
 }
 
@@ -214,7 +213,7 @@ TEST_CASE(failed_creation_from_a_handle_closes_the_handle)
     EXPECT(event != nullptr);
 
     // An event handle cannot back a file mapping, so creation fails and must close the handle it took ownership of.
-    auto result = Core::AnonymousBuffer::create_from_anon_fd(to_fd(event), 0x1000);
+    auto result = Core::AnonymousBuffer::create_from_handle(Core::Handle::adopt(event), 0x1000);
     EXPECT(result.is_error());
 
     DWORD handle_flags = 0;
