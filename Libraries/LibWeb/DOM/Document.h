@@ -140,6 +140,9 @@ enum class QuirksMode {
     Yes
 };
 
+// What may stop a geometry read from answering without the pending work. See Document.cpp.
+enum class GeometryReadConcern : u32;
+
 // What keeps a document's layout from being up to date, as far as the host knows without reading the render state.
 enum class KnownLayoutStaleness : u8 {
     NoneKnown,
@@ -1886,9 +1889,9 @@ private:
     // Whether the first round of a rendering update's layout may be sealed: list items that wait to be renumbered and top
     // layer work are the layout update's to do first.
     Layout::RustFFI::FfiLayoutUpdateInputs first_layout_round_inputs() const;
-    // Whether nothing this document has pending could change layout geometry: style, layout and every input
-    // that feeds them are settled.
-    [[nodiscard]] bool is_clean_for_layout_geometry_read(Layout::BegunRead const& read) const;
+    [[nodiscard]] GeometryReadConcern pending_work_concerns(Layout::BegunRead const&) const;
+    [[nodiscard]] GeometryReadConcern geometry_read_concerns(Layout::BegunRead const&) const;
+    [[nodiscard]] bool settle_geometry_read_by_deferring_pending_style(Layout::BegunRead const&, GeometryReadConcern);
 
     void did_add_supported_property_name();
     friend struct AdoptedStyleSheetsAccess;
