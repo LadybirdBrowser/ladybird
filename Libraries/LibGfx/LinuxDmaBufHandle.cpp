@@ -99,7 +99,7 @@ ErrorOr<void> encode(Encoder& encoder, Gfx::LinuxDmaBufHandle const& dma_buf)
     }
     TRY(encoder.encode(dma_buf.objects.size()));
     for (auto const& object : dma_buf.objects)
-        TRY(encoder.encode(TRY(IPC::File::clone_fd(object.fd()))));
+        TRY(encoder.encode(TRY(object.clone())));
     return {};
 }
 

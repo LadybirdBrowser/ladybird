@@ -27,8 +27,10 @@ public:
     static File adopt_file(NonnullOwnPtr<Core::File> file);
     static File adopt_handle(Core::Handle);
     static File adopt_socket(Core::SocketHandle);
+#if !defined(AK_OS_WINDOWS)
     static File adopt_fd(int fd);
     static ErrorOr<File> clone_fd(int fd);
+#endif
 
     File(File&& other);
     File& operator=(File&& other);
@@ -37,10 +39,14 @@ public:
 
     ~File();
 
+#if !defined(AK_OS_WINDOWS)
     int fd() const;
+#endif
 
     // This is 'const' since generated IPC messages expose all parameters by const reference.
+#if !defined(AK_OS_WINDOWS)
     [[nodiscard]] int take_fd() const;
+#endif
     [[nodiscard]] Core::Handle take_handle() const;
     [[nodiscard]] Core::SocketHandle take_socket() const;
 
