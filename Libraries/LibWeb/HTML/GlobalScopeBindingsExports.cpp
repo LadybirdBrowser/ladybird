@@ -227,7 +227,6 @@ JSCompletion web_html_global_scope_btoa(DOM::EventTarget*, bool is_window, FlatP
 JSCompletion web_html_global_scope_atob(DOM::EventTarget*, bool is_window, FlatPtr data, FlatPtr* result);
 JSCompletion web_html_global_scope_set_timer(DOM::EventTarget*, bool is_window, TimerHandlerKind, FlatPtr string, void* handler, i32 timeout, JSValue const* arguments, size_t argument_count, bool repeat, i32* id);
 void web_html_global_scope_clear_timer(DOM::EventTarget*, bool is_window, i32 id, bool repeat);
-void web_html_global_scope_queue_microtask(DOM::EventTarget*, bool is_window, WebIDL::CallbackType*);
 JSCompletion web_html_worker_global_scope_import_scripts(DOM::EventTarget*, FlatPtr const* urls, size_t count);
 JSCompletion web_html_dedicated_worker_global_scope_post_message(DOM::EventTarget*, JS::Realm*, JSValue message, JSObject* const* transfer, size_t count);
 void web_html_worker_global_scope_close(DOM::EventTarget*, bool is_dedicated);
@@ -661,11 +660,6 @@ void web_html_global_scope_clear_timer(DOM::EventTarget* target, bool is_window,
     if (repeat)
         return global_scope.clear_interval(id);
     global_scope.clear_timeout(id);
-}
-
-void web_html_global_scope_queue_microtask(DOM::EventTarget* target, bool is_window, WebIDL::CallbackType* callback)
-{
-    as_window_or_worker_global_scope(target, is_window).queue_microtask(*callback);
 }
 
 JSCompletion web_html_worker_global_scope_import_scripts(DOM::EventTarget* target, FlatPtr const* urls, size_t count)

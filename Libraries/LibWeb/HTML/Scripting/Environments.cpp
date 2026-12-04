@@ -55,15 +55,9 @@ void web_html_clean_up_after_running_a_callback(JS::VM&, EnvironmentSettingsObje
 void* web_html_incumbent_settings_object(JS::VM&);
 void* web_html_entry_realm(JS::VM&);
 
-// NB: What the Rust bindings read of an environment settings object, and how they perform a microtask checkpoint.
+// NB: What the Rust bindings read of an environment settings object.
 extern size_t const web_html_environment_settings_object_realm_execution_context_offset;
 size_t const web_html_environment_settings_object_realm_execution_context_offset = EnvironmentSettingsObject::realm_execution_context_offset();
-
-void web_html_perform_a_microtask_checkpoint();
-void web_html_perform_a_microtask_checkpoint()
-{
-    perform_a_microtask_checkpoint();
-}
 }
 
 GC_DEFINE_ALLOCATOR(Environment);

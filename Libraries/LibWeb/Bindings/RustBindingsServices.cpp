@@ -94,7 +94,6 @@ extern "C" {
 void* web_bindings_wrapper_world(void* realm, bool* is_main_world);
 JSObject* web_bindings_rust_wrapper_for(void* realm, void* cell);
 void web_bindings_set_rust_wrapper(void* realm, void* cell, JSObject* wrapper);
-void web_bindings_queue_a_microtask(void* realm, JSObject* function);
 void web_bindings_deferred_invoke(void* cell, void (*steps)(JSVM*, void*));
 void web_bindings_run_in_parallel(void* realm, void* cell, void (*steps)(JSVM*, void*));
 void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(JSVM*, void*));
@@ -737,19 +736,6 @@ bool web_bindings_extract_an_origin(JSObject* object, void* ctx, void (*on_origi
     return true;
 }
 
-void web_bindings_queue_a_microtask(void* realm, JSObject* function)
-{
-    GC::Ref<JS::Realm> js_realm = *static_cast<JS::Realm*>(realm);
-    GC::Ref<JS::FunctionObject> steps = as<JS::FunctionObject>(*JS::HostABI::object_from_abi(function));
-    HTML::queue_a_microtask(nullptr, GC::create_function(GC::Heap::the(), GC::captures(js_realm, steps), [](auto& js_realm, auto& steps) {
-        HTML::TemporaryExecutionContext execution_context { js_realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-        // NB: The steps cannot fail, but they can run into the abort of the script that they call.
-        auto& vm = steps->vm();
-        auto result = JS::call(vm, *steps, JS::js_undefined());
-        VERIFY(!result.is_error() || vm.interrupt_requested());
-    }));
-}
-
 void web_bindings_deferred_invoke(void* cell, void (*steps)(JSVM*, void*))
 {
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
@@ -819,8 +805,9 @@ void web_bindings_remove_tasks(void* realm, ReadonlySpan<u64> task_ids)
 u64 web_bindings_currently_running_task(void* realm)
 {
     auto& event_loop = *HTML::relevant_agent(static_cast<JS::Realm*>(realm)->global_object()).event_loop;
-    VERIFY(event_loop.currently_running_task());
-    return event_loop.currently_running_task()->id().value();
+    auto task_id = event_loop.currently_running_task_id();
+    VERIFY(task_id.has_value());
+    return task_id->value();
 }
 
 void* web_bindings_create_callback_function(JSObject* callable, bool returns_promise)

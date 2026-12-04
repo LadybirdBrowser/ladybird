@@ -1,0 +1,578 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The microtask queue of the event loop of an agent, https://html.spec.whatwg.org/multipage/webappapis.html#microtask-queue,
+//! queueing a microtask, performing a microtask checkpoint, and the host hooks of the JavaScript specification for
+//! promise jobs, https://html.spec.whatwg.org/multipage/webappapis.html#integration-with-the-javascript-job-queue.
+//! The rest of the event loop stays in C++, whose callers reach these algorithms through the exports at the end of the
+//! module.
+
+use core::cell::Cell;
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
+use libjs_rust::api::{
+    EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, HeapFunction, JobCallback, Object,
+    OwnedExecutionContext, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, call,
+};
+
+use crate::bindings::callback::CallbackFunction;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
+use crate::bindings::interface::report_an_exception;
+use crate::bindings::realm_data::realm_data;
+use crate::html::environments::{
+    agent_data, clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
+    prepare_to_run_a_callback, prepare_to_run_script, realm_execution_context, set_up_agent_data,
+};
+use crate::indexed_db::internal::algorithms::cleanup_indexed_database_transactions;
+
+unsafe extern "C" {
+    /// Runs the steps of a microtask that C++ queued, a GC::Function<void()>, in the decoded SVG document if it is not
+    /// null, as a task runs its steps.
+    fn web_html_run_microtask_steps(steps: *mut c_void, decoded_svg_document: *mut c_void);
+
+    /// Step 4 of performing a microtask checkpoint: notifies about rejected promises given the global object of every
+    /// environment settings object whose responsible event loop is the event loop.
+    fn web_html_notify_about_rejected_promises(event_loop: *mut c_void);
+
+    /// Flushes the rendering stats that the stats log keeps pending.
+    fn web_html_flush_rendering_pending();
+
+    /// The responsible document of the settings object if it is a decoded SVG document, and otherwise null.
+    fn web_html_decoded_svg_responsible_document(settings_object: *mut c_void) -> *mut c_void;
+
+    /// Runs the steps with the context while the decoded SVG document is the one whose window runs script.
+    fn web_html_run_in_decoded_svg_document(
+        document: *mut c_void,
+        context: *mut c_void,
+        steps: unsafe extern "C" fn(*mut c_void),
+    );
+}
+
+/// What the microtask checkpoint reads and writes of the C++ event loop, HTML::MicrotaskCheckpointState, which shares
+/// this layout.
+#[repr(C)]
+pub(crate) struct MicrotaskCheckpointState {
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#performing-a-microtask-checkpoint
+    performing_a_microtask_checkpoint: Cell<bool>,
+    has_rejected_promises_to_notify_about: Cell<bool>,
+    running_a_microtask: Cell<bool>,
+    flushes_rendering_stats: Cell<bool>,
+    execution_pause_depth: Cell<u32>,
+    microtask_checkpoint_deferrals: Cell<u32>,
+    microtasks_run: Cell<u64>,
+    microtask_queue_size: Cell<u64>,
+}
+
+const _: () = assert!(size_of::<MicrotaskCheckpointState>() == 32);
+
+/// A microtask, https://html.spec.whatwg.org/multipage/webappapis.html#microtask, by what its steps are.
+#[derive(Trace)]
+pub(crate) enum Microtask {
+    PromiseJob(PromiseJob),
+    Callback(CallbackMicrotask),
+    Steps(StepsMicrotask),
+    CppSteps(CppStepsMicrotask),
+}
+
+/// The steps that HostEnqueuePromiseJob queues a microtask to perform.
+#[derive(Trace)]
+pub(crate) struct PromiseJob {
+    job: Gc<HeapFunction>,
+    /// The realm whose settings object is the job settings, if any.
+    realm: Option<Gc<Realm>>,
+    script_or_module: ScriptOrModule,
+    decoded_svg_document: Option<CppCell>,
+}
+
+/// The steps that queueMicrotask() queues a microtask to perform: invoking the callback with « » and "report".
+#[derive(Trace)]
+pub(crate) struct CallbackMicrotask {
+    callback: CallbackFunction,
+    decoded_svg_document: Option<CppCell>,
+}
+
+/// Steps of Rust code, a function that runs them, which run in the realm as callbacks do.
+#[derive(Trace)]
+pub(crate) struct StepsMicrotask {
+    realm: Gc<Realm>,
+    steps: Gc<Object>,
+}
+
+/// Steps of C++ code, a GC::Function<void()>.
+#[derive(Trace)]
+pub(crate) struct CppStepsMicrotask {
+    steps: CppCell,
+    decoded_svg_document: Option<CppCell>,
+}
+
+/// What the agent keeps of its event loop for the microtask queue.
+pub(crate) struct EventLoopOfAgent {
+    pub(crate) event_loop: CppCell,
+    pub(crate) checkpoint_state: NonNull<MicrotaskCheckpointState>,
+}
+
+impl EventLoopOfAgent {
+    fn checkpoint_state(&self) -> &MicrotaskCheckpointState {
+        // SAFETY: The event loop keeps its state for as long as it lives, which the agent keeps it alive for, and only
+        //         the agent's thread uses it.
+        unsafe { self.checkpoint_state.as_ref() }
+    }
+}
+
+// SAFETY: Visits the event loop. The state is a part of it.
+unsafe impl Trace for EventLoopOfAgent {
+    fn trace<'c>(&'c self, visitor: &mut libjs_rust::api::Visitor<'c>) {
+        self.event_loop.trace(visitor);
+    }
+}
+
+/// The responsible document of the realm's settings object if it is a decoded SVG document, which the microtasks that
+/// script queues run in. Only the realm of a window of a decoded SVG image has one, which LibWeb is asked about once
+/// per realm.
+fn decoded_svg_document_of_realm(vm: &Vm, realm: Gc<Realm>) -> Option<CppCell> {
+    let data = realm_data(vm, realm);
+    if data.has_no_decoded_svg_documents.get() {
+        return None;
+    }
+    let settings_object = settings_object_of_realm(vm, realm);
+    // SAFETY: The settings object is live, and LibWeb returns its live responsible document or null.
+    let document = unsafe { web_html_decoded_svg_responsible_document(settings_object.as_ptr()) };
+    if document.is_null() {
+        data.has_no_decoded_svg_documents.set(true);
+        return None;
+    }
+    // SAFETY: As above.
+    Some(unsafe { CppCell::from_raw(document) })
+}
+
+/// Runs the steps in the decoded SVG document if there is one, as a task with that document does.
+fn run_in_decoded_svg_document<F: FnOnce()>(decoded_svg_document: Option<&CppCell>, steps: F) {
+    unsafe extern "C" fn run_steps<F: FnOnce()>(context: *mut c_void) {
+        // SAFETY: The context is the steps, which outlive the call.
+        let steps = unsafe { &mut *context.cast::<Option<F>>() };
+        steps.take().expect("LibWeb runs the steps once")();
+    }
+
+    let Some(document) = decoded_svg_document else {
+        steps();
+        return;
+    };
+    let mut context = Some(steps);
+    // SAFETY: The document is live, and the context outlives the call, which runs the steps once.
+    unsafe { web_html_run_in_decoded_svg_document(document.as_ptr(), (&raw mut context).cast(), run_steps::<F>) };
+}
+
+/// Enqueues the microtask on the microtask queue of the surrounding agent's event loop.
+// https://html.spec.whatwg.org/multipage/webappapis.html#queue-a-microtask
+fn queue_a_microtask(vm: &Vm, microtask: Microtask) {
+    let data = agent_data(vm);
+    let event_loop = data.event_loop();
+
+    // 1. If event loop was not given, set event loop to the implied event loop.
+    // FIXME: 2. If document was not given, set document to the implied document.
+    // 3. Let microtask be a new task.
+    // 4. Set microtask's steps to steps.
+    // 5. Set microtask's source to the microtask task source.
+    // 6. Set microtask's document to document.
+    // FIXME: 7. Set microtask's script evaluation environment settings object set to an empty set.
+
+    // 8. Enqueue microtask on event loop's microtask queue.
+    data.microtask_queue.borrow_mut(vm).push_back(microtask);
+    let state = event_loop.checkpoint_state();
+    state.microtask_queue_size.set(state.microtask_queue_size.get() + 1);
+}
+
+/// Queues a microtask that calls the function in the realm, as a callback runs, which is how Rust code queues steps.
+pub(crate) fn queue_a_microtask_to_call(vm: &Vm, realm: Gc<Realm>, steps: Gc<Object>) {
+    queue_a_microtask(vm, Microtask::Steps(StepsMicrotask { realm, steps }));
+}
+
+/// The queueMicrotask(callback) method steps, given the realm of the global object that it is called on,
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-queuemicrotask
+pub(crate) fn queue_microtask(vm: &Vm, global_realm: Gc<Realm>, callback: CallbackFunction) {
+    // The queueMicrotask(callback) method must queue a microtask to invoke callback with « » and "report".
+    // NB: The microtask's document is the global's associated Document if it is a Window, which only matters for a
+    //     decoded SVG document.
+    let decoded_svg_document = decoded_svg_document_of_realm(vm, global_realm);
+    queue_a_microtask(
+        vm,
+        Microtask::Callback(CallbackMicrotask {
+            callback,
+            decoded_svg_document,
+        }),
+    );
+}
+
+fn run_microtask(vm: &Vm, microtask: Microtask) {
+    match microtask {
+        Microtask::PromiseJob(job) => {
+            run_in_decoded_svg_document(job.decoded_svg_document.as_ref(), || run_promise_job(vm, &job));
+        }
+        Microtask::Callback(microtask) => {
+            run_in_decoded_svg_document(microtask.decoded_svg_document.as_ref(), || {
+                microtask.callback.invoke_and_report(vm, &[]);
+            });
+        }
+        Microtask::Steps(microtask) => {
+            // NB: The steps run with a temporary execution context of the realm, with callbacks enabled.
+            let settings = settings_object_of_realm(vm, microtask.realm);
+            prepare_to_run_script(vm, &settings);
+            prepare_to_run_a_callback(vm, &settings);
+            // NB: The steps cannot fail, but they can run into the abort of the script that they call.
+            let result = call(vm, Value::from_object(microtask.steps), Value::UNDEFINED, &[]);
+            assert!(result.is_ok() || vm.interrupt_requested());
+            clean_up_after_running_a_callback(vm, &settings);
+            clean_up_after_running_script(vm, &settings);
+        }
+        Microtask::CppSteps(microtask) => {
+            let document = microtask
+                .decoded_svg_document
+                .as_ref()
+                .map_or(core::ptr::null_mut(), CppCell::as_ptr);
+            // SAFETY: The steps and the document are live.
+            unsafe { web_html_run_microtask_steps(microtask.steps.as_ptr(), document) };
+        }
+    }
+}
+
+/// The steps that HostEnqueuePromiseJob queues a microtask to perform.
+// https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuepromisejob
+fn run_promise_job(vm: &Vm, job: &PromiseJob) {
+    let job_settings = job.realm.map(|realm| settings_object_of_realm(vm, realm));
+
+    // NB: The dummy execution context has to be kept up here to keep it alive for the duration of the function.
+    let mut dummy_execution_context = None;
+
+    if let Some(job_settings) = &job_settings {
+        // 1. If job settings is not null, then prepare to run script with job settings.
+        prepare_to_run_script(vm, job_settings);
+
+        // IMPLEMENTATION DEFINED: Additionally to preparing to run a script, we also prepare to run a callback here.
+        //                         This matches WebIDL's callback invocation, and prevents a crash in
+        //                         host_make_job_callback() when getting the incumbent settings object.
+        prepare_to_run_a_callback(vm, job_settings);
+
+        // IMPLEMENTATION DEFINED: Per the previous "implementation defined" comment, we must now make the script or
+        //                         module the active script or module. Since the only active execution context currently
+        //                         is the realm execution context of job settings, lets attach it here.
+        // SAFETY: The settings object owns its live realm execution context.
+        unsafe { realm_execution_context(job_settings).as_ref() }.set_script_or_module(job.script_or_module);
+    } else {
+        // FIXME: We need to setup a dummy execution context in case a native function is called when processing the
+        //        job. This is because a native function call expects something to be on the execution context stack to
+        //        be able to get the caller context to initialize the environment. Do note that the JS spec gives _no_
+        //        guarantee that the execution context stack has something on it if HostEnqueuePromiseJob was called
+        //        with a null realm: https://tc39.es/ecma262/#job-preparedtoevaluatecode
+        let context = OwnedExecutionContext::create(0, 0, 0);
+        context.set_script_or_module(job.script_or_module);
+        vm.push_execution_context(context.as_non_null());
+        dummy_execution_context = Some(context);
+    }
+
+    // 2. Let result be job().
+    let result = HeapFunction::call(job.job, vm);
+
+    // 3. If job settings is not null, then clean up after running script with job settings.
+    if let Some(job_settings) = &job_settings {
+        // IMPLEMENTATION DEFINED: Disassociate the realm execution context from the script or module.
+        // SAFETY: As above.
+        unsafe { realm_execution_context(job_settings).as_ref() }.set_script_or_module(ScriptOrModule::Empty);
+
+        // IMPLEMENTATION DEFINED: See comment above, we need to clean up the non-standard prepare_to_run_callback()
+        //                         call.
+        clean_up_after_running_a_callback(vm, job_settings);
+
+        clean_up_after_running_script(vm, job_settings);
+    } else {
+        // Pop off the dummy execution context. See the above FIXME block about why this is done.
+        vm.pop_execution_context();
+    }
+    drop(dummy_execution_context);
+
+    // 4. If result is an abrupt completion, then report the exception given by result.[[Value]].
+    if let Err(error) = result {
+        report_an_exception(job.realm.expect("a job that throws has job settings"), error.value());
+    }
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
+pub(crate) fn perform_a_microtask_checkpoint(vm: &Vm) {
+    let data = agent_data(vm);
+    let event_loop = data.event_loop();
+    let state = event_loop.checkpoint_state();
+
+    if state.execution_pause_depth.get() > 0 {
+        return;
+    }
+
+    // NB: The checkpoint at the end of the task, or of taking finished frames in between tasks, takes what is queued
+    //     meanwhile.
+    if state.microtask_checkpoint_deferrals.get() > 0 {
+        return;
+    }
+
+    // 1. If the event loop's performing a microtask checkpoint is true, then return.
+    if state.performing_a_microtask_checkpoint.get() {
+        return;
+    }
+
+    // NB: This assertion is per requirement 9.5 of the ECMA-262 spec, see: https://tc39.es/ecma262/#sec-jobs
+    // > At some future point in time, when there is no running context in the agent for which the job is scheduled and
+    // > that agent's execution context stack is empty...
+    assert_eq!(vm.execution_context_stack_size(), 0);
+    assert!(vm.running_execution_context().is_none());
+
+    // 2. Set the event loop's performing a microtask checkpoint to true.
+    state.performing_a_microtask_checkpoint.set(true);
+
+    // 3. While the event loop's microtask queue is not empty:
+    // AD-HOC: The script these would run was aborted, and nothing in the agent runs anymore.
+    while !vm.interrupt_requested() {
+        // 1. Let oldestMicrotask be the result of dequeuing from the event loop's microtask queue.
+        let Some(oldest_microtask) = data.microtask_queue.borrow_mut(vm).pop_front() else {
+            break;
+        };
+        state.microtask_queue_size.set(state.microtask_queue_size.get() - 1);
+
+        // 2. Set the event loop's currently running task to oldestMicrotask.
+        // NB: C++ finds the id of the microtask, and its timer nesting level, from the state.
+        state.running_a_microtask.set(true);
+        state.microtasks_run.set(state.microtasks_run.get() + 1);
+
+        // 3. Run oldestMicrotask.
+        run_microtask(vm, oldest_microtask);
+
+        // 4. Set the event loop's currently running task back to null.
+        state.running_a_microtask.set(false);
+    }
+
+    // 4. For each environment settings object settingsObject whose responsible event loop is this event loop, notify
+    //    about rejected promises given settingsObject's global object.
+    // OPTIMIZATION: This runs for every callback, and only a promise rejected since the last time gives it anything to
+    //               do.
+    if state.has_rejected_promises_to_notify_about.replace(false) {
+        // SAFETY: The event loop is live.
+        unsafe { web_html_notify_about_rejected_promises(event_loop.event_loop.as_ptr()) };
+    }
+
+    // 5. Cleanup Indexed Database transactions.
+    cleanup_indexed_database_transactions(vm, &event_loop.event_loop);
+
+    // 6. Perform ClearKeptObjects().
+    vm.finish_execution_generation();
+
+    // 7. Set the event loop's performing a microtask checkpoint to false.
+    state.performing_a_microtask_checkpoint.set(false);
+
+    if state.flushes_rendering_stats.get() {
+        // SAFETY: Called on the thread of the event loop.
+        unsafe { web_html_flush_rendering_pending() };
+    }
+
+    // FIXME: 8. Record timing info for microtask checkpoint.
+}
+
+/// HostEnqueuePromiseJob(job, realm), https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuepromisejob
+fn host_enqueue_promise_job(vm: &Vm, job: Gc<HeapFunction>, realm: Option<Gc<Realm>>) {
+    // IMPLEMENTATION DEFINED: The JS spec says we must take implementation defined steps to make the currently active
+    //                         script or module at the time of HostEnqueuePromiseJob being invoked also be the active
+    //                         script or module of the job at the time of its invocation. This means taking it here
+    //                         now and passing it through to the microtask.
+    let script_or_module = vm.get_active_script_or_module();
+
+    // 1. If realm is not null, then let job settings be the settings object for realm. Otherwise, let job settings be
+    //    null.
+    // NB: The microtask finds the settings object for the realm when it runs.
+
+    // 2. Queue a microtask to perform the following steps:
+    // This instance of "queue a microtask" uses the "implied document". The best fit for "implied document" here is
+    // "If the task is being queued by or for a script, then return the script's settings object's responsible
+    // document." Do note that "implied document" from the spec is handwavy and the spec authors are trying to get rid
+    // of it: https://github.com/whatwg/html/issues/4980
+    // NB: A script's settings object is the settings object of its record's realm.
+    let decoded_svg_document =
+        active_script_realm(script_or_module).and_then(|script_realm| decoded_svg_document_of_realm(vm, script_realm));
+    queue_a_microtask(
+        vm,
+        Microtask::PromiseJob(PromiseJob {
+            job,
+            realm,
+            script_or_module,
+            decoded_svg_document,
+        }),
+    );
+}
+
+/// Whether the microtask queue of the surrounding agent's event loop is empty, which an async function asks before it
+/// resumes right after an await.
+fn host_promise_job_queue_is_empty(vm: &Vm) -> bool {
+    agent_data(vm).microtask_queue.borrow().is_empty()
+}
+
+/// The realm of the active script, https://html.spec.whatwg.org/multipage/webappapis.html#active-script, given
+/// GetActiveScriptOrModule(), which is that of its settings object, or None if there is no active script.
+fn active_script_realm(record: ScriptOrModule) -> Option<Gc<Realm>> {
+    // 1. Let record be GetActiveScriptOrModule().
+    // 2. If record is null, return null.
+    // 3. Return record.[[HostDefined]].
+    match record {
+        ScriptOrModule::Empty => None,
+        ScriptOrModule::Script(script) => script.host_defined().map(|_| script.realm()),
+        ScriptOrModule::Module(module) => module.host_defined().map(|_| module.realm()),
+    }
+}
+
+/// The [[HostDefined]] field of a JobCallback Record that HostMakeJobCallback makes.
+#[derive(Trace)]
+struct JobCallbackHostDefined {
+    /// [[IncumbentSettings]]
+    incumbent_settings: CppEnvironmentSettingsObject,
+    /// The realm and script or module of [[ActiveScriptContext]], or no realm if it is null. The execution context
+    /// itself is only made when the callback is called, since most of these callbacks outlive it by far.
+    active_script_realm: Option<Gc<Realm>>,
+    active_script_or_module: ScriptOrModule,
+}
+
+static JOB_CALLBACK_HOST_DEFINED_CLASS: EmbedderClass<JobCallbackHostDefined> =
+    EmbedderClass::new("JobCallbackHostDefined");
+
+impl EmbedderValue for JobCallbackHostDefined {
+    const CLASS: &'static EmbedderClass<Self> = &JOB_CALLBACK_HOST_DEFINED_CLASS;
+}
+
+/// HostMakeJobCallback(callable), https://html.spec.whatwg.org/multipage/webappapis.html#hostmakejobcallback
+fn host_make_job_callback(vm: &Vm, callable: Gc<FunctionObject>) -> Gc<JobCallback> {
+    // 1. Let incumbent settings be the incumbent settings object.
+    let incumbent_settings = incumbent_settings_object(vm);
+
+    // 2. Let active script be the active script.
+    let record = vm.get_active_script_or_module();
+    let script_realm = active_script_realm(record);
+
+    // 3. Let script execution context be null.
+    // 4. If active script is not null, set script execution context to a new JavaScript execution context, with its
+    //    Function field set to null, its Realm field set to active script's settings object's realm, and its
+    //    ScriptOrModule set to active script's record.
+    // NB: We keep the Realm and ScriptOrModule fields of the execution context, which host_call_job_callback() makes.
+    let active_script_or_module = if script_realm.is_some() {
+        record
+    } else {
+        ScriptOrModule::Empty
+    };
+
+    // 5. Return the JobCallback Record { [[Callback]]: callable, [[HostDefined]]: { [[IncumbentSettings]]: incumbent
+    //    settings, [[ActiveScriptContext]]: script execution context } }.
+    let host_defined = JOB_CALLBACK_HOST_DEFINED_CLASS.allocate(vm, |_| JobCallbackHostDefined {
+        incumbent_settings,
+        active_script_realm: script_realm,
+        active_script_or_module,
+    });
+    let custom_data = ForeignCellSlot::empty();
+    // SAFETY: The host defined data is a live cell of the heap.
+    unsafe { custom_data.set(Some(host_defined.as_non_null().cast())) };
+    JobCallback::create(vm, callable, custom_data)
+}
+
+/// HostCallJobCallback(callback, V, argumentsList), https://html.spec.whatwg.org/multipage/webappapis.html#hostcalljobcallback
+fn host_call_job_callback(
+    vm: &Vm,
+    callback: Gc<JobCallback>,
+    this_value: Value,
+    arguments_list: &[Value],
+) -> ThrowCompletionOr<Value> {
+    let custom_data = callback
+        .custom_data()
+        .expect("HostMakeJobCallback gives a callback host defined data");
+    // SAFETY: Only HostMakeJobCallback makes the job callbacks, whose custom data is a live JobCallbackHostDefined.
+    let host_defined = unsafe { JOB_CALLBACK_HOST_DEFINED_CLASS.downcast(custom_data) }
+        .expect("the host defined data of a job callback is a JobCallbackHostDefined");
+
+    // 1. Let incumbent settings be callback.[[HostDefined]].[[IncumbentSettings]].
+    let incumbent_settings = &host_defined.incumbent_settings;
+
+    // 2. Let script execution context be callback.[[HostDefined]].[[ActiveScriptContext]].
+    let script_execution_context = host_defined.active_script_realm.map(|realm| {
+        let context = OwnedExecutionContext::create(0, 0, 0);
+        context.set_realm(Some(realm));
+        context.set_script_or_module(host_defined.active_script_or_module);
+        context
+    });
+
+    // 3. Prepare to run a callback with incumbent settings.
+    prepare_to_run_a_callback(vm, incumbent_settings);
+
+    // 4. If script execution context is not null, then push script execution context onto the JavaScript execution
+    //    context stack.
+    if let Some(context) = &script_execution_context {
+        vm.push_execution_context(context.as_non_null());
+    }
+
+    // 5. Let result be Call(callback.[[Callback]], V, argumentsList).
+    let result = call(
+        vm,
+        Value::from_object(callback.callback().upcast::<Object>()),
+        this_value,
+        arguments_list,
+    );
+
+    // 6. If script execution context is not null, then pop script execution context from the JavaScript execution
+    //    context stack.
+    if let Some(context) = &script_execution_context {
+        assert_eq!(vm.running_execution_context(), Some(context.as_non_null()));
+        vm.pop_execution_context();
+    }
+
+    // 7. Clean up after running a callback with incumbent settings.
+    clean_up_after_running_a_callback(vm, incumbent_settings);
+
+    // 8. Return result.
+    result
+}
+
+/// Sets the agent up with its event loop, and has its VM call the host hooks of this module, for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_initialize_agent(
+    vm: &Vm,
+    event_loop: &LentCppCell<cpp_class::EventLoop>,
+    checkpoint_state: NonNull<MicrotaskCheckpointState>,
+) {
+    set_up_agent_data(
+        vm,
+        EventLoopOfAgent {
+            event_loop: CppCell::from_lent(event_loop),
+            checkpoint_state,
+        },
+    );
+    vm.set_host_enqueue_promise_job(host_enqueue_promise_job);
+    vm.set_host_promise_job_queue_is_empty(host_promise_job_queue_is_empty);
+    vm.set_host_make_job_callback(host_make_job_callback);
+    vm.set_host_call_job_callback(host_call_job_callback);
+}
+
+/// Queues a microtask whose steps are the GC::Function<void()>, with the document if it is a decoded SVG document, for
+/// C++. https://html.spec.whatwg.org/multipage/webappapis.html#queue-a-microtask
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_queue_a_microtask(
+    vm: &Vm,
+    steps: &LentCppCell<cpp_class::Cell>,
+    decoded_svg_document: Option<&LentCppCell<cpp_class::Document>>,
+) {
+    queue_a_microtask(
+        vm,
+        Microtask::CppSteps(CppStepsMicrotask {
+            steps: CppCell::from_lent(steps),
+            decoded_svg_document: decoded_svg_document.map(CppCell::from_lent),
+        }),
+    );
+}
+
+/// perform_a_microtask_checkpoint(), for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_perform_a_microtask_checkpoint(vm: &Vm) {
+    perform_a_microtask_checkpoint(vm);
+}

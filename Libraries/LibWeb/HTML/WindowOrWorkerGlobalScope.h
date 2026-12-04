@@ -53,8 +53,6 @@ public:
     size_t active_timer_count(Badge<Internals::Internals>) const { return m_timers.size(); }
     Vector<i32> active_timer_ids(Badge<Internals::Internals>) const { return m_timers.keys(); }
 
-    void queue_microtask(WebIDL::CallbackType&);
-
     void create_image_bitmap(JS::Realm&, ImageBitmapSource image, ImageBitmapOptions options, GC::Ref<WebIDL::Promise>) const;
     void create_image_bitmap(JS::Realm&, ImageBitmapSource image, WebIDL::Long sx, WebIDL::Long sy, WebIDL::Long sw, WebIDL::Long sh, ImageBitmapOptions options, GC::Ref<WebIDL::Promise>) const;
 
