@@ -9,7 +9,7 @@ enum TrackKindAttribute {
 };
 
 // https://html.spec.whatwg.org/multipage/media.html#htmltrackelement
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface HTMLTrackElement : HTMLElement {
 
     [HTMLConstructor] constructor();

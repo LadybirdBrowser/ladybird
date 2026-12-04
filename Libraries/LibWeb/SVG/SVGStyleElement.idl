@@ -1,5 +1,5 @@
 // https://svgwg.org/svg2-draft/single-page.html#styling-InterfaceSVGStyleElement
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface SVGStyleElement : SVGElement {
     [Reflect] attribute DOMString media;
     [Reflect] attribute DOMString title;

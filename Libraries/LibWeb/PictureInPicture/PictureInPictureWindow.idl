@@ -1,5 +1,5 @@
 // https://w3c.github.io/picture-in-picture/#interface-picture-in-picture-window
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface PictureInPictureWindow : EventTarget {
     readonly attribute long width;
     readonly attribute long height;

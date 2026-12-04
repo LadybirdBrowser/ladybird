@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/semantics.html#htmlembedelement
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface HTMLEmbedElement : HTMLElement {
 
     [HTMLConstructor] constructor();

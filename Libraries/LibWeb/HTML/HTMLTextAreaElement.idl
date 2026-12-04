@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/form-elements.html#htmltextareaelement
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface HTMLTextAreaElement : HTMLElement {
     [HTMLConstructor] constructor();
 

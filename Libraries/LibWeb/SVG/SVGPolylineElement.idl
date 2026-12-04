@@ -1,5 +1,5 @@
 // https://svgwg.org/svg2-draft/single-page.html#shapes-InterfaceSVGPolylineElement
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface SVGPolylineElement : SVGGeometryElement {
 };
 
