@@ -92,7 +92,7 @@ impl Options {
     }
 }
 
-/// The messages that arrived at a transport, in the order that they arrived in across all transports.
+/// A batch of messages that arrived on one transport. Batches are queued in arrival order across all transports.
 struct Arrival {
     /// The client whose transport it is, or none for that of the UI process.
     client_id: Option<i32>,
@@ -101,9 +101,9 @@ struct Arrival {
     is_over: bool,
 }
 
-/// Has the thread of the service hear of what arrives at a transport.
-// NB: A client is handed from one client to another with messages on three transports, and the service has to act on
-//     them in the order that they were sent in: a request is adopted before the client that had it lets go of it.
+/// Queues an `Arrival` for the service thread whenever messages arrive on a transport.
+// NB: Handing a request from one client to another takes messages on three transports, and they have to be handled in
+//     the order they were sent: the request must be adopted before its previous owner releases it.
 fn listen_for_arrivals(transport: &Transport, arrivals: UnboundedSender<Arrival>, client_id: Option<i32>) {
     transport.set_arrival_listener(Box::new(move |message_count, is_over| {
         let _ = arrivals.send(Arrival {
@@ -114,12 +114,12 @@ fn listen_for_arrivals(transport: &Transport, arrivals: UnboundedSender<Arrival>
     }));
 }
 
-/// The messages that were taken from a transport, and that the service has not heard the arrival of yet.
+/// Messages that were taken off a transport ahead of the arrivals that announce them.
 #[derive(Default)]
 struct TakenMessages(VecDeque<ReceivedMessage>);
 
 impl TakenMessages {
-    /// The next message of the transport, which has arrived.
+    /// Returns the next message of the transport.
     fn next(&mut self, transport: &Transport) -> Option<ReceivedMessage> {
         if self.0.is_empty() {
             self.0.extend(transport.take_incoming().0);
@@ -128,10 +128,9 @@ impl TakenMessages {
     }
 }
 
-/// Decodes a message on the thread of the service. A transport that sent a malformed message is closed, and what
-/// waits for its messages then says that it is.
-// NB: A message is decoded on the thread that lets go of it. The allocator only gives back the memory of a thread
-//     when that thread asks it to, and the thread that waits for messages never does.
+/// Decodes a message on the service thread. Closes the transport if the message is malformed.
+// NB: Decoding here keeps the decoded message's allocations on the thread that frees them. The allocator only returns
+//     a thread's memory to the system when that thread asks it to, and the thread that receives messages never does.
 fn decode_message<Message>(
     transport: &Transport,
     message: ReceivedMessage,
@@ -148,7 +147,7 @@ fn decode_message<Message>(
     }
 }
 
-/// A request that stays around once it has finished, for another client to adopt.
+/// Keeps a request around after it finishes, so that another client can adopt it.
 struct TransferLease {
     /// The client that has the request now, and what it calls the request.
     owner: Rc<Client>,
@@ -157,7 +156,7 @@ struct TransferLease {
     adopter_client_id: Option<i32>,
 }
 
-/// What an easy handle that libcurl is working on belongs to.
+/// The owner of an easy handle that libcurl is working on.
 pub enum Transfer {
     Request(Weak<RefCell<Request>>),
     /// A fetch of an intermediate certificate that the client makes for its requests.
@@ -184,14 +183,14 @@ pub struct Server {
 
     /// What libcurl is working on, by easy handle.
     transfers: RefCell<HashMap<*mut CURL, Transfer>>,
-    /// Hears of the events that the service handles, and logs the stalls between them.
+    /// Logs stalls between the events that the service handles.
     pub event_loop_watch: Rc<EventLoopWatch>,
 
     next_cookie_request_id: Cell<u64>,
     next_response_storage_request_id: Cell<u64>,
 
     pub proxy_configuration: RefCell<ProxyConfiguration>,
-    /// What pins each proxy that is given by name to the addresses that its name resolved to, for CURLOPT_RESOLVE.
+    /// The CURLOPT_RESOLVE entry of each proxy that is given by name, keyed by host and port.
     proxy_resolve_entries: RefCell<HashMap<String, String>>,
     /// Resolves the names of proxies with the system resolver.
     system_resolver: RefCell<Option<Rc<Resolver>>>,
@@ -200,14 +199,14 @@ pub struct Server {
     private_client_count: Cell<usize>,
 
     dns_settings: RefCell<DnsSettings>,
-    /// The resolvers that clients share, for as long as one of them has a client: one for private clients, so that
-    /// what they look up is forgotten with them, and one for the others.
+    /// The resolvers that clients share. Private clients have their own, so that what they looked up is forgotten once
+    /// the last of them is gone.
     default_resolver: RefCell<Weak<Resolver>>,
     private_resolver: RefCell<Weak<Resolver>>,
 
     /// The names that the UI process is resolving for the service.
     system_resolutions: RefCell<HashMap<u64, oneshot::Sender<Option<Vec<IpAddr>>>>>,
-    /// The lookups that were given up on, whose answers still come.
+    /// Lookups that were canceled, whose answers will still arrive.
     cancelled_system_resolutions: RefCell<HashSet<u64>>,
     next_system_resolution_id: Cell<u64>,
 }
@@ -278,9 +277,9 @@ impl Server {
             .is_none_or(|site| site == top_level_site)
     }
 
-    /// Gives the memory that requests freed back to the system, once no client has finished one for a while.
-    // NB: The heap is shared by all clients, and requests often complete one right after another, so the collection
-    //     waits until no client has drained for a while instead of running on every drain.
+    /// Returns freed memory to the system once no client has run out of requests for a while.
+    // NB: All clients share one heap and requests tend to complete in bursts, so this is debounced instead of running
+    //     every time a client runs out of requests.
     pub fn schedule_idle_memory_collection(&self) {
         let timer = tokio::task::spawn_local(async {
             tokio::time::sleep(IDLE_MEMORY_COLLECTION_DELAY).await;
@@ -322,12 +321,11 @@ impl Server {
             let mut last_push = tokio::time::Instant::now();
             let mut interval =
                 tokio::time::interval_at(last_push + NETWORK_USAGE_REPORT_INTERVAL, NETWORK_USAGE_REPORT_INTERVAL);
-            // NB: A report that is late puts off the ones after it, so that none follows another at once to make up
-            //     for it.
+            // NB: A late report delays the ones after it, instead of having them fire back to back to catch up.
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
-                // NB: A tick says when it was due, which may be long before it is handled. The UI process works rates
-                //     out from the time that the bytes were really counted over.
+                // NB: A tick returns the time it was due, which can be well before it runs. The UI process computes
+                //     rates from the reported interval, so that is measured here.
                 interval.tick().await;
                 let now = tokio::time::Instant::now();
                 let Some(this) = this.upgrade() else {
@@ -451,8 +449,8 @@ impl Server {
                     Ok(pair) => pair,
                     Err(error) => {
                         ak::warnln!("RequestServer: Failed to create client socket: {error}");
-                        // NB: The UI process waits for an answer, and there is no handle to answer with. Closing the
-                        //     connection is what ends its wait.
+                        // NB: The UI process is blocked on the response and there is no handle to send, so close the
+                        //     connection to unblock it.
                         self.control.close();
                         return;
                     }
@@ -467,11 +465,11 @@ impl Server {
                     });
                     Some(multi)
                 };
-                // NB: Each WebSocket has a connection of its own, however many there are to a host.
+                // NB: Every WebSocket needs a connection of its own, so their multi handle has no per-host limit.
                 let (Some(multi), Some(websocket_multi)) = (make_multi(MAXIMUM_CONNECTIONS_PER_HOST), make_multi(0))
                 else {
                     ak::warnln!("RequestServer: Failed to create the multi handles of a client");
-                    // NB: As above, closing the connection is what ends the wait of the UI process.
+                    // NB: As above, close the connection to unblock the UI process.
                     self.control.close();
                     return;
                 };
@@ -555,8 +553,9 @@ impl Server {
                 let Some(client) = self.clients.borrow().get(&retrieved.client_id).cloned() else {
                     return;
                 };
-                match retrieved.request_type {
-                    RequestServer_RequestType::Fetch | RequestServer_RequestType::Imported => {}
+                let requests = match retrieved.request_type {
+                    RequestServer_RequestType::Fetch | RequestServer_RequestType::Imported => &client.requests,
+                    RequestServer_RequestType::BackgroundRevalidation => &client.revalidation_requests,
                     RequestServer_RequestType::WebSocket => {
                         if !client.websocket_retrieved_http_cookie(
                             self,
@@ -568,16 +567,10 @@ impl Server {
                         }
                         return;
                     }
-                    RequestServer_RequestType::BackgroundRevalidation => {}
                     RequestServer_RequestType::Connect => {
                         self.control_did_misbehave("HTTP cookie response has an invalid request type");
                         return;
                     }
-                }
-                let requests = if retrieved.request_type == RequestServer_RequestType::BackgroundRevalidation {
-                    &client.revalidation_requests
-                } else {
-                    &client.requests
                 };
                 let request = requests.borrow().get(&retrieved.request_id).cloned();
                 if let Some(request) = request
@@ -645,7 +638,7 @@ impl Server {
             }
             Message::ResolvedHostWithSystemResolver(resolved) => {
                 let Some(resolution) = self.system_resolutions.borrow_mut().remove(&resolved.resolution_id) else {
-                    // The answer to a lookup the resolver gave up on still comes, and is dropped.
+                    // The answer to a canceled lookup still arrives, and is dropped.
                     if !self
                         .cancelled_system_resolutions
                         .borrow_mut()
@@ -670,7 +663,7 @@ impl Server {
                         })
                         .collect()
                 });
-                // NB: Nobody waits for the answer to a lookup whose resolver is gone.
+                // NB: The receiver is gone if the resolver was dropped in the meantime.
                 let _ = resolution.send(addresses);
             }
             Message::LookedUpKnownHstsHost(looked_up) => {
@@ -752,6 +745,19 @@ impl Server {
         }
     }
 
+    fn create_transfer_lease(&self, client: &Rc<Client>, request_id: u64) -> TransferLeaseKey {
+        let key = (client.id, request_id);
+        self.transfer_leases.borrow_mut().insert(
+            key,
+            TransferLease {
+                owner: client.clone(),
+                request_id,
+                adopter_client_id: None,
+            },
+        );
+        key
+    }
+
     // Transfer leases outlive request-map entries during handoff.
     fn is_live_request_id(&self, client: &Client, request_id: u64) -> bool {
         client.requests.borrow().contains_key(&request_id)
@@ -811,17 +817,9 @@ impl Server {
                     return;
                 };
 
-                let transfer_lease = message.create_transfer_lease.then_some((client.id, request_id));
-                if let Some(transfer_lease) = transfer_lease {
-                    self.transfer_leases.borrow_mut().insert(
-                        transfer_lease,
-                        TransferLease {
-                            owner: client.clone(),
-                            request_id,
-                            adopter_client_id: None,
-                        },
-                    );
-                }
+                let transfer_lease = message
+                    .create_transfer_lease
+                    .then(|| self.create_transfer_lease(&client, request_id));
 
                 let request = Request::import(self, &client, request_id, url, message.exported_request, transfer_lease);
                 client.requests.borrow_mut().insert(request_id, request);
@@ -843,8 +841,8 @@ impl Server {
                 // Whatever connects to the host would bypass a proxy, and a proxy that resolves names would never see
                 // this lookup, so nothing is looked up while one is configured.
                 let is_proxied = !self.proxy_configuration.borrow().is_empty();
-                // NB: The task must not keep the client alive while it waits, or a client that is gone would keep its
-                //     multi handles for as long as the lookup takes.
+                // NB: The task holds the client weakly, so that a slow lookup does not keep a disconnected client and
+                //     its multi handles alive.
                 let (client, resolver) = (Rc::downgrade(&client), client.resolver.clone());
                 tokio::task::spawn_local(async move {
                     let host = String::from_utf8(request.host.0)
@@ -1070,8 +1068,8 @@ impl Server {
         }
     }
 
-    /// Keeps a request that a client started for as long as it is not complete.
-    // NB: A request that fails as it starts is complete before the client has it, and nothing removes it later.
+    /// Stores a request that a client started, unless it has completed already.
+    // NB: A request that fails as it starts is complete before it gets here, and nothing would remove it later.
     fn keep_request(&self, client: &Client, request_id: u64, request: RequestRef) {
         let is_kept = {
             let request = request.borrow();
@@ -1101,7 +1099,7 @@ impl Server {
             self.transfer_leases.borrow_mut().remove(&transfer_lease);
         }
 
-        // A finished transfer has nothing left to do here once its outcome is on its way.
+        // A finished request has nothing left to do here once it has been exported.
         if request.is_complete() {
             client.remove_completed_request_later(request_id, request.kind());
         }
@@ -1159,17 +1157,9 @@ impl Server {
 
         client.request_bursts.note_request_started(client.id);
 
-        let transfer_lease = request.create_transfer_lease.then_some((client.id, request_id));
-        if let Some(transfer_lease) = transfer_lease {
-            self.transfer_leases.borrow_mut().insert(
-                transfer_lease,
-                TransferLease {
-                    owner: client.clone(),
-                    request_id,
-                    adopter_client_id: None,
-                },
-            );
-        }
+        let transfer_lease = request
+            .create_transfer_lease
+            .then(|| self.create_transfer_lease(client, request_id));
 
         let fetch = Request::fetch(
             self,
@@ -1278,8 +1268,8 @@ impl Server {
         }
     }
 
-    /// Picks an ID for a new client at random. The UI process tells the clients of all of its RequestServers apart by
-    /// their IDs, so the IDs of this one must not be those that another one is likely to pick.
+    /// Picks a random ID for a new client. The UI process tells the clients of all of its RequestServers apart by ID,
+    /// so the IDs have to be unlikely to collide across processes.
     fn allocate_client_id(&self) -> i32 {
         loop {
             let mut bytes = [0; 4];
@@ -1291,8 +1281,8 @@ impl Server {
         }
     }
 
-    /// Lets go of a client whose connection is over. The UI process hears that the client is gone once the client is
-    /// dropped, which is as this returns unless a request that another client adopted keeps the client alive.
+    /// Drops a client whose connection is over. The UI process is told once the `Client` itself is dropped, which is
+    /// right away unless a request that another client adopted keeps it alive.
     fn client_disconnected(&self, client_id: i32) {
         let Some(client) = self.clients.borrow_mut().remove(&client_id) else {
             return;
@@ -1306,7 +1296,7 @@ impl Server {
             !Rc::ptr_eq(&lease.owner, &client)
         });
 
-        // NB: Requests that other clients adopted may still need the multi handle of this one, which they keep alive.
+        // NB: Requests that other clients adopted still run in this client's multi handle, and keep the client alive.
         let requests = std::mem::take(&mut *client.requests.borrow_mut());
         drop(requests);
         let revalidation_requests = std::mem::take(&mut *client.revalidation_requests.borrow_mut());
@@ -1339,8 +1329,8 @@ impl Server {
         };
         let host = String::from_utf8_lossy(&proxy.host).into_owned();
 
-        // Like curl, which this stands in for, look the proxy up with the system resolver, never with a configured DNS
-        // server: A proxy is often a local host, which only the system resolver knows.
+        // A proxy is always looked up with the system resolver, as curl would do, and never with a configured DNS
+        // server. A proxy is often a local host that only the system resolver knows.
         let resolver = self
             .system_resolver
             .borrow_mut()
@@ -1396,9 +1386,8 @@ impl Server {
         }
     }
 
-    /// Has the UI process look a name up with the system resolver. Returns what the UI process knows the lookup by,
-    /// and where its answer goes: the addresses, or nothing if the lookup failed. Returns nothing if the UI process is
-    /// gone.
+    /// Asks the UI process to look a name up with the system resolver. Returns the ID of the lookup and a receiver for
+    /// its addresses (`None` if the lookup failed), or `None` if the UI process is gone.
     pub fn resolve_with_system_resolver(
         &self,
         host: &str,
@@ -1456,7 +1445,7 @@ async fn wait_until_asked_to_quit() {
 
 /// Serves the UI process at the other end of `control`, and the clients it connects, until all of them are gone.
 pub async fn run(control: Transport, options: Options) {
-    // NB: A message with a transport handle in it carries attachments, so this is far from what a transport refuses.
+    // NB: A transport handle travels as attachments, all of which have to fit in one message.
     const _: () = assert!(MAX_MESSAGE_ATTACHMENT_COUNT > 2);
 
     let (arrivals, mut received_arrivals) = unbounded_channel();
@@ -1558,14 +1547,14 @@ pub async fn run(control: Transport, options: Options) {
                 taken_messages.remove(&None);
                 server.is_control_open.set(false);
                 server.set_performance_monitor_enabled(false);
-                // No answer comes for a lookup that is still waiting on the UI process.
+                // Lookups that are still waiting on the UI process will never be answered.
                 server.system_resolutions.borrow_mut().clear();
             }
             continue;
         };
 
         for _ in 0..arrival.message_count {
-            // NB: Handling a message may disconnect the client that sent it, and what it sent after that is dropped.
+            // NB: Handling a message may disconnect its client, in which case the rest of its messages are dropped.
             let client = server.clients.borrow().get(&client_id).cloned();
             let Some(client) = client else {
                 break;
@@ -1593,9 +1582,9 @@ pub async fn run(control: Transport, options: Options) {
         }
     }
 
-    // NB: A request keeps the service alive, and the service keeps the clients that keep their requests. So whatever is
-    //     still at work when the service is asked to quit is let go of here, or it would never get to clean up after
-    //     itself, and a response that was being stored would leave its temporary file in the disk cache.
+    // NB: Requests hold the server, which holds the clients that hold the requests, so nothing still in flight is
+    //     dropped unless its client is disconnected. Dropping is what removes the temporary file of a cache entry that
+    //     was still being written.
     let client_ids: Vec<i32> = server.clients.borrow().keys().copied().collect();
     for client_id in client_ids {
         server.client_disconnected(client_id);

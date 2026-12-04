@@ -4,21 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! A queue of bytes that are written at one end and read at the other.
+//! A FIFO queue of bytes.
 
 use std::collections::VecDeque;
 
-/// How many bytes a chunk of the queue holds, unless what is written at once is more than that.
+/// The capacity of a chunk, unless a single write is larger than this.
 const CHUNK_SIZE: usize = 64 * 1024;
 
-/// Bytes that wait to be passed on, in the order that they were written.
-// OPTIMIZATION: The bytes are kept in chunks that are let go of one by one as they are read. A queue in one piece would
-//               copy all of its bytes whenever it grew, and would keep the memory of its longest moment until it was
-//               dropped.
+/// Bytes waiting to be passed on, in the order they were written.
+// OPTIMIZATION: The bytes are kept in chunks that are freed one by one as they are read. A single contiguous buffer
+//               would copy everything whenever it grew, and would hold on to its peak capacity until it was dropped.
 #[derive(Default)]
 pub struct ByteQueue {
     chunks: VecDeque<Vec<u8>>,
-    /// How many bytes of the first chunk were read.
+    /// How many bytes of the first chunk have been consumed.
     read_offset: usize,
     byte_count: usize,
 }
@@ -43,8 +42,8 @@ impl ByteQueue {
             last.extend_from_slice(bytes);
             return;
         }
-        // NB: An empty chunk is the one that was kept for what is written next. One that has no room for it goes, so
-        //     that the first chunk always has the bytes that are read next.
+        // NB: `consume` leaves an empty chunk behind for reuse. If it is too small for this write it has to go, as
+        //     `front` reads from the first chunk and that must not be an empty one while there are bytes queued.
         if self.chunks.back().is_some_and(Vec::is_empty) {
             self.chunks.pop_back();
         }
@@ -53,12 +52,12 @@ impl ByteQueue {
         self.chunks.push_back(chunk);
     }
 
-    /// The bytes that are read next, which are all of them only if they are in one chunk.
+    /// The next bytes to read. This is only the whole queue if everything is in one chunk.
     pub fn front(&self) -> &[u8] {
         self.chunks.front().map_or(&[], |chunk| &chunk[self.read_offset..])
     }
 
-    /// Forgets the first bytes of what `front` returned, as they were read.
+    /// Removes the first `byte_count` bytes of what `front` returned.
     pub fn consume(&mut self, byte_count: usize) {
         let Some(first) = self.chunks.front() else {
             return;
@@ -70,8 +69,8 @@ impl ByteQueue {
             return;
         }
         self.read_offset = 0;
-        // NB: The last chunk is kept for what is written next, so that bytes that are read as fast as they are
-        //     written need no memory of their own each time.
+        // OPTIMIZATION: The last chunk is kept for the next write, so that a queue that is drained as fast as it is
+        //               filled does not allocate every time.
         if self.chunks.len() == 1 {
             self.chunks[0].clear();
         } else {

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! How many bytes the pages of each client sent and received, for the performance monitor of the UI process.
+//! Counts the bytes that each client's pages send and receive, for the performance monitor of the UI process.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -14,8 +14,7 @@ use crate::ipc_types::Requests_NetworkUsage;
 #[derive(Default)]
 pub struct NetworkUsageMonitor {
     is_enabled: Cell<bool>,
-    /// Counts how often the monitor was switched on or off, which tells a transfer whether what it last sampled is
-    /// from before that.
+    /// Bumped whenever the monitor is switched on or off, so that a transfer can tell that its last sample is stale.
     generation: Cell<u64>,
     usage: RefCell<HashMap<(i32, u64), Requests_NetworkUsage>>,
 }
@@ -54,7 +53,7 @@ impl NetworkUsageMonitor {
         total.upload_bytes = total.upload_bytes.saturating_add(upload_bytes);
     }
 
-    /// Takes what was counted since the last time.
+    /// Takes everything counted since the last call.
     pub fn take(&self) -> Vec<Requests_NetworkUsage> {
         self.usage.borrow_mut().drain().map(|(_, usage)| usage).collect()
     }

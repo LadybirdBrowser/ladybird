@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! A log of statistics about the process, which it writes a line of JSON to for each sample that it takes.
+//! A log of statistics about the process: one line of JSON per sample.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
-/// The time of the clock that every process of the browser stamps its samples with.
+/// The clock that every process of the browser stamps its samples with.
 #[cfg(unix)]
 fn monotonic_time_in_nanoseconds() -> i64 {
     let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
@@ -22,13 +22,13 @@ fn monotonic_time_in_nanoseconds() -> i64 {
     now.tv_sec * 1_000_000_000 + now.tv_nsec
 }
 
-/// The time of the clock that every process of the browser stamps its samples with.
+/// The clock that every process of the browser stamps its samples with.
 #[cfg(windows)]
 fn monotonic_time_in_nanoseconds() -> i64 {
     use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
     let (mut ticks_per_second, mut ticks) = (0, 0);
-    // SAFETY: Each call writes a number to the place that it is given.
+    // SAFETY: Each call writes a number through the pointer it is given.
     unsafe {
         QueryPerformanceFrequency(&raw mut ticks_per_second);
         QueryPerformanceCounter(&raw mut ticks);
@@ -39,7 +39,7 @@ fn monotonic_time_in_nanoseconds() -> i64 {
 /// How often the process takes a sample.
 pub const SAMPLING_INTERVAL: Duration = Duration::from_millis(100);
 
-/// What the allocators of the process say about themselves. The C++ entry point declares the same structure.
+/// Allocator statistics, filled in by the C++ entry point, which declares the same structure.
 #[repr(C)]
 #[derive(Default)]
 pub struct AllocatorStats {
@@ -106,13 +106,13 @@ impl StatsLog {
         }))
     }
 
-    /// Writes a sample of what the allocators say and of what `collect_values` adds to it.
+    /// Writes a sample with the allocator statistics and whatever `collect_values` adds.
     pub fn sample(&self, collect_values: impl FnOnce(&mut Map<String, Value>)) {
         let mut values = Map::new();
 
         if let Some(sample_allocators) = self.sample_allocators {
             let mut stats = AllocatorStats::default();
-            // SAFETY: The entry point gave a function that fills in the statistics that it is handed.
+            // SAFETY: The entry point gave a function that fills in the structure it is handed.
             unsafe { sample_allocators(&raw mut stats) };
             if stats.has_mimalloc_stats {
                 values.insert(

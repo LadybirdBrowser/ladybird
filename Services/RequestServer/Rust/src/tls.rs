@@ -57,8 +57,7 @@ fn enabled_cipher_suites() -> &'static CipherSuiteLists {
             let context = SSL_CTX_new(TLS_client_method());
             if !context.is_null() {
                 let enabled = SSL_CTX_get_ciphers(context);
-                let count = if enabled.is_null() { 0 } else { OPENSSL_sk_num(enabled) };
-                for i in 0..count {
+                for i in 0..stack_length(enabled) {
                     let name = SSL_CIPHER_get_name(OPENSSL_sk_value(enabled, i).cast());
                     enabled_names.push(CStr::from_ptr(name).to_bytes());
                 }
@@ -150,7 +149,7 @@ unsafe fn share_certificate_store(ssl_context: *mut SSL_CTX) {
     }
 }
 
-/// The version of the OpenSSL that libcurl says it uses, in what `curl_version_info()` has as its `ssl_version`.
+/// Extracts the OpenSSL version from the `ssl_version` string of `curl_version_info()`.
 fn openssl_version_from_curl_ssl_version(ssl_version: &str) -> Option<&str> {
     // MultiSSL builds list every backend and parenthesize the inactive ones, in no particular order.
     ssl_version
@@ -247,9 +246,8 @@ pub unsafe fn configure_tls_handshake(easy: *mut CURL) -> c_int {
     )
 }
 
-/// Makes the handle verify the certificates of servers the way the service wants them verified: with the exceptions
-/// that the user granted, and collecting in `collector` what a refused certificate was refused for and where its
-/// missing issuers can be fetched from. Returns a `CURLcode`.
+/// Makes the handle verify server certificates our way: honoring the exceptions the user granted, and recording in
+/// `collector` why a certificate was refused and where its missing issuers can be fetched. Returns a `CURLcode`.
 ///
 /// # Safety
 /// `easy` must be a live easy handle, and the collector must stay alive for as long as the handle may start a
@@ -285,11 +283,10 @@ pub unsafe fn configure_certificate_verification(easy: *mut CURL, collector: &Rc
     unsafe { curl_easy_setopt(easy, CURLOPT_SSL_VERIFYHOST, verify_host) }
 }
 
-/// curl reads the certificates that Windows trusts when it is asked to, and opens the stores that they are in as
-/// something to write to as well. The system refuses that to a process of low integrity, which RequestServer is in its
-/// sandbox, and curl then goes on with no certificate that it trusts, so it would turn every server away. The stores
-/// can still be opened to be read, so they are read here, and what is in them is added to what curl trusts. They are
-/// read again as often as curl would read them again.
+/// When asked to use the certificates that Windows trusts, curl opens their stores for writing as well. The system
+/// refuses that to a low-integrity process, which RequestServer is in its sandbox, and curl then carries on trusting
+/// no certificate at all, so it would turn every server away. Opening the stores read-only still works, so we read
+/// them here and add their certificates to what curl trusts. They are reread as often as curl would reread them.
 ///
 /// # Safety
 /// `ssl_context` must be a live SSL context.
@@ -307,7 +304,7 @@ unsafe fn trust_certificates_of_system(ssl_context: *mut SSL_CTX) {
     // SAFETY: OpenSSL counts the references to a certificate atomically.
     unsafe impl Send for Certificates {}
 
-    const LIFETIME_OF_CERTIFICATES: Duration = Duration::from_secs(24 * 60 * 60);
+    const CERTIFICATES_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
     static CERTIFICATES: Mutex<Certificates> = Mutex::new(Certificates {
         certificates: Vec::new(),
         expiry: None,
@@ -315,8 +312,8 @@ unsafe fn trust_certificates_of_system(ssl_context: *mut SSL_CTX) {
 
     let now = Instant::now();
     let mut trusted = CERTIFICATES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    // SAFETY: Each certificate is parsed from bytes that are as long as is said, and is alive until it is freed here,
-    //         when newer ones take its place. The caller gave a live context, which keeps its store alive.
+    // SAFETY: Each certificate is parsed from a slice of the given length, and stays alive until newer ones replace
+    //         it and it is freed here. The caller gave a live context, which keeps its store alive.
     unsafe {
         if trusted.expiry.is_none_or(|expiry| now >= expiry) {
             let mut certificates = Vec::new();
@@ -325,7 +322,7 @@ unsafe fn trust_certificates_of_system(ssl_context: *mut SSL_CTX) {
                 let certificate = d2i_X509(
                     std::ptr::null_mut(),
                     &raw mut bytes,
-                    encoded_certificate.len() as core::ffi::c_long,
+                    encoded_certificate.len() as c_long,
                 );
                 if certificate.is_null() {
                     ERR_clear_error();
@@ -334,18 +331,17 @@ unsafe fn trust_certificates_of_system(ssl_context: *mut SSL_CTX) {
                 }
             }
 
-            // NB: Stores that could not be read leave what was read before, and are read again for the next
-            //     connection.
+            // NB: If the stores could not be read, keep what was read before and try again for the next connection.
             if !certificates.is_empty() {
                 for certificate in std::mem::replace(&mut trusted.certificates, certificates) {
                     X509_free(certificate);
                 }
-                trusted.expiry = Some(now + LIFETIME_OF_CERTIFICATES);
+                trusted.expiry = Some(now + CERTIFICATES_LIFETIME);
             }
         }
 
-        // NB: The store takes a reference of its own to what it is given. curl shares a store between connections, so
-        //     a certificate may be in it already, which OpenSSL does not take for an error.
+        // NB: The store takes its own reference to each certificate. curl shares a store between connections, so a
+        //     certificate may be in it already, which OpenSSL does not treat as an error.
         let store = SSL_CTX_get_cert_store(ssl_context);
         for &certificate in &trusted.certificates {
             if X509_STORE_add_cert(store, certificate) != 1 {
@@ -366,9 +362,9 @@ unsafe extern "C" fn verify_server_certificate_has_subject_alt_name(
         return preverify_ok;
     }
 
-    // SAFETY: The context is alive, and keeps the certificate that it is at alive. This extension decodes to a stack
-    //         of general names, which the caller of the decoder owns and which is freed here. A certificate without
-    //         the extension gives a null stack, which has no entries and which freeing does nothing for.
+    // SAFETY: The context is alive, and keeps its current certificate alive. This extension decodes to a stack of
+    //         general names, which the caller of the decoder owns and which is freed here. A certificate without the
+    //         extension gives a null stack, which has no entries and is fine to free.
     let has_host_name = unsafe {
         let names: *mut OPENSSL_STACK = X509_get_ext_d2i(
             X509_STORE_CTX_get_current_cert(context),
@@ -377,8 +373,7 @@ unsafe extern "C" fn verify_server_certificate_has_subject_alt_name(
             std::ptr::null_mut(),
         )
         .cast();
-        let count = if names.is_null() { 0 } else { OPENSSL_sk_num(names) };
-        let has_host_name = (0..count).any(|i| {
+        let has_host_name = (0..stack_length(names)).any(|i| {
             let name_type = (*OPENSSL_sk_value(names, i).cast::<GENERAL_NAME>()).type_;
             name_type == GEN_DNS || name_type == GEN_IPADD
         });
@@ -394,8 +389,8 @@ unsafe extern "C" fn verify_server_certificate_has_subject_alt_name(
     0
 }
 
-/// What libcurl calls with each SSL context that it makes for a handle, as `CURLOPT_SSL_CTX_FUNCTION`. The collector
-/// arrives as `CURLOPT_SSL_CTX_DATA`, and is null on handles that lack AIA state.
+/// The `CURLOPT_SSL_CTX_FUNCTION` callback, which libcurl calls with each SSL context it makes for a handle. The
+/// collector arrives as `CURLOPT_SSL_CTX_DATA`, and is null on handles that lack AIA state.
 ///
 /// # Safety
 /// `ssl_context` must be the live SSL context of libcurl's TLS backend, and `aia_collector` must be null or point

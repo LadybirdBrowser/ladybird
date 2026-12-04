@@ -6,8 +6,8 @@
 
 //! The part of OpenSSL's C interface that the service uses to verify the certificates of servers.
 //!
-//! NB: These declarations follow the headers of OpenSSL 3.x. What those headers define as macros is a function here
-//!     that does what the macro expands to.
+//! NB: These declarations follow the headers of OpenSSL 3.x. Macros in those headers are functions here that do what
+//!     the macro expands to.
 
 #![allow(
     non_camel_case_types,
@@ -64,8 +64,7 @@ pub struct ACCESS_DESCRIPTION {
     pub location: *mut GENERAL_NAME,
 }
 
-/// The start of `PKCS7_SIGNED` and of `PKCS7_SIGN_ENVELOPE`, which is the same in both, and all of them that the
-/// service reads.
+/// The common prefix of `PKCS7_SIGNED` and `PKCS7_SIGN_ENVELOPE`, which is all the service reads of either.
 #[repr(C)]
 pub struct PKCS7_SIGNED {
     pub version: *mut c_void,
@@ -73,7 +72,7 @@ pub struct PKCS7_SIGNED {
     pub cert: *mut OPENSSL_STACK,
 }
 
-/// The start of `PKCS7`, which is all of it that the service reads. Every member of the union `d` is a pointer.
+/// The prefix of `PKCS7` that the service reads. Every member of the union `d` is a pointer.
 #[repr(C)]
 pub struct PKCS7 {
     pub asn1: *mut c_uchar,
@@ -237,7 +236,7 @@ unsafe extern "C" {
     pub fn X509_VERIFY_PARAM_set1(to: *mut X509_VERIFY_PARAM, from: *const X509_VERIFY_PARAM) -> c_int;
 }
 
-// What only the macOS system trust support uses.
+// Used only by the macOS system trust support.
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
     pub fn i2d_X509(certificate: *const X509, output: *mut *mut c_uchar) -> c_int;
@@ -251,13 +250,13 @@ unsafe extern "C" {
     pub fn SSL_CTX_set_cert_store(context: *mut SSL_CTX, store: *mut X509_STORE);
 }
 
-// What only the system trust support of macOS and Windows uses.
+// Used only by the macOS and Windows system trust support.
 #[cfg(any(target_os = "macos", windows))]
 unsafe extern "C" {
     pub fn SSL_CTX_get_cert_store(context: *const SSL_CTX) -> *mut X509_STORE;
 }
 
-// What only the Windows system trust support uses.
+// Used only by the Windows system trust support.
 #[cfg(windows)]
 unsafe extern "C" {
     pub fn X509_STORE_add_cert(store: *mut X509_STORE, certificate: *mut X509) -> c_int;
@@ -281,6 +280,18 @@ unsafe extern "C" {
         argument: *mut c_void,
     );
     pub fn SSL_CTX_set_ex_data(context: *mut SSL_CTX, index: c_int, data: *mut c_void) -> c_int;
+}
+
+/// The number of entries in a stack, where a null stack has none.
+///
+/// # Safety
+/// `stack` must be null or point to a live stack.
+pub unsafe fn stack_length(stack: *const OPENSSL_STACK) -> c_int {
+    if stack.is_null() {
+        return 0;
+    }
+    // SAFETY: The caller gave a live stack.
+    unsafe { OPENSSL_sk_num(stack) }
 }
 
 /// # Safety

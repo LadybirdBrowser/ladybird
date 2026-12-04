@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The types that the endpoints of the service name, each as its C++ namesake goes over IPC, and the endpoints
+//! The types used by the service's IPC endpoints, each encoded exactly like its C++ namesake, and the endpoints
 //! themselves, which the IPC compiler generates.
 
 #![allow(non_camel_case_types)]
@@ -24,7 +24,7 @@ include!(concat!(env!("OUT_DIR"), "/RequestServerControlClientEndpoint.rs"));
 
 const NANOSECONDS_PER_SECOND: i64 = 1_000_000_000;
 
-/// `AK::Duration`, which goes as its whole seconds, rounded down, and the nanoseconds past them.
+/// `AK::Duration`, encoded as its whole seconds, rounded down, and the nanoseconds past them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AK_Duration(pub Duration);
 
@@ -48,13 +48,13 @@ impl Decode for AK_Duration {
     }
 }
 
-/// `AK::UnixDateTime`, which goes as the nanoseconds since the epoch.
+/// `AK::UnixDateTime`, encoded as nanoseconds since the epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnixDateTime(pub Time);
 
 impl Encode for UnixDateTime {
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        // NB: Times that are too far from the epoch to count in nanoseconds go as the nearest time that is not.
+        // NB: A time too far from the epoch to count in nanoseconds is clamped to the nearest one that is not.
         let nanoseconds = self
             .0
             .seconds_since_epoch()
@@ -76,8 +76,7 @@ impl Decode for UnixDateTime {
     }
 }
 
-/// `Core::AnonymousBuffer`: shared memory, which goes as its size and a descriptor of it, or as nothing for a buffer
-/// that holds nothing.
+/// `Core::AnonymousBuffer`: shared memory, encoded as its size and a descriptor, or as nothing for an empty buffer.
 #[derive(Debug)]
 pub struct Core_AnonymousBuffer {
     pub shared_memory: Option<(u64, File)>,
@@ -109,7 +108,7 @@ impl Decode for Core_AnonymousBuffer {
     }
 }
 
-/// A file as it goes to another process.
+/// Converts a file into one that can be sent to another process.
 pub fn file_to_send(file: std::fs::File) -> File {
     #[cfg(unix)]
     return File(file.into());
@@ -122,8 +121,8 @@ pub fn file_to_send(file: std::fs::File) -> File {
     }
 }
 
-/// `IPC::TransportHandle`: one end of a connection, with what its last owner read off it without seeing the end of
-/// the message.
+/// `IPC::TransportHandle`: one end of a connection, along with any bytes of an incomplete message that its previous
+/// owner had already read from it.
 #[cfg(all(unix, not(target_vendor = "apple")))]
 pub struct IPC_TransportHandle(pub libipc_rust::transport::SocketHandle);
 #[cfg(target_vendor = "apple")]
@@ -133,7 +132,7 @@ pub struct IPC_TransportHandle(pub libipc_rust::transport::PipeHandle);
 
 impl Encode for IPC_TransportHandle {
     fn encode(&self, _: &mut Encoder) -> Result<(), EncodeError> {
-        // NB: A handle is the only owner of its end of the connection, so it goes once, by value.
+        // NB: A handle is the only owner of its end of the connection, so it can only be encoded by value.
         unreachable!("a transport handle is encoded by value")
     }
 
@@ -159,7 +158,7 @@ impl Encode for IPC_TransportHandle {
             MACH_MSG_TYPE_MOVE_RECEIVE,
         ));
         encoder.append_attachment(Attachment::from_mach_port(handle.send_right, MACH_MSG_TYPE_MOVE_SEND));
-        // NB: Nothing has been read off a connection whose rights are still in a handle.
+        // NB: Nothing has been read from a connection whose rights are still in a handle.
         encoder.encode(&Vec::<u8>::new())?;
         encoder.encode_size(0)
     }
@@ -206,8 +205,8 @@ impl Decode for IPC_TransportHandle {
             return Err(DecodeError::InvalidValue("invalid transport handle right"));
         }
 
-        // NB: A connection whose rights arrive in a handle has had nothing read off it that a handle of this kind
-        //     could carry.
+        // NB: Nothing can have been read from a connection whose rights arrive in a handle, so the handle carries no
+        //     unprocessed bytes or attachments.
         let unprocessed_bytes: Vec<u8> = decoder.decode()?;
         let attachment_count = decoder.decode_size()?;
         if !unprocessed_bytes.is_empty() || attachment_count != 0 {
@@ -235,7 +234,7 @@ impl Decode for IPC_TransportHandle {
     }
 }
 
-/// `URL::Host`, which goes as the `AK::Variant` it holds.
+/// `URL::Host`, encoded as the `AK::Variant` it holds.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum URL_Host {
     IPv4Address(u32),
@@ -343,7 +342,7 @@ impl Decode for URL_BlobURLEntry {
     }
 }
 
-/// `URL::URL`, which goes as its serialization and the blob URL entry it has, if any.
+/// `URL::URL`, encoded as its serialization and its blob URL entry, if any.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct URL_URL {
     pub serialized: ByteString,

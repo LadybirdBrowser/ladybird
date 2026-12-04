@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The sockets of the system, and waiting for one to be ready, which each system has its own way of.
+//! Platform-specific socket helpers, and waiting for a socket to become ready.
 
 use std::io;
 
@@ -34,20 +34,19 @@ pub fn pair() -> io::Result<(Socket, Socket)> {
     use std::os::windows::io::AsRawSocket;
     use windows_sys::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation};
 
-    // NB: The system has no call that makes a pair of sockets, so one socket connects to the other through a listener
-    //     that only this machine can reach.
+    // NB: Windows has no call that makes a pair of connected sockets, so one connects to the other through a listener
+    //     on the loopback interface.
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let first = TcpStream::connect(listener.local_addr()?)?;
     let first_address = first.local_addr()?;
     let second = loop {
-        // NB: Anything on this machine may connect to the listener, so only the connection that was made here is kept.
+        // NB: Anything on this machine may connect to the listener, so only the connection made above is accepted.
         let (second, second_address) = listener.accept()?;
         if second_address == first_address {
             break second;
         }
     };
-    // Like the sockets that are made here, the one that the listener hands out is not inherited by processes spawned
-    // later.
+    // Make the accepted socket non-inheritable, like the ones created above.
     // SAFETY: This only changes a flag of a socket that is open.
     if unsafe { SetHandleInformation(second.as_raw_socket() as HANDLE, HANDLE_FLAG_INHERIT, 0) } == 0 {
         return Err(io::Error::last_os_error());
@@ -82,9 +81,8 @@ pub unsafe fn duplicate_raw(socket: curl_socket_t) -> io::Result<Socket> {
     use windows_sys::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-    // NB: Winsock has a call of its own for copying a socket, which opens the process that the copy is for by its ID.
-    //     A process in a sandbox may be kept from opening anything that way, itself included. A socket is a handle
-    //     like any other, though, and Winsock takes up a handle to a socket that it has not seen before the first time
+    // NB: WSADuplicateSocket opens the target process by ID, which a sandboxed process may not be allowed to do, even
+    //     for itself. A socket is an ordinary handle, though, and Winsock accepts a duplicated handle the first time
     //     it is used.
     let mut duplicate: HANDLE = std::ptr::null_mut();
     // SAFETY: The caller gave a socket that is open, and `duplicate` is a place to write a new handle to, which the
@@ -118,7 +116,7 @@ pub fn duplicate(socket: &Socket) -> io::Result<Socket> {
     }
 }
 
-/// The socket as the disk cache takes one to send a response through.
+/// Borrows the socket in the form that the disk cache writes a response to.
 pub fn borrow(socket: &Socket) -> libhttp_rust::disk_cache::BorrowedSocket<'_> {
     #[cfg(unix)]
     return std::os::fd::AsFd::as_fd(socket);
@@ -126,7 +124,7 @@ pub fn borrow(socket: &Socket) -> libhttp_rust::disk_cache::BorrowedSocket<'_> {
     std::os::windows::io::AsSocket::as_socket(socket)
 }
 
-/// The socket as it goes to another process.
+/// Converts the socket into a file that can be sent to another process.
 pub fn into_file(socket: Socket) -> File {
     #[cfg(unix)]
     return File(std::os::fd::OwnedFd::from(socket));
@@ -139,7 +137,7 @@ pub fn into_file(socket: Socket) -> File {
     }
 }
 
-/// The socket that another process sent.
+/// Converts a file that another process sent back into a socket.
 pub fn from_file(file: File) -> Socket {
     #[cfg(unix)]
     return Socket::from(file.0);
@@ -147,12 +145,12 @@ pub fn from_file(file: File) -> Socket {
     {
         use std::os::windows::io::{FromRawSocket, RawSocket};
         let (descriptor, _) = file.0.into_raw();
-        // SAFETY: The descriptor handed over what it owns. Whatever is tried on something that is no socket fails.
+        // SAFETY: The descriptor gave up ownership. If it is not a socket, every operation on it simply fails.
         unsafe { Socket::from_raw_socket(descriptor as isize as usize as RawSocket) }
     }
 }
 
-/// Whether the socket is ready for any of what the interest is in right now.
+/// Asks the system whether the socket is ready for any of `interest` right now.
 pub fn is_ready(socket: &Socket, interest: Interest) -> bool {
     #[cfg(unix)]
     {
@@ -195,12 +193,12 @@ pub fn is_ready(socket: &Socket, interest: Interest) -> bool {
     }
 }
 
-/// A socket that the runtime of the thread tells the readiness of. The socket must not block.
+/// A non-blocking socket whose readiness the thread's runtime reports.
 pub struct WatchedSocket {
     #[cfg(unix)]
     socket: tokio::io::unix::AsyncFd<Socket>,
-    // NB: This is how the runtime watches any socket on Windows, whatever the socket is connected through. Nothing is
-    //     read or written through the stream itself.
+    // NB: This is the runtime's only way to watch a socket on Windows, whatever kind of socket it is. Nothing is read
+    //     or written through the stream itself.
     #[cfg(windows)]
     socket: tokio::net::TcpStream,
 }
@@ -215,7 +213,7 @@ impl WatchedSocket {
         });
         #[cfg(windows)]
         {
-            // NB: The runtime watches a socket for everything on Windows.
+            // NB: On Windows the runtime always watches a socket for everything.
             let _ = interest;
             Ok(Self {
                 socket: tokio::net::TcpStream::from_std(std::net::TcpStream::from(socket))?,
@@ -230,8 +228,8 @@ impl WatchedSocket {
         SockRef::from(&self.socket)
     }
 
-    /// Waits until the socket is ready for any of what the interest is in. The runtime goes on saying that the socket
-    /// is ready for that until the readiness is cleared, which is for whoever finds that the socket would block to do.
+    /// Waits until the runtime considers the socket ready for any of `interest`. It keeps considering it ready until
+    /// the returned readiness is cleared, which the caller must do once it finds that the socket would block.
     pub async fn ready(&self, interest: Interest) -> io::Result<Readiness<'_>> {
         #[cfg(unix)]
         {
@@ -248,12 +246,11 @@ impl WatchedSocket {
         })
     }
 
-    /// Waits until the socket is ready for any of what the interest is in, as the system has it right now.
+    /// Waits until the system reports the socket as ready for any of `interest`.
     pub async fn wait_until_ready(&self, interest: Interest) -> io::Result<()> {
         loop {
             let readiness = self.ready(interest).await?;
-            // NB: The runtime goes on saying that a socket is ready until it is told otherwise, which whoever found the
-            //     socket to block did not do.
+            // NB: The runtime's readiness is stale if whoever last found the socket to block did not clear it.
             if is_ready(&self.socket(), interest) {
                 return Ok(());
             }
@@ -276,7 +273,7 @@ impl Readiness<'_> {
         self.ready
     }
 
-    /// Has the runtime wait for the socket to become ready for this again, as the socket would block now.
+    /// Tells the runtime that the socket would block now, so that it waits for the next readiness event.
     pub fn clear(self) {
         #[cfg(unix)]
         {
@@ -285,8 +282,8 @@ impl Readiness<'_> {
         }
         #[cfg(windows)]
         {
-            // NB: The runtime only watches a socket again once it has seen something that was tried on the socket
-            //     come back as something that would block, so that is what it is shown.
+            // NB: The runtime only clears readiness when it sees an operation on the socket fail with WouldBlock, so
+            //     one is faked for it.
             let would_block = || Err::<(), io::Error>(io::ErrorKind::WouldBlock.into());
             if self.ready.is_readable() || self.ready.is_read_closed() {
                 let _ = self.socket.try_io(Interest::READABLE, would_block);

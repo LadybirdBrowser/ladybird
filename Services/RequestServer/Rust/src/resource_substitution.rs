@@ -6,9 +6,9 @@
 
 //! Local files that stand in for the responses of some URLs.
 
-use libhttp_rust::status::is_valid_status_code;
 use std::collections::HashMap;
 
+use libhttp_rust::status::is_valid_status_code;
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, Url};
 
@@ -101,7 +101,7 @@ impl ResourceSubstitutionMap {
         self.substitutions.get(&normalize_url(url))
     }
 
-    /// The files that requests are answered from, which the sandbox of this process has to let it read.
+    /// The files that requests are answered from, which the sandbox has to let this process read.
     pub fn file_paths(&self) -> Vec<String> {
         self.substitutions
             .values()
