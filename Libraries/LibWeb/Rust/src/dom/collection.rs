@@ -252,7 +252,8 @@ pub struct CollectionCore {
     attribute_type: u8,
     /// The COLLECTION_* flags.
     flags: u8,
-    /// A byte that only C++ reads and writes, for the state of its collection classes.
+    /// A byte that only C++ writes, for the state of its collection classes, and that is zero for a collection that
+    /// C++ keeps no state of its own for, see HTMLCollection.h.
     cpp_state: u8,
     /// The nodes the collection represents, as many as its length, or null where it remembers no list of them. The
     /// collection owns the list, which forget_nodes() frees, and holds its nodes weakly, see the module.
@@ -264,6 +265,7 @@ const _: () = assert!(size_of::<CollectionCore>() == 56 && align_of::<Collection
 // NB: HTMLCollection.cpp asserts the same layout of the struct it includes.
 const _: () = assert!(offset_of!(CollectionCore, stamp) == 32);
 const _: () = assert!(offset_of!(CollectionCore, filter) == 40);
+const _: () = assert!(offset_of!(CollectionCore, cpp_state) == 45);
 const _: () = assert!(offset_of!(CollectionCore, list) == 48);
 
 /// The names a named filter compares with, which only DOM::HTMLCollection has, right after its core, as only its
@@ -439,6 +441,12 @@ impl CollectionCell {
                 .byte_add(COLLECTION_CORE_OFFSET)
                 .cast::<CollectionCore>()
         }
+    }
+
+    /// Whether C++ keeps state of its own for the collection, with which C++ finds the nodes it represents.
+    #[inline(always)]
+    pub(crate) fn has_cpp_state(&self) -> bool {
+        self.core().cpp_state != 0
     }
 
     /// The names of a collection whose filter is a named one, see CollectionNames.
