@@ -34,7 +34,7 @@ static bool media_foundation_is_started()
     return started;
 }
 
-DecoderErrorOr<ComPtr<IMFTransform>> create_decoder_transform(CodecID codec_id, IMFMediaType& input_type)
+DecoderErrorOr<ComPtr<IMFTransform>> create_decoder_transform(CodecID codec_id, IMFMediaType& input_type, Function<bool(IMFTransform&)> const& prepare_transform)
 {
     if (!media_foundation_is_started())
         return DecoderError::with_description(DecoderErrorCategory::NotImplemented, "Media Foundation could not be started"sv);
@@ -59,7 +59,7 @@ DecoderErrorOr<ComPtr<IMFTransform>> create_decoder_transform(CodecID codec_id, 
         ComPtr<IMFTransform> transform;
         if (FAILED(activates[i]->ActivateObject(IID_PPV_ARGS(&transform))))
             continue;
-        if (FAILED(transform->SetInputType(0, &input_type, 0))) {
+        if ((prepare_transform && !prepare_transform(*transform.Get())) || FAILED(transform->SetInputType(0, &input_type, 0))) {
             activates[i]->ShutdownObject();
             continue;
         }
@@ -69,7 +69,7 @@ DecoderErrorOr<ComPtr<IMFTransform>> create_decoder_transform(CodecID codec_id, 
     return DecoderError::format(DecoderErrorCategory::NotImplemented, "Media Foundation has no decoder for codec {}", codec_id);
 }
 
-DecoderErrorOr<ComPtr<IMFMediaType>> set_first_acceptable_output_type(IMFTransform& transform, Function<bool(GUID const& subtype)> const& subtype_is_acceptable)
+DecoderErrorOr<ComPtr<IMFMediaType>> set_first_acceptable_output_type(IMFTransform& transform, Function<bool(GUID const& subtype)> const& subtype_is_acceptable, Function<void(IMFMediaType&)> const& amend_type)
 {
     for (DWORD type_index = 0;; type_index++) {
         ComPtr<IMFMediaType> available_type;
@@ -82,6 +82,8 @@ DecoderErrorOr<ComPtr<IMFMediaType>> set_first_acceptable_output_type(IMFTransfo
         GUID subtype = GUID_NULL;
         if (FAILED(available_type->GetGUID(MF_MT_SUBTYPE, &subtype)) || !subtype_is_acceptable(subtype))
             continue;
+        if (amend_type)
+            amend_type(*available_type.Get());
         if (FAILED(transform.SetOutputType(0, available_type.Get(), 0)))
             return DecoderError::with_description(DecoderErrorCategory::Unknown, "Media Foundation decoder refused the output format it offered"sv);
         return available_type;

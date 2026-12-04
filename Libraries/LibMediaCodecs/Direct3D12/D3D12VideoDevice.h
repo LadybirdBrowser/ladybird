@@ -46,6 +46,9 @@ public:
     // Whether the driver decodes the stream's profile at its bit depth, into NV12 or P010.
     bool decodes(ParsedCodec const&) const;
 
+    // No decoder can recover from the device being removed, so the process ends once it has been.
+    void end_process_if_removed() const;
+
     // Shares an NV12 or P010 texture that frames are decoded into, so that another process can sample it.
     ErrorOr<NonnullRefPtr<VideoSurface>> share_texture(ID3D12Resource&) const;
 

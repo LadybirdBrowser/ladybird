@@ -33,7 +33,7 @@ public:
 
     virtual ~WindowsMediaFoundationVideoDecoder() override;
 
-    virtual void set_storage_freed_callback(Function<void()> callback) override { m_frame_pool->set_slot_freed_callback(move(callback)); }
+    virtual void set_storage_freed_callback(Function<void()>) override;
     virtual void set_decode_completed_callback(Function<void(DecodeCompletion)>) override;
     virtual bool has_any_decode_in_progress() const override;
 
@@ -41,7 +41,7 @@ public:
     virtual void signal_end_of_stream() override;
     virtual DecoderErrorOr<NonnullRefPtr<VideoFrame>> take_next_output(ColorMetadata const& container_color_metadata, Optional<AK::Duration> target = {}) override;
     virtual void flush() override;
-    virtual String name() const override { return "Media Foundation"_string; }
+    virtual String name() const override;
 
 private:
     // These hold everything that names a Media Foundation type, so that the Windows headers stay out of this one.
@@ -57,10 +57,12 @@ private:
         ColorMetadata high_dynamic_range_metadata {};
     };
 
-    WindowsMediaFoundationVideoDecoder(CodecID, NonnullOwnPtr<Transform>, NonnullOwnPtr<CompletionQueue>, NonnullRefPtr<VideoFramePool>, NonnullOwnPtr<Codecs::StreamFormatTracker>);
+    WindowsMediaFoundationVideoDecoder(CodecID, NonnullOwnPtr<Transform>, NonnullOwnPtr<CompletionQueue>, NonnullRefPtr<VideoFramePool>, NonnullOwnPtr<Codecs::StreamFormatTracker>, RefPtr<VideoSurfaceBudget>);
 
     DecoderErrorOr<void> apply_codec_configuration(ReadonlyBytes);
+    DecoderErrorOr<void> refuse_sizes_that_cannot_be_decoded_into_textures(DecoderErrorOr<bool> const& format_tracking) const;
     DecoderErrorOr<ByteBuffer> annex_b_access_unit_for(CodedFrame const&);
+    DecoderErrorOr<void> give_pending_input_to_transform();
 
     DecoderErrorOr<void> collect_available_outputs();
     DecoderErrorOr<void> negotiate_output_format();
@@ -68,11 +70,14 @@ private:
     void retire_submitted_frames_through(Optional<size_t> index);
 
     DecoderErrorOr<NonnullRefPtr<VideoFrame>> copy_output_into_frame_pool(DecodedOutput const&, ColorMetadata const& container_color_metadata);
+    DecoderErrorOr<NonnullRefPtr<VideoFrame>> share_output_texture(DecodedOutput const&, ColorMetadata const& container_color_metadata);
 
     CodecID const m_codec_id;
     NonnullOwnPtr<Transform> m_transform;
     NonnullOwnPtr<CompletionQueue> m_completion_queue;
     NonnullRefPtr<VideoFramePool> m_frame_pool;
+    // Only present when the transform decodes into textures, which are handed out instead of being copied.
+    RefPtr<VideoSurfaceBudget> m_surface_budget;
 
     u8 m_nal_unit_length_size { 4 };
     // The transform never sees the configuration record, so its parameter sets are sent ahead of each keyframe.
