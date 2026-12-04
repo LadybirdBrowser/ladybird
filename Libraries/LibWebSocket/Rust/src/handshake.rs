@@ -234,8 +234,12 @@ pub(crate) fn parse_response(buffered_data: &[u8], connection: &ConnectionInfo, 
             // 5. If the response includes a |Sec-WebSocket-Extensions| header field and this header field indicates
             //    the use of an extension that was not present in the client's handshake (the server has indicated an
             //    extension not requested by the client), the client MUST _Fail the WebSocket Connection_.
+            // NB: RFC 9110, section 5.6.1.2, has a recipient ignore the empty elements of a list.
             for extension in value.split(|&byte| byte == b',') {
                 let extension = trim_http_whitespace(extension);
+                if extension.is_empty() {
+                    continue;
+                }
                 if !connection
                     .extensions
                     .iter()
