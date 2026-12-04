@@ -21,9 +21,8 @@ Several diagnostic lines fire only when something interesting happened
 and don't belong to any single request: `wire-stall:` flags
 event-loop blocks and slow synchronous curl calls, `wire-burst:` flags
 request floods from a client, `wire-pipe-pressure:` flags WebContent
-back-pressure on the response pipe, `LibDNS wire-dns:` flags slow DNS
-lookups (especially the blocking `getaddrinfo` fall-back), and `UI
-wire-cookie:` flags slow cookie-jar lookups on the UI side. See the
+back-pressure on the response pipe, and `UI wire-cookie:` flags slow
+cookie-jar lookups on the UI side. See the
 "Process-wide diagnostic lines" section below.
 
 ### `wire:` — one-line summary
@@ -246,62 +245,6 @@ per-request totals are also surfaced in the `wire^:` line as
 the "WebContent is behind" diagnosis — it doesn't mean RequestServer is
 slow.
 
-### `LibDNS wire-dns:` — DNS lookup synchronous portion (and worker completions)
-
-```
-LibDNS wire-dns: lookup(NAME) path=PATH sync=N ms
-LibDNS wire-dns: lookup(NAME) path=system-resolver-bg total=N ms = A(queue N + work N) | AAAA(queue N + work N) (off event loop)
-```
-
-The first form is emitted by `DNS::Resolver::lookup` whenever its
-**synchronous** portion takes more than 5 ms. The synchronous portion is
-what holds the event loop — anything past trivial here is interesting.
-`path` classifies how the lookup was satisfied:
-
-- `cache-hit` — answered entirely from our in-memory cache.
-- `literal-ipv4` / `literal-ipv6` — `name` was an IP address literal.
-- `system-resolver-bg` — dispatched two parallel `getaddrinfo` calls
-  to ThreadPool workers, one for `AF_INET` (A records) and one for
-  `AF_INET6` (AAAA records). The split avoids buggy stub resolvers
-  (notably systemd-resolved under load) that drop the AAAA half of a
-  coupled query and stall both. The promise resolves as soon as one
-  side returns records, with a 50 ms grace window for the other side
-  (Happy Eyeballs v2's "Resolution Delay", RFC 8305) so curl can prefer
-  IPv6 when both are available.
-
-  The synchronous portion is just the dispatch (sub-ms). When both
-  workers have completed, a single line fires from the originating
-  event loop with both halves of the breakdown:
-    - `A(queue N + work N)` — IPv4 worker timing.
-        - `queue` — wall time waiting in the ThreadPool work queue.
-        - `work` — wall time inside `getaddrinfo` for AF_INET.
-    - `AAAA(queue N + work N)` — same for the IPv6 worker.
-    - `total` — wall-clock from dispatch to both workers reporting
-      completion. May be much longer than what the user actually
-      waited on if the slower side completed after the promise had
-      already resolved.
-
-  Either side reporting `-` for its fields would mean its results
-  haven't been merged yet (only matters if you're reading partial state
-  in a debugger; the log only fires after both completed). A large
-  asymmetry between A and AAAA `work` (e.g., A=20 ms, AAAA=10000 ms)
-  is a textbook stub-resolver-drops-AAAA pattern, but it no longer
-  matters for the user's wait time — we resolved the promise off the
-  fast side.
-- `system-resolver-join-pending` — a worker is already running
-  `getaddrinfo` for this name; we attached to its promise instead of
-  spawning a second worker.
-- `async-query` — sent a query over our DNS socket.
-- `join-pending` — joined an in-flight async DNS query for the same name.
-- `repeat-timeout` / `no-conn-dnssec-rejected` — error paths.
-
-A consistent ~30 ms floor on `cache-hit` would indicate the cache is
-not being short-circuited and we are paying lookup overhead per request.
-
-A `system-resolver-bg completed in N ms (worker)` line with a large `N`
-no longer freezes the event loop — it just means that one cold lookup
-took a long time. Other requests should keep flowing during it.
-
 ### `UI wire-cookie:` — cookie-jar lookup time on the UI side
 
 ```
@@ -406,9 +349,6 @@ Process-wide diagnostic lines:
   `WireStats::pipe_takes_bytes`, which
   `Request::write_queued_bytes_without_blocking` calls. They also feed
   the back-pressure totals appended to `wire^:`.
-- `LibDNS wire-dns:` lives in `Libraries/LibDNS/Resolver.h`, in
-  `Resolver::lookup` — a `ScopeGuard` around the function body times the
-  synchronous portion and classifies the resolution path.
 - `UI wire-cookie:` lives in `Libraries/LibWebView/Application.cpp`, in
   the `on_retrieve_http_cookie` callback set up by `launch_request_server`.
 
@@ -434,6 +374,6 @@ same way.
 
 Each individual line additionally self-suppresses under its own
 threshold (100 ms event-loop gap, 50 ms curl call, 50 ms back-pressure
-window, 5 ms DNS sync, 5 ms cookie jar) so even with the logging on, a
+window, 5 ms cookie jar) so even with the logging on, a
 line only fires when something is interesting. Adjust the per-line
 thresholds in the source if you want them tighter or louder.
