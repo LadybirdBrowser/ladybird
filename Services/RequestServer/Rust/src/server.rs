@@ -75,6 +75,12 @@ pub struct Options {
     pub resource_substitutions: Option<ResourceSubstitutionMap>,
     /// Whether libcurl wakes every transfer that waits for a connection once one can take more of them.
     pub curl_wakes_all_pending_transfers: bool,
+    /// How long a request waits for a cache entry that another request has open and makes no progress with.
+    pub wait_for_cache_timeout: std::time::Duration,
+    /// How long a request waits for a cache entry that another request has open, however much progress that one makes.
+    pub maximum_wait_for_cache: std::time::Duration,
+    /// How long a background revalidation may go without receiving anything, in whole seconds.
+    pub revalidation_stall_timeout: std::time::Duration,
     /// Guesses the MIME type of a file from its name.
     pub guess_mime_type: Box<dyn Fn(&str) -> String>,
 }

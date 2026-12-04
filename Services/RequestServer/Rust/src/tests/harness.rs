@@ -5,6 +5,7 @@
  */
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,7 +14,8 @@ use std::time::Duration;
 
 use ak::Base64Alphabet;
 use libcrypto_rust::{ShaHashKind, sha_digest};
-use libhttp_rust::cache::CacheMode;
+use libhttp_rust::cache::{CacheMode, TEST_CACHE_STATUS_HEADER};
+use libhttp_rust::disk_cache::{DiskCache, Mode};
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::{ByteString, Decoder, EndpointMessage, decode_message_header};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -24,14 +26,18 @@ use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
     HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_IsPrivate, RequestServer_SiteBinding,
-    Requests_CertificateError, URL_URL, request_client, request_server, request_server_control,
+    Requests_CertificateError, Requests_NetworkError, URL_URL, request_client, request_server, request_server_control,
     request_server_control_client,
 };
+use crate::request::{MAXIMUM_WAIT_FOR_CACHE, REVALIDATION_STALL_TIMEOUT, WAIT_FOR_CACHE_TIMEOUT};
 use crate::server::{self, Options};
 use crate::tls;
 
 /// How long a test waits for anything before it fails.
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How often a test looks at something that it waits for and that nothing tells it about.
+pub const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
 /// What the service is started with unless a test asks for something else.
 pub fn default_options() -> Options {
@@ -42,12 +48,34 @@ pub fn default_options() -> Options {
         is_test_mode: false,
         resource_substitutions: None,
         curl_wakes_all_pending_transfers: false,
+        wait_for_cache_timeout: WAIT_FOR_CACHE_TIMEOUT,
+        maximum_wait_for_cache: MAXIMUM_WAIT_FOR_CACHE,
+        revalidation_stall_timeout: REVALIDATION_STALL_TIMEOUT,
         guess_mime_type: Box::new(|_| "application/octet-stream".to_owned()),
     }
 }
 
 /// Runs the service with `options` and then `test`, which speaks to the service as the UI process does.
 pub fn run_test<Test: Future<Output = ()>>(options: Options, test: impl FnOnce(TestService) -> Test) {
+    run_services([options], async |services| {
+        let [service] = services;
+        test(service).await;
+    });
+}
+
+/// Runs two services, as the UI process does for two sites, and then `test`.
+pub fn run_test_with_two_services<Test: Future<Output = ()>>(
+    first_options: Options,
+    second_options: Options,
+    test: impl FnOnce(TestService, TestService) -> Test,
+) {
+    run_services([first_options, second_options], async |services| {
+        let [first, second] = services;
+        test(first, second).await;
+    });
+}
+
+fn run_services<const COUNT: usize>(options: [Options; COUNT], test: impl AsyncFnOnce([TestService; COUNT])) {
     static INITIALIZE: Once = Once::new();
     INITIALIZE.call_once(|| {
         // SAFETY: Nothing uses libcurl before this, and no other test gets here meanwhile.
@@ -60,20 +88,36 @@ pub fn run_test<Test: Future<Output = ()>>(options: Options, test: impl FnOnce(T
         .build()
         .expect("the runtime starts");
     tokio::task::LocalSet::new().block_on(&runtime, async {
-        let (control, handle) = Transport::create_paired().expect("a pair of sockets");
-        let service = tokio::task::spawn_local(server::run(control, options));
+        let mut services = Vec::new();
+        let test_services = options.map(|options| {
+            let (control, handle) = Transport::create_paired().expect("a pair of sockets");
+            services.push(tokio::task::spawn_local(server::run(control, options)));
+            TestService::new(Transport::from_handle(handle).expect("a transport for the other socket"))
+        });
 
-        let control = Transport::from_handle(handle).expect("a transport for the other socket");
-        tokio::time::timeout(4 * TIMEOUT, test(TestService::new(control)))
+        tokio::time::timeout(4 * TIMEOUT, test(test_services))
             .await
             .expect("the test finishes in time");
 
-        // NB: The test dropped its connections, which is what the service runs for.
-        tokio::time::timeout(TIMEOUT, service)
-            .await
-            .expect("the service stops once nothing is connected to it")
-            .expect("the service does not panic");
+        // NB: The test dropped its connections, which is what a service runs for.
+        for service in services {
+            tokio::time::timeout(TIMEOUT, service)
+                .await
+                .expect("the service stops once nothing is connected to it")
+                .expect("the service does not panic");
+        }
     });
+}
+
+/// A disk cache in test mode, which keeps what it stores in a directory.
+pub fn create_test_disk_cache(directory: &TemporaryDirectory) -> DiskCache {
+    // NB: The cache has nothing to put off until the service runs, which is inside the runtime.
+    let deferred_invoke = |function: Box<dyn FnOnce()>| {
+        tokio::task::spawn_local(async move { function() });
+    };
+    DiskCache::create(Mode::Testing, directory.path(), deferred_invoke)
+        .expect("the disk cache is made")
+        .expect("a disk cache in test mode")
 }
 
 /// A directory of a test's own, which goes away with it.
@@ -322,6 +366,7 @@ impl TestService {
         let transport = Transport::from_handle(response.handle.0).expect("a transport for the client");
         TestClient {
             id: response.client_id,
+            requests: RequestBookkeeping::default(),
             connection: Connection::new(
                 transport,
                 request_client::ENDPOINT_MAGIC,
@@ -332,9 +377,104 @@ impl TestService {
     }
 }
 
-/// A helper process, as the service sees it.
+/// How a request ended.
+#[derive(Clone, Debug)]
+pub struct FinishedRequest {
+    pub network_error: Option<Requests_NetworkError>,
+    pub total_size: u64,
+    /// How the disk cache says that it treated the response, which it only does in test mode.
+    pub cache_status: Option<String>,
+}
+
+/// The body of a response, as far as the client has read it.
+#[derive(Default)]
+struct ResponseBody {
+    bytes: Vec<u8>,
+    has_ended: bool,
+}
+
+/// What a client knows of its requests from the messages that it has read so far.
+#[derive(Default)]
+struct RequestBookkeeping {
+    reads_no_bodies: bool,
+    requests_with_unread_bodies: HashSet<u64>,
+    /// The pipes of the bodies that the client does not read, which stay open as those of a client that is busy do.
+    unread_body_pipes: Vec<std::os::fd::OwnedFd>,
+    bodies: HashMap<u64, Rc<RefCell<ResponseBody>>>,
+    body_readers: Vec<tokio::task::JoinHandle<()>>,
+    cache_statuses: HashMap<u64, String>,
+    finished_requests: HashMap<u64, FinishedRequest>,
+}
+
+impl RequestBookkeeping {
+    fn observe(&mut self, message: &request_client::Message) {
+        match message {
+            request_client::Message::RequestStarted(started) => {
+                // NB: A client that lets the pipe close breaks the transfer, so the pipe outlives the message.
+                let pipe = started.fd.0.try_clone().expect("another descriptor for the pipe");
+                if self.reads_no_bodies || self.requests_with_unread_bodies.contains(&started.request_id) {
+                    self.unread_body_pipes.push(pipe);
+                    return;
+                }
+
+                let body = self.bodies.entry(started.request_id).or_default().clone();
+                *body.borrow_mut() = ResponseBody::default();
+                self.body_readers.push(tokio::task::spawn_local(async move {
+                    let pipe = std::os::unix::net::UnixStream::from(pipe);
+                    let mut pipe = tokio::net::UnixStream::from_std(pipe).expect("the pipe is a socket");
+                    let mut buffer = vec![0; 64 * 1024];
+                    loop {
+                        match pipe.read(&mut buffer).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(byte_count) => body.borrow_mut().bytes.extend_from_slice(&buffer[..byte_count]),
+                        }
+                    }
+                    body.borrow_mut().has_ended = true;
+                }));
+            }
+            request_client::Message::HeadersBecameAvailable(headers) => {
+                let cache_status = headers
+                    .response_headers
+                    .iter()
+                    .find(|header| header.name.0.eq_ignore_ascii_case(TEST_CACHE_STATUS_HEADER.as_bytes()));
+                match cache_status {
+                    Some(cache_status) => {
+                        let cache_status = String::from_utf8_lossy(&cache_status.value.0).into_owned();
+                        self.cache_statuses.insert(headers.request_id, cache_status);
+                    }
+                    None => {
+                        self.cache_statuses.remove(&headers.request_id);
+                    }
+                }
+            }
+            request_client::Message::RequestFinished(finished) => {
+                self.finished_requests.insert(
+                    finished.request_id,
+                    FinishedRequest {
+                        network_error: finished.network_error,
+                        total_size: finished.total_size,
+                        cache_status: self.cache_statuses.get(&finished.request_id).cloned(),
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Drop for RequestBookkeeping {
+    fn drop(&mut self) {
+        for body_reader in &self.body_readers {
+            body_reader.abort();
+        }
+    }
+}
+
+/// A helper process, as the service sees it. It reads the bodies of its responses as they arrive, unless a test asks
+/// it not to.
 pub struct TestClient {
     pub id: i32,
+    requests: RequestBookkeeping,
     connection: Connection<request_client::Message, request_server::Message>,
 }
 
@@ -402,27 +542,50 @@ impl TestClient {
         self.connection.post(message);
     }
 
+    /// Has the client leave the bodies of its responses unread, as a client with delivery paused does.
+    pub fn read_no_bodies(&mut self) {
+        self.requests.reads_no_bodies = true;
+    }
+
+    /// Has the client leave the body of the response to one request unread.
+    pub fn never_read_response_of(&mut self, request_id: u64) {
+        self.requests.requests_with_unread_bodies.insert(request_id);
+    }
+
     /// Waits for a message that `select` picks, and drops whatever the service sends before it.
     pub async fn wait_for<Selected>(
         &mut self,
         mut select: impl FnMut(request_client::Message) -> Option<Selected>,
     ) -> Selected {
-        self.connection
+        let Self {
+            connection, requests, ..
+        } = self;
+        connection
             .wait_for(|received| match received {
-                Received::Message(message) => select(message),
+                Received::Message(message) => {
+                    requests.observe(&message);
+                    select(message)
+                }
                 Received::Response(_) => None,
             })
             .await
     }
 
-    /// Waits for the answer to a message that waits for one, and drops whatever the service sends before it.
+    /// Waits for the answer to a message that waits for one. What the service sends before it is noted, and otherwise
+    /// dropped.
     pub async fn wait_for_response<Selected>(
         &mut self,
         mut select: impl FnMut(request_server::Message) -> Option<Selected>,
     ) -> Selected {
-        self.connection
+        let Self {
+            connection, requests, ..
+        } = self;
+        connection
             .wait_for(|received| match received {
-                Received::Message(_) => None,
+                Received::Message(message) => {
+                    requests.observe(&message);
+                    None
+                }
                 Received::Response(response) => select(response),
             })
             .await
@@ -435,6 +598,59 @@ impl TestClient {
             _ => None,
         })
         .await
+    }
+
+    /// Waits for the headers of the response to a request.
+    pub async fn wait_for_headers(&mut self, request_id: u64) -> request_client::messages::HeadersBecameAvailable {
+        self.wait_for(|message| match message {
+            request_client::Message::HeadersBecameAvailable(headers) if headers.request_id == request_id => {
+                Some(headers)
+            }
+            _ => None,
+        })
+        .await
+    }
+
+    /// Waits for a request to finish, whether or not the client has read that it did already.
+    pub async fn wait_for_request_to_finish(&mut self, request_id: u64) -> FinishedRequest {
+        if !self.requests.finished_requests.contains_key(&request_id) {
+            self.wait_for_request_finished(request_id).await;
+        }
+        self.requests.finished_requests[&request_id].clone()
+    }
+
+    /// How many bytes of the body of a response the client has read so far.
+    pub fn body_size_so_far(&self, request_id: u64) -> usize {
+        self.requests
+            .bodies
+            .get(&request_id)
+            .map_or(0, |body| body.borrow().bytes.len())
+    }
+
+    /// Reads what the service sends until `is_done` says that the client has what the test waits for.
+    pub async fn read_messages_until(&mut self, mut is_done: impl FnMut(&Self) -> bool) {
+        let wait = async {
+            while !is_done(self) {
+                // NB: Nothing tells the client that a body has grown or ended, so it looks again after a while.
+                tokio::select! {
+                    () = self.wait_for(|_| None) => {}
+                    () = tokio::time::sleep(POLL_INTERVAL) => {}
+                }
+            }
+        };
+        tokio::time::timeout(TIMEOUT, wait)
+            .await
+            .expect("the service sends what the test waits for");
+    }
+
+    /// Waits for the whole body of a response, which the client reads as it arrives.
+    pub async fn read_whole_body(&mut self, request_id: u64) -> Vec<u8> {
+        let has_ended = |client: &Self| {
+            let body = client.requests.bodies.get(&request_id);
+            body.is_some_and(|body| body.borrow().has_ended)
+        };
+        self.read_messages_until(has_ended).await;
+        std::mem::take(&mut self.requests.bodies[&request_id].borrow_mut().bytes)
     }
 
     /// Waits for the service to disconnect the client.
@@ -510,7 +726,7 @@ impl TestHttpServer {
     pub async fn wait_for_requests(&self, count: usize) {
         let wait = async {
             while self.request_heads.borrow().len() < count {
-                tokio::time::sleep(Duration::from_millis(5)).await;
+                tokio::time::sleep(POLL_INTERVAL).await;
             }
         };
         tokio::time::timeout(TIMEOUT, wait)

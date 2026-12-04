@@ -240,7 +240,7 @@ unsafe extern "C" fn select_http2(
 /// Listens on a local port that no server of this process has listened on before.
 // NB: The service remembers what it learns about the certificate of a host and port for as long as the process lives,
 //     and every test runs in the one process.
-fn listen_on_unused_port() -> TcpListener {
+pub fn listen_on_unused_port() -> TcpListener {
     static USED_PORTS: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 
     let mut used_ports = USED_PORTS.lock().unwrap_or_else(PoisonError::into_inner);

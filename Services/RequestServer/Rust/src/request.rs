@@ -58,11 +58,11 @@ const ALTERNATIVE_SERVICE_CONNECT_TIMEOUT_IN_SECONDS: c_long = 2;
 const MAX_AIA_FETCHES_PER_REQUEST: usize = 5;
 
 /// How long a request waits for a cache entry that another request has open and makes no progress with.
-const WAIT_FOR_CACHE_TIMEOUT: Duration = Duration::from_secs(10);
+pub const WAIT_FOR_CACHE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a request waits for a cache entry that another request has open, however much progress that one makes.
-const MAXIMUM_WAIT_FOR_CACHE: Duration = Duration::from_secs(30);
+pub const MAXIMUM_WAIT_FOR_CACHE: Duration = Duration::from_secs(30);
 /// How long a background revalidation may go without receiving anything.
-const REVALIDATION_STALL_TIMEOUT_IN_SECONDS: c_long = 30;
+pub const REVALIDATION_STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const MAXIMUM_RESPONSE_HEADER_COUNT: usize = 1000;
 
 /// As many bytes as MIME sniffing reads as the resource header.
@@ -2044,7 +2044,7 @@ impl Request {
         if self.started_waiting_for_cache_at.is_none() {
             self.started_waiting_for_cache_at = Some(Instant::now());
         }
-        self.start_wait_for_cache_timer(WAIT_FOR_CACHE_TIMEOUT);
+        self.start_wait_for_cache_timer(self.server.options.wait_for_cache_timeout);
     }
 
     fn start_wait_for_cache_timer(&mut self, timeout: Duration) {
@@ -2074,12 +2074,14 @@ impl Request {
             }
             _ => None,
         };
+        let wait_for_cache_timeout = self.server.options.wait_for_cache_timeout;
+        let maximum_wait_for_cache = self.server.options.maximum_wait_for_cache;
         if let Some(last_activity_time) = last_activity_time
-            && time_waited < MAXIMUM_WAIT_FOR_CACHE
+            && time_waited < maximum_wait_for_cache
         {
             let idle_time = now.saturating_duration_since(last_activity_time);
-            if idle_time < WAIT_FOR_CACHE_TIMEOUT {
-                let time_until_stalled = (WAIT_FOR_CACHE_TIMEOUT - idle_time).min(MAXIMUM_WAIT_FOR_CACHE - time_waited);
+            if idle_time < wait_for_cache_timeout {
+                let time_until_stalled = (wait_for_cache_timeout - idle_time).min(maximum_wait_for_cache - time_waited);
                 self.start_wait_for_cache_timer(time_until_stalled);
                 return;
             }
@@ -2590,7 +2592,11 @@ impl Request {
         // up on it once it has stopped receiving data.
         if self.kind == RequestType::BackgroundRevalidation {
             self.set_long_option(CURLOPT_LOW_SPEED_LIMIT, 1);
-            self.set_long_option(CURLOPT_LOW_SPEED_TIME, REVALIDATION_STALL_TIMEOUT_IN_SECONDS);
+            let stall_timeout_in_seconds = self.server.options.revalidation_stall_timeout.as_secs();
+            self.set_long_option(
+                CURLOPT_LOW_SPEED_TIME,
+                c_long::try_from(stall_timeout_in_seconds).unwrap_or(c_long::MAX),
+            );
         }
 
         self.set_string_option(CURLOPT_CUSTOMREQUEST, &self.method);
