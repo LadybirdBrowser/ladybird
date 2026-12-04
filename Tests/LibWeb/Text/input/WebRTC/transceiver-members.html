@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const describe = transceiver => `mid ${transceiver.mid}, direction ${transceiver.direction}, current direction ${transceiver.currentDirection}`;
+        const attempt = (label, steps) => {
+            try {
+                const result = steps();
+                println(`${label}: ${result}`);
+            } catch (e) {
+                println(`${label}: ${e.name} ${e.message}`);
+            }
+        };
+
+        const prototype = RTCRtpTransceiver.prototype;
+        for (const name of ["mid", "sender", "receiver", "direction", "currentDirection"]) {
+            const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
+            println(`${name}: getter ${descriptor.get.name} ${descriptor.get.length}, setter ${descriptor.set ? `${descriptor.set.name} ${descriptor.set.length}` : "none"}`);
+            for (const wrongThis of [{}, null, new RTCPeerConnection()])
+                attempt(`  getter with a wrong this`, () => descriptor.get.call(wrongThis));
+        }
+        attempt("direction setter with a wrong this", () => Object.getOwnPropertyDescriptor(prototype, "direction").set.call({}, "sendonly"));
+        println(`stop: ${prototype.stop.name} ${prototype.stop.length}`);
+        attempt("stop with a wrong this", () => prototype.stop.call({}));
+
+        const connection = new RTCPeerConnection();
+        const transceiver = connection.addTransceiver("audio");
+        println(`new: ${describe(transceiver)}`);
+        println(`same sender and receiver: ${transceiver.sender === transceiver.sender} ${transceiver.receiver === transceiver.receiver} ${transceiver.sender instanceof RTCRtpSender} ${transceiver.receiver instanceof RTCRtpReceiver}`);
+        println(`same as getTransceivers: ${connection.getTransceivers()[0] === transceiver} ${connection.getSenders()[0] === transceiver.sender} ${connection.getReceivers()[0] === transceiver.receiver}`);
+        println(`receiver track: ${transceiver.receiver.track.kind} ${transceiver.receiver.track.readyState}`);
+
+        for (const value of ["sendonly", "recvonly", "inactive", "sendrecv", "sendrecv", "bogus", "SENDONLY", "stopped", undefined, null]) {
+            attempt(`set direction to ${value}`, () => {
+                transceiver.direction = value;
+                return describe(transceiver);
+            });
+        }
+        const order = [];
+        attempt("set direction with an object", () => {
+            transceiver.direction = { toString() { order.push("toString"); return "recvonly"; } };
+            return `${describe(transceiver)} ${order.join(", ")}`;
+        });
+        attempt("set direction with a symbol", () => {
+            transceiver.direction = Symbol();
+            return describe(transceiver);
+        });
+
+        const other = connection.addTransceiver("video", { direction: "sendonly" });
+        println(`other: ${describe(other)}`);
+        attempt("stop", () => `${other.stop()} ${describe(other)}`);
+        println(`receiver track after stop: ${other.receiver.track.readyState}`);
+        attempt("stop again", () => `${other.stop()} ${describe(other)}`);
+        attempt("set the direction of a stopped transceiver", () => {
+            other.direction = "sendrecv";
+            return describe(other);
+        });
+        attempt("stop with an argument", () => `${transceiver.stop(1, 2)} ${describe(transceiver)}`);
+
+        const closing = new RTCPeerConnection();
+        const third = closing.addTransceiver("audio");
+        closing.close();
+        attempt("set the direction after close", () => {
+            third.direction = "inactive";
+            return describe(third);
+        });
+        attempt("stop after close", () => `${third.stop()} ${describe(third)}`);
+        connection.close();
+    });
+</script>

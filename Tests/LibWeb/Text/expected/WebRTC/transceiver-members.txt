@@ -1,0 +1,47 @@
+mid: getter get mid 0, setter none
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+sender: getter get sender 0, setter none
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+receiver: getter get receiver 0, setter none
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+direction: getter get direction 0, setter set direction 1
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+currentDirection: getter get currentDirection 0, setter none
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+  getter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+direction setter with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+stop: stop 0
+stop with a wrong this: TypeError Not an object of type RTCRtpTransceiver
+new: mid null, direction sendrecv, current direction null
+same sender and receiver: true true true true
+same as getTransceivers: true true true
+receiver track: audio live
+set direction to sendonly: mid null, direction sendonly, current direction null
+set direction to recvonly: mid null, direction recvonly, current direction null
+set direction to inactive: mid null, direction inactive, current direction null
+set direction to sendrecv: mid null, direction sendrecv, current direction null
+set direction to sendrecv: mid null, direction sendrecv, current direction null
+set direction to bogus: mid null, direction sendrecv, current direction null
+set direction to SENDONLY: mid null, direction sendrecv, current direction null
+set direction to stopped: mid null, direction stopped, current direction null
+set direction to undefined: mid null, direction stopped, current direction null
+set direction to null: mid null, direction stopped, current direction null
+set direction with an object: mid null, direction recvonly, current direction null toString
+set direction with a symbol: mid null, direction recvonly, current direction null
+other: mid null, direction sendonly, current direction null
+stop: undefined mid null, direction inactive, current direction null
+receiver track after stop: ended
+stop again: undefined mid null, direction inactive, current direction null
+set the direction of a stopped transceiver: mid null, direction inactive, current direction null
+stop with an argument: undefined mid null, direction inactive, current direction null
+set the direction after close: mid null, direction inactive, current direction null
+stop after close: InvalidStateError RTCPeerConnection is closed
