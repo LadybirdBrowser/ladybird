@@ -6,7 +6,6 @@
 from typing import Optional
 from typing import TextIO
 
-from Generators.libweb_bindings import overload_resolution
 from Generators.libweb_bindings.arguments import write_operation_parameter_conversions
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
@@ -25,60 +24,6 @@ def bindings_constructor_call(interface: Interface, arguments: str, needs_realm:
     if needs_realm:
         return f"Web::Bindings::construct_{idl_identifier_cpp_name(interface)}(realm{arguments_with_leading_comma})"
     return f"Web::Bindings::construct_{idl_identifier_cpp_name(interface)}({arguments})"
-
-
-def write_constructor_function(
-    out: TextIO,
-    context: GenerationContext,
-    includes: GeneratedIncludes,
-    interface: Interface,
-    constructor: Constructor,
-    overload_index: int,
-) -> None:
-    out.write(
-        f"""JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::construct{overload_index}([[maybe_unused]] JS::HostFunction& constructor, [[maybe_unused]] JS::FunctionObject& new_target)
-{{
-"""
-    )
-    write_constructor_steps(out, context, includes, interface, constructor)
-    out.write(
-        """}
-
-"""
-    )
-
-
-def write_constructor_overload_arbiter(
-    out: TextIO, context: GenerationContext, includes: GeneratedIncludes, interface: Interface
-) -> None:
-    includes.add("AK/Optional.h")
-    includes.add("AK/Vector.h")
-    includes.add("LibWebCommon/WebIDL/Types.h")
-    includes.add("LibWeb/WebIDL/OverloadResolution.h")
-
-    out.write(
-        """    auto& vm = constructor.vm();
-
-"""
-    )
-    overload_resolution.write_overload_resolution_switch(out, context, interface, interface.constructors)
-    out.write(
-        """
-    switch (chosen_overload_callable_id.value()) {
-"""
-    )
-    for overload_index, _ in enumerate(interface.constructors):
-        out.write(
-            f"""    case {overload_index}:
-        return construct{overload_index}(constructor, new_target);
-"""
-        )
-    out.write(
-        """    default:
-        VERIFY_NOT_REACHED();
-    }
-"""
-    )
 
 
 # https://webidl.spec.whatwg.org/#overridden-constructor-steps

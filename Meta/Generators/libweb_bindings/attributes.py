@@ -8,17 +8,13 @@ from io import StringIO
 from typing import TextIO
 
 from Generators.libweb_bindings.context import GenerationContext
-from Generators.libweb_bindings.cpp_types import cpp_type
 from Generators.libweb_bindings.cpp_types import cpp_type_for_idl_type_details
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
 from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
 from Generators.libweb_bindings.cpp_types import static_utf16_fly_string
-from Generators.libweb_bindings.extended_attributes import wrap_with_ce_reactions
 from Generators.libweb_bindings.extended_attributes import wrap_with_extended_attribute_exposure_checks
-from Generators.libweb_bindings.glue_headers import bindings_glue_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
-from Generators.libweb_bindings.realms import member_realm_expr
 from Generators.libweb_bindings.rust_event_handlers import define_event_handler_attribute_call
 from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
 from Generators.libweb_bindings.rust_reflection import DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT
@@ -26,18 +22,11 @@ from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
 from Generators.libweb_bindings.rust_reflection import reflected_attribute_number
 from Generators.libweb_bindings.rust_types import cpp_defines_rust_attribute
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
-from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
 from Generators.libweb_bindings.rust_types import rust_attribute_function
-from Generators.libweb_bindings.security_checks import implementation_check
-from Generators.libweb_bindings.security_checks import interface_needs_security_check
+from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
+from Generators.libweb_bindings.rust_types import without_rust_bindings
 from Generators.libweb_bindings.security_checks import on_the_window
-from Generators.libweb_bindings.security_checks import perform_a_security_check
-from Generators.libweb_bindings.security_checks import the_remote_window
 from Generators.libweb_bindings.security_checks import window_member_is_cross_origin_accessible
-from Generators.libweb_bindings.to_idl_value import argument_with_string_to_idl_value
-from Generators.libweb_bindings.to_idl_value import string_argument_to_idl_value
-from Generators.libweb_bindings.to_idl_value import to_idl_value
-from Generators.libweb_bindings.to_js_value import to_javascript_value
 from Utils.webidl_parser import Attribute
 from Utils.webidl_parser import Interface
 
@@ -51,59 +40,8 @@ def attribute_has_setter(attribute: Attribute) -> bool:
     )
 
 
-def attribute_uses_cached_js_value(attribute: Attribute) -> bool:
-    return (
-        "CachedAttribute" in attribute.extended_attributes and "LegacyUnforgeable" not in attribute.extended_attributes
-    )
-
-
-def validate_direct_getter(context: GenerationContext, interface: Interface, attribute: Attribute) -> None:
-    if "DirectGetter" not in attribute.extended_attributes:
-        return
-
-    description = f"[DirectGetter] attribute '{attribute.name}' on '{interface.name}'"
-    resolved_type = context.resolve_typedef(attribute.type)
-    for target_type in resolved_type.flattened_member_types():
-        target_interface = context.interface(target_type)
-        if target_interface is None or target_interface.is_callback_interface:
-            raise RuntimeError(f"{description} must have an interface type or a union of interface types")
-        if target_interface.extended_attributes.get("ImplementedIn") == "Rust":
-            # NB: The engine reads the wrapper of a direct getter's object as a Wrappable keeps it, and the object of an
-            #     interface implemented in Rust is a cell that keeps its wrapper elsewhere.
-            raise RuntimeError(f"{description} cannot return {target_interface.name}, which is implemented in Rust")
-        if not cpp_type_for_idl_type_details(target_type, context).gc_ref_target_type:
-            raise RuntimeError(f"{description} must convert from a GC pointer")
-
-    incompatible_extended_attributes = (
-        "CachedAttribute",
-        "CachedAccessor",
-        "ImplementedInBindings",
-        "LegacyUnforgeable",
-        "Reflect",
-        "ReturnsJSValue",
-    )
-    for extended_attribute in incompatible_extended_attributes:
-        if extended_attribute in attribute.extended_attributes:
-            raise RuntimeError(f"{description} cannot be combined with [{extended_attribute}]")
-
-
-def reflected_attribute_name(attribute: Attribute) -> str:
-    reflected = attribute.extended_attributes.get("Reflect")
-    if reflected:
-        return reflected.strip('"')
-    return attribute.name.lower()
-
-
 def attribute_callback_cpp_name(attribute: Attribute) -> str:
     return attribute.extended_attributes.get("AttributeCallbackName", idl_identifier_cpp_name(attribute))
-
-
-def attribute_getter_callback_name(attribute: Attribute) -> str:
-    return f"{attribute_callback_cpp_name(attribute)}_getter"
-
-
-def attribute_setter_callback_name(attribute: Attribute) -> str:
-    return f"{attribute_callback_cpp_name(attribute)}_setter"
 
 
 def implementation_attribute_getter_call(
@@ -158,11 +96,6 @@ def bindings_attribute_setter_call(context: GenerationContext, attribute: Attrib
     return f"""Web::Bindings::invoke_first_available(*idl_object,
             [&](auto& implementation) -> decltype(Web::Bindings::{method_name}(implementation, idl_value)) {{ return Web::Bindings::{method_name}(implementation, idl_value); }},
             [&](auto& implementation) -> decltype(Web::Bindings::{method_name}({realm_argument}, implementation, idl_value)) {{ return Web::Bindings::{method_name}({realm_argument}, implementation, idl_value); }}{legacy_pointer_fallbacks})"""
-
-
-def bindings_static_attribute_getter_call(attribute: Attribute) -> str:
-    arguments = "realm" if "NeedsCallerRealm" in attribute.extended_attributes else "vm"
-    return f"Web::Bindings::{idl_implementation_cpp_name(attribute)}({arguments})"
 
 
 def define_the_regular_attributes(
@@ -247,12 +180,11 @@ def define_the_attributes(
             )
             continue
 
-        getter_name = attribute_getter_callback_name(attribute)
-        setter_name = attribute_setter_callback_name(attribute)
-        if is_member_implemented_in_rust(attribute):
-            # NB: The Rust bindings hold the functions of the attribute, see cpp_defines_rust_attribute().
-            getter_name = rust_attribute_function(interface, attribute, "getter")
-            setter_name = rust_attribute_function(interface, attribute, "setter")
+        if not is_member_implemented_in_rust(attribute):
+            raise without_rust_bindings(interface, attribute.name)
+        # NB: The Rust bindings hold the functions of the attribute, see cpp_defines_rust_attribute().
+        getter_name = rust_attribute_function(interface, attribute, "getter")
+        setter_name = rust_attribute_function(interface, attribute, "setter")
         cpp_name = attribute_callback_cpp_name(attribute)
         native_getter_name = f"native_{getter_name}"
         native_setter_name = f"native_{setter_name}"
@@ -351,403 +283,4 @@ def define_the_static_attributes(out: TextIO, includes: GeneratedIncludes, inter
             definition = f'    object.define_unimplemented_property("{attribute.name}"_utf16_fly_string);\n'
             out.write(wrap_with_extended_attribute_exposure_checks(includes, attribute.extended_attributes, definition))
             continue
-        definition = f'    object.define_native_accessor(realm, "{attribute.name}"_utf16_fly_string, {attribute_getter_callback_name(attribute)}, nullptr, default_attributes);\n'
-        out.write(
-            wrap_with_extended_attribute_exposure_checks(
-                includes, attribute.extended_attributes, definition, f"{interface.name}.{attribute.name}"
-            )
-        )
-
-
-def write_attribute_getters(
-    out: TextIO, context: GenerationContext, includes: GeneratedIncludes, interface: Interface
-) -> None:
-    for attribute in interface.regular_attributes:
-        if "FIXME" in attribute.extended_attributes or is_member_implemented_in_rust(attribute):
-            continue
-        if is_reflected_in_rust(interface, attribute, context):
-            continue
-        if is_event_handler_in_rust(interface, attribute, context):
-            continue
-        write_attribute_getter(out, context, includes, interface, attribute)
-
-
-def write_attribute_getter(
-    out: TextIO,
-    context: GenerationContext,
-    includes: GeneratedIncludes,
-    interface: Interface,
-    attribute: Attribute,
-    receiver_class: str | None = None,
-) -> None:
-    validate_direct_getter(context, interface, attribute)
-
-    if receiver_class is None:
-        receiver_class = interface.prototype_class
-
-    attribute_type_is_promise = attribute.type.name == "Promise"
-    if attribute_type_is_promise:
-        includes.add("LibWeb/WebIDL/Promise.h")
-
-    getter_prelude = ""
-    getter_realm_argument = member_realm_expr(attribute, interface=interface)
-    getter_steps = f"auto R = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {implementation_attribute_getter_call(interface, attribute, getter_realm_argument)}; }}));"
-
-    if "ImplementedInBindings" in attribute.extended_attributes:
-        includes.add(bindings_glue_header_for_interface(interface))
-        getter_steps = f"auto R = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {bindings_attribute_getter_call(attribute, getter_realm_argument)}; }}));"
-
-    if "CachedAttribute" in attribute.extended_attributes and "LegacyUnforgeable" not in attribute.extended_attributes:
-        includes.add("LibWeb/Bindings/WrapperWorld.h")
-        includes.add(bindings_glue_header_for_interface(interface))
-        getter_prelude = f"""    auto& wrapper_world = host_defined_wrapper_world({getter_realm_argument});
-    if (auto cached_value = Bindings::cached_{idl_implementation_cpp_name(attribute)}(*idl_object, wrapper_world))
-        return JS::Value(cached_value.ptr());
-
-"""
-    cached_return_value = None
-    if attribute_uses_cached_js_value(attribute):
-        cached_value = "&js_value.as_object()"
-        cache_setter = f"idl_object->set_cached_{idl_implementation_cpp_name(attribute)}({cached_value});"
-        if "CachedAttribute" in attribute.extended_attributes:
-            cache_setter = f"Bindings::set_cached_{idl_implementation_cpp_name(attribute)}(*idl_object, wrapper_world, {cached_value});"
-        cached_return_value = f"""[&]() -> JS::Value {{
-        JS::Value js_value = {to_javascript_value(attribute.type, "R", includes, context, getter_realm_argument)};
-        if (js_value.is_object())
-            {cache_setter}
-        return js_value;
-    }}()"""
-    return_value = (
-        "R"
-        if "ReturnsJSValue" in attribute.extended_attributes
-        else to_javascript_value(attribute.type, "R", includes, context, getter_realm_argument)
-    )
-
-    if attribute_type_is_promise:
-        if getter_prelude:
-            raise RuntimeError(f"Unsupported cached promise attribute '{attribute.name}' on '{interface.name}'")
-        out.write(
-            f"""JS_DEFINE_NATIVE_FUNCTION({receiver_class}::{attribute_getter_callback_name(attribute)})
-{{
-    [[maybe_unused]] auto& realm = *vm.current_realm();
-
-    auto steps = [&]() -> JS::ThrowCompletionOr<GC::Ptr<WebIDL::Promise>> {{
-        [[maybe_unused]] {fully_qualified_name_for_interface(interface)}* idl_object = nullptr;
-
-        auto js_value = vm.this_value();
-        if (js_value.is_nullish())
-            js_value = &realm.global_object();
-
-"""
-        )
-        if interface_needs_security_check(context, interface):
-            out.write(
-                f"""\
-        // 2. If jsValue is a platform object, then perform a security check, passing jsValue, attribute’s identifier, and "getter".
-        {perform_a_security_check(includes, "js_value", attribute.name, "getter")}
-
-"""
-            )
-        out.write(
-            f"""        idl_object = TRY({implementation_check("js_value", attribute.name, "getter")});
-        [[maybe_unused]] auto& this_object_realm = js_value.as_object().shape().realm();
-
-        {getter_steps}
-        return R;
-    }};
-
-    auto maybe_R = steps();
-
-    if (maybe_R.is_throw_completion())
-        return WebIDL::create_rejected_promise(realm, maybe_R.error_value())->promise();
-
-    auto R = maybe_R.release_value();
-
-    return {to_javascript_value(attribute.type, "R", includes, context, "realm")};
-}}
-
-"""
-        )
-        return
-    out.write(
-        f"""JS_DEFINE_NATIVE_FUNCTION({receiver_class}::{attribute_getter_callback_name(attribute)})
-{{
-    [[maybe_unused]] auto& realm = *vm.current_realm();
-
-    [[maybe_unused]] {fully_qualified_name_for_interface(interface)}* idl_object = nullptr;
-
-    auto js_value = vm.this_value();
-    if (js_value.is_nullish())
-        js_value = &realm.global_object();
-
-"""
-    )
-    if interface_needs_security_check(context, interface):
-        out.write(
-            f"""\
-    // 2. If jsValue is a platform object, then perform a security check, passing jsValue, attribute’s identifier, and "getter".
-    {perform_a_security_check(includes, "js_value", attribute.name, "getter")}
-
-"""
-        )
-    impl_from_js_value = f"TRY({implementation_check('js_value', attribute.name, 'getter')})"
-    this_object_realm = "js_value.as_object().shape().realm()"
-    if window_member_is_cross_origin_accessible(interface, attribute.name, "getter"):
-        out.write(f"    {the_remote_window(includes, 'js_value')}\n")
-        impl_from_js_value = f"remote_window ? nullptr : {impl_from_js_value}"
-        this_object_realm = f"remote_window ? realm : {this_object_realm}"
-    out.write(
-        f"""    idl_object = {impl_from_js_value};
-    [[maybe_unused]] auto& this_object_realm = {this_object_realm};
-
-{getter_prelude}
-    {getter_steps}
-    return {cached_return_value or return_value};
-}}
-
-"""
-    )
-
-
-def write_attribute_setters(
-    out: TextIO, context: GenerationContext, includes: GeneratedIncludes, interface: Interface
-) -> None:
-    for attribute in interface.regular_attributes:
-        if "FIXME" in attribute.extended_attributes or is_member_implemented_in_rust(attribute):
-            continue
-        if is_reflected_in_rust(interface, attribute, context) or not attribute_has_setter(attribute):
-            continue
-        if is_event_handler_in_rust(interface, attribute, context):
-            continue
-        write_attribute_setter(out, context, includes, interface, attribute)
-
-
-def write_attribute_setter(
-    out: TextIO,
-    context: GenerationContext,
-    includes: GeneratedIncludes,
-    interface: Interface,
-    attribute: Attribute,
-    receiver_class: str | None = None,
-) -> None:
-    if receiver_class is None:
-        receiver_class = interface.prototype_class
-
-    includes.add("LibJS/Runtime/Value.h")
-    out.write(
-        f"""JS_DEFINE_NATIVE_FUNCTION({receiver_class}::{attribute_setter_callback_name(attribute)})
-{{
-    [[maybe_unused]] auto& realm = *vm.current_realm();
-
-    auto V = JS::js_undefined();
-    if (vm.argument_count() > 0)
-        V = vm.argument(0);
-
-    [[maybe_unused]] {fully_qualified_name_for_interface(interface)}* idl_object = nullptr;
-
-    auto js_value = vm.this_value();
-    if (js_value.is_nullish())
-        js_value = &realm.global_object();
-
-"""
-    )
-    if interface_needs_security_check(context, interface):
-        out.write(
-            f"""\
-    // 2. If jsValue is a platform object, then perform a security check, passing jsValue, id, and "setter".
-    {perform_a_security_check(includes, "js_value", attribute.name, "setter")}
-
-"""
-        )
-    out.write(
-        f"""    auto maybe_idl_object = {implementation_check("js_value", attribute.name, "setter")};
-"""
-    )
-    if window_member_is_cross_origin_accessible(interface, attribute.name, "setter"):
-        # NOTE: Window's only cross-origin setter is location's [PutForwards=href], which never reads the Window.
-        if "PutForwards" not in attribute.extended_attributes:
-            raise RuntimeError(f"Cross-origin Window setter '{attribute.name}' must forward to its Location")
-        out.write(
-            f"""    {the_remote_window(includes, "js_value")}
-    if (!remote_window)
-        idl_object = TRY(maybe_idl_object);
-
-"""
-        )
-    elif "LegacyLenientThis" not in attribute.extended_attributes:
-        out.write(
-            """    idl_object = TRY(maybe_idl_object);
-
-"""
-        )
-    if "Replaceable" in attribute.extended_attributes:
-        out.write(
-            f"""    {static_utf16_fly_string("attribute_id", attribute.name)}
-    TRY(js_value.as_object().create_data_property_or_throw(attribute_id, V));
-
-    return JS::js_undefined();
-}}
-
-"""
-        )
-        return
-
-    if "LegacyLenientThis" in attribute.extended_attributes:
-        out.write(
-            """    if (maybe_idl_object.is_error())
-        return JS::js_undefined();
-
-    idl_object = maybe_idl_object.release_value();
-
-"""
-        )
-
-    if "LegacyLenientSetter" in attribute.extended_attributes:
-        out.write(
-            """    return JS::js_undefined();
-}
-
-"""
-        )
-        return
-
-    if put_forwards_identifier := attribute.extended_attributes.get("PutForwards"):
-        includes.add("LibJS/Runtime/PropertyKey.h")
-        out.write(
-            f"""    {static_utf16_fly_string("attribute_id", attribute.name)}
-    {static_utf16_fly_string("forward_id", put_forwards_identifier)}
-
-    auto receiver_value = TRY(js_value.as_object().get(attribute_id));
-
-    if (!receiver_value.is_object())
-        return vm.throw_completion<JS::TypeError>(JS::ErrorType::NotAnObject, receiver_value);
-    auto& receiver = receiver_value.as_object();
-
-    TRY(receiver.set(JS::PropertyKey {{ forward_id, JS::PropertyKey::StringMayBeNumber::No }}, V, JS::Object::ShouldThrowExceptions::No));
-
-    return JS::js_undefined();
-}}
-
-"""
-        )
-        return
-
-    out.write("    [[maybe_unused]] auto& this_object_realm = js_value.as_object().shape().realm();\n\n")
-    setter_realm_argument = member_realm_expr(attribute, interface=interface)
-    setter_steps = f"TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {implementation_attribute_setter_call(context, interface, attribute, setter_realm_argument)}; }}));\n    return {{}};"
-
-    if "ImplementedInBindings" in attribute.extended_attributes:
-        includes.add(bindings_glue_header_for_interface(interface))
-        setter_steps = f"TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {bindings_attribute_setter_call(context, attribute, setter_realm_argument)}; }}));\n    return {{}};"
-    out.write(
-        """    auto original_steps = [&]() -> JS::ThrowCompletionOr<JS::Value> {
-"""
-    )
-    if context.enumeration(attribute.type) is not None:
-        out.write(
-            f"""        auto maybe_idl_value = WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {to_idl_value(attribute, "V", includes, context)}; }});
-
-        if (maybe_idl_value.is_error())
-            return JS::js_undefined();
-
-        auto idl_value = maybe_idl_value.release_value();
-
-"""
-        )
-    elif (string_argument := string_argument_to_idl_value(attribute, "V", includes)) is not None:
-        out.write(
-            f"""        auto V_string = {string_argument};
-        auto const& idl_value = V_string.string();
-
-"""
-        )
-    elif (
-        argument := argument_with_string_to_idl_value(
-            attribute,
-            cpp_type(attribute, context),
-            "V",
-            lambda: (
-                f"TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {to_idl_value(attribute, 'V', includes, context)}; }}))"
-            ),
-            includes,
-            context,
-        )
-    ) is not None:
-        out.write(
-            f"""        auto V_argument = {argument};
-        auto const& idl_value = V_argument.value();
-
-"""
-        )
-    else:
-        out.write(
-            f"""        auto idl_value = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {to_idl_value(attribute, "V", includes, context)}; }}));
-
-"""
-        )
-    out.write(
-        f"""        auto setter_result = [&]() -> JS::ThrowCompletionOr<void> {{
-            {setter_steps}
-        }}();
-
-        if (setter_result.is_error())
-            return setter_result.release_error();
-
-        return JS::js_undefined();
-    }};
-"""
-    )
-    if "CEReactions" in attribute.extended_attributes:
-        setter_result = wrap_with_ce_reactions(includes, "original_steps()", "this_object_realm")
-    else:
-        setter_result = "original_steps()"
-    out.write(f"""
-    return TRY({setter_result});
-}}
-
-""")
-
-
-def write_static_attribute_getters(
-    out: TextIO, context: GenerationContext, includes: GeneratedIncludes, interface: Interface
-) -> None:
-    for attribute in interface.static_attributes:
-        if "FIXME" in attribute.extended_attributes:
-            continue
-        write_static_attribute_getter(out, context, includes, interface, attribute)
-
-
-def write_static_attribute_getter(
-    out: TextIO,
-    context: GenerationContext,
-    includes: GeneratedIncludes,
-    interface: Interface,
-    attribute: Attribute,
-) -> None:
-    if "ImplementedInBindings" in attribute.extended_attributes:
-        includes.add(bindings_glue_header_for_interface(interface))
-        getter_call = bindings_static_attribute_getter_call(attribute)
-    elif "NeedsCallerRealm" in attribute.extended_attributes:
-        getter_call = (
-            f"{fully_qualified_name_for_interface(interface)}::{idl_implementation_cpp_name(attribute)}(realm)"
-        )
-    else:
-        method_name = idl_implementation_cpp_name(attribute)
-        getter_call = f"""[&]<typename Implementation = {fully_qualified_name_for_interface(interface)}> {{
-        return Web::Bindings::invoke_first_available_static<Implementation>(
-            [&]<typename StaticImplementation>() -> decltype(StaticImplementation::{method_name}()) {{ return StaticImplementation::{method_name}(); }},
-            [&]<typename StaticImplementation>() -> decltype(StaticImplementation::{method_name}(vm)) {{ return StaticImplementation::{method_name}(vm); }});
-    }}()"""
-
-    out.write(f"""JS_DEFINE_NATIVE_FUNCTION({interface.constructor_class}::{attribute_getter_callback_name(attribute)})
-{{
-    [[maybe_unused]] auto& realm = *vm.current_realm();
-
-    // Let R be the result of running the getter steps of attribute.
-    auto R = TRY(WebIDL::throw_dom_exception_if_needed(vm, *vm.current_realm(), [&] {{ return {getter_call}; }}));
-
-    // Return the result of converting R to a JavaScript value of the type attribute is declared as.
-    return {to_javascript_value(attribute.type, "R", includes, context)};
-}}
-
-""")
+        raise without_rust_bindings(interface, attribute.name)

@@ -545,7 +545,7 @@ def rust_members(interface: Interface) -> RustMembers:
         """The operations of a read-write declaration that the interface does not declare itself."""
         if declaration.readonly:
             return []
-        declared = set(operation_overload_sets(interface, with_rust_operations=True))
+        declared = set(operation_overload_sets(interface))
         return [name for name in names if name not in declared]
 
     if interface.setlike is not None:
@@ -759,7 +759,7 @@ def rust_members(interface: Interface) -> RustMembers:
         sets = []
         # NB: operation_overload_sets() leaves out the operations marked [FIXME], which the prototype records as not
         #     implemented unless another overload of theirs is.
-        overload_sets = operation_overload_sets(interface, static=static, with_rust_operations=True)
+        overload_sets = operation_overload_sets(interface, static=static)
         for name, operations in overload_sets.items():
             cpp_steps = all("RustBindings" in operation.extended_attributes for operation in operations)
             if len(operations) > 1:

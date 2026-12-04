@@ -49,30 +49,3 @@ def wrap_with_extended_attribute_exposure_checks(
 """
 
     return text
-
-
-def wrap_with_ce_reactions(includes: GeneratedIncludes, expression: str, this_object_realm: str) -> str:
-    includes.add("LibWeb/HTML/CustomElements/CustomElementReactions.h")
-    includes.add("LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h")
-    return f"""[&]() -> decltype({expression}) {{
-        // For [CEReactions]: https://html.spec.whatwg.org/multipage/custom-elements.html#cereactions
-
-        // 1. Push a new element queue onto this object's relevant agent's custom element reactions stack.
-        auto& reactions_stack = Bindings::main_thread_similar_origin_window_agent().custom_element_reactions_stack;
-        reactions_stack.element_queue_stack.append({{}});
-
-        // 2. Run the originally-specified steps for this construct, catching any exceptions. If the steps return a value, let value be the returned value. If they throw an exception, let exception be the thrown exception.
-        auto value_or_exception = {expression};
-
-        // 3. Let queue be the result of popping from this object's relevant agent's custom element reactions stack.
-        // 4. Invoke custom element reactions in queue.
-        auto queue = reactions_stack.element_queue_stack.take_last();
-        HTML::invoke_custom_element_reactions(queue);
-
-        // 5. If an exception exception was thrown by the original steps, rethrow exception.
-        if (value_or_exception.is_error())
-            return value_or_exception.release_error();
-
-        // 6. If a value value was returned from the original steps, return value.
-        return value_or_exception.release_value();
-    }}()"""

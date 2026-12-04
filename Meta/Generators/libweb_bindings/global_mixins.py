@@ -5,25 +5,15 @@
 
 from typing import TextIO
 
-from Generators.libweb_bindings import overload_resolution
-from Generators.libweb_bindings.attributes import attribute_getter_callback_name
-from Generators.libweb_bindings.attributes import attribute_has_setter
-from Generators.libweb_bindings.attributes import attribute_setter_callback_name
 from Generators.libweb_bindings.attributes import define_the_regular_attributes
 from Generators.libweb_bindings.attributes import define_the_unforgeable_attributes
-from Generators.libweb_bindings.attributes import write_attribute_getter
-from Generators.libweb_bindings.attributes import write_attribute_setter
 from Generators.libweb_bindings.constants import define_the_constants
 from Generators.libweb_bindings.context import GenerationContext
-from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.includes import GeneratedIncludes
 from Generators.libweb_bindings.operations import define_the_regular_operations
 from Generators.libweb_bindings.operations import define_the_stringifier
-from Generators.libweb_bindings.operations import write_regular_operations_for_receiver
-from Generators.libweb_bindings.operations import write_stringifier
 from Generators.libweb_bindings.rust_event_handlers import DEFINE_EVENT_HANDLER_ATTRIBUTE_DECLARATION
 from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
-from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Utils.webidl_parser import Interface
 
 
@@ -36,14 +26,6 @@ def global_mixin_header_is_provided_by_bindings(interface: Interface) -> bool:
     )
 
 
-def global_mixin_member_interfaces(interface: Interface, context: GenerationContext) -> list[Interface]:
-    return [
-        interface_in_chain
-        for interface_in_chain in reversed(context.inheritance_stack(interface))
-        if interface_in_chain.name != "EventTarget"
-    ]
-
-
 def write_global_mixin_declaration(out: TextIO, context: GenerationContext, interface: Interface) -> None:
     out.write(
         f"""class {interface.name}GlobalMixin {{
@@ -52,44 +34,7 @@ public:
     void define_unforgeable_attributes(JS::Realm&, JS::Object&);
     {interface.name}GlobalMixin();
     virtual ~{interface.name}GlobalMixin();
-
-private:
-"""
-    )
-    declared_callbacks: set[str] = set()
-    for attribute in interface.regular_attributes:
-        if (
-            "FIXME" in attribute.extended_attributes
-            or is_member_implemented_in_rust(attribute)
-            or is_event_handler_in_rust(interface, attribute, context)
-        ):
-            continue
-        getter_callback = attribute_getter_callback_name(attribute)
-        if getter_callback not in declared_callbacks:
-            declared_callbacks.add(getter_callback)
-            out.write(f"    JS_DECLARE_NATIVE_FUNCTION({getter_callback});\n")
-        if attribute_has_setter(attribute):
-            setter_callback = attribute_setter_callback_name(attribute)
-            if setter_callback not in declared_callbacks:
-                declared_callbacks.add(setter_callback)
-                out.write(f"    JS_DECLARE_NATIVE_FUNCTION({setter_callback});\n")
-    for operations in overload_resolution.operation_overload_sets(interface).values():
-        operation = operations[0]
-        callback = idl_identifier_cpp_name(operation)
-        if callback not in declared_callbacks:
-            declared_callbacks.add(callback)
-            out.write(f"    JS_DECLARE_NATIVE_FUNCTION({callback});\n")
-        if len(operations) > 1:
-            for overload_index, overloaded_operation in enumerate(operations):
-                overloaded_callback = idl_identifier_cpp_name(overloaded_operation, suffix=overload_index)
-                if overloaded_callback not in declared_callbacks:
-                    declared_callbacks.add(overloaded_callback)
-                    out.write(f"    JS_DECLARE_NATIVE_FUNCTION({overloaded_callback});\n")
-    if interface.stringifier is not None and "to_string" not in declared_callbacks:
-        declared_callbacks.add("to_string")
-        out.write("    JS_DECLARE_NATIVE_FUNCTION(to_string);\n")
-    out.write(
-        """};
+}};
 
 """
     )
@@ -146,27 +91,3 @@ void {interface.name}GlobalMixin::define_unforgeable_attributes(JS::Realm& realm
 
 """
     )
-
-    defined_callbacks: set[str] = set()
-    for attribute in interface.regular_attributes:
-        if (
-            "FIXME" in attribute.extended_attributes
-            or is_member_implemented_in_rust(attribute)
-            or is_event_handler_in_rust(interface, attribute, context)
-        ):
-            continue
-        getter_callback = attribute_getter_callback_name(attribute)
-        if getter_callback not in defined_callbacks:
-            defined_callbacks.add(getter_callback)
-            write_attribute_getter(out, context, includes, interface, attribute, f"{interface.name}GlobalMixin")
-        if attribute_has_setter(attribute):
-            setter_callback = attribute_setter_callback_name(attribute)
-            if setter_callback not in defined_callbacks:
-                defined_callbacks.add(setter_callback)
-                write_attribute_setter(out, context, includes, interface, attribute, f"{interface.name}GlobalMixin")
-    write_regular_operations_for_receiver(
-        out, context, includes, interface, f"{interface.name}GlobalMixin", defined_callbacks
-    )
-    if interface.stringifier is not None and "to_string" not in defined_callbacks:
-        defined_callbacks.add("to_string")
-        write_stringifier(out, context, includes, interface, f"{interface.name}GlobalMixin")

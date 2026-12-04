@@ -150,6 +150,14 @@ def is_member_implemented_in_rust(member) -> bool:
     return member.extended_attributes.get("ImplementedIn") == "Rust" or has_cpp_steps(member)
 
 
+def without_rust_bindings(interface: Interface, member: str) -> RuntimeError:
+    """The error for a member of an interface that has no Rust bindings, which every member that JS can call needs: the
+    C++ bindings define the properties of the members, but write no native functions."""
+    return RuntimeError(
+        f"{interface.path}: {interface.name}.{member} needs Rust bindings, such as those that [RustBindings] gives it"
+    )
+
+
 def has_cpp_steps(member) -> bool:
     """Whether an attribute or an operation of an interface implemented in C++ is [RustBindings], which an interface
     with [RustBindings] gives its members: its bindings are Rust code that checks the this value and converts the
