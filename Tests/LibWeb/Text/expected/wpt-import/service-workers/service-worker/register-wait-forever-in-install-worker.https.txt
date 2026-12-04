@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	register worker that calls waitUntil with a promise that never resolves in oninstall

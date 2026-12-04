@@ -12,7 +12,10 @@
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/ServiceWorker/EventNames.h>
+#include <LibWeb/ServiceWorker/ServiceWorker.h>
+#include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
+#include <LibWeb/ServiceWorker/ServiceWorkerRegistration.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 
@@ -45,6 +48,45 @@ GC::Ref<CookieStore::CookieStore> ServiceWorkerGlobalScope::cookie_store()
     if (!m_cookie_store)
         m_cookie_store = CookieStore::CookieStore::create(relevant_settings_object(*this));
     return *m_cookie_store;
+}
+
+// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-registration
+GC::Ref<ServiceWorkerRegistration> ServiceWorkerGlobalScope::registration()
+{
+    // The registration getter steps are to return the result of getting the service worker registration object
+    // representing this's service worker's containing service worker registration in this's relevant settings object.
+    return get_the_service_worker_registration_object(HTML::relevant_settings_object(*this), m_registration);
+}
+
+// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-serviceworker
+GC::Ref<ServiceWorker> ServiceWorkerGlobalScope::service_worker()
+{
+    // The serviceWorker getter steps are to return the result of getting the service worker object that represents
+    // this's service worker in this's relevant settings object.
+    return get_the_service_worker_object(HTML::relevant_settings_object(*this), m_service_worker);
+}
+
+void ServiceWorkerGlobalScope::service_worker_state_changed(ServiceWorkerDescriptor const& worker)
+{
+    for (auto* descriptor : { &m_service_worker, m_registration.installing_worker.ptr(), m_registration.waiting_worker.ptr(), m_registration.active_worker.ptr() }) {
+        if (descriptor && descriptor->id == worker.id)
+            descriptor->state = worker.state;
+    }
+}
+
+void ServiceWorkerGlobalScope::registration_state_changed(ServiceWorkerRegistrationSlot target, Optional<ServiceWorkerDescriptor> source)
+{
+    switch (target) {
+    case ServiceWorkerRegistrationSlot::Installing:
+        m_registration.installing_worker = move(source);
+        break;
+    case ServiceWorkerRegistrationSlot::Waiting:
+        m_registration.waiting_worker = move(source);
+        break;
+    case ServiceWorkerRegistrationSlot::Active:
+        m_registration.active_worker = move(source);
+        break;
+    }
 }
 
 // https://w3c.github.io/ServiceWorker/#dom-serviceworkerglobalscope-skipwaiting
@@ -157,7 +199,7 @@ void ServiceWorkerGlobalScope::fetch_imported_script(NonnullRefPtr<Fetch::Infras
     auto url = request->url();
 
     // 4. If serviceWorker's state is not "parsed" or "installing":
-    if (!first_is_one_of(m_service_worker_state, ServiceWorkerState::Parsed, ServiceWorkerState::Installing)) {
+    if (!first_is_one_of(m_service_worker.state, ServiceWorkerState::Parsed, ServiceWorkerState::Installing)) {
         // 1. Return map[url] if it exists and a network error otherwise.
         if (auto resource = m_script_resource_map.get(url); resource.has_value())
             stored_response(*resource);
@@ -185,7 +227,7 @@ void ServiceWorkerGlobalScope::fetch_imported_script(NonnullRefPtr<Fetch::Infras
     //    - registration's update via cache mode is "none".
     //    - FIXME: The current global object's force bypass cache for import scripts flag is set.
     //    - FIXME: registration is stale.
-    if (m_registration_update_via_cache == ServiceWorkerUpdateViaCache::None)
+    if (m_registration.update_via_cache == ServiceWorkerUpdateViaCache::None)
         request->set_cache_mode(HTTP::CacheMode::NoCache);
 
     // 9. Let response be the result of fetching request.

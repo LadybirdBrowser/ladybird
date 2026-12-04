@@ -37,8 +37,6 @@ pub(crate) struct WorkerNavigator {
     // https://w3c.github.io/media-capabilities/#dom-workernavigator-mediacapabilities
     media_capabilities: OnceCell<Ref<MediaCapabilities>>,
 
-    service_worker_container: OnceCell<Ref<ServiceWorkerContainer>>,
-
     // https://w3c.github.io/permissions/#navigator-and-workernavigator-extension
     permissions: OnceCell<Ref<Permissions>>,
 }
@@ -59,9 +57,10 @@ impl WorkerNavigator {
     }
 
     pub(crate) fn service_worker(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ServiceWorkerContainer>> {
-        Ok(*self
-            .service_worker_container
-            .get_or_init(|| ServiceWorkerContainer::create(cx.vm(), Self::settings(cx).realm())))
+        Ok(ServiceWorkerContainer::of_service_worker_client(
+            cx.vm(),
+            Self::settings(cx).realm(),
+        ))
     }
 
     pub(crate) fn permissions(&self, cx: &mut CallContext) -> WebIdlResult<Ref<Permissions>> {
@@ -155,7 +154,6 @@ pub extern "C" fn web_rust_worker_navigator_create(global_scope: *mut c_void) ->
     cell_into_abi(allocate(vm, |_| WorkerNavigator {
         global_scope,
         media_capabilities: OnceCell::new(),
-        service_worker_container: OnceCell::new(),
         permissions: OnceCell::new(),
     }))
 }

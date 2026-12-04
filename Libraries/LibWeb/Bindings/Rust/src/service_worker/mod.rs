@@ -8,10 +8,14 @@
 
 pub(crate) mod cache;
 pub(crate) mod cache_storage;
+pub(crate) mod client;
+pub(crate) mod clients;
 pub(crate) mod exports;
 pub(crate) mod extendable_event;
+pub(crate) mod extendable_message_event;
 pub(crate) mod install_event;
 pub(crate) mod lifecycle_events;
+pub(crate) mod messages;
 #[allow(
     clippy::module_inception,
     reason = "the bindings name the module of an interface after its IDL file"
@@ -20,6 +24,7 @@ pub(crate) mod service_worker;
 pub(crate) mod service_worker_container;
 pub(crate) mod service_worker_global_scope;
 pub(crate) mod service_worker_registration;
+pub(crate) mod window_client;
 
 use libjs_rust::api::{EmbedderCell, GcWeak, MarkedVec, Vm};
 
@@ -33,6 +38,7 @@ pub(crate) fn shut_down_service_workers_of_agent() {
     service_worker::forget_service_worker_objects_of_agent();
     service_worker_registration::forget_registration_objects_of_agent();
     lifecycle_events::forget_lifecycle_event_of_agent();
+    messages::forget_extended_events_of_agent();
 }
 
 // https://w3c.github.io/ServiceWorker/#dfn-service-worker

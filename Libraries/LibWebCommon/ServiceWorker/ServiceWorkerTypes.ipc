@@ -9,6 +9,28 @@
 // must include ServiceWorkerTypes.h for the value to be checked.
 
 [ExistingCpp]
+enum Web::Bindings::ClientType : u8 {
+    Window,
+    Worker,
+    Sharedworker,
+    All,
+}
+
+[ExistingCpp]
+enum Web::Bindings::FrameType : u8 {
+    Auxiliary,
+    TopLevel,
+    Nested,
+    None,
+}
+
+[ExistingCpp]
+enum Web::Bindings::DocumentVisibilityState : u8 {
+    Visible,
+    Hidden,
+}
+
+[ExistingCpp]
 enum Web::Bindings::ServiceWorkerState : u8 {
     Parsed,
     Installing,
@@ -63,6 +85,17 @@ struct Web::ServiceWorker::ServiceWorkerDescriptor {
     u64 id;
     URL::URL script_url;
     Web::ServiceWorker::ServiceWorkerState state;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::ServiceWorkerClientSnapshot {
+    Web::HTML::EnvironmentId id;
+    URL::URL url;
+    Web::Bindings::ClientType type;
+    Web::Bindings::FrameType frame_type;
+    Web::Bindings::DocumentVisibilityState visibility_state;
+    bool focused;
+    Vector<String> ancestor_origins;
 }
 
 [ExistingCpp]

@@ -1,0 +1,5 @@
+Source of a message from a dedicated worker: Client of type worker, frame type none
+The dedicated worker's reply comes from the service worker: true
+The reply to a message from a frame goes to the frame
+Source of a message from a frame: WindowClient of type window, frame type nested
+Its URL is the frame's: true
