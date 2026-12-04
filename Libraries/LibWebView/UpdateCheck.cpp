@@ -114,22 +114,14 @@ static Optional<String> current_windows_version()
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
 
 // releases.json names architectures the way that each kind of package does.
-static Optional<StringView> architecture_name(InstallMethod install_method, Architecture architecture)
+static Optional<StringView> architecture_name(InstallMethodTraits const& install_method, Architecture architecture)
 {
-    if (architecture == Architecture::Other)
-        return {};
-
-    switch (install_method) {
-    case InstallMethod::AppImage:
-    case InstallMethod::Flatpak:
-    case InstallMethod::Pacman:
-    case InstallMethod::RPM:
-        return architecture == Architecture::AArch64 ? "aarch64"sv : "x86_64"sv;
-    case InstallMethod::DEB:
-        return architecture == Architecture::AArch64 ? "arm64"sv : "amd64"sv;
-    case InstallMethod::MacOSApp:
-        return architecture == Architecture::AArch64 ? "arm64"sv : "x86_64"sv;
-    case InstallMethod::Source:
+    switch (architecture) {
+    case Architecture::X86_64:
+        return install_method.x86_64_name;
+    case Architecture::AArch64:
+        return install_method.aarch64_name;
+    case Architecture::Other:
         return {};
     }
     VERIFY_NOT_REACHED();
@@ -177,9 +169,12 @@ static bool runs_on_macos_version(JsonObject const& download, Optional<String> c
 
 static bool release_installs_on(JsonObject const& release, SystemDescription const& system)
 {
-    auto architecture = architecture_name(system.install_method, system.architecture);
+    auto const& install_method = install_method_traits(system.install_method);
+    auto architecture = architecture_name(install_method, system.architecture);
     auto downloads = release.get_array("downloads"sv);
-    auto repositories = release.get_object("repositories"sv);
+    Optional<JsonObject const&> repository;
+    if (auto repositories = release.get_object("repositories"sv); repositories.has_value() && install_method.repository.has_value())
+        repository = repositories->get_object(*install_method.repository);
 
     auto has_download = [&](auto matches) {
         return downloads.has_value() && any_of(downloads->values(), [&](JsonValue const& value) {
@@ -195,25 +190,16 @@ static bool release_installs_on(JsonObject const& release, SystemDescription con
                 && name.has_value() && name->bytes_as_string_view().ends_with(".AppImage"sv);
         });
     case InstallMethod::DEB:
-        return architecture.has_value() && repositories.has_value()
-            && repository_installs_on(repositories->get_object("apt"sv), system, *architecture);
-    case InstallMethod::Flatpak: {
-        if (!architecture.has_value() || !repositories.has_value())
-            return false;
-        auto flatpak = repositories->get_object("flatpak"sv);
-        return flatpak.has_value() && contains_string(flatpak->get_array("architectures"sv), *architecture);
-    }
+    case InstallMethod::Pacman:
+    case InstallMethod::RPM:
+        return architecture.has_value() && repository_installs_on(repository, system, *architecture);
+    case InstallMethod::Flatpak:
+        return architecture.has_value() && repository.has_value() && contains_string(repository->get_array("architectures"sv), *architecture);
     case InstallMethod::MacOSApp:
         return architecture.has_value() && has_download([&](JsonObject const& download) {
             return download.get_string("platform"sv) == "macOS"sv && download.get_string("architecture"sv) == *architecture
                 && runs_on_macos_version(download, system.macos_version);
         });
-    case InstallMethod::Pacman:
-        return architecture.has_value() && repositories.has_value()
-            && repository_installs_on(repositories->get_object("pacman"sv), system, *architecture);
-    case InstallMethod::RPM:
-        return architecture.has_value() && repositories.has_value()
-            && repository_installs_on(repositories->get_object("rpm"sv), system, *architecture);
     case InstallMethod::Source:
         return has_download([](JsonObject const& download) { return download.get_string("platform"sv) == "source"sv; });
     }
@@ -329,7 +315,7 @@ static ByteString update_check_header(SystemDescription const& system, StringVie
     else if (system.architecture == Architecture::AArch64)
         append_member(builder, "arch"sv, "aarch64"sv);
 
-    append_member(builder, "pkg"sv, install_method_name(system.install_method));
+    append_member(builder, "pkg"sv, install_method_traits(system.install_method).name);
     if (counted._new)
         append_member(builder, "new"sv, {});
     if (counted.day)
