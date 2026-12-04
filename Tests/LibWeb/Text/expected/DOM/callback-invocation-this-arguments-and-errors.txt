@@ -1,0 +1,10 @@
+function listener: this is target true, event is the event true
+object listener: this is the object true, event is the event true
+listener after the throwing ones runs
+window listener: this is the window true
+errors of listeners: Error: from a listener, Error: from a handleEvent getter, TypeError: 1 is not a function
+microtask: this is undefined true, arguments 0
+timer: this is the window true, arguments one two
+errors of the microtask: Error: from a microtask
+errors of the timer: Error: from a timer
+animation frame callback: this is undefined true, now is a number true

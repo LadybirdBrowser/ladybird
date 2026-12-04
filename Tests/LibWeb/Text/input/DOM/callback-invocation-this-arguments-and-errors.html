@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    removeTestErrorHandler();
+    asyncTest(done => {
+        const errors = [];
+        window.onerror = message => {
+            errors.push(message.replace(/^Uncaught /, ""));
+            return true;
+        };
+        const div = document.getElementById("target");
+
+        // Event listeners.
+        div.addEventListener("test", function (event) {
+            println(`function listener: this is target ${this === div}, event is the event ${event.type === "test"}`);
+        });
+        const listenerObject = {
+            handleEvent(event) {
+                println(`object listener: this is the object ${this === listenerObject}, event is the event ${event.type === "test"}`);
+            },
+        };
+        div.addEventListener("test", listenerObject);
+        div.addEventListener("test", () => { throw new Error("from a listener"); });
+        div.addEventListener("test", { get handleEvent() { throw new Error("from a handleEvent getter"); } });
+        div.addEventListener("test", { handleEvent: 1 });
+        div.addEventListener("test", () => println("listener after the throwing ones runs"));
+        div.dispatchEvent(new Event("test"));
+
+        window.addEventListener("test", function () {
+            println(`window listener: this is the window ${this === window}`);
+        });
+        window.dispatchEvent(new Event("test"));
+
+        const reportErrors = label => {
+            println(`${label}: ${errors.length ? errors.join(", ") : "none"}`);
+            errors.length = 0;
+        };
+        reportErrors("errors of listeners");
+
+        // queueMicrotask().
+        queueMicrotask(function () {
+            "use strict";
+            println(`microtask: this is undefined ${this === undefined}, arguments ${arguments.length}`);
+            throw new Error("from a microtask");
+        });
+
+        // Timers.
+        setTimeout(function (a, b) {
+            println(`timer: this is the window ${this === window}, arguments ${a} ${b}`);
+            reportErrors("errors of the microtask");
+            throw new Error("from a timer");
+        }, 0, "one", "two");
+
+        setTimeout(() => {
+            reportErrors("errors of the timer");
+
+            // Animation frame callbacks.
+            requestAnimationFrame(function (now) {
+                "use strict";
+                println(`animation frame callback: this is undefined ${this === undefined}, now is a number ${typeof now === "number"}`);
+                done();
+            });
+        }, 0);
+    });
+</script>
