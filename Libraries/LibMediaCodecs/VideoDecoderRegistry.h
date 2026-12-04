@@ -27,6 +27,12 @@ struct VideoDecoderRegistration {
     VideoDecoderFactory create;
 };
 
+// What a container says of a stream that decides how it has to be decoded, and that neither its codec nor its
+// configuration can say.
+struct VideoStreamTraits {
+    bool has_alpha_coded_beside_pictures { false };
+};
+
 struct CreatedVideoDecoder {
     NonnullOwnPtr<VideoDecoder> decoder;
     VideoDecoderSelection selection;
@@ -54,7 +60,7 @@ struct DelegatedVideoDecoderSet {
 // Makes decoders out of those of the sets after it, starting at the set index given. It refuses what it need not
 // wrap, and must index each decoder by wrapped_decoder_index().
 struct WrappingVideoDecoderSet {
-    DecoderErrorOr<VideoDecoderInSet> (*create)(ParsedCodec const&, ReadonlyBytes codec_initialization_data, u32 first_decoder_index, i32 first_wrapped_set_index);
+    DecoderErrorOr<VideoDecoderInSet> (*create)(ParsedCodec const&, ReadonlyBytes codec_initialization_data, VideoStreamTraits const&, u32 first_decoder_index, i32 first_wrapped_set_index);
 };
 
 using VideoDecoderSet = Variant<ReadonlySpan<VideoDecoderRegistration>, DelegatedVideoDecoderSet, WrappingVideoDecoderSet>;
@@ -91,9 +97,9 @@ MEDIACODECS_API DecoderErrorOr<VideoDecoderInSet> create_video_decoder_in_set(Re
 MEDIACODECS_API Optional<DecoderCapabilities> video_decoder_capabilities(ParsedCodec const&);
 
 // Creates the highest-priority decoder that can decode the codec, or if a selection is given, the first after it.
-MEDIACODECS_API DecoderErrorOr<CreatedVideoDecoder> create_video_decoder(ParsedCodec const&, ReadonlyBytes codec_initialization_data, VideoDecoderSelection after = {});
+MEDIACODECS_API DecoderErrorOr<CreatedVideoDecoder> create_video_decoder(ParsedCodec const&, ReadonlyBytes codec_initialization_data, VideoDecoderSelection after = {}, VideoStreamTraits const& = {});
 // Creates the first decoder that can decode the codec, from the given index of the given set onward.
-MEDIACODECS_API DecoderErrorOr<CreatedVideoDecoder> create_video_decoder_starting_at(ParsedCodec const&, ReadonlyBytes codec_initialization_data, i32 set_index, u32 first_decoder_index);
+MEDIACODECS_API DecoderErrorOr<CreatedVideoDecoder> create_video_decoder_starting_at(ParsedCodec const&, ReadonlyBytes codec_initialization_data, i32 set_index, u32 first_decoder_index, VideoStreamTraits const& = {});
 // Creates the decoder that a selection names, which must not be a decoder of a wrapping set.
 MEDIACODECS_API DecoderErrorOr<NonnullOwnPtr<VideoDecoder>> create_video_decoder_at(ParsedCodec const&, ReadonlyBytes codec_initialization_data, VideoDecoderSelection);
 

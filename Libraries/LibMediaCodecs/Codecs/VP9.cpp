@@ -311,7 +311,12 @@ Optional<VP9::ColorParameters> parse_color_config(BitReader& reader, u8 profile,
     return color_parameters;
 }
 
-Optional<VP9::FrameHeader> parse_single_frame_header(ReadonlyBytes frame)
+struct SingleFrameHeader {
+    VP9::FrameHeader header;
+    bool is_keyframe { false };
+};
+
+Optional<SingleFrameHeader> parse_single_frame_header(ReadonlyBytes frame)
 {
     static constexpr u8 FRAME_MARKER = 2;
     static constexpr Array<u8, 3> FRAME_SYNC_CODE { 0x49, 0x83, 0x42 };
@@ -382,7 +387,7 @@ Optional<VP9::FrameHeader> parse_single_frame_header(ReadonlyBytes frame)
     header.size = { static_cast<int>(reader.read_bits<u32>(16)) + 1, static_cast<int>(reader.read_bits<u32>(16)) + 1 };
     if (reader.has_overrun())
         return {};
-    return header;
+    return SingleFrameHeader { header, is_keyframe };
 }
 
 }
@@ -392,9 +397,18 @@ Optional<VP9::FrameHeader> VP9::parse_frame_header(ReadonlyBytes coded_frame)
     Optional<FrameHeader> header;
     for (auto frame : split_superframe(coded_frame)) {
         if (auto frame_header = parse_single_frame_header(frame); frame_header.has_value())
-            header = frame_header;
+            header = frame_header.value().header;
     }
     return header;
+}
+
+bool VP9::starts_with_keyframe(ReadonlyBytes coded_frame)
+{
+    auto frames = split_superframe(coded_frame);
+    if (frames.is_empty())
+        return false;
+    auto frame_header = parse_single_frame_header(frames.first());
+    return frame_header.has_value() && frame_header.value().is_keyframe;
 }
 
 }

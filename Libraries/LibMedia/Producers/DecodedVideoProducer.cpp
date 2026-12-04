@@ -261,7 +261,8 @@ DecoderErrorOr<CreatedVideoDecoder> DecodedVideoProducer::ThreadData::create_dec
     auto codec_initialization_data = frame.new_codec_configuration();
     if (!codec_initialization_data.has_value())
         return DecoderError::with_description(DecoderErrorCategory::Corrupted, "Coded frame starting a decode sequence carries no codec configuration"sv);
-    return create_video_decoder(m_codec, *codec_initialization_data, after);
+    VideoStreamTraits traits { .has_alpha_coded_beside_pictures = has_flag(frame.flags(), FrameFlags::AlphaIsCodedBesidePictures) };
+    return create_video_decoder(m_codec, *codec_initialization_data, after, traits);
 }
 
 void DecodedVideoProducer::ThreadData::install_decoder(CreatedVideoDecoder created_decoder, CodedFrame const& frame)
@@ -284,6 +285,7 @@ void DecodedVideoProducer::ThreadData::install_decoder(CreatedVideoDecoder creat
             demuxer->set_blocking_reads_aborted_for_track(track);
     });
     m_decoder_codec_id = frame.codec_id();
+    m_decoder_was_created_for_alpha_coded_beside_pictures = has_flag(frame.flags(), FrameFlags::AlphaIsCodedBesidePictures);
     update_decoder_name_in_debug_info();
 }
 
@@ -384,25 +386,31 @@ DecoderErrorOr<void> DecodedVideoProducer::ThreadData::receive_coded_frame(Coded
     if (frame.new_codec_configuration().has_value())
         m_codec = parsed_codec_for_coded_frame(frame, m_track.parsed_codec());
     update_codec_in_debug_info(frame);
+    // A stream that gains or loses alpha coded beside its pictures needs another decoder, as one of another codec does.
+    auto stream_kind_changed = m_decoder_codec_id != frame.codec_id()
+        || m_decoder_was_created_for_alpha_coded_beside_pictures != has_flag(frame.flags(), FrameFlags::AlphaIsCodedBesidePictures);
     if (m_decoder == nullptr) [[unlikely]] {
-        // A decoder that could not decode the stream is passed over for the next one.
-        install_decoder(TRY(create_decoder_for_frame(frame, exchange(m_decoder_that_failed_due_to_missing_features, {}))), frame);
+        // A decoder that could not decode the stream is passed over for the next one. A stream of another kind is
+        // offered every decoder again.
+        auto decoder_to_pass_over = exchange(m_decoder_that_failed_due_to_missing_features, {});
+        if (stream_kind_changed)
+            decoder_to_pass_over = {};
+        install_decoder(TRY(create_decoder_for_frame(frame, decoder_to_pass_over)), frame);
         return receive_into_decoder(frame, intent);
     }
 
-    auto codec_changed = m_decoder_codec_id != frame.codec_id();
-    if (codec_changed && !frame.new_codec_configuration().has_value()) [[unlikely]] {
+    if (stream_kind_changed && !frame.new_codec_configuration().has_value()) [[unlikely]] {
         replace_decoder_once_drained(frame, intent);
         return {};
     }
-    // A new codec or configuration may suit a higher-priority decoder than the one decoding now, so a decoder is
+    // A new kind of stream or configuration may suit a higher-priority decoder than the one decoding now, so a decoder is
     // created from the top again, and replaces the current one only if it is a different decoder.
     if (frame.new_codec_configuration().has_value()) [[unlikely]] {
         auto replacement_or_error = create_decoder_for_frame(frame);
-        if (replacement_or_error.is_error() && !codec_changed)
+        if (replacement_or_error.is_error() && !stream_kind_changed)
             return receive_into_decoder(frame, intent);
         auto replacement = TRY(move(replacement_or_error));
-        if (codec_changed || replacement.selection != m_decoder_selection) {
+        if (stream_kind_changed || replacement.selection != m_decoder_selection) {
             replace_decoder_once_drained(frame, intent, move(replacement));
             return {};
         }
