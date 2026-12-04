@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<link id="link" rel="stylesheet" href="data:text/css,body{color:rgb(1,2,3)}" media="screen">
+<iframe srcdoc="<base href='https://example.com/dir/'><p>x</p>"></iframe>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        const otherWindow = document.querySelector("iframe").contentWindow;
+        const baseURIGetter = Object.getOwnPropertyDescriptor(Node.prototype, "baseURI").get;
+        println(`baseURI getter: ${baseURIGetter.name} ${baseURIGetter.length}`);
+        const fileName = url => url.substring(url.lastIndexOf("/") + 1);
+        println(`document: ${fileName(document.baseURI)}, body: ${fileName(document.body.baseURI)}, detached text: ${fileName(document.createTextNode("x").baseURI)}`);
+        println(`iframe document: ${otherWindow.document.baseURI}, iframe paragraph: ${otherWindow.document.querySelector("p").baseURI}`);
+        println(`iframe getter on this document: ${fileName(Object.getOwnPropertyDescriptor(otherWindow.Node.prototype, "baseURI").get.call(document))}`);
+        const base = document.createElement("base");
+        base.href = "https://example.org/a/b?c#d";
+        document.head.appendChild(base);
+        println(`with a base element: ${document.baseURI} ${document.body.baseURI}`);
+        base.href = "relative/";
+        println(`with a relative base: ${fileName(document.baseURI.slice(0, -1))}/`);
+        base.remove();
+        println(`without it: ${fileName(document.baseURI)}`);
+        const created = document.implementation.createHTMLDocument();
+        println(`created document: ${fileName(created.baseURI)} ${fileName(created.body.baseURI)}`);
+        println(`new Document: ${new Document().baseURI}`);
+        for (const wrongThis of [{}, window, null]) {
+            try {
+                baseURIGetter.call(wrongThis);
+                println("wrong this baseURI: no exception");
+            } catch (e) {
+                println(`wrong this baseURI: ${e.name}`);
+            }
+        }
+
+        const textarea = document.createElement("textarea");
+        const typeGetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "type").get;
+        println(`textarea type: ${textarea.type} ${typeGetter.name} ${typeGetter.length} setter ${Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "type").set}`);
+        textarea.setAttribute("type", "text");
+        textarea.type = "other";
+        println(`textarea type after setting: ${textarea.type} ${textarea.getAttribute("type")}`);
+        try {
+            typeGetter.call(document.createElement("input"));
+            println("wrong this type: no exception");
+        } catch (e) {
+            println(`wrong this type: ${e.name}`);
+        }
+
+        const link = document.getElementById("link");
+        const mediaDescriptor = Object.getOwnPropertyDescriptor(HTMLLinkElement.prototype, "media");
+        println(`link media: ${link.media} ${mediaDescriptor.get.name} ${mediaDescriptor.set.name} sheet ${link.sheet.media.mediaText}`);
+        link.media = "print";
+        println(`after setting print: ${link.media} attribute ${link.getAttribute("media")} sheet ${link.sheet.media.mediaText} color ${getComputedStyle(document.body).color}`);
+        link.media = "";
+        println(`after setting empty: ${JSON.stringify(link.media)} attribute ${JSON.stringify(link.getAttribute("media"))} sheet ${JSON.stringify(link.sheet.media.mediaText)} color ${getComputedStyle(document.body).color}`);
+        link.media = null;
+        println(`after setting null: ${link.media} sheet ${link.sheet.media.mediaText}`);
+        link.removeAttribute("media");
+        println(`after removing: ${JSON.stringify(link.media)} sheet ${JSON.stringify(link.sheet.media.mediaText)}`);
+        link.setAttribute("media", "screen and (min-width: 1px)");
+        println(`after setAttribute: ${link.media} sheet ${link.sheet.media.mediaText}`);
+        link.sheet.media.mediaText = "all";
+        println(`after setting the sheet media: ${link.media} sheet ${link.sheet.media.mediaText}`);
+        const order = [];
+        link.media = { toString() { order.push("toString"); return "tv"; } };
+        println(`conversion: ${order.join(",")} ${link.media}`);
+        try {
+            link.media = Symbol();
+        } catch (e) {
+            println(`symbol: ${e.name} ${link.media}`);
+        }
+        const detachedLink = document.createElement("link");
+        detachedLink.media = "x";
+        println(`detached link: ${detachedLink.media} ${detachedLink.sheet}`);
+        try {
+            mediaDescriptor.set.call(document.createElement("style"), "print");
+            println("wrong this media: no exception");
+        } catch (e) {
+            println(`wrong this media: ${e.name}`);
+        }
+        done();
+    });
+</script>
