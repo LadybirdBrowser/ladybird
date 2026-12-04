@@ -3513,6 +3513,34 @@ void WebContentPage::did_fail_navigation_population(Web::HTML::CrossProcessId na
     navigable->did_cancel_navigation(move(navigation_id));
 }
 
+// https://html.spec.whatwg.org/multipage/document-lifecycle.html#stop-document-loading
+void WebContentPage::did_stop_navigation(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
+{
+    // NB: Only the process hosting a navigable's active document stops its navigation.
+    auto navigable = hosted_navigable(navigable_id);
+    if (!navigable.has_value() || !hosts_active_document_of(*navigable))
+        return;
+
+    // NB: A stop ends the navigation it names only while that is the navigable's uncommitted navigation.
+    auto navigation = navigable->uncommitted_navigation();
+    if (!navigation || navigation->navigation_id != navigation_id)
+        return;
+
+    // NB: The queued task of a stopped javascript: URL navigation ends it.
+    if (navigation->state.has<CanonicalNavigation::EvaluatingJavaScriptURL>())
+        return;
+
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
+    // 25.2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
+    //       1. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status whose
+    //          id is navigationId, status is "canceled", and url is url.
+    // AD-HOC: A navigation stopped while its document is populated reports the same failure.
+    if (auto* webdriver_bidi = WebDriverBiDi::the())
+        webdriver_bidi->navigation_failed(*navigable, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = navigation->url });
+
+    navigable->did_cancel_navigation(move(navigation_id));
+}
+
 void WebContentPage::did_change_hosted_navigable_state(Web::HTML::CrossProcessId navigable_id, Web::HTML::HostedNavigableState state)
 {
     // Only the process hosting a navigable's active document speaks for its state.

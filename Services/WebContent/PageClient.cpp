@@ -441,6 +441,11 @@ void PageClient::navigation_population_failed(Web::HTML::CrossProcessId navigabl
     client().async_did_fail_navigation_population(m_id, navigable_id, navigation_id, response_body_adopted);
 }
 
+void PageClient::navigation_stopped(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
+{
+    client().async_did_stop_navigation(m_id, navigable_id, navigation_id);
+}
+
 void PageClient::populate_navigation(Web::HTML::NavigationPopulation population)
 {
     auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(population.navigable_id).ptr());

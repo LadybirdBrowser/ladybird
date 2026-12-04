@@ -17,6 +17,7 @@
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Utilities.h>
@@ -549,6 +550,15 @@ void expect_navigation_ended_while_the_type_is_unknown_downloads_nothing(Core::A
     case NavigationEnd::DocumentOpen:
         view->run_javascript("document.open()"_string);
         break;
+    }
+
+    // The navigation ends without waiting for the bytes that decide the response's type.
+    deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(30), [] { });
+    deadline->start();
+    Core::EventLoop::current().spin_until([&] { return !view->traversable().has_uncommitted_navigation() || !deadline->is_active(); });
+    if (view->traversable().has_uncommitted_navigation()) {
+        warnln("FAIL: a navigation {} while its type was unknown waited for its response's bytes", describe(end));
+        VERIFY_NOT_REACHED();
     }
 
     // Leave the time for the rest of the body to arrive.

@@ -147,6 +147,8 @@ class ReloadServer(webdriver_helpers.LocalHTTPServer):
         )
         self.held_body: bytes = b"BiDi held body\n" * 64
         self.release_held_body: threading.Event = threading.Event()
+        self.held_navigation_received: threading.Event = threading.Event()
+        self.release_held_navigation: threading.Event = threading.Event()
 
 
 class ReloadHandler(http.server.BaseHTTPRequestHandler):
@@ -253,6 +255,20 @@ class ReloadHandler(http.server.BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        if self.path == "/held-navigation":
+            server.held_navigation_received.set()
+            if not server.release_held_navigation.wait(30):
+                raise TimeoutError("The test did not release the held navigation")
+            body = b"<!doctype html><title>Held navigation</title>"
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
                 self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError):
                 pass
@@ -2265,6 +2281,25 @@ def check_empty_http_error_navigation(bidi, context, server):
             bidi.command("browsingContext.navigate", {"context": context, "url": "about:blank", "wait": "complete"})
 
 
+def check_stopped_navigation_ends_navigate(bidi, context, server):
+    # A navigate command ends when script stops its navigation while the response is awaited.
+    origin = f"http://127.0.0.1:{server.server_port}"
+    bidi.command("browsingContext.navigate", {"context": context, "url": f"{origin}/reload", "wait": "complete"})
+    server.held_navigation_received.clear()
+    server.release_held_navigation.clear()
+    try:
+        navigate = bidi.send(
+            "browsingContext.navigate", {"context": context, "url": f"{origin}/held-navigation", "wait": "complete"}
+        )
+        assert server.held_navigation_received.wait(10), "The navigation did not request its document"
+        bidi.evaluate(context, "window.stop(); 0")
+        result = bidi.response(navigate)
+        assert result["type"] == "error" and result["error"] == "unknown error", result
+        assert bidi.evaluate(context, "document.URL")["result"]["value"] == f"{origin}/reload"
+    finally:
+        server.release_held_navigation.set()
+
+
 def check_network_abort_before_transport(bidi, context, server):
     # A cross-origin fetch waits for its CORS preflight before its own request starts, so it has no network transport.
     terminal_methods = {"network.responseCompleted", "network.fetchError"}
@@ -3197,6 +3232,7 @@ def run_test(
             check_network_download_events(bidi, context, server, downloads)
             check_network_adopted_navigation_events(bidi, context, server)
             check_empty_http_error_navigation(bidi, context, server)
+            check_stopped_navigation_ends_navigate(bidi, context, server)
             check_network_adopted_frame_events(bidi, context, server)
             check_network_refused_frame_events(bidi, context, server)
             check_network_abort_before_transport(bidi, context, server)
