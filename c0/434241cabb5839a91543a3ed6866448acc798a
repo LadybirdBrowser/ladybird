@@ -1,0 +1,20 @@
+Ladybird keys a keyframe by an integer in thousandths of a percent, and
+now gives only an offset of exactly 0% the initial key, so a smaller
+positive offset no longer takes the place of the keyframe at 0%.
+
+Run in Chrome 158.0.8127.89, Firefox 151.0 and WebKit 26.5
+(engine-compare.mjs), a paused animation whose first keyframe is at
+0.0001% showed the element’s own value at its start in all three,
+as for a first keyframe at 1%; so did one from Element.animate()
+with a first offset of 0.000001. A keyframe at 99.9999% left the
+end to the element’s own value too.
+
+All three keep offsets as floating point: Blink as a double,
+KeyframeOffset::percent, from CSSParserImpl::ConsumeKeyframeKeyList();
+WebKit as a double CSS::Percentage<> in StyleRuleKeyframe; and Gecko
+as an f32 KeyframePercentage. Each adds an implicit keyframe wherever
+no keyframe sits exactly at 0 or 1: Blink in
+KeyframeEffectModelBase::PropertySpecificKeyframeGroup::
+AddSyntheticKeyframeIfRequired(), WebKit in
+BlendingKeyframes::fillImplicitKeyframes(), and Gecko in
+KeyframeUtils’s BuildSegmentsFromValueEntries().
