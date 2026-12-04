@@ -19,6 +19,7 @@ pub mod ipc_types;
 
 mod aia;
 mod alternative_services;
+mod byte_queue;
 mod certificate_exceptions;
 mod client;
 mod curl;

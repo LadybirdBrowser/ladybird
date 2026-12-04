@@ -8,7 +8,6 @@
 
 use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
 use std::ffi::CString;
 use std::io::Read;
 use std::rc::{Rc, Weak};
@@ -37,6 +36,7 @@ use tokio::io::Interest;
 
 use crate::aia::{AiaCollector, explain_system_verifier_refusal};
 use crate::alternative_services::AlternativeService;
+use crate::byte_queue::ByteQueue;
 use crate::certificate_exceptions::has_any_certificate_exception;
 use crate::client::Client;
 use crate::curl::Multi;
@@ -452,7 +452,7 @@ pub struct Request {
     response_headers: HeaderList,
     sent_response_headers_to_client: bool,
 
-    response_buffer: VecDeque<u8>,
+    response_buffer: ByteQueue,
     client_request_pipe: Option<RequestPipe>,
     is_waiting_for_client_to_read: bool,
     bytes_transferred_to_client: u64,
@@ -727,7 +727,7 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
     }
 
     request.keep_response_body_prefix(bytes);
-    request.response_buffer.extend(bytes);
+    request.response_buffer.write(bytes);
 
     if let Err(error) = request.write_queued_bytes_without_blocking() {
         ak::warnln!(
@@ -847,7 +847,7 @@ impl Request {
                 http_version: Vec::new(),
                 response_headers: HeaderList::new(),
                 sent_response_headers_to_client: false,
-                response_buffer: VecDeque::new(),
+                response_buffer: ByteQueue::default(),
                 client_request_pipe: None,
                 is_waiting_for_client_to_read: false,
                 bytes_transferred_to_client: 0,
@@ -1108,7 +1108,7 @@ impl Request {
             let bytes = &buffer[..byte_count];
             self.write_to_disk_cache(bytes);
             self.keep_response_body_prefix(bytes);
-            self.response_buffer.extend(bytes);
+            self.response_buffer.write(bytes);
 
             if let Err(error) = self.write_queued_bytes_without_blocking() {
                 ak::warnln!(
@@ -2356,7 +2356,7 @@ impl Request {
         }
         self.transfer_headers_to_client_if_needed();
         self.keep_response_body_prefix(&content);
-        self.response_buffer.extend(content);
+        self.response_buffer.write(&content);
 
         self.curl_result_code = Some(CURLE_OK);
 
@@ -3307,7 +3307,7 @@ impl Request {
         }
 
         while !self.response_buffer.is_empty() {
-            let (bytes, _) = self.response_buffer.as_slices();
+            let bytes = self.response_buffer.front();
             let byte_count = bytes.len();
 
             let written = match pipe.write(bytes) {
@@ -3316,7 +3316,7 @@ impl Request {
                 Err(error) => return Err(error),
             };
 
-            self.response_buffer.drain(..written);
+            self.response_buffer.consume(written);
             self.bytes_transferred_to_client += written as u64;
 
             // NB: A pipe that took only some of the bytes has no room for the rest of them.
