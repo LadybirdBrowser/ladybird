@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	sourceElement when clicking on an <a> element that navigates same-document targeting a cross-origin window

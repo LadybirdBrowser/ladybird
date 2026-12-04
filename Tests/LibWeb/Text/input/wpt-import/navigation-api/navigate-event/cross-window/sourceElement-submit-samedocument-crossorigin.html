@@ -1,0 +1,29 @@
+<!doctype html>
+<script src="../../../resources/testharness.js"></script>
+<script src="../../../resources/testharnessreport.js"></script>
+<script src="../../../common/get-host-info.sub.js"></script>
+<body>
+
+<script>
+async_test(t => {
+  const url = new URL("resources/cross-origin-iframe-helper.html?", location.href);
+  url.hostname = get_host_info().REMOTE_HOST;
+  const iframe = document.createElement("iframe");
+  iframe.src = url;
+  iframe.name = "windowname";
+  document.body.append(iframe);
+
+  url.hash = "#foo";
+  const form = document.createElement("form");
+  form.action = url;
+  form.target = iframe.name;
+  document.body.append(form);
+
+  window.onmessage = t.step_func_done(e => {
+    assert_equals(e.data.sourceElement, null, "sourceElement");
+  });
+
+  navigation.onnavigate = t.unreached_func("onnavigate must not fire in the source window");
+  window.onload = t.step_func(() => form.submit());
+}, "sourceElement when submitting a <form> element that navigates same-document targeting a cross-origin window");
+</script>
