@@ -166,12 +166,6 @@ CanonicalNavigable& CanonicalTraversable::insert(NonnullRefPtr<WebContentPage> r
         page.async_insert_remote_navigable({ .id = navigable_ref.id(), .parent_id = parent.id(), .replicated_state = *navigable_ref.replicated_state() });
     });
 
-    // https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
-    // 13. Invoke WebDriver BiDi navigable created with traversable.
-    // NB: This means the navigable that was created.
-    if (auto* webdriver_bidi = WebDriverBiDi::the())
-        webdriver_bidi->navigable_created(navigable_ref);
-
     return navigable_ref;
 }
 
@@ -1037,7 +1031,7 @@ struct HistoryOperation {
 
     Web::HTML::CrossProcessId operation_id;
     Parameters parameters;
-    // The entry synchronous navigation steps finalize.
+    // The entry synchronous navigation steps finalize, or a created navigable's initial entry.
     RefPtr<CanonicalSessionHistoryEntry> target_entry;
     // Jobs resolve their endpoints at dispatch. The requesting page owns the process-local operation state.
     RefPtr<WebContentPage> requesting_page;
@@ -2094,7 +2088,7 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
     navigable->populate_document_for_javascript_url(*navigation, move(history_entry), move(initialized.document));
 }
 
-void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters request, RefPtr<WebContentPage> requesting_page)
+void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId operation_id, Web::HistoryOperationParameters request, RefPtr<WebContentPage> requesting_page, RefPtr<CanonicalSessionHistoryEntry> target_entry)
 {
     auto sequence_number = next_sequence_number();
 
@@ -2122,7 +2116,6 @@ void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId o
         did_attempt_to_populate_the_history_entry_document(*requesting_page, *parameters);
 
     Optional<Web::HTML::CrossProcessId> synchronous_navigation_target;
-    RefPtr<CanonicalSessionHistoryEntry> target_entry;
     if (request.has<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>()) {
         auto const& parameters = request.get<Web::FinalizeSameDocumentNavigationHistoryOperationParameters>();
         synchronous_navigation_target = parameters.navigable_id;
@@ -2464,8 +2457,7 @@ void CanonicalTraversable::create_a_new_child_navigable(HistoryOperation& operat
             return;
         }
 
-        // NB: Step 10's historyEntry, which is still navigable's active session history entry at this queue position.
-        NonnullRefPtr history_entry = *child_navigable->active_session_history_entry();
+        NonnullRefPtr history_entry = *operation.target_entry;
 
         // 4. Set historyEntry's step to targetStepSHE's step.
         history_entry->step = (*target_step_entry)->step;
@@ -2734,12 +2726,16 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
             view->did_commit_history_step();
     }
 
-    // The step of the entry the requesting page's operation targets: the committed step, but for a created child's
-    // initial entry, whose step the steps creating it set.
+    // The step of the entry the requesting page's operation targets: the committed step, or for a created child's
+    // initial entry, its step while the child's history still holds it.
     auto target_entry_step = committed_step;
     if (auto const* parameters = operation->parameters.get_pointer<Web::NavigableCreationHistoryOperationParameters>(); parameters && committed_step.has_value()) {
-        if (auto child_navigable = find(parameters->navigable_id); child_navigable.has_value())
-            target_entry_step = child_navigable->active_session_history_entry()->step;
+        target_entry_step.clear();
+        if (auto child_navigable = find(parameters->navigable_id); child_navigable.has_value()) {
+            auto child_entries = m_session_history.get_session_history_entries(*child_navigable);
+            if (child_entries.has_value() && any_of(*child_entries, [&](auto const& entry) { return entry.ptr() == operation->target_entry.ptr(); }))
+                target_entry_step = operation->target_entry->step;
+        }
     }
 
     // Only the requesting page learns the operation's outcome.
