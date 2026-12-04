@@ -9,17 +9,18 @@
 #include <AK/ByteString.h>
 #include <AK/Error.h>
 #include <AK/Function.h>
+#include <LibCore/Handle.h>
 #include <LibWeb/Export.h>
 
 namespace Web {
 
 class WEB_API FileRequest {
 public:
-    FileRequest(ByteString path, ESCAPING Function<void(ErrorOr<i32>)> on_file_request_finish);
+    FileRequest(ByteString path, ESCAPING Function<void(ErrorOr<Core::Handle>)> on_file_request_finish);
 
     ByteString path() const;
 
-    Function<void(ErrorOr<i32>)> on_file_request_finish;
+    Function<void(ErrorOr<Core::Handle>)> on_file_request_finish;
 
 private:
     ByteString m_path {};
