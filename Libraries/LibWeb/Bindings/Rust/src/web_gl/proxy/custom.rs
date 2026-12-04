@@ -79,6 +79,224 @@ impl<T: Transport> Proxy<T> {
         });
     }
 
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the GL function")]
+    pub(crate) fn tex_image2d_from_pixel_unpack_buffer(
+        &self,
+        target: u32,
+        level: i32,
+        internalformat: i32,
+        width: i32,
+        height: i32,
+        border: i32,
+        format: u32,
+        r#type: u32,
+        offset: i64,
+    ) {
+        self.record(&commands::TexImage2DFromPixelUnpackBuffer {
+            target,
+            level,
+            internalformat,
+            width,
+            height,
+            border,
+            format,
+            r#type,
+            offset,
+        });
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the GL function")]
+    pub(crate) fn tex_sub_image2d_from_pixel_unpack_buffer(
+        &self,
+        target: u32,
+        level: i32,
+        xoffset: i32,
+        yoffset: i32,
+        width: i32,
+        height: i32,
+        format: u32,
+        r#type: u32,
+        offset: i64,
+    ) {
+        self.record(&commands::TexSubImage2DFromPixelUnpackBuffer {
+            target,
+            level,
+            xoffset,
+            yoffset,
+            width,
+            height,
+            format,
+            r#type,
+            offset,
+        });
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the GL function")]
+    pub(crate) fn tex_image3d_from_pixel_unpack_buffer(
+        &self,
+        target: u32,
+        level: i32,
+        internalformat: i32,
+        width: i32,
+        height: i32,
+        depth: i32,
+        border: i32,
+        format: u32,
+        r#type: u32,
+        offset: i64,
+    ) {
+        self.record(&commands::TexImage3DFromPixelUnpackBuffer {
+            target,
+            level,
+            internalformat,
+            width,
+            height,
+            depth,
+            border,
+            format,
+            r#type,
+            offset,
+            ..commands::TexImage3DFromPixelUnpackBuffer::ZEROED
+        });
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the GL function")]
+    pub(crate) fn tex_sub_image3d_from_pixel_unpack_buffer(
+        &self,
+        target: u32,
+        level: i32,
+        xoffset: i32,
+        yoffset: i32,
+        zoffset: i32,
+        width: i32,
+        height: i32,
+        depth: i32,
+        format: u32,
+        r#type: u32,
+        offset: i64,
+    ) {
+        self.record(&commands::TexSubImage3DFromPixelUnpackBuffer {
+            target,
+            level,
+            xoffset,
+            yoffset,
+            zoffset,
+            width,
+            height,
+            depth,
+            format,
+            r#type,
+            offset,
+        });
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the GL function")]
+    pub(crate) fn compressed_tex_image2d_from_pixel_unpack_buffer(
+        &self,
+        target: u32,
+        level: i32,
+        internalformat: u32,
+        width: i32,
+        height: i32,
+        border: i32,
+        image_size: i32,
+        offset: i64,
+    ) {
+        self.record(&commands::CompressedTexImage2DFromPixelUnpackBuffer {
+            target,
+            level,
+            internalformat,
+            width,
+            height,
+            border,
+            image_size,
+            offset,
+            ..commands::CompressedTexImage2DFromPixelUnpackBuffer::ZEROED
+        });
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the GL function")]
+    pub(crate) fn compressed_tex_sub_image2d_from_pixel_unpack_buffer(
+        &self,
+        target: u32,
+        level: i32,
+        xoffset: i32,
+        yoffset: i32,
+        width: i32,
+        height: i32,
+        format: u32,
+        image_size: i32,
+        offset: i64,
+    ) {
+        self.record(&commands::CompressedTexSubImage2DFromPixelUnpackBuffer {
+            target,
+            level,
+            xoffset,
+            yoffset,
+            width,
+            height,
+            format,
+            image_size,
+            offset,
+        });
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the GL function")]
+    pub(crate) fn compressed_tex_image3d_from_pixel_unpack_buffer(
+        &self,
+        target: u32,
+        level: i32,
+        internalformat: u32,
+        width: i32,
+        height: i32,
+        depth: i32,
+        border: i32,
+        image_size: i32,
+        offset: i64,
+    ) {
+        self.record(&commands::CompressedTexImage3DFromPixelUnpackBuffer {
+            target,
+            level,
+            internalformat,
+            width,
+            height,
+            depth,
+            border,
+            image_size,
+            offset,
+        });
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the GL function")]
+    pub(crate) fn compressed_tex_sub_image3d_from_pixel_unpack_buffer(
+        &self,
+        target: u32,
+        level: i32,
+        xoffset: i32,
+        yoffset: i32,
+        zoffset: i32,
+        width: i32,
+        height: i32,
+        depth: i32,
+        format: u32,
+        image_size: i32,
+        offset: i64,
+    ) {
+        self.record(&commands::CompressedTexSubImage3DFromPixelUnpackBuffer {
+            target,
+            level,
+            xoffset,
+            yoffset,
+            zoffset,
+            width,
+            height,
+            depth,
+            format,
+            image_size,
+            offset,
+        });
+    }
+
     #[expect(
         clippy::too_many_arguments,
         reason = "the arguments of the GL function, and the frame"

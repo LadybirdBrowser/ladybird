@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const errorNames = { 0: "NO_ERROR", 0x500: "INVALID_ENUM", 0x501: "INVALID_VALUE", 0x502: "INVALID_OPERATION" };
+
+    function errorName(gl) {
+        const error = gl.getError();
+        return errorNames[error] ?? error;
+    }
+
+    function pixelUnpackBuffer(gl, bytes) {
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, buffer);
+        gl.bufferData(gl.PIXEL_UNPACK_BUFFER, new Uint8Array(bytes), gl.STATIC_DRAW);
+        return buffer;
+    }
+
+    function readBack(gl, width, height) {
+        const pixels = new Uint8Array(width * height * 4);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        return Array.from(pixels).join(",");
+    }
+
+    function readBack2D(gl, texture, width, height) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        return readBack(gl, width, height);
+    }
+
+    function readBackLayer(gl, texture, layer, width, height) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, texture, 0, layer);
+        return readBack(gl, width, height);
+    }
+
+    const bytes = Array.from({ length: 64 }, (_, index) => index + 1);
+
+    test(() => {
+        const gl = document.createElement("canvas").getContext("webgl2");
+
+        const texture2D = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture2D);
+        pixelUnpackBuffer(gl, bytes);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, 4);
+        println(`texImage2D: ${errorName(gl)}`);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 32);
+        println(`texSubImage2D: ${errorName(gl)}`);
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+        println(`2D pixels: ${readBack2D(gl, texture2D, 2, 2)}`);
+
+        pixelUnpackBuffer(gl, bytes);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 4);
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 1);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 2, 2, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        println(`texSubImage2D with UNPACK_ROW_LENGTH and UNPACK_SKIP_PIXELS: ${errorName(gl)}`);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+        println(`2D pixels: ${readBack2D(gl, texture2D, 2, 2)}`);
+
+        const texture3D = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture3D);
+        pixelUnpackBuffer(gl, bytes);
+        gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 2, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        println(`texImage3D: ${errorName(gl)}`);
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 60);
+        println(`texSubImage3D: ${errorName(gl)}`);
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+        println(`layer 0 pixels: ${readBackLayer(gl, texture3D, 0, 2, 2)}`);
+        println(`layer 1 pixels: ${readBackLayer(gl, texture3D, 1, 2, 2)}`);
+
+        checkErrors(document.createElement("canvas").getContext("webgl2"));
+    });
+
+    function checkErrors(gl) {
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+
+        println("No buffer bound to PIXEL_UNPACK_BUFFER:");
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        println(`  texImage2D: ${errorName(gl)}`);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        println(`  texSubImage2D: ${errorName(gl)}`);
+        gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        println(`  texImage3D: ${errorName(gl)}`);
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        println(`  texSubImage3D: ${errorName(gl)}`);
+        gl.compressedTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 4, 4, 0, 16, 0);
+        println(`  compressedTexImage2D: ${errorName(gl)}`);
+        gl.compressedTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 4, 4, gl.RGBA8, 16, 0);
+        println(`  compressedTexSubImage2D: ${errorName(gl)}`);
+        gl.compressedTexImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 4, 4, 1, 0, 16, 0);
+        println(`  compressedTexImage3D: ${errorName(gl)}`);
+        gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 4, 4, 1, gl.RGBA8, 16, 0);
+        println(`  compressedTexSubImage3D: ${errorName(gl)}`);
+
+        pixelUnpackBuffer(gl, bytes);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        println(`Buffer bound to PIXEL_UNPACK_BUFFER: ${errorName(gl)}`);
+
+        println("Negative offset:");
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, -4);
+        println(`  texImage2D: ${errorName(gl)}`);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, -4);
+        println(`  texSubImage2D: ${errorName(gl)}`);
+        gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, -4);
+        println(`  texImage3D: ${errorName(gl)}`);
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, -4);
+        println(`  texSubImage3D: ${errorName(gl)}`);
+
+        println("Uncompressed format given to the compressed uploads:");
+        gl.compressedTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 4, 4, 0, 16, 0);
+        println(`  compressedTexImage2D: ${errorName(gl)}`);
+        gl.compressedTexImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 4, 4, 1, 0, 16, 0);
+        println(`  compressedTexImage3D: ${errorName(gl)}`);
+
+        println("Pixels past the end of the buffer:");
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, 60);
+        println(`  texImage2D: ${errorName(gl)}`);
+        gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 2, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, 40);
+        println(`  texImage3D: ${errorName(gl)}`);
+
+        println("UNPACK_SKIP_PIXELS + width > UNPACK_ROW_LENGTH:");
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 2, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        println(`  texImage2D: ${errorName(gl)}`);
+        gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 2, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        println(`  texImage3D: ${errorName(gl)}`);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+
+        for (const flag of ["UNPACK_FLIP_Y_WEBGL", "UNPACK_PREMULTIPLY_ALPHA_WEBGL"]) {
+            println(`${flag}:`);
+            gl.pixelStorei(gl[flag], true);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+            println(`  texImage2D: ${errorName(gl)}`);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+            println(`  texSubImage2D: ${errorName(gl)}`);
+            gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+            println(`  texImage3D: ${errorName(gl)}`);
+            gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+            println(`  texSubImage3D: ${errorName(gl)}`);
+            gl.pixelStorei(gl[flag], false);
+        }
+    }
+</script>
