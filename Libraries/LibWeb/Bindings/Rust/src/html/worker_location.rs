@@ -134,7 +134,9 @@ impl WorkerLocation {
 
 /// A new WorkerLocation, whose WorkerGlobalScope object is the given one.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_worker_location_create(vm: &Vm, global_scope: *mut c_void) -> *mut c_void {
+pub extern "C" fn web_rust_worker_location_create(global_scope: *mut c_void) -> *mut c_void {
+    // SAFETY: LibWeb passes a live WorkerGlobalScope.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(global_scope) };
     // SAFETY: LibWeb passes a live WorkerGlobalScope.
     let global_scope = unsafe { CppWorkerGlobalScope::from_raw(global_scope) };
     cell_into_abi(WorkerLocation::create(vm, global_scope))

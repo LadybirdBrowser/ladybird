@@ -9,7 +9,7 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::Trace;
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::global_object::CppWindow;
@@ -40,7 +40,8 @@ impl UserActivation {
 
 /// A new UserActivation of the Window.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_user_activation_create(vm: &Vm, window: &LentCppCell<cpp_class::Window>) -> *mut c_void {
+pub extern "C" fn web_rust_user_activation_create(window: &LentCppCell<cpp_class::Window>) -> *mut c_void {
+    let vm = window.vm();
     let window = CppWindow::from_lent(window);
     cell_into_abi(allocate(vm, |_| UserActivation { window }))
 }
