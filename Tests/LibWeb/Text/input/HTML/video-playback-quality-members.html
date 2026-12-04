@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const attempt = (label, steps) => {
+            try {
+                println(`${label}: ${steps()}`);
+            } catch (e) {
+                println(`${label}: ${e.name} ${e.message} ${e.constructor === window[e.name]}`);
+            }
+        };
+        const descriptor = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, "getVideoPlaybackQuality");
+        println(`getVideoPlaybackQuality: ${descriptor.value.name} ${descriptor.value.length} ${descriptor.writable} ${descriptor.enumerable} ${descriptor.configurable}`);
+        for (const wrongThis of [{}, null, document.createElement("audio")])
+            attempt("with a wrong this", () => descriptor.value.call(wrongThis));
+
+        const video = document.createElement("video");
+        const before = performance.now();
+        const quality = video.getVideoPlaybackQuality();
+        const after = performance.now();
+        println(`quality: ${quality instanceof VideoPlaybackQuality} ${quality !== video.getVideoPlaybackQuality()}`);
+        println(`creationTime: ${typeof quality.creationTime} ${quality.creationTime >= Math.floor(before) - 1 && quality.creationTime <= after + 1}`);
+        println(`frames: ${quality.droppedVideoFrames} ${quality.totalVideoFrames} ${quality.corruptedVideoFrames}`);
+        const later = video.getVideoPlaybackQuality();
+        println(`later: ${later.creationTime >= quality.creationTime}`);
+
+        const frame = document.createElement("iframe");
+        document.body.appendChild(frame);
+        const otherQuality = frame.contentWindow.HTMLVideoElement.prototype.getVideoPlaybackQuality.call(video);
+        println(`other realm: ${otherQuality instanceof VideoPlaybackQuality} ${otherQuality instanceof frame.contentWindow.VideoPlaybackQuality}`);
+        frame.remove();
+    });
+</script>

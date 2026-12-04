@@ -1,0 +1,9 @@
+getVideoPlaybackQuality: getVideoPlaybackQuality 0 true true true
+with a wrong this: TypeError Not an object of type HTMLVideoElement true
+with a wrong this: TypeError Not an object of type HTMLVideoElement true
+with a wrong this: TypeError Not an object of type HTMLVideoElement true
+quality: true true
+creationTime: number true
+frames: 0 0 0
+later: true
+other realm: true false
