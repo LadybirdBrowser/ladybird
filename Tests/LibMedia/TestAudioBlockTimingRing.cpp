@@ -96,8 +96,7 @@ TEST_CASE(ring_is_readable_through_a_second_mapping)
     auto writer_buffer = MUST(Core::AnonymousBuffer::create_with_size(sizeof(Media::AudioBlockTimingRing)));
     auto& writer_ring = *new (writer_buffer.data<void>()) Media::AudioBlockTimingRing;
 
-    auto reader_fd = MUST(Core::System::dup(writer_buffer.fd()));
-    auto reader_buffer = MUST(Core::AnonymousBuffer::create_from_anon_fd(reader_fd, sizeof(Media::AudioBlockTimingRing)));
+    auto reader_buffer = MUST(Core::AnonymousBuffer::create_from_handle(MUST(writer_buffer.handle().duplicate()), sizeof(Media::AudioBlockTimingRing)));
     auto& reader_ring = *reinterpret_cast<Media::AudioBlockTimingRing*>(reader_buffer.data<void>());
     EXPECT_NE(static_cast<void*>(&writer_ring), static_cast<void*>(&reader_ring));
 

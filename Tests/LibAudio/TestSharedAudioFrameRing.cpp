@@ -34,7 +34,7 @@ static Vector<float> make_frames(u64 first_frame_index, size_t frame_count)
 // A second mapping of the same memory, the way the consuming process receives it.
 static Audio::SharedAudioFrameRing map_consumer_side(Audio::SharedAudioFrameRing const& producer_ring)
 {
-    auto buffer = MUST(Core::AnonymousBuffer::create_from_anon_fd(MUST(Core::System::dup(producer_ring.buffer().fd())), producer_ring.buffer().size()));
+    auto buffer = MUST(Core::AnonymousBuffer::create_from_handle(MUST(producer_ring.buffer().handle().duplicate()), producer_ring.buffer().size()));
     return MUST(Audio::SharedAudioFrameRing::create(move(buffer)));
 }
 
@@ -303,7 +303,7 @@ TEST_CASE(rejects_buffers_that_do_not_match_their_header)
     auto producer = MUST(Audio::SharedAudioFrameRing::create(SAMPLE_RATE, CHANNEL_COUNT, 64));
 
     // A mapping that claims fewer bytes than the header's capacity needs.
-    auto truncated = MUST(Core::AnonymousBuffer::create_from_anon_fd(MUST(Core::System::dup(producer.buffer().fd())), 512));
+    auto truncated = MUST(Core::AnonymousBuffer::create_from_handle(MUST(producer.buffer().handle().duplicate()), 512));
     EXPECT(Audio::SharedAudioFrameRing::create(move(truncated)).is_error());
 
     // A buffer with no header to speak of.

@@ -72,7 +72,7 @@ static Media::VideoFrameMetadata make_metadata()
 // Maps a slot's buffer a second time, as receiving it in another process would.
 static Core::AnonymousBuffer received_copy_of(Core::AnonymousBuffer const& buffer)
 {
-    return MUST(Core::AnonymousBuffer::create_from_anon_fd(MUST(Core::System::dup(buffer.fd())), buffer.size()));
+    return MUST(Core::AnonymousBuffer::create_from_handle(MUST(buffer.handle().duplicate()), buffer.size()));
 }
 
 static bool buffers_share_memory(Core::AnonymousBuffer const& a, Core::AnonymousBuffer const& b)

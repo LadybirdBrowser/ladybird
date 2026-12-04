@@ -24,9 +24,7 @@ public:
     ~AnonymousBufferImpl();
 
     Handle const& handle() const { return m_handle; }
-#if defined(AK_OS_WINDOWS)
-    int fd() const { return m_handle.is_valid() ? to_fd(m_handle.native()) : -1; }
-#else
+#if !defined(AK_OS_WINDOWS)
     int fd() const { return m_handle.fd(); }
 #endif
     size_t size() const { return m_size; }
@@ -45,7 +43,9 @@ class CORE_API AnonymousBuffer {
 public:
     static ErrorOr<AnonymousBuffer> create_with_size(size_t);
     static ErrorOr<AnonymousBuffer> create_from_handle(Handle, size_t);
+#if !defined(AK_OS_WINDOWS)
     static ErrorOr<AnonymousBuffer> create_from_anon_fd(int fd, size_t);
+#endif
 
     AnonymousBuffer() = default;
 
@@ -68,7 +68,9 @@ public:
         VERIFY(m_impl);
         return m_impl->handle();
     }
+#if !defined(AK_OS_WINDOWS)
     int fd() const { return m_impl ? m_impl->fd() : -1; }
+#endif
     size_t size() const { return m_impl ? m_impl->size() : 0; }
 
     ReadonlyBytes bytes() const
