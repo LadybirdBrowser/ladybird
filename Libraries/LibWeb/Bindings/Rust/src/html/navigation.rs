@@ -1544,15 +1544,17 @@ impl Navigation {
         //     of the document's latest entry, was done by the user agent. Otherwise, initialize it to false.
         let has_ua_visual_transition = false;
 
-        // 16. Initialize event's sourceElement to sourceElement.
-        // AD-HOC: Do not expose an element from a cross-origin initiator to this document. All engines implement self.
-        //         See https://github.com/whatwg/html/pull/13090
+        // 16. If sourceElement is non-null and sourceElement's node document's origin and document's origin are not
+        //     same origin-domain, then set sourceElement to null.
         let source_element = source_element.filter(|element| {
             // SAFETY: The Document and the Element are live.
             unsafe {
                 web_html_navigation_is_same_origin_domain_with_element_document(document.as_ptr(), element.as_ptr())
             }
         });
+
+        // 17. Initialize event's sourceElement to sourceElement.
+        // NB: This happens when the event is created below.
 
         // 18. Initialize event's signal to event's abort controller's signal.
         let signal = abort_controller.signal();
