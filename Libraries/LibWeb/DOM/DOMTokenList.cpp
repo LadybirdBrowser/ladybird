@@ -28,7 +28,7 @@ GC::Ref<DOMTokenList> DOMTokenList::create(Element& element, Utf16FlyString cons
         JS::HostABI::vm_to_abi(JS::VM::the()), &element, associated_attribute.raw_identity())) };
 }
 
-void DOMTokenList::associated_attribute_changed(Optional<Utf16String> const&)
+void DOMTokenList::associated_attribute_changed()
 {
     web_dom_token_list_attribute_changed(this);
 }

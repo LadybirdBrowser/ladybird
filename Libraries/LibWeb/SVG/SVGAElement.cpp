@@ -39,7 +39,7 @@ void SVGAElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
         DOM::RustFFI::rust_html_hyperlink_href_attribute_changed(this);
     if (!namespace_.has_value() && name == HTML::AttributeNames::rel) {
         if (m_rel_list)
-            m_rel_list->associated_attribute_changed(value);
+            m_rel_list->associated_attribute_changed();
     }
 }
 

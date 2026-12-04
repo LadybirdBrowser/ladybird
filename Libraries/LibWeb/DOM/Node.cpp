@@ -4146,12 +4146,9 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static void dom_token_list_attribute_changed(void* list, size_t value, bool has_value)
+    static void dom_token_list_attribute_changed(void* list)
     {
-        Optional<Utf16String> new_value;
-        if (has_value)
-            new_value = Utf16String::from_raw(value);
-        static_cast<DOMTokenList*>(list)->associated_attribute_changed(new_value);
+        static_cast<DOMTokenList*>(list)->associated_attribute_changed();
     }
 
     static void enqueue_form_disabled_callback_reaction(Node* element, bool is_disabled)

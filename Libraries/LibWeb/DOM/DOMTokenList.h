@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include <AK/Optional.h>
 #include <AK/Utf16FlyString.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/DOMTokenList.h>
@@ -23,7 +22,7 @@ class DOMTokenList : public Bindings::RustInterfaceCell {
 public:
     [[nodiscard]] static GC::Ref<DOMTokenList> create(Element&, Utf16FlyString const& associated_attribute);
 
-    void associated_attribute_changed(Optional<Utf16String> const&);
+    void associated_attribute_changed();
     void add(Utf16View);
     void remove(Utf16View);
     void toggle(Utf16View, bool force);
