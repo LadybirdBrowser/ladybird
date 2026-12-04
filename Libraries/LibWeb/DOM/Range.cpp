@@ -265,6 +265,16 @@ GC::Ref<Range> Range::clone_range() const
     return Range::create(start_container(), start_offset(), end_container(), end_offset());
 }
 
+extern "C" {
+// NB: The Rust bindings of Range call this, see Bindings/Rust/src/dom/range.rs.
+WEB_API Range* web_dom_range_create(Node* start_container, u32 start_offset, Node* end_container, u32 end_offset);
+}
+
+Range* web_dom_range_create(Node* start_container, u32 start_offset, Node* end_container, u32 end_offset)
+{
+    return Range::create(*start_container, start_offset, *end_container, end_offset).ptr();
+}
+
 // https://dom.spec.whatwg.org/#dom-range-commonancestorcontainer
 GC::Ref<Node> Range::common_ancestor_container() const
 {
