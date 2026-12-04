@@ -1,0 +1,11 @@
+Ladybird now keeps content off a raster space when one of its composite
+clips is in a space that the raster space isn’t inside. So a position:
+fixed element with an animated transform, under an absolutely positioned
+element clipped by “clip: rect()”, is rastered in the viewport’s
+tiles, with the clip applied there.
+
+Run in Chrome 158.0.8127.89, Firefox 151.0 and WebKit 26.5 with
+engine-compare.mjs, such a fixed element, rotated and paused
+mid-animation, showed inside the clip and nowhere outside it in all
+three, as it now does in Ladybird. That compares rendering only, not how
+each engine composites the element.
