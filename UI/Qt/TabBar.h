@@ -96,6 +96,7 @@ public:
     TabWidget* tab_widget() const { return m_tab_widget; }
     TabLayout tab_layout() const { return m_tab_layout; }
     void set_tab_layout(TabLayout);
+    void set_horizontal_tab_min_width_preset(WebView::HorizontalTabMinWidthPreset);
     // While collapsed vertical tabs only peek open on hover, the pinned tabs keep their rows, one tab each, rather than
     // forming the grid, so no tab moves out from under the pointer.
     void set_pinned_tabs_in_rows(bool);
@@ -239,10 +240,12 @@ private:
     TabMicrophoneIndicator* microphone_indicator(int index) const;
     int horizontal_tab_min_width(int index) const;
     int horizontal_tab_share() const;
+    int horizontal_tab_min_width_from_preset(int available_width) const;
 
     QPointer<TabWidget> m_tab_widget;
 
     TabLayout m_tab_layout { TabLayout::Horizontal };
+    WebView::HorizontalTabMinWidthPreset m_horizontal_tab_min_width_preset { WebView::HorizontalTabMinWidthPreset::Small };
     bool m_pinned_tabs_in_rows { false };
     WebView::VerticalTabsPosition m_vertical_tabs_position { WebView::VerticalTabsPosition::Left };
     int m_available_width { 0 };
@@ -252,6 +255,8 @@ private:
     int m_hovered_tab_index { -1 };
     int m_hover_animation_tab_index { -1 };
     int m_scroll_offset { 0 };
+    class WheelScrollAnimation;
+    WheelScrollAnimation* m_wheel_scroll_animation { nullptr };
     qreal m_hover_progress { 0.0 };
     QVariantAnimation* m_hover_animation { nullptr };
 

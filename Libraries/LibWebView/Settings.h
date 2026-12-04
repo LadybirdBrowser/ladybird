@@ -107,7 +107,14 @@ enum class VerticalTabsPosition : u8 {
     Right,
 };
 
+enum class HorizontalTabMinWidthPreset : u8 {
+    Small,
+    Medium,
+    Large,
+};
+
 struct TabSettings {
+    HorizontalTabMinWidthPreset horizontal_tab_min_width_preset { HorizontalTabMinWidthPreset::Small };
     bool vertical_tabs_enabled { false };
     bool vertical_tabs_expanded { true };
     bool vertical_tabs_expand_on_hover { false };
