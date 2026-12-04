@@ -8,24 +8,20 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/Enumerate.h>
+#include <AK/Math.h>
 #include <AK/NumericLimits.h>
 #include <AK/Utf16String.h>
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibJS/Runtime/DataView.h>
-#include <LibJS/Runtime/FunctionObject.h>
 #include <LibJS/Runtime/TypedArray.h>
 #include <LibJS/Runtime/ValueInlines.h>
-#include <LibWeb/DOM/Document.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/Buffers.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::WebIDL {
@@ -127,24 +123,6 @@ ErrorOr<ByteBuffer> get_buffer_source_copy(ArrayBufferView const& array_buffer_v
     });
 }
 
-// AD-HOC: None of invoking a callback function, constructing one, or calling a user object's operation checks that the
-//         callback's realm can still run script, so a callback from a page that's been navigated away from (or an
-//         iframe that's been removed) would keep running wherever a live object holds it — a timer on the new page's
-//         Window, e.g., which lets the old page's code re-arm itself there and keep the whole old page alive. So refuse
-//         to call into a realm whose global object is a Window whose associated Document isn't fully active.
-//         See https://github.com/whatwg/webidl/issues/993.
-bool is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject& relevant_settings)
-{
-    // Only a Window's settings object has a responsible document: the Window's associated Document.
-    auto document = relevant_settings.responsible_document();
-    return document && !document->is_fully_active();
-}
-
-static JS::Completion refuse_callback_from_inactive_window(JS::Realm& realm)
-{
-    return throw_completion(realm, NotSupportedError::create(realm, "Cannot run a callback from a window whose document is not fully active"_utf16));
-}
-
 // https://webidl.spec.whatwg.org/#ref-for-idl-ByteString%E2%91%A7
 JS::ThrowCompletionOr<String> to_byte_string(JS::VM& vm, JS::Value value)
 {
@@ -171,141 +149,6 @@ JS::ThrowCompletionOr<Utf16String> to_utf16_string(JS::VM& vm, JS::Value value)
 JS::ThrowCompletionOr<Utf16String> to_utf16_usv_string(JS::VM& vm, JS::Value value)
 {
     return TRY(value.to_utf16_string(vm)).to_well_formed();
-}
-
-// https://webidl.spec.whatwg.org/#invoke-a-callback-function
-// https://whatpr.org/webidl/1437.html#invoke-a-callback-function
-template<typename ReturnSteps>
-static auto invoke_callback_impl(CallbackType& callback, Optional<JS::Value> this_argument, ReadonlySpan<JS::Value> args, ReturnSteps&& return_steps)
-{
-    // 1. Let completion be an uninitialized variable.
-
-    // 2. If thisArg was not given, let thisArg be undefined.
-    if (!this_argument.has_value())
-        this_argument = JS::js_undefined();
-
-    // 3. Let F be the ECMAScript object corresponding to callable.
-    GC::Ref<JS::Object> function_object = callback.callback;
-
-    // 5. Let realm be F’s associated realm.
-    auto& realm = function_object->shape().realm();
-
-    // 6. Let relevant settings be realm’s settings object.
-    auto& relevant_settings = HTML::principal_realm_settings_object(realm);
-
-    // 4. If ! IsCallable(F) is false:
-    if (!function_object->is_function()) {
-        // 1. Note: This is only possible when the callback function came from an attribute marked with [LegacyTreatNonObjectAsNull].
-
-        // 2. Return the result of converting undefined to the callback function’s return type.
-        return return_steps(realm, JS::js_undefined());
-    }
-
-    // 7. Let stored settings be callable’s callback context.
-    GC::Ref<HTML::EnvironmentSettingsObject> stored_settings = callback.callback_context;
-
-    // AD-HOC: See is_settings_object_of_inactive_window().
-    if (is_settings_object_of_inactive_window(relevant_settings))
-        return return_steps(realm, refuse_callback_from_inactive_window(realm));
-
-    // 8. Prepare to run script with relevant realm.
-    HTML::prepare_to_run_script(relevant_settings);
-
-    // 9. Prepare to run a callback with stored realm.
-    HTML::prepare_to_run_callback(stored_settings);
-
-    // FIXME: 10. Let jsArgs be the result of converting args to a JavaScript arguments list.
-    //            If this throws an exception, set completion to the completion value representing the thrown exception and jump to the step labeled return.
-
-    // 11. Let callResult be Call(F, thisArg, jsArgs).
-    auto call_result = JS::call(function_object->vm(), as<JS::FunctionObject>(*function_object), this_argument.value(), args);
-
-    // 12. If callResult is an abrupt completion, set completion to callResult and jump to the step labeled return.
-    // 13. Set completion to the result of converting callResult.[[Value]] to an IDL value of the same type as callable’s
-    //     return type. If this throws an exception, set completion to the completion value representing the thrown exception.
-    // 14. Return: at this point completion will be set to an IDL value or an abrupt completion.
-    {
-        // 1. Clean up after running a callback with stored settings.
-        HTML::clean_up_after_running_callback(stored_settings);
-
-        // 2. Clean up after running script with relevant settings.
-        // FIXME: This method follows an older version of the spec, which takes a realm, so we use F's associated realm instead.
-        HTML::clean_up_after_running_script(relevant_settings);
-
-        return return_steps(realm, move(call_result));
-    }
-}
-
-JS::Completion invoke_callback(CallbackType& callback, Optional<JS::Value> this_argument, ExceptionBehavior exception_behavior, ReadonlySpan<JS::Value> args)
-{
-    // https://webidl.spec.whatwg.org/#js-invoking-callback-functions
-    // The exceptionBehavior argument must be supplied if, and only if, callable’s return type is not a promise type. If callable’s return type is neither undefined nor any, it must be "rethrow".
-    // NOTE: Until call sites are updated to respect this, specifications which fail to provide a value here when it would be mandatory should be understood as supplying "rethrow".
-    if (exception_behavior == ExceptionBehavior::NotSpecified && callback.operation_returns_promise() == OperationReturnsPromise::No)
-        exception_behavior = ExceptionBehavior::Rethrow;
-
-    VERIFY(exception_behavior == ExceptionBehavior::NotSpecified || callback.operation_returns_promise() == OperationReturnsPromise::No);
-
-    return invoke_callback_impl(callback, move(this_argument), args, [&](JS::Realm& relevant_realm, JS::Completion completion) -> JS::Completion {
-        // 3. If completion is an IDL value, return completion.
-        if (!completion.is_abrupt())
-            return completion;
-
-        // 4. Assert: completion is an abrupt completion.
-        VERIFY(completion.is_abrupt());
-
-        // 5. If exceptionBehavior is "rethrow", throw completion.[[Value]].
-        if (exception_behavior == ExceptionBehavior::Rethrow) {
-            return JS::throw_completion(completion.release_value());
-        }
-
-        // 6. Otherwise, if exceptionBehavior is "report":
-        if (exception_behavior == ExceptionBehavior::Report) {
-            // FIXME: 1. Assert: callable’s return type is undefined or any.
-
-            // 2. Report an exception completion.[[Value]] for relevant realm’s global object.
-            HTML::report_an_exception(relevant_realm.global_object(), completion.release_value());
-
-            // 3. Return the unique undefined IDL value.
-            return JS::js_undefined();
-        }
-
-        // 7. Assert: callable’s return type is a promise type.
-        VERIFY(callback.operation_returns_promise() == OperationReturnsPromise::Yes);
-
-        // 8. Let rejectedPromise be ! Call(%Promise.reject%, %Promise%, «completion.[[Value]]»).
-        auto rejected_promise = create_rejected_promise(relevant_realm, completion.release_value());
-
-        // 9. Return the result of converting rejectedPromise to the callback function’s return type.
-        return JS::Value { rejected_promise->promise() };
-    });
-}
-
-JS::Completion invoke_callback(CallbackType& callback, Optional<JS::Value> this_argument, ReadonlySpan<JS::Value> args)
-{
-    return invoke_callback(callback, move(this_argument), ExceptionBehavior::NotSpecified, args);
-}
-
-// AD-HOC: This may be used as an alternative to WebIDL::invoke_callback when you know the callback returns a promise,
-//         and the caller needs a WebIDL::Promise rather than a JS::Promise.
-GC::Ref<Promise> invoke_promise_callback(CallbackType& callback, Optional<JS::Value> this_argument, ReadonlySpan<JS::Value> args)
-{
-    VERIFY(callback.operation_returns_promise() == OperationReturnsPromise::Yes);
-
-    return invoke_callback_impl(callback, move(this_argument), args, [&](JS::Realm& relevant_realm, JS::Completion completion) {
-        // 3. If completion is an IDL value, return completion.
-        if (!completion.is_abrupt())
-            return create_resolved_promise(relevant_realm, completion.release_value());
-
-        // 4. Assert: completion is an abrupt completion.
-        VERIFY(completion.is_abrupt());
-
-        // NOTE: The intermediate steps to handle exception behavior are not relevant for promise-returning callbacks.
-
-        // 8. Let rejectedPromise be ! Call(%Promise.reject%, %Promise%, «completion.[[Value]]»).
-        // 9. Return the result of converting rejectedPromise to the callback function’s return type.
-        return create_rejected_promise(relevant_realm, completion.release_value());
-    });
 }
 
 // https://webidl.spec.whatwg.org/#abstract-opdef-integerpart

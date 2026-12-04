@@ -547,7 +547,7 @@ WebIDL::ExceptionOr<void> HTMLCanvasElement::to_blob(GC::Ref<WebIDL::CallbackTyp
 
                 // 2. Invoke callback with « result » and "report".
                 auto callback_argument = blob_result ? JS::Value { Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { *blob_result }) } : JS::js_null();
-                TRY(WebIDL::invoke_callback(*callback, {}, WebIDL::ExceptionBehavior::Report, { { callback_argument } }));
+                WebIDL::web_webidl_invoke_callback_and_report(self.vm(), *callback, JS::js_special_empty_value(), &callback_argument, 1);
                 return {};
             });
             if (maybe_error.is_throw_completion())

@@ -95,13 +95,6 @@ static void resolve_image_bitmap_promise(JS::Realm& realm, WebIDL::Promise& prom
 
 namespace Web::HTML {
 
-// NB: The Rust bindings invoke the callbacks of queueMicrotask() and of timers, in
-//     Libraries/LibWeb/Bindings/Rust/src/html/window_or_worker_global_scope.rs.
-extern "C" {
-void web_html_invoke_microtask_callback(JS::VM&, WebIDL::CallbackType&);
-void web_html_invoke_timer_handler(JS::VM&, WebIDL::CallbackType&, JS::Value this_value, JS::Value const* arguments, size_t count);
-}
-
 WindowOrWorkerGlobalScopeMixin::~WindowOrWorkerGlobalScopeMixin() = default;
 
 void WindowOrWorkerGlobalScopeMixin::register_permission_status(DOM::EventTarget& status)
@@ -207,7 +200,7 @@ void WindowOrWorkerGlobalScopeMixin::queue_microtask(WebIDL::CallbackType& callb
 
     // The queueMicrotask(callback) method must queue a microtask to invoke callback with « » and "report".
     HTML::queue_a_microtask(document, GC::create_function(GC::Heap::the(), GC::captures(callback), [](auto& callback) {
-        web_html_invoke_microtask_callback(callback.vm(), callback);
+        WebIDL::web_webidl_invoke_callback_and_report(callback.vm(), callback, JS::js_special_empty_value(), nullptr, 0);
     }));
 }
 
@@ -943,7 +936,7 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
                     auto& realm = relevant_realm(self);
                     return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { self.this_impl() });
                 }();
-                web_html_invoke_timer_handler(callback->vm(), *callback, this_value, arguments.data(), arguments.size());
+                WebIDL::web_webidl_invoke_callback_and_report(callback->vm(), *callback, this_value, arguments.data(), arguments.size());
             },
             // 6. Otherwise:
             [&](Utf16String const& source) {

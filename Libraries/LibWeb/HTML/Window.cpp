@@ -68,7 +68,6 @@
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/RemoteWindow.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Scripting/WindowEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/ScrollOptions.h>
@@ -258,7 +257,7 @@ class IdleCallback final : public JS::Cell {
     GC_DECLARE_ALLOCATOR(IdleCallback);
 
 public:
-    using Handler = GC::Ref<GC::Function<JS::Completion(GC::Ref<RequestIdleCallback::IdleDeadline>)>>;
+    using Handler = IdleCallbackHandler;
 
     IdleCallback(Handler handler, u32 handle)
         : m_handler(handler)
@@ -266,7 +265,7 @@ public:
     {
     }
 
-    JS::Completion invoke(GC::Ref<RequestIdleCallback::IdleDeadline> deadline) { return m_handler->function()(deadline); }
+    void invoke(GC::Ref<RequestIdleCallback::IdleDeadline> deadline) { m_handler->function()(deadline); }
     u32 handle() const { return m_handle; }
     Optional<i32> timeout_timer_id() const { return m_timeout_timer_id; }
     void set_timeout_timer_id(i32 timeout_timer_id) { m_timeout_timer_id = timeout_timer_id; }
@@ -865,9 +864,8 @@ void Window::invoke_idle_callbacks()
         auto deadline_arg = RequestIdleCallback::IdleDeadline::create();
         // 3. Call callback with deadlineArg as its argument. If an uncaught runtime script error occurs, then report the exception.
         event_loop.did_run_idle_callback();
-        auto result = callback->invoke(deadline_arg);
-        if (result.is_error())
-            report_exception(result, principal_realm());
+        // NB: The handler reports the exception, see web_html_window_request_idle_callback().
+        callback->invoke(deadline_arg);
         // 4. If window's list of runnable idle callbacks is not empty, queue a task which performs the steps
         //    in the invoke idle callbacks algorithm with getDeadline and window as a parameters and return from this algorithm
         if (!m_runnable_idle_callbacks.is_empty()) {
@@ -906,9 +904,8 @@ void Window::invoke_idle_callback_timeout(u32 handle)
     auto deadline_arg = RequestIdleCallback::IdleDeadline::create(true);
 
     // 2.4. Invoke callback with « deadlineArg » and "report".
-    auto result = callback->invoke(deadline_arg);
-    if (result.is_error())
-        report_exception(result, principal_realm());
+    // NB: The handler reports the exception, see web_html_window_request_idle_callback().
+    callback->invoke(deadline_arg);
 }
 
 void Window::set_associated_document(DOM::Document& document)

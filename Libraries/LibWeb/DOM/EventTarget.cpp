@@ -10,6 +10,7 @@
 
 #include <AK/StringBuilder.h>
 #include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibJS/Runtime/GlobalEnvironment.h>
@@ -98,28 +99,27 @@ DOM::EventTarget* current_target_global(WebIDL::CallbackType& callback, DOM::Eve
     return HTML::window_from_global_object(wrapper->shape().realm().global_object());
 }
 
+// NB: The Rust bindings invoke the callback, in Libraries/LibWeb/Bindings/Rust/src/dom/event_listener_invocation.rs.
+extern "C" JSCompletion web_dom_invoke_event_handler(JS::VM&, WebIDL::CallbackType&, DOM::Event&, JS::Value const* error_arguments);
+
 JS::Completion invoke_event_handler(WebIDL::CallbackType& callback, DOM::Event& event, bool special_error_event_handling)
 {
     // FIXME: This rewraps the this value from DOM::EventTarget::activate_event_handler().
     //        If that is observable, we must reuse the original callback this value instead.
+    auto& vm = callback.vm();
     if (special_error_event_handling) {
         auto error_information = HTML::error_event_information(event).release_value();
-        auto& vm = callback.callback->vm();
-        auto wrapped_message = JS::PrimitiveString::create(vm, move(error_information.message));
-        auto wrapped_filename = JS::PrimitiveString::create(vm, move(error_information.filename));
-        auto wrapped_lineno = JS::Value(error_information.lineno);
-        auto wrapped_colno = JS::Value(error_information.colno);
-
-        auto this_value = current_target_wrapper(callback.associated_realm(), event);
-        return WebIDL::invoke_callback(callback, this_value.ptr(), { { wrapped_message, wrapped_filename, wrapped_lineno, wrapped_colno, error_information.error } });
+        JS::Value error_arguments[] {
+            JS::PrimitiveString::create(vm, move(error_information.message)),
+            JS::PrimitiveString::create(vm, move(error_information.filename)),
+            JS::Value(error_information.lineno),
+            JS::Value(error_information.colno),
+            error_information.error,
+        };
+        return JS::HostABI::completion_from_abi<JS::Value>(web_dom_invoke_event_handler(vm, callback, event, error_arguments));
     }
 
-    auto& callback_realm = callback.associated_realm();
-    auto this_value = current_target_wrapper(callback_realm, event);
-    auto& event_realm = this_value ? this_value->shape().realm() : callback_realm;
-    auto wrapped_event = Bindings::event(event_realm, GC::Ref { event });
-
-    return WebIDL::invoke_callback(callback, this_value.ptr(), { { wrapped_event } });
+    return JS::HostABI::completion_from_abi<JS::Value>(web_dom_invoke_event_handler(vm, callback, event, nullptr));
 }
 
 }

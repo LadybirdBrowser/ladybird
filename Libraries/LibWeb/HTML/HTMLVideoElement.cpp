@@ -27,7 +27,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/VideoTrack.h>
 #include <LibWeb/HTML/VideoTrackList.h>
@@ -638,9 +637,8 @@ void HTMLVideoElement::run_the_video_frame_request_callbacks(HighResolutionTime:
             continue;
 
         // 2. Invoke entry with « now, metadata » and "report".
-        auto result = WebIDL::invoke_callback(*callback, {}, { { JS::Value(now), metadata } });
-        if (result.is_error())
-            report_exception(result, realm);
+        JS::Value arguments[] { JS::Value(now), metadata };
+        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(realm.vm(), *callback, arguments, 2, realm);
     }
 }
 
