@@ -219,7 +219,7 @@ void LiveDemuxer::push_video_frame(CodecID codec_id, FrameFlags flags, Monotonic
 void LiveDemuxer::note_video_size_while_locked(Gfx::IntSize size)
 {
     if (!m_video_track_is_known)
-        m_track.set_video_data({ .pixel_width = static_cast<u64>(size.width()), .pixel_height = static_cast<u64>(size.height()), .color_metadata = {} });
+        m_track.set_video_data({ .pixel_width = static_cast<u64>(size.width()), .pixel_height = static_cast<u64>(size.height()), .color_metadata = {}, .has_alpha_coded_beside_pictures = false });
     m_video_track_is_known = true;
     m_video_size = size;
 }

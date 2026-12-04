@@ -31,6 +31,7 @@ public:
         u64 pixel_width { 0 };
         u64 pixel_height { 0 };
         ColorMetadata color_metadata;
+        bool has_alpha_coded_beside_pictures { false };
     };
 
     struct AudioData {

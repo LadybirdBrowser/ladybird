@@ -327,6 +327,7 @@ inline Track track_from_track_entry(TrackEntry const& track_entry, bool is_first
                 .content_light_level_information = video.content_light_level_information,
                 .maximum_scene_luminance = {},
             },
+            .has_alpha_coded_beside_pictures = false,
         });
     } else if (track.type() == TrackType::Audio && sample_entry->audio.has_value()) {
         auto const& audio = sample_entry->audio.value();

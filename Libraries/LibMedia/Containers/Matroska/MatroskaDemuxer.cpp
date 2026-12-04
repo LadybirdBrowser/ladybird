@@ -195,6 +195,13 @@ DecoderErrorOr<CodedFrame> MatroskaDemuxer::get_next_sample_for_track(Track cons
 
     auto track_entry = TRY(m_reader.track_for_track_number(track.identifier()));
     auto codec_id = codec_id_from_matroska_track_entry(track_entry);
+
+    // A block has the alpha of one picture. It is read before anything of the frame is taken, so that a read that is
+    // aborted leaves the frame to be handed out when it is asked for again.
+    Optional<FixedArray<u8>> alpha_data;
+    if (status.frame_index == 0 && track_has_alpha_in_block_additions(*track_entry))
+        alpha_data = TRY(status.iterator.get_alpha_data(status.block.value()));
+
     Optional<FixedArray<u8>> codec_configuration;
     if (status.needs_codec_configuration) {
         status.needs_codec_configuration = false;
@@ -207,6 +214,8 @@ DecoderErrorOr<CodedFrame> MatroskaDemuxer::get_next_sample_for_track(Track cons
 
     CodedFrame frame { codec_id, timestamp, timestamp, duration, flags, move(status.frames[status.frame_index++]), move(codec_configuration) };
     frame.set_maximum_scene_luminance(status.block->maximum_scene_luminance());
+    if (alpha_data.has_value())
+        frame.set_alpha_data(alpha_data.release_value());
     return frame;
 }
 
