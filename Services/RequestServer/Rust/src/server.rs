@@ -21,7 +21,7 @@ use libhttp_rust::header::Header;
 use libhttp_rust::http::{is_forbidden_method, is_header_name, is_header_value, is_method};
 use libhttp_rust::port::is_bad_port;
 use libhttp_rust::proxy::{Proxy, ProxyConfiguration, ProxyType};
-use libipc_rust::transport::Transport;
+use libipc_rust::transport::{ReceivedMessage, Transport};
 use libipc_rust::wire::{ByteString, DecodeError, EndpointMessage, Utf16String};
 use libipc_rust::{Attachment, MAX_MESSAGE_ATTACHMENT_COUNT};
 use liburl_rust::{BasicParseOptions, Url};
@@ -93,39 +93,47 @@ impl Options {
 }
 
 enum Event {
-    Control(Box<request_server_control::Message>),
+    Control(ReceivedMessage),
     ControlClosed,
-    Client(i32, Box<request_server::Message>),
+    Client(i32, ReceivedMessage),
     ClientClosed(i32),
 }
 
-/// Reads the messages of a transport on a thread of its own, and hands them to the thread of the service.
-fn read_messages<Message: Send + 'static>(
+/// Waits for the messages of a transport on a thread of its own, and hands them to the thread of the service.
+fn read_messages(
     transport: Arc<Transport>,
     events: UnboundedSender<Event>,
-    decode: fn(&[u8], Vec<Attachment>) -> Result<Message, DecodeError>,
-    received: impl Fn(Message) -> Event + Send + 'static,
+    received: impl Fn(ReceivedMessage) -> Event + Send + 'static,
     closed: impl FnOnce() -> Event + Send + 'static,
 ) {
     std::thread::spawn(move || {
         while let Some(message) = transport.receive() {
-            let (bytes, attachments) = message.into_parts();
-
-            match decode(bytes.as_ref(), attachments) {
-                Ok(message) => {
-                    if events.send(received(message)).is_err() {
-                        return;
-                    }
-                }
-                Err(error) => {
-                    ak::warnln!("RequestServer: Closing a connection that sent a malformed message: {error:?}");
-                    transport.close();
-                    break;
-                }
+            if events.send(received(message)).is_err() {
+                return;
             }
         }
         let _ = events.send(closed());
     });
+}
+
+/// Decodes a message on the thread of the service. A transport that sent a malformed message is closed, and what
+/// waits for its messages then says that it is.
+// NB: A message is decoded on the thread that lets go of it. The allocator only gives back the memory of a thread
+//     when that thread asks it to, and the thread that waits for messages never does.
+fn decode_message<Message>(
+    transport: &Transport,
+    message: ReceivedMessage,
+    decode: fn(&[u8], Vec<Attachment>) -> Result<Message, DecodeError>,
+) -> Option<Message> {
+    let (bytes, attachments) = message.into_parts();
+    match decode(bytes.as_ref(), attachments) {
+        Ok(message) => Some(message),
+        Err(error) => {
+            ak::warnln!("RequestServer: Closing a connection that sent a malformed message: {error:?}");
+            transport.close();
+            None
+        }
+    }
 }
 
 /// A request that stays around once it has finished, for another client to adopt.
@@ -464,8 +472,7 @@ impl Server {
                 read_messages(
                     client.transport.clone(),
                     self.events.clone(),
-                    request_server::Message::decode,
-                    move |message| Event::Client(client_id, Box::new(message)),
+                    move |message| Event::Client(client_id, message),
                     move || Event::ClientClosed(client_id),
                 );
                 self.clients.borrow_mut().insert(client_id, client);
@@ -1432,13 +1439,7 @@ pub async fn run(control: Transport, options: Options) {
 
     let (events, mut received_events) = unbounded_channel();
     let control = Arc::new(control);
-    read_messages(
-        control.clone(),
-        events.clone(),
-        request_server_control::Message::decode,
-        |message| Event::Control(Box::new(message)),
-        || Event::ControlClosed,
-    );
+    read_messages(control.clone(), events.clone(), Event::Control, || Event::ControlClosed);
 
     let mut dns_settings = DnsSettings::default();
     if options.is_test_mode {
@@ -1519,7 +1520,12 @@ pub async fn run(control: Transport, options: Options) {
             break;
         };
         match event {
-            Event::Control(message) => server.handle_control_message(*message),
+            Event::Control(message) => {
+                if let Some(message) = decode_message(&server.control, message, request_server_control::Message::decode)
+                {
+                    server.handle_control_message(message);
+                }
+            }
             Event::ControlClosed => {
                 server.is_control_open.set(false);
                 server.set_performance_monitor_enabled(false);
@@ -1528,8 +1534,10 @@ pub async fn run(control: Transport, options: Options) {
             }
             Event::Client(client_id, message) => {
                 let client = server.clients.borrow().get(&client_id).cloned();
-                if let Some(client) = client {
-                    server.handle_client_message(client, *message);
+                if let Some(client) = client
+                    && let Some(message) = decode_message(&client.transport, message, request_server::Message::decode)
+                {
+                    server.handle_client_message(client, message);
                 }
             }
             Event::ClientClosed(client_id) => server.client_disconnected(client_id),
