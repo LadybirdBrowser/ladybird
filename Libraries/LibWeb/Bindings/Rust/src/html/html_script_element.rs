@@ -10,6 +10,7 @@
 use ak::Utf16String;
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute, TokenListAttribute};
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::strings::units_equal_ascii;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::DomNode;
@@ -229,4 +230,17 @@ pub(crate) fn set_inner_text(
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-blocking
 pub(crate) fn blocking(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
     reflected_token_list(this, TokenListAttribute::Blocking)
+}
+
+/// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-supports
+pub(crate) fn supports(_: &mut CallContext, r#type: Utf16String) -> WebIdlResult<bool> {
+    let r#type = r#type.as_units();
+    // 1. If type is "classic", then return true.
+    // 2. If type is "module", then return true.
+    // 3. If type is "importmap", then return true.
+    // FIXME: 4. If type is "speculationrules", then return true.
+    // 5. Return false.
+    Ok(["classic", "module", "importmap"]
+        .iter()
+        .any(|supported| units_equal_ascii(r#type, supported)))
 }

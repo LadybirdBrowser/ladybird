@@ -22,8 +22,6 @@ public:
     GC::Ref<TextTrack> track() const { return *m_track; }
     virtual ~HTMLTrackElement() override;
 
-    WebIDL::UnsignedShort ready_state();
-
     void fetch_the_track_url(Utf16String const& url, u64 src_generation);
     bool has_fetch_controller() const { return m_fetch_controller != nullptr; }
     void abort_the_fetch();

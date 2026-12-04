@@ -252,6 +252,10 @@ impl TextTrack {
         self.mode.get()
     }
 
+    pub(crate) fn readiness_state(&self) -> ReadinessState {
+        self.readiness_state.get()
+    }
+
     pub(crate) fn identifier_is(&self, id: &Utf16String) -> bool {
         *self.id.borrow() == *id
     }
@@ -832,11 +836,6 @@ pub extern "C" fn web_rust_text_track_create(
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_text_track_event_target(track: &InterfaceCell) -> *mut c_void {
     track.implementation::<TextTrack>().event_target.as_ptr()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_readiness_state(track: &InterfaceCell) -> ReadinessState {
-    track.implementation::<TextTrack>().readiness_state.get()
 }
 
 /// The steps of a track element whose attribute changed, to the value given, or null.

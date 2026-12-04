@@ -24,8 +24,8 @@ interface HTMLTrackElement : HTMLElement {
     const unsigned short LOADING = 1;
     const unsigned short LOADED = 2;
     const unsigned short ERROR = 3;
-    readonly attribute unsigned short readyState;
+    [ImplementedIn=Rust] readonly attribute unsigned short readyState;
 
-    readonly attribute TextTrack track;
+    [ImplementedIn=Rust] readonly attribute TextTrack track;
 
 };

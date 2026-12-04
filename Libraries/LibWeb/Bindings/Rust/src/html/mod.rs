@@ -184,6 +184,8 @@ pub(crate) mod html_text_area_element;
 #[cfg(not(test))]
 pub(crate) mod html_title_element;
 #[cfg(not(test))]
+pub(crate) mod html_track_element;
+#[cfg(not(test))]
 pub(crate) mod hyperlink_element_utils;
 #[cfg(not(test))]
 pub(crate) mod image_bitmap;

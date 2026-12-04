@@ -19,7 +19,7 @@ interface HTMLScriptElement : HTMLElement {
     [CEReactions, ImplementedIn=Rust] attribute (TrustedScript or DOMString)? textContent;
     [CEReactions, ImplementedIn=Rust] attribute (TrustedScript or DOMString) innerText;
 
-    static boolean supports(DOMString type);
+    [ImplementedIn=Rust] static boolean supports(DOMString type);
 
     // Obsolete
     [CEReactions, Reflect] attribute DOMString charset;
