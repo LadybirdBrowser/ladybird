@@ -148,7 +148,8 @@ pub struct Resolver {
     lookups: RefCell<HashMap<LookupId, oneshot::Sender<LookupOutcome>>>,
     connections: RefCell<HashMap<ConnectionId, Connection>>,
     system_requests: RefCell<HashMap<SystemRequestId, SystemRequest>>,
-    deadline_changed: Notify,
+    /// Shared with the task that waits for the deadline, which must not hold on to the resolver while it waits.
+    deadline_changed: Rc<Notify>,
     timer: RefCell<Option<JoinHandle<()>>>,
     /// The multi handle that the streams to the DNS server connect in. They belong to no client.
     stream_multi: RefCell<Option<Rc<Multi>>>,
@@ -314,25 +315,33 @@ impl Resolver {
             lookups: RefCell::default(),
             connections: RefCell::default(),
             system_requests: RefCell::default(),
-            deadline_changed: Notify::new(),
+            deadline_changed: Rc::default(),
             timer: RefCell::default(),
             stream_multi: RefCell::default(),
         });
 
         let weak_resolver = Rc::downgrade(&resolver);
+        let deadline_changed = resolver.deadline_changed.clone();
         *resolver.timer.borrow_mut() = Some(tokio::task::spawn_local(async move {
             loop {
-                let Some(resolver) = weak_resolver.upgrade() else {
+                // NB: The task must not keep the resolver alive while it waits, or nothing could let go of the
+                //     resolver, and what it looked up for a private session would outlive that session.
+                let Some(deadline) = weak_resolver
+                    .upgrade()
+                    .map(|resolver| resolver.resolver.borrow().next_deadline())
+                else {
                     return;
                 };
-                let deadline = resolver.resolver.borrow().next_deadline();
                 match deadline {
-                    None => resolver.deadline_changed.notified().await,
+                    None => deadline_changed.notified().await,
                     Some(deadline) => {
-                        if tokio::time::timeout_at(deadline.into(), resolver.deadline_changed.notified())
+                        if tokio::time::timeout_at(deadline.into(), deadline_changed.notified())
                             .await
                             .is_err()
                         {
+                            let Some(resolver) = weak_resolver.upgrade() else {
+                                return;
+                            };
                             resolver.resolver.borrow_mut().on_tick(Instant::now());
                             resolver.run_actions();
                         }

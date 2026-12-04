@@ -29,7 +29,8 @@ struct CallbackState {
     socket_updates: RefCell<Vec<(curl_socket_t, c_int)>>,
     /// When to next tell libcurl that its timer went off, if at all.
     deadline: Cell<Option<Instant>>,
-    deadline_changed: Notify,
+    /// Shared with the task that waits for the deadline, which must not hold on to the multi handle while it waits.
+    deadline_changed: Rc<Notify>,
     /// What the multi handle tells of the events that it handles, if their timing is watched.
     event_loop_watch: Option<Rc<EventLoopWatch>>,
 }
@@ -121,19 +122,25 @@ impl Multi {
         }
 
         let weak_multi = Rc::downgrade(&multi);
+        let deadline_changed = multi.callback_state.deadline_changed.clone();
         *multi.timer.borrow_mut() = Some(tokio::task::spawn_local(async move {
             loop {
-                let Some(multi) = weak_multi.upgrade() else {
+                // NB: The task must not keep the multi handle alive while it waits, or nothing could let go of the
+                //     handle, and its connections would stay open for as long as the process runs.
+                let Some(deadline) = weak_multi.upgrade().map(|multi| multi.callback_state.deadline.get()) else {
                     return;
                 };
-                let state = &multi.callback_state;
-                match state.deadline.get() {
-                    None => state.deadline_changed.notified().await,
+                match deadline {
+                    None => deadline_changed.notified().await,
                     Some(deadline) => {
-                        if tokio::time::timeout_at(deadline, state.deadline_changed.notified())
+                        if tokio::time::timeout_at(deadline, deadline_changed.notified())
                             .await
                             .is_err()
                         {
+                            let Some(multi) = weak_multi.upgrade() else {
+                                return;
+                            };
+                            let state = &multi.callback_state;
                             state.deadline.set(None);
                             if let Some(event_loop_watch) = &state.event_loop_watch {
                                 event_loop_watch.curl_timer_fired();
