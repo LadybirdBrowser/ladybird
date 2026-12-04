@@ -8,6 +8,7 @@
 #include <LibCore/Handle.h>
 #include <LibCore/SocketAddress.h>
 #include <LibCore/System.h>
+#include <LibTest/SocketPair.h>
 #include <LibTest/TestCase.h>
 
 #if defined(AK_OS_WINDOWS)
@@ -24,7 +25,7 @@ static Array<Core::Handle, 2> create_pipe()
 
 static Array<Core::SocketHandle, 2> create_socket_pair()
 {
-    return MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
+    return MUST(Test::create_socket_pair());
 }
 
 static bool is_open(Core::Handle::NativeType native)
