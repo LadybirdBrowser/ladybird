@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/GenericShorthands.h>
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaUtils.h>
 #include <Compositor/VideoFrameSkia.h>
@@ -42,17 +43,13 @@ sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, M
     if (format->bit_depth > 8)
         plane_formats = { Gfx::MetalTextureFormat::R16, Gfx::MetalTextureFormat::RG16 };
 
-    auto subsampling = SkYUVAInfo::Subsampling::k420;
-    if (format->subsampling == Media::Subsampling::yuv444())
-        subsampling = SkYUVAInfo::Subsampling::k444;
-    else if (format->subsampling == Media::Subsampling::yuv422())
-        subsampling = SkYUVAInfo::Subsampling::k422;
-    else if (format->subsampling != Media::Subsampling::yuv420())
+    auto subsampling = format->subsampling;
+    if (!first_is_one_of(subsampling, Media::Subsampling::yuv420(), Media::Subsampling::yuv422(), Media::Subsampling::yuv444()))
         return nullptr;
-    if (cicp.matrix_coefficients() == Media::MatrixCoefficients::Identity && subsampling != SkYUVAInfo::Subsampling::k444)
+    if (cicp.matrix_coefficients() == Media::MatrixCoefficients::Identity && subsampling != Media::Subsampling::yuv444())
         return nullptr;
 
-    GrBackendTexture plane_textures[SkYUVAInfo::kMaxPlanes];
+    Array<GrBackendTexture, 2> plane_textures;
     for (size_t plane = 0; plane < plane_formats.size(); plane++) {
         auto metal_texture = skia_backend_context.metal_context().create_texture_from_iosurface(io_surface, plane_formats[plane], plane);
         if (!metal_texture)
@@ -66,19 +63,8 @@ sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, M
             skgpu::Mipmapped::kNo, texture_info);
     }
 
-    SkYUVAInfo yuva_info {
-        SkISize::Make(static_cast<int>(io_surface.plane_width(0)), static_cast<int>(io_surface.plane_height(0))),
-        SkYUVAInfo::PlaneConfig::kY_UV,
-        subsampling,
-        skia_yuv_color_space(cicp),
-    };
-
-    auto color_space = Gfx::ColorSpace {};
-    if (auto color_space_result = Gfx::ColorSpace::from_cicp(cicp); !color_space_result.is_error())
-        color_space = color_space_result.release_value();
-
-    GrYUVABackendTextures yuva_textures { yuva_info, plane_textures, kTopLeft_GrSurfaceOrigin };
-    return SkImages::TextureFromYUVATextures(gr_context, yuva_textures, Gfx::to_skia_color_space(color_space));
+    Gfx::IntSize size { static_cast<int>(io_surface.plane_width(0)), static_cast<int>(io_surface.plane_height(0)) };
+    return sk_image_from_two_plane_textures(*gr_context, plane_textures[0], plane_textures[1], size, subsampling, cicp);
 }
 
 }
