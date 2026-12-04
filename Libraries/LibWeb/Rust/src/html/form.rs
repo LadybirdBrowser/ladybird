@@ -47,6 +47,7 @@ use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::hooks::FormStep;
 use crate::dom::hooks::FormString;
+use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::TokenListAttribute;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -71,6 +72,7 @@ use crate::html::form_owner::default_button;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::form_owner::is_listed;
+use crate::html::form_owner::reset_form_owner;
 use crate::html::form_submission;
 use crate::html::html_element;
 use crate::html::input_state;
@@ -296,6 +298,33 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, form: NodeRef) {
     let core = form_core(form);
     set_default_button_for_style(core, default_button(form));
     core.default_button_for_style_initialized.set(true);
+}
+
+/// https://html.spec.whatwg.org/multipage/forms.html#the-form-element:html-element-removing-steps
+pub(crate) fn removing_steps(
+    main_thread: &mut MainThread<'_>,
+    removed_node: NodeRef,
+    _: IsSubtreeRoot,
+    _: NodeRef,
+    old_root: NodeRef,
+) {
+    // The form HTML element removing steps, given removedNode, isSubtreeRoot, and oldAncestor, are:
+
+    // 1. For each form-associated element element that is an inclusive descendant of oldAncestor's root and whose form
+    //    owner is removedNode, in tree order:
+    let mut index = 0;
+    while let Some(elements) = associated_elements(removed_node)
+        && index < elements.len()
+    {
+        let element = elements.get(index);
+        if element.root() != old_root {
+            index += 1;
+            continue;
+        }
+
+        // 1. Reset the form owner of element.
+        reset_form_owner(main_thread, element);
+    }
 }
 
 /// The attribute change steps of form elements.

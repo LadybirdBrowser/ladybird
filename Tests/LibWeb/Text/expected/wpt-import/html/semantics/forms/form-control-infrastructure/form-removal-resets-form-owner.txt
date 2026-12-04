@@ -2,17 +2,16 @@ Harness status: OK
 
 Found 12 tests
 
-2 Pass
-10 Fail
-Fail	Removing a form resets the form owner of parser-associated controls that stay in the document
-Fail	Reinserting a removed form does not restore the association
-Fail	Moving a form elsewhere with appendChild() resets the form owner of controls it leaves behind
+12 Pass
+Pass	Removing a form resets the form owner of parser-associated controls that stay in the document
+Pass	Reinserting a removed form does not restore the association
+Pass	Moving a form elsewhere with appendChild() resets the form owner of controls it leaves behind
 Pass	Removing an ancestor of both the form and the control keeps the form owner
-Fail	Removing a form from a detached subtree resets the form owner of controls left in that subtree
-Fail	Removing a form resets the form owner to the control's nearest ancestor form
-Fail	Moving a form elsewhere with appendChild() resets the form owner to the control's nearest ancestor form
-Fail	Removing a form resets the form owner of a parser-associated img that stays in the document
-Fail	Removing a form resets the form owner of a parser-associated img to its nearest ancestor form
-Fail	Removing a form resets the form owner of a parser-associated input type=image that stays in the document
-Fail	Removing a form resets the form owner of a parser-associated input type=image to its nearest ancestor form
+Pass	Removing a form from a detached subtree resets the form owner of controls left in that subtree
+Pass	Removing a form resets the form owner to the control's nearest ancestor form
+Pass	Moving a form elsewhere with appendChild() resets the form owner to the control's nearest ancestor form
+Pass	Removing a form resets the form owner of a parser-associated img that stays in the document
+Pass	Removing a form resets the form owner of a parser-associated img to its nearest ancestor form
+Pass	Removing a form resets the form owner of a parser-associated input type=image that stays in the document
+Pass	Removing a form resets the form owner of a parser-associated input type=image to its nearest ancestor form
 Pass	Removing a form keeps the form owner of its descendants

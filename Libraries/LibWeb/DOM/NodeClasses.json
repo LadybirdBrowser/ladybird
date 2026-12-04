@@ -35,7 +35,7 @@
                     "HTML::HTMLDivElement": "shell",
                     "HTML::HTMLFieldSetElement": ["shell", "insertion steps", "children changed steps"],
                     "HTML::HTMLFontElement": "shell",
-                    "HTML::HTMLFormElement": ["shell", "inlines", "insertion steps", "named properties"],
+                    "HTML::HTMLFormElement": ["shell", "inlines", "insertion steps", "removing steps", "named properties"],
                     "HTML::HTMLFrameSetElement": ["shell", "children changed steps"],
                     "HTML::HTMLHRElement": "shell",
                     "HTML::HTMLHeadElement": "shell",
