@@ -23,6 +23,7 @@ extern "C" {
 
 // Called by Bindings/Rust/src/fetch/infrastructure/http/bodies.rs.
 bool web_fetch_body_length(Body*, u64* out_length);
+Streams::ReadableStream* web_fetch_body_stream(Body*);
 }
 
 GC_DEFINE_ALLOCATOR(Body);
@@ -211,6 +212,11 @@ bool web_fetch_body_length(Body* body, u64* out_length)
         return false;
     *out_length = *body->length();
     return true;
+}
+
+Streams::ReadableStream* web_fetch_body_stream(Body* body)
+{
+    return body->stream().ptr();
 }
 
 }

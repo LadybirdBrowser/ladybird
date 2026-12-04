@@ -28,7 +28,7 @@ use crate::streams::readable_stream::{
     ReadableStream, ReadableStreamState, is_readable_stream_locked, readable_stream_cancel,
 };
 use crate::streams::readable_stream_default_controller::readable_stream_default_controller_get_desired_size;
-use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
+use crate::streams::readable_stream_default_reader::{ReadAllBytesSteps, ReadableStreamDefaultReader};
 use crate::streams::readable_stream_generic_reader::ReadableStreamGenericReader;
 use crate::streams::readable_stream_tee::readable_stream_tee;
 use crate::streams::transform_stream::TransformStream;
@@ -303,7 +303,14 @@ pub extern "C" fn web_rust_readable_stream_default_reader_read_all_bytes(
         CppBytesSteps::from_lent(success_steps),
         CppValueSteps::from_lent(failure_steps),
     );
-    ReadableStreamDefaultReader::read_all_bytes(vm, reader, success_steps, failure_steps);
+    ReadableStreamDefaultReader::read_all_bytes(
+        vm,
+        reader,
+        ReadAllBytesSteps::Cpp {
+            success_steps,
+            failure_steps,
+        },
+    );
 }
 
 /// The steps of the reader's read(), https://streams.spec.whatwg.org/#default-reader-read

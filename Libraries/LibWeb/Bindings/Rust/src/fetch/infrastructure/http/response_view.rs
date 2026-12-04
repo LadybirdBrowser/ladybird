@@ -55,6 +55,7 @@ unsafe extern "C" {
     );
     fn web_fetch_response_extract_length(response: *mut c_void, out_length: *mut u64) -> bool;
     fn web_fetch_response_has_content_coding(response: *mut c_void) -> bool;
+    fn web_fetch_response_is_cors_same_origin(response: *mut c_void) -> bool;
     fn web_fetch_response_extract_mime_type(response: *mut c_void) -> usize;
     fn web_fetch_response_url(response: *mut c_void, exclude_fragment: bool) -> usize;
     fn web_fetch_response_has_body(response: *mut c_void) -> bool;
@@ -71,6 +72,20 @@ unsafe extern "C" fn on_header(headers: *mut c_void, name: ak::Span<'_, u8>, val
     unsafe {
         (*headers.cast::<Vec<(Vec<u8>, Vec<u8>)>>()).push((name.as_slice().to_vec(), value.as_slice().to_vec()));
     }
+}
+
+/// The MIME type whose serialization LibWeb hands over, if it is not null.
+///
+/// # Safety
+///
+/// `serialized` must be 0 or the raw serialization of a MIME type that LibWeb hands over.
+pub(crate) unsafe fn mime_type_if_not_null(serialized: usize) -> Option<MimeType> {
+    // SAFETY: Guaranteed by the caller.
+    let serialized = unsafe { string_if_not_null(serialized) }?;
+    let code_points: Vec<char> = char::decode_utf16(serialized.to_utf16().iter().copied())
+        .map(|code_point| code_point.expect("the serialization of a MIME type is well-formed"))
+        .collect();
+    Some(MimeType::parse(&code_points).expect("the serialization of a MIME type parses"))
 }
 
 /// # Safety
@@ -223,14 +238,16 @@ impl CppResponseView {
         unsafe { web_fetch_response_has_content_coding(self.as_ptr()) }
     }
 
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cors-same-origin
+    pub(crate) fn is_cors_same_origin(&self) -> bool {
+        // SAFETY: The response is live.
+        unsafe { web_fetch_response_is_cors_same_origin(self.as_ptr()) }
+    }
+
     /// https://fetch.spec.whatwg.org/#concept-header-extract-mime-type
     pub(crate) fn extract_mime_type(&self) -> Option<MimeType> {
         // SAFETY: The response is live, and LibWeb hands over 0 or the serialization of the MIME type.
-        let serialized = unsafe { string_if_not_null(web_fetch_response_extract_mime_type(self.as_ptr())) }?;
-        let code_points: Vec<char> = char::decode_utf16(serialized.to_utf16().iter().copied())
-            .map(|code_point| code_point.expect("the serialization of a MIME type is well-formed"))
-            .collect();
-        Some(MimeType::parse(&code_points).expect("the serialization of a MIME type parses"))
+        unsafe { mime_type_if_not_null(web_fetch_response_extract_mime_type(self.as_ptr())) }
     }
 
     /// https://fetch.spec.whatwg.org/#concept-response-url

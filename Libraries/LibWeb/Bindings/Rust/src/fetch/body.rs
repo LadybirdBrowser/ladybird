@@ -8,42 +8,43 @@
 //! The Body interface mixin, https://fetch.spec.whatwg.org/#body-mixin, whose members Request and Response run on
 //! their body.
 
-use core::ffi::c_void;
+use core::cell::RefCell;
+use std::rc::Rc;
 
 use ak::Utf16String;
+use encoding_rs::UTF_8;
 use libhttp_rust::http::{is_header_name, is_http_tab_or_space};
-use libjs_rust::api::{MarkedVec, Vm};
+use libjs_rust::api::{
+    ArrayBuffer, ArrayBufferShared, Gc, JSONObject, MarkedVec, Object, PrimitiveString, Realm, Trace, TypedArrayKind,
+    Utf16View, Value, Vm, create_typed_array_on_buffer,
+};
 use liburl_rust::url::form_urlencoded;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Ref, allocate, cell_into_abi};
-use crate::bindings::promise::WebIdlPromise;
+use crate::bindings::interface::{
+    Ref, allocate, with_temporary_execution_context, with_temporary_execution_context_and_callbacks, wrap,
+};
+use crate::bindings::promise::{
+    TaskSource, WebIdlPromise, exception_value, promise_realm, queue_a_global_task, reject_promise,
+    reject_promise_with_exception, resolve_promise,
+};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::encoding::text_decoder_stream::TextDecoderStream;
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::requests::CppRequest;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
+use crate::file_api::blob::Blob;
 use crate::file_api::file::File;
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm, StartAlgorithm};
 use crate::streams::readable_stream::{
     ReadableStream, create_readable_stream, is_readable_stream_locked, readable_stream_close,
 };
+use crate::streams::readable_stream_default_reader::{ReadAllBytesSteps, ReadableStreamDefaultReader};
 use crate::xhr::form_data::{Entry, FormData, FormDataEntryValue, file_property_bag};
-
-unsafe extern "C" {
-    fn web_fetch_consume_body(
-        promise: *mut c_void,
-        body: *mut c_void,
-        r#type: u8,
-        request: *mut c_void,
-        response: *mut c_void,
-    );
-}
 
 /// What consuming a body converts its bytes to, which a member of the mixin picks.
 #[derive(Clone, Copy)]
-#[repr(u8)]
 pub(crate) enum ConsumeBodyType {
     ArrayBuffer,
     Blob,
@@ -78,23 +79,254 @@ pub(crate) fn body_used(body: Option<&CppBody>) -> bool {
 
 /// https://fetch.spec.whatwg.org/#concept-body-consume-body, with the conversion of the member that runs it. The
 /// request or the response is that of the object, whose header list gives its MIME type.
+/// NB: The binding of the member creates the promise in the object's relevant realm.
 pub(crate) fn consume_body(
+    vm: &Vm,
     promise: WebIdlPromise,
     body: Option<&CppBody>,
     r#type: ConsumeBodyType,
     request: Option<&CppRequest>,
     response: Option<&CppResponseView>,
 ) {
-    // SAFETY: The promise, the body, the request and the response are live.
-    unsafe {
-        web_fetch_consume_body(
-            promise.as_ptr().cast(),
-            body.map_or(core::ptr::null_mut(), CppBody::as_ptr),
-            r#type as u8,
-            request.map_or(core::ptr::null_mut(), CppRequest::as_ptr),
-            response.map_or(core::ptr::null_mut(), CppResponseView::as_ptr),
+    let realm = promise_realm(promise);
+
+    // 1. If object is unusable, then return a promise rejected with a TypeError.
+    if is_unusable(body) {
+        reject_promise_with_exception(vm, promise, Exception::type_error("Body is unusable"));
+        return;
+    }
+
+    // 2. Let promise be a new promise.
+    // 3. Let errorSteps given error be to reject promise with error.
+    // 4. Let successSteps given a byte sequence data be to resolve promise with the result of running
+    //    convertBytesToJSValue with data. If that threw an exception, then run errorSteps with that exception.
+    let steps = ConsumeBodySteps {
+        promise,
+        r#type,
+        request: request.cloned(),
+        response: response.cloned(),
+    };
+
+    // 5. If object’s body is null, then run successSteps with an empty byte sequence.
+    let Some(body) = body else {
+        steps.success_steps(vm, Vec::new());
+        return;
+    };
+
+    // 6. Otherwise, fully read object’s body given successSteps, errorSteps, and object’s relevant global object.
+    fully_read(vm, realm, body, steps, realm.global_object());
+}
+
+/// The successSteps and the errorSteps of consuming a body, with what they capture.
+#[derive(Clone, Trace)]
+struct ConsumeBodySteps {
+    promise: WebIdlPromise,
+    #[gc(untraced)]
+    r#type: ConsumeBodyType,
+    #[gc(untraced)]
+    request: Option<CppRequest>,
+    response: Option<CppResponseView>,
+}
+
+impl ConsumeBodySteps {
+    // successSteps
+    fn success_steps(&self, vm: &Vm, data: Vec<u8>) {
+        let realm = promise_realm(self.promise);
+        // AD-HOC: An execution context is required for Promise's reject function and JSON.parse.
+        with_temporary_execution_context(realm, || match self.convert_bytes_to_js_value(vm, realm, data) {
+            Ok(value) => resolve_promise(vm, self.promise, value),
+            Err(exception) => reject_promise(vm, self.promise, exception_value(vm, realm, exception)),
+        });
+    }
+
+    // errorSteps
+    fn error_steps(&self, vm: &Vm, error: Value) {
+        // AD-HOC: An execution context is required for Promise's reject function.
+        with_temporary_execution_context(promise_realm(self.promise), || reject_promise(vm, self.promise, error));
+    }
+
+    /// convertBytesToJSValue, the algorithm of the member that takes a byte sequence and returns a JavaScript value or
+    /// throws an exception.
+    fn convert_bytes_to_js_value(&self, vm: &Vm, realm: Gc<Realm>, bytes: Vec<u8>) -> WebIdlResult<Value> {
+        match self.r#type {
+            // https://fetch.spec.whatwg.org/#dom-body-arraybuffer
+            ConsumeBodyType::ArrayBuffer => {
+                // The arrayBuffer() method steps are to return the result of running consume body with this and the
+                // following step given a byte sequence bytes: return the result of creating an ArrayBuffer from bytes
+                // in this’s relevant realm.
+                // NOTE: The above method can reject with a RangeError.
+                Ok(Value::from_object(ArrayBuffer::create_from_bytes(
+                    vm,
+                    realm,
+                    &bytes,
+                    ArrayBufferShared::No,
+                )))
+            }
+            // https://fetch.spec.whatwg.org/#dom-body-blob
+            ConsumeBodyType::Blob => {
+                // The blob() method steps are to return the result of running consume body with this and the
+                // following step given a byte sequence bytes: return a Blob whose contents are bytes and whose type
+                // attribute is the result of get the MIME type with this.
+                // NB: If extracting the MIME type returns failure, other browsers set it to an empty string.
+                let mime_type = self.mime_type().map_or_else(
+                    || Utf16String::from_utf8(""),
+                    |mime_type| Utf16String::from_utf8(&mime_type.serialize()),
+                );
+                let blob = allocate(vm, |_| Blob::new(bytes, mime_type));
+                Ok(Value::from_object(wrap(&CallContext::new(vm, realm), blob)))
+            }
+            // https://fetch.spec.whatwg.org/#dom-body-bytes
+            ConsumeBodyType::Bytes => {
+                // The bytes() method steps are to return the result of running consume body with this and the
+                // following step given a byte sequence bytes: return the result of creating a Uint8Array from bytes in
+                // this’s relevant realm.
+                // NOTE: The above method can reject with a RangeError.
+                let length = bytes.len();
+                let array_buffer = ArrayBuffer::create_from_bytes(vm, realm, &bytes, ArrayBufferShared::No);
+                let typed_array =
+                    create_typed_array_on_buffer(vm, realm, TypedArrayKind::Uint8Array, length, array_buffer);
+                Ok(Value::from_object(typed_array.upcast::<Object>()))
+            }
+            // https://fetch.spec.whatwg.org/#dom-body-formdata
+            ConsumeBodyType::FormData => {
+                // The formData() method steps are to return the result of running consume body with this and the
+                // following steps given a byte sequence bytes:
+                // NB: form_data_from_bytes() runs these steps.
+                let form_data = form_data_from_bytes(vm, self.mime_type(), &bytes)
+                    .map_err(|message| Exception::type_error(&message))?;
+                Ok(Value::from_object(wrap(&CallContext::new(vm, realm), form_data)))
+            }
+            // https://fetch.spec.whatwg.org/#dom-body-json
+            ConsumeBodyType::Json => {
+                // The json() method steps are to return the result of running consume body with this and parse JSON
+                // from bytes.
+                // NOTE: The above method can reject with a SyntaxError.
+                // https://infra.spec.whatwg.org/#parse-json-bytes-to-a-javascript-value
+                // 1. Let string be the result of running UTF-8 decode on bytes.
+                let (string, _) = UTF_8.decode_with_bom_removal(&bytes);
+                let string = Utf16String::from_utf8(&string);
+
+                // 2. Return the result of parsing a JSON string to an Infra value given string.
+                // https://infra.spec.whatwg.org/#parse-a-json-string-to-a-javascript-value
+                // 1. Return ? Call(%JSON.parse%, undefined, « string »).
+                Ok(JSONObject::parse_json(vm, Utf16View::of_string(&string), None)?)
+            }
+            // https://fetch.spec.whatwg.org/#dom-body-text
+            ConsumeBodyType::Text => {
+                // The text() method steps are to return the result of running consume body with this and UTF-8 decode.
+                let (text, _) = UTF_8.decode_with_bom_removal(&bytes);
+                Ok(Value::from_string(PrimitiveString::create(
+                    vm,
+                    Utf16String::from_utf8(&text),
+                )))
+            }
+        }
+    }
+
+    // https://fetch.spec.whatwg.org/#concept-body-mime-type
+    fn mime_type(&self) -> Option<MimeType> {
+        // Objects including the Body interface mixin need to define an associated MIME type algorithm which takes no
+        // arguments and returns failure or a MIME type.
+        // A Request object’s MIME type is to return the result of extracting a MIME type from its request’s header
+        // list.
+        if let Some(request) = &self.request {
+            return request.extract_mime_type();
+        }
+        // A Response object’s MIME type is to return the result of extracting a MIME type from its response’s header
+        // list.
+        self.response
+            .as_ref()
+            .expect("the object is a Request or a Response")
+            .extract_mime_type()
+    }
+}
+
+/// The successSteps and the errorSteps of fully reading a body, which queue fetch tasks to run those of consuming it.
+#[derive(Trace)]
+pub(crate) struct FullyReadSteps {
+    steps: ConsumeBodySteps,
+    task_destination: Gc<Object>,
+}
+
+/// The bytes a fetch task gives processBody, which the task captures without copying them.
+#[derive(Clone, Trace)]
+struct ProcessBodyBytes {
+    #[gc(untraced)]
+    bytes: Rc<RefCell<Vec<u8>>>,
+}
+
+impl FullyReadSteps {
+    // 2. Let successSteps given a byte sequence bytes be to queue a fetch task to run processBody given bytes, with
+    //    taskDestination.
+    pub(crate) fn success_steps(&self, vm: &Vm, bytes: Vec<u8>) {
+        let bytes = ProcessBodyBytes {
+            bytes: Rc::new(RefCell::new(bytes)),
+        };
+        queue_a_fetch_task(
+            vm,
+            self.task_destination,
+            (self.steps.clone(), bytes),
+            |vm, (steps, bytes)| {
+                steps.success_steps(vm, core::mem::take(&mut *bytes.bytes.borrow_mut()));
+            },
         );
     }
+
+    // 3. Let errorSteps optionally given an exception exception be to queue a fetch task to run processBodyError given
+    //    exception, with taskDestination.
+    pub(crate) fn failure_steps(&self, vm: &Vm, error: Value) {
+        queue_a_fetch_task(
+            vm,
+            self.task_destination,
+            (self.steps.clone(), error),
+            |vm, (steps, error)| {
+                steps.error_steps(vm, error);
+            },
+        );
+    }
+}
+
+// https://fetch.spec.whatwg.org/#queue-a-fetch-task
+fn queue_a_fetch_task<C: Trace + Clone + 'static>(
+    vm: &Vm,
+    task_destination: Gc<Object>,
+    captures: C,
+    steps: fn(&Vm, C),
+) {
+    // 1. If taskDestination is a parallel queue, then enqueue algorithm to taskDestination.
+    // NB: Consuming a body gives a global object.
+    // 2. Otherwise, queue a global task on the networking task source with taskDestination and algorithm.
+    queue_a_global_task(vm, task_destination, TaskSource::Networking, captures, steps);
+}
+
+/// https://fetch.spec.whatwg.org/#body-fully-read, given the successSteps and the errorSteps of consuming the body as
+/// processBody and processBodyError.
+fn fully_read(vm: &Vm, realm: Gc<Realm>, body: &CppBody, steps: ConsumeBodySteps, task_destination: Gc<Object>) {
+    with_temporary_execution_context_and_callbacks(realm, || {
+        // 1. If taskDestination is null, then set taskDestination to the result of starting a new parallel queue.
+        // NB: Consuming a body gives a global object.
+        // 2. Let successSteps given a byte sequence bytes be to queue a fetch task to run processBody given bytes,
+        //    with taskDestination.
+        // 3. Let errorSteps optionally given an exception exception be to queue a fetch task to run processBodyError
+        //    given exception, with taskDestination.
+        let read_all_bytes_steps = FullyReadSteps {
+            steps,
+            task_destination,
+        };
+
+        // 4. Let reader be the result of getting a reader for body’s stream. If that threw an exception, then run
+        //    errorSteps with that exception and return.
+        let reader = match ReadableStream::get_a_reader(body.stream(), vm) {
+            Ok(reader) => reader,
+            Err(exception) => {
+                read_all_bytes_steps.failure_steps(vm, exception_value(vm, realm, exception));
+                return;
+            }
+        };
+
+        // 5. Read all bytes from reader, given successSteps and errorSteps.
+        ReadableStreamDefaultReader::read_all_bytes(vm, reader, ReadAllBytesSteps::FullyRead(read_all_bytes_steps));
+    });
 }
 
 /// https://fetch.spec.whatwg.org/#dom-body-textstream
@@ -490,27 +722,4 @@ fn form_data_from_bytes(vm: &Vm, mime_type: Option<MimeType>, bytes: &[u8]) -> R
 
     // 3. Throw a TypeError.
     Err("Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'".into())
-}
-
-/// The FormData that the formData() method makes of the bytes of a body, given the serialization of the MIME type of
-/// the object, if any, or null with `out_error` set to the message of the TypeError to throw, as a raw string.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_fetch_form_data_from_bytes(
-    vm: &Vm,
-    has_mime_type: bool,
-    mime_type: ak::Span<'_, u8>,
-    bytes: ak::Span<'_, u8>,
-    out_error: &mut usize,
-) -> *mut c_void {
-    let mime_type = has_mime_type.then(|| {
-        let code_points: Vec<char> = String::from_utf8_lossy(mime_type.as_slice()).chars().collect();
-        MimeType::parse(&code_points).expect("the serialization of a MIME type parses")
-    });
-    match form_data_from_bytes(vm, mime_type, bytes.as_slice()) {
-        Ok(form_data) => cell_into_abi(form_data),
-        Err(message) => {
-            *out_error = Utf16String::from_utf8(&message).into_raw();
-            core::ptr::null_mut()
-        }
-    }
 }

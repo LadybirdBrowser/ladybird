@@ -21,6 +21,7 @@ use crate::bindings::promise::{
     WebIdlPromise, create_promise, create_rejected_promise_from_exception, exception_value,
 };
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::fetch::body::FullyReadSteps;
 use crate::streams::cpp::{CppBytesSteps, CppReadRequest, CppValueSteps};
 use crate::streams::read_request::ReadRequest;
 use crate::streams::readable_byte_stream_controller::ReadableByteStreamController;
@@ -170,12 +171,7 @@ impl ReadableStreamDefaultReader {
     }
 
     // https://streams.spec.whatwg.org/#readablestreamdefaultreader-read-all-bytes
-    pub(crate) fn read_all_bytes(
-        vm: &Vm,
-        reader: Ref<Self>,
-        success_steps: CppBytesSteps,
-        failure_steps: CppValueSteps,
-    ) {
+    pub(crate) fn read_all_bytes(vm: &Vm, reader: Ref<Self>, steps: ReadAllBytesSteps) {
         let realm = reader.generic.closed_promise_realm();
 
         // To read all bytes from a ReadableStreamDefaultReader reader, given successSteps, which is an algorithm
@@ -189,12 +185,40 @@ impl ReadableStreamDefaultReader {
             realm,
             reader,
             bytes: core::cell::RefCell::new(Vec::new()),
-            success_steps,
-            failure_steps,
+            steps,
         });
 
         // 2. Perform ! ReadableStreamDefaultReaderRead(reader, readRequest).
         readable_stream_default_reader_read(vm, reader, ReadRequest::ReadLoop(read_request));
+    }
+}
+
+/// The successSteps and the failureSteps of reading all bytes, which C++ or Rust gives.
+#[derive(Trace)]
+pub(crate) enum ReadAllBytesSteps {
+    Cpp {
+        success_steps: CppBytesSteps,
+        failure_steps: CppValueSteps,
+    },
+    /// The steps of fully reading a Fetch body.
+    FullyRead(FullyReadSteps),
+}
+
+impl ReadAllBytesSteps {
+    // successSteps, which is an algorithm accepting a byte sequence
+    fn call_success_steps(&self, vm: &Vm, bytes: Vec<u8>) {
+        match self {
+            Self::Cpp { success_steps, .. } => success_steps.call(&bytes),
+            Self::FullyRead(steps) => steps.success_steps(vm, bytes),
+        }
+    }
+
+    // failureSteps, which is an algorithm accepting a JavaScript value
+    fn call_failure_steps(&self, vm: &Vm, error: Value) {
+        match self {
+            Self::Cpp { failure_steps, .. } => failure_steps.call(error),
+            Self::FullyRead(steps) => steps.failure_steps(vm, error),
+        }
     }
 }
 
@@ -206,8 +230,7 @@ pub(crate) struct ReadLoop {
     reader: Ref<ReadableStreamDefaultReader>,
     #[gc(untraced)]
     bytes: core::cell::RefCell<Vec<u8>>,
-    success_steps: CppBytesSteps,
-    failure_steps: CppValueSteps,
+    steps: ReadAllBytesSteps,
 }
 
 static READ_LOOP_CLASS: EmbedderClass<ReadLoop> = EmbedderClass::new("ReadLoop");
@@ -227,7 +250,7 @@ impl ReadLoop {
         };
         let Some(array) = typed_array.filter(|typed_array| typed_array.kind() == TypedArrayKind::Uint8Array) else {
             let error = exception_value(vm, this.realm, Exception::type_error("Chunk data is not Uint8Array"));
-            this.failure_steps.call(error);
+            this.steps.call_failure_steps(vm, error);
             return;
         };
 
@@ -247,16 +270,16 @@ impl ReadLoop {
     }
 
     // close steps
-    pub(crate) fn close_steps(&self) {
+    pub(crate) fn close_steps(&self, vm: &Vm) {
         // 1. Call successSteps with bytes.
         let bytes = core::mem::take(&mut *self.bytes.borrow_mut());
-        self.success_steps.call(&bytes);
+        self.steps.call_success_steps(vm, bytes);
     }
 
     // error steps, given e
-    pub(crate) fn error_steps(&self, error: Value) {
+    pub(crate) fn error_steps(&self, vm: &Vm, error: Value) {
         // 1. Call failureSteps with e.
-        self.failure_steps.call(error);
+        self.steps.call_failure_steps(vm, error);
     }
 }
 
