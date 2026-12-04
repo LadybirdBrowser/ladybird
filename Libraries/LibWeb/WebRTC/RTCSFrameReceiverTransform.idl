@@ -2,6 +2,6 @@
 
 [Exposed=Window]
 interface RTCSFrameReceiverTransform : EventTarget {
-    [FIXME] constructor(SFrameTransformOptions options);
+    [ImplementedIn=Rust] constructor(SFrameTransformOptions options);
 };
 RTCSFrameReceiverTransform includes SFrameDecrypterManager;

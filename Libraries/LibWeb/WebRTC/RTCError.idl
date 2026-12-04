@@ -2,7 +2,7 @@
 
 [Exposed=Window]
 interface RTCError : DOMException {
-    [FIXME] constructor(RTCErrorInit init, optional DOMString message = "");
+    [ImplementedIn=Rust] constructor(RTCErrorInit init, optional DOMString message = "");
     [FIXME] readonly attribute RTCErrorDetailType errorDetail;
     [FIXME] readonly attribute long? sdpLineNumber;
     [FIXME] readonly attribute long? sctpCauseCode;

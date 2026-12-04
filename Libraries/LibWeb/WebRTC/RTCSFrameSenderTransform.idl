@@ -40,6 +40,6 @@ interface mixin SFrameDecrypterManager {
 
 [Exposed=Window]
 interface RTCSFrameSenderTransform {
-    [FIXME] constructor(RTCSFrameSenderTransformOptions options);
+    [ImplementedIn=Rust] constructor(RTCSFrameSenderTransformOptions options);
 };
 RTCSFrameSenderTransform includes SFrameEncrypterManager;

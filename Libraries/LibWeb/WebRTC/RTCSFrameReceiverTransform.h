@@ -6,9 +6,7 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Forward.h>
 #include <LibWeb/DOM/EventTarget.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::WebRTC {
 
@@ -18,7 +16,6 @@ class RTCSFrameReceiverTransform final : public DOM::EventTarget {
 
 public:
     static GC::Ref<RTCSFrameReceiverTransform> create();
-    static WebIDL::ExceptionOr<GC::Ref<RTCSFrameReceiverTransform>> construct_impl(Bindings::SFrameTransformOptions const&);
     virtual ~RTCSFrameReceiverTransform() override;
 
 private:

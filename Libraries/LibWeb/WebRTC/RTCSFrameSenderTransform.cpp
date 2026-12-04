@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/Bindings/RTCSFrameSenderTransform.h>
 #include <LibWeb/WebRTC/RTCSFrameSenderTransform.h>
 
 namespace Web::WebRTC {
@@ -14,12 +13,18 @@ GC_DEFINE_ALLOCATOR(RTCSFrameSenderTransform);
 
 GC::Ref<RTCSFrameSenderTransform> RTCSFrameSenderTransform::create() { return GC::Heap::the().allocate<RTCSFrameSenderTransform>(); }
 
-// FIXME: RTCSFrameSenderTransform is a stub — wire up the options once SFrame transforms are implemented.
-WebIDL::ExceptionOr<GC::Ref<RTCSFrameSenderTransform>> RTCSFrameSenderTransform::construct_impl(Bindings::RTCSFrameSenderTransformOptions const&)
-{
-    return create();
-}
 RTCSFrameSenderTransform::RTCSFrameSenderTransform() = default;
 RTCSFrameSenderTransform::~RTCSFrameSenderTransform() = default;
+
+extern "C" {
+
+// Called by the Rust bindings of RTCSFrameSenderTransform, see Bindings/Rust/src/web_rtc/rtcs_frame_sender_transform.rs.
+WEB_API RTCSFrameSenderTransform* web_rtc_sframe_sender_transform_create_for_constructor();
+
+RTCSFrameSenderTransform* web_rtc_sframe_sender_transform_create_for_constructor()
+{
+    return RTCSFrameSenderTransform::create().ptr();
+}
+}
 
 }
