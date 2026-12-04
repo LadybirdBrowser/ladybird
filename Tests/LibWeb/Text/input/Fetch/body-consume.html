@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+const iframe = document.createElement("iframe");
+document.body.append(iframe);
+const F = iframe.contentWindow;
+const describe = v => {
+    if (v === null || v === undefined) return String(v);
+    if (typeof v === "string") return `string(${v.length}):${JSON.stringify(v)}`;
+    if (v instanceof F.Object || v instanceof Object) {
+        const realm = v instanceof F.Object ? "frame" : "main";
+        let extra = "";
+        if (v instanceof ArrayBuffer || v instanceof F.ArrayBuffer) extra = ` [${Array.from(new Uint8Array(v))}]`;
+        else if (ArrayBuffer.isView(v)) extra = ` [${Array.from(v)}]`;
+        else if (v instanceof Blob || v instanceof F.Blob) extra = ` size=${v.size} type=${JSON.stringify(v.type)}`;
+        else if (v instanceof FormData || v instanceof F.FormData) extra = ` ${JSON.stringify([...v].map(([k, x]) => [k, typeof x === "string" ? x : `file:${x.name}:${x.type}:${x.size}`]))}`;
+        else if (v instanceof Error || v instanceof F.Error || v instanceof DOMException || v instanceof F.DOMException) extra = ` ${v.name}: ${v.message}`;
+        else extra = ` ${JSON.stringify(v)}`;
+        return `${Object.prototype.toString.call(v)} realm=${realm}${extra}`;
+    }
+    return `${typeof v}:${String(v)}`;
+};
+const methods = ["arrayBuffer", "blob", "bytes", "formData", "json", "text"];
+async function settle(label, makePromise) {
+    let p;
+    try { p = makePromise(); } catch (e) { println(`${label}: threw ${describe(e)}`); return; }
+    const realm = p instanceof F.Promise ? "frame" : p instanceof Promise ? "main" : "none";
+    let settled = false;
+    p.then(() => settled = true, () => settled = true);
+    for (let i = 0; i < 20; ++i) await Promise.resolve();
+    const early = settled;
+    try { println(`${label}: promise realm=${realm} settled-after-microtasks=${early} fulfilled ${describe(await p)}`); }
+    catch (e) { println(`${label}: promise realm=${realm} settled-after-microtasks=${early} rejected ${describe(e)}`); }
+}
+const bodies = {
+    "text": () => "a=b&c=%20d",
+    "bom": () => new Uint8Array([0xEF, 0xBB, 0xBF, 0x68, 0x69]),
+    "invalid utf8": () => new Uint8Array([0x61, 0xC3, 0x28, 0xF0, 0x9F, 0x98, 0x62, 0xED, 0xA0, 0x80]),
+    "json": () => '{"b":1,"a":[2,{"c":null}]}',
+    "bad json": () => "{oops",
+    "empty": () => null,
+    "multipart": () => { const f = new FormData(); f.append("k", "v"); f.append("f", new File(["xyz"], "n.txt", { type: "text/x" })); return f; },
+    "blob typed": () => new Blob(["blob!"], { type: "Text/Plain;Charset=UTF-8" }),
+};
+const ctorFor = { Response: F.Response, Request: F.Request };
+for (const [name, make] of Object.entries(bodies)) {
+    // NB: The boundary of a multipart body is random, so only its form data is printed.
+    for (const method of name === "multipart" ? ["formData"] : methods) {
+        for (const kind of ["Response", "Request"]) {
+            const body = make();
+            if (kind === "Request" && body === null) {
+                await settle(`${kind}/${name}/${method}`, () => new F.Request("http://example.com/", { method: "POST" })[method]());
+                continue;
+            }
+            const object = kind === "Response" ? new F.Response(body, { headers: name === "text" ? { "Content-Type": "application/x-www-form-urlencoded" } : {} }) : new F.Request("http://example.com/", { method: "POST", body, headers: name === "text" ? { "Content-Type": "application/x-www-form-urlencoded" } : {} });
+            // Call through the main realm's prototype method.
+            await settle(`${kind}/${name}/${method}`, () => (kind === "Response" ? Response : Request).prototype[method].call(object));
+        }
+    }
+}
+// Content-Type MIME types for blob().
+for (const type of ["text/html; charset=utf-8", "TEXT/PLAIN;foo=\"bar\"", "bogus", "", "multipart/form-data; boundary=x"]) {
+    await settle(`blob type ${JSON.stringify(type)}`, () => new Response("x", { headers: { "Content-Type": type } }).blob());
+}
+// Used and locked bodies.
+{
+    const r = new Response("used");
+    await r.text();
+    for (const method of methods) await settle(`used/${method}`, () => r[method]());
+    const locked = new Response("locked");
+    const reader = locked.body.getReader();
+    for (const method of methods) await settle(`locked/${method}`, () => locked[method]());
+    reader.releaseLock();
+    await settle(`released/text`, () => locked.text());
+    const disturbed = new Response("dist");
+    disturbed.body.cancel();
+    await settle(`cancelled/text`, () => disturbed.text());
+}
+// Erroring and odd streams.
+{
+    const reason = new F.RangeError("stream error");
+    for (const method of methods) {
+        const s = new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])); c.error(reason); } });
+        await settle(`erroring/${method}`, () => new Response(s)[method]());
+    }
+    for (const method of methods) {
+        const s = new ReadableStream({ pull(c) { throw new SyntaxError("pull throws"); } });
+        await settle(`pull-throws/${method}`, () => new Response(s)[method]());
+    }
+    for (const method of ["text", "arrayBuffer"]) {
+        const s = new ReadableStream({ start(c) { c.enqueue("not bytes"); c.close(); } });
+        await settle(`non-bytes/${method}`, () => new Response(s)[method]());
+        const s2 = new ReadableStream({ start(c) { c.enqueue(new Uint16Array([1])); c.close(); } });
+        await settle(`uint16-chunk/${method}`, () => new Response(s2)[method]());
+    }
+    const chunks = new ReadableStream({ start(c) { c.enqueue(new Uint8Array([0xE2, 0x82])); c.enqueue(new Uint8Array([0xAC, 0x21])); c.close(); } });
+    await settle(`split utf8/text`, () => new Response(chunks).text());
+}
+// Ordering relative to other promises and tasks.
+{
+    const order = [];
+    const r1 = new Response("one"), r2 = new Response("two");
+    await Promise.all([
+        r1.text().then(v => order.push(`r1 ${v}`)),
+        Promise.resolve().then(() => order.push("microtask")),
+        r2.arrayBuffer().then(v => order.push(`r2 ${v.byteLength}`)),
+        new Response(null).text().then(v => order.push(`null body ${JSON.stringify(v)}`)),
+    ]);
+    println(`order: ${order.join(", ")}`);
+}
+// Blob methods.
+{
+    const blob = new F.Blob([new Uint8Array([0xEF, 0xBB, 0xBF, 0x41, 0xC3, 0x28])], { type: "a/b" });
+    for (const method of ["text", "arrayBuffer", "bytes"]) await settle(`Blob/${method}`, () => Blob.prototype[method].call(blob));
+    const empty = new Blob([]);
+    for (const method of ["text", "arrayBuffer", "bytes"]) await settle(`Blob empty/${method}`, () => empty[method]());
+    const file = new File(["file"], "f.txt", { type: "text/plain" });
+    await settle(`File/text`, () => file.text());
+    await settle(`Blob slice/text`, () => new Blob(["hello world"]).slice(3, 8).text());
+}
+// Body streams after consumption.
+{
+    const r = new Response("abc");
+    const p = r.text();
+    println(`bodyUsed after text(): ${r.bodyUsed} locked: ${r.body.locked}`);
+    await p;
+    const c = new Response("abc").clone();
+    await settle(`clone/text`, () => c.text());
+}
+// WebAssembly streaming response checks.
+{
+    const bytes = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
+    const cases = {
+        "ok": () => new Response(bytes, { headers: { "Content-Type": "application/wasm" } }),
+        "upper": () => new Response(bytes, { headers: { "Content-Type": "APPLICATION/WASM" } }),
+        "no type": () => new Response(bytes),
+        "wrong type": () => new Response(bytes, { headers: { "Content-Type": "text/plain" } }),
+        "status": () => new Response(bytes, { status: 404, headers: { "Content-Type": "application/wasm" } }),
+        "used": () => { const r = new Response(bytes, { headers: { "Content-Type": "application/wasm" } }); r.arrayBuffer(); return r; },
+        "not a response": () => ({}),
+        "garbage": () => new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "application/wasm" } }),
+    };
+    for (const [name, make] of Object.entries(cases)) {
+        await settle(`wasm compileStreaming ${name}`, () => WebAssembly.compileStreaming(make()));
+        await settle(`wasm instantiateStreaming ${name}`, () => WebAssembly.instantiateStreaming(Promise.resolve(make())).then(r => Object.keys(r).join()));
+    }
+}
+done();
+});
+</script>
