@@ -67,7 +67,7 @@ type LookupOutcome = Result<Arc<LookupResult>, String>;
 /// A TCP connection to the DNS server, with TLS or without, that libcurl makes and that DNS is then spoken over.
 struct Stream {
     easy: *mut CURL,
-    resolve_list: *mut curl_slist,
+    resolve_list: Cell<*mut curl_slist>,
     pending_write: RefCell<Vec<u8>>,
     is_connected: Cell<bool>,
     is_closed: Cell<bool>,
@@ -118,7 +118,7 @@ impl Drop for Stream {
         // SAFETY: The handle is alive and in no multi handle, and nothing uses it or its list after this.
         unsafe {
             curl_easy_cleanup(self.easy);
-            curl_slist_free_all(self.resolve_list);
+            curl_slist_free_all(self.resolve_list.get());
         }
     }
 }
@@ -551,7 +551,7 @@ impl Resolver {
         }
         let stream = Rc::new(Stream {
             easy,
-            resolve_list: std::ptr::null_mut(),
+            resolve_list: Cell::new(std::ptr::null_mut()),
             pending_write: RefCell::default(),
             is_connected: Cell::new(false),
             is_closed: Cell::new(false),
@@ -613,9 +613,8 @@ impl Resolver {
             if resolve_list.is_null() {
                 return Err(SETUP_FAILED.to_owned());
             }
-            // SAFETY: The stream frees the list along with the easy handle, which is the only user of the list. Nothing
-            //         else refers to the stream yet.
-            unsafe { (*Rc::as_ptr(&stream).cast_mut()).resolve_list = resolve_list };
+            // NB: The stream frees the list along with the easy handle, which is the only user of the list.
+            stream.resolve_list.set(resolve_list);
             // SAFETY: The easy handle is alive, and the option takes a list, which the stream keeps alive.
             if unsafe { curl_easy_setopt(easy, CURLOPT_RESOLVE, resolve_list) } != CURLE_OK {
                 return Err(SETUP_FAILED.to_owned());
