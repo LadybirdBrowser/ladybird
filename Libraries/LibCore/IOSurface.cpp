@@ -85,35 +85,38 @@ IOSurfaceHandle IOSurfaceHandle::create(int width, int height)
 
 ErrorOr<IOSurfaceHandle> IOSurfaceHandle::try_create(int width, int height)
 {
-    size_t bytes_per_element = 4;
-    uint32_t pixel_format = 'BGRA';
-
-    RefAutoRelease<CFNumberRef> width_number = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &width);
-    RefAutoRelease<CFNumberRef> height_number = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &height);
-    RefAutoRelease<CFNumberRef> bytes_per_element_number = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &bytes_per_element);
-    RefAutoRelease<CFNumberRef> pixel_format_number = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &pixel_format);
-
-    RefAutoRelease<CFMutableDictionaryRef> props = CFDictionaryCreateMutable(kCFAllocatorDefault,
-        0,
-        &kCFTypeDictionaryKeyCallBacks,
-        &kCFTypeDictionaryValueCallBacks);
-
-    CFDictionarySetValue(props.ref(), kIOSurfaceWidth, width_number.ref());
-    CFDictionarySetValue(props.ref(), kIOSurfaceHeight, height_number.ref());
-    CFDictionarySetValue(props.ref(), kIOSurfaceBytesPerElement, bytes_per_element_number.ref());
-    CFDictionarySetValue(props.ref(), kIOSurfacePixelFormat, pixel_format_number.ref());
-
-    auto* ref = IOSurfaceCreate(props.ref());
-    if (!ref)
-        return Error::from_string_literal("Unable to create an IOSurface");
-    IOSurfaceSetValue(ref, CFSTR("IOSurfaceColorSpace"), srgb_color_space_property_list());
-    return IOSurfaceHandle(make<IOSurfaceRefWrapper>(ref));
+    auto surface = TRY(try_create_with_pixel_format(width, height, 4, 'BGRA'));
+    IOSurfaceSetValue(static_cast<IOSurfaceRef>(surface.core_foundation_pointer()), CFSTR("IOSurfaceColorSpace"), srgb_color_space_property_list());
+    return surface;
 }
 
 ErrorOr<IOSurfaceHandle> IOSurfaceHandle::try_create_with_four_bytes_per_pixel(int width, int height, u32 pixel_format)
 {
-    int bytes_per_element = 4;
+    return try_create_with_pixel_format(width, height, 4, pixel_format);
+}
 
+ErrorOr<IOSurfaceHandle> IOSurfaceHandle::try_create_for_high_dynamic_range(int width, int height)
+{
+    static CFPropertyListRef extended_srgb = [] {
+        RefAutoRelease color_space { CGColorSpaceCreateWithName(kCGColorSpaceExtendedSRGB) };
+        return CGColorSpaceCopyPropertyList(color_space.ref());
+    }();
+    auto surface = TRY(try_create_with_pixel_format(width, height, 8, 'RGhA'));
+    IOSurfaceSetValue(static_cast<IOSurfaceRef>(surface.core_foundation_pointer()), CFSTR("IOSurfaceColorSpace"), extended_srgb);
+    return surface;
+}
+
+void IOSurfaceHandle::set_content_headroom(float headroom) const
+{
+    if (__builtin_available(macOS 15.0, *)) {
+        RefAutoRelease value { CFNumberCreate(kCFAllocatorDefault, kCFNumberFloatType, &headroom) };
+        if (value.ref())
+            IOSurfaceSetValue(m_ref_wrapper->ref, kIOSurfaceContentHeadroom, value.ref());
+    }
+}
+
+ErrorOr<IOSurfaceHandle> IOSurfaceHandle::try_create_with_pixel_format(int width, int height, int bytes_per_element, u32 pixel_format)
+{
     RefAutoRelease<CFNumberRef> width_number = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &width);
     RefAutoRelease<CFNumberRef> height_number = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &height);
     RefAutoRelease<CFNumberRef> bytes_per_element_number = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &bytes_per_element);

@@ -28,12 +28,15 @@ public:
     static ErrorOr<IOSurfaceHandle> from_mach_port(MachPort const& port);
 
     static ErrorOr<IOSurfaceHandle> try_create_with_four_bytes_per_pixel(int width, int height, u32 pixel_format);
+    // A half-float RGBA surface in extended sRGB.
+    static ErrorOr<IOSurfaceHandle> try_create_for_high_dynamic_range(int width, int height);
     static size_t bytes_per_row_aligned_as_the_system_aligns_it(size_t minimum_bytes_per_row);
 
     // Adopts a surface owned by someone else, such as one a decoder hands back, by retaining it.
     static IOSurfaceHandle from_ref(void* io_surface_ref);
 
     bool is_in_use() const;
+    void set_content_headroom(float) const;
 
     MachPort create_mach_port() const;
 
@@ -65,6 +68,7 @@ public:
 
 private:
     struct IOSurfaceRefWrapper;
+    static ErrorOr<IOSurfaceHandle> try_create_with_pixel_format(int width, int height, int bytes_per_element, u32 pixel_format);
 
     IOSurfaceHandle(OwnPtr<IOSurfaceRefWrapper>&&);
 

@@ -14,7 +14,7 @@ use super::layers::LayerCompositingInFrame;
 use super::{PresentingEnvironment, inflated, rect_of_size, size_of};
 use crate::host::ContextTimer;
 use crate::raster_host::{RasterHost, SurfaceBlend, SurfaceSampling};
-use crate::surfaces::painting_surface::PaintingSurface;
+use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::PresentableSurface;
 use libcompositing_rust::display_list::layers::{BarrierCutsOfCell, LayerIdentity, SpaceToFrame};
 use libcompositing_rust::display_list::tile_keys::{ContentHash, TileCoverage};
@@ -924,7 +924,7 @@ fn create_surface_on_backend_of(
 ) -> Option<Rc<PaintingSurface>> {
     let inherits_lcd_text = true;
     raster
-        .create_surface(size, Some(like), inherits_lcd_text)
+        .create_surface(size, Some(like), inherits_lcd_text, PixelRange::Standard)
         .filter(|surface| surface.shares_backend_with(like))
 }
 
@@ -937,7 +937,7 @@ fn create_tile_surface_on_backend_of(
     window_server_shows_tiles: bool,
 ) -> Option<Rc<PresentableSurface>> {
     let surface_window_server_can_show = window_server_shows_tiles
-        .then(|| raster.create_presentable_surface(size, like))
+        .then(|| raster.create_presentable_surface(size, like, PixelRange::Standard))
         .flatten()
         .filter(|surface| {
             surface.can_be_shown_by_window_server() && surface.painting_surface().shares_backend_with(like)

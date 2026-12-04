@@ -110,6 +110,10 @@ impl PresentableSurface {
         &self.painting_surface
     }
 
+    pub fn pixel_range(&self) -> super::painting_surface::PixelRange {
+        self.painting_surface.pixel_range()
+    }
+
     pub fn size(&self) -> IntSize {
         self.painting_surface.size()
     }

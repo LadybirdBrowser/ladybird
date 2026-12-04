@@ -13,8 +13,16 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::rc::Rc;
 
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PixelRange {
+    Standard,
+    Extended,
+}
+
 pub struct PaintingSurface {
     size: IntSize,
+    pixel_range: PixelRange,
     gpu_backend_context: *const c_void,
     skia_surface: NonNull<c_void>,
     destroy_skia_surface: unsafe extern "C" fn(*mut c_void),
@@ -23,6 +31,10 @@ pub struct PaintingSurface {
 impl PaintingSurface {
     pub fn size(&self) -> IntSize {
         self.size
+    }
+
+    pub fn pixel_range(&self) -> PixelRange {
+        self.pixel_range
     }
 
     pub fn shares_backend_with(&self, other: &PaintingSurface) -> bool {
@@ -84,12 +96,14 @@ impl Drop for PaintingSurface {
 pub unsafe extern "C" fn compositor_painting_surface_create(
     size: IntSize,
     gpu_backend_context: *const c_void,
+    pixel_range: PixelRange,
     skia_surface: *mut c_void,
     destroy_skia_surface: unsafe extern "C" fn(*mut c_void),
 ) -> *const PaintingSurface {
     let skia_surface = NonNull::new(skia_surface).expect("the C++ side passes the Skia part of the surface");
     PaintingSurface::into_ffi(Rc::new(PaintingSurface {
         size,
+        pixel_range,
         gpu_backend_context,
         skia_surface,
         destroy_skia_surface,
@@ -146,6 +160,7 @@ pub mod testing {
             compositor_painting_surface_create(
                 size,
                 gpu_backend_context as *const c_void,
+                PixelRange::Standard,
                 NonNull::<u8>::dangling().as_ptr().cast(),
                 count_destroyed_skia_surface,
             )

@@ -49,6 +49,8 @@ static MTLPixelFormat metal_pixel_format(MetalTextureFormat format)
         return MTLPixelFormatR16Unorm;
     case MetalTextureFormat::RG16:
         return MTLPixelFormatRG16Unorm;
+    case MetalTextureFormat::RGBA16Float:
+        return MTLPixelFormatRGBA16Float;
     }
     VERIFY_NOT_REACHED();
 }

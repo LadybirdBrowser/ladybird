@@ -14,7 +14,7 @@ use super::{
     ContextPresenting, FrameToPaint, PresentingEnvironment, rect_of_raster_shown_through, rect_of_size, size_of,
 };
 use crate::raster_host::LiveContent;
-use crate::surfaces::painting_surface::PaintingSurface;
+use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use crate::window_server::{Backdrop, Group, MediaToShow, PlannedContent, PlannedSublayer, SublayerContent};
 use libcompositing_rust::display_list::layers::{
@@ -224,6 +224,8 @@ impl ContextPresenting {
         let shows_tiles_of_painted_layers = self.why_window_server_shows_no_media_of_this_context(env).is_none();
         WindowServerCompositing {
             shows_tiles_of_painted_layers,
+            shows_extended_range_tiles: shows_tiles_of_painted_layers
+                && compositing_of_window_server.shows_extended_range_tiles,
             filters_what_is_below_layers: shows_tiles_of_painted_layers
                 && compositing_of_window_server.filters_what_is_below_layers,
         }
@@ -325,7 +327,7 @@ impl ContextPresenting {
             .window_server
             .compositor_overlays_surface_pool
             .surface_for_next_content(overlays_size, like.gpu_backend_context(), || {
-                raster.create_presentable_surface(overlays_size, like)
+                raster.create_presentable_surface(overlays_size, like, PixelRange::Standard)
             })
         else {
             return false;

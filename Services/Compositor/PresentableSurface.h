@@ -40,7 +40,7 @@ public:
     // the buffer of the IOSurface where it is given one.
     static NonnullRefPtr<PresentableSurface> create_over_iosurface(NonnullRefPtr<Gfx::PaintingSurface>, Gfx::PaintingSurface::Origin, Gfx::SharedImageBuffer const&, OwnPtr<Gfx::SharedImageBuffer> owned_buffer = {});
     // Over a new IOSurface, painted on the GPU where a Skia backend context is given, or in memory otherwise.
-    static ErrorOr<NonnullRefPtr<PresentableSurface>> try_create_over_new_iosurface(Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&);
+    static ErrorOr<NonnullRefPtr<PresentableSurface>> try_create_over_new_iosurface(Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&, Gfx::PixelRange = Gfx::PixelRange::Standard);
 #endif
 #ifdef USE_DIRECTX
     // Over the shared texture that the painting surface draws into, which the window server shows as it is where it
@@ -52,6 +52,7 @@ public:
 
     Gfx::PaintingSurface& painting_surface() const;
     Gfx::IntSize size() const { return painting_surface().size(); }
+    Gfx::PixelRange pixel_range() const { return painting_surface().pixel_range(); }
     bool is_busy() const;
 
     void ref() const;
@@ -95,7 +96,7 @@ public:
     ErrorOr<NonnullRefPtr<PresentableSurface>> surface_for_next_content(Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&);
 
     // A surface the window server can show by itself where it can, and one in memory or on the GPU otherwise.
-    static ErrorOr<NonnullRefPtr<PresentableSurface>> create_surface(Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&);
+    static ErrorOr<NonnullRefPtr<PresentableSurface>> create_surface(Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&, Gfx::PixelRange = Gfx::PixelRange::Standard);
 
 private:
     FfiPresentableSurfacePool* m_pool { nullptr };

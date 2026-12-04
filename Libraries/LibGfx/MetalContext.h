@@ -34,6 +34,7 @@ enum class MetalTextureFormat : u8 {
     RG8,
     R16,
     RG16,
+    RGBA16Float,
 };
 
 class MetalContext : public RefCounted<MetalContext> {

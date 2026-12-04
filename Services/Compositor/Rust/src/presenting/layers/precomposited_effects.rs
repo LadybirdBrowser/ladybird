@@ -17,7 +17,7 @@
 
 use super::{LayerCompositingInFrame, LayerUpdate, LayersToComposite};
 use crate::presenting::{ContextPresenting, FrameToPaint, PresentingEnvironment, size_of};
-use crate::surfaces::painting_surface::PaintingSurface;
+use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use libcompositing_rust::display_list::effect_geometry::mask_rect_in_raster_space;
 use libcompositing_rust::display_list::layers::{
@@ -223,7 +223,7 @@ impl ContextPresenting {
             let surface = surfaces_of_effect
                 .pool
                 .surface_for_next_content(size, like.gpu_backend_context(), || {
-                    env.raster.create_presentable_surface(size, like)
+                    env.raster.create_presentable_surface(size, like, PixelRange::Standard)
                 })
                 .filter(can_be_shown_and_drawn);
             let Some(surface) = surface else {

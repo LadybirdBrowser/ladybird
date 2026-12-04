@@ -39,7 +39,7 @@ static NonnullRefPtr<Gfx::PaintingSurface> create_shareable_bitmap_backing_store
 {
 #ifdef AK_OS_MACOS
     if (skia_backend_context)
-        return Gfx::PaintingSurface::create_from_shared_image_buffer(buffer, *skia_backend_context);
+        return MUST(Gfx::PaintingSurface::create_from_shared_image_buffer(buffer, *skia_backend_context));
 #else
 #    if defined(USE_DIRECTX) || defined(USE_VULKAN)
     if (skia_backend_context)

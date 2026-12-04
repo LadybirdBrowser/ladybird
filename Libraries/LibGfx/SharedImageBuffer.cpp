@@ -25,9 +25,10 @@ static NonnullRefPtr<Bitmap> create_bitmap_from_iosurface(Core::IOSurfaceHandle 
     return MUST(Bitmap::create_wrapper(shared_image_buffer_format, shared_image_buffer_alpha_type, size, iosurface_handle.bytes_per_row(), iosurface_handle.data(), [handle = move(bitmap_handle)] { }));
 }
 
-SharedImageBuffer::SharedImageBuffer(Core::IOSurfaceHandle&& iosurface_handle, NonnullRefPtr<Bitmap> bitmap)
+SharedImageBuffer::SharedImageBuffer(Core::IOSurfaceHandle&& iosurface_handle, RefPtr<Bitmap> bitmap, PixelRange pixel_range)
     : m_iosurface_handle(move(iosurface_handle))
     , m_bitmap(move(bitmap))
+    , m_pixel_range(pixel_range)
 {
 }
 #else
@@ -80,13 +81,18 @@ SharedImageBuffer SharedImageBuffer::create(IntSize size)
     return MUST(try_create(size));
 }
 
-ErrorOr<SharedImageBuffer> SharedImageBuffer::try_create(IntSize size)
+ErrorOr<SharedImageBuffer> SharedImageBuffer::try_create(IntSize size, PixelRange pixel_range)
 {
 #ifdef AK_OS_MACOS
+    if (pixel_range == PixelRange::Extended)
+        return SharedImageBuffer(TRY(Core::IOSurfaceHandle::try_create_for_high_dynamic_range(size.width(), size.height())), nullptr, pixel_range);
+
     auto iosurface_handle = TRY(Core::IOSurfaceHandle::try_create(size.width(), size.height()));
     auto bitmap = create_bitmap_from_iosurface(iosurface_handle);
     return SharedImageBuffer(move(iosurface_handle), move(bitmap));
 #else
+    if (pixel_range == PixelRange::Extended)
+        return Error::from_string_literal("Shared extended-range surfaces require macOS");
     return SharedImageBuffer(TRY(Bitmap::create_shareable(shared_image_buffer_format, shared_image_buffer_alpha_type, size)));
 #endif
 }
@@ -105,6 +111,8 @@ ErrorOr<SharedImageBuffer> SharedImageBuffer::import_from_shared_image(SharedIma
 {
 #ifdef AK_OS_MACOS
     auto iosurface_handle = TRY(Core::IOSurfaceHandle::from_mach_port(shared_image.m_port));
+    if (iosurface_handle.pixel_format() == 'RGhA')
+        return SharedImageBuffer(move(iosurface_handle), nullptr, PixelRange::Extended);
     auto bitmap = create_bitmap_from_iosurface(iosurface_handle);
     return SharedImageBuffer(move(iosurface_handle), move(bitmap));
 #else
