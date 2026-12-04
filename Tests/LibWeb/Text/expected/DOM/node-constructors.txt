@@ -1,0 +1,40 @@
+Comment: name Comment, length 0
+  no arguments: Comment 8 "" owner=document
+  undefined: Comment 8 "" owner=document
+  null: Comment 8 "null" owner=document
+  number: Comment 8 "42" owner=document
+  object: Comment 8 "converted" owner=document
+  symbol: TypeError
+  throwing toString: RangeError from toString
+  call without new: TypeError
+  distinct objects: true, parentNode null
+  from iframe: Comment 8 "iframe" owner=iframe document
+  iframe constructor with this new.target: Comment 8 "reflect" owner=iframe document
+  new.target with a non-object prototype: Comment 8 "bound" owner=document true
+  new.target from the iframe with a non-object prototype: Comment 8 "realm" owner=document true
+  subclass: true extra Derived 8 "derived" owner=document
+Text: name Text, length 0
+  no arguments: Text 3 "" owner=document
+  undefined: Text 3 "" owner=document
+  null: Text 3 "null" owner=document
+  number: Text 3 "42" owner=document
+  object: Text 3 "converted" owner=document
+  symbol: TypeError
+  throwing toString: RangeError from toString
+  call without new: TypeError
+  distinct objects: true, parentNode null
+  from iframe: Text 3 "iframe" owner=iframe document
+  iframe constructor with this new.target: Text 3 "reflect" owner=iframe document
+  new.target with a non-object prototype: Text 3 "bound" owner=document true
+  new.target from the iframe with a non-object prototype: Text 3 "realm" owner=document true
+  subclass: true extra Derived 3 "derived" owner=document
+DocumentFragment: name DocumentFragment, length 0
+  no arguments: DocumentFragment 11 "" owner=document
+  call without new: TypeError
+  distinct objects: true, parentNode null
+  from iframe: DocumentFragment 11 "" owner=iframe document
+  iframe constructor with this new.target: DocumentFragment 11 "" owner=iframe document
+  new.target with a non-object prototype: DocumentFragment 11 "" owner=document true
+  new.target from the iframe with a non-object prototype: DocumentFragment 11 "" owner=document true
+  subclass: true extra Derived 11 "" owner=document
+subclass instances that kept their prototype: 2

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<iframe></iframe>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const otherWindow = document.querySelector("iframe").contentWindow;
+        const describe = node => `${Object.getPrototypeOf(node).constructor.name} ${node.nodeType} ${JSON.stringify(node.textContent)} owner=${node.ownerDocument === document ? "document" : node.ownerDocument === otherWindow.document ? "iframe document" : "other"}`;
+
+        for (const [name, takesData] of [["Comment", true], ["Text", true], ["DocumentFragment", false]]) {
+            const constructor = window[name];
+            println(`${name}: name ${constructor.name}, length ${constructor.length}`);
+            println(`  no arguments: ${describe(new constructor())}`);
+            if (takesData) {
+                println(`  undefined: ${describe(new constructor(undefined))}`);
+                println(`  null: ${describe(new constructor(null))}`);
+                println(`  number: ${describe(new constructor(42))}`);
+                println(`  object: ${describe(new constructor({ toString: () => "converted" }))}`);
+                try {
+                    new constructor(Symbol("s"));
+                    println("  symbol: no exception");
+                } catch (e) {
+                    println(`  symbol: ${e.name}`);
+                }
+                try {
+                    new constructor({ toString() { throw new RangeError("from toString"); } });
+                    println("  throwing toString: no exception");
+                } catch (e) {
+                    println(`  throwing toString: ${e.name} ${e.message}`);
+                }
+            }
+            try {
+                constructor("x");
+                println("  call without new: no exception");
+            } catch (e) {
+                println(`  call without new: ${e.name}`);
+            }
+
+            const node = new constructor("one");
+            println(`  distinct objects: ${node !== new constructor("one")}, parentNode ${node.parentNode}`);
+            println(`  from iframe: ${describe(new otherWindow[name]("iframe"))}`);
+            println(`  iframe constructor with this new.target: ${describe(Reflect.construct(otherWindow[name], ["reflect"], constructor))}`);
+
+            const newTarget = function () {}.bind();
+            Object.defineProperty(newTarget, "prototype", { value: 1 });
+            const fromBound = Reflect.construct(constructor, ["bound"], newTarget);
+            println(`  new.target with a non-object prototype: ${describe(fromBound)} ${Object.getPrototypeOf(fromBound) === constructor.prototype}`);
+
+            const otherTarget = new otherWindow.Function();
+            otherTarget.prototype = 1;
+            const fromOtherRealm = Reflect.construct(constructor, ["realm"], otherTarget);
+            println(`  new.target from the iframe with a non-object prototype: ${describe(fromOtherRealm)} ${Object.getPrototypeOf(fromOtherRealm) === otherWindow[name].prototype}`);
+
+            class Derived extends constructor {
+                constructor(data) {
+                    super(data);
+                    this.extra = "extra";
+                }
+            }
+            const derived = new Derived("derived");
+            println(`  subclass: ${derived instanceof Derived} ${derived.extra} ${describe(derived)}`);
+            document.body.appendChild(derived);
+        }
+
+        await internals.gcAsync();
+        const kept = Array.from(document.body.childNodes).filter(node => node.extra === "extra");
+        println(`subclass instances that kept their prototype: ${kept.length}`);
+        done();
+    });
+</script>
