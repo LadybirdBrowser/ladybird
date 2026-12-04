@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const implementation = document.implementation;
+        const show = (label, callback) => {
+            try {
+                const doctype = callback();
+                println(`${label}: ${doctype.name}|${doctype.publicId}|${doctype.systemId} owner=${doctype.ownerDocument === document} parent=${doctype.parentNode}`);
+            } catch (e) {
+                println(`${label}: ${e.constructor.name} ${e.name} ${e.message}`);
+            }
+        };
+
+        show("html", () => implementation.createDocumentType("html", "", ""));
+        show("ids", () => implementation.createDocumentType("svg:svg", "-//W3C//DTD SVG 1.1//EN", "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"));
+        show("null and undefined", () => implementation.createDocumentType(null, undefined, null));
+        show("empty", () => implementation.createDocumentType("", "", ""));
+        show("odd but valid", () => implementation.createDocumentType("<!x:yé\u{1F600}", "a\u00a0b", "\""));
+        show("space", () => implementation.createDocumentType("a b", "", ""));
+        show("greater than", () => implementation.createDocumentType("a>", "", ""));
+        show("null character", () => implementation.createDocumentType("a\u0000", "", ""));
+        show("tab", () => implementation.createDocumentType("\t", "", ""));
+        show("too few arguments", () => implementation.createDocumentType("html", ""));
+
+        const order = [];
+        const argument = name => ({ toString() { order.push(name); return name === "name" ? "a b" : name; } });
+        show("conversion order", () => implementation.createDocumentType(argument("name"), argument("public"), argument("system")));
+        println(`converted: ${order.join(",")}`);
+
+        const throwing = { toString() { throw new RangeError("from toString"); } };
+        show("throwing public ID", () => implementation.createDocumentType("a b", throwing, ""));
+
+        const otherDocument = document.implementation.createHTMLDocument();
+        const doctype = otherDocument.implementation.createDocumentType("x", "", "");
+        println(`other document: ${doctype.ownerDocument === otherDocument}`);
+        println(`new objects: ${implementation.createDocumentType("x", "", "") !== implementation.createDocumentType("x", "", "")}`);
+
+        println(`hasFeature: ${implementation.hasFeature()} ${implementation.hasFeature("Core", "2.0")} ${implementation.hasFeature("nonsense")}`);
+
+        for (const name of ["createDocumentType", "hasFeature"]) {
+            try {
+                DOMImplementation.prototype[name].call(document, "x", "", "");
+                println(`wrong this ${name}: no exception`);
+            } catch (e) {
+                println(`wrong this ${name}: ${e.constructor.name}`);
+            }
+        }
+        println(`lengths: ${DOMImplementation.prototype.createDocumentType.length} ${DOMImplementation.prototype.hasFeature.length}`);
+    });
+</script>
