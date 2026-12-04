@@ -1,8 +1,9 @@
 Harness status: OK
 
-Found 111 tests
+Found 123 tests
 
-111 Pass
+119 Pass
+4 Fail
 Pass	<body><template>Hello</template>
 Pass	<template>Hello</template>
 Pass	<template></template><div></div>
@@ -46,8 +47,15 @@ Pass	<frameset><template><frame></frame></template></frameset>
 Pass	<template><frame></frame></frameset><frame></frame></template>
 Pass	<template><div><frameset><span></span></div><span></span></template>
 Pass	<body><template><div><frameset><span></span></div><span></span></template></body>
+Fail	<head><template></template></head><p><frameset>
+Fail	<template>x</template><p><frameset>
+Fail	<head></head><template></template><p><frameset>
+Pass	<p><template></template><frameset>
+Pass	<p><template><frameset></template>
+Pass	<template></template>x<frameset>
 Pass	<body><template><script>var i = 1;</script><td></td></template>
 Pass	<body><template><tr><div></div></tr></template>
+Pass	<table><template><tr><div></div></tr></template>
 Pass	<body><template><tr></tr><td></td></template>
 Pass	<body><template><td></td></tr><td></td></template>
 Pass	<body><template><td></td><tbody><td></td></template>
@@ -111,6 +119,11 @@ Pass	<head></head><template>Foo</template>
 Pass	<html><head></head><template></template><head>
 Pass	<!DOCTYPE HTML><dummy><table><template><table><template><table><script>
 Pass	<template><a><table><a>
+Fail	<template><table><form></table></template>
+Pass	<template><form><form><input></template>: form start tags inside template do not set the form element pointer, so nested forms are kept
+Pass	<template><form><template></template><form></template>
+Pass	<template><template><form></template><form></template>
+Pass	<form><template><form></template><form>
 Pass	<!DOCTYPE HTML><template><tr><td>cell</td></tr></template>
 Pass	<!DOCTYPE HTML><template> <tr> <td>cell</td> </tr> </template>
 Pass	<!DOCTYPE HTML><template><tr><td>cell</td></tr>a</template>
