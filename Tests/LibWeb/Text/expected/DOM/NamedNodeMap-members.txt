@@ -1,0 +1,24 @@
+length: 3
+item(0): foo=1
+item(1): x:bar=2
+item(2): style=color: red;
+item(99): null
+item(2**32 + 1): x:bar
+same node: true
+getNamedItemNS: x:bar
+getNamedItemNS(null): foo
+getNamedItemNS(""): foo
+getNamedItemNS missing: null
+setNamedItem new: null
+setNamedItemNS old: true null 4
+in use: InUseAttributeError: Attribute must not already be in use
+not an Attr: TypeError
+removeNamedItem: foo null 3
+removeNamedItem missing: NotFoundError: Attribute with name 'foo' not found
+removeNamedItemNS: x:bar
+removeNamedItemNS missing: NotFoundError: Attribute with namespace 'None' and local name 'nope' not found
+removeNamedItemNS missing: NotFoundError: Attribute with namespace 'urn:x' and local name 'bar' not found
+wrong this: TypeError
+wrong this for length: TypeError
+too few arguments: TypeError
+lengths: 2 2 1
