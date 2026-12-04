@@ -19,6 +19,15 @@ pub fn write_to_stderr(arguments: fmt::Arguments<'_>) {
     let _ = std::io::stderr().write_fmt(arguments);
 }
 
+#[doc(hidden)]
+pub fn write_debug_line(arguments: fmt::Arguments<'_>) {
+    // NB: The line goes out in one write, so that the lines of the processes that share stderr do not run into each
+    //     other.
+    let mut line = fmt::format(arguments);
+    line.push('\n');
+    let _ = std::io::stderr().write_all(line.as_bytes());
+}
+
 /// Writes a line to stdout, and drops it if the write fails.
 #[macro_export]
 macro_rules! outln {
@@ -46,5 +55,16 @@ macro_rules! warnln {
     };
     ($($arg:tt)*) => {
         $crate::format::write_to_stderr(::std::format_args!("{}\n", ::std::format_args!($($arg)*)))
+    };
+}
+
+/// Writes a line of debug output to stderr, as `dbgln()` does, and drops it if the write fails.
+#[macro_export]
+macro_rules! dbgln {
+    () => {
+        $crate::format::write_debug_line(::std::format_args!(""))
+    };
+    ($($arg:tt)*) => {
+        $crate::format::write_debug_line(::std::format_args!($($arg)*))
     };
 }

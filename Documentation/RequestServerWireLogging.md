@@ -151,7 +151,7 @@ request, plus the gap between curl marking it done and us logging.
   `curl_multi_add_handle`. Should be very small; if it isn't, something
   in `handle_fetch_state` got expensive.
 - **drain delay** — `complete_observed_at - last_wire_byte_at`. How
-  long between the last byte landing and `check_active_requests`
+  long between the last byte landing and `Multi::report_done_transfers`
   noticing the completion. Usually sub-ms — non-zero means an event-loop
   delay between curl seeing the end and us draining its message queue.
 
@@ -165,8 +165,8 @@ were disabled).
 RequestServer wire-batch: drained N completions in one curl multi tick
 ```
 
-Emitted once per `check_active_requests` call when more than one request
-completed since the previous drain. When you see this followed by N
+Emitted once per `Multi::report_done_transfers` pass when more than one
+request completed since the previous drain. When you see this followed by N
 `wire:` lines all sharing the same timestamp prefix, the clustering is
 **cosmetic**: we drained the curl multi handle's done-queue in a tight
 loop, so the `dbgln` calls happen microseconds apart. The actual
@@ -194,7 +194,7 @@ RequestServer wire-stall: curl call 'LABEL' took N ms (synchronous in event loop
 Two flavours:
 
 - **Event-loop gap.** Every notifier/handler we control samples
-  `MonotonicTime::now()` on entry. If more than 100 ms passed since the
+  `Instant::now()` on entry. If more than 100 ms passed since the
   previous sample, this fires, naming both the handler that just woke up
   and the previous handler that was the last thing to run. If `PREV` is
   the same handler each time, that handler is doing too much work
@@ -235,8 +235,8 @@ RequestServer wire-pipe-pressure: GET URL pipe full, buffering=N bytes
 RequestServer wire-pipe-pressure: GET URL unblocked after N ms (peak buffered=N bytes); WebContent likely behind
 ```
 
-Fires when `m_client_request_pipe->write` returns `EAGAIN` /
-`EWOULDBLOCK`. RequestServer is producing response bytes faster than
+Fires when the write to the client's response pipe would block (`EAGAIN` /
+`EWOULDBLOCK`), or takes only part of the bytes. RequestServer is producing response bytes faster than
 WebContent's main thread can drain them — almost always because
 WebContent is busy parsing HTML, executing JavaScript, or doing layout.
 The "unblocked" line fires when the pipe drains and we resume writing,
@@ -352,7 +352,7 @@ stream slot and writing the request, not redundant queue counting.
 | High `tls` on first request, `tls 0` afterwards (`wire:`) | Cold connection setup. Expected on first hit to a host. |
 | Large `our-dns` with `dns 0` on `wire:` (`wire^:`) | Our DNS resolver is the bottleneck — libcurl reports 0 because we pre-resolved. Look at the resolver, not the network. |
 | Large `cookie` (`wire^:`) | Cookie IPC round-trip to the UI process is slow — the UI process is busy or contended. |
-| Non-zero `drain delay` (`wire^:`) | We noticed completion later than curl did — event-loop delay between curl's done-message landing and `check_active_requests` running. |
+| Non-zero `drain delay` (`wire^:`) | We noticed completion later than curl did: an event-loop delay between curl's done-message landing and `Multi::report_done_transfers` running. |
 | `wire-batch:` followed by N `wire:` lines with the same timestamp prefix | Cosmetic clustering. The network completion times were spread out; only the logging happened in a tight loop. Trust the per-request phase numbers. |
 
 If `wire+` shows stalls but `wire++` doesn't, the network was steady and
@@ -367,31 +367,45 @@ logging.
 
 ## Where the code lives
 
-Most of this is implemented in `Services/RequestServer/Request.cpp`:
+The service is the Rust crate in `Services/RequestServer/Rust`. The
+per-request lines are implemented in `src/wire_log.rs`, and fed from
+the request state machine in `src/request.rs`:
 
 - `log_network_activity` emits the `wire:` line.
-- `record_chunk` populates the decoded-side `WireStats`; `log_chunk_stats`
-  emits the `wire+:` line.
-- `on_xferinfo` (registered via `CURLOPT_XFERINFOFUNCTION`) populates the
-  wire-side fields; `log_chunk_stats` also emits the `wire++:` line.
-- `mark_lifecycle_event` records pre-network timestamps from the state
-  handlers (`handle_dns_lookup_state`, `handle_retrieve_cookie_state`,
-  `notify_retrieved_http_cookie`, `handle_fetch_state`,
-  `handle_connect_state`); `log_chunk_stats` also emits the `wire^:` line.
-- The per-request `WireStats` entry is created in the `Request`
-  constructors (so `created_at` is the true creation time) and removed
-  in `~Request`.
+- `WireStats::record_chunk` populates the decoded-side fields of
+  `WireStats` from `on_data_received`; `WireStats::log` emits the
+  `wire+:` line.
+- `WireStats::record_wire_progress` populates the wire-side fields from
+  `on_transfer_progress` (registered via `CURLOPT_XFERINFOFUNCTION`);
+  `WireStats::log` also emits the `wire++:` line.
+- `Request::mark_lifecycle_event` records pre-network timestamps from
+  the state handlers (`handle_dns_lookup_state`,
+  `handle_retrieve_cookie_state`, `notify_retrieved_http_cookie`,
+  `add_easy_handle_to_multi`, `notify_fetch_complete`);
+  `WireStats::log` also emits the `wire^:` line.
+- Each `Request` owns its `WireStats` in its `wire_stats` field. It is
+  created with the request (so `created_at` is the true creation time),
+  replaced in `reset_for_retry`, and only exists while the logging is
+  compiled in.
+- Both `log_network_activity` and `WireStats::log` are called from
+  `Request::handle_fetch_complete`.
 
 Process-wide diagnostic lines:
 
-- `wire-batch:`, `wire-stall:`, `wire-burst:` are all in
-  `Services/RequestServer/ConnectionFromClient.cpp`. The stall and burst
-  detectors live at file scope as `note_event_tick`, `time_curl_call`,
-  and `burst_state_by_client`; they are invoked from each event-handler
-  entry point.
-- `wire-pipe-pressure:` lives in `Request::write_queued_bytes_without_blocking`
-  in `Services/RequestServer/Request.cpp`. It also feeds the back-pressure
-  totals appended to `wire^:`.
+- `wire-stall:` comes from `EventLoopWatch` in `src/wire_log.rs`
+  (`note_event_tick` and `time_curl_call`). The `Server` owns the one
+  watch and shares it with the curl multi handles of its clients. The
+  curl labels are reported from `src/curl.rs`, the IPC labels from
+  `src/server.rs` and `src/client.rs`.
+- `wire-burst:` comes from `BurstCounter` in `src/wire_log.rs`. Each
+  `Client` owns one, and `Server::start_request` feeds it.
+- `wire-batch:` is emitted by `Server::transfers_done` in
+  `src/server.rs`, which gets every transfer that `Multi::report_done_transfers`
+  drained in one pass.
+- `wire-pipe-pressure:` is emitted by `WireStats::pipe_is_full` and
+  `WireStats::pipe_takes_bytes`, which
+  `Request::write_queued_bytes_without_blocking` calls. They also feed
+  the back-pressure totals appended to `wire^:`.
 - `LibDNS wire-dns:` lives in `Libraries/LibDNS/Resolver.h`, in
   `Resolver::lookup` — a `ScopeGuard` around the function body times the
   synchronous portion and classifies the resolution path.
@@ -399,11 +413,27 @@ Process-wide diagnostic lines:
   the `on_retrieve_http_cookie` callback set up by `launch_request_server`.
 
 All of the above lines are gated by the `REQUESTSERVER_WIRE_DEBUG`
-debug macro (defined in `Meta/CMake/all_the_debug_macros.cmake`,
-defaults to `ON`). To silence the whole subsystem at compile time,
-set it to `OFF` and rebuild. Each individual line additionally
-self-suppresses under its own threshold (100 ms event-loop gap,
-50 ms curl call, 50 ms back-pressure window, 5 ms DNS sync, 5 ms
-cookie jar) so even with the macro on, the log only fires when
-something is interesting. Adjust the per-line thresholds in the
-source if you want them tighter or louder.
+debug macro (declared in `AK/Debug.h.in`, off by default, and turned on
+together with every other debug macro by `ENABLE_ALL_THE_DEBUG_MACROS`).
+To enable the logging, configure the build with
+`-DREQUESTSERVER_WIRE_DEBUG=ON` and rebuild. For the C++ side that
+defines the macro to 1. For RequestServer,
+`Services/RequestServer/CMakeLists.txt` builds the crate with its
+`wire-debug` cargo feature, which sets the `REQUESTSERVER_WIRE_DEBUG`
+constant in `src/debug.rs`. With the feature off, the logging code is
+still type-checked but compiles away. The crate's unit tests can be run
+with the logging on like this:
+
+```
+cargo test -p requestserver_service --lib --features requestserver_service/wire-debug -- --nocapture
+```
+
+The `REQUESTSERVER_DEBUG` and `CURL_DEBUG` macros map to the
+`requestserver-debug` and `curl-debug` features of the crate in the
+same way.
+
+Each individual line additionally self-suppresses under its own
+threshold (100 ms event-loop gap, 50 ms curl call, 50 ms back-pressure
+window, 5 ms DNS sync, 5 ms cookie jar) so even with the logging on, a
+line only fires when something is interesting. Adjust the per-line
+thresholds in the source if you want them tighter or louder.

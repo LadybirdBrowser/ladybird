@@ -36,7 +36,20 @@ set(GENERATED_SOURCES
 add_library(requestserverservice STATIC ${SOURCES} ${GENERATED_SOURCES})
 ladybird_generated_sources(requestserverservice)
 
-import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME requestserver_service FEATURES allocator
+# The debug macros of the service turn on the features of the crate that compile its debug output in.
+set(REQUESTSERVER_SERVICE_FEATURES allocator)
+if (CURL_DEBUG)
+    list(APPEND REQUESTSERVER_SERVICE_FEATURES curl-debug)
+endif()
+if (REQUESTSERVER_DEBUG)
+    list(APPEND REQUESTSERVER_SERVICE_FEATURES requestserver-debug)
+endif()
+if (REQUESTSERVER_WIRE_DEBUG)
+    list(APPEND REQUESTSERVER_SERVICE_FEATURES wire-debug)
+endif()
+
+import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME requestserver_service
+    FEATURES ${REQUESTSERVER_SERVICE_FEATURES}
     ENVIRONMENT "PYTHON=${Python3_EXECUTABLE}")
 # The crate calls into the C++ that the URL parser of liburl_rust leans on.
 target_link_libraries(requestserver_service INTERFACE LibURL LibUnicode LibRegex CURL::libcurl)
