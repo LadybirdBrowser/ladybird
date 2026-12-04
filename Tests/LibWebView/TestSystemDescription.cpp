@@ -74,6 +74,7 @@ TEST_CASE(a_package_names_its_format)
 {
     EXPECT(WebView::parse_package_format("DEB\n"sv) == InstallMethod::DEB);
     EXPECT(WebView::parse_package_format("RPM"sv) == InstallMethod::RPM);
+    EXPECT(WebView::parse_package_format("pacman\n"sv) == InstallMethod::Pacman);
     EXPECT(WebView::parse_package_format("AppImage\n"sv) == InstallMethod::AppImage);
     EXPECT(!WebView::parse_package_format("Flatpak\n"sv).has_value());
     EXPECT(!WebView::parse_package_format(""sv).has_value());

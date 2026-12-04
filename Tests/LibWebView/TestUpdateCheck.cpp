@@ -48,6 +48,11 @@ static constexpr auto RELEASES = R"~~~({
             { "system": "Fedora 44", "id": "fedora", "version_id": "44", "architectures": ["x86_64"] }
           ]
         },
+        "pacman": {
+          "systems": [
+            { "system": "Arch Linux", "id": "arch", "architectures": ["x86_64"] }
+          ]
+        },
         "flatpak": { "architectures": ["x86_64"] }
       }
     },
@@ -68,6 +73,12 @@ static constexpr auto RELEASES = R"~~~({
             { "system": "Fedora 44", "id": "fedora", "version_id": "44", "architectures": ["x86_64", "aarch64"] }
           ]
         },
+        "pacman": {
+          "systems": [
+            { "system": "Arch Linux", "id": "arch", "architectures": ["x86_64"] },
+            { "system": "Arch Linux ARM", "id": "archarm", "architectures": ["aarch64"] }
+          ]
+        },
         "flatpak": { "architectures": ["x86_64", "aarch64"] }
       }
     }
@@ -83,7 +94,9 @@ static SystemDescription linux_system(InstallMethod install_method, Architecture
 {
     SystemDescription system { .install_method = install_method, .architecture = architecture, .os_release = {}, .macos_version = {} };
     if (!id.is_empty())
-        system.os_release = { .id = MUST(String::from_utf8(id)), .version_id = MUST(String::from_utf8(version_id)) };
+        system.os_release.id = MUST(String::from_utf8(id));
+    if (!version_id.is_empty())
+        system.os_release.version_id = MUST(String::from_utf8(version_id));
     return system;
 }
 
@@ -135,6 +148,17 @@ TEST_CASE(packages_match_the_distribution_and_its_version)
     EXPECT_EQ(newest_for(linux_system(InstallMethod::RPM, Architecture::X86_64, "fedora"sv, "44"sv)), "2026.46.10"sv);
     EXPECT_EQ(newest_for(linux_system(InstallMethod::RPM, Architecture::AArch64, "fedora"sv, "44"sv)), "2026.46.9"sv);
     EXPECT(!newest_for(linux_system(InstallMethod::RPM, Architecture::X86_64, "fedora"sv, "45"sv)).has_value());
+}
+
+TEST_CASE(pacman_packages_match_a_rolling_distribution_of_any_version)
+{
+    EXPECT_EQ(newest_for(linux_system(InstallMethod::Pacman, Architecture::X86_64, "arch"sv)), "2026.46.10"sv);
+    EXPECT_EQ(newest_for(linux_system(InstallMethod::Pacman, Architecture::X86_64, "arch"sv, "2026.12.01"sv)), "2026.46.10"sv);
+    EXPECT_EQ(newest_for(linux_system(InstallMethod::Pacman, Architecture::AArch64, "archarm"sv)), "2026.46.9"sv);
+    EXPECT(!newest_for(linux_system(InstallMethod::Pacman, Architecture::AArch64, "arch"sv)).has_value());
+    EXPECT(!newest_for(linux_system(InstallMethod::Pacman, Architecture::X86_64, "ubuntu"sv, "26.04"sv)).has_value());
+
+    EXPECT(!newest_for(linux_system(InstallMethod::DEB, Architecture::X86_64, "ubuntu"sv)).has_value());
 }
 
 TEST_CASE(flatpaks_and_builds_from_source_ignore_the_distribution)

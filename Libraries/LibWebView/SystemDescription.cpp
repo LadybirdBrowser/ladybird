@@ -69,12 +69,14 @@ OSRelease parse_os_release(StringView contents)
 Optional<InstallMethod> parse_package_format(StringView contents)
 {
     auto format = contents.trim_whitespace();
-    if (format == "DEB"sv)
-        return InstallMethod::DEB;
-    if (format == "RPM"sv)
-        return InstallMethod::RPM;
     if (format == "AppImage"sv)
         return InstallMethod::AppImage;
+    if (format == "DEB"sv)
+        return InstallMethod::DEB;
+    if (format == "pacman"sv)
+        return InstallMethod::Pacman;
+    if (format == "RPM"sv)
+        return InstallMethod::RPM;
     return {};
 }
 
@@ -143,16 +145,18 @@ String describe_memory_size(u64 bytes)
 StringView install_method_name(InstallMethod install_method)
 {
     switch (install_method) {
-    case InstallMethod::MacOSApp:
-        return "app"sv;
-    case InstallMethod::DEB:
-        return "deb"sv;
-    case InstallMethod::RPM:
-        return "rpm"sv;
-    case InstallMethod::Flatpak:
-        return "flatpak"sv;
     case InstallMethod::AppImage:
         return "appimage"sv;
+    case InstallMethod::DEB:
+        return "deb"sv;
+    case InstallMethod::Flatpak:
+        return "flatpak"sv;
+    case InstallMethod::MacOSApp:
+        return "app"sv;
+    case InstallMethod::Pacman:
+        return "pacman"sv;
+    case InstallMethod::RPM:
+        return "rpm"sv;
     case InstallMethod::Source:
         return "source"sv;
     }

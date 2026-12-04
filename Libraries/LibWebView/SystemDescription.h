@@ -16,11 +16,12 @@
 namespace WebView {
 
 enum class InstallMethod : u8 {
-    MacOSApp,
-    DEB,
-    RPM,
-    Flatpak,
     AppImage,
+    DEB,
+    Flatpak,
+    MacOSApp,
+    Pacman,
+    RPM,
     Source,
 };
 

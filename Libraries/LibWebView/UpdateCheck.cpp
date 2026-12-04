@@ -120,14 +120,15 @@ static Optional<StringView> architecture_name(InstallMethod install_method, Arch
         return {};
 
     switch (install_method) {
-    case InstallMethod::MacOSApp:
-        return architecture == Architecture::AArch64 ? "arm64"sv : "x86_64"sv;
+    case InstallMethod::AppImage:
+    case InstallMethod::Flatpak:
+    case InstallMethod::Pacman:
+    case InstallMethod::RPM:
+        return architecture == Architecture::AArch64 ? "aarch64"sv : "x86_64"sv;
     case InstallMethod::DEB:
         return architecture == Architecture::AArch64 ? "arm64"sv : "amd64"sv;
-    case InstallMethod::RPM:
-    case InstallMethod::Flatpak:
-    case InstallMethod::AppImage:
-        return architecture == Architecture::AArch64 ? "aarch64"sv : "x86_64"sv;
+    case InstallMethod::MacOSApp:
+        return architecture == Architecture::AArch64 ? "arm64"sv : "x86_64"sv;
     case InstallMethod::Source:
         return {};
     }
@@ -141,9 +142,10 @@ static bool contains_string(Optional<JsonArray const&> array, StringView string)
     });
 }
 
+// A system without a version_id, such as Arch Linux, is a rolling release that installs the package on any version.
 static bool repository_installs_on(Optional<JsonObject const&> repository, SystemDescription const& system, StringView architecture)
 {
-    if (!repository.has_value() || !system.os_release.id.has_value() || !system.os_release.version_id.has_value())
+    if (!repository.has_value() || !system.os_release.id.has_value())
         return false;
 
     auto systems = repository->get_array("systems"sv);
@@ -152,9 +154,11 @@ static bool repository_installs_on(Optional<JsonObject const&> repository, Syste
             return false;
         auto const& entry = value.as_object();
         auto id = entry.get_string("id"sv);
-        auto version_id = entry.get_string("version_id"sv);
-        return id.has_value() && *id == *system.os_release.id && version_id.has_value() && *version_id == *system.os_release.version_id
-            && contains_string(entry.get_array("architectures"sv), architecture);
+        if (!id.has_value() || *id != *system.os_release.id)
+            return false;
+        if (auto version_id = entry.get_string("version_id"sv); version_id.has_value() && version_id != system.os_release.version_id)
+            return false;
+        return contains_string(entry.get_array("architectures"sv), architecture);
     });
 }
 
@@ -184,29 +188,32 @@ static bool release_installs_on(JsonObject const& release, SystemDescription con
     };
 
     switch (system.install_method) {
-    case InstallMethod::MacOSApp:
-        return architecture.has_value() && has_download([&](JsonObject const& download) {
-            return download.get_string("platform"sv) == "macOS"sv && download.get_string("architecture"sv) == *architecture
-                && runs_on_macos_version(download, system.macos_version);
-        });
-    case InstallMethod::DEB:
-        return architecture.has_value() && repositories.has_value()
-            && repository_installs_on(repositories->get_object("apt"sv), system, *architecture);
-    case InstallMethod::RPM:
-        return architecture.has_value() && repositories.has_value()
-            && repository_installs_on(repositories->get_object("rpm"sv), system, *architecture);
-    case InstallMethod::Flatpak: {
-        if (!architecture.has_value() || !repositories.has_value())
-            return false;
-        auto flatpak = repositories->get_object("flatpak"sv);
-        return flatpak.has_value() && contains_string(flatpak->get_array("architectures"sv), *architecture);
-    }
     case InstallMethod::AppImage:
         return architecture.has_value() && has_download([&](JsonObject const& download) {
             auto name = download.get_string("name"sv);
             return download.get_string("platform"sv) == "Linux"sv && download.get_string("architecture"sv) == *architecture
                 && name.has_value() && name->bytes_as_string_view().ends_with(".AppImage"sv);
         });
+    case InstallMethod::DEB:
+        return architecture.has_value() && repositories.has_value()
+            && repository_installs_on(repositories->get_object("apt"sv), system, *architecture);
+    case InstallMethod::Flatpak: {
+        if (!architecture.has_value() || !repositories.has_value())
+            return false;
+        auto flatpak = repositories->get_object("flatpak"sv);
+        return flatpak.has_value() && contains_string(flatpak->get_array("architectures"sv), *architecture);
+    }
+    case InstallMethod::MacOSApp:
+        return architecture.has_value() && has_download([&](JsonObject const& download) {
+            return download.get_string("platform"sv) == "macOS"sv && download.get_string("architecture"sv) == *architecture
+                && runs_on_macos_version(download, system.macos_version);
+        });
+    case InstallMethod::Pacman:
+        return architecture.has_value() && repositories.has_value()
+            && repository_installs_on(repositories->get_object("pacman"sv), system, *architecture);
+    case InstallMethod::RPM:
+        return architecture.has_value() && repositories.has_value()
+            && repository_installs_on(repositories->get_object("rpm"sv), system, *architecture);
     case InstallMethod::Source:
         return has_download([](JsonObject const& download) { return download.get_string("platform"sv) == "source"sv; });
     }
