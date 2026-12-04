@@ -1906,10 +1906,14 @@ void CanonicalNavigable::did_cancel_navigation(Utf16String navigation_id)
     auto navigation = navigation_with_id(navigation_id);
     auto canceled_uncommitted_navigation = navigation && !navigation->is_finalizing();
     auto is_tracked_load = tracked_load_navigation_id() == navigation_id;
-    if (canceled_uncommitted_navigation)
+    if (canceled_uncommitted_navigation) {
+        // AD-HOC: A navigation canceled before its document is populated is reported as failed, as navigate's own exits are.
+        if (auto* webdriver_bidi = WebDriverBiDi::the())
+            webdriver_bidi->navigation_failed(*this, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = navigation->url });
         end_navigation(*navigation);
-    else if (is_tracked_load)
+    } else if (is_tracked_load) {
         clear_active_document_load();
+    }
 
     if (!is_tracked_load || !is_top_level_traversable())
         return;

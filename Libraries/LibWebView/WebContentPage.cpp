@@ -3254,10 +3254,8 @@ void WebContentPage::begin_navigation_unload_check(CanonicalNavigable& target_na
 
                 // 1. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status
                 //    whose id is navigationId, status is "canceled", and url is url.
-                if (auto* webdriver_bidi = WebDriverBiDi::the())
-                    webdriver_bidi->navigation_failed(*weak_navigable, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = navigation->url });
-
                 // 2. Abort these steps.
+                // NB: Canceling the navigation does both.
                 weak_navigable->did_cancel_navigation(navigation_id);
                 return;
             }
@@ -3368,10 +3366,8 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
 
         // 1. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status whose
         //    id is navigationId, status is "canceled", and url is url.
-        if (auto* webdriver_bidi = WebDriverBiDi::the())
-            webdriver_bidi->navigation_failed(*navigable, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = ongoing_navigation->url });
-
         // 2. Abort these steps.
+        // NB: Canceling the navigation does both.
         navigable->did_cancel_navigation(move(navigation_id));
         return;
     }
@@ -3517,14 +3513,6 @@ void WebContentPage::did_stop_navigation(Web::HTML::CrossProcessId navigable_id,
     // NB: The queued task of a stopped javascript: URL navigation ends it.
     if (navigation->state.has<CanonicalNavigation::EvaluatingJavaScriptURL>())
         return;
-
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
-    // 25.2. If unloadPromptCanceled is not "continue", or navigable's ongoing navigation is no longer navigationId:
-    //       1. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status whose
-    //          id is navigationId, status is "canceled", and url is url.
-    // AD-HOC: A navigation stopped while its document is populated reports the same failure.
-    if (auto* webdriver_bidi = WebDriverBiDi::the())
-        webdriver_bidi->navigation_failed(*navigable, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = navigation->url });
 
     navigable->did_cancel_navigation(move(navigation_id));
 }
