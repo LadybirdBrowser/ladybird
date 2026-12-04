@@ -2465,9 +2465,6 @@ void CanonicalTraversable::create_a_new_child_navigable(HistoryOperation& operat
         // 5. Let nestedHistory be a new nested history whose id is navigable's id and entries list is « historyEntry ».
         // 6. Append nestedHistory to parentDocState's nested histories.
         parent_document_state.nested_histories.append({ .id = parameters.navigable_id, .entries = { move(history_entry) } });
-
-        // NB: The navigable has a session history entry from now on, which its replicated state tells its container.
-        child_navigable->send_replicated_state();
         session_history_changed();
     }
 

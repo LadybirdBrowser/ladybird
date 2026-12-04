@@ -1458,7 +1458,6 @@ Optional<Web::HTML::ReplicatedNavigableState> CanonicalNavigable::replicated_sta
         .is_closing = hosted_state.is_closing,
         .container = hosted_state.container,
         .delays_the_load_event_of_its_container = hosted_state.delays_the_load_event_of_its_container,
-        .has_session_history_entry_and_ready_for_navigation = has_session_history_entry_and_ready_for_navigation(),
         .compositor_context_id = hosted_state.compositor_context_id,
     };
 }
@@ -1544,13 +1543,6 @@ bool CanonicalNavigable::active_document_has_cross_site_ancestor() const
 
     // 5. Return false.
     return false;
-}
-
-bool CanonicalNavigable::has_session_history_entry_and_ready_for_navigation() const
-{
-    // The traversable's initial entry is among its session history entries from its creation; a child's is once the
-    // steps its creation appended have added its nested history.
-    return is_top_level_traversable() || top_level_traversable().session_history().get_session_history_entries(*this).has_value();
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-closable

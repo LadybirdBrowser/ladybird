@@ -107,7 +107,6 @@ GC::Ref<LocalTraversableNavigable> LocalTraversableNavigable::create_a_new_top_l
 
     // 9. Append initialHistoryEntry to traversable's session history entries.
     // NB: A traversable's owner keeps the canonical session history; this entry is the owner's initial entry.
-    traversable->set_has_session_history_entry_and_ready_for_navigation();
 
     // 10. If opener is non-null, then legacy-clone a traversable storage shed given opener's top-level traversable and traversable. [STORAGE]
     // NB: This is done by the canonical traversable.
@@ -170,7 +169,6 @@ GC::Ref<LocalTraversableNavigable> LocalTraversableNavigable::create_stand_in(Ba
 
     auto traversable = Bindings::main_thread_vm().heap().allocate<LocalTraversableNavigable>(page);
     traversable->initialize_stand_in(remote_navigable, current_history_entry, browsing_context, document, VisibilityState::Hidden);
-    traversable->set_has_session_history_entry_and_ready_for_navigation();
 
     // The stand-in displays the tab until the document it populates does: its document completes as a fresh
     // traversable's.

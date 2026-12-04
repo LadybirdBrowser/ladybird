@@ -1065,7 +1065,6 @@ ReplicatedNavigableState LocalNavigable::replicated_state() const
         .is_closing = m_closing,
         .container = container_state(),
         .delays_the_load_event_of_its_container = delays_the_load_event_of_its_container(),
-        .has_session_history_entry_and_ready_for_navigation = m_has_session_history_entry_and_ready_for_navigation,
         .compositor_context_id = has_compositor_context() ? Optional<Web::CompositorContextId> { compositor_context().id() } : Optional<Web::CompositorContextId> {},
     };
 }
@@ -3025,8 +3024,6 @@ GC::Ref<LocalNavigable> LocalNavigable::create_stand_in(Badge<Page> badge, Remot
         navigable->m_force_dark_enabled = page.force_dark_for_local_roots();
     }
 
-    // The UI process orders any history step for the navigable after the update for its creation.
-    navigable->set_has_session_history_entry_and_ready_for_navigation();
     return navigable;
 }
 
@@ -5130,12 +5127,6 @@ void LocalNavigable::stop_loading()
 
     // 3. Abort a document and its descendants given document.
     document->abort_a_document_and_its_descendants();
-}
-
-void LocalNavigable::set_has_session_history_entry_and_ready_for_navigation()
-{
-    m_has_session_history_entry_and_ready_for_navigation = true;
-    report_state_to_remote_container();
 }
 
 void LocalNavigable::clear_parent_compositor_context()

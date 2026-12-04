@@ -204,11 +204,6 @@ bool RemoteNavigable::is_script_closable() const
         || m_replicated_state.top_level_session_history_entry_count == 1;
 }
 
-bool RemoteNavigable::has_session_history_entry_and_ready_for_navigation() const
-{
-    return m_replicated_state.has_session_history_entry_and_ready_for_navigation;
-}
-
 bool RemoteNavigable::delays_the_load_event_of_its_container() const
 {
     // A destroyed navigable's document is on its way out, as a local one's is once its delaying flag is cleared.
