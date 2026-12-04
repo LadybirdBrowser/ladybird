@@ -14,6 +14,7 @@
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibCore/Forward.h>
+#include <LibWebView/Export.h>
 
 struct DBusConnection;
 struct DBusMessage;
@@ -25,7 +26,7 @@ namespace WebView {
 
 // A private libdbus connection to a message bus, with its sockets and timers on the event loop of the thread that
 // made it. The filters and the pending calls of the connection run from that event loop.
-class DBusEventLoopConnection : public RefCounted<DBusEventLoopConnection> {
+class WEBVIEW_API DBusEventLoopConnection : public RefCounted<DBusEventLoopConnection> {
 public:
     // Takes the reference of the caller to a private connection.
     static NonnullRefPtr<DBusEventLoopConnection> adopt(DBusConnection*);
