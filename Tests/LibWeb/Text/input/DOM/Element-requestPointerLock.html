@@ -1,21 +1,25 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    promiseTest(async () => {
+    asyncTest(async done => {
         const iframe = document.createElement("iframe");
         document.body.append(iframe);
+        const frameWindow = iframe.contentWindow;
 
-        const other = iframe.contentWindow;
-        const element = other.document.createElement("div");
-        const promise = element.requestPointerLock({ unadjustedMovement: true });
-
-        println(`requestPointerLock promise is iframe realm: ${promise instanceof other.Promise}`);
-        println(`requestPointerLock promise is parent realm: ${promise instanceof Promise}`);
-
-        try {
-            await promise;
-        } catch (e) {
-            println(`requestPointerLock rejection name: ${e.name}`);
+        async function check(name, element, options) {
+            const promise = element.requestPointerLock(options);
+            println(`${name}: promise from frame: ${promise instanceof frameWindow.Promise}`);
+            try {
+                await promise;
+                println(`${name}: fulfilled`);
+            } catch (error) {
+                println(`${name}: rejected with ${error.name}, from frame: ${error instanceof frameWindow.DOMException}`);
+            }
         }
+
+        await check("main element", document.body);
+        await check("frame element", frameWindow.document.body);
+        await check("frame element, unadjusted movement", frameWindow.document.body, { unadjustedMovement: true });
+        done();
     });
 </script>

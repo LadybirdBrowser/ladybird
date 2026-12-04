@@ -1,3 +1,6 @@
-requestPointerLock promise is iframe realm: true
-requestPointerLock promise is parent realm: false
-requestPointerLock rejection name: NotSupportedError
+main element: promise from frame: false
+main element: rejected with NotSupportedError, from frame: false
+frame element: promise from frame: true
+frame element: rejected with NotSupportedError, from frame: true
+frame element, unadjusted movement: promise from frame: true
+frame element, unadjusted movement: rejected with NotSupportedError, from frame: true
