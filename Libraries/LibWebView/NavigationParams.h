@@ -41,7 +41,6 @@ struct NavigationPopulationResult {
     Optional<Web::HTML::SessionHistoryDocumentStateDescriptor> replacement_document_state;
     bool resource_cleared { false };
     Optional<HTTP::Cookie::SameSiteStatus> navigation_same_site_status {};
-    Web::HTML::NavigationResponseHandling response_handling {};
 };
 
 }

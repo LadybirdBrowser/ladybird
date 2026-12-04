@@ -320,7 +320,7 @@ void ConnectionFromClient::navigate_to_a_javascript_url(Web::PageId page_id, Web
         page->navigate_to_a_javascript_url(navigable_id, url, history_handling, initiator_origin, source_snapshot_params, user_involvement, csp_navigation_type, move(navigation_id));
         return;
     }
-    async_did_fail_navigation_population(page_id, navigable_id, move(navigation_id));
+    async_did_fail_navigation_population(page_id, navigable_id, move(navigation_id), Web::HTML::ResponseBodyAdopted::No);
 }
 
 void ConnectionFromClient::run_navigation_unload_check(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id, Web::HTML::UnloadPromptShown unload_prompt_shown)
@@ -329,7 +329,7 @@ void ConnectionFromClient::run_navigation_unload_check(Web::PageId page_id, Web:
         page->run_navigation_unload_check(navigable_id, navigation_id, unload_prompt_shown);
         return;
     }
-    async_did_fail_navigation_population(page_id, navigable_id, move(navigation_id));
+    async_did_fail_navigation_population(page_id, navigable_id, move(navigation_id), Web::HTML::ResponseBodyAdopted::No);
 }
 
 void ConnectionFromClient::cancel_navigation_params_creation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
@@ -360,6 +360,14 @@ void ConnectionFromClient::report_violation_of_environment(Web::PageId page_id, 
 {
     if (auto page = this->page(page_id); page.has_value())
         page->report_violation_of_environment(environment_id, policy_index, directive, move(resource));
+}
+
+void ConnectionFromClient::check_navigation_response(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, Optional<Utf16String> navigation_id, u64 request_id)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->check_navigation_response(navigable_id, document_id, move(navigation_id), request_id);
+    else
+        async_did_check_navigation_response(page_id, request_id, false);
 }
 
 void ConnectionFromClient::take_text_directive_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, u64 request_id)
@@ -670,7 +678,7 @@ void ConnectionFromClient::populate_navigation(Web::PageId page_id, Web::HTML::N
 {
     auto page = this->page(page_id);
     if (!page.has_value()) {
-        async_did_fail_navigation_population(page_id, population.navigable_id, population.navigation_id.release_value());
+        async_did_fail_navigation_population(page_id, population.navigable_id, population.navigation_id.release_value(), Web::HTML::ResponseBodyAdopted::No);
         return;
     }
 

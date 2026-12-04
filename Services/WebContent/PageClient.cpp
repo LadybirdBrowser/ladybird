@@ -392,6 +392,29 @@ void PageClient::report_violation_of_environment(Web::HTML::EnvironmentId const&
     Web::ContentSecurityPolicy::report_a_violation_found_in_another_process(*settings, policy_index, directive, move(resource));
 }
 
+void PageClient::check_navigation_response(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, Optional<Utf16String> navigation_id, u64 request_id)
+{
+    auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr());
+    auto discarded = GC::create_function(heap(), GC::captures(*this, request_id), [](auto& self, auto& request_id) {
+        self.client().async_did_check_navigation_response(self.m_id, request_id, false);
+    });
+    if (!navigable || !navigable->active_document() || navigable->active_document()->id() != document_id || !navigable->active_window()) {
+        discarded->function()();
+        return;
+    }
+
+    // 5. Queue a global task on the navigation and traversal task source, given navigable's active window.
+    Web::HTML::queue_global_task(Web::HTML::Task::Source::NavigationAndTraversal, Web::HTML::relevant_global_object(*navigable->active_window()),
+        GC::create_function<void()>(heap(), GC::captures(*this, GC::Ref { *navigable }, document_id, move(navigation_id), request_id), [](auto& self, auto& navigable, auto& document_id, auto& navigation_id, auto& request_id) {
+            auto displayed = navigable->active_document();
+            auto ongoing = navigable->ongoing_navigation();
+            auto is_expected_navigation = navigation_id.has_value() ? ongoing == *navigation_id : ongoing.template has<Empty>();
+            auto is_ongoing = displayed && displayed->id() == document_id && !navigable->has_been_destroyed() && is_expected_navigation;
+            self.client().async_did_check_navigation_response(self.m_id, request_id, is_ongoing);
+        }),
+        Web::HTML::Task::Priority::Normal, discarded);
+}
+
 void PageClient::take_text_directive_user_activation(Web::HTML::CrossProcessId navigable_id, u64 request_id)
 {
     auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr());
@@ -413,16 +436,16 @@ void PageClient::changing_navigable_history_job_reached_population(Web::HTML::Cr
     client().async_changing_navigable_history_job_reached_population(m_id, operation_id, navigable_id, move(active_document_source_snapshot_params));
 }
 
-void PageClient::navigation_population_failed(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
+void PageClient::navigation_population_failed(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id, Web::HTML::ResponseBodyAdopted response_body_adopted)
 {
-    client().async_did_fail_navigation_population(m_id, navigable_id, navigation_id);
+    client().async_did_fail_navigation_population(m_id, navigable_id, navigation_id, response_body_adopted);
 }
 
 void PageClient::populate_navigation(Web::HTML::NavigationPopulation population)
 {
     auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(population.navigable_id).ptr());
     if (!navigable) {
-        navigation_population_failed(population.navigable_id, population.navigation_id.value());
+        navigation_population_failed(population.navigable_id, population.navigation_id.value(), Web::HTML::ResponseBodyAdopted::No);
         return;
     }
     navigable->continue_navigation_at_population(move(population));
@@ -470,7 +493,7 @@ void PageClient::navigate_to_a_javascript_url(Web::HTML::CrossProcessId navigabl
 {
     auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr());
     if (!navigable) {
-        navigation_population_failed(navigable_id, navigation_id);
+        navigation_population_failed(navigable_id, navigation_id, Web::HTML::ResponseBodyAdopted::No);
         return;
     }
     navigable->navigate_to_a_javascript_url_from_ui_process(url, history_handling, initiator_origin, source_snapshot_params, user_involvement, csp_navigation_type, move(navigation_id));
@@ -480,7 +503,7 @@ void PageClient::run_navigation_unload_check(Web::HTML::CrossProcessId navigable
 {
     auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr());
     if (!navigable) {
-        client().async_did_fail_navigation_population(m_id, navigable_id, navigation_id);
+        client().async_did_fail_navigation_population(m_id, navigable_id, navigation_id, Web::HTML::ResponseBodyAdopted::No);
         return;
     }
 
@@ -488,7 +511,7 @@ void PageClient::run_navigation_unload_check(Web::HTML::CrossProcessId navigable
         // The UI process retained the pending entry at admission; a passed check only needs the signal.
         if (!should_continue) {
             navigable->cancel_navigation_parked_for_population(navigation_id);
-            self.client().async_did_fail_navigation_population(self.m_id, navigable_id, navigation_id);
+            self.client().async_did_fail_navigation_population(self.m_id, navigable_id, navigation_id, Web::HTML::ResponseBodyAdopted::No);
             return;
         }
         self.client().async_did_complete_navigation_unload_check(self.m_id, navigable_id, navigation_id);

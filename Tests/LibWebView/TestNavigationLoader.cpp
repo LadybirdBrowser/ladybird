@@ -35,12 +35,16 @@ static WebView::NavigationParams navigation_params_for(URL::URL const& url, u16 
     return params;
 }
 
-static Web::HTML::NavigationPopulation populate_document(WebView::NavigationLoader& loader, WebView::CanonicalNavigable& navigable)
+static Web::HTML::NavigationDocumentContent html_document()
 {
-    auto const* params = loader.document_navigation_params();
-    VERIFY(params);
-    auto [document, initialization] = navigable.create_and_initialize_a_document(*params, { 1, 4 });
-    loader.set_document(*document, move(initialization));
+    return Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string };
+}
+
+static Web::HTML::NavigationPopulation populate_document(WebView::NavigationLoader& loader, WebView::CanonicalNavigable& navigable, Web::HTML::NavigationDocumentContent content = html_document(), WebView::NavigationLoader::IsNavigationFailure is_navigation_failure = WebView::NavigationLoader::IsNavigationFailure::No)
+{
+    auto const& params = loader.choose_the_document(move(content), is_navigation_failure).navigation_params;
+    auto [document, initialization] = navigable.create_and_initialize_a_document(params, { 1, 4 });
+    loader.did_place_document(*document, move(initialization));
     auto population = loader.take_population();
     VERIFY(population.document.has_value());
     EXPECT_EQ(population.document->initialization.document_id, document->id());
@@ -51,13 +55,13 @@ static Web::HTML::NavigationPopulation populate_document(WebView::NavigationLoad
     return population;
 }
 
-static Web::HTML::NavigationPopulation populate_document(WebView::NavigationLoader& loader, NonnullRefPtr<WebView::CanonicalDocument> initial_document = WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({ 1, 1 }).document)
+static Web::HTML::NavigationPopulation populate_document(WebView::NavigationLoader& loader, Web::HTML::NavigationDocumentContent content = html_document(), NonnullRefPtr<WebView::CanonicalDocument> initial_document = WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({ 1, 1 }).document)
 {
     auto initial_entry = WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({ 1, 2 }, initial_document));
     WebView::CanonicalTraversable traversable { { 1, 3 }, initial_entry };
     traversable.set_active_session_history_entry(initial_entry);
 
-    return populate_document(loader, traversable);
+    return populate_document(loader, traversable, move(content));
 }
 
 TEST_CASE(a_response_without_urls_has_no_response_url)
@@ -82,7 +86,6 @@ TEST_CASE(response_document_uses_last_response_url_after_redirects)
         .redirected_url = {},
         .classic_history_api_state = {},
         .replacement_document_state = {},
-        .response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string },
     };
     loader->did_finish_navigation_params_creation(move(population_result), {});
 
@@ -106,7 +109,6 @@ TEST_CASE(response_document_keeps_the_opaque_origin_its_navigation_params_were_c
         .redirected_url = {},
         .classic_history_api_state = {},
         .replacement_document_state = {},
-        .response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string },
     };
     loader->did_finish_navigation_params_creation(move(population_result), {});
 
@@ -141,11 +143,10 @@ TEST_CASE(document_initialization_carries_the_reused_window_and_request_values)
                                                       .redirected_url = {},
                                                       .classic_history_api_state = {},
                                                       .replacement_document_state = {},
-                                                      .response_handling = NavigationResponseLoadsADocument { DocumentLoadingAlgorithm::HTML, "text/html"_string },
                                                   },
         {});
 
-    auto population = populate_document(*loader, initial_document);
+    auto population = populate_document(*loader, html_document(), initial_document);
     auto const& initialization = population.document->initialization;
     EXPECT_EQ(initialization.reused_window_document_id, Optional<CrossProcessId> { initial_document->id() });
     EXPECT_EQ(initialization.environment_id, initial_document->relevant_global_object().relevant_settings_object().id());
@@ -183,7 +184,6 @@ TEST_CASE(origin_agent_cluster_uses_the_reserved_environments_secure_context_fla
                                                           .redirected_url = {},
                                                           .classic_history_api_state = {},
                                                           .replacement_document_state = {},
-                                                          .response_handling = NavigationResponseLoadsADocument { DocumentLoadingAlgorithm::HTML, "text/html"_string },
                                                       },
             {});
 
@@ -214,18 +214,13 @@ TEST_CASE(a_pdf_viewer_uses_its_own_origin_and_policy_for_placement)
                                                       .redirected_url = {},
                                                       .classic_history_api_state = {},
                                                       .replacement_document_state = {},
-                                                      .response_handling = NavigationResponseLoadsADocument { DocumentLoadingAlgorithm::PDF, "application/pdf"_string },
                                                   },
         {});
 
-    auto const* inline_params = loader->document_navigation_params();
-    VERIFY(inline_params);
-    EXPECT(inline_params->origin.is_opaque());
-    EXPECT_EQ(inline_params->policy_container->embedder_policy.value, EmbedderPolicyValue::UnsafeNone);
-
-    auto population = populate_document(*loader);
+    auto population = populate_document(*loader, NavigationResponseLoadsADocument { DocumentLoadingAlgorithm::PDF, "application/pdf"_string });
     auto const& viewer = *population.document;
-    EXPECT(viewer.initialization.origin.is_same_origin(inline_params->origin));
+    EXPECT(viewer.initialization.origin.is_opaque());
+    EXPECT_EQ(viewer.policy_container.embedder_policy.value, EmbedderPolicyValue::UnsafeNone);
     EXPECT_EQ(viewer.initialization.creation_url, url);
     EXPECT_EQ(viewer.initialization.sandboxing_flags, SandboxingFlagSet::SandboxedDownloads);
     EXPECT_EQ(viewer.initialization.opener_policy.value, OpenerPolicyValue::UnsafeNone);
@@ -252,11 +247,10 @@ TEST_CASE(an_empty_http_error_is_placed_as_an_opaque_about_error_document)
                                                       .redirected_url = {},
                                                       .classic_history_api_state = {},
                                                       .replacement_document_state = {},
-                                                      .response_handling = NavigationResponseCreatesAnHTTPErrorPage {},
                                                   },
         {});
 
-    auto population = populate_document(*loader);
+    auto population = populate_document(*loader, NavigationErrorPage { .failed_url = url, .message = "HTTP error: 404 Not Found"_utf16 });
     auto const& error_document = *population.document;
     EXPECT_EQ(population.navigation_id, Optional<Utf16String> { "navigation"_utf16 });
     EXPECT_EQ(error_document.navigation_id, Optional<Utf16String> { "navigation"_utf16 });
@@ -267,8 +261,36 @@ TEST_CASE(an_empty_http_error_is_placed_as_an_opaque_about_error_document)
     VERIFY(error_document.content.has<NavigationErrorPage>());
     auto const& error = error_document.content.get<NavigationErrorPage>();
     EXPECT_EQ(error.failed_url, url);
-    EXPECT(!error.report_navigation_failed);
-    EXPECT_EQ(population.history_entry.url, url);
+    EXPECT_EQ(loader->request().history_entry.url, url);
+}
+
+TEST_CASE(a_handoff_refused_before_adopting_the_response_body_leaves_the_response_end_to_the_loader)
+{
+    using namespace Web::HTML;
+    auto url = URL::Parser::basic_parse("https://example.com/"sv).release_value();
+    for (auto refused : { false, true }) {
+        NavigationPopulationRequest request {};
+        request.history_entry.url = url;
+        request.navigation_id = "navigation"_utf16;
+        auto loader = WebView::NavigationLoader::create(move(request));
+        auto params = navigation_params_for(url);
+        params.webdriver_bidi_network_response = JsonObject {};
+        loader->did_finish_navigation_params_creation({
+                                                          .navigation_params = move(params),
+                                                          .redirected_url = {},
+                                                          .classic_history_api_state = {},
+                                                          .replacement_document_state = {},
+                                                      },
+            "context"_string);
+
+        (void)populate_document(*loader);
+        if (refused)
+            loader->did_refuse_handoff_before_adopting_response_body();
+        auto end = loader->take_webdriver_bidi_response_end();
+        EXPECT_EQ(end.has_value(), refused);
+        if (end.has_value())
+            EXPECT_EQ(end->context, "context"sv);
+    }
 }
 
 TEST_CASE(a_policy_blocked_response_saves_the_request_referrer_and_keeps_the_history_origin)
@@ -306,10 +328,10 @@ TEST_CASE(a_policy_blocked_response_saves_the_request_referrer_and_keeps_the_his
                                                   },
         {});
 
-    loader->check_whether_the_response_creates_its_document(frame, [](auto const&, auto const&, auto const&) { });
-    VERIFY(loader->response_creates_navigation_error_document());
+    auto blocked = loader->check_whether_the_response_creates_its_document(frame, [](auto const&, auto const&, auto const&) { });
+    VERIFY(blocked.has_value());
     EXPECT(loader->result().navigation_params.has<WebView::NavigationParams>());
-    auto population = populate_document(*loader, frame);
+    auto population = populate_document(*loader, frame, blocked.release_value(), WebView::NavigationLoader::IsNavigationFailure::Yes);
     EXPECT(population.document->content.has<NavigationErrorPage>());
     EXPECT(!population.document->navigation_id.has_value());
     EXPECT_EQ(population.navigation_id, Optional<Utf16String> { "navigation"_utf16 });
@@ -339,7 +361,6 @@ TEST_CASE(a_no_content_response_keeps_the_entry_and_has_no_document)
                                                       },
             {});
 
-        EXPECT(!loader->document_navigation_params());
         auto population = loader->take_population();
         EXPECT(!population.document.has_value());
         EXPECT(!population.history_entry.document_state.ever_populated);

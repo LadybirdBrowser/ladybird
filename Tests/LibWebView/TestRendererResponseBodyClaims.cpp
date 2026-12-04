@@ -160,7 +160,6 @@ WebView::NavigationPopulationResult result_with_response_body_of(int request_ser
         .redirected_url = {},
         .classic_history_api_state = {},
         .replacement_document_state = {},
-        .response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string },
     };
 }
 
@@ -292,11 +291,19 @@ public:
         m_loader->let_host_adopt_response_body(host_view.page(), [&](bool designated) { may_adopt = designated; });
         Core::EventLoop::current().spin_until([&] { return may_adopt.has_value(); });
         VERIFY(*may_adopt);
-        auto const* params = m_loader->document_navigation_params();
-        VERIFY(params);
-        auto initialized = host_view.traversable().create_and_initialize_a_document(*params, {});
-        m_loader->set_document(*initialized.document, move(initialized.initialization));
+        if (!m_placed_document)
+            place_document(host_view);
         (void)m_loader->take_population();
+    }
+
+    void place_document(WebView::HeadlessWebView& view, Function<void(WebView::NavigationParams&)> adjust_params = {})
+    {
+        auto params = m_loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No).navigation_params;
+        if (adjust_params)
+            adjust_params(params);
+        auto initialized = view.traversable().create_and_initialize_a_document(params, {});
+        m_loader->did_place_document(*initialized.document, move(initialized.initialization));
+        m_placed_document = true;
     }
 
 private:
@@ -307,6 +314,7 @@ private:
     RefPtr<Requests::Request> m_fetch;
     Optional<Requests::Request::TeardownReason> m_fetch_teardown;
     bool m_received_response_headers { false };
+    bool m_placed_document { false };
 };
 
 // A client's adoption of a leased response, in the way the process hosting a document adopts its response body.
@@ -387,15 +395,12 @@ TEST_CASE(host_without_a_client_of_the_site_adopts_response_body_through_its_cli
 
     TestPopulation population { *host_view, server.unique_url() };
     population.fetch_response_through(*fetching_client);
-    auto const* params = population.loader().document_navigation_params();
-    VERIFY(params);
-    auto destination_params = *params;
-    destination_params.origin = document.origin();
-    auto response = Web::Fetch::Infrastructure::Response::create();
-    response->set_url_list({ document.creation_url() });
-    destination_params.response = move(response);
-    auto initialized = source_view->traversable().create_and_initialize_a_document(destination_params, {});
-    population.loader().set_document(*initialized.document, move(initialized.initialization));
+    population.place_document(*source_view, [&](WebView::NavigationParams& params) {
+        params.origin = document.origin();
+        auto response = Web::Fetch::Infrastructure::Response::create();
+        response->set_url_list({ document.creation_url() });
+        params.response = move(response);
+    });
     population.move_response_body_to(*host_view);
 
     population.hand_response_body_to(*host_view);
@@ -415,12 +420,10 @@ TEST_CASE(document_is_placed_with_the_headers_of_the_fetched_response)
     EXPECT(population.try_fetch_response_through(*fetching_client, {}, [](WebView::NavigationPopulationResult& result) {
         auto& response = result.navigation_params.get<WebView::NavigationParams>().response;
         response->header_list()->append({ "Origin-Agent-Cluster"sv, "?1"sv });
-        result.response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string };
     }));
 
-    auto const* params = population.loader().document_navigation_params();
-    VERIFY(params);
-    auto document = view->traversable().create_and_initialize_a_document(*params, {});
+    auto const& params = population.loader().choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No).navigation_params;
+    auto document = view->traversable().create_and_initialize_a_document(params, {});
     EXPECT(document.initialization.agent_cluster_is_origin_keyed);
 }
 

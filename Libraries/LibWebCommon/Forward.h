@@ -87,6 +87,7 @@ struct PostedBroadcastChannelMessage;
 struct PostedMessageDescriptor;
 struct PreparedNavigationDescriptor;
 struct ReplicatedContainerState;
+enum class ResponseBodyAdopted : bool;
 enum class SandboxingFlagSet : u32;
 class SelectedFile;
 struct SerializedPolicyContainer;

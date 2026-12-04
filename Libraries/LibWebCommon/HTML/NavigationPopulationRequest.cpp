@@ -203,8 +203,7 @@ template<>
 ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationErrorPage const& page)
 {
     TRY(encoder.encode(page.failed_url));
-    TRY(encoder.encode(page.message));
-    return encoder.encode(page.report_navigation_failed);
+    return encoder.encode(page.message);
 }
 
 template<>
@@ -213,7 +212,6 @@ ErrorOr<Web::HTML::NavigationErrorPage> decode(Decoder& decoder)
     return Web::HTML::NavigationErrorPage {
         .failed_url = TRY(decoder.decode<URL::URL>()),
         .message = TRY(decoder.decode<Utf16String>()),
-        .report_navigation_failed = TRY(decoder.decode<bool>()),
     };
 }
 

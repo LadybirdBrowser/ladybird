@@ -77,7 +77,6 @@ using NavigationResponseHandling = Variant<Empty, NavigationResponseLoadsADocume
 struct NavigationErrorPage {
     URL::URL failed_url;
     Utf16String message;
-    bool report_navigation_failed { false };
 };
 
 struct NavigationPDFViewer {
@@ -96,6 +95,12 @@ struct NavigationDocument {
     ReferrerPolicy::ReferrerPolicy iframe_element_referrer_policy;
     Optional<URL::URL> about_base_url;
     NavigationDocumentContent content;
+};
+
+// Whether a process that failed a population adopted its response body, which makes it report the response's end.
+enum class ResponseBodyAdopted : bool {
+    No,
+    Yes,
 };
 
 // The document and entry prepared by the UI process for the navigation and traversal task.

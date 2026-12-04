@@ -498,7 +498,26 @@ void expect_response_that_fails_before_its_type_is_known_downloads_nothing(Core:
     view->on_load_finish = nullptr;
 }
 
-void expect_navigation_away_while_the_type_is_unknown_downloads_nothing(Core::AnonymousBuffer const& theme)
+enum class NavigationEnd : u8 {
+    NavigationAway,
+    WindowStop,
+    DocumentOpen,
+};
+
+StringView describe(NavigationEnd end)
+{
+    switch (end) {
+    case NavigationEnd::NavigationAway:
+        return "navigated away from"sv;
+    case NavigationEnd::WindowStop:
+        return "stopped by window.stop()"sv;
+    case NavigationEnd::DocumentOpen:
+        return "stopped by document.open()"sv;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void expect_navigation_ended_while_the_type_is_unknown_downloads_nothing(Core::AnonymousBuffer const& theme, NavigationEnd end)
 {
     // The bytes that decide the response's type come after the first 5.
     TestHttpServer server { {}, make_body(16 * KiB), 5, AfterPause::HoldRest };
@@ -520,7 +539,17 @@ void expect_navigation_away_while_the_type_is_unknown_downloads_nothing(Core::An
     auto timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(200), [&] { waited = true; });
     timer->start();
     Core::EventLoop::current().spin_until([&] { return waited; });
-    load_page(*view, server.changing_url());
+    switch (end) {
+    case NavigationEnd::NavigationAway:
+        load_page(*view, server.changing_url());
+        break;
+    case NavigationEnd::WindowStop:
+        view->run_javascript("window.stop()"_string);
+        break;
+    case NavigationEnd::DocumentOpen:
+        view->run_javascript("document.open()"_string);
+        break;
+    }
 
     // Leave the time for the rest of the body to arrive.
     server.send_held_rest();
@@ -529,14 +558,14 @@ void expect_navigation_away_while_the_type_is_unknown_downloads_nothing(Core::An
     timer->start();
     Core::EventLoop::current().spin_until([&] { return waited; });
     if (crashed) {
-        warnln("FAIL: navigating away while a response's type was unknown crashed the page's process");
+        warnln("FAIL: a response {} while its type was unknown crashed the page's process", describe(end));
         VERIFY_NOT_REACHED();
     }
     if (recorder.has_started()) {
-        warnln("FAIL: a response navigated away from while its type was unknown was downloaded");
+        warnln("FAIL: a response {} while its type was unknown was downloaded", describe(end));
         VERIFY_NOT_REACHED();
     }
-    EXPECT_EQ(view->url(), server.changing_url());
+    EXPECT_EQ(view->url(), end == NavigationEnd::NavigationAway ? server.changing_url() : server.page_url());
     view->on_web_content_crashed = nullptr;
 }
 
@@ -601,7 +630,9 @@ TEST_CASE(navigation_downloads)
     expect_inline_filename_is_used_if_the_source_document_is_same_origin(theme);
     expect_navigation_renders_sniffed_html(theme);
     expect_response_that_fails_before_its_type_is_known_downloads_nothing(theme);
-    expect_navigation_away_while_the_type_is_unknown_downloads_nothing(theme);
+    expect_navigation_ended_while_the_type_is_unknown_downloads_nothing(theme, NavigationEnd::NavigationAway);
+    expect_navigation_ended_while_the_type_is_unknown_downloads_nothing(theme, NavigationEnd::WindowStop);
+    expect_navigation_ended_while_the_type_is_unknown_downloads_nothing(theme, NavigationEnd::DocumentOpen);
 
     outln("PASS: navigation responses download byte for byte");
 }
