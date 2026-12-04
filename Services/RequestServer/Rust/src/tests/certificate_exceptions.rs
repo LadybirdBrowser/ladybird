@@ -64,7 +64,7 @@ MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgCrzyL/sUk5v7lfIU
 jK3bfEkeHFQEZOai+87RG+MwneKhRANCAATvpWyAA57sPBM2A1cS2TOWJW+Pwc7m
 9ivpowSqVtgOa4mLFbfCZVVYy6A4EfwP8FERc/O+TuP2zJZUU2P1SzMu
 -----END PRIVATE KEY-----";
-const CA_CERTIFICATE: &str = "-----BEGIN CERTIFICATE-----
+pub(super) const CA_CERTIFICATE: &str = "-----BEGIN CERTIFICATE-----
 MIIBdDCCARmgAwIBAgIBATAKBggqhkjOPQQDAjAoMSYwJAYDVQQDDB1DZXJ0aWZp
 Y2F0ZSBFeGNlcHRpb24gVGVzdCBDQTAgFw0yMDAxMDEwMDAwMDBaGA8yMDUwMDEw
 MTAwMDAwMFowKDEmMCQGA1UEAwwdQ2VydGlmaWNhdGUgRXhjZXB0aW9uIFRlc3Qg
@@ -89,7 +89,7 @@ MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQglCB7+ZM1i/yF6sEH
 mNmxWC7HIAKz6//mUkuLtAYJhLyhRANCAATsh7hPz33nRhadhGK7/m3IjA9cQyRt
 f1KHi0l2z1T0VX+3e9/5y3AuA/5mUA5Xa+tAdSZDE0xe3+9CLLVXFEB4
 -----END PRIVATE KEY-----";
-const DEVICE_NAME_CERTIFICATE: &str = "-----BEGIN CERTIFICATE-----
+pub(super) const DEVICE_NAME_CERTIFICATE: &str = "-----BEGIN CERTIFICATE-----
 MIIBVjCB/aADAgECAgECMAoGCCqGSM49BAMCMCgxJjAkBgNVBAMMHUNlcnRpZmlj
 YXRlIEV4Y2VwdGlvbiBUZXN0IENBMCAXDTIwMDEwMTAwMDAwMFoYDzIwNTAwMTAx
 MDAwMDAwWjAWMRQwEgYDVQQDDAtkZXZpY2UudGVzdDBZMBMGByqGSM49AgEGCCqG
@@ -99,7 +99,7 @@ ZS50ZXN0MAwGA1UdEwEB/wQCMAAwCgYIKoZIzj0EAwIDSAAwRQIhAJLsK1rTUs3o
 zg5qBMBnPx2PR9W88Vvb1VIiJR3L7FHaAiBER0MVsgsJagepf7V27sQpU8gZPGKy
 SsZNJ2jsOiQ40g==
 -----END CERTIFICATE-----";
-const DEVICE_NAME_KEY: &str = "-----BEGIN PRIVATE KEY-----
+pub(super) const DEVICE_NAME_KEY: &str = "-----BEGIN PRIVATE KEY-----
 MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgTS9Xd7fs6qsAyqCu
 7g6UKt+UqB8/PmOuaFLEzDmDM/ihRANCAAQafBq+yZZpGFMiIPG5VSnQ3m6hNmn/
 zo4wFBYxb9WPDLMIvIA1t+iUVoQleMMT1oSdNNG+1lX7/RpEUzioaedj
@@ -224,7 +224,7 @@ fn options_trusting(trusted_ca: Option<&str>, directory: &TemporaryDirectory) ->
 }
 
 /// Runs the service with a fixture root as the only root that it trusts, and then `test`.
-fn run_test_trusting<Test: Future<Output = ()>>(trusted_ca: &str, test: impl FnOnce(TestService) -> Test) {
+pub(super) fn run_test_trusting<Test: Future<Output = ()>>(trusted_ca: &str, test: impl FnOnce(TestService) -> Test) {
     let directory = TemporaryDirectory::new("certificate-exceptions");
     run_test(options_trusting(Some(trusted_ca), &directory), test);
 }

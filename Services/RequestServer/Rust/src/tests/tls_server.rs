@@ -10,7 +10,7 @@
 
 use core::ffi::{c_int, c_long, c_uchar, c_uint, c_void};
 use std::ffi::CStr;
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -261,6 +261,8 @@ fn listen_on_unused_port() -> TcpListener {
 pub struct TlsServer {
     port: u16,
     is_stopping: Arc<AtomicBool>,
+    /// The connection that the server is serving, if it is serving one.
+    current_connection: Arc<Mutex<Option<TcpStream>>>,
     offered_cipher_suites: Arc<Mutex<Vec<String>>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -305,9 +307,11 @@ impl TlsServer {
         let listener = listen_on_unused_port();
         let port = listener.local_addr().expect("the address of the listener").port();
         let is_stopping = Arc::new(AtomicBool::new(false));
+        let current_connection = Arc::new(Mutex::new(None));
 
         let thread = {
             let is_stopping = is_stopping.clone();
+            let current_connection = current_connection.clone();
             // NB: The callback of the context reads the cipher suites through a pointer for as long as the thread runs.
             let offered_cipher_suites = offered_cipher_suites.clone();
             std::thread::spawn(move || {
@@ -322,6 +326,7 @@ impl TlsServer {
                     }
                     let _ = connection.set_read_timeout(Some(SOCKET_TIMEOUT));
                     let _ = connection.set_write_timeout(Some(SOCKET_TIMEOUT));
+                    *current_connection.lock().unwrap_or_else(PoisonError::into_inner) = connection.try_clone().ok();
 
                     // SAFETY: The connection is made and freed here, and its socket stays open meanwhile.
                     unsafe {
@@ -334,6 +339,7 @@ impl TlsServer {
                         }
                         SSL_free(ssl);
                     }
+                    current_connection.lock().unwrap_or_else(PoisonError::into_inner).take();
                 }
             })
         };
@@ -341,6 +347,7 @@ impl TlsServer {
         Self {
             port,
             is_stopping,
+            current_connection,
             offered_cipher_suites,
             thread: Some(thread),
         }
@@ -362,6 +369,10 @@ impl TlsServer {
 impl Drop for TlsServer {
     fn drop(&mut self) {
         self.is_stopping.store(true, Ordering::Relaxed);
+        // A client that is still connected has nobody left to speak for it.
+        if let Some(connection) = &*self.current_connection.lock().unwrap_or_else(PoisonError::into_inner) {
+            let _ = connection.shutdown(Shutdown::Both);
+        }
         // Wake up accept() with a connection of our own.
         let wake = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port));
         if let Some(thread) = self.thread.take() {
