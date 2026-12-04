@@ -46,6 +46,11 @@ else()
     target_link_libraries(requestserver_service INTERFACE SQLite::SQLite3)
 endif()
 
+if (APPLE)
+    # The system decides which certificates are trusted.
+    target_link_libraries(requestserver_service INTERFACE "-framework CoreFoundation" "-framework Security")
+endif()
+
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME requestserver_service
     ENVIRONMENT "PYTHON=${Python3_EXECUTABLE}")
 # The unit tests run the whole service, and so link what the executable does.
@@ -71,6 +76,8 @@ target_link_libraries(requestserverservice PRIVATE OpenSSL::Crypto OpenSSL::SSL)
 
 if (WIN32)
     ladybird_windows_bin(RequestServer CONSOLE)
+    # The crate takes the transport that the UI process hands over from LibIPC.
+    target_link_libraries(RequestServer PRIVATE LibIPC)
     # The certificates that the system trusts are read from its certificate stores.
     target_link_libraries(requestserverservice PRIVATE crypt32)
 endif()

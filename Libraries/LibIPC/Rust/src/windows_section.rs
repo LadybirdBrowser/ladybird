@@ -38,7 +38,8 @@ impl Drop for View {
     }
 }
 
-pub(crate) fn copy_payload_to_section(payload: &[u8]) -> io::Result<OwnedDescriptor> {
+/// Makes shared memory that holds a copy of the bytes.
+pub fn copy_payload_to_section(payload: &[u8]) -> io::Result<OwnedDescriptor> {
     let size = payload.len().max(1) as u64;
     let handle = unsafe {
         CreateFileMappingW(
@@ -61,7 +62,8 @@ pub(crate) fn copy_payload_to_section(payload: &[u8]) -> io::Result<OwnedDescrip
     Ok(section)
 }
 
-pub(crate) fn copy_payload_from_section(section: OwnedDescriptor, size: usize) -> io::Result<Vec<u8>> {
+/// Copies the first `size` bytes out of shared memory.
+pub fn copy_payload_from_section(section: OwnedDescriptor, size: usize) -> io::Result<Vec<u8>> {
     let view = View::map(&section, FILE_MAP_READ, size)?;
     let mut payload = Vec::new();
     payload

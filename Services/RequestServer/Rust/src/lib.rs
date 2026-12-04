@@ -17,44 +17,31 @@ mod rust_panic;
 
 pub mod ipc_types;
 
-#[cfg(unix)]
 mod aia;
-#[cfg(unix)]
 mod alternative_services;
-#[cfg(unix)]
 mod certificate_exceptions;
-#[cfg(unix)]
 mod client;
-#[cfg(unix)]
 mod curl;
-#[cfg(unix)]
 mod curl_sys;
-#[cfg(unix)]
 mod dns;
-#[cfg(unix)]
 mod network_usage;
-#[cfg(unix)]
 mod openssl_sys;
-#[cfg(unix)]
 mod request;
-#[cfg(unix)]
 mod resource_substitution;
-#[cfg(unix)]
 mod server;
-#[cfg(unix)]
+mod socket;
 mod stats_log;
 #[cfg(target_os = "macos")]
 mod system_trust_macos;
-#[cfg(unix)]
+#[cfg(windows)]
+mod system_trust_windows;
 mod tls;
 
-#[cfg(unix)]
 mod websocket;
 
 #[cfg(all(test, unix))]
 mod tests;
 
-#[cfg(unix)]
 mod entry {
     use core::ffi::c_void;
     use libhttp_rust::disk_cache::{DiskCache, Mode as DiskCacheMode};
@@ -69,7 +56,7 @@ mod entry {
 
     /// Takes over the connection to the UI process, which it hands over as an inherited socket that
     /// `SOCKET_TAKEOVER=ipc:<fd>` names.
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(all(unix, not(target_vendor = "apple")))]
     fn take_over_transport(_: &str) -> Result<Transport, String> {
         use std::os::fd::{FromRawFd, RawFd};
         use std::os::unix::net::UnixStream;
@@ -86,6 +73,25 @@ mod entry {
         // SAFETY: The UI process gave this process its end of a connected socket, which nothing else here owns.
         let socket = unsafe { UnixStream::from_raw_fd(fd) };
         Transport::new(socket.into()).map_err(|error| format!("could not start the transport: {error}"))
+    }
+
+    /// Takes over the connection to the UI process, which it hands over as an inherited pipe.
+    #[cfg(windows)]
+    fn take_over_transport(_: &str) -> Result<Transport, String> {
+        use libipc_rust::transport_windows::{DescriptorKind, OwnedDescriptor};
+
+        unsafe extern "C" {
+            fn ipc_windows_take_over_startup_descriptor(descriptor: *mut i32) -> bool;
+        }
+
+        let mut descriptor = -1;
+        // SAFETY: The call writes the descriptor that the UI process handed over to the place that it is given.
+        if !unsafe { ipc_windows_take_over_startup_descriptor(&raw mut descriptor) } {
+            return Err("the UI process handed this process no transport".to_owned());
+        }
+        // SAFETY: The UI process gave this process its end of a pipe, which nothing else here owns.
+        let descriptor = unsafe { OwnedDescriptor::from_raw(descriptor, DescriptorKind::OverlappedHandle) };
+        Transport::new(descriptor).map_err(|error| format!("could not start the transport: {error}"))
     }
 
     /// Takes over the connection to the UI process, which hands it over through the Mach bootstrap server that it

@@ -23,7 +23,18 @@ libwebsocket_rust = { path = "../../../Libraries/LibWebSocket/Rust" }
 liburl_rust = { path = "../../../Libraries/LibURL/Rust" }
 rustc-demangle = "0.1"
 serde_json = "1"
+socket2 = "0.6"
 tokio = { version = "1", features = ["macros", "net", "rt", "signal", "sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinSock",
+    "Win32_Security_Cryptography",
+    "Win32_System_Performance",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 # NB: The service leaves linking OpenSSL to the executable that it is linked into, and its unit tests are no such

@@ -248,8 +248,19 @@ unsafe extern "C" {
     pub fn X509_STORE_get0_objects(store: *const X509_STORE) -> *mut OPENSSL_STACK;
     pub fn X509_STORE_up_ref(store: *mut X509_STORE) -> c_int;
     pub fn X509_STORE_free(store: *mut X509_STORE);
-    pub fn SSL_CTX_get_cert_store(context: *const SSL_CTX) -> *mut X509_STORE;
     pub fn SSL_CTX_set_cert_store(context: *mut SSL_CTX, store: *mut X509_STORE);
+}
+
+// What only the system trust support of macOS and Windows uses.
+#[cfg(any(target_os = "macos", windows))]
+unsafe extern "C" {
+    pub fn SSL_CTX_get_cert_store(context: *const SSL_CTX) -> *mut X509_STORE;
+}
+
+// What only the Windows system trust support uses.
+#[cfg(windows)]
+unsafe extern "C" {
+    pub fn X509_STORE_add_cert(store: *mut X509_STORE, certificate: *mut X509) -> c_int;
 }
 
 // libssl

@@ -109,6 +109,19 @@ impl Decode for Core_AnonymousBuffer {
     }
 }
 
+/// A file as it goes to another process.
+pub fn file_to_send(file: std::fs::File) -> File {
+    #[cfg(unix)]
+    return File(file.into());
+    #[cfg(windows)]
+    {
+        use libipc_rust::transport_windows::{DescriptorKind, OwnedDescriptor};
+        use std::os::windows::io::IntoRawHandle;
+        // SAFETY: The file hands over what it owns, which is a handle.
+        File(unsafe { OwnedDescriptor::from_raw(file.into_raw_handle() as isize as i32, DescriptorKind::Handle) })
+    }
+}
+
 /// `IPC::TransportHandle`: one end of a connection, with what its last owner read off it without seeing the end of
 /// the message.
 #[cfg(all(unix, not(target_vendor = "apple")))]

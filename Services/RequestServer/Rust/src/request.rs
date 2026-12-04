@@ -10,8 +10,7 @@ use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ffi::CString;
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
-use std::os::unix::net::UnixStream;
+use std::io::Read;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
@@ -31,11 +30,10 @@ use libhttp_rust::http::normalize_header_value;
 use libhttp_rust::proxy::Proxy;
 use libhttp_rust::status::reason_phrase_for_code;
 use libhttp_rust::time::{Duration as HttpDuration, UnixDateTime as HttpTime};
-use libipc_rust::wire::{ByteString, Decoder, Encoder, File, Utf8String};
+use libipc_rust::wire::{ByteString, Decoder, Encoder, Utf8String};
 use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, HostKind};
 use tokio::io::Interest;
-use tokio::io::unix::AsyncFd;
 
 use crate::aia::{AiaCollector, explain_system_verifier_refusal};
 use crate::alternative_services::AlternativeService;
@@ -48,10 +46,11 @@ use crate::ipc_types::{
     AK_Duration, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_ParsedCookie, HTTP_Cookie_PartitionContext,
     HTTP_Cookie_SameSite, HTTP_Cookie_SameSiteContext, HTTP_HSTS_ParsedHSTSPolicy, HTTP_Header,
     HTTP_NetworkIsolationKey, RequestServer_CacheLevel, Requests_ALPNHttpVersion, Requests_CacheState,
-    Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL, UnixDateTime, request_client,
-    request_server_control_client,
+    Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL, UnixDateTime, file_to_send,
+    request_client, request_server_control_client,
 };
 use crate::server::{Server, Transfer};
+use crate::socket::{self, Socket, WatchedSocket};
 use crate::tls;
 
 const CONNECT_TIMEOUT_IN_SECONDS: c_long = 90;
@@ -70,7 +69,7 @@ const MAXIMUM_RESPONSE_HEADER_COUNT: usize = 1000;
 pub const MAXIMUM_RESPONSE_BODY_PREFIX_SIZE: usize = 1445;
 
 /// The size of the socket buffers that a response body goes to its client through.
-const BODY_SOCKET_BUFFER_SIZE: c_int = 512 * 1024;
+const BODY_SOCKET_BUFFER_SIZE: usize = 512 * 1024;
 
 /// How often a client is told how much of a request body has been sent, which is how often XHR fires its upload
 /// progress events.
@@ -170,9 +169,23 @@ impl CacheRequest for CacheHandle {
     }
 }
 
+#[cfg(unix)]
 fn page_size() -> u64 {
     // SAFETY: This only asks the system for a number.
     u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(4096)
+}
+
+#[cfg(windows)]
+fn page_size() -> u64 {
+    use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
+
+    // SAFETY: A zeroed description of the system is one to fill in, which is what the call does.
+    let system_info = unsafe {
+        let mut system_info: SYSTEM_INFO = std::mem::zeroed();
+        GetSystemInfo(&raw mut system_info);
+        system_info
+    };
+    u64::from(system_info.dwPageSize)
 }
 
 /// The partition of the disk cache that holds the responses to requests with a network isolation key.
@@ -224,7 +237,7 @@ impl ExportedRequestResult {
 /// The side of an exported response that stays behind, in the RequestServer that fetches it.
 struct Export {
     /// Where the outcome of the transfer goes, until it has been written.
-    status: Option<OwnedFd>,
+    status: Option<Socket>,
     /// Waits for the RequestServer that imported the response to go away.
     watcher: Option<tokio::task::JoinHandle<()>>,
 }
@@ -274,13 +287,11 @@ enum Received {
     Closed,
 }
 
-fn receive_without_blocking(socket: &impl AsRawFd, buffer: &mut [u8]) -> Received {
-    // SAFETY: This reads at most as many bytes as the buffer holds from a socket that the caller keeps open.
-    let received = unsafe { libc::recv(socket.as_raw_fd(), buffer.as_mut_ptr().cast(), buffer.len(), 0) };
-    match usize::try_from(received) {
+fn receive_without_blocking(mut socket: &Socket, buffer: &mut [u8]) -> Received {
+    match socket.read(buffer) {
         Ok(0) => Received::Closed,
         Ok(byte_count) => Received::Bytes(byte_count),
-        Err(_) if std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock => Received::WouldBlock,
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Received::WouldBlock,
         Err(_) => Received::Closed,
     }
 }
@@ -288,69 +299,45 @@ fn receive_without_blocking(socket: &impl AsRawFd, buffer: &mut [u8]) -> Receive
 /// Calls `on_readable` with the request each time the socket has something to read, for as long as it returns true.
 async fn watch_socket_for_request(
     request: Weak<RefCell<Request>>,
-    socket: OwnedFd,
-    on_readable: fn(&mut Request, &OwnedFd) -> bool,
+    socket: Socket,
+    on_readable: fn(&mut Request, &Socket) -> bool,
 ) {
-    // SAFETY: The task owns the descriptor that it registers.
-    let Ok(socket) = (unsafe { AsyncFd::register_with_interest(socket, Interest::READABLE) }) else {
+    let Ok(socket) = WatchedSocket::new(socket, Interest::READABLE) else {
         return;
     };
     loop {
-        let Ok(mut guard) = socket.ready(Interest::READABLE).await else {
+        let Ok(readiness) = socket.ready(Interest::READABLE).await else {
             return;
         };
         let Some(request) = request.upgrade() else {
             return;
         };
-        if !on_readable(&mut request.borrow_mut(), socket.get_ref()) {
+        if !on_readable(&mut request.borrow_mut(), &socket.socket()) {
             return;
         }
-        guard.clear_ready();
+        readiness.clear();
     }
 }
 
 struct RequestPipe {
-    reader: OwnedFd,
-    writer: OwnedFd,
+    reader: Socket,
+    writer: Socket,
 }
 
 impl RequestPipe {
     fn create() -> std::io::Result<Self> {
-        let (reader, writer) = UnixStream::pair()?;
-        reader.set_nonblocking(true)?;
-        writer.set_nonblocking(true)?;
-        let (reader, writer) = (OwnedFd::from(reader), OwnedFd::from(writer));
+        let (reader, writer) = socket::pair()?;
 
         // Increase socket buffer sizes from the OS default to allow larger writes/reads per syscall, significantly
         // improving throughput for large response bodies.
-        let buffer_size = BODY_SOCKET_BUFFER_SIZE;
-        for (socket, option) in [(&reader, libc::SO_RCVBUF), (&writer, libc::SO_SNDBUF)] {
-            // SAFETY: The option takes an int, which is what it is given.
-            unsafe {
-                libc::setsockopt(
-                    socket.as_raw_fd(),
-                    libc::SOL_SOCKET,
-                    option,
-                    (&raw const buffer_size).cast(),
-                    size_of::<c_int>() as libc::socklen_t,
-                );
-            }
-        }
+        let _ = reader.set_recv_buffer_size(BODY_SOCKET_BUFFER_SIZE);
+        let _ = writer.set_send_buffer_size(BODY_SOCKET_BUFFER_SIZE);
 
         Ok(Self { reader, writer })
     }
 
     fn write(&self, bytes: &[u8]) -> std::io::Result<usize> {
-        // SAFETY: This sends the bytes of the slice to a socket that the pipe owns.
-        let sent = unsafe {
-            libc::send(
-                self.writer.as_raw_fd(),
-                bytes.as_ptr().cast(),
-                bytes.len(),
-                libc::MSG_NOSIGNAL,
-            )
-        };
-        usize::try_from(sent).map_err(|_| std::io::Error::last_os_error())
+        self.writer.send(bytes)
     }
 }
 
@@ -899,7 +886,7 @@ impl Request {
                 network_error: None,
             });
             request.state = State::ReadImported;
-            request.handle_read_imported_state(exported.body.0, exported.status.0);
+            request.handle_read_imported_state(socket::from_file(exported.body), socket::from_file(exported.status));
         }
         request
     }
@@ -919,14 +906,9 @@ impl Request {
         };
 
         let status_sockets = RequestPipe::create().map_err(|_| "Failed to create the status sockets")?;
-        let body = pipe
-            .reader
-            .try_clone()
-            .map_err(|_| "Failed to duplicate the request pipe")?;
-        let watched_status = status_sockets
-            .reader
-            .try_clone()
-            .map_err(|_| "Failed to duplicate the status socket")?;
+        let body = socket::duplicate(&pipe.reader).map_err(|_| "Failed to duplicate the request pipe")?;
+        let watched_status =
+            socket::duplicate(&status_sockets.reader).map_err(|_| "Failed to duplicate the status socket")?;
 
         let watcher = tokio::task::spawn_local(watch_socket_for_request(
             self.this.clone(),
@@ -958,8 +940,8 @@ impl Request {
             reason_phrase: self.reason_phrase.clone().map(Utf8String::from),
             response_headers: to_wire_headers(&self.response_headers),
             may_rely_on_certificate_exception: self.may_rely_on_certificate_exception(),
-            body: File(body),
-            status: File(status_sockets.writer),
+            body: socket::into_file(body),
+            status: socket::into_file(status_sockets.writer),
         };
 
         self.release_transfer_lease();
@@ -985,15 +967,7 @@ impl Request {
             network_error: self.network_error,
         }
         .to_bytes();
-        // SAFETY: This sends the bytes of the result to a socket that the request owns.
-        unsafe {
-            libc::send(
-                status.as_raw_fd(),
-                result.as_ptr().cast(),
-                result.len(),
-                libc::MSG_NOSIGNAL,
-            )
-        };
+        let _ = status.send(&result);
 
         if let Some(export) = &mut self.export {
             export.close();
@@ -1001,7 +975,7 @@ impl Request {
     }
 
     /// The importing RequestServer closes its end of the status socket when it has no more use for the response.
-    fn importer_went_away(&mut self, status: &OwnedFd) -> bool {
+    fn importer_went_away(&mut self, status: &Socket) -> bool {
         let mut byte = [0];
         if !matches!(receive_without_blocking(status, &mut byte), Received::Closed) {
             return true;
@@ -1019,7 +993,7 @@ impl Request {
         false
     }
 
-    fn handle_read_imported_state(&mut self, body: OwnedFd, status: OwnedFd) {
+    fn handle_read_imported_state(&mut self, body: Socket, status: Socket) {
         if self.inform_client_request_started().is_err() {
             return;
         }
@@ -1044,11 +1018,7 @@ impl Request {
         self.transfer_headers_to_client_if_needed();
 
         for socket in [&body, &status] {
-            // SAFETY: This only changes the flags of a socket that the request owns.
-            unsafe {
-                let flags = libc::fcntl(socket.as_raw_fd(), libc::F_GETFL);
-                libc::fcntl(socket.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK);
-            }
+            let _ = socket.set_nonblocking(true);
         }
 
         let body_reader = tokio::task::spawn_local(watch_socket_for_request(
@@ -1067,7 +1037,7 @@ impl Request {
         }
     }
 
-    fn read_imported_body(&mut self, body: &OwnedFd) -> bool {
+    fn read_imported_body(&mut self, body: &Socket) -> bool {
         let mut buffer = vec![0; 64 * 1024];
         loop {
             let byte_count = match receive_without_blocking(body, &mut buffer) {
@@ -1100,7 +1070,7 @@ impl Request {
         }
     }
 
-    fn read_imported_status(&mut self, status: &OwnedFd) -> bool {
+    fn read_imported_status(&mut self, status: &Socket) -> bool {
         let Some(import) = &mut self.import else {
             return false;
         };
@@ -1332,7 +1302,7 @@ impl Request {
                 self.client
                     .post(request_client::messages::RequestCachedBodyFileAvailable {
                         request_id: self.request_id,
-                        fd: File(body_file.file.into()),
+                        fd: file_to_send(body_file.file),
                         offset: body_file.offset,
                         size: body_file.size,
                     });
@@ -1349,7 +1319,7 @@ impl Request {
             .expect("the request has a body file to send");
         self.client.post(request_client::messages::RequestBodyFileAvailable {
             request_id: self.request_id,
-            fd: File(body_file.file.try_clone()?.into()),
+            fd: file_to_send(body_file.file.try_clone()?),
             offset: body_file.offset,
             size: body_file.size,
         });
@@ -2151,7 +2121,7 @@ impl Request {
             return self.fail_with(Requests_NetworkError::CacheReadFailed);
         };
 
-        match cache_entry_reader.send_without_blocking(pipe.writer.as_fd()) {
+        match cache_entry_reader.send_without_blocking(socket::borrow(&pipe.writer)) {
             SendProgress::Complete { bytes_sent } => {
                 self.bytes_transferred_to_client = bytes_sent;
                 self.curl_result_code = Some(CURLE_OK);
@@ -2164,16 +2134,15 @@ impl Request {
             SendProgress::WouldBlock => {
                 // NB: The task waits on a descriptor of its own for the socket, which it keeps open for as long as it
                 //     waits.
-                let Ok(writer) = pipe.writer.try_clone() else {
+                let Ok(writer) = socket::duplicate(&pipe.writer) else {
                     return self.fail_with(Requests_NetworkError::CacheReadFailed);
                 };
                 let this = self.this.clone();
                 tokio::task::spawn_local(async move {
-                    // SAFETY: The task owns the descriptor that it registers.
-                    let Ok(writer) = (unsafe { AsyncFd::register_with_interest(writer, Interest::WRITABLE) }) else {
+                    let Ok(writer) = WatchedSocket::new(writer, Interest::WRITABLE) else {
                         return;
                     };
-                    if writer.writable().await.is_err() {
+                    if writer.ready(Interest::WRITABLE).await.is_err() {
                         return;
                     }
                     drop(writer);
@@ -2550,6 +2519,11 @@ impl Request {
             // SAFETY: The easy handle is alive, and the option takes a string, which libcurl copies.
             unsafe { curl_easy_setopt(self.easy, CURLOPT_CAINFO, certificate_path.as_ptr()) };
         }
+
+        // Without explicitly using the OS Native CA cert store on Windows, https requests timeout with
+        // CURLE_PEER_FAILED_VERIFICATION
+        #[cfg(windows)]
+        self.set_long_option(CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
 
         if !self.configure_certificate_verification() {
             return;
@@ -2950,11 +2924,7 @@ impl Request {
 
         // NB: Whatever could fail is done before the request changes hands.
         let body_reader = match &self.client_request_pipe {
-            Some(pipe) => Some(
-                pipe.reader
-                    .try_clone()
-                    .map_err(|_| "Failed to duplicate the request pipe")?,
-            ),
+            Some(pipe) => Some(socket::duplicate(&pipe.reader).map_err(|_| "Failed to duplicate the request pipe")?),
             None => None,
         };
 
@@ -2982,7 +2952,7 @@ impl Request {
         if let Some(body_reader) = body_reader {
             self.client.post(request_client::messages::RequestStarted {
                 request_id: self.request_id,
-                fd: File(body_reader),
+                fd: socket::into_file(body_reader),
             });
         }
 
@@ -3048,7 +3018,7 @@ impl Request {
             return Ok(());
         }
 
-        let pipe = RequestPipe::create().and_then(|pipe| Ok((pipe.reader.try_clone()?, pipe)));
+        let pipe = RequestPipe::create().and_then(|pipe| Ok((socket::duplicate(&pipe.reader)?, pipe)));
         let (reader, pipe) = match pipe {
             Ok(pipe) => pipe,
             Err(error) => {
@@ -3061,7 +3031,7 @@ impl Request {
         self.client_request_pipe = Some(pipe);
         self.client.post(request_client::messages::RequestStarted {
             request_id: self.request_id,
-            fd: File(reader),
+            fd: socket::into_file(reader),
         });
 
         self.informed_client_request_started = true;
@@ -3233,18 +3203,17 @@ impl Request {
         let Some(writer) = self
             .client_request_pipe
             .as_ref()
-            .and_then(|pipe| pipe.writer.try_clone().ok())
+            .and_then(|pipe| socket::duplicate(&pipe.writer).ok())
         else {
             return;
         };
 
         let this = self.this.clone();
         tokio::task::spawn_local(async move {
-            // SAFETY: The task owns the descriptor that it registers.
-            let Ok(writer) = (unsafe { AsyncFd::register_with_interest(writer, Interest::WRITABLE) }) else {
+            let Ok(writer) = WatchedSocket::new(writer, Interest::WRITABLE) else {
                 return;
             };
-            if writer.writable().await.is_err() {
+            if writer.ready(Interest::WRITABLE).await.is_err() {
                 return;
             }
             drop(writer);

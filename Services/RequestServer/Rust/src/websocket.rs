@@ -10,7 +10,6 @@
 use core::ffi::{c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::ffi::CString;
-use std::os::fd::{BorrowedFd, OwnedFd};
 use std::rc::{Rc, Weak};
 
 use libhttp_rust::header::Header;
@@ -19,7 +18,6 @@ use libipc_rust::wire::{ByteString, File};
 use liburl_rust::Url;
 use libwebsocket_rust::{CLOSING_HANDSHAKE_TIMEOUT, CloseStatusCode, ConnectionInfo, Event, Message, ReadyState};
 use tokio::io::Interest;
-use tokio::io::unix::AsyncFd;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
@@ -30,6 +28,7 @@ use crate::curl_sys::*;
 use crate::ipc_types::{Core_AnonymousBuffer, request_client};
 use crate::request::{port_or_default, url_without_credentials};
 use crate::server::{Server, Transfer};
+use crate::socket::{self, Socket, WatchedSocket};
 use crate::tls;
 
 const CONNECT_TIMEOUT_IN_SECONDS: c_long = 90;
@@ -87,6 +86,7 @@ fn join(values: &[Vec<u8>]) -> Vec<u8> {
 }
 
 /// Creates shared memory that holds the bytes, as a `Core::AnonymousBuffer` goes over IPC.
+#[cfg(unix)]
 fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> {
     use std::os::unix::fs::FileExt;
 
@@ -97,6 +97,26 @@ fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> 
     Ok(Core_AnonymousBuffer {
         shared_memory: Some((bytes.len() as u64, File(file.into()))),
     })
+}
+
+/// Creates shared memory that holds the bytes, as a `Core::AnonymousBuffer` goes over IPC.
+#[cfg(windows)]
+fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> {
+    Ok(Core_AnonymousBuffer {
+        shared_memory: Some((bytes.len() as u64, File(libipc_rust::copy_payload_to_section(bytes)?))),
+    })
+}
+
+/// Copies the first `size` bytes out of shared memory that a client sent.
+pub fn copy_from_shared_memory(file: File, size: usize) -> std::io::Result<Vec<u8>> {
+    #[cfg(unix)]
+    {
+        let mut data = vec![0; size];
+        std::os::unix::fs::FileExt::read_exact_at(&std::fs::File::from(file.0), &mut data, 0)?;
+        Ok(data)
+    }
+    #[cfg(windows)]
+    libipc_rust::copy_payload_from_section(file.0, size)
 }
 
 impl WebSocket {
@@ -293,7 +313,7 @@ impl WebSocket {
     }
 
     /// The socket of the connection, if the server answered the opening handshake as it must.
-    fn upgraded_socket(&self) -> Option<OwnedFd> {
+    fn upgraded_socket(&self) -> Option<Socket> {
         let easy = self.easy.get();
 
         // NB: curl can finish the transfer successfully when the server closes the connection without sending a
@@ -313,13 +333,13 @@ impl WebSocket {
         {
             return None;
         }
-        // NB: The task that reads and writes the connection waits on a descriptor of its own for the socket.
+        // NB: The task that reads and writes the connection waits on a socket of its own for the connection.
         // SAFETY: libcurl has the socket open for as long as the easy handle is connected.
-        unsafe { BorrowedFd::borrow_raw(socket) }.try_clone_to_owned().ok()
+        unsafe { socket::duplicate_raw(socket) }.ok()
     }
 
     /// Reads what arrives on the connection, and writes what libcurl did not take at once.
-    async fn run(this: Weak<WebSocket>, socket: OwnedFd) {
+    async fn run(this: Weak<WebSocket>, socket: Socket) {
         let fail = || {
             if let Some(this) = this.upgrade() {
                 this.protocol.borrow_mut().transport_failed();
@@ -327,9 +347,7 @@ impl WebSocket {
             }
         };
 
-        // SAFETY: The task owns the descriptor that it registers.
-        let Ok(socket) = (unsafe { AsyncFd::register_with_interest(socket, Interest::READABLE | Interest::WRITABLE) })
-        else {
+        let Ok(socket) = WatchedSocket::new(socket, Interest::READABLE | Interest::WRITABLE) else {
             return fail();
         };
 
@@ -350,12 +368,12 @@ impl WebSocket {
             drop(websocket);
 
             tokio::select! {
-                guard = socket.ready(interest) => {
-                    let Ok(mut guard) = guard else {
+                readiness = socket.ready(interest) => {
+                    let Ok(readiness) = readiness else {
                         return fail();
                     };
-                    let is_broken = guard.ready().is_error();
-                    guard.clear_ready();
+                    let is_broken = readiness.ready().is_error();
+                    readiness.clear();
                     let Some(websocket) = this.upgrade() else {
                         return;
                     };
