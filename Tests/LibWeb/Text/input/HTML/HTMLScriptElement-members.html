@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const policy = trustedTypes.createPolicy("default", {
+            createScript(input, type, sink) {
+                println(`createScript(${JSON.stringify(input)}, ${type}, ${sink})`);
+                if (input === "reject")
+                    return null;
+                if (input === "throw")
+                    throw new Error("thrown by the policy");
+                return `/*checked*/${input}`;
+            },
+            createScriptURL(input, type, sink) {
+                println(`createScriptURL(${JSON.stringify(input)}, ${type}, ${sink})`);
+                if (input === "reject")
+                    return undefined;
+                return `${input}?checked`;
+            },
+        });
+        const own = trustedTypes.createPolicy("own", {
+            createHTML: input => input,
+            createScript: input => input,
+            createScriptURL: input => input,
+        });
+
+        const script = document.createElement("script");
+        script.type = "text/plain";
+
+        println(`async initially: ${script.async}`);
+        script.async = false;
+        println(`async after false: ${script.async} ${script.hasAttribute("async")}`);
+        script.async = true;
+        println(`async after true: ${script.async} ${JSON.stringify(script.getAttribute("async"))}`);
+        script.removeAttribute("async");
+        println(`async after removing the attribute: ${script.async}`);
+        const parsed = new DOMParser().parseFromString(own.createHTML("<script>1<\/script>"), "text/html").querySelector("script");
+        println(`async of a parsed script: ${parsed.async}`);
+
+        println(`blocking: ${script.blocking === script.blocking} ${script.blocking.length}`);
+        script.blocking = "render";
+        println(`blocking after setting: ${script.getAttribute("blocking")} ${script.blocking.contains("render")}`);
+
+        for (const [name, value] of [["text", "a"], ["textContent", "b"], ["innerText", "c"], ["text", "reject"], ["textContent", "throw"], ["innerText", own.createScript("d")], ["textContent", null], ["text", 42]]) {
+            try {
+                script[name] = value;
+                println(`${name} = ${JSON.stringify(String(value))}: text ${JSON.stringify(script.text)}, textContent ${JSON.stringify(script.textContent)}, innerText ${JSON.stringify(script.innerText)}, children ${script.childNodes.length}`);
+            } catch (e) {
+                println(`${name} = ${JSON.stringify(String(value))}: ${e.constructor.name}: ${e.message}`);
+            }
+        }
+
+        script.appendChild(document.createElement("b")).textContent = "nested";
+        script.appendChild(document.createTextNode("tail"));
+        println(`with an element child: text ${JSON.stringify(script.text)}, textContent ${JSON.stringify(script.textContent)}`);
+
+        println(`src initially: ${JSON.stringify(script.src)}`);
+        for (const value of ["relative.js", "reject", own.createScriptURL("https://example.com/own.js"), "http://[bad"]) {
+            try {
+                script.src = value;
+                println(`src = ${JSON.stringify(String(value))}: ${JSON.stringify(script.src.replace(document.baseURI.replace(/[^/]*$/, ""), "<base>/"))} attribute ${JSON.stringify(script.getAttribute("src"))}`);
+            } catch (e) {
+                println(`src = ${JSON.stringify(String(value))}: ${e.constructor.name}: ${e.message}`);
+            }
+        }
+
+        println(`supports: ${HTMLScriptElement.supports("classic")} ${HTMLScriptElement.supports("module")} ${HTMLScriptElement.supports("importmap")} ${HTMLScriptElement.supports("speculationrules")} ${HTMLScriptElement.supports("text/javascript")}`);
+
+        try {
+            Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, "async").get.call(document.createElement("div"));
+        } catch (e) {
+            println(`wrong this: ${e.constructor.name}`);
+        }
+    });
+</script>
