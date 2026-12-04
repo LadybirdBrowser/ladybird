@@ -5310,11 +5310,12 @@ bool Document::has_focus_for_bindings() const
 // https://html.spec.whatwg.org/multipage/interaction.html#has-focus-steps
 bool Document::has_focus() const
 {
+    // 1. If target's node navigable is null, then return false.
     auto navigable = this->navigable();
     if (!navigable)
         return false;
 
-    // 1. If target's node navigable's top-level traversable does not have system focus, then return false.
+    // 2. If target's node navigable's top-level traversable does not have system focus, then return false.
     if (!page().client().has_focus())
         return false;
 
@@ -5331,20 +5332,20 @@ bool Document::has_focus() const
         return focused_navigable && navigable->is_ancestor_of(*focused_navigable);
     };
 
-    // 2. Let candidate be target's node navigable's top-level traversable's active document.
+    // 3. Let candidate be target's node navigable's top-level traversable's active document.
     auto top_level_traversable = navigable->top_level_traversable();
     auto* local_top_level_traversable = as_if<HTML::LocalNavigable>(*top_level_traversable);
     if (!local_top_level_traversable)
         return walk_reaches_target_below(*top_level_traversable);
     auto candidate = local_top_level_traversable->active_document();
 
-    // 3. While true:
+    // 4. While true:
     while (candidate) {
-        // 3.1. If candidate is target, then return true.
+        // 4.1. If candidate is target, then return true.
         if (candidate.ptr() == this)
             return true;
 
-        // 3.2. If the focused area of candidate is a navigable container with a non-null content navigable,
+        // 4.2. If the focused area of candidate is a navigable container with a non-null content navigable,
         //      then set candidate to the active document of that navigable container's content navigable.
         auto focused_area = candidate->focused_area();
         if (auto* navigable_container = as_if<HTML::NavigableContainer>(focused_area.ptr())) {
@@ -5357,7 +5358,7 @@ bool Document::has_focus() const
             }
         }
 
-        // 3.3. Otherwise, return false.
+        // 4.3. Otherwise, return false.
         return false;
     }
 
