@@ -19,13 +19,6 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
 
-/// The VM whose heap the cell lives in.
-fn vm_of_cell<Class>(cell: &LentCppCell<Class>) -> &Vm {
-    // SAFETY: A lent cell is a cell of the heap of the VM, which creates the heap with itself as the context and
-    //         outlives every cell in it.
-    unsafe { &*libgc_api::capi::gc_cell_heap_context(core::ptr::from_ref(cell).cast()).cast::<Vm>() }
-}
-
 /// The wrapper of the cell, a Bindings::Wrappable, in the wrapper world of the realm of the call context.
 fn wrapper_of<Class>(cx: &CallContext, cell: &LentCppCell<Class>) -> Value {
     // SAFETY: The cells lent as elements and documents are live wrappables.
@@ -39,7 +32,7 @@ fn invoke_callback_reaction(
     callback: &LentCppCell<cpp_class::CallbackType>,
     arguments: impl FnOnce(&CallContext) -> ([Value; 4], usize),
 ) {
-    let vm = vm_of_cell(element);
+    let vm = element.vm();
     // SAFETY: The callback of a callback reaction is a live WebIDL::CallbackType of a callback function.
     let callback = unsafe { CallbackFunction::from_raw(NonNull::from(callback).as_ptr().cast::<c_void>()) };
     let realm: Gc<Realm> = callback.callback_realm();

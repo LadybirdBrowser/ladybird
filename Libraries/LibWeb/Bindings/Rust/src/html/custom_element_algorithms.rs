@@ -69,13 +69,6 @@ unsafe extern "C" {
     ) -> u8;
 }
 
-/// The VM whose heap the cell lives in.
-fn vm_of_cell<Class>(cell: &LentCppCell<Class>) -> &Vm {
-    // SAFETY: A lent cell is a cell of the heap of the VM, which creates the heap with itself as the context and
-    //         outlives every cell in it.
-    unsafe { &*libgc_api::capi::gc_cell_heap_context(core::ptr::from_ref(cell).cast()).cast::<Vm>() }
-}
-
 fn cell_ptr<Class>(cell: &LentCppCell<Class>) -> *mut c_void {
     NonNull::from(cell).as_ptr().cast()
 }
@@ -219,7 +212,7 @@ pub unsafe extern "C" fn web_html_upgrade_an_element_and_report(
     element: &LentCppCell<cpp_class::Element>,
     definition: *mut c_void,
 ) -> bool {
-    let vm = vm_of_cell(element);
+    let vm = element.vm();
     // SAFETY: Guaranteed by the caller.
     let definition_ref = unsafe { definition_from_abi(definition) };
     let Err(error) = upgrade_an_element(vm, element, definition, definition_ref) else {
@@ -245,7 +238,7 @@ pub unsafe extern "C" fn web_html_construct_autonomous_custom_element_and_report
     registry: *mut c_void,
     definition: *mut c_void,
 ) -> *mut c_void {
-    let vm = vm_of_cell(document);
+    let vm = document.vm();
     let document_ptr = cell_ptr(document);
     // SAFETY: Guaranteed by the caller.
     let definition = unsafe { definition_from_abi(definition) };

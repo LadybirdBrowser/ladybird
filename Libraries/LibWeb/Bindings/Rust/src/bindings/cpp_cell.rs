@@ -90,6 +90,15 @@ pub(crate) struct LentCppCell<Class> {
     _class: core::marker::PhantomData<Class>,
 }
 
+impl<Class> LentCppCell<Class> {
+    /// The VM whose heap the cell lives in.
+    pub(crate) fn vm(&self) -> &Vm {
+        // SAFETY: A lent cell is a cell of the heap of the VM, which creates the heap with itself as the context and
+        //         outlives every cell in it.
+        unsafe { &*libgc_api::capi::gc_cell_heap_context(core::ptr::from_ref(self).cast()).cast::<Vm>() }
+    }
+}
+
 impl CppCell {
     /// Keeps alive the cell that C++ lends, whatever its class.
     pub(crate) fn from_lent<Class>(cell: &LentCppCell<Class>) -> Self {

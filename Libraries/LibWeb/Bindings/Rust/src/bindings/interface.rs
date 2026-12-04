@@ -564,6 +564,13 @@ impl InterfaceCell {
         unsafe { cell.as_ref() }
     }
 
+    /// The VM whose heap the cell lives in.
+    pub(crate) fn vm(&self) -> &Vm {
+        // SAFETY: An InterfaceCell is a cell of the heap of the VM, which creates the heap with itself as the context
+        //         and outlives every cell in it.
+        unsafe { &*libgc_api::capi::gc_cell_heap_context(core::ptr::from_ref(self).cast()).cast::<Vm>() }
+    }
+
     /// The object of the interface whose cell this is.
     pub(crate) fn object<T: Interface>(&self) -> Ref<T> {
         self.object_if()
