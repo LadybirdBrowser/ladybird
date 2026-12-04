@@ -464,7 +464,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         ElementSteps::NONE
             .with_payload(&form::PAYLOAD)
             .with_attribute_change_steps(form::attribute_change_steps)
-            .with_insertion_steps(form::insertion_steps),
+            .with_insertion_steps(form::insertion_steps)
+            .with_removing_steps(form::removing_steps),
     ),
     (
         NodeClassId::HTMLFrameSetElement,
