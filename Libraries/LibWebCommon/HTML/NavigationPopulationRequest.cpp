@@ -170,7 +170,7 @@ ErrorOr<Web::HTML::NavigationStartRequest> decode(Decoder& decoder)
             .iframe_element_referrer_policy = TRY(decoder.decode<Web::ReferrerPolicy::ReferrerPolicy>()),
         },
         .csp_navigation_type = TRY(decoder.decode<Web::ContentSecurityPolicy::Directives::NavigationType>()),
-        .history_handling = TRY(decoder.decode<Web::Bindings::NavigationHistoryBehavior>()),
+        .history_handling = TRY(decoder.decode<Web::HTML::HistoryHandlingBehavior>()),
         .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
         .navigation_id = TRY(decoder.decode<Utf16String>()),
         .classic_history_api_state = TRY(decoder.decode<Web::HTML::StorageSerializationRecord>()),
@@ -267,11 +267,6 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationPopulation const& po
     TRY(encoder.encode(population.navigation_timing_type));
     TRY(encoder.encode(population.history_handling));
     TRY(encoder.encode(population.user_involvement));
-    TRY(encoder.encode(population.history_entry));
-    TRY(encoder.encode(population.was_redirected));
-    TRY(encoder.encode(population.replace_fragment_directive));
-    TRY(encoder.encode(population.update_classic_history_api_state));
-    TRY(encoder.encode(population.resource_cleared));
     return encoder.encode(population.document);
 }
 
@@ -282,13 +277,8 @@ ErrorOr<Web::HTML::NavigationPopulation> decode(Decoder& decoder)
         .navigable_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
         .navigation_id = TRY(decoder.decode<Optional<Utf16String>>()),
         .navigation_timing_type = TRY(decoder.decode<Web::Bindings::NavigationTimingType>()),
-        .history_handling = TRY(decoder.decode<Web::Bindings::NavigationHistoryBehavior>()),
+        .history_handling = TRY(decoder.decode<Web::HTML::HistoryHandlingBehavior>()),
         .user_involvement = TRY(decoder.decode<Web::HTML::UserNavigationInvolvement>()),
-        .history_entry = TRY(decoder.decode<Web::HTML::PendingSessionHistoryEntryDescriptor>()),
-        .was_redirected = TRY(decoder.decode<bool>()),
-        .replace_fragment_directive = TRY(decoder.decode<bool>()),
-        .update_classic_history_api_state = TRY(decoder.decode<bool>()),
-        .resource_cleared = TRY(decoder.decode<bool>()),
         .document = TRY(decoder.decode<Optional<Web::HTML::NavigationDocument>>()),
     };
 }

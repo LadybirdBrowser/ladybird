@@ -3351,10 +3351,14 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
         Application::the().allocate_ui_process_cross_process_id());
     population_request.target_snapshot_params.sandboxing_flags |= navigable->snapshot_target_snapshot_params().sandboxing_flags;
     ongoing_navigation->history_entry = MUST(CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_session_history_entry_descriptor(population_request.history_entry, 0)));
+    ongoing_navigation->history_change = CanonicalNavigation::HistoryChange {
+        .history_handling = population_request.history_handling,
+        .user_involvement = population_request.user_involvement,
+    };
     NonnullRefPtr loader = NavigationLoader::create(move(population_request));
     ongoing_navigation->state = CanonicalNavigation::Populating { loader };
     // NB: Starting the navigation refused a file: URL to a process that may not navigate to local files.
-    auto started = loader->attempt_to_populate_the_history_entrys_document(*ongoing_navigation->history_entry, *navigable, *this, source, AllowPOST::Yes, MayReadLocalFile::Yes, RedirectsUpdateEntry::Yes,
+    auto started = loader->attempt_to_populate_the_history_entrys_document(*ongoing_navigation->history_entry, *navigable, *this, source, AllowPOST::Yes, MayReadLocalFile::Yes,
         [weak_navigable = navigable->make_weak_ptr(), navigation_id, weak_loader = loader->make_weak_ptr()](RefPtr<WebContentPage> host) {
             if (!weak_navigable)
                 return;

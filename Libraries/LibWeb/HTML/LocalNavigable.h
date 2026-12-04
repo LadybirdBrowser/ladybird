@@ -71,7 +71,6 @@ struct DisplayListRecording;
 namespace Web::HTML {
 
 enum class ClockAnimations : u8;
-struct PopulateSessionHistoryEntryDocumentOutput;
 class DocumentToCreate;
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#navigable
@@ -210,7 +209,7 @@ public:
 
     // Steps 5 on of attempt to populate the history entry's document, for the navigation params the UI process created
     // for the request. Runs no completion steps if this process cannot take the navigation params.
-    ErrorOr<void> queue_navigation_and_traversal_task_for_session_history_entry_population(NavigationPopulation, GC::Ref<GC::Function<void(GC::Ptr<PopulateSessionHistoryEntryDocumentOutput>)>> completion_steps);
+    ErrorOr<GC::Ptr<DocumentToCreate>> prepare_navigation_population(NavigationPopulation);
 
     GC::Ptr<DocumentToCreate> evaluate_javascript_url(URL::URL const&, URL::Origin const& new_document_origin, Utf16String navigation_id);
 
@@ -815,30 +814,13 @@ private:
     GC::Ptr<Fetch::Infrastructure::ResponseView> m_response_to_load;
 };
 
-struct PopulateSessionHistoryEntryDocumentOutput final : public JS::Cell {
-    GC_CELL(PopulateSessionHistoryEntryDocumentOutput, JS::Cell);
-    GC_DECLARE_ALLOCATOR(PopulateSessionHistoryEntryDocumentOutput);
-
-public:
-    GC::Ptr<DocumentToCreate> document_to_create;
-
-    PendingSessionHistoryEntryDescriptor history_entry;
-    bool was_redirected { false };
-    bool replace_fragment_directive { false };
-    bool update_classic_history_api_state { false };
-    bool resource_cleared { false };
-
-    void apply_to(NonnullRefPtr<SessionHistoryEntry> entry);
-
-private:
-    virtual void visit_edges(Cell::Visitor&) override;
-};
+void apply_history_entry_updates(SessionHistoryEntry&, HistoryEntryUpdates const&);
 
 WEB_API GC::WeakHashSet<LocalNavigable>& all_local_navigables();
 WEB_API GC::Ptr<LocalNavigable> local_navigable_with_id(CrossProcessId);
 
 bool navigation_must_be_a_replace(URL::URL const& url, DOM::Document const& document);
-void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable>, HistoryHandlingBehavior, UserNavigationInvolvement, NonnullRefPtr<SessionHistoryEntry>, GC::Ptr<DocumentToCreate> pending_document, Utf16String navigation_id, bool is_javascript_url = false);
+void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable>, UserNavigationInvolvement, RefPtr<SessionHistoryEntry>, GC::Ptr<DocumentToCreate> pending_document, Utf16String navigation_id, bool is_javascript_url = false);
 
 WEB_API void check_if_unloading_is_canceled(Page&, Vector<GC::Root<LocalNavigable>> navigables_that_need_before_unload, GC::Ptr<LocalTraversableNavigable> owner, GC::Ptr<LocalTraversableNavigable> traversable, RefPtr<SessionHistoryEntry> target_entry, Optional<UserNavigationInvolvement> user_involvement_for_navigate_events, UnloadPromptShown, GC::Ref<GC::Function<void(CheckIfUnloadingIsCanceledResult, UnloadPromptShown)>> callback);
 void perform_url_and_history_update_steps(DOM::Document& document, URL::URL new_url, Optional<StorageSerializationRecord> = {}, HistoryHandlingBehavior history_handling = HistoryHandlingBehavior::Replace);

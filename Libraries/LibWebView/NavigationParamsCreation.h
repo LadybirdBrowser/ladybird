@@ -75,6 +75,7 @@ public:
     HTTP::Cookie::SameSiteContext same_site_context() const;
 
     // Stops creating the navigation params unless the completion steps have run. They do not run after it.
+    Web::HTML::PendingSessionHistoryEntryDescriptor take_history_entry() { return move(m_population_request.history_entry); }
     void cancel();
 
     // While the fetch waits for a response, a change of the navigable's ongoing navigation away from the request's
@@ -89,6 +90,7 @@ private:
     void create_navigation_params_from_a_srcdoc_resource();
     ErrorOr<void> create_navigation_params_by_fetching(RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context);
     void fetch_the_next_response();
+    void set_entry_url(URL::URL const&, bool replaces_fragment);
     void continue_after_response();
     bool should_the_request_be_blocked_by_content_security_policy();
     void report_violation_of_request(Web::ContentSecurityPolicy::RequestViolation const&);

@@ -35,12 +35,8 @@ struct NavigationParams {
 // The navigation params and changes to the pending entry, before selecting what the response creates.
 struct NavigationPopulationResult {
     Variant<Web::HTML::NavigationParamsNullOrError, NavigationParams, Web::HTML::NonFetchSchemeNavigationParams> navigation_params;
-    Optional<URL::URL> redirected_url;
-    bool redirect_replaced_fragment { false };
-    Optional<Web::HTML::StorageSerializationRecord> classic_history_api_state;
-    Optional<Web::HTML::SessionHistoryDocumentStateDescriptor> replacement_document_state;
-    bool resource_cleared { false };
-    Optional<HTTP::Cookie::SameSiteStatus> navigation_same_site_status {};
+    Web::HTML::HistoryEntryUpdates history_entry_updates {};
+    Optional<URL::URL> failed_url {};
 };
 
 }
