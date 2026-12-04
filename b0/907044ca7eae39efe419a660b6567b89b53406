@@ -1,0 +1,6 @@
+Ladybird’s DevTools server reads a paused frame’s bindings straight
+from its declarative environments, without strict-mode semantics
+having any effect. Gecko does the same: DebuggerEnvironment::
+getVariable() reads a binding with a plain GetProperty() on the
+environment’s debug proxy. So does V8: ScopeIterator::VisitLocalScope()
+reads the frame’s context slots directly.
