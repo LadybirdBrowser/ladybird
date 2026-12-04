@@ -429,6 +429,16 @@ impl EventCore {
     }
 
     #[inline(always)]
+    pub(super) fn set_is_trusted(&self, is_trusted: bool) {
+        self.is_trusted.set(is_trusted);
+    }
+
+    #[inline(always)]
+    pub(super) fn initialized(&self) -> bool {
+        self.initialized.get()
+    }
+
+    #[inline(always)]
     pub(super) fn dispatch(&self) -> bool {
         self.dispatch.get()
     }

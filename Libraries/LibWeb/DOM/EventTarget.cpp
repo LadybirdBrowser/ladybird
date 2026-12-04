@@ -473,23 +473,6 @@ void EventTarget::run_event_listener_list_changed_steps(DOMEventListener const& 
     }
 }
 
-// https://dom.spec.whatwg.org/#dom-eventtarget-dispatchevent
-WebIDL::ExceptionOr<bool> EventTarget::dispatch_event_for_bindings(Event& event)
-{
-    // 1. If event’s dispatch flag is set, or if its initialized flag is not set, then throw an "InvalidStateError" DOMException.
-    if (event.dispatched())
-        return WebIDL::InvalidStateError::create("The event is already being dispatched."_utf16);
-
-    if (!event.initialized())
-        return WebIDL::InvalidStateError::create("Cannot dispatch an uninitialized event."_utf16);
-
-    // 2. Initialize event’s isTrusted attribute to false.
-    event.set_is_trusted(false);
-
-    // 3. Return the result of dispatching event to this.
-    return dispatch_event(event);
-}
-
 // https://html.spec.whatwg.org/multipage/webappapis.html#window-reflecting-body-element-event-handler-set
 bool is_window_reflecting_body_element_event_handler(Utf16FlyString const& name)
 {

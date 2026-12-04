@@ -57,7 +57,6 @@ public:
     void remove_event_listener(Utf16FlyString const& type, GC::Ptr<IDLEventListener> callback, EventListenerOptions const& options);
 
     virtual bool dispatch_event(Event&);
-    WebIDL::ExceptionOr<bool> dispatch_event_for_bindings(Event&);
 
     virtual EventTarget* get_parent(Event const&) { return nullptr; }
 
