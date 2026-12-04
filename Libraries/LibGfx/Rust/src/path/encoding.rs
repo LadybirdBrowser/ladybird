@@ -23,28 +23,43 @@ fn padded_to_four(size: usize) -> usize {
 }
 
 pub fn encode(geometry: &PathGeometry) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    encode_into(geometry, &mut bytes);
+    bytes
+}
+
+/// Appends the bytes of the path to `bytes`, as `encode()` gives them.
+pub fn encode_into(geometry: &PathGeometry, bytes: &mut Vec<u8>) {
     let empty = PathGeometry::new();
     let geometry = if geometry.has_geometry() { geometry } else { &empty };
     let verbs = geometry.verbs();
     let points = geometry.points();
     let conic_weights = geometry.conic_weights();
 
-    let mut bytes =
-        Vec::with_capacity(HEADER_SIZE + padded_to_four(verbs.len()) + points.len() * 8 + conic_weights.len() * 4);
-    bytes.extend_from_slice(&[VERSION, geometry.fill_rule() as u8, 0, 0]);
-    for count in [verbs.len(), points.len(), conic_weights.len()] {
-        bytes.extend_from_slice(&(count as u32).to_le_bytes());
+    let verbs_end = HEADER_SIZE + padded_to_four(verbs.len());
+    let points_end = verbs_end + points.len() * 8;
+    let start = bytes.len();
+    // NB: The zeros that this fills the bytes with are the padding after the verbs.
+    bytes.resize(start + points_end + conic_weights.len() * 4, 0);
+    let bytes = &mut bytes[start..];
+
+    bytes[..4].copy_from_slice(&[VERSION, geometry.fill_rule() as u8, 0, 0]);
+    let (counts, _) = bytes[4..HEADER_SIZE].as_chunks_mut::<4>();
+    for (out, count) in counts.iter_mut().zip([verbs.len(), points.len(), conic_weights.len()]) {
+        *out = (count as u32).to_le_bytes();
     }
-    bytes.extend(verbs.iter().map(|verb| *verb as u8));
-    bytes.resize(HEADER_SIZE + padded_to_four(verbs.len()), 0);
-    for point in points {
-        bytes.extend_from_slice(&point.x.to_le_bytes());
-        bytes.extend_from_slice(&point.y.to_le_bytes());
+    for (out, verb) in bytes[HEADER_SIZE..].iter_mut().zip(verbs) {
+        *out = *verb as u8;
     }
-    for weight in conic_weights {
-        bytes.extend_from_slice(&weight.to_le_bytes());
+    let (point_bytes, _) = bytes[verbs_end..points_end].as_chunks_mut::<8>();
+    for (out, point) in point_bytes.iter_mut().zip(points) {
+        out[..4].copy_from_slice(&point.x.to_le_bytes());
+        out[4..].copy_from_slice(&point.y.to_le_bytes());
     }
-    bytes
+    let (weight_bytes, _) = bytes[points_end..].as_chunks_mut::<4>();
+    for (out, weight) in weight_bytes.iter_mut().zip(conic_weights) {
+        *out = weight.to_le_bytes();
+    }
 }
 
 /// The path that the bytes describe, or None if they do not describe one: if the sizes do not match

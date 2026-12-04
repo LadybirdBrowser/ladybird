@@ -324,6 +324,11 @@ impl Path {
         encoding::encode(&self.geometry)
     }
 
+    /// Appends the bytes that `serialize_to_bytes()` gives to `bytes`.
+    pub fn serialize_into(&self, bytes: &mut Vec<u8>) {
+        encoding::encode_into(&self.geometry, bytes);
+    }
+
     /// The path that the bytes describe. Bytes that describe no path give an empty path.
     pub fn from_serialized_bytes(bytes: &[u8]) -> Path {
         Self::from_geometry(encoding::decode(bytes).unwrap_or_default())
