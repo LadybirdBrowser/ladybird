@@ -19,9 +19,4 @@ namespace Web::HTML {
 // The Event of a new trusted ErrorEvent in the realm, for the implementation to fire.
 GC::Ref<DOM::Event> create_error_event(JS::Realm&, Utf16FlyString const& type, DOM::EventInit const&, ErrorInformation const&);
 
-bool is_error_event(DOM::Event const&);
-
-// The attributes of the event as error information, if it is an ErrorEvent.
-Optional<ErrorInformation> error_event_information(DOM::Event const&);
-
 }

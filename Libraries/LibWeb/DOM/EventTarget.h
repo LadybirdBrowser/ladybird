@@ -96,6 +96,9 @@ public:
 
     bool may_have_event_listener(u16 types) const { return ((m_event_target_core.capture_listener_types | m_event_target_core.bubble_listener_types) & types) != 0; }
 
+    // https://html.spec.whatwg.org/multipage/webappapis.html#getting-the-current-value-of-the-event-handler
+    WebIDL::CallbackType* get_current_value_of_event_handler(Utf16FlyString const& name);
+
 protected:
     EventTarget();
     explicit EventTarget(RustMadePrefix);
@@ -143,10 +146,8 @@ private:
     };
     OwnPtr<Data> m_data;
 
-    WebIDL::CallbackType* get_current_value_of_event_handler(Utf16FlyString const& name);
     void activate_event_handler(Utf16FlyString const& name, HTML::EventHandler& event_handler);
     void deactivate_event_handler(Utf16FlyString const& name);
-    JS::ThrowCompletionOr<void> process_event_handler_for_event(Utf16FlyString const& name, Event& event);
 };
 
 bool is_window_reflecting_body_element_event_handler(Utf16FlyString const& name);
