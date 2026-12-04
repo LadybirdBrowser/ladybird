@@ -25,6 +25,8 @@ Gfx::IntSize VideoSurface::size() const
     return { static_cast<int>(m_io_surface.plane_width(0)), static_cast<int>(m_io_surface.plane_height(0)) };
 #elif defined(AK_OS_LINUX)
     return m_dma_buf.size;
+#elif defined(AK_OS_WINDOWS)
+    return m_size;
 #else
     return {};
 #endif
@@ -55,6 +57,8 @@ String VideoSurface::describe_format() const
     return MUST(String::formatted("IOSurface {}", StringView { four_character_code, sizeof(four_character_code) }));
 #elif defined(AK_OS_LINUX)
     return MUST(String::formatted("dma-buf {}", m_dma_buf.format()));
+#elif defined(AK_OS_WINDOWS)
+    return m_bit_depth > 8 ? "Direct3D 12 P010"_string : "Direct3D 12 NV12"_string;
 #else
     return "Surface"_string;
 #endif
@@ -95,6 +99,17 @@ ErrorOr<NonnullRefPtr<VideoSurface>> VideoSurface::create_from_dma_buf(u64 id, G
 
 #endif
 
+#ifdef AK_OS_WINDOWS
+
+ErrorOr<NonnullRefPtr<VideoSurface>> VideoSurface::create_from_shared_texture(u64 id, IPC::File shared_handle, Gfx::IntSize size, u8 bit_depth)
+{
+    if (size.is_empty() || bit_depth < 8 || bit_depth > 10)
+        return Error::from_string_literal("A shared video texture must be non-empty and hold 8 or 10 bits per sample");
+    return adopt_nonnull_ref_or_enomem(new (nothrow) VideoSurface(id, move(shared_handle), size, bit_depth));
+}
+
+#endif
+
 }
 
 namespace IPC {
@@ -108,6 +123,12 @@ ErrorOr<void> encode([[maybe_unused]] Encoder& encoder, [[maybe_unused]] Nonnull
 #elif defined(AK_OS_LINUX)
     TRY(encoder.encode(surface->id()));
     TRY(encoder.encode(surface->dma_buf()));
+    return {};
+#elif defined(AK_OS_WINDOWS)
+    TRY(encoder.encode(surface->id()));
+    TRY(encoder.encode(surface->size()));
+    TRY(encoder.encode(surface->bit_depth()));
+    TRY(encoder.encode(TRY(surface->shared_texture_handle().clone())));
     return {};
 #else
     return Error::from_string_literal("This platform has no video surfaces to encode");
@@ -126,6 +147,12 @@ ErrorOr<NonnullRefPtr<Media::VideoSurface>> decode([[maybe_unused]] Decoder& dec
     auto id = TRY(decoder.decode<u64>());
     auto dma_buf = TRY(decoder.decode<Gfx::LinuxDmaBufHandle>());
     return TRY(Media::VideoSurface::create_from_dma_buf(id, move(dma_buf)));
+#elif defined(AK_OS_WINDOWS)
+    auto id = TRY(decoder.decode<u64>());
+    auto size = TRY(decoder.decode<Gfx::IntSize>());
+    auto bit_depth = TRY(decoder.decode<u8>());
+    auto shared_handle = TRY(decoder.decode<IPC::File>());
+    return TRY(Media::VideoSurface::create_from_shared_texture(id, move(shared_handle), size, bit_depth));
 #else
     return Error::from_string_literal("This platform has no video surfaces to decode");
 #endif
