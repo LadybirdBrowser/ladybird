@@ -220,6 +220,22 @@ def rust_member_definition_entry_point(interface: Interface, member) -> str:
     return f"web_rust_{title_case_to_snake_case(interface.name)}_define_{title_case_to_snake_case(name)}"
 
 
+def cpp_defines_rust_attribute(attribute) -> bool:
+    """Whether the C++ bindings define an attribute of an interface implemented in C++ that the Rust bindings implement,
+    with the functions that rust_attribute_function() names: an unforgeable one, which every object of the interface
+    has, without calling into Rust for each, and a [DirectGetter] one whose steps are C++, whose getter the engine
+    skips by reading the C++ object at an offset that only C++ knows."""
+    return "LegacyUnforgeable" in attribute.extended_attributes or (
+        "DirectGetter" in attribute.extended_attributes and has_cpp_steps(attribute)
+    )
+
+
+def rust_attribute_function(interface: Interface, attribute, kind: str) -> str:
+    """The static of the Rust bindings that holds the getter or the setter, as `kind` says, of an attribute that the C++
+    bindings define, see cpp_defines_rust_attribute()."""
+    return f"web_rust_{title_case_to_snake_case(interface.name)}_{title_case_to_snake_case(attribute.name)}_{kind}"
+
+
 def named_special_operations(interface: Interface) -> List[SpecialOperation]:
     """The special operations of an interface that have an identifier, for each of which the interface prototype object
     has a regular operation too, https://webidl.spec.whatwg.org/#idl-special-operations"""
@@ -492,40 +508,43 @@ def rust_any_interface_path(interface: Interface) -> str:
     return f"{rust_module_path(interface.path)}::Any{interface.name}"
 
 
-# The module of the generated Rust bindings that defines the types of the enumerations and the dictionaries that
-# rust_definition_is_generated() says the bindings define themselves.
+# The module of the generated Rust bindings that defines the types of the enumerations, the dictionaries and the unions
+# that rust_definition_is_generated() says the bindings define themselves.
 GENERATED_DEFINITIONS_MODULE = "crate::bindings::generated::definitions"
 
 
-def rust_definition_is_generated(idl_path: Path, context: GenerationContext) -> bool:
-    """Whether the Rust bindings define the type of an enumeration or a dictionary themselves, which they do for those of
-    the IDL file of an interface that is [RustBindings] and has no member implemented in Rust other than [CppGetter]
-    ones: no Rust code but the bindings, which hand its values to the C++ steps, uses them."""
-    return any(
-        module.path == idl_path
-        and module.interface is not None
-        and "RustBindings" in module.interface.extended_attributes
-        and not any(
-            member.extended_attributes.get("ImplementedIn") == "Rust" and "CppGetter" not in member.extended_attributes
-            for member in (
-                *module.interface.regular_attributes,
-                *module.interface.static_attributes,
-                *module.interface.regular_operations,
-                *module.interface.static_operations,
-                *module.interface.constructors,
-            )
-        )
-        for module in context.modules
-    )
+# Whether the bindings being written are those of a member whose steps are C++, see cpp_steps_types().
+_holds_cpp_steps_types = False
+
+
+@contextmanager
+def cpp_steps_types() -> Iterator[None]:
+    """Within this, the Rust types of enumerations, dictionaries and unions are those that the bindings define
+    themselves, in GENERATED_DEFINITIONS_MODULE, which the bindings of the members whose steps are C++ convert the
+    arguments to: no other Rust code uses them, and they follow the IDL exactly, as the slots that hand their values to
+    the C++ steps do, see rust_cpp_steps.py."""
+    global _holds_cpp_steps_types
+    previous = _holds_cpp_steps_types
+    _holds_cpp_steps_types = True
+    try:
+        yield
+    finally:
+        _holds_cpp_steps_types = previous
+
+
+def rust_definition_is_generated() -> bool:
+    """Whether the Rust bindings define the types of enumerations, dictionaries and unions themselves, see
+    cpp_steps_types()."""
+    return _holds_cpp_steps_types
 
 
 def rust_dictionary_path(dictionary: Dictionary, context: GenerationContext) -> str:
     """The Rust path of the struct of a dictionary, which is in the module of the IDL file that defines the
     dictionary: crate::encoding::text_encoder::TextEncoderEncodeIntoResult."""
+    if rust_definition_is_generated():
+        return f"{GENERATED_DEFINITIONS_MODULE}::{dictionary.name}"
     for module in context.modules:
         if any(defined.name == dictionary.name for defined in module.dictionaries):
-            if rust_definition_is_generated(module.path, context):
-                return f"{GENERATED_DEFINITIONS_MODULE}::{dictionary.name}"
             return f"{rust_module_path(module.path)}::{dictionary.name}"
     raise RuntimeError(f"No module defines the dictionary {dictionary.name}")
 
@@ -675,7 +694,7 @@ def rust_union_variant(member_type: IDLType) -> str:
 def rust_enumeration_path(enumeration: Enumeration, context: GenerationContext) -> str:
     """The Rust path of the enum of an enumeration, which is in the module of the IDL file that defines the
     enumeration: crate::web_gl::web_gl_rendering_context::WebGLPowerPreference."""
-    if rust_definition_is_generated(enumeration.path, context):
+    if rust_definition_is_generated():
         return f"{GENERATED_DEFINITIONS_MODULE}::{enumeration.name}"
     return f"{rust_module_path(enumeration.path)}::{enumeration.name}"
 
@@ -707,17 +726,17 @@ def rust_union_path(idl_type: IDLUnionType, context: GenerationContext, what: st
         raise UnsupportedByRustBindings(f"{what} has the union type {idl_type}, which the typedefs {names} all name")
     if not names:
         type_name = idl_type_name(idl_type.without_nullable(), what, context)
+        if rust_definition_is_generated():
+            return f"{GENERATED_DEFINITIONS_MODULE}::{type_name}"
         if type_name in SHARED_UNNAMED_UNIONS:
             return f"{SHARED_UNNAMED_UNIONS[type_name]}::{type_name}"
         idl_path = unnamed_union_idl_path(idl_type, context, what)
-        if rust_definition_is_generated(idl_path, context):
-            return f"{GENERATED_DEFINITIONS_MODULE}::{type_name}"
         return f"{rust_module_path(idl_path)}::{type_name}"
     name = names[0]
+    if rust_definition_is_generated():
+        return f"{GENERATED_DEFINITIONS_MODULE}::{name}"
     for module in context.modules:
         if any(typedef.name == name for typedef in module.typedefs):
-            if rust_definition_is_generated(module.path, context):
-                return f"{GENERATED_DEFINITIONS_MODULE}::{name}"
             return f"{rust_module_path(module.path)}::{name}"
     raise RuntimeError(f"No module defines the typedef {name}")
 

@@ -12,16 +12,19 @@
 # fixed number of slots: one for a boolean, a number, a string (its AK representation, which the Rust bindings lend for
 # the call), an enumeration value (its index), an object, the JS value of an any, the object of an interface, or the
 # WebIDL::CallbackType of a callback function; two for a ByteString and for a sequence (the start and the length of its
-# elements, which stay where the Rust bindings hold them); the slots of its members, in order, for a dictionary; and for
-# a union, a slot with the index of the member whose value it is, then as many slots as its member with the most take. A
-# nullable value, and that of an optional parameter or dictionary member without a default value, has a slot before its
-# own that says whether it is there. The values whose slots point at memory or cells are the Rust bindings' own IDL
-# values, which they keep alive until the export returns.
+# elements, which stay where the Rust bindings hold them, if each is one word that C++ reads in place, or else the index
+# of the slots of its first element, which follow the slots of the arguments); the slots of its members, in order, for a
+# dictionary; and for a union, a slot with the index of the member whose value it is, then as many slots as its member
+# with the most take. A nullable value, and that of an optional parameter or dictionary member without a default value,
+# has a slot before its own that says whether it is there. The values whose slots point at memory or cells are the Rust
+# bindings' own IDL values, which they keep alive until the export returns.
 
 import itertools
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Dict
+from typing import Iterator
 from typing import List
 from typing import TextIO
 from typing import Tuple
@@ -58,6 +61,7 @@ from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
 from Generators.libweb_bindings.rust_types import is_promise_type
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
+from Generators.libweb_bindings.rust_types import is_window_proxy
 from Generators.libweb_bindings.rust_types import named_special_operations
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import range_interface_name
@@ -84,7 +88,7 @@ from Utils.webidl_parser import OperationParameter
 STRING_TYPES = {"CSSOMString", "DOMString", "USVString"}
 
 # The element types of the sequences whose Rust elements are one word that the export reads in place, with the C++
-# type of that word.
+# type of that word. The elements of other sequences have slots of their own, see SequenceElements.
 SEQUENCE_ELEMENT_WORDS = {
     "any": "u64",
     "boolean": "bool",
@@ -105,15 +109,52 @@ SEQUENCE_ELEMENT_WORDS = {
 }
 
 
+# An offset into the slots: a number, or an expression that the generated code computes.
+Offset = Union[int, str]
+
+
+def plus(offset: Offset, count: int) -> Offset:
+    if isinstance(offset, int):
+        return offset + count
+    return f"{offset} + {count}" if count else offset
+
+
+# NB: The variables of the generated code of one member have numbers of their own, which nested ones would shadow
+#     otherwise.
+_variable_numbers = itertools.count()
+
+
+def variable(name: str) -> str:
+    return f"{name}_{next(_variable_numbers)}"
+
+
 def cpp_steps_export(interface: Interface) -> str:
     """The export of the C++ bindings of an interface that runs the C++ steps of its [RustBindings] members."""
     return f"web_bindings_{title_case_to_snake_case(interface.name)}_cpp_steps"
 
 
+# Whether the value whose slots are being written or read is in a dictionary or a union, see in_definition().
+_in_definition = False
+
+
+@contextmanager
+def in_definition() -> Iterator[None]:
+    """Within this, the slots are those of a value that a dictionary or a union holds, whose Rust types the bindings
+    define outside of the bindings of any interface, so that they hold nodes as CppInterface wrappers."""
+    global _in_definition
+    previous = _in_definition
+    _in_definition = True
+    try:
+        yield
+    finally:
+        _in_definition = previous
+
+
 def receives_dom_node_handles(interface: Interface, context: GenerationContext) -> bool:
-    """Whether the Rust bindings of the members of the interface hold nodes as DomNode handles, see
-    rust_types.dom_node_handles(), which the export then receives for its nodes."""
-    return (
+    """Whether the Rust bindings of the members of the interface hold the nodes of their arguments as DomNode handles,
+    see rust_types.dom_node_handles(), which the export then receives for them. A dictionary or a union holds them as
+    wrappers, see in_definition()."""
+    return not _in_definition and (
         node_class_name(interface, context) is not None
         or range_interface_name(interface, context) is not None
         or interface.name == "EventTarget"
@@ -207,11 +248,9 @@ def is_buffer_source(idl_type: IDLType, context: GenerationContext) -> bool:
     return runtime_union_type(idl_type, context) == "BufferSource"
 
 
-def is_plain_callback_function(idl_type: IDLType, context: GenerationContext) -> bool:
-    """Whether the type is a callback function whose return type is not a promise type, whose values are a
-    WebIDL::CallbackType in both languages."""
-    callback_function = context.callback_function(idl_type)
-    return callback_function is not None and not is_promise_type(callback_function.return_type)
+def is_callback_function(idl_type: IDLType, context: GenerationContext) -> bool:
+    """Whether the type is a callback function, whose values are a WebIDL::CallbackType in both languages."""
+    return context.callback_function(idl_type) is not None
 
 
 def core_slot_count(idl_type: IDLType, context: GenerationContext, what: str) -> int:
@@ -223,9 +262,11 @@ def core_slot_count(idl_type: IDLType, context: GenerationContext, what: str) ->
             core_slot_count(member_type, context, what) for member_type in union_member_types(idl_type, context)
         )
     if isinstance(idl_type, IDLParameterizedType):
-        if idl_type.name == "sequence" and not idl_type.parameters[0].nullable:
-            if idl_type.parameters[0].name in SEQUENCE_ELEMENT_WORDS:
-                return 2
+        if idl_type.name == "sequence":
+            if not is_sequence_of_words(idl_type):
+                # NB: This checks that the export reads the elements.
+                element_slot_count(idl_type, context, what)
+            return 2
         raise UnsupportedByRustBindings(f"{what} has the type {idl_type}, which the C++ steps do not read yet")
     if idl_type.name == "ByteString":
         return 2
@@ -241,13 +282,44 @@ def slot_count(value: SlotValue, context: GenerationContext, what: str) -> int:
     return (1 if value.has_presence else 0) + core_slot_count(value.core_type, context, what)
 
 
+def is_sequence_of_words(idl_type: IDLParameterizedType) -> bool:
+    """Whether the elements of a sequence are one word each that the export reads where the Rust bindings hold them."""
+    element_type = idl_type.parameters[0]
+    return not element_type.nullable and element_type.name in SEQUENCE_ELEMENT_WORDS
+
+
+def element_value(idl_type: IDLParameterizedType) -> SlotValue:
+    element_type = idl_type.parameters[0]
+    return SlotValue(element_type, 1 if element_type.nullable else 0)
+
+
+def element_slot_count(idl_type: IDLParameterizedType, context: GenerationContext, what: str) -> int:
+    """The number of slots of each element of a sequence that is not one of words."""
+    return slot_count(element_value(idl_type), context, f"an element of {what}")
+
+
+def appends_slots(idl_type: IDLType, context: GenerationContext) -> bool:
+    """Whether the slots of a value of the type are followed by those of the elements of a sequence that it holds."""
+    if is_buffer_source(idl_type, context):
+        return False
+    if isinstance(idl_type, IDLUnionType):
+        return any(appends_slots(member_type, context) for member_type in union_member_types(idl_type, context))
+    if isinstance(idl_type, IDLParameterizedType):
+        return idl_type.name == "sequence" and not is_sequence_of_words(idl_type)
+    if context.dictionary(idl_type) is not None:
+        return any(
+            appends_slots(member.type, context) for member in dictionary_members_in_order(idl_type.name, context)
+        )
+    return False
+
+
 # The Rust side.
 
 
 def rust_slot_writes(
     value: SlotValue,
     expression: str,
-    offset: int,
+    offset: Offset,
     interface: Interface,
     context: GenerationContext,
     what: str,
@@ -256,7 +328,7 @@ def rust_slot_writes(
     """The statements that write the slots of a value from a Rust expression that is a reference to it."""
     if value.rust_options == 0:
         return rust_core_slot_writes(value.core_type, expression, offset, interface, context, what, is_parameter)
-    binding = f"value_{offset}"
+    binding = variable("value")
     pattern = binding
     for _ in range(value.rust_options):
         pattern = f"Some({pattern})"
@@ -265,14 +337,14 @@ def rust_slot_writes(
         return [
             f"slots[{offset}] = if let {pattern} = {expression} {{ {binding}.to_raw() }} else {{ Value::UNDEFINED.to_raw() }};"
         ]
-    inner = rust_core_slot_writes(value.core_type, binding, offset + 1, interface, context, what, False)
+    inner = rust_core_slot_writes(value.core_type, binding, plus(offset, 1), interface, context, what, False)
     return [f"if let {pattern} = {expression} {{", f"    slots[{offset}] = 1;", *(f"    {line}" for line in inner), "}"]
 
 
 def rust_core_slot_writes(
     idl_type: IDLType,
     expression: str,
-    offset: int,
+    offset: Offset,
     interface: Interface,
     context: GenerationContext,
     what: str,
@@ -292,26 +364,35 @@ def rust_core_slot_writes(
         path = rust_union_path(idl_type, context, what)
         arms = []
         for index, member_type in enumerate(union_member_types(idl_type, context)):
-            binding = f"member_{offset}"
-            inner = rust_core_slot_writes(member_type, binding, offset + 1, interface, context, what, is_parameter)
+            binding = variable("member")
+            with in_definition():
+                inner = rust_core_slot_writes(
+                    member_type, binding, plus(offset, 1), interface, context, what, is_parameter
+                )
             body = " ".join([f"slots[{offset}] = {index};", *inner])
             arms.append(f"    {path}::{rust_union_variant(member_type)}({binding}) => {{ {body} }}")
         return [f"match {scrutinee} {{", *arms, "}"]
     if isinstance(idl_type, IDLParameterizedType):
         core_slot_count(idl_type, context, what)
+        assert isinstance(idl_type, IDLParameterizedType)
+        if not is_sequence_of_words(idl_type):
+            return rust_sequence_element_slot_writes(idl_type, expression, offset, interface, context, what)
         if is_parameter and is_sequence_of_cells(idl_type, context):
             # NB: The values stay borrowed until the end of the block that calls the export.
-            values = f"values_{offset}"
+            values = variable("values")
             return [
                 f"let {values} = {expression}.values();",
                 f"slots[{offset}] = {values}.as_ptr() as u64;",
-                f"slots[{offset + 1}] = {values}.len() as u64;",
+                f"slots[{plus(offset, 1)}] = {values}.len() as u64;",
             ]
         if is_sequence_of_cells(idl_type, context):
             raise UnsupportedByRustBindings(
                 f"{what} has the type {idl_type}, which the C++ steps only read in a parameter"
             )
-        return [f"slots[{offset}] = {expression}.as_ptr() as u64;", f"slots[{offset + 1}] = {expression}.len() as u64;"]
+        return [
+            f"slots[{offset}] = {expression}.as_ptr() as u64;",
+            f"slots[{plus(offset, 1)}] = {expression}.len() as u64;",
+        ]
     if name == "boolean":
         return [f"slots[{offset}] = u64::from(*{expression});"]
     if name in INTEGER_TYPES:
@@ -327,13 +408,13 @@ def rust_core_slot_writes(
     if name == "ByteString":
         return [
             f"slots[{offset}] = {expression}.as_bytes().as_ptr() as u64;",
-            f"slots[{offset + 1}] = {expression}.as_bytes().len() as u64;",
+            f"slots[{plus(offset, 1)}] = {expression}.as_bytes().len() as u64;",
         ]
     if name == "any":
         return [f"slots[{offset}] = {expression}.to_raw();"]
     if name == "object":
         return [f"slots[{offset}] = {expression}.as_ptr() as u64;"]
-    if is_plain_callback_function(idl_type, context):
+    if is_callback_function(idl_type, context):
         return [f"slots[{offset}] = {expression}.as_ptr() as u64;"]
     enumeration = context.enumeration(idl_type)
     if enumeration is not None:
@@ -354,8 +435,8 @@ def rust_core_slot_writes(
             for member in inherited.members:
                 member_value = dictionary_member_slot_value(member)
                 member_what = f"{what}.{member.name}"
-                lines.extend(
-                    rust_slot_writes(
+                with in_definition():
+                    member_lines = rust_slot_writes(
                         member_value,
                         f"&{prefix}.{rust_identifier(member.name)}",
                         member_offset,
@@ -364,9 +445,12 @@ def rust_core_slot_writes(
                         member_what,
                         False,
                     )
-                )
-                member_offset += slot_count(member_value, context, member_what)
+                lines.extend(member_lines)
+                member_offset = plus(member_offset, slot_count(member_value, context, member_what))
         return lines
+    if is_window_proxy(idl_type):
+        # NB: The slot holds the WindowProxy's exotic object, which C++ finds the WindowProxy of again.
+        return [f"slots[{offset}] = {expression}.wrapper().as_ptr() as u64;"]
     named_interface = cpp_interface(idl_type, context)
     if named_interface is not None:
         if receives_dom_node_handles(interface, context) and node_class_name(named_interface, context) is not None:
@@ -380,6 +464,38 @@ def rust_core_slot_writes(
     if named_rust_interface is not None and not inheriting_interfaces(named_rust_interface, context):
         return [f"slots[{offset}] = {expression}.as_ptr() as u64;"]
     raise UnsupportedByRustBindings(f"{what} has the type {idl_type}, which the C++ steps do not read yet")
+
+
+def rust_sequence_element_slot_writes(
+    idl_type: IDLParameterizedType,
+    expression: str,
+    offset: Offset,
+    interface: Interface,
+    context: GenerationContext,
+    what: str,
+) -> List[str]:
+    """The statements that append the slots of the elements of a sequence that is not one of words to the slots, and
+    write the index of the first and their number to the slots of the sequence."""
+    value = element_value(idl_type)
+    count = element_slot_count(idl_type, context, what)
+    elements = variable("elements")
+    start = variable("start")
+    index = variable("index")
+    element = variable("element")
+    base = variable("base")
+    # NB: The elements of a sequence of values that are or can hold cells are in a MarkedVec, which lends them.
+    source = f"{expression}.values()" if is_sequence_of_cells(idl_type, context) else f"&{expression}[..]"
+    inner = rust_slot_writes(value, element, base, interface, context, f"an element of {what}", False)
+    return [
+        f"let {elements} = {source};",
+        f"let {start} = slots.append({elements}.len() * {count});",
+        f"slots[{offset}] = {start} as u64;",
+        f"slots[{plus(offset, 1)}] = {elements}.len() as u64;",
+        f"for ({index}, {element}) in {elements}.iter().enumerate() {{",
+        f"    let {base} = {start} + {index} * {count};",
+        *(f"    {line}" for line in inner),
+        "}",
+    ]
 
 
 def rust_cpp_steps_call(
@@ -400,8 +516,11 @@ def rust_cpp_steps_call(
     if offset == 0:
         return f"cpp_steps(implementation_pointer(&implementation), &cx, {number}, &[])"
     body = "".join(f"            {line}\n" for line in lines)
+    slots = f"[0_u64; {offset}]"
+    if any(appends_slots(value.core_type, context) for value, _, _ in values):
+        slots = f"crate::bindings::cpp_steps::SlotBuffer::new({offset})"
     return f"""{{
-            let mut slots = [0_u64; {offset}];
+            let mut slots = {slots};
 {body}            cpp_steps(implementation_pointer(&implementation), &cx, {number}, &slots)
         }}"""
 
@@ -409,14 +528,18 @@ def rust_cpp_steps_call(
 def write_rust_cpp_steps_export_declaration(out: TextIO, interface: Interface, this_type: str) -> None:
     """The declaration of the export, and the functions through which the bindings of the members call it."""
     export = cpp_steps_export(interface)
-    if this_type == "DomNode":
+    # NB: The export receives a node, a range, an event target or an event as the start of its cell, and any other
+    #     object as its wrapper, see cpp_receiver().
+    if this_type in ("DomNode", "DomEvent"):
         pointer = "implementation.as_ptr()"
+    elif this_type in ("DomRange", "DomEventTarget"):
+        pointer = "core::ptr::from_ref(implementation.cell()).cast_mut().cast()"
     elif this_type == "CppInterface":
         pointer = "implementation.wrapper().as_ptr().cast()"
     else:
         raise UnsupportedByRustBindings(
-            f"{interface.path}: {interface.name} has [RustBindings] members, whose C++ steps only run on a node or on a "
-            "wrapper of an object of an interface implemented in C++ so far"
+            f"{interface.path}: {interface.name} has [RustBindings] members, whose C++ steps do not run on a "
+            f"{this_type} yet"
         )
     out.write(
         f"""
@@ -444,9 +567,6 @@ def write_rust_cpp_steps_export_declaration(out: TextIO, interface: Interface, t
 
 # The C++ side.
 
-# NB: The dictionaries that one export reads have variables of their own, which the nested ones would shadow otherwise.
-_dictionary_numbers = itertools.count()
-
 
 def cpp_raw_value(idl_type: IDLType, raw: str, context: GenerationContext, what: str) -> str:
     """The C++ IDL value of a type whose value is one word, from that word."""
@@ -466,7 +586,7 @@ def cpp_raw_value(idl_type: IDLType, raw: str, context: GenerationContext, what:
 
 def cpp_core_slot_value(
     idl_type: IDLType,
-    offset: int,
+    offset: Offset,
     interface: Interface,
     context: GenerationContext,
     includes: GeneratedIncludes,
@@ -480,12 +600,13 @@ def cpp_core_slot_value(
         return f"WebIDL::BufferSource::from_object(*JS::HostABI::object_from_abi(reinterpret_cast<JSObject*>({slot})))"
     if isinstance(idl_type, IDLUnionType):
         union_cpp_type = cpp_type_for_idl_type(idl_type, context)
-        cases = "".join(
-            f"""
+        with in_definition():
+            cases = "".join(
+                f"""
                 case {index}:
-                    return {union_cpp_type} {{ {cpp_core_slot_value(member_type, offset + 1, interface, context, includes, what)} }};"""
-            for index, member_type in enumerate(union_member_types(idl_type, context))
-        )
+                    return {union_cpp_type} {{ {cpp_core_slot_value(member_type, plus(offset, 1), interface, context, includes, what)} }};"""
+                for index, member_type in enumerate(union_member_types(idl_type, context))
+            )
         return f"""[&]() -> {union_cpp_type} {{
                 switch ({slot}) {{{cases}
                 }}
@@ -493,19 +614,47 @@ def cpp_core_slot_value(
             }}()"""
     if isinstance(idl_type, IDLParameterizedType):
         core_slot_count(idl_type, context, what)
+        assert isinstance(idl_type, IDLParameterizedType)
         element_type = idl_type.parameters[0]
+        sequence = variable("sequence")
+        index = variable("i")
+        length = f"slots[{plus(offset, 1)}]"
+        if not is_sequence_of_words(idl_type):
+            base = variable("base")
+            value = element_value(idl_type)
+            element = cpp_core_slot_value(
+                element_type.without_nullable(),
+                plus(base, 1 if value.has_presence else 0),
+                interface,
+                context,
+                includes,
+                f"an element of {what}",
+            )
+            if value.has_presence:
+                element_cpp_type = cpp_type_for_idl_type(element_type, context)
+                element = f"({base_slot(base)} ? {element_cpp_type} {{ {element} }} : {element_cpp_type} {{}})"
+            return f"""[&] {{
+                {cpp_type_for_idl_type(idl_type, context)} {sequence};
+                {sequence}.ensure_capacity({length});
+                for (size_t {index} = 0; {index} < {length}; ++{index}) {{
+                    auto {base} = {slot} + {index} * {element_slot_count(idl_type, context, what)};
+                    {sequence}.unchecked_append({element});
+                }}
+                return {sequence};
+            }}()"""
         word = SEQUENCE_ELEMENT_WORDS[element_type.name]
+        elements = variable("elements")
         # NB: The elements of a sequence of booleans or numbers are the C++ values themselves.
-        element = "elements[i]"
+        element = f"{elements}[{index}]"
         if element_type.name in STRING_TYPES or element_type.name == "any":
             element = cpp_raw_value(element_type, element, context, what)
         return f"""[&] {{
-                {cpp_type_for_idl_type(idl_type, context)} sequence;
-                auto const* elements = reinterpret_cast<{word} const*>({slot});
-                sequence.ensure_capacity(slots[{offset + 1}]);
-                for (size_t i = 0; i < slots[{offset + 1}]; ++i)
-                    sequence.unchecked_append({element});
-                return sequence;
+                {cpp_type_for_idl_type(idl_type, context)} {sequence};
+                auto const* {elements} = reinterpret_cast<{word} const*>({slot});
+                {sequence}.ensure_capacity({length});
+                for (size_t {index} = 0; {index} < {length}; ++{index})
+                    {sequence}.unchecked_append({element});
+                return {sequence};
             }}()"""
     if name == "boolean" or name in INTEGER_TYPES or name in STRING_TYPES or name == "any":
         return cpp_raw_value(idl_type, slot, context, what)
@@ -517,42 +666,45 @@ def cpp_core_slot_value(
         # NB: An IDL ByteString is a String of the code points of its bytes in C++, see WebIDL::to_byte_string().
         return f"""[&] {{
                 StringBuilder builder;
-                for (auto byte : ReadonlyBytes {{ reinterpret_cast<u8 const*>({slot}), static_cast<size_t>(slots[{offset + 1}]) }})
+                for (auto byte : ReadonlyBytes {{ reinterpret_cast<u8 const*>({slot}), static_cast<size_t>(slots[{plus(offset, 1)}]) }})
                     builder.append_code_point(byte);
                 return builder.to_string_without_validation();
             }}()"""
     if name == "object":
         return f"GC::Ref {{ *JS::HostABI::object_from_abi(reinterpret_cast<JSObject*>({slot})) }}"
-    if is_plain_callback_function(idl_type, context):
+    if is_callback_function(idl_type, context):
         includes.add("LibWeb/WebIDL/CallbackType.h")
         return f"GC::Ref {{ *reinterpret_cast<WebIDL::CallbackType*>({slot}) }}"
     enumeration = context.enumeration(idl_type)
     if enumeration is not None:
         return f"static_cast<{cpp_type_for_idl_type(idl_type, context)}>({slot})"
     if context.dictionary(idl_type) is not None:
-        variable = f"dictionary_{next(_dictionary_numbers)}"
+        dictionary = variable("dictionary")
         lines = []
         member_offset = offset
         for member in dictionary_members_in_order(name, context):
             member_value = dictionary_member_slot_value(member)
             member_what = f"{what}.{member.name}"
-            lines.append(
-                cpp_slot_assignment(
+            with in_definition():
+                assignment = cpp_slot_assignment(
                     member_value,
-                    f"{variable}.{cpp_name(member)}",
+                    f"{dictionary}.{cpp_name(member)}",
                     member_offset,
                     interface,
                     context,
                     includes,
                     member_what,
                 )
-            )
-            member_offset += slot_count(member_value, context, member_what)
+            lines.append(assignment)
+            member_offset = plus(member_offset, slot_count(member_value, context, member_what))
         body = "".join(f"                {line}\n" for line in lines)
         return f"""[&] {{
-                {name} {variable} {{}};
-{body}                return {variable};
+                {name} {dictionary} {{}};
+{body}                return {dictionary};
             }}()"""
+    if is_window_proxy(idl_type):
+        includes.add("LibWeb/HTML/WindowProxy.h")
+        return f"GC::Ref {{ *HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(reinterpret_cast<JSObject*>({slot}))) }}"
     named_interface = cpp_interface(idl_type, context)
     if named_interface is not None:
         includes.add(implementation_header_for_interface(named_interface))
@@ -571,10 +723,14 @@ def cpp_core_slot_value(
     raise UnsupportedByRustBindings(f"{what} has the type {idl_type}, which the C++ steps do not read yet")
 
 
+def base_slot(offset: Offset) -> str:
+    return f"slots[{offset}]"
+
+
 def cpp_slot_assignment(
     value: SlotValue,
     target: str,
-    offset: int,
+    offset: Offset,
     interface: Interface,
     context: GenerationContext,
     includes: GeneratedIncludes,
@@ -583,7 +739,7 @@ def cpp_slot_assignment(
     """The statement that assigns a value from its slots to a C++ variable of its type."""
     if not value.has_presence:
         return f"{target} = {cpp_core_slot_value(value.core_type, offset, interface, context, includes, what)};"
-    inner = cpp_core_slot_value(value.core_type, offset + 1, interface, context, includes, what)
+    inner = cpp_core_slot_value(value.core_type, plus(offset, 1), interface, context, includes, what)
     return f"if (slots[{offset}]) {target} = {inner};"
 
 
@@ -603,6 +759,27 @@ def cpp_slot_declaration(
     return f"{declared_type} {name} {{}};\n            {cpp_slot_assignment(value, name, offset, interface, context, includes, what)}"
 
 
+def cpp_receiver(interface: Interface, context: GenerationContext, includes: GeneratedIncludes) -> str:
+    """The C++ object that the export runs the steps on, from what the Rust bindings hand it, see
+    write_rust_cpp_steps_export_declaration()."""
+    cpp_class = fully_qualified_name_for_interface(interface)
+    if node_class_name(interface, context) is not None:
+        base = "DOM::Node"
+    elif range_interface_name(interface, context) is not None:
+        includes.add("LibWeb/DOM/AbstractRange.h")
+        base = "DOM::AbstractRange"
+    elif interface.name == "EventTarget" or global_scope_event_target_flag(interface) is not None:
+        base = "DOM::EventTarget"
+    elif interface.name == "Event":
+        base = "DOM::Event"
+    else:
+        includes.add("LibWeb/Bindings/Wrappable.h")
+        # NB: The Rust bindings have checked that the wrapper is one of an object of the interface, so the export finds
+        #     that object without checking its class again.
+        return f"&static_cast<{cpp_class}&>(*Bindings::wrappable_impl_from(JS::HostABI::object_from_abi(static_cast<JSObject*>(receiver))))"
+    return f"&static_cast<{cpp_class}&>(*static_cast<{base}*>(receiver))"
+
+
 def write_cpp_steps_export(
     out: TextIO, context: GenerationContext, includes: GeneratedIncludes, interface: Interface
 ) -> None:
@@ -612,19 +789,7 @@ def write_cpp_steps_export(
         return
     includes.add("LibJS/HostClassBuilder.h")
     includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
-    cpp_class = fully_qualified_name_for_interface(interface)
-    if receives_dom_node_handles(interface, context):
-        if node_class_name(interface, context) is None:
-            raise UnsupportedByRustBindings(
-                f"{interface.path}: {interface.name} has [RustBindings] members, whose C++ steps only run on a node or "
-                "on a wrapper of an object of an interface implemented in C++ so far"
-            )
-        receiver = f"&static_cast<{cpp_class}&>(*static_cast<DOM::Node*>(receiver))"
-    else:
-        includes.add("LibWeb/Bindings/Wrappable.h")
-        # NB: The Rust bindings have checked that the wrapper is one of an object of the interface, so the export finds
-        #     that object without checking its class again.
-        receiver = f"&static_cast<{cpp_class}&>(*Bindings::wrappable_impl_from(JS::HostABI::object_from_abi(static_cast<JSObject*>(receiver))))"
+    receiver = cpp_receiver(interface, context, includes)
 
     cases = []
     for number, entry in enumerate(members):

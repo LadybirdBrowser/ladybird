@@ -30,9 +30,11 @@ from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_r
 from Generators.libweb_bindings.rust_reflection import DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
 from Generators.libweb_bindings.rust_types import cpp_getter_attributes
+from Generators.libweb_bindings.rust_types import cpp_defines_rust_attribute
 from Generators.libweb_bindings.rust_types import cpp_getter_export
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
+from Generators.libweb_bindings.rust_types import rust_attribute_function
 from Generators.libweb_bindings.rust_types import wrapper_host_class_checks_this
 from Generators.libweb_bindings.rust_types import wrapper_host_class_pointer_symbol
 from Generators.libweb_bindings.security_checks import interface_needs_security_check
@@ -406,6 +408,13 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::constr
         if rust_members.stringifier is not None:
             members.append(rust_members.stringifier)
         for member in members:
+            if member in rust_members.regular_attributes and cpp_defines_rust_attribute(member):
+                kinds = ["getter", "setter"] if attributes.attribute_has_setter(member) else ["getter"]
+                for kind in kinds:
+                    out.write(
+                        f'extern "C" JS::NativeFunctionPointer const {rust_attribute_function(interface, member, kind)};\n'
+                    )
+                continue
             out.write(
                 f'extern "C" void {rust_member_definition_entry_point(interface, member)}(void* vm, void* realm, void* prototype);\n'
             )

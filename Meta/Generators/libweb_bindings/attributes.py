@@ -24,8 +24,10 @@ from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_r
 from Generators.libweb_bindings.rust_reflection import DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
 from Generators.libweb_bindings.rust_reflection import reflected_attribute_number
+from Generators.libweb_bindings.rust_types import cpp_defines_rust_attribute
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
+from Generators.libweb_bindings.rust_types import rust_attribute_function
 from Generators.libweb_bindings.security_checks import implementation_check
 from Generators.libweb_bindings.security_checks import interface_needs_security_check
 from Generators.libweb_bindings.security_checks import on_the_window
@@ -207,7 +209,7 @@ def define_the_attributes(
 
     # 1. For each attribute attr of attributes:
     for attribute in attributes:
-        if is_member_implemented_in_rust(attribute):
+        if is_member_implemented_in_rust(attribute) and not cpp_defines_rust_attribute(attribute):
             # NB: The Rust bindings define the accessor properties of an attribute that they implement.
             out.write(
                 wrap_with_extended_attribute_exposure_checks(
@@ -247,6 +249,10 @@ def define_the_attributes(
 
         getter_name = attribute_getter_callback_name(attribute)
         setter_name = attribute_setter_callback_name(attribute)
+        if is_member_implemented_in_rust(attribute):
+            # NB: The Rust bindings hold the functions of the attribute, see cpp_defines_rust_attribute().
+            getter_name = rust_attribute_function(interface, attribute, "getter")
+            setter_name = rust_attribute_function(interface, attribute, "setter")
         cpp_name = attribute_callback_cpp_name(attribute)
         native_getter_name = f"native_{getter_name}"
         native_setter_name = f"native_{setter_name}"
