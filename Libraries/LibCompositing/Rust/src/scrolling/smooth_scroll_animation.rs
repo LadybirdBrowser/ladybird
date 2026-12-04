@@ -14,8 +14,9 @@ pub const MOMENTUM_DISTANCE_SHARE_PER_FRAME: f64 = 0.92;
 pub const MOMENTUM_FRAME_DURATION_IN_SECONDS: f64 = 0.016;
 pub const MAXIMUM_MOMENTUM_DURATION_IN_SECONDS: f64 = 5.0;
 
-const SCROLL_SPEED_IN_PIXELS_PER_SECOND: f64 = 1000.0;
-const MAXIMUM_SCROLL_DURATION_IN_SECONDS: f64 = 0.2;
+// A smooth scroll takes a sixtieth of a second per square root of the pixels it covers along its longer axis.
+const SMOOTH_SCROLL_DURATION_DIVISOR: f64 = 60.0;
+const MAXIMUM_SMOOTH_SCROLL_DURATION_IN_SECONDS: f64 = 1.5;
 
 // A wheel step takes longer the shorter its distance, within these bounds.
 const MINIMUM_WHEEL_SCROLL_DURATION_IN_SECONDS: f64 = 0.1;
@@ -23,10 +24,10 @@ const MAXIMUM_WHEEL_SCROLL_DURATION_IN_SECONDS: f64 = 0.2;
 const WHEEL_SCROLL_DISTANCE_COVERED_AT_MAXIMUM_DURATION: f64 = 120.0;
 const WHEEL_SCROLL_DURATION_REDUCTION_PER_PIXEL: f64 = 1.0 / 3600.0;
 
-// INTEROP: The ease-in-out curve WebKit uses for programmatic smooth scrolling, cubic-bezier(0.42, 0, 0.58, 1). A retargeted
-// scroll changes y1 so that it keeps the speed it had.
-const EASING_CONTROL_POINT_X1: f64 = 0.42;
-const EASING_CONTROL_POINT_X2: f64 = 0.58;
+// A smooth scroll eases with cubic-bezier(0.4, 0, 0, 1), which starts quickly and takes long to settle, and a wheel step
+// with ease-in-out, cubic-bezier(0.42, 0, 0.58, 1). A retargeted scroll changes y1 so that it keeps the speed it had.
+const SMOOTH_SCROLL_CONTROL_POINTS_X: (f64, f64) = (0.4, 0.0);
+const EASE_IN_OUT_CONTROL_POINTS_X: (f64, f64) = (0.42, 0.58);
 const EASING_CONTROL_POINT_Y2: f64 = 1.0;
 
 const MAXIMUM_EASING_SLOPE: f64 = 1000.0;
@@ -57,16 +58,16 @@ fn cubic_bezier_derivative(t: f64, p1: f64, p2: f64) -> f64 {
     3.0 * (1.0 - t) * (1.0 - t) * p1 + 6.0 * (1.0 - t) * t * (p2 - p1) + 3.0 * t * t * (1.0 - p2)
 }
 
-fn curve_parameter_for_progress(progress: f64) -> f64 {
+fn curve_parameter_for_progress(progress: f64, (x1, x2): (f64, f64)) -> f64 {
     // Find the curve parameter whose horizontal position is the progress: a few Newton steps usually land on it, and
     // bisection finishes the job when the slope gets too flat for them.
     let mut t = progress;
     for _ in 0..8 {
-        let x = cubic_bezier(t, EASING_CONTROL_POINT_X1, EASING_CONTROL_POINT_X2) - progress;
+        let x = cubic_bezier(t, x1, x2) - progress;
         if x.abs() < 1e-7 {
             return t;
         }
-        let slope = cubic_bezier_derivative(t, EASING_CONTROL_POINT_X1, EASING_CONTROL_POINT_X2);
+        let slope = cubic_bezier_derivative(t, x1, x2);
         if slope.abs() < 1e-6 {
             break;
         }
@@ -76,7 +77,7 @@ fn curve_parameter_for_progress(progress: f64) -> f64 {
     let mut high = 1.0;
     while high - low > 1e-7 {
         t = (low + high) / 2.0;
-        if cubic_bezier(t, EASING_CONTROL_POINT_X1, EASING_CONTROL_POINT_X2) < progress {
+        if cubic_bezier(t, x1, x2) < progress {
             low = t;
         } else {
             high = t;
@@ -125,8 +126,8 @@ impl SmoothScrollAnimation {
         }
         let duration_in_seconds = match self.kind {
             ScrollAnimationKind::SmoothScroll => min(
-                length / SCROLL_SPEED_IN_PIXELS_PER_SECOND,
-                MAXIMUM_SCROLL_DURATION_IN_SECONDS,
+                horizontal_distance.abs().max(vertical_distance.abs()).sqrt() / SMOOTH_SCROLL_DURATION_DIVISOR,
+                MAXIMUM_SMOOTH_SCROLL_DURATION_IN_SECONDS,
             ),
             ScrollAnimationKind::Wheel => (MAXIMUM_WHEEL_SCROLL_DURATION_IN_SECONDS
                 - (length - WHEEL_SCROLL_DISTANCE_COVERED_AT_MAXIMUM_DURATION)
@@ -140,6 +141,13 @@ impl SmoothScrollAnimation {
         Duration::from_seconds_f64(duration_in_seconds)
     }
 
+    fn control_points_x(&self) -> (f64, f64) {
+        match self.kind {
+            ScrollAnimationKind::SmoothScroll => SMOOTH_SCROLL_CONTROL_POINTS_X,
+            ScrollAnimationKind::Wheel | ScrollAnimationKind::Momentum => EASE_IN_OUT_CONTROL_POINTS_X,
+        }
+    }
+
     fn eased_progress_at(&self, progress: f64) -> f64 {
         if self.kind == ScrollAnimationKind::Momentum {
             let frames = self.duration.to_seconds_f64() / MOMENTUM_FRAME_DURATION_IN_SECONDS;
@@ -151,7 +159,7 @@ impl SmoothScrollAnimation {
         // https://drafts.csswg.org/cssom-view/#smooth-scroll
         // A smooth scroll follows a user-agent-defined timing function.
         cubic_bezier(
-            curve_parameter_for_progress(progress),
+            curve_parameter_for_progress(progress, self.control_points_x()),
             self.easing_control_point_y1,
             EASING_CONTROL_POINT_Y2,
         )
@@ -165,8 +173,9 @@ impl SmoothScrollAnimation {
             return -math::pow(MOMENTUM_DISTANCE_SHARE_PER_FRAME, frames_elapsed) * decay * frames
                 / (1.0 - math::pow(MOMENTUM_DISTANCE_SHARE_PER_FRAME, frames));
         }
-        let t = curve_parameter_for_progress(progress);
-        let horizontal_slope = cubic_bezier_derivative(t, EASING_CONTROL_POINT_X1, EASING_CONTROL_POINT_X2);
+        let (x1, x2) = self.control_points_x();
+        let t = curve_parameter_for_progress(progress, (x1, x2));
+        let horizontal_slope = cubic_bezier_derivative(t, x1, x2);
         if horizontal_slope == 0.0 {
             return 0.0;
         }
@@ -247,7 +256,7 @@ impl SmoothScrollAnimation {
         // The curve's starting slope is y1 / x1.
         let slope = velocity * duration.to_seconds_f64() / remaining_length;
         self.easing_control_point_y1 =
-            EASING_CONTROL_POINT_X1 * slope.clamp(-MAXIMUM_EASING_SLOPE, MAXIMUM_EASING_SLOPE);
+            self.control_points_x().0 * slope.clamp(-MAXIMUM_EASING_SLOPE, MAXIMUM_EASING_SLOPE);
     }
 
     pub fn duration(&self) -> Duration {
@@ -273,5 +282,34 @@ impl SmoothScrollAnimation {
     pub fn shift_by(&mut self, delta: FloatPoint) {
         self.start_offset.translate_by(delta);
         self.destination_offset.translate_by(delta);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn smooth_scroll_to(x: f32) -> SmoothScrollAnimation {
+        SmoothScrollAnimation::new(
+            FloatPoint { x: 0.0, y: 0.0 },
+            FloatPoint { x, y: 0.0 },
+            1.0,
+            ScrollAnimationKind::SmoothScroll,
+        )
+    }
+
+    #[test]
+    fn a_smooth_scroll_takes_longer_the_farther_it_goes() {
+        assert!((smooth_scroll_to(900.0).duration().to_seconds_f64() - 0.5).abs() < 1e-9);
+        assert!((smooth_scroll_to(3600.0).duration().to_seconds_f64() - 1.0).abs() < 1e-9);
+        assert!((smooth_scroll_to(1_000_000.0).duration().to_seconds_f64() - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_smooth_scroll_covers_most_of_its_distance_early() {
+        let animation = smooth_scroll_to(900.0);
+        let at_a_third = animation.sample(Duration::from_seconds_f64(0.5 / 3.0)).offset.x;
+        assert!(at_a_third > 450.0, "{at_a_third}");
+        assert!(at_a_third < 900.0, "{at_a_third}");
     }
 }
