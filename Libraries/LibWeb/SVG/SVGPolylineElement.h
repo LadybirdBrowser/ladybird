@@ -29,9 +29,6 @@ private:
 
     virtual void visit_edges(Cell::Visitor&) override;
 
-    // ^SVGAnimatedPoints
-    virtual SVGElement& svg_animated_points_element() override { return *this; }
-
     Vector<Gfx::FloatPoint> m_points;
 };
 
