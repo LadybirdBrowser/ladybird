@@ -140,7 +140,7 @@ public:
     void revalidation_succeeded(HeaderList const&, UnixDateTime request_time, UnixDateTime response_time);
     void revalidation_failed();
 
-    using TransferBody = Function<ErrorOr<size_t>(int fd, size_t offset, size_t length)>;
+    using TransferBody = Function<ErrorOr<size_t>(Core::Handle const& file, size_t offset, size_t length)>;
     void send_to(TransferBody, NonnullRefPtr<Core::Notifier> writable_notifier, Function<void(u64 bytes_sent)> on_complete, Function<void(u64 bytes_sent)> on_error);
 
     ErrorOr<CacheEntryBodyFile> take_body_file();
@@ -156,7 +156,7 @@ public:
     HeaderList const& response_headers() const { return m_response_headers; }
 
 private:
-    CacheEntryReader(DiskCache&, CacheIndex&, CacheDigest const& cache_key, CacheDigest const& vary_key, String url, LexicalPath, NonnullOwnPtr<Core::File>, int fd, CacheHeader, Optional<String> reason_phrase, NonnullRefPtr<HeaderList>, u64 data_offset, u64 data_size);
+    CacheEntryReader(DiskCache&, CacheIndex&, CacheDigest const& cache_key, CacheDigest const& vary_key, String url, LexicalPath, NonnullOwnPtr<Core::File>, CacheHeader, Optional<String> reason_phrase, NonnullRefPtr<HeaderList>, u64 data_offset, u64 data_size);
 
     void send_without_blocking();
     void send_complete();
@@ -165,7 +165,6 @@ private:
     ErrorOr<void> read_and_validate_footer();
 
     NonnullOwnPtr<Core::File> m_file;
-    int m_fd { -1 };
 
     RefPtr<Core::Notifier> m_writable_notifier;
     TransferBody m_transfer_body;

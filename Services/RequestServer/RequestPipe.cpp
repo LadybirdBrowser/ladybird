@@ -59,9 +59,9 @@ ErrorOr<size_t> RequestPipe::write(ReadonlyBytes bytes)
     return Core::System::send(m_writer.native(), bytes, MSG_NOSIGNAL);
 }
 
-ErrorOr<size_t> RequestPipe::transfer_file(int fd, size_t offset, size_t length)
+ErrorOr<size_t> RequestPipe::transfer_file(Core::Handle const& file, size_t offset, size_t length)
 {
-    return Core::System::transfer_file_through_socket(fd, m_writer.native(), offset, length);
+    return Core::System::transfer_file_through_socket(file.fd(), m_writer.native(), offset, length);
 }
 
 NonnullRefPtr<Core::Notifier> RequestPipe::create_writer_notifier() const
