@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.createElement("div");
+        const attributes = element.attributes;
+        element.setAttribute("Foo", "1");
+        element.setAttributeNS("urn:x", "x:bar", "2");
+        element.style.color = "red";
+        println(`length: ${attributes.length}`);
+        for (let i = 0; i < attributes.length; ++i)
+            println(`item(${i}): ${attributes.item(i).name}=${attributes.item(i).value}`);
+        println(`item(99): ${attributes.item(99)}`);
+        println(`item(2**32 + 1): ${attributes.item(2 ** 32 + 1).name}`);
+        println(`same node: ${attributes.item(0) === attributes.getNamedItem("FOO")}`);
+        println(`getNamedItemNS: ${attributes.getNamedItemNS("urn:x", "bar").name}`);
+        println(`getNamedItemNS(null): ${attributes.getNamedItemNS(null, "foo").name}`);
+        println(`getNamedItemNS(""): ${attributes.getNamedItemNS("", "foo").name}`);
+        println(`getNamedItemNS missing: ${attributes.getNamedItemNS("urn:y", "bar")}`);
+
+        const attr = document.createAttribute("baz");
+        attr.value = "3";
+        println(`setNamedItem new: ${attributes.setNamedItem(attr)}`);
+        const replacement = document.createAttribute("baz");
+        replacement.value = "4";
+        const old = attributes.setNamedItemNS(replacement);
+        println(`setNamedItemNS old: ${old === attr} ${old.ownerElement} ${element.getAttribute("baz")}`);
+
+        const other = document.createElement("span");
+        try {
+            other.attributes.setNamedItem(replacement);
+        } catch (e) {
+            println(`in use: ${e.name}: ${e.message}`);
+        }
+        try {
+            attributes.setNamedItem(element);
+        } catch (e) {
+            println(`not an Attr: ${e.name}`);
+        }
+
+        const removed = attributes.removeNamedItem("FOO");
+        println(`removeNamedItem: ${removed.name} ${removed.ownerElement} ${attributes.length}`);
+        try {
+            attributes.removeNamedItem("foo");
+        } catch (e) {
+            println(`removeNamedItem missing: ${e.name}: ${e.message}`);
+        }
+        println(`removeNamedItemNS: ${attributes.removeNamedItemNS("urn:x", "bar").name}`);
+        try {
+            attributes.removeNamedItemNS(null, "nope");
+        } catch (e) {
+            println(`removeNamedItemNS missing: ${e.name}: ${e.message}`);
+        }
+        try {
+            attributes.removeNamedItemNS("urn:x", "bar");
+        } catch (e) {
+            println(`removeNamedItemNS missing: ${e.name}: ${e.message}`);
+        }
+
+        try {
+            NamedNodeMap.prototype.item.call(element, 0);
+        } catch (e) {
+            println(`wrong this: ${e.constructor.name}`);
+        }
+        try {
+            Object.getOwnPropertyDescriptor(NamedNodeMap.prototype, "length").get.call({});
+        } catch (e) {
+            println(`wrong this for length: ${e.constructor.name}`);
+        }
+        try {
+            attributes.getNamedItemNS(null);
+        } catch (e) {
+            println(`too few arguments: ${e.constructor.name}`);
+        }
+        println(`lengths: ${NamedNodeMap.prototype.getNamedItemNS.length} ${NamedNodeMap.prototype.removeNamedItemNS.length} ${NamedNodeMap.prototype.setNamedItem.length}`);
+    });
+</script>
