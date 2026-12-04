@@ -102,6 +102,12 @@ mod members {
         Ok(value(this, cx, EventValue::CurrentTarget))
     }
 
+    /// The event's currentTarget attribute value in the realm, for an event that C++ lends.
+    pub(crate) fn current_target_value(event: NonNull<c_void>, cx: &CallContext) -> Value {
+        // SAFETY: The event and the realm are live.
+        unsafe { web_dom_event_value(event.as_ptr(), cx.realm().as_ptr().cast(), EventValue::CurrentTarget) }
+    }
+
     /// https://dom.spec.whatwg.org/#dom-event-composedpath
     pub(crate) fn composed_path(this: &DomEvent, cx: &mut CallContext) -> WebIdlResult<Value> {
         Ok(value(this, cx, EventValue::ComposedPath))

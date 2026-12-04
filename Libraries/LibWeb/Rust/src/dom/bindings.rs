@@ -366,6 +366,22 @@ pub unsafe fn event_phase(this: &EventCell) -> u16 {
     u16::from(event.core().event_phase())
 }
 
+/// https://dom.spec.whatwg.org/#dom-event-currenttarget
+///
+/// # Safety
+///
+/// The event must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn event_current_target(this: &EventCell) -> Option<NonNull<EventTargetCell>> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    // SAFETY: The event is live, and keeps its current target alive.
+    let current_target = unsafe { event.core().current_target() }?;
+    NonNull::new(current_target.as_ptr().cast_mut())
+}
+
 /// The offset of the GC::Member that names the start node of a range.
 pub const ABSTRACT_RANGE_START_CONTAINER_OFFSET: usize = RANGE_CORE_OFFSET + RangeCore::START_CONTAINER_OFFSET;
 /// The offset of the GC::Member that names the end node of a range.
