@@ -25,6 +25,10 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
+/// Where an HTML::HTMLAllCollection keeps the pointer to its root, in bytes from the start of its cell, which
+/// HTMLAllCollection.cpp asserts.
+pub const HTML_ALL_COLLECTION_ROOT_OFFSET: usize = 24;
+
 /// The classes of the "all"-named elements.
 const ALL_NAMED_ELEMENT_CLASSES: [NodeClassId; 14] = [
     NodeClassId::HTMLAnchorElement,
@@ -91,7 +95,7 @@ fn matches_name(main_thread: &MainThread<'_>, element: NodeRef, name: Utf16Strin
 }
 
 /// What getting the "all"-named element(s) finds.
-enum AllNamedElements {
+pub(crate) enum AllNamedElements {
     None,
     One(NodeRef),
     Many,
@@ -198,16 +202,7 @@ fn supported_property_names(main_thread: &MainThread<'_>, root: NodeRef) -> Vec<
 
 /// The number of elements the HTMLAllCollection rooted at `root` represents.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-length
-///
-/// # Safety
-///
-/// The root must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_all_collection_length(root: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The root is live.
-    let root = unsafe { NodeRef::from_cell(root, &main_thread) };
+pub(crate) fn length(root: NodeRef) -> u32 {
     // The length getter steps are to return the number of nodes represented by the collection.
     elements(root).count() as u32
 }
@@ -226,22 +221,20 @@ pub unsafe extern "C" fn rust_html_all_collection_indexed_element(root: &NodeCel
     get_the_all_indexed_element(root, index).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
 }
 
-/// The result of getting the "all"-indexed or named element(s) of the HTMLAllCollection rooted at `root` given the
-/// string of `length` code units at `latin1` or `utf16` where `allow_index` is true, or of getting the "all"-named element(s)
-/// given it where it is false: the element to return, or null, with `many` set where an HTMLCollection of the
-/// elements whose name or ID is the string is to be returned instead.
-/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-indexed-or-named
+/// The result of getting the "all"-named element(s) of the HTMLAllCollection rooted at `root` given the string of
+/// `length` code units at `latin1` or `utf16`: the element to return, or null, with `many` set where an HTMLCollection
+/// of the elements whose name or ID is the string is to be returned instead.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-named
 ///
 /// # Safety
 ///
 /// The root must be live, the code units must be valid for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_all_collection_indexed_or_named(
+pub unsafe extern "C" fn rust_html_all_collection_named(
     root: &NodeCell,
     latin1: *const u8,
     utf16: *const u16,
     length: usize,
-    allow_index: bool,
     many: &mut bool,
 ) -> *const NodeCell {
     // SAFETY: Guaranteed by the caller.
@@ -249,18 +242,9 @@ pub unsafe extern "C" fn rust_html_all_collection_indexed_or_named(
     // SAFETY: The root is live.
     let root = unsafe { NodeRef::from_cell(root, &main_thread) };
     // SAFETY: Guaranteed by the caller.
-    let name_or_index = unsafe { units_of_view(latin1, utf16, length) };
+    let name = unsafe { units_of_view(latin1, utf16, length) };
     *many = false;
-
-    // 1. If nameOrIndex, converted to a JavaScript String value, is an array index property name, return the result of
-    //    getting the "all"-indexed element from collection given the number represented by nameOrIndex.
-    if allow_index && let Some(index) = parse_array_index_property_name(name_or_index) {
-        return get_the_all_indexed_element(root, index)
-            .map_or(core::ptr::null(), |element| element.cell() as *const NodeCell);
-    }
-
-    // 2. Return the result of getting the "all"-named element(s) from collection given nameOrIndex.
-    match get_the_all_named_elements(&main_thread, root, name_or_index) {
+    match get_the_all_named_elements(&main_thread, root, name) {
         AllNamedElements::None => core::ptr::null(),
         AllNamedElements::One(element) => element.cell() as *const NodeCell,
         AllNamedElements::Many => {
@@ -268,6 +252,25 @@ pub unsafe extern "C" fn rust_html_all_collection_indexed_or_named(
             core::ptr::null()
         }
     }
+}
+
+/// The result of getting the "all"-indexed or named element(s) of the HTMLAllCollection rooted at `root` given
+/// `name_or_index` where `allow_index` is true, or of getting the "all"-named element(s) given it where it is false.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-indexed-or-named
+pub(crate) fn get_the_all_indexed_or_named_elements(
+    main_thread: &MainThread<'_>,
+    root: NodeRef,
+    name_or_index: Utf16StringUnits<'_>,
+    allow_index: bool,
+) -> AllNamedElements {
+    // 1. If nameOrIndex, converted to a JavaScript String value, is an array index property name, return the result of
+    //    getting the "all"-indexed element from collection given the number represented by nameOrIndex.
+    if allow_index && let Some(index) = parse_array_index_property_name(name_or_index) {
+        return get_the_all_indexed_element(root, index).map_or(AllNamedElements::None, AllNamedElements::One);
+    }
+
+    // 2. Return the result of getting the "all"-named element(s) from collection given nameOrIndex.
+    get_the_all_named_elements(main_thread, root, name_or_index)
 }
 
 /// Whether `element` is in the HTMLCollection that getting the "all"-named element(s) given the string whose raw word

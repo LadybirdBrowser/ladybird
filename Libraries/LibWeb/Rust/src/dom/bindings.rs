@@ -149,6 +149,9 @@ use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
+use crate::html::all_collection;
+use crate::html::all_collection::AllNamedElements;
+use crate::html::all_collection::HTML_ALL_COLLECTION_ROOT_OFFSET;
 use crate::html::attr_associated;
 pub use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::button;
@@ -966,6 +969,73 @@ pub unsafe fn constraint_validation_report_validity(this: &NodeCell) -> bool {
     let (mut main_thread, element) = unsafe { constraint_validation_element(this) };
     // The reportValidity() method, when invoked, must run the report validity steps on this element.
     constraint_validation::report_validity_steps(&mut main_thread, element)
+}
+
+/// The root of the HTMLAllCollection whose cell starts at `collection`.
+///
+/// # Safety
+///
+/// `collection` must be the start of the cell of a live HTMLAllCollection.
+#[inline(always)]
+pub unsafe fn html_all_collection_root<'a>(collection: NonNull<c_void>) -> &'a NodeCell {
+    // SAFETY: An HTMLAllCollection holds a pointer to its root HTML_ALL_COLLECTION_ROOT_OFFSET bytes into its cell, which
+    //         keeps the root alive, and the caller passes a live one.
+    unsafe {
+        &**collection
+            .as_ptr()
+            .cast_const()
+            .byte_add(HTML_ALL_COLLECTION_ROOT_OFFSET)
+            .cast::<*const NodeCell>()
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-length
+///
+/// # Safety
+///
+/// The node must be the live root of an HTMLAllCollection, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn html_all_collection_length(root: &NodeCell) -> u32 {
+    // SAFETY: Guaranteed by the caller.
+    all_collection::length(unsafe { node(root) })
+}
+
+/// What getting the "all"-indexed or named element(s) of an HTMLAllCollection finds.
+pub enum AllIndexedOrNamed<'a> {
+    /// Null.
+    None,
+    /// The element to return.
+    One(&'a NodeCell),
+    /// More than one element, whose HTMLCollection is to be returned.
+    Many,
+}
+
+/// The result of getting the "all"-indexed or named element(s) of the HTMLAllCollection rooted at `root` given
+/// `name_or_index` where `allow_index` is true, or of getting the "all"-named element(s) given it where it is false.
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-indexed-or-named
+///
+/// # Safety
+///
+/// The node must be the live root of an HTMLAllCollection, and the call must be made on the main thread.
+pub unsafe fn html_all_collection_indexed_or_named<'a>(
+    root: &'a NodeCell,
+    name_or_index: &ak::Utf16String,
+    allow_index: bool,
+) -> AllIndexedOrNamed<'a> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The root is live.
+    let root_ref = unsafe { NodeRef::from_cell(root, &main_thread) };
+    match all_collection::get_the_all_indexed_or_named_elements(
+        &main_thread,
+        root_ref,
+        name_or_index.as_units(),
+        allow_index,
+    ) {
+        AllNamedElements::None => AllIndexedOrNamed::None,
+        AllNamedElements::One(element) => AllIndexedOrNamed::One(cell_of(root, element)),
+        AllNamedElements::Many => AllIndexedOrNamed::Many,
+    }
 }
 
 /// The target element of the ElementInternals whose cell starts at `internals`.

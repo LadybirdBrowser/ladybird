@@ -24,10 +24,12 @@ public:
 
     virtual ~HTMLAllCollection() override;
 
-    size_t length() const;
     GC::Ptr<DOM::Element> item(size_t index) const;
-    Variant<GC::Ref<DOM::HTMLCollection>, GC::Ref<DOM::Element>, Empty> item(Optional<Utf16String> const& name_or_index) const;
     Variant<GC::Ref<DOM::HTMLCollection>, GC::Ref<DOM::Element>, Empty> named_item(Utf16View name) const;
+
+    // The HTMLCollection of the elements whose name or ID is the name, which getting the "all"-named element(s)
+    // returns where there is more than one.
+    GC::Ref<DOM::HTMLCollection> named_collection(Utf16View name) const;
 
     virtual Vector<Utf16FlyString> supported_property_names() const override;
 
@@ -35,12 +37,6 @@ protected:
     explicit HTMLAllCollection(DOM::ParentNode& root);
 
 private:
-    enum class AllowIndex : bool {
-        No,
-        Yes,
-    };
-    Variant<GC::Ref<DOM::HTMLCollection>, GC::Ref<DOM::Element>, Empty> get_the_all_indexed_or_named_elements(Utf16View name_or_index, AllowIndex) const;
-
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
     GC::Ref<DOM::ParentNode> m_root;
