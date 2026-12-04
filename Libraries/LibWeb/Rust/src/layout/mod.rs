@@ -16,6 +16,7 @@ mod bidi;
 pub(crate) mod block_formatting_context;
 pub(crate) mod box_alignment;
 pub mod commit;
+mod committed_layout_reads;
 pub(crate) mod counters;
 pub(crate) mod fc_run_cache;
 pub(crate) mod first_paint_text;

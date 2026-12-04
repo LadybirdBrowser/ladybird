@@ -2213,6 +2213,17 @@ bool Element::serializes_as_void() const
         && (is_void_element() || local_name().is_one_of(HTML::TagNames::basefont, HTML::TagNames::bgsound, HTML::TagNames::frame, HTML::TagNames::keygen));
 }
 
+static void translate_client_rects(CSSPixelRect& rect, CSSPixelPoint delta)
+{
+    rect.translate_by(delta);
+}
+
+static void translate_client_rects(Vector<CSSPixelRect>& rects, CSSPixelPoint delta)
+{
+    for (auto& rect : rects)
+        rect.translate_by(delta);
+}
+
 template<typename QueryResult>
 static QueryResult query_client_rects_after_layout_update(Element const& element, auto&& query)
 {
@@ -2222,7 +2233,15 @@ static QueryResult query_client_rects_after_layout_update(Element const& element
 
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
     Layout::ForcedReadScope read { document };
-    const_cast<Document&>(document).update_layout_if_needed_for_node(element, UpdateLayoutReason::ElementGetClientRects);
+    // NB: No box but the viewport transforms or scrolls a box whose committed rect holds, so its rects need no visual
+    //     context.
+    CSSPixelPoint viewport_scroll_offset_to_take_off;
+    if (auto const* layout_node = const_cast<Document&>(document).box_whose_committed_rect_answers_read(element, read, viewport_scroll_offset_to_take_off)) {
+        auto result = query(*layout_node, Layout::RustFFI::FfiViewportMapping {});
+        if (!viewport_scroll_offset_to_take_off.is_zero())
+            translate_client_rects(result, -viewport_scroll_offset_to_take_off);
+        return result;
+    }
 
     // 1. If the element on which it was invoked does not have an associated layout box return an empty DOMRectList
     //    object and stop this algorithm.
@@ -2341,10 +2360,11 @@ int Element::client_width() const
 
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
     Layout::ForcedReadScope read { document() };
-    const_cast<Document&>(document()).update_layout_if_needed_for_node(*this, UpdateLayoutReason::ElementClientWidth);
+    auto const* layout_node = const_cast<Document&>(document()).box_whose_committed_size_answers_read(*this, UpdateLayoutReason::ElementClientWidth, read);
+    if (!layout_node)
+        layout_node = this->layout_node(read);
 
     // 1. If the element has no associated CSS layout box or if the CSS layout box is inline, return zero.
-    auto const* layout_node = this->layout_node(read);
     if (!layout_node || layout_node->is_fragmented_inline() || !Painting::has_committed_box(*layout_node))
         return 0;
 
@@ -2369,10 +2389,11 @@ int Element::client_height() const
 
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
     Layout::ForcedReadScope read { document() };
-    const_cast<Document&>(document()).update_layout_if_needed_for_node(*this, UpdateLayoutReason::ElementClientHeight);
+    auto const* layout_node = const_cast<Document&>(document()).box_whose_committed_size_answers_read(*this, UpdateLayoutReason::ElementClientHeight, read);
+    if (!layout_node)
+        layout_node = this->layout_node(read);
 
     // 1. If the element has no associated CSS layout box or if the CSS layout box is inline, return zero.
-    auto const* layout_node = this->layout_node(read);
     if (!layout_node || layout_node->is_fragmented_inline() || !Painting::has_committed_box(*layout_node))
         return 0;
 

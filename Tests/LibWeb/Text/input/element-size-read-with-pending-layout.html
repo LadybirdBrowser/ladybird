@@ -1,18 +1,38 @@
-<!DOCTYPE html>
+<!doctype html>
 <style>
-    body { margin: 0; }
-    .w300 { width: 300px; }
-    .wide { width: 500px; }
-    .float { float: left; width: 100px; height: 50px; }
-    .flex { display: flex; width: 300px; }
-    .grid { display: grid; grid-template-columns: auto auto; width: 300px; }
-    .narrow-class .target { width: 50%; }
+    body {
+        margin: 0;
+    }
+    .w300 {
+        width: 300px;
+    }
+    .wide {
+        width: 500px;
+    }
+    .float {
+        float: left;
+        width: 100px;
+        height: 50px;
+    }
+    .flex {
+        display: flex;
+        width: 300px;
+    }
+    .grid {
+        display: grid;
+        grid-template-columns: auto auto;
+        width: 300px;
+    }
+    .narrow-class .target {
+        width: 50%;
+    }
 </style>
 <div id="area"></div>
 <script src="include.js"></script>
 <script>
     function freshSizes(element) {
-        // NB: getBoundingClientRect() always brings layout up to date.
+        // NB: No read of geometry is sure to bring layout up to date, so the layout is forced here.
+        internals.updateLayoutForTesting();
         const rect = element.getBoundingClientRect();
         return `${Math.round(rect.width)}x${Math.round(rect.height)}`;
     }
@@ -27,7 +47,24 @@
         const read = `${target.offsetWidth}x${target.offsetHeight}`;
         const clientRead = `${target.clientWidth}x${target.clientHeight}`;
         const fresh = freshSizes(target);
-        println(`${name}: offset=${read} client=${clientRead} fresh=${fresh} ${read === fresh ? "PASS" : "FAIL"}`);
+        const freshClient = `${target.clientWidth}x${target.clientHeight}`;
+        const same = read === fresh && clientRead === freshClient;
+        println(`${name}: offset=${read} client=${clientRead} fresh=${fresh} ${same ? "PASS" : "FAIL"}`);
+    }
+
+    // Reads the target after the change, and tells whether the read laid the document out.
+    function runTracedCase(name, build, mutate) {
+        const area = document.getElementById("area");
+        area.innerHTML = "";
+        const target = build(area);
+        document.body.offsetWidth;
+        target.getBoundingClientRect();
+        mutate(target, area);
+        internals.beginLayoutTrace();
+        const read = `${target.offsetWidth}x${target.offsetHeight}`;
+        const laidOut = internals.takeLayoutTrace() !== "";
+        const fresh = freshSizes(target);
+        println(`${name}: offset=${read} fresh=${fresh} laid out=${laidOut} ${read === fresh ? "PASS" : "FAIL"}`);
     }
 
     function block(parent, style = "") {
@@ -38,340 +75,538 @@
     }
 
     test(() => {
-        runCase("fixed size, sibling content added", area => {
-            const wrapper = block(area, "width: 400px");
-            block(wrapper);
-            return block(wrapper, "width: 200px; height: 30px");
-        }, (target, area) => {
-            target.previousSibling.textContent = "Some new text ".repeat(20);
-        });
+        runCase(
+            "fixed size, sibling content added",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                block(wrapper);
+                return block(wrapper, "width: 200px; height: 30px");
+            },
+            (target, area) => {
+                target.previousSibling.textContent = "Some new text ".repeat(20);
+            }
+        );
 
-        runCase("percentage width, sibling content added", area => {
-            const wrapper = block(area, "width: 400px");
-            block(wrapper);
-            return block(wrapper, "width: 50%; height: 30px");
-        }, (target) => {
-            target.previousSibling.appendChild(document.createElement("p")).textContent = "More";
-        });
+        runCase(
+            "percentage width, sibling content added",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                block(wrapper);
+                return block(wrapper, "width: 50%; height: 30px");
+            },
+            target => {
+                target.previousSibling.appendChild(document.createElement("p")).textContent = "More";
+            }
+        );
 
-        runCase("shrink-to-fit inline-block ancestor", area => {
-            const wrapper = block(area, "display: inline-block");
-            block(wrapper, "width: 100px; height: 10px");
-            return block(wrapper, "height: 10px");
-        }, (target) => {
-            block(target.parentNode, "width: 250px; height: 10px");
-        });
+        runCase(
+            "shrink-to-fit inline-block ancestor",
+            area => {
+                const wrapper = block(area, "display: inline-block");
+                block(wrapper, "width: 100px; height: 10px");
+                return block(wrapper, "height: 10px");
+            },
+            target => {
+                block(target.parentNode, "width: 250px; height: 10px");
+            }
+        );
 
-        runCase("shrink-to-fit float ancestor", area => {
-            const wrapper = block(area, "float: left");
-            block(wrapper, "width: 100px; height: 10px");
-            return block(wrapper, "height: 10px");
-        }, (target) => {
-            block(target.parentNode, "width: 270px; height: 10px");
-        });
+        runCase(
+            "shrink-to-fit float ancestor",
+            area => {
+                const wrapper = block(area, "float: left");
+                block(wrapper, "width: 100px; height: 10px");
+                return block(wrapper, "height: 10px");
+            },
+            target => {
+                block(target.parentNode, "width: 270px; height: 10px");
+            }
+        );
 
-        runCase("abspos ancestor with auto width", area => {
-            const wrapper = block(area, "position: absolute");
-            block(wrapper, "width: 100px; height: 10px");
-            return block(wrapper, "height: 10px");
-        }, (target) => {
-            block(target.parentNode, "width: 230px; height: 10px");
-        });
+        runCase(
+            "abspos ancestor with auto width",
+            area => {
+                const wrapper = block(area, "position: absolute");
+                block(wrapper, "width: 100px; height: 10px");
+                return block(wrapper, "height: 10px");
+            },
+            target => {
+                block(target.parentNode, "width: 230px; height: 10px");
+            }
+        );
 
-        runCase("abspos target with auto width", area => {
-            const wrapper = block(area, "position: relative; width: 400px; height: 100px");
-            return block(wrapper, "position: absolute; height: 10px");
-        }, (target) => {
-            block(target, "width: 120px; height: 10px");
-        });
+        runCase(
+            "abspos target with auto width",
+            area => {
+                const wrapper = block(area, "position: relative; width: 400px; height: 100px");
+                return block(wrapper, "position: absolute; height: 10px");
+            },
+            target => {
+                block(target, "width: 120px; height: 10px");
+            }
+        );
 
-        runCase("auto-width inline-block target", area => {
-            const target = block(area, "display: inline-block");
-            block(target, "width: 50px; height: 10px");
-            return target;
-        }, (target) => {
-            target.firstChild.style.width = "150px";
-        });
+        runCase(
+            "auto-width inline-block target",
+            area => {
+                const target = block(area, "display: inline-block");
+                block(target, "width: 50px; height: 10px");
+                return target;
+            },
+            target => {
+                target.firstChild.style.width = "150px";
+            }
+        );
 
-        runCase("auto-width inline-block target, content added", area => {
-            const target = block(area, "display: inline-block");
-            block(target, "width: 50px; height: 10px");
-            return target;
-        }, (target) => {
-            block(target, "width: 180px; height: 10px");
-        });
+        runCase(
+            "auto-width inline-block target, content added",
+            area => {
+                const target = block(area, "display: inline-block");
+                block(target, "width: 50px; height: 10px");
+                return target;
+            },
+            target => {
+                block(target, "width: 180px; height: 10px");
+            }
+        );
 
-        runCase("flow-root next to a float that arrives", area => {
-            const wrapper = block(area, "width: 400px");
-            return block(wrapper, "overflow: hidden; height: 20px");
-        }, (target) => {
-            const float = document.createElement("div");
-            float.className = "float";
-            target.parentNode.insertBefore(float, target);
-        });
+        runCase(
+            "flow-root next to a float that arrives",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                return block(wrapper, "overflow: hidden; height: 20px");
+            },
+            target => {
+                const float = document.createElement("div");
+                float.className = "float";
+                target.parentNode.insertBefore(float, target);
+            }
+        );
 
-        runCase("flex item, sibling item added", area => {
-            const wrapper = block(area);
-            wrapper.className = "flex";
-            block(wrapper, "width: 100px; height: 10px; flex-shrink: 0");
-            return block(wrapper, "flex: 1; height: 10px");
-        }, (target) => {
-            block(target.parentNode, "width: 100px; height: 10px; flex-shrink: 0");
-        });
+        runCase(
+            "flex item, sibling item added",
+            area => {
+                const wrapper = block(area);
+                wrapper.className = "flex";
+                block(wrapper, "width: 100px; height: 10px; flex-shrink: 0");
+                return block(wrapper, "flex: 1; height: 10px");
+            },
+            target => {
+                block(target.parentNode, "width: 100px; height: 10px; flex-shrink: 0");
+            }
+        );
 
-        runCase("block inside flex item, sibling item added", area => {
-            const wrapper = block(area);
-            wrapper.className = "flex";
-            const item = block(wrapper, "flex: 1");
-            return block(item, "height: 10px");
-        }, (target) => {
-            block(target.parentNode.parentNode, "width: 150px; height: 10px; flex-shrink: 0");
-        });
+        runCase(
+            "block inside flex item, sibling item added",
+            area => {
+                const wrapper = block(area);
+                wrapper.className = "flex";
+                const item = block(wrapper, "flex: 1");
+                return block(item, "height: 10px");
+            },
+            target => {
+                block(target.parentNode.parentNode, "width: 150px; height: 10px; flex-shrink: 0");
+            }
+        );
 
-        runCase("grid item, content added to another item", area => {
-            const wrapper = block(area);
-            wrapper.className = "grid";
-            const other = block(wrapper);
-            other.textContent = "x";
-            return block(wrapper, "height: 10px");
-        }, (target) => {
-            target.previousSibling.style.width = "200px";
-            target.previousSibling.textContent = "much longer content";
-        });
+        runCase(
+            "grid item, content added to another item",
+            area => {
+                const wrapper = block(area);
+                wrapper.className = "grid";
+                const other = block(wrapper);
+                other.textContent = "x";
+                return block(wrapper, "height: 10px");
+            },
+            target => {
+                target.previousSibling.style.width = "200px";
+                target.previousSibling.textContent = "much longer content";
+            }
+        );
 
-        runCase("table cell content", area => {
-            const table = document.createElement("table");
-            area.appendChild(table);
-            const row = table.insertRow();
-            row.insertCell().textContent = "a";
-            const cell = row.insertCell();
-            const target = block(cell, "height: 10px");
-            target.textContent = "cell";
-            return target;
-        }, (target) => {
-            const table = target.closest("table");
-            table.rows[0].cells[0].textContent = "a very long cell content that takes space";
-        });
+        runCase(
+            "table cell content",
+            area => {
+                const table = document.createElement("table");
+                area.appendChild(table);
+                const row = table.insertRow();
+                row.insertCell().textContent = "a";
+                const cell = row.insertCell();
+                const target = block(cell, "height: 10px");
+                target.textContent = "cell";
+                return target;
+            },
+            target => {
+                const table = target.closest("table");
+                table.rows[0].cells[0].textContent = "a very long cell content that takes space";
+            }
+        );
 
-        runCase("ancestor width changed by style", area => {
-            const wrapper = block(area, "width: 400px");
-            return block(wrapper, "height: 10px");
-        }, (target) => {
-            target.parentNode.style.width = "250px";
-        });
+        runCase(
+            "ancestor width changed by style",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                return block(wrapper, "height: 10px");
+            },
+            target => {
+                target.parentNode.style.width = "250px";
+            }
+        );
 
-        runCase("ancestor class changed", area => {
-            const wrapper = block(area, "width: 400px");
-            const target = block(wrapper, "height: 10px");
-            target.className = "target";
-            return target;
-        }, (target) => {
-            target.parentNode.className = "narrow-class";
-        });
+        runCase(
+            "ancestor class changed",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                const target = block(wrapper, "height: 10px");
+                target.className = "target";
+                return target;
+            },
+            target => {
+                target.parentNode.className = "narrow-class";
+            }
+        );
 
-        runCase("ancestor display changed to flex", area => {
-            const wrapper = block(area, "width: 400px");
-            block(wrapper, "width: 100px; height: 10px; flex-shrink: 0");
-            const target = block(wrapper, "height: 10px");
-            block(target, "width: 80px; height: 10px");
-            return target;
-        }, (target) => {
-            target.parentNode.style.display = "flex";
-        });
+        runCase(
+            "ancestor display changed to flex",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                block(wrapper, "width: 100px; height: 10px; flex-shrink: 0");
+                const target = block(wrapper, "height: 10px");
+                block(target, "width: 80px; height: 10px");
+                return target;
+            },
+            target => {
+                target.parentNode.style.display = "flex";
+            }
+        );
 
-        runCase("ancestor display changed to inline-block", area => {
-            const wrapper = block(area, "width: 400px");
-            const inner = block(wrapper);
-            block(inner, "width: 100px; height: 10px");
-            return block(inner, "height: 10px");
-        }, (target) => {
-            target.parentNode.style.display = "inline-block";
-        });
+        runCase(
+            "ancestor display changed to inline-block",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                const inner = block(wrapper);
+                block(inner, "width: 100px; height: 10px");
+                return block(inner, "height: 10px");
+            },
+            target => {
+                target.parentNode.style.display = "inline-block";
+            }
+        );
 
-        runCase("ancestor floated", area => {
-            const wrapper = block(area, "width: 400px");
-            const inner = block(wrapper);
-            block(inner, "width: 100px; height: 10px");
-            return block(inner, "height: 10px");
-        }, (target) => {
-            target.parentNode.style.float = "left";
-        });
+        runCase(
+            "ancestor floated",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                const inner = block(wrapper);
+                block(inner, "width: 100px; height: 10px");
+                return block(inner, "height: 10px");
+            },
+            target => {
+                target.parentNode.style.float = "left";
+            }
+        );
 
-        runCase("target moved to another container", area => {
-            const first = block(area, "width: 400px");
-            block(area, "width: 150px");
-            return block(first, "height: 10px");
-        }, (target, area) => {
-            area.lastChild.appendChild(target);
-        });
+        runCase(
+            "target moved to another container",
+            area => {
+                const first = block(area, "width: 400px");
+                block(area, "width: 150px");
+                return block(first, "height: 10px");
+            },
+            (target, area) => {
+                area.lastChild.appendChild(target);
+            }
+        );
 
-        runCase("target wrapped in a new inline-block", area => {
-            const wrapper = block(area, "width: 400px");
-            const target = block(wrapper, "height: 10px");
-            block(target, "width: 60px; height: 10px");
-            return target;
-        }, (target) => {
-            const inlineBlock = document.createElement("span");
-            inlineBlock.style.display = "inline-block";
-            target.parentNode.insertBefore(inlineBlock, target);
-            inlineBlock.appendChild(target);
-        });
+        runCase(
+            "target wrapped in a new inline-block",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                const target = block(wrapper, "height: 10px");
+                block(target, "width: 60px; height: 10px");
+                return target;
+            },
+            target => {
+                const inlineBlock = document.createElement("span");
+                inlineBlock.style.display = "inline-block";
+                target.parentNode.insertBefore(inlineBlock, target);
+                inlineBlock.appendChild(target);
+            }
+        );
 
-        runCase("stylesheet added", area => {
-            const wrapper = block(area, "width: 400px");
-            const target = block(wrapper, "height: 10px");
-            target.id = "sheet-target";
-            return target;
-        }, () => {
-            const style = document.createElement("style");
-            style.textContent = "#sheet-target { width: 123px; }";
-            document.getElementById("area").appendChild(style);
-        });
+        runCase(
+            "stylesheet added",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                const target = block(wrapper, "height: 10px");
+                target.id = "sheet-target";
+                return target;
+            },
+            () => {
+                const style = document.createElement("style");
+                style.textContent = "#sheet-target { width: 123px; }";
+                document.getElementById("area").appendChild(style);
+            }
+        );
 
-        runCase("root font size changed with em width", area => {
-            const wrapper = block(area, "width: 400px");
-            return block(wrapper, "width: 10rem; height: 2rem");
-        }, () => {
-            document.documentElement.style.fontSize = "20px";
-        });
+        runCase(
+            "root font size changed with em width",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                return block(wrapper, "width: 10rem; height: 2rem");
+            },
+            () => {
+                document.documentElement.style.fontSize = "20px";
+            }
+        );
         document.documentElement.style.fontSize = "";
 
-        runCase("percentage height of a fixed-height parent", area => {
-            const wrapper = block(area, "width: 400px; height: 100px");
-            return block(wrapper, "height: 50%");
-        }, (target) => {
-            block(target.parentNode, "height: 300px");
-        });
+        runCase(
+            "percentage height of a fixed-height parent",
+            area => {
+                const wrapper = block(area, "width: 400px; height: 100px");
+                return block(wrapper, "height: 50%");
+            },
+            target => {
+                block(target.parentNode, "height: 300px");
+            }
+        );
 
-        runCase("percentage height of a parent whose height changes", area => {
-            const wrapper = block(area, "width: 400px; height: 100px");
-            return block(wrapper, "height: 50%");
-        }, (target) => {
-            target.parentNode.style.height = "60px";
-        });
+        runCase(
+            "percentage height of a parent whose height changes",
+            area => {
+                const wrapper = block(area, "width: 400px; height: 100px");
+                return block(wrapper, "height: 50%");
+            },
+            target => {
+                target.parentNode.style.height = "60px";
+            }
+        );
 
-        runCase("auto height, sibling content added", area => {
-            const wrapper = block(area, "width: 400px");
-            const target = block(wrapper);
-            block(target, "height: 20px");
-            return target;
-        }, (target) => {
-            block(target, "height: 40px");
-        });
+        runCase(
+            "auto height, sibling content added",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                const target = block(wrapper);
+                block(target, "height: 20px");
+                return target;
+            },
+            target => {
+                block(target, "height: 40px");
+            }
+        );
 
-        runCase("percentage height of an auto-height parent", area => {
-            const wrapper = block(area, "width: 400px");
-            return block(wrapper, "height: 50%");
-        }, (target) => {
-            block(target.parentNode, "height: 300px");
-        });
+        runCase(
+            "percentage height of an auto-height parent",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                return block(wrapper, "height: 50%");
+            },
+            target => {
+                block(target.parentNode, "height: 300px");
+            }
+        );
 
-        runCase("overflow scroll added to an ancestor", area => {
-            const wrapper = block(area, "width: 400px; height: 50px");
-            return block(wrapper, "height: 100px");
-        }, (target) => {
-            target.parentNode.style.overflow = "scroll";
-        });
+        runCase(
+            "overflow scroll added to an ancestor",
+            area => {
+                const wrapper = block(area, "width: 400px; height: 50px");
+                return block(wrapper, "height: 100px");
+            },
+            target => {
+                target.parentNode.style.overflow = "scroll";
+            }
+        );
 
-        runCase("target display changed", area => {
-            const wrapper = block(area, "width: 400px");
-            const target = block(wrapper, "height: 10px");
-            block(target, "width: 70px; height: 10px");
-            return target;
-        }, (target) => {
-            target.style.display = "inline-block";
-        });
+        runCase(
+            "target display changed",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                const target = block(wrapper, "height: 10px");
+                block(target, "width: 70px; height: 10px");
+                return target;
+            },
+            target => {
+                target.style.display = "inline-block";
+            }
+        );
 
-        runCase("target hidden", area => {
-            const wrapper = block(area, "width: 400px");
-            return block(wrapper, "height: 10px");
-        }, (target) => {
-            target.parentNode.style.display = "none";
-        });
+        runCase(
+            "target hidden",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                return block(wrapper, "height: 10px");
+            },
+            target => {
+                target.parentNode.style.display = "none";
+            }
+        );
 
-        runCase("shadow host width changed", area => {
-            const host = block(area, "width: 400px");
-            const shadow = host.attachShadow({ mode: "open" });
-            const inner = document.createElement("div");
-            inner.style.cssText = "width: 100%; height: 10px";
-            shadow.appendChild(inner);
-            return inner;
-        }, (target) => {
-            target.getRootNode().host.style.width = "180px";
-        });
+        runCase(
+            "shadow host width changed",
+            area => {
+                const host = block(area, "width: 400px");
+                const shadow = host.attachShadow({ mode: "open" });
+                const inner = document.createElement("div");
+                inner.style.cssText = "width: 100%; height: 10px";
+                shadow.appendChild(inner);
+                return inner;
+            },
+            target => {
+                target.getRootNode().host.style.width = "180px";
+            }
+        );
 
-        runCase("shadow tree content added beside the target", area => {
-            const host = block(area, "width: 400px");
-            const shadow = host.attachShadow({ mode: "open" });
-            const inner = document.createElement("div");
-            inner.style.cssText = "width: 50%; height: 10px";
-            shadow.appendChild(inner);
-            return inner;
-        }, (target) => {
-            const added = document.createElement("div");
-            added.textContent = "Added";
-            target.getRootNode().appendChild(added);
-        });
+        runCase(
+            "shadow tree content added beside the target",
+            area => {
+                const host = block(area, "width: 400px");
+                const shadow = host.attachShadow({ mode: "open" });
+                const inner = document.createElement("div");
+                inner.style.cssText = "width: 50%; height: 10px";
+                shadow.appendChild(inner);
+                return inner;
+            },
+            target => {
+                const added = document.createElement("div");
+                added.textContent = "Added";
+                target.getRootNode().appendChild(added);
+            }
+        );
 
-        runCase("block inside an inline, sibling content added", area => {
-            const wrapper = block(area, "width: 400px");
-            const inline = document.createElement("span");
-            wrapper.appendChild(inline);
-            inline.appendChild(document.createTextNode("text"));
-            return block(inline, "height: 10px");
-        }, (target) => {
-            target.parentNode.appendChild(document.createTextNode("more text ".repeat(30)));
-        });
+        runCase(
+            "block inside an inline, sibling content added",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                const inline = document.createElement("span");
+                wrapper.appendChild(inline);
+                inline.appendChild(document.createTextNode("text"));
+                return block(inline, "height: 10px");
+            },
+            target => {
+                target.parentNode.appendChild(document.createTextNode("more text ".repeat(30)));
+            }
+        );
 
-        runCase("block inside an inline that becomes an inline-block", area => {
-            const wrapper = block(area, "width: 400px");
-            const inline = document.createElement("span");
-            wrapper.appendChild(inline);
-            const target = block(inline, "height: 10px");
-            block(target, "width: 90px; height: 10px");
-            return target;
-        }, (target) => {
-            target.parentNode.style.display = "inline-block";
-        });
+        runCase(
+            "block inside an inline that becomes an inline-block",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                const inline = document.createElement("span");
+                wrapper.appendChild(inline);
+                const target = block(inline, "height: 10px");
+                block(target, "width: 90px; height: 10px");
+                return target;
+            },
+            target => {
+                target.parentNode.style.display = "inline-block";
+            }
+        );
 
-        runCase("block inside an inline that gets padding", area => {
-            const wrapper = block(area, "width: 400px");
-            const inline = document.createElement("span");
-            wrapper.appendChild(inline);
-            return block(inline, "height: 10px");
-        }, (target) => {
-            target.parentNode.style.padding = "0 50px";
-        });
+        runCase(
+            "block inside an inline that gets padding",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                const inline = document.createElement("span");
+                wrapper.appendChild(inline);
+                return block(inline, "height: 10px");
+            },
+            target => {
+                target.parentNode.style.padding = "0 50px";
+            }
+        );
 
-        runCase("block inside a shadow host that is an inline", area => {
-            const wrapper = block(area, "width: 400px");
-            const host = document.createElement("custom-element");
-            wrapper.appendChild(host);
-            const shadow = host.attachShadow({ mode: "open" });
-            shadow.innerHTML = `<div style="height: 10px"></div><div id="status"></div>`;
-            return shadow.firstChild;
-        }, (target) => {
-            target.getRootNode().getElementById("status").textContent = "Status text ".repeat(40);
-        });
+        runCase(
+            "block inside a shadow host that is an inline",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                const host = document.createElement("custom-element");
+                wrapper.appendChild(host);
+                const shadow = host.attachShadow({ mode: "open" });
+                shadow.innerHTML = `<div style="height: 10px"></div><div id="status"></div>`;
+                return shadow.firstChild;
+            },
+            target => {
+                target.getRootNode().getElementById("status").textContent = "Status text ".repeat(40);
+            }
+        );
 
-        runCase("slotted target, slot container changed", area => {
-            const host = block(area, "width: 400px");
-            const shadow = host.attachShadow({ mode: "open" });
-            shadow.innerHTML = `<div id="container" style="width: 300px"><slot></slot></div>`;
-            return block(host, "height: 10px");
-        }, (target) => {
-            target.parentNode.shadowRoot.getElementById("container").style.width = "140px";
-        });
+        runCase(
+            "slotted target, slot container changed",
+            area => {
+                const host = block(area, "width: 400px");
+                const shadow = host.attachShadow({ mode: "open" });
+                shadow.innerHTML = `<div id="container" style="width: 300px"><slot></slot></div>`;
+                return block(host, "height: 10px");
+            },
+            target => {
+                target.parentNode.shadowRoot.getElementById("container").style.width = "140px";
+            }
+        );
 
-        runCase("slotted target, slot content added", area => {
-            const host = block(area, "width: 400px");
-            const shadow = host.attachShadow({ mode: "open" });
-            shadow.innerHTML = `<div id="container" style="display: inline-block"><div style="width: 90px; height: 5px"></div><slot></slot></div>`;
-            return block(host, "height: 10px");
-        }, (target) => {
-            const added = document.createElement("div");
-            added.style.cssText = "width: 210px; height: 5px";
-            target.parentNode.shadowRoot.getElementById("container").appendChild(added);
-        });
+        runCase(
+            "slotted target, slot content added",
+            area => {
+                const host = block(area, "width: 400px");
+                const shadow = host.attachShadow({ mode: "open" });
+                shadow.innerHTML = `<div id="container" style="display: inline-block"><div style="width: 90px; height: 5px"></div><slot></slot></div>`;
+                return block(host, "height: 10px");
+            },
+            target => {
+                const added = document.createElement("div");
+                added.style.cssText = "width: 210px; height: 5px";
+                target.parentNode.shadowRoot.getElementById("container").appendChild(added);
+            }
+        );
+
+        runTracedCase(
+            "pending inline style of a sibling",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                block(wrapper, "height: 10px");
+                return block(wrapper, "width: 200px; height: 30px");
+            },
+            target => {
+                target.previousSibling.style.width = "50px";
+            }
+        );
+
+        runTracedCase(
+            "pending inline style of the parent",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                return block(wrapper, "width: 50%; height: 30px");
+            },
+            target => {
+                target.parentNode.style.width = "123px";
+            }
+        );
+
+        runTracedCase(
+            "pending color change",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                return block(wrapper, "width: 50%; height: 30px");
+            },
+            target => {
+                target.style.color = "red";
+            }
+        );
+
+        let transitioning;
+        runTracedCase(
+            "pending color change with a transition declared",
+            area => {
+                const wrapper = block(area, "width: 400px");
+                transitioning = block(area, "width: 100px; height: 10px; transition: width 10s");
+                return block(wrapper, "width: 50%; height: 30px");
+            },
+            target => {
+                target.style.color = "red";
+            }
+        );
+        transitioning.style.width = "200px";
+        getComputedStyle(transitioning).width;
+        println(`transition after the read: ${transitioning.getAnimations().length} running`);
     });
 </script>

@@ -395,6 +395,11 @@ impl LayoutNodeArena {
         if row.is_invalid() {
             return;
         }
+        if builds_box_again {
+            self.note_row_marked_for_layout_itself(row);
+        } else {
+            self.note_layout_change_pending_in_row(row);
+        }
         // NB: A box whose style the arena derived from its element's takes no other record while the build keeps it, so
         //     a change of its pseudo-elements, which may come with one of its own style, builds it again.
         if mark.reuse_reason

@@ -246,6 +246,8 @@ struct UnplacedBlockLevelBox {
     laid_out_box_handed_back_by_its_run: Option<LaidOutBox>,
     own_top_margin_group_of_contents: Option<TopMarginGroup>,
     depends_on_percentage_block_size: bool,
+    /// The block start of the border box in the flow root, where the box has its position.
+    border_box_block_start_in_root: Option<CssPixels>,
     has_unbreakable_lines: bool,
     broken_token_of_box: Option<std::rc::Rc<fragmentation::BlockBreakToken>>,
     fragment_facts: run_state::FragmentFactsDecidedByParent,
@@ -2072,6 +2074,178 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
     }
 
+    /// Resolves the inline size and the inline box model of `sized_child`, a block-level box in the flow that no float
+    /// moves. Where the box avoids floats, `float_avoidance_inline_size` is the space it gets. Also notes whether the
+    /// size follows from the style of the box and its layout input alone.
+    fn resolve_inline_size_of_in_flow_box(
+        &self,
+        sized_child: ChildSizedHere<'_>,
+        available_space: AvailableSpace,
+        constraints: ContainingBlockConstraints,
+        float_avoidance_inline_size: Option<CssPixels>,
+    ) {
+        let content_sizes_asked_for_before = self.run.state.content_sizes_asked_for();
+        let Some(content_inline_size) = self.resolve_root_inline_metrics_and_content_size(
+            sized_child,
+            available_space,
+            constraints,
+            float_avoidance_inline_size,
+        ) else {
+            return;
+        };
+        let follows_layout_input = self.inline_size_follows_layout_input(
+            sized_child,
+            available_space,
+            float_avoidance_inline_size.is_some(),
+            content_sizes_asked_for_before,
+        );
+        let follows_layout_input_and_floats = follows_layout_input
+            || self.inline_size_follows_layout_input(
+                sized_child,
+                available_space,
+                false,
+                content_sizes_asked_for_before,
+            );
+        self.update_cells_of(sized_child, |cells| {
+            cells.set_content_inline_size(content_inline_size);
+            cells.note_size_follows_layout_input(fragment_tree::SizeHeld::INLINE, follows_layout_input);
+            cells.note_size_follows_layout_input(
+                fragment_tree::SizeHeld::INLINE_BESIDE_FLOATS,
+                follows_layout_input_and_floats,
+            );
+        });
+    }
+
+    /// Whether the inline size this flow resolved for `node`, a block-level box in the flow, follows from the style of
+    /// the box and its layout input alone:
+    /// - Resolving it asked for no size of its contents. `content_sizes_asked_for_before` is the count of such asks
+    ///   from before the size was resolved.
+    /// - The floats beside the box had no say in it. `avoids_floats` says that it was resolved for the space beside
+    ///   them.
+    /// - The box takes its inline size the usual way. A table wrapper takes that of its table, a replaced box its
+    ///   natural size, and a box with a preferred aspect ratio may take it from its block size.
+    fn inline_size_follows_layout_input(
+        &self,
+        sized_child: ChildSizedHere<'_>,
+        available_space: AvailableSpace,
+        avoids_floats: bool,
+        content_sizes_asked_for_before: u64,
+    ) -> bool {
+        let node = sized_child.node;
+        let facts = self.facts(node);
+        let style = self.style(node);
+        let sizing = self.sizing();
+        // NB: The space beside floats gives a box its automatic inline size, and is what a stretch size fills. The
+        //     box that the viewport lays out is the root of the document, and no box is beside it.
+        let floats_have_no_say = !avoids_floats
+            || self.facts(self.run.pass.parent(node)).is_viewport()
+            || !(sizing.should_treat_inline_size_as_auto(
+                sizing_context::SizedBox::new(node, &self.metrics_of(sized_child)),
+                available_space,
+            ) || style.width().is_stretch()
+                || style.min_width().is_stretch()
+                || style.max_width().is_stretch());
+        floats_have_no_say
+            && matches!(available_space.inline_size, AvailableSize::Definite(_))
+            && self.run.state.content_sizes_asked_for() == content_sizes_asked_for_before
+            && !facts.is_table_wrapper()
+            && !facts.is_table_box()
+            && !facts.is_replaced_box()
+            && !facts.has_preferred_aspect_ratio()
+            && !sizing.establishes_orthogonal_flow(node)
+    }
+
+    /// What the layout of the contents of `node`, and of the boxes after it, cannot change. `node` is a box that this
+    /// flow places in its flow with the cells `metrics`. It holds the sizes that its sizing steps took from its style
+    /// and layout input alone, and its place where `keeps_margins_apart` says that no margin collapses through it.
+    /// Only a horizontal flow that is not fragmented holds anything.
+    fn size_held_by_in_flow_box(
+        &self,
+        sized_child: ChildSizedHere<'_>,
+        metrics: &used_values::RootInputCells,
+        keeps_margins_apart: bool,
+        depends_on_percentage_block_size: bool,
+        border_box_block_start_in_root: Option<CssPixels>,
+    ) -> fragment_tree::SizeHeld {
+        use fragment_tree::SizeHeld;
+        let node = sized_child.node;
+        if self.run.pass.frame != geometry::Frame::PHYSICAL || self.run.fragmentainer.is_some() {
+            return SizeHeld::NONE;
+        }
+        let facts = self.facts(node);
+        if facts.is_floating() || facts.is_absolutely_positioned() {
+            return SizeHeld::NONE;
+        }
+        // NB: `metrics` are the cells that the run of the box handed back, with what its own sizing steps found. This
+        //     flow sized the box in its own cells before that. What it found then holds for each size the run kept.
+        let sized_here = self.metrics_of(sized_child);
+        let found_here = sized_here.sizes_following_layout_input();
+        let mut held = metrics.sizes_following_layout_input();
+        if sized_here.content_inline_size == metrics.content_inline_size {
+            for inline_size in [SizeHeld::INLINE, SizeHeld::INLINE_BESIDE_FLOATS] {
+                if found_here.holds(inline_size) {
+                    held = held.with(inline_size);
+                }
+            }
+        }
+        if found_here.holds(SizeHeld::BLOCK) && sized_here.content_block_size == metrics.content_block_size {
+            held = held.with(SizeHeld::BLOCK);
+        }
+        let sizing = self.sizing();
+        let style = self.style(node);
+        if depends_on_percentage_block_size || self.own_style_takes_in_block_size_of_containing_block(node) {
+            held = held.with(SizeHeld::TAKES_IN_BLOCK_SIZE_OF_CONTAINING_BLOCK);
+        }
+        let avoids_floats = self.box_should_avoid_floats_because_it_establishes_fc(node);
+        if avoids_floats {
+            held = held.with(SizeHeld::SEALED);
+        }
+        // NB: A box that avoids floats goes where its block size fits beside them, and takes its inline size from the
+        //     space it finds there. So where a float ends at or past its block start, its contents have a say in its
+        //     place and its inline size.
+        let contents_have_a_say_in_place =
+            avoids_floats && !held.holds(SizeHeld::BLOCK) && self.a_float_ends_past(border_box_block_start_in_root);
+        if contents_have_a_say_in_place {
+            held = held.without(SizeHeld::INLINE_BESIDE_FLOATS);
+            if style.width().is_auto() {
+                held = held.without(SizeHeld::INLINE);
+            }
+        }
+        // NB: A box that lays its contents out against its own block size may move them once it knows that size.
+        if keeps_margins_apart
+            && !contents_have_a_say_in_place
+            && !root_lays_out_content_against_its_own_block_size(&sizing, self.containing_block(node))
+        {
+            held = held.with(SizeHeld::PLACE_IN_FLOW);
+        }
+        held
+    }
+
+    /// Whether the style of `node` has a size or a place take in the block size of its containing block: a percentage
+    /// or a stretch block size, or a percentage inset in the block axis, which moves a relatively positioned box.
+    fn own_style_takes_in_block_size_of_containing_block(&self, node: Node) -> bool {
+        let style = self.style(node);
+        self.sizing().own_style_depends_on_percentage_block_size(node)
+            || [style.height(), style.min_height(), style.max_height()]
+                .iter()
+                .any(|size| size.is_stretch() || size.calc_size().is_some())
+            || style.inset_top().contains_percentage()
+            || style.inset_bottom().contains_percentage()
+    }
+
+    /// Whether a float of this flow root ends at or past `block_start_in_root`. A box that avoids floats may have
+    /// moved down to where a float ends, and would go back up if it were shorter. Where no block start is given,
+    /// whether the root has a float at all.
+    fn a_float_ends_past(&self, block_start_in_root: Option<CssPixels>) -> bool {
+        self.floats.borrow().iter().any(|floating_box| {
+            block_start_in_root.is_none_or(|block_start| {
+                floating_box.margin_box_rect_in_root_coordinate_space.bottom()
+                    + self.block_offset_adjustment_from_pending_ancestor_block_start_margins(floating_box.box_)
+                    >= block_start
+            })
+        })
+    }
+
     fn resolve_root_inline_metrics_and_content_size(
         &self,
         sized_child: ChildSizedHere<'_>,
@@ -3039,6 +3213,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             content_position_in_root_now(content_block_offset),
             true,
         );
+        let content_sizes_asked_for_before = self.run.state.content_sizes_asked_for();
         let mut probe = FloatAvoidanceProbe {
             opportunity,
             content_inline_size: self.resolve_root_inline_metrics_and_content_size(
@@ -3057,6 +3232,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             &mut probe,
         );
         let facts = self.facts(node);
+        let mut forced_by_table_wrapper = false;
         if let Some(forced) = input.sizing.forced_table_box_border_box_inline_size.get()
             && self.facts(block_container.node).is_table_wrapper()
             && self.style(node).display().is_table_inside()
@@ -3066,9 +3242,32 @@ impl<'pass> BlockFormattingContext<'pass> {
             let metrics = self.metrics_of(sized_child);
             let offsets = metrics.border_box_left(false) + metrics.border_box_right(false);
             probe.content_inline_size = Some((forced - offsets).max(CssPixels::default()));
+            forced_by_table_wrapper = true;
         }
         if let Some(content_inline_size) = probe.content_inline_size {
-            self.update_cells_of(sized_child, |cells| cells.set_content_inline_size(content_inline_size));
+            let follows_layout_input = !forced_by_table_wrapper
+                && self.inline_size_follows_layout_input(
+                    sized_child,
+                    available_space,
+                    opportunity.is_some() || probe.opportunity.is_some(),
+                    content_sizes_asked_for_before,
+                );
+            let follows_layout_input_and_floats = follows_layout_input
+                || !forced_by_table_wrapper
+                    && self.inline_size_follows_layout_input(
+                        sized_child,
+                        available_space,
+                        false,
+                        content_sizes_asked_for_before,
+                    );
+            self.update_cells_of(sized_child, |cells| {
+                cells.set_content_inline_size(content_inline_size);
+                cells.note_size_follows_layout_input(fragment_tree::SizeHeld::INLINE, follows_layout_input);
+                cells.note_size_follows_layout_input(
+                    fragment_tree::SizeHeld::INLINE_BESIDE_FLOATS,
+                    follows_layout_input_and_floats,
+                );
+            });
         } else {
             debug_assert!(
                 formatting_context::formatting_context_type_created_by_box(facts).is_none()
@@ -3498,11 +3697,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let sized_box = ChildSizedHere::laid_out_in(node, &cells);
         self.resolve_vertical_box_model_metrics(sized_box, containing_block_inline_size, constraints);
         self.resolve_block_size_known_ahead_of_contents(sized_box, input);
-        if let Some(content_inline_size) =
-            self.resolve_root_inline_metrics_and_content_size(sized_box, input.available_space, constraints, None)
-        {
-            self.update_cells_of(sized_box, |cells| cells.set_content_inline_size(content_inline_size));
-        }
+        self.resolve_inline_size_of_in_flow_box(sized_box, input.available_space, constraints, None);
         let available_space =
             self.sizing()
                 .available_space_for_block_size_resolution(node, input.available_space, constraints);
@@ -5118,6 +5313,12 @@ impl<'pass> BlockFormattingContext<'pass> {
             laid_out_box_handed_back_by_its_run,
             own_top_margin_group_of_contents,
             depends_on_percentage_block_size,
+            border_box_block_start_in_root: pending_position.map(|position| {
+                containing_block_position_in_root.y
+                    + self.block_offset_adjustment_from_pending_ancestor_block_start_margins(node)
+                    + position.y
+                    - self.metrics_of(sized_child).border_box_top(false)
+            }),
             has_unbreakable_lines,
             broken_token_of_box,
             fragment_facts,
@@ -5146,6 +5347,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             laid_out_box_handed_back_by_its_run,
             own_top_margin_group_of_contents,
             depends_on_percentage_block_size,
+            border_box_block_start_in_root,
             has_unbreakable_lines,
             broken_token_of_box,
             fragment_facts,
@@ -5180,6 +5382,13 @@ impl<'pass> BlockFormattingContext<'pass> {
                 fragment_facts.breaks.continues_in_next,
                 metrics.margin_bottom(),
                 self.facts(node).has_quirky_block_end_margin(),
+            ))
+            .with_size_held(self.size_held_by_in_flow_box(
+                sized_child,
+                &metrics,
+                !collapses_through && pending_position.is_some(),
+                depends_on_percentage_block_size,
+                border_box_block_start_in_root,
             ));
         let mut deferred_legend = None;
         let mut placed = match pending_position {
@@ -5810,7 +6019,19 @@ impl<'pass> BlockFormattingContext<'pass> {
                 line_data: root.fragment.line_data.clone(),
             })
             .with_in_flow_box_insets(insets)
-            .with_block_end_margin_collapsed_in_flow(block_end_margin_collapsed_in_flow),
+            .with_block_end_margin_collapsed_in_flow(block_end_margin_collapsed_in_flow)
+            .with_size_held(self.size_held_by_in_flow_box(
+                sized_child,
+                &metrics,
+                !collapses_through,
+                entry.depends_on_percentage_block_size,
+                Some(
+                    containing_block_position_in_root.y
+                        + self.block_offset_adjustment_from_pending_ancestor_block_start_margins(node)
+                        + content_offset.y
+                        - metrics.border_box_top(false),
+                ),
+            )),
             content_offset,
             None,
             self.run.fragments.is_some().then_some(root),
@@ -6076,14 +6297,12 @@ impl<'pass> BlockFormattingContext<'pass> {
             let opportunity_beside_no_floats = (matches!(available_space.inline_size, AvailableSize::Definite(_))
                 && self.box_should_avoid_floats_because_it_establishes_fc(child))
             .then(|| available_space.inline_size.to_px_or_zero());
-            if let Some(content_inline_size) = self.resolve_root_inline_metrics_and_content_size(
+            self.resolve_inline_size_of_in_flow_box(
                 sized_child,
                 available_space,
                 constraints,
                 opportunity_beside_no_floats,
-            ) {
-                self.update_cells_of(sized_child, |cells| cells.set_content_inline_size(content_inline_size));
-            }
+            );
             LayoutInput {
                 available_space,
                 containing_block_constraints: constraints,
@@ -8011,6 +8230,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             CssPixels::default(),
             self.block_offset_adjustment_from_pending_ancestor_block_start_margins(block_container.node),
         );
+        let content_sizes_asked_for_before = self.run.state.content_sizes_asked_for();
         self.compute_inline_size(
             sized_float,
             available_space,
@@ -8020,6 +8240,27 @@ impl<'pass> BlockFormattingContext<'pass> {
                 y: containing_block_rect_now.y,
             },
         );
+        // NB: The floats placed before have a say in an automatic and in a stretch inline size of a float.
+        let follows_layout_input =
+            self.inline_size_follows_layout_input(sized_float, available_space, true, content_sizes_asked_for_before);
+        self.update_cells_of(sized_float, |cells| {
+            cells.note_size_follows_layout_input(fragment_tree::SizeHeld::INLINE, follows_layout_input);
+        });
+    }
+
+    /// Which sizes of a float the layout of its contents cannot change. This flow places the float with the cells
+    /// `cells`. Only a horizontal flow that is not fragmented holds anything. No float beside a float reaches into it.
+    fn size_held_by_float(&self, node: Node, cells: &used_values::RootInputCells) -> fragment_tree::SizeHeld {
+        use fragment_tree::SizeHeld;
+        if self.run.pass.frame != geometry::Frame::PHYSICAL || self.run.fragmentainer.is_some() {
+            return SizeHeld::NONE;
+        }
+        let held = cells.sizes_following_layout_input().with(SizeHeld::SEALED);
+        if self.own_style_takes_in_block_size_of_containing_block(node) {
+            held.with(SizeHeld::TAKES_IN_BLOCK_SIZE_OF_CONTAINING_BLOCK)
+        } else {
+            held
+        }
     }
 
     /// Lays out and places `node`, a float, and returns what its insets resolved to, which is nothing for a float it
@@ -8209,9 +8450,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         let FloatLaidOutAheadOfItsPosition {
             node,
             placed_float,
+            cells,
             laid_out_float_handed_back_by_its_run,
             fragment_arrival,
-            ..
         } = laid_out_float;
         let margin_box_rect = floating_box.margin_box_rect_in_root_coordinate_space;
 
@@ -8253,7 +8494,8 @@ impl<'pass> BlockFormattingContext<'pass> {
             node,
             placed_float
                 .with_in_flow_box_insets(insets)
-                .with_fragment_facts(fragment_facts),
+                .with_fragment_facts(fragment_facts)
+                .with_size_held(self.size_held_by_float(node, &cells)),
             content_offset,
             None,
             fragment_arrival,

@@ -2444,8 +2444,12 @@ enum class GeometryReadConcern : u32 {
     TransitionsMayObserveStyleChanges = 1 << 13,
     // The root element is a style query container, so pending style may decide other styles.
     RootIsStyleQueryContainer = 1 << 14,
+    // Scroll state queries make style depend on the scroll state that layout leaves.
+    ScrollStateQueryContainers = 1 << 15,
+    // A size container may decide a style, so style moves with the layout of the container.
+    StylesDecidedBySizeContainers = 1 << 16,
     // A document up the container chain has a concern of its own that stops a read in a document it embeds.
-    EmbeddingDocument = 1 << 15,
+    EmbeddingDocument = 1 << 17,
 };
 AK_ENUM_BITWISE_OPERATORS(GeometryReadConcern);
 
@@ -2455,6 +2459,9 @@ enum class GeometryReadPath : u8 {
     TakeUpToDateLayout,
     // Layout is up to date, and the pending style input cannot move it. The read leaves the style pending.
     DeferPendingStyle,
+    // Layout work is pending, and layout proves that it cannot move what the read asks for. The read brings the style
+    // up to date and leaves the layout pending.
+    LeavePendingLayout,
     // Not a read path of its own: the document embeds, directly or not, the document that is read.
     EmbedReadDocument,
 };
@@ -2474,17 +2481,21 @@ static bool concern_stops_read(GeometryReadConcern concern, GeometryReadPath pat
     case GeometryReadConcern::SizeContainerEvaluation:
     case GeometryReadConcern::TopLayerMembershipChange:
     case GeometryReadConcern::EmbeddingDocument:
-    case GeometryReadConcern::LayoutWork:
-    case GeometryReadConcern::MediaRuleEvaluation:
-    case GeometryReadConcern::AnimatedStyleUpdate:
         return true;
     case GeometryReadConcern::ReadsLayoutAsItFlew:
-        // NB: The layout as it flew is the up-to-date layout for such a document.
-        return false;
+        // NB: The layout as it flew is the up-to-date layout for such a document. No read may go by the marks of
+        //     pending layout work while it reads that layout.
+        return path == GeometryReadPath::LeavePendingLayout;
+    case GeometryReadConcern::LayoutWork:
+        return path != GeometryReadPath::LeavePendingLayout;
     case GeometryReadConcern::DirtyStyleAttributes:
     case GeometryReadConcern::StyleTransaction:
-        // NB: This path defers the pending style where it cannot move layout.
-        return path != GeometryReadPath::DeferPendingStyle;
+        // NB: One path defers the pending style where it cannot move layout, and the other updates the style.
+        return path != GeometryReadPath::DeferPendingStyle && path != GeometryReadPath::LeavePendingLayout;
+    case GeometryReadConcern::MediaRuleEvaluation:
+    case GeometryReadConcern::AnimatedStyleUpdate:
+        // NB: The style update that this path runs takes these in.
+        return path != GeometryReadPath::LeavePendingLayout;
     case GeometryReadConcern::ScrollContainerResnap:
         // NB: A re-snap only scrolls the document it is pending in, so it does not stop the reads of embedded
         //     documents.
@@ -2492,6 +2503,9 @@ static bool concern_stops_read(GeometryReadConcern concern, GeometryReadPath pat
     case GeometryReadConcern::TransitionsMayObserveStyleChanges:
     case GeometryReadConcern::RootIsStyleQueryContainer:
         return path == GeometryReadPath::DeferPendingStyle;
+    case GeometryReadConcern::ScrollStateQueryContainers:
+    case GeometryReadConcern::StylesDecidedBySizeContainers:
+        return path == GeometryReadPath::LeavePendingLayout;
     }
     VERIFY_NOT_REACHED();
 }
@@ -2555,7 +2569,8 @@ GeometryReadConcern Document::geometry_read_concerns(Layout::BegunRead const& re
     auto concerns = pending_work_concerns(read);
     auto stops_every_path = [&] {
         return concerns_stop_read(concerns, GeometryReadPath::TakeUpToDateLayout)
-            && concerns_stop_read(concerns, GeometryReadPath::DeferPendingStyle);
+            && concerns_stop_read(concerns, GeometryReadPath::DeferPendingStyle)
+            && concerns_stop_read(concerns, GeometryReadPath::LeavePendingLayout);
     };
     // OPTIMIZATION: Where the concerns so far stop every path already, the rest adds nothing.
     if (stops_every_path())
@@ -2587,6 +2602,10 @@ GeometryReadConcern Document::geometry_read_concerns(Layout::BegunRead const& re
         concerns |= GeometryReadConcern::TransitionsMayObserveStyleChanges;
     if (document_element && document_element->is_style_query_container())
         concerns |= GeometryReadConcern::RootIsStyleQueryContainer;
+    if (m_scroll_state_query_containers.has_containers())
+        concerns |= GeometryReadConcern::ScrollStateQueryContainers;
+    if (CSS::StyleEngineFFI::style_engine_may_have_styles_decided_by_size_containers(style_engine.host(), &read))
+        concerns |= GeometryReadConcern::StylesDecidedBySizeContainers;
     return concerns;
 }
 
@@ -2609,6 +2628,150 @@ bool Document::settle_geometry_read_by_deferring_pending_style(Layout::BegunRead
     if (style_engine.has_pending_transaction(read))
         style_engine.defer_pending_transaction_for_geometry_read(read);
     return true;
+}
+
+// How layout stands for a read of the element's geometry, once Document::prepare_geometry_read() brought the style up
+// to date where the read needs it.
+enum class LayoutForGeometryRead : u8 {
+    // The committed layout is up to date, or only style is pending that cannot move it.
+    UpToDate,
+    // Layout work is pending that the read may leave to the next rendering update, if layout proves that the work
+    // cannot move the answer.
+    Pending,
+    // The read has to take the usual path, which runs the pending work.
+    NeedsUpdate,
+    // The read updated the style, and has to run the rest of a layout update whatever is pending.
+    NeedsUpdateAfterStyleUpdate,
+};
+
+LayoutForGeometryRead Document::prepare_geometry_read(Element const& element, Layout::BegunRead const& read)
+{
+    // NB: The first steps are those of Document::update_layout_if_needed_for_node(), which a read that stops here
+    //     does not call.
+    if (!element.is_connected())
+        return LayoutForGeometryRead::UpToDate;
+    flush_throttled_animation_style_update_for_node(element);
+    auto concerns = geometry_read_concerns(read);
+    if (!concerns_stop_read(concerns, GeometryReadPath::TakeUpToDateLayout) || settle_geometry_read_by_deferring_pending_style(read, concerns))
+        return LayoutForGeometryRead::UpToDate;
+    if (concerns_stop_read(concerns, GeometryReadPath::LeavePendingLayout))
+        return LayoutForGeometryRead::NeedsUpdate;
+
+    // NB: The pending style may move layout or not. The style update tells which.
+    update_style();
+    concerns = geometry_read_concerns(read);
+    // NB: A style update that leaves no layout work can still change what a layout update does after it, such as a
+    //     transform that changes the scrollable overflow and so the range of the scroll offset. Only pending layout
+    //     work that layout proves things about may stay pending.
+    if (concerns_stop_read(concerns, GeometryReadPath::LeavePendingLayout) || has_flag(concerns, GeometryReadConcern::StyleTransaction) || !has_flag(concerns, GeometryReadConcern::LayoutWork))
+        return LayoutForGeometryRead::NeedsUpdateAfterStyleUpdate;
+    return LayoutForGeometryRead::Pending;
+}
+
+// Collects two chains of elements, from the element itself up: into `inherited_from`, those it inherits its style
+// through, and into `laid_out_in`, those of them that generate boxes, which its box is laid out in. Answers false where
+// one of them has no style yet or displays nothing.
+static bool collect_elements_box_is_laid_out_in(Element const& element, Vector<u32, 32>& inherited_from, Vector<u32, 32>& laid_out_in)
+{
+    for (Node const* chain_node = &element; chain_node; chain_node = chain_node->flat_tree_parent()) {
+        auto const* chain_element = as_if<Element>(*chain_node);
+        if (!chain_element)
+            continue;
+        auto style_node = chain_element->style_node_id();
+        auto const& installed = chain_element->installed_style();
+        if (style_node == 0 || !installed || !installed.groups())
+            return false;
+        inherited_from.append(style_node.value());
+        auto display = CSS::display_from_ffi_display(CSS::style_record_group<CSS::ComputedValues::BoxValues>(installed.groups()).display);
+        if (display.is_none())
+            return false;
+        if (!display.is_contents())
+            laid_out_in.append(style_node.value());
+    }
+    return true;
+}
+
+// The box that the committed layout left for the element, where layout work is pending that a read of its geometry may
+// leave to the next rendering update. Otherwise null, with layout brought up to date for the read as
+// update_layout_if_needed_for_node() does for `reason`. Fills the two chains as collect_elements_box_is_laid_out_in()
+// does.
+Layout::NodeWithStyle const* Document::committed_box_of_element(Element const& element, UpdateLayoutReason reason, Layout::BegunRead const& read, Vector<u32, 32>& inherited_from, Vector<u32, 32>& laid_out_in)
+{
+    auto layout = prepare_geometry_read(element, read);
+    if (layout == LayoutForGeometryRead::UpToDate)
+        return nullptr;
+    if (layout == LayoutForGeometryRead::NeedsUpdateAfterStyleUpdate) {
+        // NB: The style is up to date now, so update_layout_if_needed_for_node() may find nothing pending.
+        update_layout(reason, ThrottledAnimationSamplingScope::Element);
+        return nullptr;
+    }
+    if (layout == LayoutForGeometryRead::Pending && collect_elements_box_is_laid_out_in(element, inherited_from, laid_out_in)) {
+        // NB: The layout is not up to date, so this is the box as the committed layout left it. The proof that the
+        //     caller asks for checks that it is still the box of the element.
+        auto const* layout_node = element.unsafe_layout_node(read);
+        if (layout_node && Painting::has_committed_box(*layout_node))
+            return layout_node;
+    }
+    update_layout_if_needed_for_node(element, reason);
+    return nullptr;
+}
+
+// OPTIMIZATION: Layout says which sizes of a box follow from its style and its layout input alone, and which boxes have
+//               a change pending. Where the size of the box of an element holds whatever the pending layout does, the
+//               committed layout answers a read of the size, and the pending layout waits for the next rendering
+//               update.
+Layout::NodeWithStyle const* Document::box_whose_committed_size_answers_read(Element const& element, UpdateLayoutReason reason, Layout::BegunRead const& read)
+{
+    auto const reads_block_size = reason == UpdateLayoutReason::ElementClientHeight || reason == UpdateLayoutReason::HTMLElementOffsetHeight;
+    VERIFY(reads_block_size || reason == UpdateLayoutReason::ElementClientWidth || reason == UpdateLayoutReason::HTMLElementOffsetWidth);
+    Vector<u32, 32> inherited_from;
+    Vector<u32, 32> laid_out_in;
+    auto const* layout_node = committed_box_of_element(element, reason, read, inherited_from, laid_out_in);
+    if (!layout_node)
+        return nullptr;
+    auto viewport = viewport_rect();
+    auto navigable = this->navigable();
+    auto viewport_scroll_offset = navigable ? navigable->viewport_scroll_offset() : CSSPixelPoint {};
+    if (!Layout::RustFFI::render_state_committed_box_size_holds(m_layout_node_arena->host(), &read, Layout::Node::slot_id(layout_node),
+            laid_out_in.data(), laid_out_in.size(), inherited_from.data(), inherited_from.size(), viewport.width().raw_value(), viewport.height().raw_value(),
+            viewport_scroll_offset.x().raw_value(), viewport_scroll_offset.y().raw_value(), reads_block_size)) {
+        update_layout_if_needed_for_node(element, reason);
+        return nullptr;
+    }
+    return layout_node;
+}
+
+// OPTIMIZATION: Layout also says which boxes keep their place whatever changes after them or inside them. The committed
+//               layout answers a read of the client rects of an element where its border box holds with its place, the
+//               viewport keeps its scroll offset, and no other box transforms or scrolls it.
+Layout::NodeWithStyle const* Document::box_whose_committed_rect_answers_read(Element const& element, Layout::BegunRead const& read, CSSPixelPoint& viewport_scroll_offset_to_take_off)
+{
+    Vector<u32, 32> inherited_from;
+    Vector<u32, 32> laid_out_in;
+    auto const* layout_node = committed_box_of_element(element, UpdateLayoutReason::ElementGetClientRects, read, inherited_from, laid_out_in);
+    if (!layout_node)
+        return nullptr;
+    auto navigable = this->navigable();
+    auto viewport_scroll_offset = navigable ? navigable->viewport_scroll_offset() : CSSPixelPoint {};
+    auto viewport = viewport_rect();
+    bool place_is_in_scrolled_document = false;
+    if (!Layout::RustFFI::render_state_committed_box_rect_holds(m_layout_node_arena->host(), &read, Layout::Node::slot_id(layout_node),
+            laid_out_in.data(), laid_out_in.size(), inherited_from.data(), inherited_from.size(), viewport.width().raw_value(), viewport.height().raw_value(),
+            viewport_scroll_offset.x().raw_value(), viewport_scroll_offset.y().raw_value(), &place_is_in_scrolled_document)) {
+        update_layout_if_needed_for_node(element, UpdateLayoutReason::ElementGetClientRects);
+        return nullptr;
+    }
+    // NB: The committed rect is the place of the box in the document. A scrolled viewport shows it moved by the offset,
+    //     which the usual mapping snaps to device pixels. So the offset has to be a whole number of those.
+    if (place_is_in_scrolled_document) {
+        auto offset_in_device_pixels = viewport_scroll_offset.y().to_double() * page().client().device_pixels_per_css_pixel();
+        if (offset_in_device_pixels != AK::floor(offset_in_device_pixels)) {
+            update_layout_if_needed_for_node(element, UpdateLayoutReason::ElementGetClientRects);
+            return nullptr;
+        }
+        viewport_scroll_offset_to_take_off = viewport_scroll_offset;
+    }
+    return layout_node;
 }
 
 void Document::update_layout_if_needed_for_node(Node const& node, UpdateLayoutReason reason)

@@ -2142,6 +2142,7 @@ impl AbsposEngine<'_> {
         inputs: &abspos_inputs::AbsposLayoutInputs,
         auto_margin_overflow: AutoMarginOverflow,
     ) {
+        let content_sizes_asked_for_before = self.state.content_sizes_asked_for();
         let containing_block_inline_size = available_space.inline_size.to_px_or_zero();
         let equation = self.axis_equation(
             sized,
@@ -2174,10 +2175,122 @@ impl AbsposEngine<'_> {
                 .inline_offset
         });
         Self::set_used_inline_insets(sized, solution.start, solution.end);
+        let follows_layout_input = !uses_replaced_size
+            && self.state.content_sizes_asked_for() == content_sizes_asked_for_before
+            && self.containing_block_alone_lays_out(sized.node, inputs);
         used.update_cells(|cells| {
             cells.margin_left = solution.margin_start;
             cells.margin_right = solution.margin_end;
+            cells.note_size_follows_layout_input(fragment_tree::SizeHeld::INLINE, follows_layout_input);
         });
+    }
+
+    /// What the layout of the contents of `node` and of the boxes around it cannot change. `node` is an absolutely
+    /// positioned box laid out with `inputs` and the cells `metrics`. It holds the sizes that its sizing steps took
+    /// from its style and the padding box of its containing block alone, and its place where insets give it one.
+    fn size_held_by_placed_box(
+        &self,
+        node: Node,
+        metrics: &used_values::RootInputCells,
+        inputs: &abspos_inputs::AbsposLayoutInputs,
+    ) -> fragment_tree::SizeHeld {
+        use fragment_tree::SizeHeld;
+        let mut held = metrics.sizes_following_layout_input();
+        let style = self.style(node);
+        let (inline_axis_has_inset, block_axis_has_inset) = inputs.containing_block_info.axes_placed_by_own_insets();
+        // NB: A size that stretches from the static position of the box moves with the boxes that give it that
+        //     position, whichever sizing step resolved it. So the padding box of the containing block alone does not
+        //     give such a box its layout.
+        let stretches = |sizes: [&ComputedSize; 3]| sizes.iter().any(|size| size.is_stretch());
+        let inline_size_stretches_from_static_position =
+            !inline_axis_has_inset && stretches([style.width(), style.min_width(), style.max_width()]);
+        let block_size_stretches_from_static_position =
+            !block_axis_has_inset && stretches([style.height(), style.min_height(), style.max_height()]);
+        if inline_size_stretches_from_static_position {
+            held = held.without(SizeHeld::INLINE);
+        }
+        if block_size_stretches_from_static_position {
+            held = held.without(SizeHeld::BLOCK);
+        }
+        if inline_size_stretches_from_static_position
+            || block_size_stretches_from_static_position
+            || !self.containing_block_alone_lays_out(node, inputs)
+        {
+            return held;
+        }
+        // NB: No float reaches into an absolutely positioned box, and no margin of its contents collapses with one of
+        //     its own.
+        held = held.with(SizeHeld::SEALED);
+        // NB: An inline size that fits the contents is fitted to a space, and the static position has a say in that
+        //     space. Insets take the static position out of it.
+        if !held.holds(SizeHeld::INLINE) && inline_axis_has_inset {
+            held = held.with(SizeHeld::INLINE_FITS_CONTENTS);
+        }
+        // NB: A box placed from the block end of its containing block moves with its own block size.
+        if (held.holds(SizeHeld::INLINE) || held.holds(SizeHeld::INLINE_FITS_CONTENTS))
+            && inline_axis_has_inset
+            && block_axis_has_inset
+            && !style.inset_top().is_auto()
+            && style.inset_bottom().is_auto()
+        {
+            held = held.with(SizeHeld::PLACE_IN_CONTAINING_BLOCK);
+            if style.inset_top().contains_percentage() {
+                held = held.with(SizeHeld::TAKES_IN_BLOCK_SIZE_OF_CONTAINING_BLOCK);
+            }
+        }
+        held
+    }
+
+    /// Whether only the style of `node`, its contents and the padding box of its containing block have a say in its
+    /// layout, in a horizontal flow. These boxes are laid out some other way and are left out:
+    /// - one that an anchor, a grid area or a position option has a say in,
+    /// - one that an inline box contains, whose fragments the contents of that inline box place,
+    /// - a table wrapper, which takes the size of its table,
+    /// - a box with a preferred aspect ratio, which may take one size from the other.
+    fn containing_block_alone_lays_out(&self, node: Node, inputs: &abspos_inputs::AbsposLayoutInputs) -> bool {
+        let facts = self.facts(node);
+        let style = self.style(node);
+        // NB: A size or a margin that asks for the size of an anchor takes its fallback while there is no anchor, and
+        //     the size of the anchor once another box becomes one.
+        let asks_for_anchor_size = [
+            style.unresolved_width(),
+            style.unresolved_min_width(),
+            style.unresolved_max_width(),
+            style.unresolved_height(),
+            style.unresolved_min_height(),
+            style.unresolved_max_height(),
+        ]
+        .iter()
+        .any(|size| size.contains_anchor_function())
+            || [
+                style.unresolved_margin_top(),
+                style.unresolved_margin_right(),
+                style.unresolved_margin_bottom(),
+                style.unresolved_margin_left(),
+            ]
+            .iter()
+            .any(|margin| {
+                margin
+                    .length_percentage()
+                    .is_some_and(|length_percentage| length_percentage.contains_anchor_function())
+            });
+        self.pass.frame == geometry::Frame::PHYSICAL
+            && inputs.frame == geometry::Frame::PHYSICAL
+            && !asks_for_anchor_size
+            && inputs.inline_containing_block.is_invalid()
+            && inputs.resolved_anchor_insets.is_none()
+            && inputs.resolved_anchor_sizes.is_empty()
+            && inputs.position_option.is_none()
+            && !inputs.containing_block_info.is_position_area
+            && !inputs.containing_block_info.derives_from_own_computed_values()
+            && style.anchor().position_try_fallbacks.length == 0
+            // NB: A box that centers on an anchor is placed by the anchor once there is one, whatever it finds now.
+            && style.justify_self() != justify_self::ANCHOR_CENTER
+            && style.align_self() != align_self::ANCHOR_CENTER
+            && !facts.is_table_wrapper()
+            && !facts.is_table_box()
+            && !facts.has_preferred_aspect_ratio()
+            && !self.sizing().establishes_orthogonal_flow(node)
     }
 }
 
@@ -2375,6 +2488,7 @@ impl AbsposEngine<'_> {
         pass: BlockSizePass,
         auto_margin_overflow: AutoMarginOverflow,
     ) {
+        let content_sizes_asked_for_before = self.state.content_sizes_asked_for();
         let sizing = self.sizing();
         let is_replaced = sizing.box_is_sized_as_replaced_element(sized.sized_box(), available_space, constraints);
         let containing_block_block_size = available_space.block_size.to_px_or_zero();
@@ -2428,9 +2542,35 @@ impl AbsposEngine<'_> {
             Err(_) => equation.unresolved(),
         };
         Self::set_used_block_insets(sized, solution.start, solution.end);
+        let style = *self.style_of(sized);
+        let (min_height, max_height) = (style.min_height(), style.max_height());
+        let fits_content = height.is_auto() && self.sizes_to_fit_content(sized, equation, false);
+        // NB: The run of the box gives it a block size that fits its contents without a size being asked for here.
+        let follows_layout_input = !is_replaced
+            && resolved_block_size.is_ok()
+            && !fits_content
+            && [height, min_height, max_height]
+                .iter()
+                .all(|size| !size.is_intrinsic_sizing_constraint() && size.calc_size().is_none())
+            && self.state.content_sizes_asked_for() == content_sizes_asked_for_before
+            && self.containing_block_alone_lays_out(sized.node, inputs);
+        // NB: Only a length resolves without the block size of the containing block. A percentage needs it, and so
+        //     does an automatic block size that fills the space between two insets. A calc-size() may hold a
+        //     percentage whatever its basis is.
+        let took_in_block_size_of_containing_block = [height, min_height, max_height]
+            .iter()
+            .any(|size| size.calc_size().is_some())
+            || !(fits_content || height.is_length())
+            || !(min_height.is_auto() || min_height.is_length())
+            || !(max_height.is_none() || max_height.is_length());
         used.update_cells(|cells| {
             cells.margin_top = solution.margin_start;
             cells.margin_bottom = solution.margin_end;
+            cells.note_size_follows_layout_input(fragment_tree::SizeHeld::BLOCK, follows_layout_input);
+            cells.note_size_follows_layout_input(
+                fragment_tree::SizeHeld::TAKES_IN_BLOCK_SIZE_OF_CONTAINING_BLOCK,
+                took_in_block_size_of_containing_block,
+            );
         });
     }
 }
@@ -2868,6 +3008,9 @@ impl<'pass> AbsposEngine<'pass> {
             }
         }
         let mut placed_child = laid_out.placed_child();
+        if run.fragmentainer.is_none() {
+            placed_child = placed_child.with_size_held(self.size_held_by_placed_box(node, &metrics, &inputs));
+        }
         placed_child.facts_decided_by_parent.used_insets = used_insets;
         placed_child.facts_decided_by_parent.default_scroll_shift = default_scroll_shift;
         placed_child.abspos_layout_inputs = Some(inputs);

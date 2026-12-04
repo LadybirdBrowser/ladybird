@@ -1262,6 +1262,20 @@ pub(crate) struct LayoutNodeArena {
     /// Whether a node left the document since a layout round last left layout up to date. Its boxes leave the rows at
     /// once, while the committed layout of the boxes around them names them until that round lays those out again.
     boxes_removed_ahead_of_layout: bool,
+    /// One bit for each row, by slot index: whether a change marked the box itself to be laid out or built again since
+    /// a layout round last left layout up to date. The ancestors that such a mark goes up through do not get the bit.
+    pub(crate) rows_marked_for_layout_themselves: Vec<u64>,
+    /// One bit for each row, by slot index: whether a change that layout is yet to take in is pending in the row or
+    /// in a row below it.
+    pub(crate) rows_with_rows_marked_for_layout_inside: Vec<u64>,
+    /// One bit for each row, by slot index: whether such a change is a change of the row itself or of its child
+    /// list.
+    pub(crate) rows_with_changes_of_their_own: Vec<u64>,
+    /// Whether a layout tree build changed the tree since a layout round last left layout up to date.
+    pub(crate) tree_was_built_ahead_of_layout: bool,
+    /// The size of the viewport the last layout round that left layout up to date laid the document out in, in raw CSS
+    /// pixels.
+    pub(crate) settled_viewport_size: Option<(i32, i32)>,
     pre_order_labels: ForkVec<u64>,
     free_list: ForkVec<u32>,
     /// A row a tree build made already, which the next allocation hands out: see [`Self::allocate_preallocated_row`].
@@ -1466,6 +1480,11 @@ impl LayoutNodeArena {
             pass_level_committed_links: Vec::new(),
             links_held_apart_from_their_containing_blocks: Default::default(),
             boxes_removed_ahead_of_layout: false,
+            rows_marked_for_layout_themselves: Vec::new(),
+            rows_with_rows_marked_for_layout_inside: Vec::new(),
+            rows_with_changes_of_their_own: Vec::new(),
+            tree_was_built_ahead_of_layout: false,
+            settled_viewport_size: None,
             pre_order_labels: ForkVec::default(),
             free_list: ForkVec::default(),
             preallocated_row: None,
@@ -3546,9 +3565,11 @@ impl LayoutNodeArena {
 
     /// Notes that a layout round ended, which took the boxes of the nodes that left the document out of the committed
     /// layout where it left layout up to date.
-    pub(crate) fn note_layout_round_ended(&mut self) {
+    pub(crate) fn note_layout_round_ended(&mut self, viewport_size: (i32, i32)) {
         if self.layout_is_up_to_date(false) {
             self.boxes_removed_ahead_of_layout = false;
+            self.forget_rows_marked_for_layout_themselves();
+            self.settled_viewport_size = Some(viewport_size);
         }
     }
 
@@ -3557,6 +3578,7 @@ impl LayoutNodeArena {
     }
 
     pub(crate) fn set_pending_rebuilt_subtree_roots(&mut self, roots: Vec<NodeSlotId>) {
+        self.tree_was_built_ahead_of_layout = true;
         self.pending_rebuilt_subtree_roots = roots;
     }
 
