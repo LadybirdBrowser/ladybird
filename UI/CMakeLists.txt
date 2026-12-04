@@ -215,6 +215,17 @@ endif()
 target_link_libraries(${LADYBIRD_TARGET} ${LADYBIRD_LIBS})
 target_link_libraries(${LADYBIRD_TARGET} OpenSSL::Crypto OpenSSL::SSL)
 
+if (WIN32)
+    set(windows_application_name "Ladybird")
+    set(windows_application_description "A truly independent web browser")
+    set(windows_prog_id "LadybirdHTML")
+    target_compile_definitions(${LADYBIRD_TARGET}
+        LADYBIRD_WINDOWS_APPLICATION_NAME="${windows_application_name}"
+        LADYBIRD_WINDOWS_APPLICATION_DESCRIPTION="${windows_application_description}"
+        LADYBIRD_WINDOWS_PROG_ID="${windows_prog_id}"
+    )
+endif()
+
 target_include_directories(${LADYBIRD_TARGET} ${CMAKE_CURRENT_BINARY_DIR})
 target_include_directories(${LADYBIRD_TARGET} ${LADYBIRD_SOURCE_DIR})
 target_include_directories(${LADYBIRD_TARGET} ${LADYBIRD_SOURCE_DIR}/Services/)

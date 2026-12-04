@@ -293,7 +293,8 @@ if (HAS_DIRECTX)
 endif()
 
 if (WIN32)
-    target_link_libraries(ladybird_impl PRIVATE dwmapi)
+    target_sources(ladybird_impl PRIVATE DefaultBrowserWindows.cpp)
+    target_link_libraries(ladybird_impl PRIVATE dwmapi shlwapi)
 endif()
 
 qt_add_executable(ladybird main.cpp ladybird.qrc)

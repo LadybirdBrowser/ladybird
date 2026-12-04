@@ -274,6 +274,7 @@ private:
     virtual void will_create_event_loop(Main::Arguments&) override;
     virtual void did_create_event_loop(Core::EventLoop&) override;
     virtual void create_platform_actions() override;
+    virtual OwnPtr<WebView::DefaultBrowser> create_default_browser() override;
 
     virtual Optional<String> ui_font_family() const override;
     virtual Web::CSS::PreferredColorScheme interface_color_scheme() const override;
