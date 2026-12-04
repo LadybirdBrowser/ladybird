@@ -1,0 +1,119 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // (module
+    //   (import "m" "make" (func $make (result externref)))
+    //   (import "m" "collect" (func $collect))
+    //   (import "m" "suspend" (func $suspend))
+    //   (func (export "keep") (result externref)
+    //     (local $kept externref)
+    //     (local.set $kept (call $make))
+    //     (call $collect)
+    //     (call $suspend)
+    //     (call $collect)
+    //     (local.get $kept)))
+    const bytes = new Uint8Array([
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x60, 0x00, 0x01, 0x6f, 0x60,
+        0x00, 0x00, 0x02, 0x22, 0x03, 0x01, 0x6d, 0x04, 0x6d, 0x61, 0x6b, 0x65, 0x00, 0x00, 0x01, 0x6d,
+        0x07, 0x63, 0x6f, 0x6c, 0x6c, 0x65, 0x63, 0x74, 0x00, 0x01, 0x01, 0x6d, 0x07, 0x73, 0x75, 0x73,
+        0x70, 0x65, 0x6e, 0x64, 0x00, 0x01, 0x03, 0x02, 0x01, 0x00, 0x07, 0x08, 0x01, 0x04, 0x6b, 0x65,
+        0x65, 0x70, 0x00, 0x03, 0x0a, 0x12, 0x01, 0x10, 0x01, 0x01, 0x6f, 0x10, 0x00, 0x21, 0x00, 0x10,
+        0x01, 0x10, 0x02, 0x10, 0x01, 0x20, 0x00, 0x0b,
+    ]);
+    const module = new WebAssembly.Module(bytes);
+
+    async function collectGarbage() {
+        for (let index = 0; index < 4; ++index) {
+            await animationFrame();
+            await internals.gcAsync();
+        }
+    }
+
+    // The export as a promising function. Its call holds what make() returns in a local, and nowhere else.
+    function promisingKeep(imports) {
+        const { keep } = new WebAssembly.Instance(module, { m: imports }).exports;
+        return WebAssembly.promising(keep);
+    }
+
+    function startCallThatNothingResumes() {
+        let weakObject;
+        promisingKeep({
+            make() {
+                const object = { name: "kept object" };
+                weakObject = new WeakRef(object);
+                return object;
+            },
+            collect() {},
+            suspend: new WebAssembly.Suspending(() => new Promise(() => {})),
+        })();
+        return weakObject;
+    }
+
+    asyncTest(async done => {
+        {
+            // More calls than the agent has stacks for at once, which start one after the other in one task. They come
+            // first, so that no call that an earlier case left behind gives its stack back in their place.
+            let started = 0;
+            const suspendForGood = promisingKeep({
+                make() {
+                    ++started;
+                    return null;
+                },
+                collect() {},
+                suspend: new WebAssembly.Suspending(() => new Promise(() => {})),
+            });
+            for (let index = 0; index < 3000; ++index)
+                suspendForGood();
+            println(`calls that start, of 3000 that suspend and that nothing resumes: ${started}`);
+        }
+
+        {
+            let weakObject;
+            const resumed = Promise.withResolvers();
+            const result = promisingKeep({
+                make() {
+                    const object = { name: "kept object" };
+                    weakObject = new WeakRef(object);
+                    return object;
+                },
+                collect() {},
+                suspend: new WebAssembly.Suspending(() => resumed.promise),
+            })();
+            await collectGarbage();
+            println(`object is alive while the call that holds it is suspended: ${weakObject.deref() !== undefined}`);
+            resumed.resolve();
+            println(`suspended call returned: ${(await result).name}`);
+        }
+
+        {
+            const weakObject = startCallThatNothingResumes();
+            await collectGarbageUntilCleared([weakObject]);
+            println(`object is collected with a suspended call that nothing resumes: ${weakObject.deref() === undefined}`);
+        }
+
+        {
+            // Each collection runs with the call's WebAssembly code on its stack, and what follows it reuses the
+            // memory of anything it freed.
+            const garbage = [];
+            const promisingFunction = promisingKeep({
+                make: () => ({ name: "kept object" }),
+                collect() {
+                    internals.gc();
+                    for (let index = 0; index < 10000; ++index)
+                        garbage.push(new WebAssembly.Global({ value: "externref" }, { name: "garbage" }));
+                    internals.gc();
+                },
+                suspend: new WebAssembly.Suspending(() => {}),
+            });
+
+            // Nothing but the promising function refers to its instance.
+            await collectGarbage();
+            const result = promisingFunction();
+            println(`call is suspended between its two collections: ${garbage.length === 10000}`);
+            println(`running call returned: ${(await result).name}`);
+            println(`call ran its second collection once it was resumed: ${garbage.length === 20000}`);
+        }
+
+        done();
+    });
+</script>

@@ -29,4 +29,7 @@ namespace WebAssembly {
     [NeedsCallerRealm, ImplementedAs=instantiate_module] Promise<Instance> instantiate(Module moduleObject, optional object importObject, optional any ignored);
 
     readonly attribute Tag JSTag;
+
+    // https://webassembly.github.io/js-promise-integration/js-api/#jspi
+    Function promising(Function wasmFunc);
 };
