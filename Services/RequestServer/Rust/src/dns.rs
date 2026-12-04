@@ -788,10 +788,17 @@ impl Resolver {
     fn write(&self, connection: ConnectionId, bytes: &[u8]) {
         match self.connections.borrow().get(&connection) {
             Some(Connection::Udp { socket, .. }) => {
-                if let Err(error) = socket.try_send(bytes)
-                    && error.kind() != std::io::ErrorKind::WouldBlock
-                {
-                    self.fail_connection_later(connection, error.to_string());
+                match socket.try_send(bytes) {
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        // NB: The runtime says this of a socket that it has not yet seen to be writable, which is
+                        //     every socket that was just made, so the datagram goes out once the runtime has.
+                        let (socket, bytes) = (socket.clone(), bytes.to_vec());
+                        tokio::task::spawn_local(async move {
+                            let _ = socket.send(&bytes).await;
+                        });
+                    }
+                    Err(error) => self.fail_connection_later(connection, error.to_string()),
                 }
             }
             Some(Connection::Stream(stream)) => {
