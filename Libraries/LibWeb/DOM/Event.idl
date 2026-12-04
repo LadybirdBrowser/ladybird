@@ -26,7 +26,7 @@ interface Event {
     [ImplementedIn=Rust] readonly attribute boolean defaultPrevented;
     [ImplementedIn=Rust] readonly attribute boolean composed;
 
-    [LegacyUnforgeable] readonly attribute boolean isTrusted;
+    [LegacyUnforgeable, ImplementedIn=Rust] readonly attribute boolean isTrusted;
     [ImplementedIn=Rust] readonly attribute DOMHighResTimeStamp timeStamp;
 
     [ImplementedIn=Rust] undefined initEvent([FlyString] DOMString type, optional boolean bubbles = false, optional boolean cancelable = false); // legacy

@@ -163,6 +163,11 @@ mod members {
         Ok(boolean(this, EventBoolean::Composed))
     }
 
+    /// https://dom.spec.whatwg.org/#dom-event-istrusted
+    pub(crate) fn is_trusted(this: &DomEvent, _: &mut CallContext) -> WebIdlResult<bool> {
+        Ok(boolean(this, EventBoolean::IsTrusted))
+    }
+
     /// https://dom.spec.whatwg.org/#dom-event-timestamp
     pub(crate) fn time_stamp(this: &DomEvent, _: &mut CallContext) -> WebIdlResult<f64> {
         // SAFETY: The event is live.

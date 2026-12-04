@@ -241,6 +241,8 @@ pub enum EventBoolean {
     DefaultPrevented,
     /// https://dom.spec.whatwg.org/#dom-event-composed
     Composed,
+    /// https://dom.spec.whatwg.org/#dom-event-istrusted
+    IsTrusted,
 }
 
 /// The boolean `which` of `this`, an event.
@@ -265,6 +267,8 @@ pub unsafe fn event_boolean(this: &EventCell, which: EventBoolean) -> bool {
         // The defaultPrevented getter steps are to return true if this's canceled flag is set; otherwise false.
         EventBoolean::DefaultPrevented => core.canceled(),
         EventBoolean::Composed => core.composed(),
+        // The isTrusted attribute must return the value it was initialized to.
+        EventBoolean::IsTrusted => core.is_trusted(),
     }
 }
 
