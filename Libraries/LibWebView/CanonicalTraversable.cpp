@@ -1491,7 +1491,7 @@ void CanonicalTraversable::continue_history_navigation_population(Web::HTML::Cro
     // NB: The job's steps ran in the process displaying the navigable's document. Another process hosts the document
     //     the population creates, and creates it there.
     host->async_populate_history_entry_document(operation_id, changing_navigable->target_entry_descriptor(), operation->algorithm->navigation_type(),
-        changing_navigable->navigable().ongoing_navigation().has<CanonicalNavigable::Traversal>(), move(population));
+        changing_navigable->navigable().ongoing_navigation().has<OngoingTraversal>(), move(population));
 }
 
 bool CanonicalTraversable::run_changing_navigable_history_step_job(ApplyHistoryStep& run, ChangingNavigable& changing_navigable)
@@ -1548,7 +1548,7 @@ bool CanonicalTraversable::run_changing_navigable_history_step_job(ApplyHistoryS
         changing_navigable.target_entry_descriptor(), run.user_involvement(),
         run.navigation_type(),
         finalized_navigation_id(operation, navigable_id),
-        navigable.ongoing_navigation().has<CanonicalNavigable::Traversal>(),
+        navigable.ongoing_navigation().has<OngoingTraversal>(),
         changing_navigable.population.has<ChangingNavigable::AwaitingPopulation>());
     return true;
 }

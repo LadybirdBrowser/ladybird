@@ -268,7 +268,7 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
 
     // 18. If navigable's ongoing navigation is "traversal", then:
     // AD-HOC: A navigation from the browser's UI goes on, and takes the navigable over from the traversal.
-    if (m_ongoing_navigation.has<Traversal>() && user_involvement != Web::HTML::UserNavigationInvolvement::BrowserUI) {
+    if (m_ongoing_navigation.has<OngoingTraversal>() && user_involvement != Web::HTML::UserNavigationInvolvement::BrowserUI) {
         // 1. Invoke WebDriver BiDi navigation failed with navigable and a new WebDriver BiDi navigation status whose id
         //    is navigationId, status is "canceled", and url is url.
         if (auto* webdriver_bidi = WebDriverBiDi::the())
@@ -1837,12 +1837,12 @@ void CanonicalNavigable::begin_evaluating_javascript_url(URL::URL const& url, Ut
 
 void CanonicalNavigable::set_ongoing_navigation_to_traversal(Web::HTML::CrossProcessId operation_id)
 {
-    set_the_ongoing_navigation(Traversal { operation_id });
+    set_the_ongoing_navigation(OngoingTraversal { operation_id });
 }
 
 void CanonicalNavigable::clear_ongoing_navigation_traversal(Web::HTML::CrossProcessId operation_id)
 {
-    if (auto const* traversal = m_ongoing_navigation.get_pointer<Traversal>(); traversal && traversal->operation_id == operation_id) {
+    if (auto const* traversal = m_ongoing_navigation.get_pointer<OngoingTraversal>(); traversal && traversal->operation_id == operation_id) {
         m_ongoing_navigation = Empty {};
         notify_view_of_ongoing_navigation();
     }

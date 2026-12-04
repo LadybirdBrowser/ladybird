@@ -42,6 +42,7 @@
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/NavigationLoader.h>
+#include <LibWebView/OngoingNavigation.h>
 #include <LibWebView/WebContentPage.h>
 
 namespace WebView {
@@ -237,14 +238,6 @@ public:
     void apply_populated_history_entry(CanonicalSessionHistoryEntry&, Web::HTML::PendingSessionHistoryEntryDescriptor const&);
     void did_commit_navigation(CanonicalSessionHistoryEntry&, Web::HTML::HostedNavigableState, u64 operation_sequence_number, Optional<Utf16String const&> navigation_id, RefPtr<WebContentPage> host);
 
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#ongoing-navigation
-    // NB: "traversal" names the history operation that set it, so that another operation leaves it alone.
-    struct Traversal {
-        Web::HTML::CrossProcessId operation_id;
-
-        bool operator==(Traversal const&) const = default;
-    };
-    using OngoingNavigation = Variant<Empty, Traversal, Utf16String>;
     OngoingNavigation const& ongoing_navigation() const { return m_ongoing_navigation; }
     Optional<Utf16String const&> ongoing_navigation_id() const;
 

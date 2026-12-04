@@ -323,6 +323,13 @@ Web::HTML::NavigationPopulationRequest population_request(WebView::CanonicalNavi
     };
 }
 
+WebView::OngoingNavigation expected_ongoing_navigation(Web::HTML::NavigationPopulationRequest const& request)
+{
+    if (request.navigation_id.has_value())
+        return *request.navigation_id;
+    return Empty {};
+}
+
 // Creates the navigation's request, with the reserved client of its first hop, as the UI process would.
 // What the UI process records of the source navigable's active document when it admits a navigation.
 RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context(WebView::CanonicalNavigable const& source_navigable, Web::HTML::NavigationSourceSnapshot const& source_snapshot_params)
@@ -360,7 +367,7 @@ NonnullRefPtr<WebView::NavigationParamsCreation> fetch_navigation_params(WebView
     auto request = population_request(traversable, url);
     request.target_snapshot_params.sandboxing_flags = target_sandboxing_flags;
     request.history_entry.document_state.resource = move(resource);
-    return WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, allow_POST, move(other_process_steps), clients.loader(), [&results](auto result) { results.append(move(result)); }).release_nonnull();
+    return WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, expected_ongoing_navigation(request), nullptr, allow_POST, move(other_process_steps), clients.loader(), [&results](auto result) { results.append(move(result)); }).release_nonnull();
 }
 
 void redirect(StandInRequestServer& request_server, StringView location, Vector<HTTP::Header> headers = {})
@@ -647,7 +654,7 @@ TEST_CASE(a_navigation_to_a_local_file_reads_it_only_when_it_may)
         Clients clients;
         Vector<WebView::NavigationPopulationResult> results;
         auto request = population_request(traversable, url);
-        auto creation = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, WebView::AllowPOST::Yes, {}, clients.loader(NavigationNetworkLoader::ContentBlocking::Disabled, may_read_local_file), [&results](auto result) { results.append(move(result)); });
+        auto creation = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, expected_ongoing_navigation(request), nullptr, WebView::AllowPOST::Yes, {}, clients.loader(NavigationNetworkLoader::ContentBlocking::Disabled, may_read_local_file), [&results](auto result) { results.append(move(result)); });
         spin_until([&] { return results.size() == 1; });
         EXPECT(clients.sites.is_empty());
         return move(results[0].navigation_params);
@@ -684,7 +691,7 @@ TEST_CASE(a_navigation_to_a_bundled_resource_is_fetched_only_for_one_of_the_brow
 
         Clients clients;
         Vector<WebView::NavigationPopulationResult> results;
-        auto creation = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, source_client_context(traversable, request.source_snapshot_params), WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
+        auto creation = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, expected_ongoing_navigation(request), source_client_context(traversable, request.source_snapshot_params), WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
         spin_until([&] { return results.size() == 1; });
         EXPECT(clients.sites.is_empty());
         return move(results[0].navigation_params);
@@ -766,7 +773,7 @@ TEST_CASE(a_srcdoc_navigation_gets_its_resource_and_its_container_documents_poli
     request.history_entry.document_state.origin = origin_of("http://a.test/"sv);
     Clients clients;
     Vector<WebView::NavigationPopulationResult> results;
-    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), frame, request, nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
+    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), frame, request, expected_ongoing_navigation(request), nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
     spin_until([&] { return results.size() == 1; });
 
     auto const* params = results[0].navigation_params.get_pointer<WebView::NavigationParams>();
@@ -794,7 +801,7 @@ TEST_CASE(a_srcdoc_documents_window_id_is_given_without_a_reserved_environment)
     request.history_entry.document_state.origin = origin_of("http://a.test/"sv);
     Clients clients;
     Vector<WebView::NavigationPopulationResult> results;
-    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), frame, request, nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
+    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), frame, request, expected_ongoing_navigation(request), nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
     spin_until([&] { return results.size() == 1; });
 
     auto loader = WebView::NavigationLoader::create(request);
@@ -830,7 +837,7 @@ TEST_CASE(a_top_level_srcdoc_navigation_gets_its_entrys_history_policy_container
     request.history_entry.document_state.resource = "<p>srcdoc</p>"_utf16;
     request.history_entry.document_state.origin = origin_of("http://a.test/"sv);
     request.history_entry.document_state.history_policy_container = history_policy_container->serialize();
-    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
+    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, expected_ongoing_navigation(request), nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
     spin_until([&] { return results.size() == 1; });
 
     auto const* params = results[0].navigation_params.get_pointer<WebView::NavigationParams>();
@@ -851,7 +858,7 @@ TEST_CASE(a_srcdoc_navigation_without_an_origin_gets_an_opaque_one)
     Vector<WebView::NavigationPopulationResult> results;
     auto request = population_request(frame, "about:srcdoc"sv);
     request.history_entry.document_state.resource = "<p>srcdoc</p>"_utf16;
-    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), frame, request, nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
+    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), frame, request, expected_ongoing_navigation(request), nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
     spin_until([&] { return results.size() == 1; });
 
     auto const* params = results[0].navigation_params.get_pointer<WebView::NavigationParams>();
@@ -977,6 +984,34 @@ TEST_CASE(a_navigation_to_a_non_fetch_scheme_gets_non_fetch_scheme_navigation_pa
     EXPECT(clients.sites.is_empty());
 }
 
+TEST_CASE(a_traversal_population_fetches_while_its_traversal_is_the_ongoing_navigation)
+{
+    Test::HeadlessTestEnvironment environment { "TestNavigationParamsTraversalOngoingNavigation"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
+    (void)give_active_document(traversable, origin_of("http://a.test/"sv));
+    traversable.set_ongoing_navigation_to_traversal({ 1, 9 });
+
+    Clients clients;
+    Vector<WebView::NavigationPopulationResult> results;
+    auto request = population_request(traversable, "http://a.test/"sv);
+    request.navigation_id = {};
+    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, WebView::OngoingTraversal { { 1, 9 } }, nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
+    VERIFY(fetch);
+    (void)clients.wait_for_request_server(0).wait_for_request("GET"sv);
+
+    fetch->ongoing_navigation_changed();
+    EXPECT(results.is_empty());
+
+    traversable.set_ongoing_navigation_to_traversal({ 1, 10 });
+    fetch->ongoing_navigation_changed();
+    VERIFY(results.size() == 1);
+    auto const* error = results[0].navigation_params.get_pointer<Web::HTML::NavigationParamsNullOrError>();
+    VERIFY(error);
+    EXPECT(!error->has_value());
+}
+
 TEST_CASE(a_redirect_to_a_non_fetch_scheme_uses_the_redirecting_responses_origin)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationParamsRedirectToNonFetchScheme"sv };
@@ -1094,7 +1129,7 @@ TEST_CASE(a_navigation_without_a_record_of_its_source_document_fetches_nothing_b
         request.history_entry.document_state.resource = move(resource);
         request.history_entry.document_state.origin = origin_of("http://a.test/"sv);
         Clients clients;
-        return WebView::NavigationParamsCreation::start(WebView::Application::default_session(), frame, request, nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
+        return WebView::NavigationParamsCreation::start(WebView::Application::default_session(), frame, request, expected_ongoing_navigation(request), nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
     };
 
     Vector<WebView::NavigationPopulationResult> srcdoc_results;
@@ -1122,7 +1157,7 @@ TEST_CASE(navigation_params_name_the_body_of_the_last_response_of_a_redirect_cha
     request.history_entry.document_state.about_base_url = URL::Parser::basic_parse("http://initiator.test/base/"sv);
     Clients clients;
     Vector<WebView::NavigationPopulationResult> results;
-    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
+    auto fetch = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, expected_ongoing_navigation(request), nullptr, WebView::AllowPOST::Yes, {}, clients.loader(), [&results](auto result) { results.append(move(result)); });
     redirect(clients.wait_for_request_server(0), "http://b.test/"sv);
     redirect(clients.wait_for_request_server(1), "http://c.test/page"sv);
     auto& c = clients.wait_for_request_server(2);
@@ -1244,7 +1279,7 @@ TEST_CASE(a_form_submission_that_its_sources_form_action_blocks_is_reported_and_
     Vector<WebView::NavigationPopulationResult> results;
     Vector<u64> reported_policies;
     auto fetch = WebView::NavigationParamsCreation::start(
-        WebView::Application::default_session(), traversable, request, source_client_context(traversable, source_snapshot_params), WebView::AllowPOST::Yes,
+        WebView::Application::default_session(), traversable, request, expected_ongoing_navigation(request), source_client_context(traversable, source_snapshot_params), WebView::AllowPOST::Yes,
         {
             .report_source_violation = [&](auto directive, u64 policy_index, URL::URL const& url) {
                 EXPECT(directive == Web::ContentSecurityPolicy::RemoteViolationDirective::FormAction);

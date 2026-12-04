@@ -30,9 +30,9 @@
 
 namespace WebView {
 
-RefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context, AllowPOST allow_POST, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+RefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context, AllowPOST allow_POST, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
 {
-    auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, allow_POST, move(other_process_steps), move(network_loader), move(completion_steps)));
+    auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, move(expected_ongoing_navigation), allow_POST, move(other_process_steps), move(network_loader), move(completion_steps)));
     if (creation->create_the_navigation_params(move(source_client_context)).is_error())
         return {};
 
@@ -159,10 +159,11 @@ static NavigationPopulationResult null_navigation_population_result()
     };
 }
 
-NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, AllowPOST allow_POST, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, AllowPOST allow_POST, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
     : m_session(session)
     , m_navigable(navigable)
     , m_population_request(request)
+    , m_expected_ongoing_navigation(move(expected_ongoing_navigation))
     , m_network_loader(move(network_loader))
     , m_other_process_steps(move(other_process_steps))
     , m_allow_POST(allow_POST)
@@ -200,12 +201,13 @@ void NavigationParamsCreation::cancel()
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
 void NavigationParamsCreation::ongoing_navigation_changed()
 {
-    if (m_cancelled || !m_completion_steps || m_response || !m_population_request.navigation_id.has_value())
+    if (m_cancelled || !m_completion_steps || m_response)
         return;
 
     // 21.7. Wait until either response is non-null, or navigable's ongoing navigation changes to no longer equal
     //       navigationId. If the latter condition occurs, then abort fetchController, and return.
-    if (m_navigable.ongoing_navigation_id() == m_population_request.navigation_id)
+    // AD-HOC: Compare with the ongoing navigation the population expects, which is a traversal while one populates.
+    if (m_navigable.ongoing_navigation() == m_expected_ongoing_navigation)
         return;
     m_cancelled = true;
     if (m_fetch)

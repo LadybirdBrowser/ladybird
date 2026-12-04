@@ -32,6 +32,7 @@
 #include <LibWebView/Forward.h>
 #include <LibWebView/NavigationParams.h>
 #include <LibWebView/NavigationRequestServerClient.h>
+#include <LibWebView/OngoingNavigation.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/WebContentPage.h>
 #include <time.h>
@@ -157,6 +158,7 @@ private:
     RefPtr<NavigationParamsCreation> m_navigation_params_creation;
     PopulationCompletionSteps m_population_completion_steps;
     WeakPtr<CanonicalNavigable> m_navigable;
+    OngoingNavigation m_expected_ongoing_navigation;
     RefPtr<CanonicalSessionHistoryEntry> m_entry;
     RefPtr<WebContentPage> m_population_page;
     RefPtr<WebContentPage> m_source_page;
