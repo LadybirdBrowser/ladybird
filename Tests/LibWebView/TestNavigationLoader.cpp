@@ -35,6 +35,12 @@ static WebView::NavigationParams navigation_params_for(URL::URL const& url, u16 
     return params;
 }
 
+static bool has_reserved_environment(Web::HTML::DocumentInitialization const& initialization)
+{
+    auto const* new_window = initialization.window.get_pointer<Web::HTML::NewWindow>();
+    return new_window && new_window->has_reserved_environment;
+}
+
 static Web::HTML::NavigationDocumentContent html_document()
 {
     return Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string };
@@ -139,10 +145,10 @@ TEST_CASE(document_initialization_carries_the_reused_window_and_request_values)
 
     auto population = populate_document(*loader, html_document(), initial_document);
     auto const& initialization = population.document->initialization;
-    EXPECT_EQ(initialization.reused_window_document_id, Optional<CrossProcessId> { initial_document->id() });
+    VERIFY(initialization.window.has<ReusedWindow>());
+    EXPECT_EQ(initialization.window.get<ReusedWindow>().document_id, initial_document->id());
     EXPECT_EQ(initialization.environment_id, initial_document->relevant_global_object().relevant_settings_object().id());
     EXPECT_NE(initialization.environment_id, reserved_id);
-    EXPECT(!initialization.has_reserved_environment);
     EXPECT_EQ(initialization.creation_url, request_url);
     EXPECT_EQ(initialization.referrer, Optional<URL::URL> { response_url });
     EXPECT_EQ(initialization.redirect_count, 2u);
@@ -210,7 +216,7 @@ TEST_CASE(a_pdf_viewer_uses_its_own_origin_and_policy_for_placement)
     EXPECT_EQ(viewer.initialization.sandboxing_flags, SandboxingFlagSet::SandboxedDownloads);
     EXPECT_EQ(viewer.initialization.opener_policy.value, OpenerPolicyValue::UnsafeNone);
     EXPECT(!viewer.initialization.new_browsing_context_group_id.has_value());
-    EXPECT(!viewer.initialization.has_reserved_environment);
+    EXPECT(!has_reserved_environment(viewer.initialization));
     EXPECT(viewer.response.headers.is_empty());
     VERIFY(viewer.content.has<NavigationPDFViewer>());
     EXPECT_EQ(viewer.content.get<NavigationPDFViewer>().response.url().value(), url);
@@ -238,7 +244,7 @@ TEST_CASE(an_empty_http_error_is_placed_as_an_opaque_about_error_document)
     EXPECT_EQ(error_document.navigation_id, Optional<Utf16String> { "navigation"_utf16 });
     EXPECT_EQ(error_document.initialization.creation_url, URL::about_error());
     EXPECT(error_document.initialization.origin.is_opaque());
-    EXPECT(!error_document.initialization.has_reserved_environment);
+    EXPECT(!has_reserved_environment(error_document.initialization));
     EXPECT(error_document.response.headers.is_empty());
     VERIFY(error_document.content.has<NavigationErrorPage>());
     auto const& error = error_document.content.get<NavigationErrorPage>();

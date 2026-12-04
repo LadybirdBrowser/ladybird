@@ -1644,7 +1644,8 @@ ReferrerPolicy::ReferrerPolicy PendingDocument::iframe_element_referrer_policy()
 
 bool PendingDocument::takes_over_window_of(DOM::Document const& document) const
 {
-    return m_navigation_params->initialization.reused_window_document_id == document.id();
+    auto const* reused_window = m_navigation_params->initialization.window.get_pointer<ReusedWindow>();
+    return reused_window && reused_window->document_id == document.id();
 }
 
 void PendingDocument::initialize_document()
@@ -1827,10 +1828,11 @@ bool LocalNavigable::can_reuse_window_for_population(NavigationPopulation const&
     if (!population.document.has_value())
         return true;
     auto const& initialization = population.document->initialization;
-    if (!initialization.reused_window_document_id.has_value())
+    auto const* reused_window = initialization.window.get_pointer<ReusedWindow>();
+    if (!reused_window)
         return true;
     auto document = active_document();
-    return document && document->id() == *initialization.reused_window_document_id && document->relevant_settings_object().id == initialization.environment_id;
+    return document && document->id() == reused_window->document_id && document->relevant_settings_object().id == initialization.environment_id;
 }
 
 // NB: The callers check that the navigable has an active window that the population can reuse.
@@ -2535,11 +2537,22 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
     auto displayed_document = active_document();
     auto const& window_settings = as<WindowEnvironmentSettingsObject>(displayed_document->relevant_settings_object());
     auto reuse_window = displayed_document->is_initial_about_blank() && displayed_document->origin().is_same_origin_domain(new_document_origin);
-    auto top_level_creation_url = displayed_document->url();
-    auto top_level_origin = new_document_origin;
-    if (auto parent_navigable = parent()) {
-        top_level_creation_url = parent_navigable->active_document_top_level_creation_url().value();
-        top_level_origin = parent_navigable->active_document_top_level_origin().value();
+    Optional<Variant<ReusedWindow, NewWindow>> window_initialization;
+    if (reuse_window) {
+        window_initialization = ReusedWindow { .document_id = displayed_document->id() };
+    } else {
+        auto top_level_creation_url = displayed_document->url();
+        auto top_level_origin = new_document_origin;
+        if (auto parent_navigable = parent()) {
+            top_level_creation_url = parent_navigable->active_document_top_level_creation_url().value();
+            top_level_origin = parent_navigable->active_document_top_level_origin().value();
+        }
+        window_initialization = NewWindow {
+            .top_level_creation_url = move(top_level_creation_url),
+            .top_level_origin = move(top_level_origin),
+            .agent_cluster_id = window_settings.agent_cluster_id(),
+            .cross_origin_isolation_mode = window_settings.agent_cluster_cross_origin_isolation_mode(),
+        };
     }
     DocumentInitialization initialization {
         .document_id = page().client().allocate_cross_process_id(),
@@ -2548,13 +2561,9 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
         .sandboxing_flags = final_sandbox_flags,
         .opener_policy = coop,
         .permissions_policy = create_a_permissions_policy_from_a_response(new_document_origin, *response->header_list()),
-        .reused_window_document_id = reuse_window ? Optional<CrossProcessId> { displayed_document->id() } : Optional<CrossProcessId> {},
+        .window = window_initialization.release_value(),
         .environment_id = reuse_window ? window_settings.id : EnvironmentId::generate(),
-        .top_level_creation_url = move(top_level_creation_url),
-        .top_level_origin = move(top_level_origin),
-        .agent_cluster_id = window_settings.agent_cluster_id(),
         .agent_cluster_is_origin_keyed = window_settings.agent_cluster_is_origin_keyed() || new_document_origin.is_opaque() || window_settings.agent_cluster_cross_origin_isolation_mode() != CrossOriginIsolationMode::None,
-        .cross_origin_isolation_mode = window_settings.agent_cluster_cross_origin_isolation_mode(),
         .new_browsing_context_group_id = {},
         .referrer = {},
         .navigation_cache_mode = {},

@@ -124,20 +124,49 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::DocumentInitialization const& 
     TRY(encoder.encode(initialization.sandboxing_flags));
     TRY(encoder.encode(initialization.opener_policy));
     TRY(encoder.encode(initialization.permissions_policy));
-    TRY(encoder.encode(initialization.reused_window_document_id));
+    TRY(encoder.encode(initialization.window));
     TRY(encoder.encode(initialization.environment_id));
-    TRY(encoder.encode(initialization.has_reserved_environment));
-    TRY(encoder.encode(initialization.top_level_creation_url));
-    TRY(encoder.encode(initialization.top_level_origin));
-    TRY(encoder.encode(initialization.agent_cluster_id));
     TRY(encoder.encode(initialization.agent_cluster_is_origin_keyed));
-    TRY(encoder.encode(initialization.cross_origin_isolation_mode));
     TRY(encoder.encode(initialization.new_browsing_context_group_id));
     TRY(encoder.encode(initialization.referrer));
     TRY(encoder.encode(initialization.navigation_cache_mode));
     TRY(encoder.encode(initialization.text_directive_user_activation));
     TRY(encoder.encode(initialization.browsing_context_group_has_multiple_contexts));
     return encoder.encode(initialization.redirect_count);
+}
+
+template<>
+ErrorOr<void> encode(Encoder& encoder, Web::HTML::ReusedWindow const& window)
+{
+    return encoder.encode(window.document_id);
+}
+
+template<>
+ErrorOr<Web::HTML::ReusedWindow> decode(Decoder& decoder)
+{
+    return Web::HTML::ReusedWindow { .document_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()) };
+}
+
+template<>
+ErrorOr<void> encode(Encoder& encoder, Web::HTML::NewWindow const& window)
+{
+    TRY(encoder.encode(window.has_reserved_environment));
+    TRY(encoder.encode(window.top_level_creation_url));
+    TRY(encoder.encode(window.top_level_origin));
+    TRY(encoder.encode(window.agent_cluster_id));
+    return encoder.encode(window.cross_origin_isolation_mode);
+}
+
+template<>
+ErrorOr<Web::HTML::NewWindow> decode(Decoder& decoder)
+{
+    return Web::HTML::NewWindow {
+        .has_reserved_environment = TRY(decoder.decode<bool>()),
+        .top_level_creation_url = TRY(decoder.decode<URL::URL>()),
+        .top_level_origin = TRY(decoder.decode<URL::Origin>()),
+        .agent_cluster_id = TRY(decoder.decode<Optional<u64>>()),
+        .cross_origin_isolation_mode = TRY(decoder.decode<Web::HTML::CrossOriginIsolationMode>()),
+    };
 }
 
 template<>
@@ -150,14 +179,9 @@ ErrorOr<Web::HTML::DocumentInitialization> decode(Decoder& decoder)
         .sandboxing_flags = TRY(decoder.decode<Web::HTML::SandboxingFlagSet>()),
         .opener_policy = TRY(decoder.decode<Web::HTML::OpenerPolicy>()),
         .permissions_policy = TRY(decoder.decode<Web::PermissionsPolicy::PermissionsPolicy>()),
-        .reused_window_document_id = TRY(decoder.decode<Optional<Web::HTML::CrossProcessId>>()),
+        .window = TRY((decoder.decode<Variant<Web::HTML::ReusedWindow, Web::HTML::NewWindow>>())),
         .environment_id = TRY(decoder.decode<Web::HTML::EnvironmentId>()),
-        .has_reserved_environment = TRY(decoder.decode<bool>()),
-        .top_level_creation_url = TRY(decoder.decode<URL::URL>()),
-        .top_level_origin = TRY(decoder.decode<URL::Origin>()),
-        .agent_cluster_id = TRY(decoder.decode<Optional<u64>>()),
         .agent_cluster_is_origin_keyed = TRY(decoder.decode<bool>()),
-        .cross_origin_isolation_mode = TRY(decoder.decode<Web::HTML::CrossOriginIsolationMode>()),
         .new_browsing_context_group_id = TRY(decoder.decode<Optional<u64>>()),
         .referrer = TRY(decoder.decode<Optional<URL::URL>>()),
         .navigation_cache_mode = TRY(decoder.decode<Optional<HTTP::CacheMode>>()),

@@ -433,7 +433,7 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
 
     // 5. Let window be null.
     RefPtr<CanonicalWindow> window;
-    Optional<Web::HTML::CrossProcessId> reused_window_document_id;
+    Optional<Variant<Web::HTML::ReusedWindow, Web::HTML::NewWindow>> window_initialization;
 
     // 6. If browsingContext's active document's is initial about:blank is true, and browsingContext's active document's
     //    origin is same origin-domain with navigationParams's origin, then set window to browsingContext's active window.
@@ -442,14 +442,10 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     if (reuse_initial_window == ReuseInitialWindow::Yes && active_document->is_initial_about_blank()
         && active_document->origin().is_same_origin_domain(navigation_params.origin)) {
         window = browsing_context->active_window();
-        reused_window_document_id = active_document->id();
+        window_initialization = Web::HTML::ReusedWindow { .document_id = active_document->id() };
     }
-
-    auto top_level_creation_url = *creation_url;
-    auto top_level_origin = navigation_params.origin;
-
     // 7. Otherwise:
-    if (!window) {
+    else {
         // 1. Let oacHeader be the result of getting a structured field value given `Origin-Agent-Cluster` and "item"
         //    from navigationParams's response's header list.
         auto oac_header = header_list->get_structured_field_value<HTTP::StructuredFields::Item>("Origin-Agent-Cluster"sv);
@@ -473,8 +469,11 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
         window = CanonicalWindow::create(agent);
 
         // 7. Let topLevelCreationURL be creationURL.
+        auto top_level_creation_url = *creation_url;
+
         // 8. Let topLevelOrigin be navigationParams's origin.
-        // NB: Initialized above. A reused window keeps its existing settings.
+        auto top_level_origin = navigation_params.origin;
+
         // 9. If navigable's container is not null, then:
         if (auto const* container = container_document()) {
             // 1. Let parentEnvironment be navigable's container's relevant settings object.
@@ -492,6 +491,13 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
         if (navigation_params.reserved_environment.has_value())
             existing_environment_id = navigation_params.reserved_environment->id;
         window->set_up_a_window_environment_settings_object(move(existing_environment_id), top_level_creation_url);
+        window_initialization = Web::HTML::NewWindow {
+            .has_reserved_environment = navigation_params.reserved_environment.has_value(),
+            .top_level_creation_url = move(top_level_creation_url),
+            .top_level_origin = move(top_level_origin),
+            .agent_cluster_id = agent->agent_cluster_id(),
+            .cross_origin_isolation_mode = agent->agent_cluster_cross_origin_isolation_mode(),
+        };
     }
 
     auto const& agent = window->agent();
@@ -524,14 +530,9 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
         .sandboxing_flags = navigation_params.final_sandboxing_flag_set,
         .opener_policy = navigation_params.opener_policy,
         .permissions_policy = move(permissions_policy),
-        .reused_window_document_id = reused_window_document_id,
+        .window = window_initialization.release_value(),
         .environment_id = window->relevant_settings_object().id(),
-        .has_reserved_environment = !reused_window_document_id.has_value() && navigation_params.reserved_environment.has_value(),
-        .top_level_creation_url = move(top_level_creation_url),
-        .top_level_origin = move(top_level_origin),
-        .agent_cluster_id = agent.agent_cluster_id(),
         .agent_cluster_is_origin_keyed = agent.agent_cluster_is_origin_keyed() || navigation_params.origin.is_opaque() || agent.agent_cluster_cross_origin_isolation_mode() != Web::HTML::CrossOriginIsolationMode::None,
-        .cross_origin_isolation_mode = agent.agent_cluster_cross_origin_isolation_mode(),
         .new_browsing_context_group_id = {},
         .referrer = referrer ? Optional<URL::URL> { *referrer } : Optional<URL::URL> {},
         .navigation_cache_mode = navigation_cache_mode,
@@ -1164,7 +1165,7 @@ ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(C
         active_host && active_host->is_open() ? ReuseInitialWindow::Yes : ReuseInitialWindow::No);
 
     // A new process cannot reuse the displayed window, even if the documents' origins permit it.
-    if (initialized.initialization.reused_window_document_id.has_value()) {
+    if (initialized.initialization.window.has<Web::HTML::ReusedWindow>()) {
         initialized.document->determine_whether_it_is_local_file_content(blob_url_store(), to_place.resource_origin);
         if (process_to_host(*initialized.document, to_place.initiator_origin) != &active_host->client())
             initialized = create_and_initialize_a_document(to_place.navigation_params, document_id, ReuseInitialWindow::No);

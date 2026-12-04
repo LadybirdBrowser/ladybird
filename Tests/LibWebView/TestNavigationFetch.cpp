@@ -60,6 +60,12 @@ public:
     }
 };
 
+static bool has_reserved_environment(Web::HTML::DocumentInitialization const& initialization)
+{
+    auto const* new_window = initialization.window.get_pointer<Web::HTML::NewWindow>();
+    return new_window && new_window->has_reserved_environment;
+}
+
 // Runs the event loop until the condition holds. The stand-in RequestServers are not part of it, so a timer keeps the
 // loop from sleeping until they have news.
 void spin_until(Function<bool()> condition)
@@ -510,7 +516,7 @@ TEST_CASE(the_window_of_a_fetched_document_takes_the_navigations_reserved_enviro
     EXPECT(document->relevant_global_object().relevant_settings_object().id() == reserved_environment_id);
     auto population = loader->take_population();
     VERIFY(population.document.has_value());
-    EXPECT(population.document->initialization.has_reserved_environment);
+    EXPECT(has_reserved_environment(population.document->initialization));
     EXPECT(population.document->initialization.environment_id == reserved_environment_id);
 }
 
@@ -560,7 +566,7 @@ TEST_CASE(the_pdf_viewer_uses_its_own_document_params_and_keeps_the_pdf_response
     EXPECT(handed_over.initialization.origin.is_same_origin(document->origin()));
     EXPECT(handed_over.initialization.sandboxing_flags == document->active_sandboxing_flag_set());
     EXPECT(handed_over.policy_container.csp_list.is_empty());
-    EXPECT(!handed_over.initialization.has_reserved_environment);
+    EXPECT(!has_reserved_environment(handed_over.initialization));
     EXPECT(handed_over.initialization.environment_id == document->relevant_global_object().relevant_settings_object().id());
     EXPECT(handed_over.initialization.environment_id != reserved_environment_id);
     EXPECT(!handed_over.initialization.referrer.has_value());
@@ -809,7 +815,7 @@ TEST_CASE(a_srcdoc_documents_window_id_is_given_without_a_reserved_environment)
 
     auto population = loader->take_population();
     VERIFY(population.document.has_value());
-    EXPECT(!population.document->initialization.has_reserved_environment);
+    EXPECT(!has_reserved_environment(population.document->initialization));
     EXPECT(population.document->initialization.environment_id == document->relevant_global_object().relevant_settings_object().id());
 }
 
