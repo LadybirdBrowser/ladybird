@@ -7,3 +7,4 @@
 //! Picture-in-Picture, https://w3c.github.io/picture-in-picture/
 
 pub(crate) mod picture_in_picture_event;
+pub(crate) mod picture_in_picture_window;
