@@ -13,7 +13,7 @@ interface SVGFEGaussianBlurElement : SVGElement {
     [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber stdDeviationY;
     [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedEnumeration edgeMode;
 
-    undefined setStdDeviation(float stdDeviationX, float stdDeviationY);
+    [ImplementedIn=Rust] undefined setStdDeviation(float stdDeviationX, float stdDeviationY);
 };
 
 SVGFEGaussianBlurElement includes SVGFilterPrimitiveStandardAttributes;

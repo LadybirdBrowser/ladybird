@@ -96,17 +96,4 @@ GC::Ref<SVGAnimatedNumber> SVGFEDropShadowElement::std_deviation_y()
     return *m_std_deviation_y;
 }
 
-// https://drafts.csswg.org/filter-effects-1/#dom-svgfedropshadowelement-setstddeviation
-void SVGFEDropShadowElement::set_std_deviation(float std_deviation_x, float std_deviation_y)
-{
-    // Sets the values for attribute stdDeviation.
-    //
-    // stdDeviationX
-    //     The X component of attribute stdDeviation.
-    //
-    // stdDeviationY
-    //     The Y component of attribute stdDeviation.
-    set_attribute_value(AttributeNames::stdDeviation, Utf16String::formatted("{} {}", std_deviation_x, std_deviation_y));
-}
-
 }

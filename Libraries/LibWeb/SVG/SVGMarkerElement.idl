@@ -22,8 +22,8 @@ interface SVGMarkerElement : SVGElement {
     [SameObject, ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedAngle orientAngle;
     [Reflect] attribute DOMString orient;
 
-    undefined setOrientToAuto();
-    undefined setOrientToAngle(SVGAngle angle);
+    [ImplementedIn=Rust] undefined setOrientToAuto();
+    [ImplementedIn=Rust] undefined setOrientToAngle(SVGAngle angle);
 };
 
 SVGMarkerElement includes SVGFitToViewBox;

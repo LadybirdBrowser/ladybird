@@ -4,53 +4,111 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Numbers in the messages of exceptions, written as LibWeb's C++ wrote them.
+//! Numbers in the messages of exceptions and in attribute values, written as LibWeb's C++ wrote them.
 
-use core::fmt::LowerExp;
+use core::fmt::{self, LowerExp, Write};
 
-/// The number as AK's formatter writes it for "{}", which the messages of the C++ had: the shortest digits that
+/// ASCII text written into a buffer on the stack, for text whose length is bounded, such as that of numbers.
+pub(crate) struct AsciiBuffer<const CAPACITY: usize> {
+    bytes: [u8; CAPACITY],
+    length: usize,
+}
+
+impl<const CAPACITY: usize> AsciiBuffer<CAPACITY> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            bytes: [0; CAPACITY],
+            length: 0,
+        }
+    }
+
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.length]
+    }
+
+    fn as_str(&self) -> &str {
+        core::str::from_utf8(self.as_bytes()).expect("the buffer holds ASCII text")
+    }
+}
+
+impl<const CAPACITY: usize> Write for AsciiBuffer<CAPACITY> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let end = self.length.checked_add(text.len()).ok_or(fmt::Error)?;
+        if end > CAPACITY || !text.is_ascii() {
+            return Err(fmt::Error);
+        }
+        self.bytes[self.length..end].copy_from_slice(text.as_bytes());
+        self.length = end;
+        Ok(())
+    }
+}
+
+/// Writes the number as AK's formatter writes it for "{}", which the messages of the C++ had: the shortest digits that
 /// read back as the number, in the notation of Number::toString() of ECMAScript.
-pub(crate) fn ak_formatted(number: impl LowerExp) -> String {
-    let scientific = format!("{number:e}");
+pub(crate) fn write_ak_formatted(out: &mut impl Write, number: impl LowerExp) -> fmt::Result {
+    // NB: The scientific notation of a double has at most 17 digits, a sign, a point and a three digit exponent.
+    let mut scientific = AsciiBuffer::<32>::new();
+    write!(scientific, "{number:e}")?;
+    let scientific = scientific.as_str();
     let (sign, scientific) = match scientific.strip_prefix('-') {
         Some(magnitude) => ("-", magnitude),
-        None => ("", scientific.as_str()),
+        None => ("", scientific),
     };
     // NB: AK writes negative zero as zero.
     let sign = if scientific == "0e0" { "" } else { sign };
     // NB: Infinity and NaN have no exponent. AK writes them as "inf" and "nan".
     if scientific == "inf" {
-        return format!("{sign}inf");
+        return write!(out, "{sign}inf");
     }
     if scientific == "NaN" {
-        return String::from("nan");
+        return out.write_str("nan");
     }
     let (mantissa, exponent) = scientific
         .split_once('e')
         .expect("a number in scientific notation has an exponent");
     let exponent: i32 = exponent.parse().expect("the exponent is an integer");
-    let digits: String = mantissa.chars().filter(|character| *character != '.').collect();
-    let digit_count = i32::try_from(digits.len()).expect("a number has few digits");
-    let zeros = |count: i32| "0".repeat(usize::try_from(count).expect("the count is not negative"));
-
-    let unsigned = if !(-6..=20).contains(&exponent) {
-        let (first, rest) = digits.split_at(1);
-        let fraction = if rest.is_empty() {
-            String::new()
-        } else {
-            format!(".{rest}")
-        };
-        let exponent_sign = if exponent < 0 { '-' } else { '+' };
-        format!("{first}{fraction}e{exponent_sign}{}", exponent.unsigned_abs())
-    } else if exponent < 0 {
-        format!("0.{}{digits}", zeros(-exponent - 1))
-    } else if digit_count <= exponent + 1 {
-        format!("{digits}{}", zeros(exponent + 1 - digit_count))
-    } else {
-        let (integer, fraction) = digits.split_at(usize::try_from(exponent + 1).expect("the exponent is not negative"));
-        format!("{integer}.{fraction}")
+    // NB: The mantissa has one digit before its point, if it has a point.
+    let (first, rest) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digit_count = 1 + i32::try_from(rest.len()).expect("a number has few digits");
+    let zeros = |out: &mut dyn Write, count: i32| -> fmt::Result {
+        for _ in 0..count {
+            out.write_char('0')?;
+        }
+        Ok(())
     };
-    format!("{sign}{unsigned}")
+
+    out.write_str(sign)?;
+    if !(-6..=20).contains(&exponent) {
+        out.write_str(first)?;
+        if !rest.is_empty() {
+            out.write_char('.')?;
+            out.write_str(rest)?;
+        }
+        let exponent_sign = if exponent < 0 { '-' } else { '+' };
+        write!(out, "e{exponent_sign}{}", exponent.unsigned_abs())
+    } else if exponent < 0 {
+        out.write_str("0.")?;
+        zeros(out, -exponent - 1)?;
+        out.write_str(first)?;
+        out.write_str(rest)
+    } else if digit_count <= exponent + 1 {
+        out.write_str(first)?;
+        out.write_str(rest)?;
+        zeros(out, exponent + 1 - digit_count)
+    } else {
+        let (integer, fraction) = rest.split_at(usize::try_from(exponent).expect("the exponent is not negative"));
+        out.write_str(first)?;
+        out.write_str(integer)?;
+        out.write_char('.')?;
+        out.write_str(fraction)
+    }
+}
+
+/// The number as AK's formatter writes it for "{}", see write_ak_formatted().
+pub(crate) fn ak_formatted(number: impl LowerExp) -> String {
+    let mut text = String::new();
+    write_ak_formatted(&mut text, number).expect("a number fits in a string");
+    text
 }
 
 #[cfg(test)]

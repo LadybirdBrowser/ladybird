@@ -7,7 +7,7 @@ interface SVGFEDropShadowElement : SVGElement {
     [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber stdDeviationX;
     [ImplementedIn=Rust, CppGetter] readonly attribute SVGAnimatedNumber stdDeviationY;
 
-    undefined setStdDeviation(float stdDeviationX, float stdDeviationY);
+    [ImplementedIn=Rust] undefined setStdDeviation(float stdDeviationX, float stdDeviationY);
 };
 
 SVGFEDropShadowElement includes SVGFilterPrimitiveStandardAttributes;

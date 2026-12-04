@@ -47,9 +47,6 @@ public:
     GC::Ref<SVGAnimatedEnumeration> orient_type();
     GC::Ref<SVGAnimatedAngle> orient_angle();
 
-    void set_orient_to_auto();
-    void set_orient_to_angle(GC::Ref<SVGAngle>);
-
 private:
     explicit SVGMarkerElement(DOM::RustMadePrefix);
 

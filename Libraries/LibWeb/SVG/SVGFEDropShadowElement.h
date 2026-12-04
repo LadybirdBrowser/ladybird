@@ -30,8 +30,6 @@ public:
     GC::Ref<SVGAnimatedNumber> std_deviation_x();
     GC::Ref<SVGAnimatedNumber> std_deviation_y();
 
-    void set_std_deviation(float std_deviation_x, float std_deviation_y);
-
     Gfx::Color flood_color();
     float flood_opacity() const;
 
