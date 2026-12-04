@@ -340,7 +340,7 @@ pub(crate) fn outer_text(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ut
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#get-the-text-steps
-fn get_the_text(this: &DomNode) -> WebIdlResult<Utf16String> {
+pub(crate) fn get_the_text(this: &DomNode) -> WebIdlResult<Utf16String> {
     // NB: The steps query the layout, which C++ runs.
     // SAFETY: The node is a live HTML element, the bindings run on the main thread, and LibWeb returns an owned string.
     Ok(unsafe {

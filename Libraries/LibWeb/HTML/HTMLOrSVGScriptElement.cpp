@@ -153,6 +153,9 @@ ScriptFetchOptions script_element_fetch_options(DOM::Element const& element, Scr
 // https://html.spec.whatwg.org/multipage/scripting.html#prepare-a-script
 void HTMLOrSVGScriptElement::prepare_script()
 {
+    // NB: The Rust bindings of HTMLScriptElement find the core of an HTML script element at this offset into its cell.
+    static_assert(offsetof(HTMLScriptElement, m_script_core) == DOM::RustFFI::HTML_SCRIPT_ELEMENT_SCRIPT_CORE_OFFSET);
+
     DOM::RustFFI::rust_prepare_script(&as_element(), &m_script_core, m_parser_document.ptr());
 }
 

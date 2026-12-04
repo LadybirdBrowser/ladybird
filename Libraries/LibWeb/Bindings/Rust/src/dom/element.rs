@@ -322,7 +322,7 @@ impl From<TrustedTypeOrDOMString> for TrustedTypeOrString {
 }
 
 /// The relevant global object of the element's node document.
-fn relevant_global_object_of_node_document(this: &DomNode) -> Gc<Object> {
+pub(crate) fn relevant_global_object_of_node_document(this: &DomNode) -> Gc<Object> {
     // SAFETY: The node is live.
     let global = unsafe {
         web_bindings_relevant_global_object_of_node_document(core::ptr::from_ref(this.cell()).cast_mut().cast())
