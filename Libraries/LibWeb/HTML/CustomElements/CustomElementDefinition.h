@@ -53,8 +53,6 @@ public:
         // NB: Null for an already constructed marker.
         GC::Ptr<DOM::Element> element;
     };
-    void push_onto_construction_stack(DOM::Element&);
-    void pop_construction_stack();
     ConstructionStackEntry last_entry_in_construction_stack() const;
     void replace_last_entry_in_construction_stack_with_already_constructed_marker();
 };

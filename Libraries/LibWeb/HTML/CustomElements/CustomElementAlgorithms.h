@@ -6,15 +6,10 @@
 
 #pragma once
 
-#include <AK/Optional.h>
-#include <AK/Utf16FlyString.h>
 #include <LibGC/Forward.h>
 #include <LibJS/Forward.h>
-#include <LibJS/Runtime/Completion.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::DOM {
 
@@ -26,7 +21,6 @@ namespace Web::HTML {
 
 class CustomElementDefinition;
 class CustomElementRegistry;
-class HTMLElement;
 
 }
 
@@ -40,8 +34,12 @@ namespace Web::Bindings {
 
 WEB_API void remember_custom_element_definition_prototype(HTML::CustomElementDefinition&, JS::Object&);
 WEB_API void set_prototype_from_custom_element_definition_if_needed(DOM::Element&, JS::HostObject& wrapper);
-WEB_API JS::ThrowCompletionOr<void> upgrade_custom_element(DOM::Element&, GC::Ref<HTML::CustomElementDefinition>);
-WEB_API JS::ThrowCompletionOr<GC::Ref<HTML::HTMLElement>> construct_autonomous_custom_element(DOM::Document&, Utf16FlyString const& local_name, Optional<Utf16FlyString> const& prefix, GC::Ptr<HTML::CustomElementRegistry>, GC::Ref<HTML::CustomElementDefinition>);
-WEB_API void report_custom_element_upgrade_exception(HTML::CustomElementDefinition&, JS::Value exception);
 
+}
+
+// NB: The exports of the Rust bindings that upgrade an element and construct an autonomous custom element, declared on
+//     the Rust side in Libraries/LibWeb/Bindings/Rust/src/html/custom_element_algorithms.rs.
+extern "C" {
+bool web_html_upgrade_an_element_and_report(Web::DOM::Element*, Web::HTML::CustomElementDefinition*);
+Web::DOM::Element* web_html_construct_autonomous_custom_element_and_report(Web::DOM::Document*, FlatPtr local_name, FlatPtr prefix, Web::HTML::CustomElementRegistry*, Web::HTML::CustomElementDefinition*);
 }

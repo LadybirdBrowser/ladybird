@@ -72,6 +72,8 @@ pub(crate) mod close_watcher;
 #[cfg(not(test))]
 pub(crate) mod command_event;
 #[cfg(not(test))]
+pub(crate) mod custom_element_algorithms;
+#[cfg(not(test))]
 pub(crate) mod custom_element_reactions;
 #[cfg(not(test))]
 pub(crate) mod custom_element_registry;

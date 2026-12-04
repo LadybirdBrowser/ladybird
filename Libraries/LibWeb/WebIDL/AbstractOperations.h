@@ -61,8 +61,6 @@ WEB_API JS::Completion invoke_callback(CallbackType& callback, Optional<JS::Valu
 
 WEB_API GC::Ref<Promise> invoke_promise_callback(CallbackType& callback, Optional<JS::Value> this_argument, ReadonlySpan<JS::Value> args);
 
-JS::Completion construct(CallbackType& callable, ReadonlySpan<JS::Value> args);
-
 // https://webidl.spec.whatwg.org/#abstract-opdef-integerpart
 double integer_part(double n);
 
