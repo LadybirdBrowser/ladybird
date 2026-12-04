@@ -18,7 +18,7 @@ namespace Gfx {
 
 using Microsoft::WRL::ComPtr;
 
-D3DSharedTexture::D3DSharedTexture(ID3D12Resource* resource, IPC::File shared_handle, IntSize size)
+D3DSharedTexture::D3DSharedTexture(ID3D12Resource* resource, Core::Handle shared_handle, IntSize size)
     : m_resource(resource)
     , m_shared_handle(move(shared_handle))
     , m_size(size)
@@ -60,7 +60,7 @@ ErrorOr<NonnullRefPtr<D3DSharedTexture>> D3DSharedTexture::create(Direct3DContex
     if (FAILED(hr))
         return Error::from_windows_error(hr);
 
-    return adopt_ref(*new D3DSharedTexture(resource.Detach(), IPC::File::adopt_handle(Core::Handle::adopt(shared_handle)), size));
+    return adopt_ref(*new D3DSharedTexture(resource.Detach(), Core::Handle::adopt(shared_handle), size));
 }
 
 }

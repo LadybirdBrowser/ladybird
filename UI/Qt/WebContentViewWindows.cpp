@@ -67,7 +67,7 @@ ReadbackDevice const* readback_device()
 ErrorOr<NonnullRefPtr<Gfx::Bitmap>> read_frame_back(ReadbackDevice const& readback, Gfx::WindowsD3DHandle const& handle)
 {
     ComPtr<ID3D11Texture2D> texture;
-    if (auto hr = readback.device->OpenSharedResource1(to_handle(handle.file.fd()), IID_PPV_ARGS(&texture)); FAILED(hr)) {
+    if (auto hr = readback.device->OpenSharedResource1(handle.shared_handle.native(), IID_PPV_ARGS(&texture)); FAILED(hr)) {
         // The Compositor then shares frames in CPU memory instead, unless the device is only gone for a GPU reset.
         if (SUCCEEDED(readback.device->GetDeviceRemovedReason()))
             HubConnection::the().async_notify_compositor_gpu_presentation_unavailable();
