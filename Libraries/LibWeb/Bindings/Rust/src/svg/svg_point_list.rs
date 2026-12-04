@@ -6,14 +6,12 @@
 
 //! SVGPointList, https://svgwg.org/svg2-draft/shapes.html#InterfaceSVGPointList
 
-use core::ffi::c_void;
-
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::parse_svg_points;
 use libweb_rust::typed_om::serialize_a_number;
 
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate};
 use crate::dom::element::CppElement;
 use crate::geometry::dom_point::DOMPoint;
 use crate::svg::svg_list::{SVGList, SVGListInterface, svg_list_members, synchronize_items};
@@ -73,6 +71,20 @@ impl SVGListInterface for SVGPointList {
 impl SVGPointList {
     svg_list_members!(Ref<DOMPoint>);
 
+    /// A new SVGPointList that reflects the attribute of the element.
+    pub(crate) fn create(
+        vm: &Vm,
+        element: CppElement,
+        reflected_attribute: Utf16FlyString,
+        read_only: bool,
+    ) -> Ref<Self> {
+        let list = allocate(vm, |_| SVGPointList {
+            list: SVGList::new(element, reflected_attribute, read_only),
+        });
+        SVGPointList::synchronize(&list, vm);
+        list
+    }
+
     // https://svgwg.org/svg2-draft/types.html#TermSynchronizeList
     fn synchronize(this: &Ref<Self>, vm: &Vm) {
         // NB: The list does not need to be synchronized with a value that it has just reserialized itself.
@@ -94,32 +106,6 @@ impl SVGPointList {
             |item, [x, y]| item.set_x_and_y(f64::from(*x), f64::from(*y)),
         );
     }
-}
-
-/// A new SVGPointList that reflects the attribute of the element with the name, a raw AK::Utf16String that C++ hands
-/// over.
-///
-/// # Safety
-///
-/// `element` must be a live SVGElement.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_svg_point_list_create(
-    vm: &Vm,
-    element: *mut c_void,
-    reflected_attribute: Utf16String,
-    read_only: bool,
-) -> *mut c_void {
-    // SAFETY: The caller passes a live element.
-    let element = unsafe { CppElement::from_raw(element) };
-    let list = allocate(vm, |_| SVGPointList {
-        list: SVGList::new(
-            element,
-            Utf16FlyString::from_utf16_string(&reflected_attribute),
-            read_only,
-        ),
-    });
-    SVGPointList::synchronize(&list, vm);
-    cell_into_abi(list)
 }
 
 /// https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues

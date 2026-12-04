@@ -19,13 +19,6 @@ class SVGPointList final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(SVGPointList, svg_point_list)
 
 public:
-    enum class ReadOnly : u8 {
-        Yes,
-        No,
-    };
-
-    [[nodiscard]] static GC::Ref<SVGPointList> create(SVGElement&, Utf16FlyString const& reflected_attribute, ReadOnly);
-
     // https://svgwg.org/svg2-draft/types.html#TermSynchronizeList
     void synchronize();
 };
@@ -35,14 +28,18 @@ class SVGAnimatedPoints {
 public:
     virtual ~SVGAnimatedPoints() = default;
 
-    GC::Ref<SVGPointList> points_for_bindings();
-    GC::Ref<SVGPointList> animated_points();
+    enum class PointsList : u8 {
+        Points,
+        AnimatedPoints,
+    };
+
+    // Returns the list that the element keeps, after it keeps the given list if it has none. The points and
+    // animatedPoints attributes in Bindings/Rust/src/svg/svg_animated_points.rs create the lists.
+    GC::Ptr<SVGPointList> points_list(PointsList, GC::Ptr<SVGPointList> list_to_keep);
 
 protected:
     void visit_edges(GC::Cell::Visitor&);
     void attribute_changed(Utf16FlyString const& name, Optional<Utf16FlyString> const& namespace_);
-
-    virtual SVGElement& svg_animated_points_element() = 0;
 
 private:
     GC::Ptr<SVGPointList> m_points_list;

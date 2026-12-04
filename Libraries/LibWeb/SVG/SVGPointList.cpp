@@ -6,20 +6,15 @@
 
 #include <LibJS/HostClassBuilder.h>
 #include <LibWeb/SVG/AttributeNames.h>
-#include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGPointList.h>
+#include <LibWeb/SVG/SVGPolygonElement.h>
+#include <LibWeb/SVG/SVGPolylineElement.h>
 
 namespace Web::SVG {
 
 extern "C" {
 // Defined in Bindings/Rust/src/svg/svg_point_list.rs.
-SVGPointList* web_rust_svg_point_list_create(JSVM*, SVGElement*, size_t reflected_attribute, bool read_only);
 void web_rust_svg_point_list_synchronize(JSVM*, SVGPointList*);
-}
-
-GC::Ref<SVGPointList> SVGPointList::create(SVGElement& element, Utf16FlyString const& reflected_attribute, ReadOnly read_only)
-{
-    return *web_rust_svg_point_list_create(JS::HostABI::vm_to_abi(JS::VM::the()), &element, reflected_attribute.to_utf16_string().into_raw(), read_only == ReadOnly::Yes);
 }
 
 void SVGPointList::synchronize()
@@ -27,25 +22,34 @@ void SVGPointList::synchronize()
     web_rust_svg_point_list_synchronize(JS::HostABI::vm_to_abi(JS::VM::the()), this);
 }
 
-// https://svgwg.org/svg2-draft/shapes.html#__svg__SVGAnimatedPoints__points
-GC::Ref<SVGPointList> SVGAnimatedPoints::points_for_bindings()
-{
-    // On getting points, an SVGPointList object is returned that reflects the base value of the reflected attribute.
-    if (!m_points_list)
-        m_points_list = SVGPointList::create(svg_animated_points_element(), AttributeNames::points, SVGPointList::ReadOnly::No);
-    return *m_points_list;
+// The elements that have the members of SVGAnimatedPoints, as svg_animated_points.rs numbers them.
+enum class AnimatedPointsElement : u8 {
+    Polyline,
+    Polygon,
+};
+static_assert(to_underlying(AnimatedPointsElement::Polygon) == 1);
+
+extern "C" {
+// Called by Bindings/Rust/src/svg/svg_animated_points.rs.
+WEB_API SVGPointList* web_svg_animated_points_list(DOM::Element*, AnimatedPointsElement, SVGAnimatedPoints::PointsList, SVGPointList* list_to_keep);
 }
 
-// https://svgwg.org/svg2-draft/shapes.html#__svg__SVGAnimatedPoints__animatedPoints
-GC::Ref<SVGPointList> SVGAnimatedPoints::animated_points()
+// Returns the list that the polyline or polygon element keeps, after it keeps the given list if it has none.
+SVGPointList* web_svg_animated_points_list(DOM::Element* element, AnimatedPointsElement kind, SVGAnimatedPoints::PointsList which, SVGPointList* list_to_keep)
 {
-    // On getting animatedPoints, an SVGPointList object is returned that reflects the animated value of the reflected
-    // attribute.
-    // NB: List interface objects reflected through the animVal IDL attribute are always read only.
-    // FIXME: Reflect the animated value once SMIL animation can affect it.
-    if (!m_animated_points_list)
-        m_animated_points_list = SVGPointList::create(svg_animated_points_element(), AttributeNames::points, SVGPointList::ReadOnly::Yes);
-    return *m_animated_points_list;
+    // NB: The bindings of the element's interface say which kind of element it is.
+    SVGAnimatedPoints& animated_points = kind == AnimatedPointsElement::Polyline
+        ? static_cast<SVGAnimatedPoints&>(static_cast<SVGPolylineElement&>(*element))
+        : static_cast<SVGAnimatedPoints&>(static_cast<SVGPolygonElement&>(*element));
+    return animated_points.points_list(which, list_to_keep).ptr();
+}
+
+GC::Ptr<SVGPointList> SVGAnimatedPoints::points_list(PointsList which, GC::Ptr<SVGPointList> list_to_keep)
+{
+    auto& list = which == PointsList::Points ? m_points_list : m_animated_points_list;
+    if (!list)
+        list = list_to_keep;
+    return list;
 }
 
 void SVGAnimatedPoints::visit_edges(GC::Cell::Visitor& visitor)
