@@ -76,6 +76,8 @@ pub mod mach_bootstrap;
 pub use attachment::Attachment;
 #[cfg(unix)]
 pub use shared_memory::create_anonymous_file;
+#[cfg(windows)]
+pub use windows_section::{copy_payload_from_section, copy_payload_to_section};
 pub use wire::{
     Decode, DecodeError, Decoder, DispatchError, Encode, EncodeError, EncodedMessage, Encoder, EndpointMessage,
     Misbehavior,

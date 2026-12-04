@@ -25,7 +25,6 @@ use libipc_rust::transport::Transport;
 use libipc_rust::wire::{ByteString, DecodeError, EndpointMessage, Utf16String};
 use libipc_rust::{Attachment, MAX_MESSAGE_ATTACHMENT_COUNT};
 use liburl_rust::{BasicParseOptions, Url};
-use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 
@@ -870,12 +869,13 @@ impl Server {
                     websocket.close(CloseStatusCode::MessageTooBig as u16, b"Message too big");
                     return;
                 };
-                let mut data = vec![0; size];
-                let file = std::fs::File::from(file.0);
-                if let Err(error) = std::os::unix::fs::FileExt::read_exact_at(&file, &mut data, 0) {
-                    ak::warnln!("websocket_send_shared: failed to copy {size} bytes from shared memory: {error}");
-                    return;
-                }
+                let data = match crate::websocket::copy_from_shared_memory(file, size) {
+                    Ok(data) => data,
+                    Err(error) => {
+                        ak::warnln!("websocket_send_shared: failed to copy {size} bytes from shared memory: {error}");
+                        return;
+                    }
+                };
                 websocket.send(&WebSocketMessage::new(data, send.is_text));
             }
             Message::WebsocketClose(close) => {
@@ -1365,6 +1365,31 @@ impl Server {
     }
 }
 
+/// Waits until the system asks the process to quit.
+#[cfg(unix)]
+async fn wait_until_asked_to_quit() {
+    use tokio::signal::unix::{Signal, SignalKind, signal};
+
+    let mut interrupted = signal(SignalKind::interrupt()).ok();
+    let mut terminated = signal(SignalKind::terminate()).ok();
+    let wait_for = async |signal: &mut Option<Signal>| match signal {
+        Some(signal) => signal.recv().await,
+        None => std::future::pending().await,
+    };
+    tokio::select! {
+        _ = wait_for(&mut interrupted) => {}
+        _ = wait_for(&mut terminated) => {}
+    }
+}
+
+/// Waits until the system asks the process to quit.
+#[cfg(windows)]
+async fn wait_until_asked_to_quit() {
+    if tokio::signal::ctrl_c().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
 /// Serves the UI process at the other end of `control`, and the clients it connects, until all of them are gone.
 pub async fn run(control: Transport, options: Options) {
     // NB: A message with a transport handle in it carries attachments, so this is far from what a transport refuses.
@@ -1446,19 +1471,13 @@ pub async fn run(control: Transport, options: Options) {
         });
     }
 
-    let mut interrupted = signal(SignalKind::interrupt()).ok();
-    let mut terminated = signal(SignalKind::terminate()).ok();
-    let wait_for = async |signal: &mut Option<Signal>| match signal {
-        Some(signal) => signal.recv().await,
-        None => std::future::pending().await,
-    };
+    let mut asked_to_quit = std::pin::pin!(wait_until_asked_to_quit());
 
     // NB: The service outlives the UI process's connection to it for as long as it has clients.
     while server.is_control_open.get() || !server.clients.borrow().is_empty() {
         let event = tokio::select! {
             event = received_events.recv() => event,
-            _ = wait_for(&mut interrupted) => None,
-            _ = wait_for(&mut terminated) => None,
+            () = &mut asked_to_quit => None,
         };
         let Some(event) = event else {
             break;

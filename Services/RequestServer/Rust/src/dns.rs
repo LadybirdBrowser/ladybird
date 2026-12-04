@@ -12,7 +12,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::os::fd::{BorrowedFd, OwnedFd};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,7 +23,6 @@ use libdns_rust::resolver::{
     ServerTransport, SystemRequestId,
 };
 use tokio::io::Interest;
-use tokio::io::unix::AsyncFd;
 use tokio::net::UdpSocket;
 use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinHandle;
@@ -32,6 +30,7 @@ use tokio::task::JoinHandle;
 use crate::curl::{self, Multi};
 use crate::curl_sys::*;
 use crate::server::Server;
+use crate::socket::{self, Socket, WatchedSocket};
 use crate::tls;
 
 /// The connect and handshake take as long as this at most; the resolver gives up on its own a little later.
@@ -178,49 +177,118 @@ fn is_ipv6_globally_reachable() -> bool {
     !(segments[0] == 0x2001 && segments[1] == 0)
 }
 
+/// What the system resolver is called with and answers with, which each system has its own names for.
+#[cfg(unix)]
+mod system_resolver {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    pub use libc::{addrinfo, freeaddrinfo, getaddrinfo};
+
+    pub const AF_INET: i32 = libc::AF_INET;
+    pub const AF_INET6: i32 = libc::AF_INET6;
+    pub const SOCK_STREAM: i32 = libc::SOCK_STREAM;
+
+    pub fn error_string(status: i32) -> String {
+        // SAFETY: The system returns a string that lives as long as the process for any status.
+        let message = unsafe { std::ffi::CStr::from_ptr(libc::gai_strerror(status)) };
+        message.to_string_lossy().into_owned()
+    }
+
+    /// # Safety
+    /// `entry` must point to a live entry of a list that the system resolver answered with.
+    pub unsafe fn address_of(entry: *const addrinfo) -> Option<IpAddr> {
+        // SAFETY: The caller gave a live entry, whose address is of the family that the entry says it is.
+        unsafe {
+            match (*entry).ai_family {
+                AF_INET => {
+                    let address = &*(*entry).ai_addr.cast::<libc::sockaddr_in>();
+                    Some(IpAddr::V4(Ipv4Addr::from(address.sin_addr.s_addr.to_ne_bytes())))
+                }
+                AF_INET6 => {
+                    let address = &*(*entry).ai_addr.cast::<libc::sockaddr_in6>();
+                    Some(IpAddr::V6(Ipv6Addr::from(address.sin6_addr.s6_addr)))
+                }
+                _ => None,
+            }
+        }
+    }
+}
+
+/// What the system resolver is called with and answers with, which each system has its own names for.
+#[cfg(windows)]
+mod system_resolver {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    use windows_sys::Win32::Networking::WinSock;
+    pub use windows_sys::Win32::Networking::WinSock::{ADDRINFOA as addrinfo, freeaddrinfo, getaddrinfo};
+
+    pub const AF_INET: i32 = WinSock::AF_INET as i32;
+    pub const AF_INET6: i32 = WinSock::AF_INET6 as i32;
+    pub const SOCK_STREAM: i32 = WinSock::SOCK_STREAM;
+
+    pub fn error_string(status: i32) -> String {
+        std::io::Error::from_raw_os_error(status).to_string()
+    }
+
+    /// # Safety
+    /// `entry` must point to a live entry of a list that the system resolver answered with.
+    pub unsafe fn address_of(entry: *const addrinfo) -> Option<IpAddr> {
+        // SAFETY: The caller gave a live entry, whose address is of the family that the entry says it is.
+        unsafe {
+            match (*entry).ai_family {
+                AF_INET => {
+                    let address = &*(*entry).ai_addr.cast::<WinSock::SOCKADDR_IN>();
+                    Some(IpAddr::V4(Ipv4Addr::from(address.sin_addr.S_un.S_addr.to_ne_bytes())))
+                }
+                AF_INET6 => {
+                    let address = &*(*entry).ai_addr.cast::<WinSock::SOCKADDR_IN6>();
+                    Some(IpAddr::V6(Ipv6Addr::from(address.sin6_addr.u.Byte)))
+                }
+                _ => None,
+            }
+        }
+    }
+}
+
 /// Looks a name up with the system resolver, which blocks.
 fn resolve_with_system_resolver(name: &str, family: AddressFamily) -> Result<Vec<IpAddr>, String> {
+    use system_resolver::{AF_INET, AF_INET6, SOCK_STREAM, address_of, addrinfo, freeaddrinfo, getaddrinfo};
+
     let name = CString::new(name).map_err(|_| "The name has a NUL byte".to_owned())?;
 
     // SAFETY: A zeroed addrinfo is one that hints at nothing.
-    let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
+    let mut hints: addrinfo = unsafe { std::mem::zeroed() };
     hints.ai_family = match family {
-        AddressFamily::V4 => libc::AF_INET,
-        AddressFamily::V6 => libc::AF_INET6,
+        AddressFamily::V4 => AF_INET,
+        AddressFamily::V6 => AF_INET6,
     };
-    hints.ai_socktype = libc::SOCK_STREAM;
+    hints.ai_socktype = SOCK_STREAM;
 
-    let mut results: *mut libc::addrinfo = std::ptr::null_mut();
+    let mut results: *mut addrinfo = std::ptr::null_mut();
     // SAFETY: The name and the hints are valid for the call, which writes a list to `results` if it succeeds.
-    let status = unsafe { libc::getaddrinfo(name.as_ptr(), std::ptr::null(), &raw const hints, &raw mut results) };
+    let status = unsafe {
+        getaddrinfo(
+            name.as_ptr().cast(),
+            std::ptr::null(),
+            &raw const hints,
+            &raw mut results,
+        )
+    };
     if status != 0 {
-        // SAFETY: The system returns a string that lives as long as the process for any status.
-        let message = unsafe { std::ffi::CStr::from_ptr(libc::gai_strerror(status)) };
-        return Err(message.to_string_lossy().into_owned());
+        return Err(system_resolver::error_string(status));
     }
 
     let mut addresses = Vec::new();
     let mut result = results;
     while !result.is_null() {
-        // SAFETY: The list is alive until it is freed below, and the address of each entry is of the family that the
-        //         entry says it is.
+        // SAFETY: The list is alive until it is freed below.
         unsafe {
-            match (*result).ai_family {
-                libc::AF_INET => {
-                    let address = &*(*result).ai_addr.cast::<libc::sockaddr_in>();
-                    addresses.push(IpAddr::V4(Ipv4Addr::from(address.sin_addr.s_addr.to_ne_bytes())));
-                }
-                libc::AF_INET6 => {
-                    let address = &*(*result).ai_addr.cast::<libc::sockaddr_in6>();
-                    addresses.push(IpAddr::V6(Ipv6Addr::from(address.sin6_addr.s6_addr)));
-                }
-                _ => {}
-            }
+            addresses.extend(address_of(result));
             result = (*result).ai_next;
         }
     }
     // SAFETY: The system allocated the list, and nothing uses it after this.
-    unsafe { libc::freeaddrinfo(results) };
+    unsafe { freeaddrinfo(results) };
 
     Ok(addresses)
 }
@@ -615,9 +683,9 @@ impl Resolver {
         if info_result != CURLE_OK || socket == CURL_SOCKET_BAD {
             return fail("Connecting to the DNS server failed");
         }
-        // NB: The task that reads and writes the stream waits on a descriptor of its own for the socket.
+        // NB: The task that reads and writes the stream waits on a socket of its own for the connection.
         // SAFETY: libcurl has the socket open for as long as the easy handle is connected.
-        let Ok(socket) = (unsafe { BorrowedFd::borrow_raw(socket) }).try_clone_to_owned() else {
+        let Ok(socket) = (unsafe { socket::duplicate_raw(socket) }) else {
             return fail("Connecting to the DNS server failed");
         };
 
@@ -632,16 +700,14 @@ impl Resolver {
     }
 
     /// Sends what the resolver writes to a stream, and hands the resolver what the stream receives.
-    async fn run_stream(this: Weak<Resolver>, connection: ConnectionId, stream: Rc<Stream>, socket: OwnedFd) {
+    async fn run_stream(this: Weak<Resolver>, connection: ConnectionId, stream: Rc<Stream>, socket: Socket) {
         let fail = |message: &'static str| {
             if let Some(this) = this.upgrade() {
                 this.notify(|resolver, now| resolver.on_connect_failed(connection, message.to_owned(), now));
             }
         };
 
-        // SAFETY: The task owns the descriptor that it registers.
-        let Ok(socket) = (unsafe { AsyncFd::register_with_interest(socket, Interest::READABLE | Interest::WRITABLE) })
-        else {
+        let Ok(socket) = WatchedSocket::new(socket, Interest::READABLE | Interest::WRITABLE) else {
             return fail("Failed to read from the DNS server");
         };
 
@@ -697,11 +763,11 @@ impl Resolver {
                 Interest::READABLE | Interest::WRITABLE
             };
             tokio::select! {
-                guard = socket.ready(interest) => {
-                    let Ok(mut guard) = guard else {
+                readiness = socket.ready(interest) => {
+                    let Ok(readiness) = readiness else {
                         return fail("Failed to read from the DNS server");
                     };
-                    guard.clear_ready();
+                    readiness.clear();
                 }
                 () = stream.has_more_to_write.notified() => {}
             }

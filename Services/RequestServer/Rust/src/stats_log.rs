@@ -8,11 +8,33 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+
+/// The time of the clock that every process of the browser stamps its samples with.
+#[cfg(unix)]
+fn monotonic_time_in_nanoseconds() -> i64 {
+    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: This writes the time to `now`.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut now) };
+    now.tv_sec * 1_000_000_000 + now.tv_nsec
+}
+
+/// The time of the clock that every process of the browser stamps its samples with.
+#[cfg(windows)]
+fn monotonic_time_in_nanoseconds() -> i64 {
+    use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+
+    let (mut ticks_per_second, mut ticks) = (0, 0);
+    // SAFETY: Each call writes a number to the place that it is given.
+    unsafe {
+        QueryPerformanceFrequency(&raw mut ticks_per_second);
+        QueryPerformanceCounter(&raw mut ticks);
+    }
+    (ticks as f64 / (ticks_per_second as f64 / 1_000_000_000.0)) as i64
+}
 
 /// How often the process takes a sample.
 pub const SAMPLING_INTERVAL: Duration = Duration::from_millis(100);
@@ -60,11 +82,14 @@ impl StatsLog {
             .map_err(|error| format!("Could not create stats log directory '{directory}': {error}"))?;
 
         let path = format!("{directory}/{process_name}.{}.jsonl", std::process::id());
-        let file = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        let mut options = OpenOptions::new();
+        options.append(true).create(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        let file = options
             .open(&path)
             .map_err(|error| format!("Could not open stats log '{path}': {error}"))?;
         let is_regular_file = file.metadata().is_ok_and(|metadata| metadata.is_file());
@@ -124,12 +149,7 @@ impl StatsLog {
     }
 
     fn write_record(&self, mut record: Map<String, Value>) {
-        let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-        // SAFETY: This writes the time to `now`.
-        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut now) };
-        let time_in_nanoseconds = now.tv_sec * 1_000_000_000 + now.tv_nsec;
-
-        record.insert("time_ns".to_owned(), json!(time_in_nanoseconds));
+        record.insert("time_ns".to_owned(), json!(monotonic_time_in_nanoseconds()));
         record.insert("process".to_owned(), json!(self.process_name));
         record.insert("pid".to_owned(), json!(std::process::id()));
 

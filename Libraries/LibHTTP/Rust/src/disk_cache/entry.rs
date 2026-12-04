@@ -773,8 +773,7 @@ impl CacheEntryReader {
 
     /// Sends as much of the body as the socket takes without blocking, from where the last call left off. The caller
     /// calls this again, once the socket can be written to, for as long as it gives `SendProgress::WouldBlock`.
-    #[cfg(unix)]
-    pub fn send_without_blocking(&mut self, socket: std::os::fd::BorrowedFd<'_>) -> SendProgress {
+    pub fn send_without_blocking(&mut self, socket: BorrowedSocket<'_>) -> SendProgress {
         if !self.entry.is_open() {
             return SendProgress::Failed {
                 bytes_sent: self.bytes_sent,
@@ -806,7 +805,6 @@ impl CacheEntryReader {
         }
     }
 
-    #[cfg(unix)]
     fn send_complete(&mut self) -> SendProgress {
         let progress = if self.read_and_validate_footer().is_err() {
             self.entry.remove();
@@ -830,7 +828,6 @@ impl CacheEntryReader {
         progress
     }
 
-    #[cfg(unix)]
     fn send_error(&mut self) -> SendProgress {
         // FIXME: We may not want to actually remove the cache file for all errors. For now, let's assume the file is
         //        not useable at this point and remove it.
@@ -934,11 +931,41 @@ impl Drop for CacheEntryReader {
     }
 }
 
+/// A socket that something else keeps open, as the system has it.
+#[cfg(unix)]
+pub type BorrowedSocket<'a> = std::os::fd::BorrowedFd<'a>;
+/// A socket that something else keeps open, as the system has it.
+#[cfg(windows)]
+pub type BorrowedSocket<'a> = std::os::windows::io::BorrowedSocket<'a>;
+
+/// Sends up to `source_length` bytes of a file, from `source_offset` on, through a socket, and gives how many it sent.
+#[cfg(windows)]
+fn transfer_file_through_socket(
+    source: &File,
+    target_socket: BorrowedSocket<'_>,
+    source_offset: u64,
+    source_length: u64,
+) -> io::Result<u64> {
+    use std::io::Write;
+    use std::mem::ManuallyDrop;
+    use std::os::windows::fs::FileExt;
+    use std::os::windows::io::{AsRawSocket, FromRawSocket};
+
+    let mut buffer = [0; 64 * 1024];
+    let length = usize::try_from(source_length).map_or(buffer.len(), |length| length.min(buffer.len()));
+    let read = source.seek_read(&mut buffer[..length], source_offset)?;
+
+    // SAFETY: The socket is open for the call, and stays with whoever lent it, as the stream is never dropped.
+    let stream = ManuallyDrop::new(unsafe { std::net::TcpStream::from_raw_socket(target_socket.as_raw_socket()) });
+    let sent = (&*stream).write(&buffer[..read])?;
+    Ok(sent as u64)
+}
+
 /// Sends up to `source_length` bytes of a file, from `source_offset` on, through a socket, and gives how many it sent.
 #[cfg(unix)]
 fn transfer_file_through_socket(
     source: &File,
-    target_socket: std::os::fd::BorrowedFd<'_>,
+    target_socket: BorrowedSocket<'_>,
     source_offset: u64,
     source_length: u64,
 ) -> io::Result<u64> {

@@ -12,7 +12,10 @@ use core::ffi::{c_char, c_int, c_long, c_void};
 
 pub type CURL = c_void;
 pub type CURLM = c_void;
+#[cfg(unix)]
 pub type curl_socket_t = c_int;
+#[cfg(windows)]
+pub type curl_socket_t = usize;
 pub type curl_off_t = i64;
 
 #[repr(C)]
@@ -153,8 +156,11 @@ pub const CURL_POLL_IN: c_int = 1;
 pub const CURL_POLL_OUT: c_int = 2;
 pub const CURL_POLL_INOUT: c_int = 3;
 
+#[cfg(unix)]
 pub const CURL_SOCKET_BAD: curl_socket_t = -1;
-pub const CURL_SOCKET_TIMEOUT: curl_socket_t = -1;
+#[cfg(windows)]
+pub const CURL_SOCKET_BAD: curl_socket_t = !0;
+pub const CURL_SOCKET_TIMEOUT: curl_socket_t = CURL_SOCKET_BAD;
 pub const CURL_CSELECT_IN: c_int = 1;
 pub const CURL_CSELECT_OUT: c_int = 2;
 pub const CURL_CSELECT_ERR: c_int = 4;

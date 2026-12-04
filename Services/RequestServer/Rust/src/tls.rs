@@ -285,6 +285,76 @@ pub unsafe fn configure_certificate_verification(easy: *mut CURL, collector: &Rc
     unsafe { curl_easy_setopt(easy, CURLOPT_SSL_VERIFYHOST, verify_host) }
 }
 
+/// curl reads the certificates that Windows trusts when it is asked to, and opens the stores that they are in as
+/// something to write to as well. The system refuses that to a process of low integrity, which RequestServer is in its
+/// sandbox, and curl then goes on with no certificate that it trusts, so it would turn every server away. The stores
+/// can still be opened to be read, so they are read here, and what is in them is added to what curl trusts. They are
+/// read again as often as curl would read them again.
+///
+/// # Safety
+/// `ssl_context` must be a live SSL context.
+#[cfg(windows)]
+unsafe fn trust_certificates_of_system(ssl_context: *mut SSL_CTX) {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use crate::system_trust_windows::certificates_trusted_by_system;
+
+    struct Certificates {
+        certificates: Vec<*mut X509>,
+        expiry: Option<Instant>,
+    }
+    // SAFETY: OpenSSL counts the references to a certificate atomically.
+    unsafe impl Send for Certificates {}
+
+    const LIFETIME_OF_CERTIFICATES: Duration = Duration::from_secs(24 * 60 * 60);
+    static CERTIFICATES: Mutex<Certificates> = Mutex::new(Certificates {
+        certificates: Vec::new(),
+        expiry: None,
+    });
+
+    let now = Instant::now();
+    let mut trusted = CERTIFICATES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: Each certificate is parsed from bytes that are as long as is said, and is alive until it is freed here,
+    //         when newer ones take its place. The caller gave a live context, which keeps its store alive.
+    unsafe {
+        if trusted.expiry.is_none_or(|expiry| now >= expiry) {
+            let mut certificates = Vec::new();
+            for encoded_certificate in certificates_trusted_by_system() {
+                let mut bytes = encoded_certificate.as_ptr();
+                let certificate = d2i_X509(
+                    std::ptr::null_mut(),
+                    &raw mut bytes,
+                    encoded_certificate.len() as core::ffi::c_long,
+                );
+                if certificate.is_null() {
+                    ERR_clear_error();
+                } else {
+                    certificates.push(certificate);
+                }
+            }
+
+            // NB: Stores that could not be read leave what was read before, and are read again for the next
+            //     connection.
+            if !certificates.is_empty() {
+                for certificate in std::mem::replace(&mut trusted.certificates, certificates) {
+                    X509_free(certificate);
+                }
+                trusted.expiry = Some(now + LIFETIME_OF_CERTIFICATES);
+            }
+        }
+
+        // NB: The store takes a reference of its own to what it is given. curl shares a store between connections, so
+        //     a certificate may be in it already, which OpenSSL does not take for an error.
+        let store = SSL_CTX_get_cert_store(ssl_context);
+        for &certificate in &trusted.certificates {
+            if X509_STORE_add_cert(store, certificate) != 1 {
+                ERR_clear_error();
+            }
+        }
+    }
+}
+
 /// curl matches the server's certificate against its Common Name when the certificate has no DNS or IP subject
 /// alternative name. Fail verification of such certificates, so that only subject alternative names identify a server.
 unsafe extern "C" fn verify_server_certificate_has_subject_alt_name(
@@ -369,9 +439,11 @@ pub unsafe extern "C" fn configure_ssl_context(
         share_certificate_store(ssl_context);
     }
 
-    // FIXME: On Windows, curl opens the certificate stores of the system as something to write to, which the system
-    //        refuses to a sandboxed process, and curl then trusts no certificate at all. The certificates that the
-    //        system trusts have to be read and added to the store of the context here (SystemTrustWindows).
+    #[cfg(windows)]
+    // SAFETY: The context is alive.
+    unsafe {
+        trust_certificates_of_system(ssl_context);
+    }
 
     // curl keeps one SSL context callback per handle, and AIA has to run against the same SSL_CTX configured above. So
     // both are applied here.

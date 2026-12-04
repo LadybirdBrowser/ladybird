@@ -10,23 +10,22 @@
 use core::ffi::{c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use tokio::io::Interest;
-use tokio::io::unix::AsyncFd;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::curl_sys::*;
+use crate::socket::{self, Socket, WatchedSocket};
 
 /// What libcurl tells its callbacks, which the multi handle acts on once libcurl has returned.
 #[derive(Default)]
 struct CallbackState {
     /// The sockets to watch from now on, each with what to watch it for.
-    socket_updates: RefCell<Vec<(RawFd, c_int)>>,
+    socket_updates: RefCell<Vec<(curl_socket_t, c_int)>>,
     /// When to next tell libcurl that its timer went off, if at all.
     deadline: Cell<Option<Instant>>,
     deadline_changed: Notify,
@@ -37,7 +36,7 @@ type OnDone = Rc<dyn Fn(*mut CURL, c_int)>;
 pub struct Multi {
     handle: *mut CURLM,
     callback_state: Box<CallbackState>,
-    watches: RefCell<HashMap<RawFd, JoinHandle<()>>>,
+    watches: RefCell<HashMap<curl_socket_t, JoinHandle<()>>>,
     timer: RefCell<Option<JoinHandle<()>>>,
     /// Called with each transfer that is done, and its result.
     on_done: RefCell<Option<OnDone>>,
@@ -75,17 +74,6 @@ pub fn error_string(result: c_int) -> String {
     unsafe { std::ffi::CStr::from_ptr(curl_easy_strerror(result)) }
         .to_string_lossy()
         .into_owned()
-}
-
-/// Whether the socket is ready for what it is watched for, without waiting.
-fn is_still_ready(socket: RawFd, events: libc::c_short) -> bool {
-    let mut poll_fd = libc::pollfd {
-        fd: socket,
-        events,
-        revents: 0,
-    };
-    // SAFETY: This polls the one descriptor that `poll_fd` describes.
-    unsafe { libc::poll(&raw mut poll_fd, 1, 0) > 0 }
 }
 
 impl Multi {
@@ -203,10 +191,10 @@ impl Multi {
                 CURL_POLL_INOUT => Interest::READABLE | Interest::WRITABLE,
                 _ => continue,
             };
-            // NB: The watch has a descriptor of its own for the socket, so that it is the watch that decides when what
+            // NB: The watch has a socket of its own for the connection, so that it is the watch that decides when what
             //     it watches goes away, whenever libcurl closes the socket.
             // SAFETY: libcurl asks for a socket to be watched while it has the socket open.
-            let Ok(socket_to_watch) = unsafe { BorrowedFd::borrow_raw(socket) }.try_clone_to_owned() else {
+            let Ok(socket_to_watch) = (unsafe { socket::duplicate_raw(socket) }) else {
                 continue;
             };
             let watch = tokio::task::spawn_local(Self::watch(self.this.clone(), socket, socket_to_watch, interest));
@@ -214,24 +202,16 @@ impl Multi {
         }
     }
 
-    async fn watch(multi: Weak<Multi>, socket: RawFd, socket_to_watch: OwnedFd, interest: Interest) {
-        // SAFETY: The watch owns the descriptor that it registers.
-        let Ok(watched_socket) = (unsafe { AsyncFd::register_with_interest(socket_to_watch, interest) }) else {
+    async fn watch(multi: Weak<Multi>, socket: curl_socket_t, socket_to_watch: Socket, interest: Interest) {
+        let Ok(watched_socket) = WatchedSocket::new(socket_to_watch, interest) else {
             return;
         };
-        let mut poll_events = 0;
-        if interest.is_readable() {
-            poll_events |= libc::POLLIN;
-        }
-        if interest.is_writable() {
-            poll_events |= libc::POLLOUT;
-        }
 
         loop {
-            let Ok(mut guard) = watched_socket.ready(interest).await else {
+            let Ok(readiness) = watched_socket.ready(interest).await else {
                 return;
             };
-            let ready = guard.ready();
+            let ready = readiness.ready();
             let mut event_bitmask = 0;
             if ready.is_readable() || ready.is_read_closed() {
                 event_bitmask |= CURL_CSELECT_IN;
@@ -252,11 +232,10 @@ impl Multi {
 
             // NB: The runtime reports a socket once each time it becomes ready, but libcurl wants to hear of it for as
             //     long as it is ready, so only forget that it was once it no longer is.
-            if is_still_ready(watched_socket.as_raw_fd(), poll_events) {
-                drop(guard);
+            if socket::is_ready(&watched_socket.socket(), interest) {
                 tokio::task::yield_now().await;
             } else {
-                guard.clear_ready();
+                readiness.clear();
             }
         }
     }

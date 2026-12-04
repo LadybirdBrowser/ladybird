@@ -3097,7 +3097,9 @@ dependencies = [
  "libwebsocket_rust",
  "rustc-demangle",
  "serde_json",
+ "socket2 0.6.5",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
