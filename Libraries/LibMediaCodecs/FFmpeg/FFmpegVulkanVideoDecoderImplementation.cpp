@@ -6,7 +6,6 @@
 
 #include <AK/ByteString.h>
 #include <AK/Diagnostics.h>
-#include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/NumericLimits.h>
 #include <AK/Random.h>
@@ -69,74 +68,54 @@ void unlock_queue(AVHWDeviceContext*, u32 queue_family, u32)
     VulkanVideoDevice::the()->unlock_queue(queue_family);
 }
 
-// The decoders using one FFmpeg share one device context around the process's device, which lives as long as it
-// does. A context only works with the FFmpeg that made it, so each FFmpeg gets its own.
 DecoderErrorOr<AVBufferRef*> device_context_for(FFmpegFunctions const& functions, VulkanVideoDevice& device)
 {
-    static NeverDestroyed<Mutex> mutex;
-    static NeverDestroyed<HashMap<FFmpegFunctions const*, AVBufferRef*>> device_context_references;
-
-    MutexLocker locker { *mutex };
-    if (auto reference = device_context_references->get(&functions); reference.has_value())
-        return *reference;
-
-    auto* reference = functions.av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_VULKAN);
-    if (reference == nullptr)
-        return DecoderError::with_description(DecoderErrorCategory::Memory, "Could not allocate an FFmpeg Vulkan device context"sv);
-    ArmedScopeGuard free_reference = [&] { functions.av_buffer_unref(&reference); };
-
-    auto& device_context = *reinterpret_cast<AVHWDeviceContext*>(reference->data);
-    auto& vulkan_context = *static_cast<AVVulkanDeviceContext*>(device_context.hwctx);
-    vulkan_context.get_proc_addr = vkGetInstanceProcAddr;
-    vulkan_context.inst = device.instance();
-    vulkan_context.phys_dev = device.physical_device();
-    vulkan_context.act_dev = device.logical_device();
-    vulkan_context.device_features = device.enabled_features();
-    vulkan_context.enabled_dev_extensions = device.enabled_extensions().data();
-    vulkan_context.nb_enabled_dev_extensions = static_cast<int>(device.enabled_extensions().size());
-    // From libavutil 59.34.100, the device's queue families are listed. Before then, each purpose names its family.
-    [&](auto& context) {
-        if constexpr (requires { context.qf; }) {
-            if (functions.avutil_version() >= AV_VERSION_INT(59, 34, 100)) {
-                for (auto const& family : device.queue_families()) {
-                    auto& queue_family = context.qf[context.nb_qf++];
-                    queue_family.idx = static_cast<int>(family.index);
-                    queue_family.num = 1;
-                    queue_family.flags = static_cast<VkQueueFlagBits>(family.flags);
+    return shared_device_context(functions, AV_HWDEVICE_TYPE_VULKAN, "Vulkan"sv, [&](AVHWDeviceContext& device_context) {
+        auto& vulkan_context = *static_cast<AVVulkanDeviceContext*>(device_context.hwctx);
+        vulkan_context.get_proc_addr = vkGetInstanceProcAddr;
+        vulkan_context.inst = device.instance();
+        vulkan_context.phys_dev = device.physical_device();
+        vulkan_context.act_dev = device.logical_device();
+        vulkan_context.device_features = device.enabled_features();
+        vulkan_context.enabled_dev_extensions = device.enabled_extensions().data();
+        vulkan_context.nb_enabled_dev_extensions = static_cast<int>(device.enabled_extensions().size());
+        // From libavutil 59.34.100, the device's queue families are listed. Before then, each purpose names its family.
+        [&](auto& context) {
+            if constexpr (requires { context.qf; }) {
+                if (functions.avutil_version() >= AV_VERSION_INT(59, 34, 100)) {
+                    for (auto const& family : device.queue_families()) {
+                        auto& queue_family = context.qf[context.nb_qf++];
+                        queue_family.idx = static_cast<int>(family.index);
+                        queue_family.num = 1;
+                        queue_family.flags = static_cast<VkQueueFlagBits>(family.flags);
+                    }
+                    return;
                 }
-                return;
             }
-        }
-        // GCC also warns about the deprecated fields being named in the requirement.
+            // GCC also warns about the deprecated fields being named in the requirement.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-        if constexpr (requires { context.queue_family_decode_index; }) {
-            auto family_for = [&](VkQueueFlags purpose) {
-                for (auto const& family : device.queue_families()) {
-                    if ((family.flags & purpose) != 0)
-                        return static_cast<int>(family.index);
-                }
-                VERIFY_NOT_REACHED();
-            };
-            context.queue_family_comp_index = static_cast<int>(device.compute_queue_family());
-            context.nb_comp_queues = 1;
-            context.queue_family_tx_index = family_for(VK_QUEUE_TRANSFER_BIT);
-            context.nb_tx_queues = 1;
-            context.queue_family_decode_index = family_for(VK_QUEUE_VIDEO_DECODE_BIT_KHR);
-            context.nb_decode_queues = 1;
-        }
+            if constexpr (requires { context.queue_family_decode_index; }) {
+                auto family_for = [&](VkQueueFlags purpose) {
+                    for (auto const& family : device.queue_families()) {
+                        if ((family.flags & purpose) != 0)
+                            return static_cast<int>(family.index);
+                    }
+                    VERIFY_NOT_REACHED();
+                };
+                context.queue_family_comp_index = static_cast<int>(device.compute_queue_family());
+                context.nb_comp_queues = 1;
+                context.queue_family_tx_index = family_for(VK_QUEUE_TRANSFER_BIT);
+                context.nb_tx_queues = 1;
+                context.queue_family_decode_index = family_for(VK_QUEUE_VIDEO_DECODE_BIT_KHR);
+                context.nb_decode_queues = 1;
+            }
 #pragma GCC diagnostic pop
-    }(vulkan_context);
-    // Each context would otherwise keep its own locks on queues that the others submit to as well.
-    AK_IGNORE_DIAGNOSTIC("-Wdeprecated-declarations", vulkan_context.lock_queue = lock_queue;)
-    AK_IGNORE_DIAGNOSTIC("-Wdeprecated-declarations", vulkan_context.unlock_queue = unlock_queue;)
-
-    if (functions.av_hwdevice_ctx_init(reference) < 0)
-        return DecoderError::with_description(DecoderErrorCategory::NotImplemented, "FFmpeg could not use the Vulkan device"sv);
-
-    DECODER_TRY_ALLOC(device_context_references->try_set(&functions, reference));
-    free_reference.disarm();
-    return reference;
+        }(vulkan_context);
+        // Each context would otherwise keep its own locks on queues that the others submit to as well.
+        AK_IGNORE_DIAGNOSTIC("-Wdeprecated-declarations", vulkan_context.lock_queue = lock_queue;)
+        AK_IGNORE_DIAGNOSTIC("-Wdeprecated-declarations", vulkan_context.unlock_queue = unlock_queue;)
+    });
 }
 
 // Unbounded, like FFmpeg's own waits, so that a stalled device is recovered from by restarting the process. A failed
@@ -423,10 +402,7 @@ DecoderErrorOr<FFmpegVulkanVideoDecoderImplementation::DecodedOutput> FFmpegVulk
         return DecodedOutput { image->surface(), move(image), decoding_frame.timing, size, bit_depth, decoding_frame.cicp };
     }
 
-    auto surface = TRY(surface_for_frame(frame));
-    auto contents = DECODER_TRY_ALLOC(try_make_ref_counted<HardwareFrameContents>(functions(), decoding_frame.frame));
-    decoding_frame.frame = nullptr;
-    return DecodedOutput { move(surface), move(contents), decoding_frame.timing, size, bit_depth, decoding_frame.cicp };
+    return output_holding_frame(decoding_frame, TRY(surface_for_frame(frame)));
 }
 
 DecoderErrorOr<void> FFmpegVulkanVideoDecoderImplementation::prepare_to_copy_frames_from(AVFrame const& frame)

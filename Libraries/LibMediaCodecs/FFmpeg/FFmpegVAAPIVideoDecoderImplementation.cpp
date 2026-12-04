@@ -4,10 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Random.h>
-#include <AK/ScopeGuard.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHelpers.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVAAPIVideoDecoderBackend.h>
@@ -26,26 +24,9 @@ namespace {
 // does. A context only works with the FFmpeg that made it, so each FFmpeg gets its own.
 DecoderErrorOr<AVBufferRef*> device_context_for(FFmpegFunctions const& functions, VAAPIDisplay& display)
 {
-    static NeverDestroyed<Mutex> mutex;
-    static NeverDestroyed<HashMap<FFmpegFunctions const*, AVBufferRef*>> device_context_references;
-
-    MutexLocker locker { *mutex };
-    if (auto reference = device_context_references->get(&functions); reference.has_value())
-        return *reference;
-
-    auto* reference = functions.av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_VAAPI);
-    if (reference == nullptr)
-        return DecoderError::with_description(DecoderErrorCategory::Memory, "Could not allocate an FFmpeg VA-API device context"sv);
-    ArmedScopeGuard free_reference = [&] { functions.av_buffer_unref(&reference); };
-
-    auto& device_context = *reinterpret_cast<AVHWDeviceContext*>(reference->data);
-    static_cast<AVVAAPIDeviceContext*>(device_context.hwctx)->display = display.display();
-    if (functions.av_hwdevice_ctx_init(reference) < 0)
-        return DecoderError::with_description(DecoderErrorCategory::NotImplemented, "FFmpeg could not use the VA-API display"sv);
-
-    DECODER_TRY_ALLOC(device_context_references->try_set(&functions, reference));
-    free_reference.disarm();
-    return reference;
+    return shared_device_context(functions, AV_HWDEVICE_TYPE_VAAPI, "VA-API"sv, [&](AVHWDeviceContext& device_context) {
+        static_cast<AVVAAPIDeviceContext*>(device_context.hwctx)->display = display.display();
+    });
 }
 
 u32 surface_id_of(AVFrame const& frame)
@@ -125,11 +106,7 @@ DecoderErrorOr<FFmpegVAAPIVideoDecoderImplementation::DecodedOutput> FFmpegVAAPI
         return surface.release_value();
     }));
 
-    Gfx::Size<u32> size { static_cast<u32>(frame.width), static_cast<u32>(frame.height) };
-    auto bit_depth = bit_depth_of(frames_context_of(frame));
-    auto contents = DECODER_TRY_ALLOC(try_make_ref_counted<HardwareFrameContents>(functions(), decoding_frame.frame));
-    decoding_frame.frame = nullptr;
-    return DecodedOutput { move(surface), move(contents), decoding_frame.timing, size, bit_depth, decoding_frame.cicp };
+    return output_holding_frame(decoding_frame, move(surface));
 }
 
 namespace {
