@@ -1,0 +1,34 @@
+polyline points: get points undefined true true
+polyline points with a wrong this: TypeError Not an object of type SVGPolylineElement true
+polyline points with a wrong this: TypeError Not an object of type SVGPolylineElement true
+polyline points with a wrong this: TypeError Not an object of type SVGPolylineElement true
+polyline points with a wrong this: TypeError Not an object of type SVGPolylineElement true
+polyline animatedPoints: get animatedPoints undefined true true
+polyline animatedPoints with a wrong this: TypeError Not an object of type SVGPolylineElement true
+polyline animatedPoints with a wrong this: TypeError Not an object of type SVGPolylineElement true
+polyline animatedPoints with a wrong this: TypeError Not an object of type SVGPolylineElement true
+polyline animatedPoints with a wrong this: TypeError Not an object of type SVGPolylineElement true
+polyline same object: true true true
+polyline lists: true 1,2 3,4 | 1,2 3,4
+polyline after setAttribute: 5,6 | 5,6
+polyline after appendItem: 5,6 0,0 | 5,6 0,0
+polyline animatedPoints.clear(): NoModificationAllowedError Cannot modify a read-only list false
+polyline fresh: 0 0
+polyline other realm: true true
+polygon points: get points undefined true true
+polygon points with a wrong this: TypeError Not an object of type SVGPolygonElement true
+polygon points with a wrong this: TypeError Not an object of type SVGPolygonElement true
+polygon points with a wrong this: TypeError Not an object of type SVGPolygonElement true
+polygon points with a wrong this: TypeError Not an object of type SVGPolygonElement true
+polygon animatedPoints: get animatedPoints undefined true true
+polygon animatedPoints with a wrong this: TypeError Not an object of type SVGPolygonElement true
+polygon animatedPoints with a wrong this: TypeError Not an object of type SVGPolygonElement true
+polygon animatedPoints with a wrong this: TypeError Not an object of type SVGPolygonElement true
+polygon animatedPoints with a wrong this: TypeError Not an object of type SVGPolygonElement true
+polygon same object: true true true
+polygon lists: true 1,2 3,4 | 1,2 3,4
+polygon after setAttribute: 5,6 | 5,6
+polygon after appendItem: 5,6 0,0 | 5,6 0,0
+polygon animatedPoints.clear(): NoModificationAllowedError Cannot modify a read-only list false
+polygon fresh: 0 0
+polygon other realm: true true
