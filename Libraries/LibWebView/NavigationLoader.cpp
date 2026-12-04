@@ -97,7 +97,8 @@ NavigationParams NavigationLoader::create_navigation_params_for_inline_content(U
 NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTML::NavigationDocumentContent content, IsNavigationFailure is_navigation_failure)
 {
     VERIFY(!m_document_content.has_value());
-    m_is_navigation_failure = is_navigation_failure == IsNavigationFailure::Yes;
+    if (is_navigation_failure == IsNavigationFailure::Yes)
+        report_navigation_failed(content.get<Web::HTML::NavigationErrorPage>().failed_url);
     auto const& initiator_origin = m_request.history_entry.document_state.initiator_origin;
 
     // 5.4.1. Set entry's document state's document to the result of creating a document for inline content that
@@ -394,6 +395,7 @@ void NavigationLoader::hand_off_to_external_software(URL::URL const& url, URL::O
 
 void NavigationLoader::report_navigation_failed(URL::URL const& url)
 {
+    m_has_reported_navigation_failed = true;
     if (auto* bidi = WebDriverBiDi::the(); bidi && m_navigable) {
         bidi->navigation_failed(*m_navigable, { .id = m_request.navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = url });
     }
@@ -484,10 +486,9 @@ void NavigationLoader::populate_document(Web::HTML::NavigationDocumentContent co
 {
     auto& navigable = *m_navigable;
     auto& population_page = *m_population_page;
-    if (is_navigation_failure == IsNavigationFailure::Yes) {
+    if (is_navigation_failure == IsNavigationFailure::Yes && (!m_population_completion_steps || !m_navigable)) {
         report_navigation_failed(content.get<Web::HTML::NavigationErrorPage>().failed_url);
-        if (!m_population_completion_steps || !m_navigable)
-            return;
+        return;
     }
     m_document_state = m_entry->document_state;
     auto placed_or_error = navigable.place_document(*m_document_state, choose_the_document(move(content), is_navigation_failure), population_page);
@@ -858,7 +859,7 @@ Web::HTML::NavigationPopulation NavigationLoader::take_population()
         }
         // NB: The error page for an empty HTTP error response stands in for the navigation's own document.
         document = Web::HTML::NavigationDocument {
-            .navigation_id = m_is_navigation_failure ? Optional<Utf16String> {} : m_request.navigation_id,
+            .navigation_id = m_has_reported_navigation_failed ? Optional<Utf16String> {} : m_request.navigation_id,
             .initialization = m_document_initialization.release_value(),
             .response = take_response_for_document(params),
             .fetch_timing_info = timing_info_for_document(params),

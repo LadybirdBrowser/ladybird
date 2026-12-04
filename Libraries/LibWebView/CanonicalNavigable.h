@@ -281,6 +281,7 @@ private:
     void set_the_ongoing_navigation(OngoingNavigation);
     void notify_view_of_ongoing_navigation() const;
     void end_navigation(CanonicalNavigation&);
+    void cancel_uncommitted_navigation(CanonicalNavigation&);
     OngoingNavigation m_ongoing_navigation;
     Vector<NonnullRefPtr<CanonicalNavigation>> m_navigations;
 

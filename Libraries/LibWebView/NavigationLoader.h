@@ -106,6 +106,7 @@ public:
     Optional<WebDriverBiDiResponseEnd> take_webdriver_bidi_response_end();
     // The download adopted the response body, which the loader no longer stops.
     void did_hand_response_body_to_a_download();
+    bool has_reported_navigation_failed() const { return m_has_reported_navigation_failed; }
     // The error page of a response that a policy check blocks, reporting any CSP violations.
     [[nodiscard]] Optional<Web::HTML::NavigationErrorPage> check_whether_the_response_creates_its_document(CanonicalNavigable const&, NavigationResponseViolationReporter const&);
     // Moves the response to the document host's RequestServer for its top-level site, if different.
@@ -155,7 +156,7 @@ private:
     Optional<NavigationPopulationResult> m_result;
     Optional<Web::HTML::NavigationDocumentContent> m_document_content;
     Optional<NavigationParams> m_inline_document_params;
-    bool m_is_navigation_failure { false };
+    bool m_has_reported_navigation_failed { false };
     Optional<Web::HTML::DocumentInitialization> m_document_initialization;
     Optional<WebDriverBiDiResponseEnd> m_webdriver_bidi_response_end;
     Optional<WebDriverBiDiResponseEnd> m_handed_off_webdriver_bidi_response_end;
