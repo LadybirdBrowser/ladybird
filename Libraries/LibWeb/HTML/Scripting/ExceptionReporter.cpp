@@ -7,6 +7,7 @@
 #include <AK/TypeCasts.h>
 #include <LibJS/Console.h>
 #include <LibJS/Debugger.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/ConsoleObject.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibJS/Runtime/Value.h>
@@ -24,6 +25,16 @@
 #include <LibWeb/WebIDL/DOMException.h>
 
 namespace Web::HTML {
+
+// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/promise_rejection_tracking.rs.
+extern "C" {
+void web_html_report_unhandled_rejection_to_console(JS::Realm& realm, JSValue reason);
+}
+
+void web_html_report_unhandled_rejection_to_console(JS::Realm& realm, JSValue reason)
+{
+    report_exception_to_console(JS::HostABI::value_from_abi(reason), realm, ErrorInPromise::Yes);
+}
 
 void report_exception_to_console(JS::Value value, JS::Realm& realm, ErrorInPromise error_in_promise)
 {

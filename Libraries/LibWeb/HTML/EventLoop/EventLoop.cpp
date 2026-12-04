@@ -1838,6 +1838,7 @@ void web_html_queue_a_microtask(JS::VM&, GC::Function<void()>&, DOM::Document co
 void web_html_perform_a_microtask_checkpoint(JS::VM&);
 void web_html_run_microtask_steps(GC::Function<void()>&, DOM::Document const* decoded_svg_document);
 void web_html_notify_about_rejected_promises(EventLoop&);
+void web_html_notify_about_rejected_promises_of_settings_object(JS::VM&, EnvironmentSettingsObject&);
 void web_html_flush_rendering_pending();
 DOM::Document* web_html_decoded_svg_responsible_document(EnvironmentSettingsObject&);
 void web_html_run_in_decoded_svg_document(DOM::Document&, void* context, void (*steps)(void*));
@@ -1897,14 +1898,8 @@ void EventLoop::notify_about_rejected_promises()
     GC::RootVector<GC::Ref<EnvironmentSettingsObject>> environments;
     for (auto const& entry : m_related_environment_settings_objects)
         environments.append(*entry.value);
-    for (auto& environment_settings_object : environments) {
-        auto& global_object = environment_settings_object->global_object();
-        if (auto* worklet_global_scope = Bindings::impl_from<WorkletGlobalScope>(&global_object)) {
-            worklet_global_scope->notify_about_rejected_promises({});
-            continue;
-        }
-        relevant_window_or_worker_global_scope(global_object).notify_about_rejected_promises({});
-    }
+    for (auto& environment_settings_object : environments)
+        web_html_notify_about_rejected_promises_of_settings_object(vm(), environment_settings_object);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#currently-running-task
