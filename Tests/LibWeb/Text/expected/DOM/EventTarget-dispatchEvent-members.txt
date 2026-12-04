@@ -1,0 +1,19 @@
+listener: isTrusted=false eventPhase=2 target=true
+plain: true
+canceled: false
+not cancelable: true
+uninitialized: DOMException InvalidStateError Cannot dispatch an uninitialized event.
+listener: isTrusted=false eventPhase=2 target=true
+initialized later: true
+while dispatching: DOMException InvalidStateError The event is already being dispatched.
+nested: true
+while dispatching: DOMException InvalidStateError The event is already being dispatched.
+again after dispatch: true
+not an event: TypeError TypeError Not an object of type Event
+null: TypeError TypeError Not an object of type Event
+no argument: TypeError TypeError dispatchEvent() needs one argument
+on a node: true
+on the window: true
+wrong this: TypeError TypeError Not an object of type EventTarget
+nullish this: true
+length: 1
