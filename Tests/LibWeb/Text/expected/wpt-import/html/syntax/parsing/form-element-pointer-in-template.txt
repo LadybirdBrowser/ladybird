@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	form element pointer outside a template
+Pass	form element pointer inside template contents
+Pass	form element pointer outside a template is not used inside its contents
