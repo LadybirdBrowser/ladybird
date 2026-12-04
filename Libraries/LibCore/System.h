@@ -202,7 +202,9 @@ ErrorOr<void> getsockopt(SocketHandle::NativeType sockfd, int level, int option,
 CORE_API ErrorOr<void> setsockopt(SocketHandle::NativeType sockfd, int level, int option, void const* value, socklen_t value_size);
 ErrorOr<void> getsockname(SocketHandle::NativeType sockfd, struct sockaddr*, socklen_t*);
 ErrorOr<void> getpeername(SocketHandle::NativeType sockfd, struct sockaddr*, socklen_t*);
+#if !defined(AK_OS_WINDOWS)
 CORE_API ErrorOr<Array<SocketHandle, 2>> socketpair(int domain, int type, int protocol);
+#endif
 CORE_API ErrorOr<void> set_socket_blocking(SocketHandle::NativeType socket, bool enabled);
 ErrorOr<AddressInfoVector> getaddrinfo(char const* nodename, char const* servname, struct addrinfo const& hints);
 
