@@ -2,16 +2,16 @@ Harness status: OK
 
 Found 40 tests
 
-20 Pass
-20 Fail
+33 Pass
+7 Fail
 Pass	getContext("2d") whose options getter calls getContext("2d")
 Fail	getContext("2d") whose options getter calls getContext("bitmaprenderer")
 Pass	getContext("2d") whose options getter calls getContext("webgl")
 Pass	getContext("2d") whose options getter calls getContext("webgl2")
-Fail	getContext("bitmaprenderer") whose options getter calls getContext("2d")
+Pass	getContext("bitmaprenderer") whose options getter calls getContext("2d")
 Fail	getContext("bitmaprenderer") whose options getter calls getContext("bitmaprenderer")
-Fail	getContext("bitmaprenderer") whose options getter calls getContext("webgl")
-Fail	getContext("bitmaprenderer") whose options getter calls getContext("webgl2")
+Pass	getContext("bitmaprenderer") whose options getter calls getContext("webgl")
+Pass	getContext("bitmaprenderer") whose options getter calls getContext("webgl2")
 Pass	getContext("webgl") whose options getter calls getContext("2d")
 Fail	getContext("webgl") whose options getter calls getContext("bitmaprenderer")
 Pass	getContext("webgl") whose options getter calls getContext("webgl")
@@ -24,23 +24,23 @@ Pass	getContext("2d") forwards converted options once when getter leaves context
 Fail	getContext("bitmaprenderer") forwards converted options once when getter leaves context mode as none
 Pass	getContext("webgl") forwards converted options once when getter leaves context mode as none
 Pass	getContext("webgl2") forwards converted options once when getter leaves context mode as none
-Fail	Two-level nested re-entrant getContext() dispatches on the final context mode at each nesting level
+Pass	Two-level nested re-entrant getContext() dispatches on the final context mode at each nesting level
 Pass	getContext("2d") whose options getter transfers the OffscreenCanvas
-Fail	getContext("bitmaprenderer") whose options getter transfers the OffscreenCanvas
+Pass	getContext("bitmaprenderer") whose options getter transfers the OffscreenCanvas
 Pass	getContext("webgl") whose options getter transfers the OffscreenCanvas
 Pass	getContext("webgl2") whose options getter transfers the OffscreenCanvas
 Fail	getContext("2d") whose options getter throws leaves the context mode as none
-Fail	getContext("bitmaprenderer") whose options getter throws leaves the context mode as none
+Pass	getContext("bitmaprenderer") whose options getter throws leaves the context mode as none
 Pass	getContext("webgl") whose options getter throws leaves the context mode as none
 Pass	getContext("webgl2") whose options getter throws leaves the context mode as none
 Pass	getContext("webgl2") returns null after getContext("webgl") and an earlier throwing getContext("webgl2") call
 Pass	getContext("webgl") returns null after getContext("webgl2") and an earlier throwing getContext("webgl") call
-Fail	getContext() converts options even when context mode is already 2d
-Fail	getContext("2d") converts options before checking detached context mode
+Pass	getContext() converts options even when context mode is already 2d
+Pass	getContext("2d") converts options before checking detached context mode
 Fail	getContext() converts options even when context mode is already bitmaprenderer
-Fail	getContext("bitmaprenderer") converts options before checking detached context mode
-Fail	getContext() converts options even when context mode is already webgl
-Fail	getContext("webgl") converts options before checking detached context mode
-Fail	getContext() converts options even when context mode is already webgl2
-Fail	getContext("webgl2") converts options before checking detached context mode
+Pass	getContext("bitmaprenderer") converts options before checking detached context mode
+Pass	getContext() converts options even when context mode is already webgl
+Pass	getContext("webgl") converts options before checking detached context mode
+Pass	getContext() converts options even when context mode is already webgl2
+Pass	getContext("webgl2") converts options before checking detached context mode
 Pass	getContext() converts options even when contextId toString() changes context mode

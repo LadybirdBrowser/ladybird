@@ -1116,6 +1116,7 @@ class PeriodicWave;
 
 namespace Web::WebGL {
 
+struct ContextAttributes;
 class WebGL2RenderingContext;
 class WebGLRenderingContext;
 class WebGLRenderingContextBase;

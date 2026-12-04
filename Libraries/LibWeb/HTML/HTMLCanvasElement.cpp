@@ -377,14 +377,8 @@ JS::ThrowCompletionOr<void> HTMLCanvasElement::throw_if_control_transferred_to_o
 }
 
 template<typename ContextType>
-JS::ThrowCompletionOr<HTMLCanvasElement::HasOrCreatedContext> HTMLCanvasElement::create_webgl_context(JS::Value options)
+HTMLCanvasElement::HasOrCreatedContext HTMLCanvasElement::create_webgl_context(WebGL::ContextAttributes const& context_attributes)
 {
-    if (!m_context.has<Empty>())
-        return m_context.has<GC::Ref<ContextType>>() ? HasOrCreatedContext::Yes : HasOrCreatedContext::No;
-
-    auto context_attributes = TRY(WebGL::convert_to_context_attributes(vm(), options));
-    TRY(throw_if_control_transferred_to_offscreen());
-    // AD-HOC: Converting the options can run script that creates a context.
     if (!m_context.has<Empty>())
         return m_context.has<GC::Ref<ContextType>>() ? HasOrCreatedContext::Yes : HasOrCreatedContext::No;
 
@@ -397,44 +391,73 @@ JS::ThrowCompletionOr<HTMLCanvasElement::HasOrCreatedContext> HTMLCanvasElement:
     return HasOrCreatedContext::Yes;
 }
 
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-getcontext
-JS::ThrowCompletionOr<HTMLCanvasElement::RenderingContext> HTMLCanvasElement::get_context(Utf16View type, JS::Value options)
+// https://html.spec.whatwg.org/multipage/canvas.html#convert-rendering-context-options
+JS::ThrowCompletionOr<RenderingContextSettings> convert_rendering_context_options(JS::VM& vm, Utf16View context_id, JS::Value options)
 {
+    // 1. If options is not an object, then set options to null.
     if (!options.is_object())
         options = JS::js_null();
 
+    // 2. Set options to the result of converting options to a JavaScript value.
+    // NB: options is already a JavaScript value.
+
+    // 3. If contextId is "2d", then return the result of converting options to the dictionary type
+    //    CanvasRenderingContext2DSettings.
+    if (context_id == u"2d"sv)
+        return RenderingContextSettings { TRY(Bindings::convert_to_idl_value_for_canvas_rendering_context2d_settings(vm, options)) };
+
+    // 4. If contextId is "bitmaprenderer", then return the result of converting options to the dictionary type
+    //    ImageBitmapRenderingContextSettings.
+    if (context_id == u"bitmaprenderer"sv)
+        return RenderingContextSettings { TRY(Bindings::convert_to_idl_value_for_image_bitmap_rendering_context_settings(vm, options)) };
+
+    // 5. If contextId is "webgl" or "webgl2", then return the result of converting options to the dictionary type
+    //    WebGLContextAttributes.
+    if (context_id.is_one_of(u"webgl"sv, u"webgl2"sv))
+        return RenderingContextSettings { TRY(WebGL::convert_to_context_attributes(vm, options)) };
+
+    // 6. Return null.
+    return Empty {};
+}
+
+// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-getcontext
+JS::ThrowCompletionOr<HTMLCanvasElement::RenderingContext> HTMLCanvasElement::get_context(Utf16View type, JS::Value options)
+{
+    // NOTE: The WebGL spec says "experimental-webgl" is also acceptable and must be equivalent to "webgl". Other engines accept this, so we do too.
+    if (type == u"experimental-webgl"sv)
+        type = u"webgl"sv;
+
+    // 1. Let settings be the result of converting rendering context options given contextId and options.
+    auto settings = TRY(convert_rendering_context_options(vm(), type, options));
+
+    // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
+    //    row header matches contextId:
+    // NB: See the spec for the full table.
     TRY(throw_if_control_transferred_to_offscreen());
 
-    // AD-HOC: Converting the options can run script that transfers control of this canvas to an OffscreenCanvas, so
-    //         we check for a placeholder canvas again after each conversion.
     if (type == u"2d"sv) {
-        auto context_attributes = TRY(Bindings::convert_to_idl_value_for_canvas_rendering_context2d_settings(vm(), options));
-        TRY(throw_if_control_transferred_to_offscreen());
-        if (create_2d_context(context_attributes) == HasOrCreatedContext::Yes)
+        if (create_2d_context(settings.get<CanvasRenderingContext2DSettings>()) == HasOrCreatedContext::Yes)
             return m_context.get<GC::Ref<HTML::CanvasRenderingContext2D>>();
 
         return Empty {};
     }
 
-    // NOTE: The WebGL spec says "experimental-webgl" is also acceptable and must be equivalent to "webgl". Other engines accept this, so we do too.
-    if (type.is_one_of(u"webgl"sv, u"experimental-webgl"sv)) {
-        if (TRY(create_webgl_context<WebGL::WebGLRenderingContext>(options)) == HasOrCreatedContext::Yes)
+    if (type == u"webgl"sv) {
+        if (create_webgl_context<WebGL::WebGLRenderingContext>(settings.get<WebGL::ContextAttributes>()) == HasOrCreatedContext::Yes)
             return m_context.get<GC::Ref<WebGL::WebGLRenderingContext>>();
 
         return Empty {};
     }
 
     if (type == u"webgl2"sv) {
-        if (TRY(create_webgl_context<WebGL::WebGL2RenderingContext>(options)) == HasOrCreatedContext::Yes)
+        if (create_webgl_context<WebGL::WebGL2RenderingContext>(settings.get<WebGL::ContextAttributes>()) == HasOrCreatedContext::Yes)
             return m_context.get<GC::Ref<WebGL::WebGL2RenderingContext>>();
 
         return Empty {};
     }
 
     if (type == u"bitmaprenderer"sv) {
-        auto settings = TRY(Bindings::convert_to_idl_value_for_image_bitmap_rendering_context_settings(vm(), options));
-        TRY(throw_if_control_transferred_to_offscreen());
-        if (create_bitmap_renderer_context(settings.alpha) == HasOrCreatedContext::Yes)
+        if (create_bitmap_renderer_context(settings.get<Bindings::ImageBitmapRenderingContextSettings>().alpha) == HasOrCreatedContext::Yes)
             return m_context.get<GC::Ref<ImageBitmapRenderingContext>>();
 
         return Empty {};

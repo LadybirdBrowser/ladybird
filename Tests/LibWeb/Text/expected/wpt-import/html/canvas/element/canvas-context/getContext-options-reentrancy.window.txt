@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 40 tests
 
-34 Pass
-6 Fail
+40 Pass
 Pass	getContext("2d") whose options getter calls getContext("2d")
 Pass	getContext("2d") whose options getter calls getContext("bitmaprenderer")
 Pass	getContext("2d") whose options getter calls getContext("webgl")
@@ -36,11 +35,11 @@ Pass	getContext("webgl2") whose options getter throws leaves the context mode as
 Pass	getContext("webgl2") returns null after getContext("webgl") and an earlier throwing getContext("webgl2") call
 Pass	getContext("webgl") returns null after getContext("webgl2") and an earlier throwing getContext("webgl") call
 Pass	getContext() converts options even when context mode is already 2d
-Fail	getContext("2d") converts options before checking placeholder context mode
+Pass	getContext("2d") converts options before checking placeholder context mode
 Pass	getContext() converts options even when context mode is already bitmaprenderer
-Fail	getContext("bitmaprenderer") converts options before checking placeholder context mode
-Fail	getContext() converts options even when context mode is already webgl
-Fail	getContext("webgl") converts options before checking placeholder context mode
-Fail	getContext() converts options even when context mode is already webgl2
-Fail	getContext("webgl2") converts options before checking placeholder context mode
+Pass	getContext("bitmaprenderer") converts options before checking placeholder context mode
+Pass	getContext() converts options even when context mode is already webgl
+Pass	getContext("webgl") converts options before checking placeholder context mode
+Pass	getContext() converts options even when context mode is already webgl2
+Pass	getContext("webgl2") converts options before checking placeholder context mode
 Pass	getContext() converts options even when contextId toString() changes context mode

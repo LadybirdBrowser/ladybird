@@ -95,7 +95,7 @@ private:
     virtual void visit_edges(Cell::Visitor&) override;
 
     template<typename ContextType>
-    JS::ThrowCompletionOr<HasOrCreatedContext> create_webgl_context(JS::Value options);
+    HasOrCreatedContext create_webgl_context(WebGL::ContextAttributes const&);
     HasOrCreatedContext create_bitmap_renderer_context(bool alpha);
     JS::ThrowCompletionOr<void> throw_if_control_transferred_to_offscreen() const;
     void reset_context_to_default_state();
@@ -113,5 +113,9 @@ private:
     Optional<Compositing::CanvasId> m_placeholder_canvas_id;
     bool m_placeholder_frame_is_origin_clean { true };
 };
+
+using RenderingContextSettings = Variant<CanvasRenderingContext2DSettings, Bindings::ImageBitmapRenderingContextSettings, WebGL::ContextAttributes, Empty>;
+
+JS::ThrowCompletionOr<RenderingContextSettings> convert_rendering_context_options(JS::VM&, Utf16View context_id, JS::Value options);
 
 }

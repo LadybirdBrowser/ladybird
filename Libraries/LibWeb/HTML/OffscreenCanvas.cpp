@@ -11,6 +11,7 @@
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/CanvasRenderingContext2DSettings.h>
+#include <LibWeb/Bindings/ImageBitmapRenderingContextSettings.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/RustSerialization.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -23,6 +24,7 @@
 #include <LibWeb/HTML/Canvas/SerializeBitmap.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
+#include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/OffscreenCanvas.h>
 #include <LibWeb/HTML/OffscreenCanvasRenderingContext2D.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -356,14 +358,8 @@ JS::ThrowCompletionOr<void> OffscreenCanvas::throw_if_detached() const
 }
 
 template<typename ContextType>
-JS::ThrowCompletionOr<OffscreenCanvas::HasOrCreatedContext> OffscreenCanvas::create_webgl_context(JS::Value options)
+OffscreenCanvas::HasOrCreatedContext OffscreenCanvas::create_webgl_context(WebGL::ContextAttributes const& context_attributes)
 {
-    if (!m_context.has<Empty>())
-        return m_context.has<GC::Ref<ContextType>>() ? HasOrCreatedContext::Yes : HasOrCreatedContext::No;
-
-    auto context_attributes = TRY(WebGL::convert_to_context_attributes(vm(), options));
-    TRY(throw_if_detached());
-    // AD-HOC: Converting the options can run script that creates a context.
     if (!m_context.has<Empty>())
         return m_context.has<GC::Ref<ContextType>>() ? HasOrCreatedContext::Yes : HasOrCreatedContext::No;
 
@@ -449,39 +445,30 @@ GC::Ref<WebIDL::Promise> convert_to_blob(JS::Realm& realm, HTML::OffscreenCanvas
 
 JS::ThrowCompletionOr<HTML::OffscreenRenderingContext> get_context(HTML::OffscreenCanvas& offscreen_canvas, OffscreenRenderingContextId context_id, JS::Value options)
 {
-    // 1. If options is not an object, then set options to null.
-    if (!options.is_object())
-        options = JS::js_null();
+    // 1. Let settings be the result of converting rendering context options given contextId and options.
+    auto settings = TRY(HTML::convert_rendering_context_options(offscreen_canvas.vm(), idl_enum_to_string(context_id), options));
 
-    // 2. Set options to the result of converting options to a JavaScript value.
-    // NOTE: No-op.
-
-    // 3. Run the steps in the cell of the following table whose column header
-    // matches this OffscreenCanvas object's context mode and whose row header
-    // matches contextId:
-    // NOTE: See the spec for the full table.
+    // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
+    //    row header matches contextId:
+    // NB: See the spec for the full table.
     TRY(offscreen_canvas.throw_if_detached());
 
-    // AD-HOC: Converting the options can run script that detaches this OffscreenCanvas, so we check whether it is
-    //         detached again after each conversion.
     if (context_id == OffscreenRenderingContextId::_2d) {
-        auto context_attributes = TRY(convert_to_idl_value_for_canvas_rendering_context2d_settings(offscreen_canvas.vm(), options));
-        TRY(offscreen_canvas.throw_if_detached());
-        if (offscreen_canvas.create_2d_context(context_attributes) == HTML::OffscreenCanvas::HasOrCreatedContext::Yes)
+        if (offscreen_canvas.create_2d_context(settings.get<HTML::CanvasRenderingContext2DSettings>()) == HTML::OffscreenCanvas::HasOrCreatedContext::Yes)
             return offscreen_canvas.context().get<GC::Ref<HTML::OffscreenCanvasRenderingContext2D>>();
 
         return Empty {};
     }
 
     if (context_id == OffscreenRenderingContextId::Webgl) {
-        if (TRY(offscreen_canvas.create_webgl_context<WebGL::WebGLRenderingContext>(options)) == HTML::OffscreenCanvas::HasOrCreatedContext::Yes)
+        if (offscreen_canvas.create_webgl_context<WebGL::WebGLRenderingContext>(settings.get<WebGL::ContextAttributes>()) == HTML::OffscreenCanvas::HasOrCreatedContext::Yes)
             return offscreen_canvas.context().get<GC::Ref<WebGL::WebGLRenderingContext>>();
 
         return Empty {};
     }
 
     if (context_id == OffscreenRenderingContextId::Webgl2) {
-        if (TRY(offscreen_canvas.create_webgl_context<WebGL::WebGL2RenderingContext>(options)) == HTML::OffscreenCanvas::HasOrCreatedContext::Yes)
+        if (offscreen_canvas.create_webgl_context<WebGL::WebGL2RenderingContext>(settings.get<WebGL::ContextAttributes>()) == HTML::OffscreenCanvas::HasOrCreatedContext::Yes)
             return offscreen_canvas.context().get<GC::Ref<WebGL::WebGL2RenderingContext>>();
 
         return Empty {};
