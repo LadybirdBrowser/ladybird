@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const iframe = document.createElement("iframe");
+        const show = label => println(`${label}: ${JSON.stringify(iframe.srcdoc)} ${JSON.stringify(iframe.getAttribute("srcdoc"))}`);
+
+        show("initial");
+        iframe.setAttribute("srcdoc", "<b>attribute</b>");
+        show("attribute");
+        iframe.srcdoc = "<i>string</i>";
+        show("string");
+        iframe.srcdoc = null;
+        show("null");
+        iframe.srcdoc = undefined;
+        show("undefined");
+        iframe.srcdoc = { toString: () => "object" };
+        show("object");
+        iframe.srcdoc = "";
+        show("empty");
+        iframe.removeAttribute("srcdoc");
+        show("removed");
+
+        const policy = trustedTypes.createPolicy("test", { createHTML: input => `[${input}]` });
+        iframe.srcdoc = policy.createHTML("trusted");
+        show("TrustedHTML");
+        println(`getter returns a string: ${typeof iframe.srcdoc}`);
+
+        try {
+            iframe.srcdoc = { toString() { throw new RangeError("from toString"); } };
+        } catch (e) {
+            println(`throwing toString: ${e.constructor.name}`);
+        }
+        show("after throwing toString");
+
+        const descriptor = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "srcdoc");
+        println(`descriptor: ${typeof descriptor.get} ${typeof descriptor.set} ${descriptor.enumerable} ${descriptor.configurable}`);
+        println(`names: ${descriptor.get.name} ${descriptor.set.name} ${descriptor.get.length} ${descriptor.set.length}`);
+        for (const [label, callback] of [["get", () => descriptor.get.call(document.body)], ["set", () => descriptor.set.call(document.body, "x")], ["set without argument", () => descriptor.set.call(iframe)]]) {
+            try {
+                callback();
+                println(`${label}: no exception`);
+            } catch (e) {
+                println(`${label}: ${e.constructor.name}`);
+            }
+        }
+        show("after set without argument");
+    });
+</script>
