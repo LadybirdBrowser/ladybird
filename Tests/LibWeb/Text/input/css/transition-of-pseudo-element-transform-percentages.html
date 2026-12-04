@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<style>
+    #host {
+        position: absolute;
+        width: 75px;
+        height: 35px;
+    }
+    #host::before {
+        content: "";
+        position: absolute;
+        width: 55px;
+        height: 5px;
+        transform: skewX(45deg);
+        transition: transform 0.4s linear;
+    }
+    #host.open::before {
+        transform: translate(-50%, -50%) rotate(25deg) skewX(45deg);
+    }
+</style>
+<div id="host"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const host = document.getElementById("host");
+        getComputedStyle(host, "::before").transform;
+        host.classList.add("open");
+        for (const animation of document.getAnimations())
+            animation.currentTime = 200;
+        // The percentages resolve against the 55x5 ::before box, not the 75x35 host.
+        println(`halfway: ${getComputedStyle(host, "::before").transform}`);
+    });
+</script>
