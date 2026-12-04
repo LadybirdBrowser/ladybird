@@ -28,6 +28,19 @@ public:
     Optional<MediaSessionPositionState> position_state() const;
     // The handler of the action in the supported media session actions, if any.
     GC::Ptr<WebIDL::CallbackType> action_handler(Bindings::MediaSessionAction) const;
+
+    // The members of a MediaSessionActionDetails, each with whether it is present. Bindings/Rust/src/media_session
+    // shares this layout.
+    struct ActionDetails {
+        Bindings::MediaSessionAction action;
+        bool has_seek_offset;
+        bool has_seek_time;
+        bool has_fast_seek;
+        bool fast_seek;
+        double seek_offset;
+        double seek_time;
+    };
+    void run_action_handler(ActionDetails const&) const;
     // The actions of the supported media session actions.
     Vector<Bindings::MediaSessionAction> supported_actions() const;
 };

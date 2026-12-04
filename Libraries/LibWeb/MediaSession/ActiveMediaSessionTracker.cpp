@@ -13,9 +13,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
 #include <LibGC/WeakInlines.h>
-#include <LibJS/Runtime/Intrinsics.h>
-#include <LibJS/Runtime/Object.h>
-#include <LibJS/Runtime/PrimitiveString.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOMURL/DOMURL.h>
@@ -35,7 +32,6 @@
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
-#include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <math.h>
@@ -216,25 +212,23 @@ void ActiveMediaSessionTracker::handle_action(Bindings::MediaSessionAction actio
         return;
     }
 
-    // 6. Let handler be the MediaSessionActionHandler associated with the key action in actions.
-    auto& realm = handler->associated_realm();
-    HTML::TemporaryExecutionContext execution_context { realm };
-    auto details = JS::Object::create(realm, realm.intrinsics().object_prototype());
-    details->define_direct_property("action"_utf16_fly_string, JS::PrimitiveString::create(realm.vm(), Bindings::idl_enum_to_string(action)), JS::default_attributes);
-    if (seek_offset.has_value())
-        details->define_direct_property("seekOffset"_utf16_fly_string, JS::Value(*seek_offset), JS::default_attributes);
-    if (seek_time.has_value())
-        details->define_direct_property("seekTime"_utf16_fly_string, JS::Value(*seek_time), JS::default_attributes);
-    if (fast_seek.has_value())
-        details->define_direct_property("fastSeek"_utf16_fly_string, JS::Value(*fast_seek), JS::default_attributes);
-
     // 8. Run the activation notification steps in the browsing context associated with session.
     // AD-HOC: The spec grants activation after the callback. Grant it before the callback so the handler can use
     //         APIs that require user activation while responding to the user's media control.
     HTML::Window::run_activation_notification_steps(*document);
 
+    // 6. Let handler be the MediaSessionActionHandler associated with the key action in actions.
     // 7. Run handler with the details parameter set to: MediaSessionActionDetails.
-    (void)WebIDL::invoke_callback(*handler, {}, WebIDL::ExceptionBehavior::Report, { { details } });
+    MediaSession::ActionDetails details {
+        .action = action,
+        .has_seek_offset = seek_offset.has_value(),
+        .has_seek_time = seek_time.has_value(),
+        .has_fast_seek = fast_seek.has_value(),
+        .fast_seek = fast_seek.value_or(false),
+        .seek_offset = seek_offset.value_or(0),
+        .seek_time = seek_time.value_or(0),
+    };
+    session->run_action_handler(details);
 }
 
 void ActiveMediaSessionTracker::run_default_action(Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek)
