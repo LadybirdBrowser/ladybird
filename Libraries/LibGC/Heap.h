@@ -393,6 +393,7 @@ private:
     void start_incremental_sweep();
     void finish_incremental_sweep();
     void finish_pending_incremental_sweep();
+    static void finish_pending_incremental_sweeps(ReadonlySpan<Heap* const>);
     void sweep_in_step_with_allocation();
     void start_incremental_sweep_timer();
     void stop_incremental_sweep_timer();

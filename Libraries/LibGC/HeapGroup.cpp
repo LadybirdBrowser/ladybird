@@ -56,8 +56,7 @@ void HeapGroup::run_collection(ReadonlySpan<FlatPtr> callee_saved_registers, boo
         }
     }
 
-    for (auto* heap : m_heaps)
-        heap->finish_pending_incremental_sweep();
+    Heap::finish_pending_incremental_sweeps(m_heaps);
     for (auto* heap : m_heaps) {
         VERIFY(!heap->is_incremental_sweep_active());
         heap->give_back_local_free_lists();
