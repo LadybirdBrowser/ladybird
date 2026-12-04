@@ -4,24 +4,21 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/AtomicRefCounted.h>
-#include <AK/ConditionVariable.h>
 #include <AK/GenericShorthands.h>
 #include <AK/HashMap.h>
 #include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
-#include <AK/Queue.h>
 #include <AK/ScopeGuard.h>
 #include <LibGfx/YUVData.h>
 #include <LibMediaCodecs/Codecs/H264.h>
 #include <LibMediaCodecs/Codecs/H265.h>
 #include <LibMediaCodecs/Codecs/NALUnit.h>
 #include <LibMediaCodecs/CodedFrame.h>
+#include <LibMediaCodecs/DecodeCompletionQueue.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibMediaCodecs/VideoFrameMetadata.h>
 #include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundation.h>
 #include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.h>
-#include <LibThreading/Thread.h>
 
 namespace Media::WindowsMediaFoundation {
 
@@ -37,12 +34,10 @@ struct OutputFormat {
 };
 
 struct WindowsMediaFoundationVideoDecoder::DecodedOutput {
-    // None marks the end of the stream, after the last frame.
     ComPtr<IMFSample> sample;
     OutputFormat format;
     AK::Duration timestamp;
     AK::Duration duration;
-    u64 generation { 0 };
     ColorMetadata high_dynamic_range_metadata;
 };
 
@@ -55,35 +50,9 @@ struct WindowsMediaFoundationVideoDecoder::Transform {
     Optional<OutputStreamInfo> output_stream_info;
 };
 
-class WindowsMediaFoundationVideoDecoder::ThreadData final : public AtomicRefCounted<ThreadData> {
-public:
-    void set_decode_completed_callback(Function<void(DecodeCompletion)>);
-    bool has_any_decode_in_progress() const;
-
-    void enqueue(DecodedOutput);
-    void complete_outputs_until_exit();
-    // Waits for output still being completed only while draining, when nothing else could wake the caller.
-    DecoderErrorOr<DecodedOutput> take_completed_output(bool draining);
-    void return_to_front(DecodedOutput);
-    void record_failure(DecoderError);
-    void discard_outputs();
-    void exit();
-
-private:
-    Vector<DecodedOutput> take_all_outputs_while_locked();
-
-    mutable Mutex m_mutex;
-    ConditionVariable m_condition { m_mutex };
-    // Media Foundation hands frames back in presentation order, once nothing decoded later could precede them.
-    Queue<DecodedOutput> m_awaiting_completion;
-    bool m_output_is_completing { false };
-    Vector<DecodedOutput> m_completed;
-    Optional<DecoderError> m_decode_failure;
-    bool m_completed_end_of_stream { false };
-    bool m_caller_is_waiting_for_output { false };
-    bool m_should_exit { false };
-    u64 m_generation { 0 };
-    Function<void(DecodeCompletion)> m_decode_completed_callback;
+// Media Foundation hands frames back in presentation order, once nothing decoded later could precede them.
+struct WindowsMediaFoundationVideoDecoder::CompletionQueue : public DecodeCompletionQueue<DecodedOutput, DecodedOutput> {
+    AK_ALLOC_WITH_KMALLOC;
 };
 
 namespace {
@@ -219,30 +188,28 @@ DecoderErrorOr<NonnullOwnPtr<WindowsMediaFoundationVideoDecoder>> WindowsMediaFo
 {
     auto transform = DECODER_TRY_ALLOC(adopt_nonnull_own_or_enomem(new (nothrow) Transform));
     transform->transform = TRY(create_transform(codec_id, coded_size_from_configuration(codec_id, codec_initialization_data)));
-    auto thread_data = DECODER_TRY_ALLOC(try_make_ref_counted<ThreadData>());
+    auto completion_queue = make<CompletionQueue>();
 
     auto frame_pool_result = VideoFramePool::create();
     if (frame_pool_result.is_error())
         return DecoderError::format(DecoderErrorCategory::Memory, "Failed to create a video frame pool: {}", frame_pool_result.release_error());
 
-    auto decoder = DECODER_TRY_ALLOC(adopt_nonnull_own_or_enomem(new (nothrow) WindowsMediaFoundationVideoDecoder(codec_id, codec_initialization_data, move(transform), thread_data, frame_pool_result.release_value())));
+    auto decoder = DECODER_TRY_ALLOC(adopt_nonnull_own_or_enomem(new (nothrow) WindowsMediaFoundationVideoDecoder(codec_id, codec_initialization_data, move(transform), move(completion_queue), frame_pool_result.release_value())));
     TRY(decoder->apply_codec_configuration(codec_initialization_data));
     // Some decoders refuse every output format until they have seen input, so this is retried when they ask.
     (void)decoder->negotiate_output_format();
 
-    auto thread = DECODER_TRY_ALLOC(Threading::Thread::try_create("MFDecode"sv, [thread_data] -> intptr_t {
-        thread_data->complete_outputs_until_exit();
-        return 0;
+    TRY(decoder->m_completion_queue->start("MFDecode"sv, [](DecodedOutput& output) -> DecoderErrorOr<DecodedOutput> {
+        TRY(wait_until_decoded(*output.sample.Get()));
+        return move(output);
     }));
-    thread->start();
-    thread->detach();
     return decoder;
 }
 
-WindowsMediaFoundationVideoDecoder::WindowsMediaFoundationVideoDecoder(CodecID codec_id, ReadonlyBytes codec_initialization_data, NonnullOwnPtr<Transform> transform, NonnullRefPtr<ThreadData> thread_data, NonnullRefPtr<VideoFramePool> frame_pool)
+WindowsMediaFoundationVideoDecoder::WindowsMediaFoundationVideoDecoder(CodecID codec_id, ReadonlyBytes codec_initialization_data, NonnullOwnPtr<Transform> transform, NonnullOwnPtr<CompletionQueue> completion_queue, NonnullRefPtr<VideoFramePool> frame_pool)
     : m_codec_id(codec_id)
     , m_transform(move(transform))
-    , m_thread_data(move(thread_data))
+    , m_completion_queue(move(completion_queue))
     , m_frame_pool(move(frame_pool))
     , m_high_dynamic_range_metadata_tracker(codec_id, codec_initialization_data)
 {
@@ -250,7 +217,7 @@ WindowsMediaFoundationVideoDecoder::WindowsMediaFoundationVideoDecoder(CodecID c
 
 WindowsMediaFoundationVideoDecoder::~WindowsMediaFoundationVideoDecoder()
 {
-    m_thread_data->exit();
+    m_completion_queue->stop();
 
     if (m_transform->output_stream_info.has_value())
         m_transform->transform->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
@@ -360,7 +327,7 @@ void WindowsMediaFoundationVideoDecoder::signal_end_of_stream()
     m_draining = true;
 
     if (auto collected = collect_available_outputs(); collected.is_error())
-        m_thread_data->record_failure(collected.release_error());
+        m_completion_queue->record_failure(collected.release_error());
 }
 
 DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::negotiate_output_format()
@@ -415,7 +382,7 @@ DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::collect_available_outpu
             // A draining transform that wants input has handed out everything it had.
             if (m_draining && !m_drained) {
                 m_drained = true;
-                m_thread_data->enqueue({});
+                m_completion_queue->enqueue_end_of_stream();
             }
             return {};
         }
@@ -448,142 +415,18 @@ DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::collect_available_outpu
         decoded_output.timestamp = submitted_frame.timestamp;
         decoded_output.duration = submitted_frame.duration;
         decoded_output.high_dynamic_range_metadata = submitted_frame.high_dynamic_range_metadata;
-        m_thread_data->enqueue(move(decoded_output));
+        m_completion_queue->enqueue(move(decoded_output));
     }
 }
 
 void WindowsMediaFoundationVideoDecoder::set_decode_completed_callback(Function<void(DecodeCompletion)> callback)
 {
-    m_thread_data->set_decode_completed_callback(move(callback));
+    m_completion_queue->set_decode_completed_callback(move(callback));
 }
 
 bool WindowsMediaFoundationVideoDecoder::has_any_decode_in_progress() const
 {
-    return m_thread_data->has_any_decode_in_progress();
-}
-
-void WindowsMediaFoundationVideoDecoder::ThreadData::set_decode_completed_callback(Function<void(DecodeCompletion)> callback)
-{
-    MutexLocker locker { m_mutex };
-    m_decode_completed_callback = move(callback);
-}
-
-bool WindowsMediaFoundationVideoDecoder::ThreadData::has_any_decode_in_progress() const
-{
-    MutexLocker locker { m_mutex };
-    if (!m_awaiting_completion.is_empty() || m_output_is_completing)
-        return true;
-    return !m_completed.is_empty() || m_decode_failure.has_value();
-}
-
-void WindowsMediaFoundationVideoDecoder::ThreadData::enqueue(DecodedOutput output)
-{
-    MutexLocker locker { m_mutex };
-    output.generation = m_generation;
-    m_awaiting_completion.enqueue(move(output));
-    m_condition.broadcast();
-}
-
-void WindowsMediaFoundationVideoDecoder::ThreadData::complete_outputs_until_exit()
-{
-    while (true) {
-        DecodedOutput output;
-        {
-            MutexLocker locker { m_mutex };
-            while (m_awaiting_completion.is_empty() && !m_should_exit)
-                m_condition.wait();
-            if (m_should_exit)
-                return;
-            output = m_awaiting_completion.dequeue();
-            m_output_is_completing = true;
-        }
-
-        DecoderErrorOr<void> decoded = {};
-        if (output.sample)
-            decoded = wait_until_decoded(*output.sample.Get());
-
-        MutexLocker locker { m_mutex };
-        if (m_should_exit)
-            return;
-        m_output_is_completing = false;
-        auto completion = DecodeCompletion::ProducedNothing;
-        if (output.generation == m_generation) {
-            if (!output.sample)
-                m_completed_end_of_stream = true;
-            else if (decoded.is_error())
-                m_decode_failure = decoded.release_error();
-            else
-                m_completed.append(move(output));
-            completion = DecodeCompletion::ProducedOutput;
-        }
-        auto caller_needs_waking = completion == DecodeCompletion::ProducedOutput || m_awaiting_completion.is_empty();
-        if (caller_needs_waking && !m_caller_is_waiting_for_output && m_decode_completed_callback)
-            m_decode_completed_callback(completion);
-        m_condition.broadcast();
-    }
-}
-
-DecoderErrorOr<WindowsMediaFoundationVideoDecoder::DecodedOutput> WindowsMediaFoundationVideoDecoder::ThreadData::take_completed_output(bool draining)
-{
-    MutexLocker locker { m_mutex };
-    while (m_completed.is_empty()) {
-        if (m_decode_failure.has_value())
-            return m_decode_failure.release_value();
-        if (m_completed_end_of_stream)
-            return DecoderError::with_description(DecoderErrorCategory::EndOfStream, "Media Foundation decoder has been drained"sv);
-        if (!draining)
-            return DecoderError::with_description(DecoderErrorCategory::NeedsMoreInput, "Media Foundation decoder has no finished frame to hand out"sv);
-
-        m_caller_is_waiting_for_output = true;
-        m_condition.wait();
-        m_caller_is_waiting_for_output = false;
-    }
-    return m_completed.take_first();
-}
-
-void WindowsMediaFoundationVideoDecoder::ThreadData::return_to_front(DecodedOutput output)
-{
-    MutexLocker locker { m_mutex };
-    m_completed.prepend(move(output));
-}
-
-void WindowsMediaFoundationVideoDecoder::ThreadData::record_failure(DecoderError error)
-{
-    MutexLocker locker { m_mutex };
-    if (!m_decode_failure.has_value())
-        m_decode_failure = move(error);
-}
-
-Vector<WindowsMediaFoundationVideoDecoder::DecodedOutput> WindowsMediaFoundationVideoDecoder::ThreadData::take_all_outputs_while_locked()
-{
-    auto outputs = move(m_completed);
-    while (!m_awaiting_completion.is_empty())
-        outputs.append(m_awaiting_completion.dequeue());
-    return outputs;
-}
-
-void WindowsMediaFoundationVideoDecoder::ThreadData::discard_outputs()
-{
-    // The stale samples are released after the lock, which the completion thread waits on.
-    Vector<DecodedOutput> stale_outputs;
-    {
-        MutexLocker locker { m_mutex };
-        m_generation++;
-        stale_outputs = take_all_outputs_while_locked();
-        m_decode_failure.clear();
-        m_completed_end_of_stream = false;
-    }
-}
-
-void WindowsMediaFoundationVideoDecoder::ThreadData::exit()
-{
-    Vector<DecodedOutput> stale_outputs;
-    {
-        MutexLocker locker { m_mutex };
-        m_should_exit = true;
-        stale_outputs = take_all_outputs_while_locked();
-        m_condition.broadcast();
-    }
+    return m_completion_queue->has_any_decode_in_progress();
 }
 
 Optional<size_t> WindowsMediaFoundationVideoDecoder::index_of_submitted_frame(i64 sample_time) const
@@ -606,12 +449,14 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> WindowsMediaFoundationVideoDecoder::ta
 {
     TRY(collect_available_outputs());
 
-    auto output = TRY(m_thread_data->take_completed_output(m_draining));
+    // Frames still being completed wake the caller when they come out, unless it is draining, when nothing else can
+    // arrive to do so.
+    auto output = TRY(m_completion_queue->take_completed(m_draining));
 
     // Only this thread takes outputs or flushes, so a frame that cannot go out yet can go back to the front.
     auto frame = copy_output_into_frame_pool(output, container_color_metadata);
     if (frame.is_error())
-        m_thread_data->return_to_front(move(output));
+        m_completion_queue->return_to_front(move(output));
     return frame;
 }
 
@@ -719,7 +564,7 @@ void WindowsMediaFoundationVideoDecoder::flush()
     m_draining = false;
     m_drained = false;
     m_next_input_is_discontinuous = true;
-    m_thread_data->discard_outputs();
+    m_completion_queue->discard_all();
 }
 
 }

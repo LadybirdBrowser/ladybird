@@ -8,19 +8,16 @@
 
 #ifdef USE_VULKAN_DMABUF_IMAGES
 
-#    include <AK/ConditionVariable.h>
 #    include <AK/FixedArray.h>
 #    include <AK/HashMap.h>
-#    include <AK/Mutex.h>
 #    include <AK/NumericLimits.h>
-#    include <AK/Queue.h>
 #    include <LibMediaCodecs/CodecID.h>
+#    include <LibMediaCodecs/DecodeCompletionQueue.h>
 #    include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
 #    include <LibMediaCodecs/FFmpeg/VideoFramesAwaitingOutput.h>
 #    include <LibMediaCodecs/VideoDecoder.h>
 #    include <LibMediaCodecs/VideoFramePool.h>
 #    include <LibMediaCodecs/VideoSurface.h>
-#    include <LibThreading/Forward.h>
 
 namespace FFMPEG_ABI_NAMESPACE {
 
@@ -71,7 +68,6 @@ protected:
         VideoFramesAwaitingOutput::Frame timing;
         // The codec context that decoded the frame can be replaced before the frame goes out.
         CodingIndependentCodePoints cicp;
-        u64 generation { 0 };
         // What the acceleration noted about the frame when FFmpeg handed it out.
         u64 completion_value { 0 };
     };
@@ -123,10 +119,7 @@ private:
 
     DecoderErrorOr<void> decode_coded_frame(CodedFrame const&, u64 key);
     DecoderErrorOr<void> receive_decoded_frames(EndOfStreamIsFinal = EndOfStreamIsFinal::Yes);
-    void wait_until_frames_decoding_are_fewer_than(size_t);
-    void enqueue_decoding_frame(DecodingFrame);
-    void free_decoding_frames(Vector<DecodingFrame>&);
-    void complete_frames_until_exit();
+    void free_decoding_frames(Vector<DecodingFrame>);
 
     FFmpegFunctions const& m_functions;
     StringView m_acceleration_name;
@@ -155,18 +148,7 @@ private:
     AVBufferRef* m_codec_frames_context { nullptr };
     bool m_received_end_of_stream { false };
 
-    mutable Mutex m_mutex;
-    ConditionVariable m_condition { m_mutex };
-    Queue<DecodingFrame> m_decoding_frames;
-    bool m_frame_is_completing { false };
-    Vector<DecodedOutput> m_outputs;
-    Optional<DecoderError> m_decode_failure;
-    bool m_completed_end_of_stream { false };
-    bool m_caller_is_waiting_for_output { false };
-    bool m_completion_thread_should_exit { false };
-    u64 m_generation { 0 };
-    Function<void(DecodeCompletion)> m_decode_completed_callback;
-    RefPtr<Threading::Thread> m_completion_thread;
+    DecodeCompletionQueue<DecodingFrame, DecodedOutput> m_completion_queue;
 
     // Only the completion thread uses these. The context is referenced so that a new one can't take its address.
     AVBufferRef* m_frames_context_of_surfaces { nullptr };
