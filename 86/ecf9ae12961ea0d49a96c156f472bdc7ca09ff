@@ -1,0 +1,19 @@
+Ladybird now gives the compositor the scrollbars of a scroller that the
+main thread wouldn’t hit test, marked to ignore pointer input, so that
+they fade like any other overlay scrollbar.
+
+Blink keeps an inert scroller’s overlay scrollbars and their fade
+(ScrollableArea::scrollbars_hidden_if_overlay_ on the main thread,
+cc::ScrollbarAnimationController in the compositor), and keeps
+them out of hit tests: ComputedStyle::UsedPointerEvents() maps
+inertness to none, and LayoutBox::HitTestOverflowControl() checks
+VisibleToHitTestRequest(). WebKit does the same through
+ComputedStyle::usedPointerEvents() and RenderBlock::nodeAtPoint(),
+fading in its ScrollbarsController. Gecko fades overlay scrollbars
+through ScrollbarActivity, but doesn’t yet reliably keep an inert
+scroller’s scrollbars from pointer input: its import of WPT’s
+inert/inert-scrollbar-hittest.html is marked failing.
+
+The overlay fade can’t be observed in headless runs, so this comparison
+comes from the sources, and from the report, where Edge 158 and Firefox
+157 kept the scrollbars hidden.
