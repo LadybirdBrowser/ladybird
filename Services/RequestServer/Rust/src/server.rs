@@ -1291,6 +1291,8 @@ impl Server {
         }
     }
 
+    /// Lets go of a client whose connection is over. The UI process hears that the client is gone once the client is
+    /// dropped, which is as this returns unless a request that another client adopted keeps the client alive.
     fn client_disconnected(&self, client_id: i32) {
         let Some(client) = self.clients.borrow_mut().remove(&client_id) else {
             return;
@@ -1324,8 +1326,6 @@ impl Server {
                 self.alternative_services.borrow_mut().clear(true);
             }
         }
-
-        self.post_to_control(request_server_control_client::messages::ClientDisconnected { client_id });
     }
 
     pub fn uses_configured_dns_server(&self) -> bool {
