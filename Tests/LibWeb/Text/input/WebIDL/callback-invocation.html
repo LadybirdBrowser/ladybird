@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<div id="resized" style="width: 10px; height: 10px"></div>
+<script>
+    "use strict";
+
+    async function addFrame(markup = "") {
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.srcdoc = `<!DOCTYPE html>${markup}`;
+        document.body.append(frame);
+        await loaded;
+        return frame;
+    }
+
+    function nextNodeWith(filter) {
+        const root = document.createElement("div");
+        root.append(document.createElement("span"));
+        const iterator = document.createNodeIterator(root, NodeFilter.SHOW_ELEMENT, filter);
+        return iterator.nextNode();
+    }
+
+    function describe(error) {
+        if (error instanceof DOMException)
+            return `DOMException ${error.name}`;
+        if (error instanceof TypeError)
+            return "TypeError";
+        return String(error);
+    }
+
+    promiseTest(async () => {
+        removeTestErrorHandler();
+
+        // Calling a user object's operation, with a callback interface value that is a function.
+        nextNodeWith(function (node) {
+            println(`function filter: this is undefined: ${this === undefined}, argument: ${node.localName}`);
+            return NodeFilter.FILTER_ACCEPT;
+        });
+
+        // Calling a user object's operation, with a callback interface value that is an object.
+        let getterCalls = 0;
+        const objectFilter = {
+            get acceptNode() {
+                ++getterCalls;
+                const object = this;
+                return function (node) {
+                    println(`object filter: this is the object: ${this === object}, argument: ${node.localName}`);
+                    return NodeFilter.FILTER_ACCEPT;
+                };
+            },
+        };
+        nextNodeWith(objectFilter);
+        println(`acceptNode getter calls: ${getterCalls}`);
+
+        try {
+            nextNodeWith({ acceptNode: 42 });
+            println("non-callable acceptNode: no exception");
+        } catch (error) {
+            println(`non-callable acceptNode: ${describe(error)}`);
+        }
+
+        const getterError = new Error("getter");
+        try {
+            nextNodeWith({
+                get acceptNode() {
+                    throw getterError;
+                },
+            });
+        } catch (error) {
+            println(`throwing acceptNode getter: rethrown: ${error === getterError}`);
+        }
+
+        // Invoking a callback function with a callback this value.
+        const source = {
+            start() {
+                println(`start: this is the underlying source: ${this === source}`);
+            },
+        };
+        new ReadableStream(source);
+
+        // Invoking a callback function that returns a promise, and throws.
+        const cancelError = new Error("cancel");
+        await new ReadableStream({
+            cancel() {
+                throw cancelError;
+            },
+        })
+            .cancel()
+            .then(
+                () => println("throwing cancel: fulfilled"),
+                reason => println(`throwing cancel: rejected with the exception: ${reason === cancelError}`)
+            );
+
+        // Invoking a callback function and reporting its exception for the global object of its realm.
+        const reportedErrors = [];
+        window.addEventListener("error", event => reportedErrors.push(`main: ${event.error.message}`));
+        const reportingFrame = await addFrame();
+        reportingFrame.contentWindow.addEventListener("error", event =>
+            reportedErrors.push(`frame: ${event.error.message}`)
+        );
+        const throwingObserver = new MutationObserver(() => {
+            throw new Error("main observer");
+        });
+        const frameObserver = new MutationObserver(
+            reportingFrame.contentWindow.eval("(function () { throw new Error('frame observer'); })")
+        );
+        const observed = document.createElement("div");
+        throwingObserver.observe(observed, { attributes: true });
+        frameObserver.observe(observed, { attributes: true });
+        observed.setAttribute("x", "1");
+        await new Promise(resolve => setTimeout(resolve, 0));
+        println(`reported: ${reportedErrors.join(", ")}`);
+
+        // The callback context is the incumbent settings object where the callback was converted, which a callback
+        // that runs no script of its own sees as the incumbent settings object.
+        const targetFrame = await addFrame();
+        const callerFrame = await addFrame(
+            "<script>function convert(post) { new parent.ReadableStream({ start: post }); }<\/script>"
+        );
+        const sources = [];
+        const bothMessagesReceived = new Promise(resolve => {
+            targetFrame.contentWindow.addEventListener("message", event => {
+                if (event.source === window)
+                    sources.push("main window");
+                else if (event.source === callerFrame.contentWindow)
+                    sources.push("caller frame");
+                else
+                    sources.push("other");
+                if (sources.length === 2)
+                    resolve();
+            });
+        });
+        const post = targetFrame.contentWindow.postMessage.bind(targetFrame.contentWindow, "message", "*", []);
+        new ReadableStream({ start: post });
+        callerFrame.contentWindow.convert(post);
+        await bothMessagesReceived;
+        println(`message sources: ${sources.join(", ")}`);
+
+        // A microtask checkpoint follows each callback that runs while no script is on the stack.
+        const order = [];
+        const resized = document.getElementById("resized");
+        let observed1 = false;
+        let observed2 = false;
+        await new Promise(resolve => {
+            const observer1 = new ResizeObserver(() => {
+                order.push("first observer");
+                queueMicrotask(() => order.push("microtask"));
+                observed1 = true;
+                observer1.disconnect();
+                if (observed2)
+                    resolve();
+            });
+            const observer2 = new ResizeObserver(() => {
+                order.push("second observer");
+                observed2 = true;
+                observer2.disconnect();
+                if (observed1)
+                    resolve();
+            });
+            observer1.observe(resized);
+            observer2.observe(resized);
+        });
+        println(`order: ${order.join(", ")}`);
+
+        // A callback whose realm's global object is a Window whose associated Document is not fully active.
+        const inactiveFrame = await addFrame();
+        const inactiveWindow = inactiveFrame.contentWindow;
+        const InactiveDOMException = inactiveWindow.DOMException;
+        const inactiveFilter = inactiveWindow.eval("(function () { return NodeFilter.FILTER_ACCEPT; })");
+        const inactiveObjectFilter = inactiveWindow.eval("({ acceptNode() { return NodeFilter.FILTER_ACCEPT; } })");
+        const inactiveCancel = new ReadableStream({
+            cancel: inactiveWindow.eval("(function () {})"),
+        });
+        inactiveFrame.remove();
+
+        try {
+            nextNodeWith(inactiveFilter);
+            println("inactive function filter: no exception");
+        } catch (error) {
+            println(`inactive function filter: ${error.name}, from the inactive realm: ${error instanceof InactiveDOMException}`);
+        }
+        try {
+            nextNodeWith(inactiveObjectFilter);
+            println("inactive object filter: no exception");
+        } catch (error) {
+            println(`inactive object filter: ${error.name}, from the inactive realm: ${error instanceof InactiveDOMException}`);
+        }
+        await inactiveCancel.cancel().then(
+            () => println("inactive cancel: fulfilled"),
+            reason => println(`inactive cancel: ${reason.name}, from the inactive realm: ${reason instanceof InactiveDOMException}`)
+        );
+    });
+</script>
