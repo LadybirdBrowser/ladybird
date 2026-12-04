@@ -7,6 +7,7 @@
 #include <AK/Queue.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/PairedVideoDecoders.h>
+#include <LibMediaCodecs/SeparateAlphaVideoDecoder.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibMediaCodecs/VideoFramePool.h>
 #include <LibTest/TestCase.h>
@@ -328,4 +329,59 @@ TEST_CASE(frames_of_one_timestamp_keep_whether_each_had_alpha)
     TRY_OR_FAIL(receive_frame_without_alpha(pair.decoders, 0));
     EXPECT(TRY_OR_FAIL(pair.decoders.take_next_output({})).alpha != nullptr);
     EXPECT(TRY_OR_FAIL(pair.decoders.take_next_output({})).alpha == nullptr);
+}
+
+namespace {
+
+struct DecoderWithSeparateAlpha {
+    Script color;
+    Script alpha;
+    Media::SeparateAlphaVideoDecoder decoder { make<ScriptedVideoDecoder>(color), make<ScriptedVideoDecoder>(alpha) };
+};
+
+// The head of a VP9 keyframe, and an inter frame.
+constexpr Array<u8, 16> vp9_keyframe { 0x82, 0x49, 0x83, 0x42, 0x00, 0x35, 0x50, 0x1d, 0xf6, 0x12, 0x38, 0x24, 0x1c, 0x18, 0xb8, 0x10 };
+constexpr Array<u8, 4> vp9_inter_frame { 0x86, 0x00, 0x00, 0x00 };
+
+Media::CodedFrame vp9_frame_at(i64 milliseconds, Media::FrameFlags flags, Optional<ReadonlyBytes> alpha_data)
+{
+    auto timestamp = AK::Duration::from_milliseconds(milliseconds);
+    Media::CodedFrame frame { Media::CodecID::VP9, timestamp, timestamp, AK::Duration::from_milliseconds(10), flags, MUST(FixedArray<u8>::create(1)) };
+    if (alpha_data.has_value())
+        frame.set_alpha_data(MUST(FixedArray<u8>::create(alpha_data.value())));
+    return frame;
+}
+
+}
+
+TEST_CASE(the_alpha_of_a_frame_is_attached_to_its_picture)
+{
+    DecoderWithSeparateAlpha pair;
+    TRY_OR_FAIL(pair.decoder.receive_coded_data(vp9_frame_at(0, Media::FrameFlags::Keyframe, vp9_keyframe.span()), Media::DecodeIntent::Output));
+    TRY_OR_FAIL(pair.decoder.receive_coded_data(vp9_frame_at(10, Media::FrameFlags::None, vp9_inter_frame.span()), Media::DecodeIntent::Output));
+    for (auto milliseconds : { 0, 10 }) {
+        auto frame = TRY_OR_FAIL(pair.decoder.take_next_output({}));
+        EXPECT_EQ(frame->timestamp(), AK::Duration::from_milliseconds(milliseconds));
+        EXPECT(frame->attached_alpha().has_value());
+        EXPECT(frame->alpha_type() == Gfx::AlphaType::Unpremultiplied);
+    }
+}
+
+TEST_CASE(a_keyframe_whose_alpha_is_not_a_keyframe_is_corrupted)
+{
+    DecoderWithSeparateAlpha pair;
+    auto result = pair.decoder.receive_coded_data(vp9_frame_at(0, Media::FrameFlags::Keyframe, vp9_inter_frame.span()), Media::DecodeIntent::Output);
+    EXPECT(result.is_error());
+    if (result.is_error())
+        EXPECT_EQ(result.error().category(), Media::DecoderErrorCategory::Corrupted);
+    EXPECT_EQ(pair.color.received_frame_count, 0u);
+}
+
+TEST_CASE(a_frame_without_alpha_is_opaque)
+{
+    DecoderWithSeparateAlpha pair;
+    TRY_OR_FAIL(pair.decoder.receive_coded_data(vp9_frame_at(0, Media::FrameFlags::Keyframe, vp9_keyframe.span()), Media::DecodeIntent::Output));
+    TRY_OR_FAIL(pair.decoder.receive_coded_data(vp9_frame_at(10, Media::FrameFlags::None, {}), Media::DecodeIntent::Output));
+    EXPECT(TRY_OR_FAIL(pair.decoder.take_next_output({}))->alpha_type().has_value());
+    EXPECT(!TRY_OR_FAIL(pair.decoder.take_next_output({}))->alpha_type().has_value());
 }

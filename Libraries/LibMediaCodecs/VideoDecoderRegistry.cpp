@@ -64,14 +64,14 @@ Optional<DecoderCapabilities> video_decoder_capabilities(ParsedCodec const& code
     return {};
 }
 
-DecoderErrorOr<CreatedVideoDecoder> create_video_decoder(ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, VideoDecoderSelection after)
+DecoderErrorOr<CreatedVideoDecoder> create_video_decoder(ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, VideoDecoderSelection after, VideoStreamTraits const& traits)
 {
     if (!after.has_value())
-        return create_video_decoder_starting_at(codec, codec_initialization_data, 0, 0);
-    return create_video_decoder_starting_at(codec, codec_initialization_data, after.set_index(), after.decoder_index() + 1);
+        return create_video_decoder_starting_at(codec, codec_initialization_data, 0, 0, traits);
+    return create_video_decoder_starting_at(codec, codec_initialization_data, after.set_index(), after.decoder_index() + 1, traits);
 }
 
-DecoderErrorOr<CreatedVideoDecoder> create_video_decoder_starting_at(ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, i32 set_index, u32 first_decoder_index)
+DecoderErrorOr<CreatedVideoDecoder> create_video_decoder_starting_at(ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, i32 set_index, u32 first_decoder_index, VideoStreamTraits const& traits)
 {
     if (track_type_from_codec_id(codec.codec_id()) != TrackType::Video)
         return DecoderError::format(DecoderErrorCategory::NotImplemented, "{} is not a video codec", codec.codec_id());
@@ -85,7 +85,7 @@ DecoderErrorOr<CreatedVideoDecoder> create_video_decoder_starting_at(ParsedCodec
                 return delegated.create(codec, codec_initialization_data, first_decoder_index, DecoderSearch::FromIndexOnward);
             },
             [&](WrappingVideoDecoderSet const& wrapping) {
-                return wrapping.create(codec, codec_initialization_data, first_decoder_index, set_index + 1);
+                return wrapping.create(codec, codec_initialization_data, traits, first_decoder_index, set_index + 1);
             });
         if (decoder_or_error.is_error() && decoder_or_error.error().category() == DecoderErrorCategory::NotImplemented)
             continue;
