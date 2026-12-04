@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    body { margin: 0; }
+    div { position: absolute; width: 20px; height: 20px; box-sizing: border-box; }
+    div > div { background: black; }
+</style>
+<div style="left: 8px; top: 8px;"><div style="left: 0; top: 0; right: 0; height: 0.8px;"></div></div>
+<div style="left: 36px; top: 8px;"><div style="left: 0; top: 0; right: 0; height: 1.6px;"></div></div>
+<div style="left: 64px; top: 8px;"><div style="left: 0; top: 0; right: 0; height: 2.4px;"></div></div>
+<div style="left: 92px; top: 8px;"><div style="left: 0; top: 0; right: 0; height: 4px;"></div></div>
+<div style="left: 8px; top: 36px;"><div style="right: 0; top: 0; bottom: 0; width: 0.8px;"></div></div>
+<div style="left: 36px; top: 36px;"><div style="right: 0; top: 0; bottom: 0; width: 1.6px;"></div></div>
+<div style="left: 64px; top: 36px;"><div style="right: 0; top: 0; bottom: 0; width: 2.4px;"></div></div>
+<div style="left: 92px; top: 36px;"><div style="right: 0; top: 0; bottom: 0; width: 4px;"></div></div>
+<div style="left: 8px; top: 64px;"><div style="left: 0; bottom: 0; right: 0; height: 0.8px;"></div></div>
+<div style="left: 36px; top: 64px;"><div style="left: 0; bottom: 0; right: 0; height: 1.6px;"></div></div>
+<div style="left: 64px; top: 64px;"><div style="left: 0; bottom: 0; right: 0; height: 2.4px;"></div></div>
+<div style="left: 92px; top: 64px;"><div style="left: 0; bottom: 0; right: 0; height: 4px;"></div></div>
+<div style="left: 8px; top: 92px;"><div style="left: 0; top: 0; bottom: 0; width: 0.8px;"></div></div>
+<div style="left: 36px; top: 92px;"><div style="left: 0; top: 0; bottom: 0; width: 1.6px;"></div></div>
+<div style="left: 64px; top: 92px;"><div style="left: 0; top: 0; bottom: 0; width: 2.4px;"></div></div>
+<div style="left: 92px; top: 92px;"><div style="left: 0; top: 0; bottom: 0; width: 4px;"></div></div>
+<script>
+    if (window.internals)
+        internals.setDevicePixelRatio(1.25);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

@@ -98,7 +98,7 @@ pub(crate) fn outline_borders_data(
     let side = BorderDataDevicePixels {
         color,
         line_style: geometry.line_style,
-        width: converter.enclosing_device_pixels(geometry.width),
+        width: converter.border_width_device_pixels(geometry.width),
     };
     BordersDataDevicePixels {
         force_dark_role,

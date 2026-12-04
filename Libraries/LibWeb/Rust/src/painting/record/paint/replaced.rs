@@ -34,10 +34,10 @@ fn replaced_content_device_rect<O: Observer>(recorder: &PaintRecorder<'_, O>, pa
     let padding_box = absolute_padding_box_rect(recorder.source, paintable);
     let content_box = absolute_rect(recorder.source, paintable);
     let padding_edges = converter.rounded_device_rect(border_box).shrunken(
-        converter.enclosing_device_pixels(padding_box.y - border_box.y),
-        converter.enclosing_device_pixels(border_box.right() - padding_box.right()),
-        converter.enclosing_device_pixels(border_box.bottom() - padding_box.bottom()),
-        converter.enclosing_device_pixels(padding_box.x - border_box.x),
+        converter.border_width_device_pixels(padding_box.y - border_box.y),
+        converter.border_width_device_pixels(border_box.right() - padding_box.right()),
+        converter.border_width_device_pixels(border_box.bottom() - padding_box.bottom()),
+        converter.border_width_device_pixels(padding_box.x - border_box.x),
     );
     // Each edge of the content box is rounded where it lies, rather than inset by a padding width rounded on its own:
     // A padding that rounds up on both sides would otherwise empty a content box that has room for a device pixel.
