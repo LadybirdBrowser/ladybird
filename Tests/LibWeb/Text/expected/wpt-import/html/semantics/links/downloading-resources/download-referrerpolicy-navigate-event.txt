@@ -2,6 +2,6 @@ Harness status: OK
 
 Found 2 tests
 
-2 Fail
-Fail	Mutating referrerpolicy during the navigate event does not affect the download request
-Fail	Mutating rel during the navigate event does not affect the download request
+2 Pass
+Pass	Mutating referrerpolicy during the navigate event does not affect the download request
+Pass	Mutating rel during the navigate event does not affect the download request
