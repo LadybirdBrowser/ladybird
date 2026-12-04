@@ -1,0 +1,25 @@
+length is live: 1
+item(): null
+item(undefined): null
+item(null): IMG
+item(0): HTML
+item('0'): HTML
+item(-1): null
+item('01'): B#01
+item('4294967295'): P#4294967295
+item('dup'): HTMLCollection(2)
+item('anchor'): A#named
+item(''): null
+item({ toString }): A#named
+namedItem(): TypeError
+namedItem('0'): null
+namedItem('dup'): HTMLCollection(2)
+namedItem('anchor'): A#named
+namedItem(''): null
+namedItem(null): IMG
+sub-collections differ: true
+sub-collection is live: 3
+wrong this length: TypeError
+wrong this item: TypeError
+wrong this namedItem: TypeError
+lengths: 0 1

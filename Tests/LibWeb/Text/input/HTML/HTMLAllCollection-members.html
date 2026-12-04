@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<div id="dup"></div><span id="dup"></span><a name="anchor" id="named"></a><img name="null"><p id="4294967295"></p><b id="01"></b>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const all = document.all;
+        const describe = value => {
+            if (value === null || value === undefined)
+                return String(value);
+            if (value instanceof HTMLCollection)
+                return `HTMLCollection(${value.length})`;
+            return `${value.tagName}${value.id ? "#" + value.id : ""}`;
+        };
+        const show = (label, callback) => {
+            try {
+                println(`${label}: ${describe(callback())}`);
+            } catch (e) {
+                println(`${label}: ${e.constructor.name}`);
+            }
+        };
+
+        const length = all.length;
+        document.body.appendChild(document.createElement("i"));
+        println(`length is live: ${all.length - length}`);
+
+        show("item()", () => all.item());
+        show("item(undefined)", () => all.item(undefined));
+        show("item(null)", () => all.item(null));
+        show("item(0)", () => all.item(0));
+        show("item('0')", () => all.item("0"));
+        show("item(-1)", () => all.item(-1));
+        show("item('01')", () => all.item("01"));
+        show("item('4294967295')", () => all.item("4294967295"));
+        show("item('dup')", () => all.item("dup"));
+        show("item('anchor')", () => all.item("anchor"));
+        show("item('')", () => all.item(""));
+        show("item({ toString })", () => all.item({ toString: () => "named" }));
+        show("namedItem()", () => all.namedItem());
+        show("namedItem('0')", () => all.namedItem("0"));
+        show("namedItem('dup')", () => all.namedItem("dup"));
+        show("namedItem('anchor')", () => all.namedItem("anchor"));
+        show("namedItem('')", () => all.namedItem(""));
+        show("namedItem(null)", () => all.namedItem(null));
+        println(`sub-collections differ: ${all.namedItem("dup") !== all.namedItem("dup")}`);
+        const dup = all.namedItem("dup");
+        document.body.appendChild(document.createElement("em")).id = "dup";
+        println(`sub-collection is live: ${dup.length}`);
+
+        for (const name of ["length"]) {
+            try {
+                Object.getOwnPropertyDescriptor(HTMLAllCollection.prototype, name).get.call(document.body.children);
+            } catch (e) {
+                println(`wrong this ${name}: ${e.constructor.name}`);
+            }
+        }
+        for (const name of ["item", "namedItem"]) {
+            try {
+                HTMLAllCollection.prototype[name].call(document.body.children, "dup");
+            } catch (e) {
+                println(`wrong this ${name}: ${e.constructor.name}`);
+            }
+        }
+        println(`lengths: ${HTMLAllCollection.prototype.item.length} ${HTMLAllCollection.prototype.namedItem.length}`);
+    });
+</script>
