@@ -23,8 +23,10 @@ pub(crate) use members::*;
 #[cfg(not(test))]
 mod members {
     use core::ffi::c_void;
+    use core::ptr::NonNull;
 
     use ak::Utf16String;
+    use libjs_rust::api::{Gc, Object};
     use libweb_rust::dom::bindings::{self as dom_bindings, EventBoolean};
 
     use crate::bindings::conversions::CppInterface;
@@ -32,6 +34,7 @@ mod members {
     use crate::bindings::{CallContext, WebIdlResult};
 
     unsafe extern "C" {
+        fn web_ui_events_ui_event_view(event: *mut c_void) -> *mut c_void;
         fn web_ui_events_ui_event_which(event: *mut c_void) -> u32;
         fn web_ui_events_ui_event_init(
             event: *mut c_void,
@@ -47,6 +50,17 @@ mod members {
     #[inline(always)]
     fn event(this: &CppInterface) -> DomEvent {
         DomEvent::of_wrapper(this).expect("a wrapper of a UIEvent wraps one")
+    }
+
+    /// https://w3c.github.io/uievents/#dom-uievent-view
+    pub(crate) fn view(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
+        // The view attribute identifies the Window from which the event was generated.
+        // NB: C++ keeps the view, and the bindings convert it to the WindowProxy of the realm of the call.
+        // SAFETY: The event is a live UIEvent.
+        let view = unsafe { web_ui_events_ui_event_view(event(this).as_ptr()) };
+        // SAFETY: C++ returns the live object of the WindowProxy of the event, or null.
+        Ok(NonNull::new(view.cast::<Object>())
+            .map(|object| unsafe { CppInterface::from_wrapper(Gc::from_non_null(object)) }))
     }
 
     /// https://w3c.github.io/uievents/#dom-uievent-detail
