@@ -103,6 +103,7 @@ from Generators.libweb_bindings.rust_types import rust_enumeration_variant
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_interface_path
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
+from Generators.libweb_bindings.rust_types import rust_static_operation_definition_entry_point
 from Generators.libweb_bindings.rust_types import rust_attribute_function
 from Generators.libweb_bindings.rust_types import rust_module_path
 from Generators.libweb_bindings.rust_types import rust_parameter_type
@@ -2424,6 +2425,16 @@ def write_rust_static_attribute_getter(
 def write_rust_static_operation(
     out: TextIO, context: GenerationContext, interface: Interface, name: str, function: str, overload: RustOperation
 ) -> None:
+    if has_cpp_steps(overload.operation):
+        with cpp_steps_types():
+            write_rust_static_operation_function(out, context, interface, name, function, overload)
+    else:
+        write_rust_static_operation_function(out, context, interface, name, function, overload)
+
+
+def write_rust_static_operation_function(
+    out: TextIO, context: GenerationContext, interface: Interface, name: str, function: str, overload: RustOperation
+) -> None:
     """The native function of a static operation, which runs in the current realm, in the order of the C++ bindings:
     the arguments are counted, then converted, https://webidl.spec.whatwg.org/#es-operations"""
     operation = overload.operation
@@ -2433,10 +2444,20 @@ def write_rust_static_operation(
     write_argument_count_check(steps, name, overload.length)
     write_parameter_conversions(steps, what, operation.parameters, context)
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in operation.parameters)
-    steps.write("        let mut cx = CallContext::new(vm, realm);\n")
-    creates_promise = "CreatesPromise" in operation.extended_attributes
+    cpp_steps = has_cpp_steps(operation)
+    steps.write(f"        let {'' if cpp_steps else 'mut '}cx = CallContext::new(vm, realm);\n")
+    # NB: The C++ steps of an operation create its promise themselves.
+    creates_promise = "CreatesPromise" in operation.extended_attributes and not cpp_steps
     promise_argument = ", promise" if creates_promise else ""
     call = f"Implementation::{overload.method}(&mut cx{promise_argument}{arguments})"
+    if cpp_steps:
+        call = rust_cpp_steps_call(
+            context.interfaces[interface.name],
+            context,
+            key_of_member("static operation", operation),
+            rust_parameter_values(operation),
+            what,
+        )
     if creates_promise:
         conversion = rust_to_js_value(operation.return_type, "promise", "&cx", context, what)
         steps.write(
@@ -2446,7 +2467,7 @@ def write_rust_static_operation(
         {conversion}
 """
         )
-    elif operation.return_type.name == "undefined" and not operation.return_type.nullable:
+    elif operation.return_type.name == "undefined" and not operation.return_type.nullable and not cpp_steps:
         steps.write(
             f"""        {call}
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
@@ -2456,7 +2477,7 @@ def write_rust_static_operation(
     else:
         conversion = (
             "Ok(result)"
-            if "ReturnsJSValue" in operation.extended_attributes
+            if "ReturnsJSValue" in operation.extended_attributes or cpp_steps
             else rust_to_js_value(operation.return_type, "result", "&cx", context, what)
         )
         steps.write(
@@ -3394,7 +3415,7 @@ def write_rust_members_of_cpp_interface_with_handles(
         )
         or any(
             not has_cpp_steps(overload.operation)
-            for operation_set in members.operation_sets
+            for operation_set in members.operation_sets + members.static_operation_sets
             for overload in operation_set.overloads
         )
         or members.stringifier is not None
@@ -3485,6 +3506,27 @@ pub(crate) mod {rust_module_name(interface)} {{
         // SAFETY: The caller passes live pointers.
         let (vm, realm, prototype) = unsafe {{ entry_point_arguments(vm, realm, prototype) }};
         {"define_unforgeable_operation" if operation_is_unforgeable(operation_set) else "define_operation"}(vm, realm, prototype, "{operation_set.name}", raw_native!({operation_set.function}), {operation_set.length});
+    }}
+"""
+        )
+    for operation_set in members.static_operation_sets:
+        write_rust_operation_set(out, context, rust_members_of_interface, operation_set, write_rust_static_operation)
+        out.write(
+            f"""
+    /// Defines {interface.name}.{operation_set.name}() on the interface object.
+    ///
+    /// # Safety
+    ///
+    /// The pointers must be the VM, a realm and the interface object of the realm.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn {rust_static_operation_definition_entry_point(interface, operation_set.overloads[0].operation)}(
+        vm: *mut c_void,
+        realm: *mut c_void,
+        constructor: *mut c_void,
+    ) {{
+        // SAFETY: The caller passes live pointers.
+        let (vm, realm, constructor) = unsafe {{ entry_point_arguments(vm, realm, constructor) }};
+        define_operation(vm, realm, constructor, "{operation_set.name}", raw_native!({operation_set.function}), {operation_set.length});
     }}
 """
         )

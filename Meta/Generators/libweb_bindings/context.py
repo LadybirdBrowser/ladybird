@@ -363,7 +363,7 @@ def merge_interface(
 
 def with_rust_bindings_members(interface: Interface) -> Interface:
     """An interface implemented in C++ that is [RustBindings] gives that extended attribute to its regular attributes
-    and operations, and to its special operations with an identifier, whose bindings the Rust bindings do not have
+    and operations, its static operations, and its special operations with an identifier, whose bindings the Rust bindings do not have
     another way to implement: those that are not [ImplementedIn=Rust], [CachedAttribute], [FIXME], [Reflect],
     [Default] or event handler IDL attributes."""
     if "RustBindings" not in interface.extended_attributes:
@@ -392,6 +392,7 @@ def with_rust_bindings_members(interface: Interface) -> Interface:
         interface,
         regular_attributes=mark(interface.regular_attributes),
         regular_operations=mark(interface.regular_operations),
+        static_operations=mark(interface.static_operations),
         indexed_property_getter=mark_special(interface.indexed_property_getter),
         named_property_getter=mark_special(interface.named_property_getter),
         named_property_setter=mark_special(interface.named_property_setter),

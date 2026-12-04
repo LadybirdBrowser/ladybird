@@ -24,6 +24,7 @@ from Generators.libweb_bindings.realms import member_realm_expr
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_stringifier_implemented_in_rust
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
+from Generators.libweb_bindings.rust_types import rust_static_operation_definition_entry_point
 from Generators.libweb_bindings.security_checks import implementation_check
 from Generators.libweb_bindings.security_checks import interface_needs_security_check
 from Generators.libweb_bindings.security_checks import on_the_window
@@ -230,8 +231,21 @@ def define_the_regular_operations(
 
 
 def define_the_static_operations(out: TextIO, includes: GeneratedIncludes, interface: Interface) -> None:
-    for name, operations in overload_resolution.operation_overload_sets(interface, static=True).items():
+    for name, operations in overload_resolution.operation_overload_sets(
+        interface, static=True, with_rust_operations=True
+    ).items():
         operation = operations[0]
+        if is_member_implemented_in_rust(operation):
+            # NB: The Rust bindings define the native function of a static operation that they implement.
+            out.write(
+                wrap_with_extended_attribute_exposure_checks(
+                    includes,
+                    operation.extended_attributes,
+                    f"    {rust_static_operation_definition_entry_point(interface, operation)}(&vm, &realm, &object);\n\n",
+                    f"{interface.name}.{name}",
+                )
+            )
+            continue
         out.write(
             wrap_with_extended_attribute_exposure_checks(
                 includes,
