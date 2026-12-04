@@ -3160,7 +3160,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
     // NB: The page ran this step against the ongoing navigation it knew of, which the traversal queue can have set to
     //     "traversal" since.
     auto navigation_is_blocked_by_history_traversal = target_navigable
-        && target_navigable->ongoing_navigation().has<CanonicalNavigable::Traversal>();
+        && target_navigable->ongoing_navigation().has<OngoingTraversal>();
     Optional<SourceOfNavigation> source;
     Optional<URL::Origin> initiator_origin;
     if (start_request.has_value()) {
@@ -3283,7 +3283,7 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::find_source_of_navi
     return source;
 }
 
-RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, Optional<SourceOfNavigation> const& given_source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, NavigationParamsCreation::CompletionSteps completion_steps)
+RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& given_source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, NavigationParamsCreation::CompletionSteps completion_steps)
 {
     auto const& fetch_client = request.source_snapshot_params.fetch_client;
     auto source = fetch_client.has_value() ? given_source : Optional<SourceOfNavigation> {};
@@ -3328,7 +3328,7 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
         };
     }
     RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context = source.has_value() ? source->client_context.ptr() : nullptr;
-    return NavigationParamsCreation::start(session, navigable, request, move(source_client_context), allow_POST, move(other_process_steps), move(network_loader), move(completion_steps));
+    return NavigationParamsCreation::start(session, navigable, request, move(expected_ongoing_navigation), move(source_client_context), allow_POST, move(other_process_steps), move(network_loader), move(completion_steps));
 }
 
 void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)

@@ -275,6 +275,11 @@ bool NavigationLoader::attempt_to_populate_the_history_entrys_document(Canonical
 {
     m_entry = entry;
     m_navigable = navigable.make_weak_ptr();
+    // AD-HOC: A population started while a traversal is the ongoing navigation expects that traversal to stay ongoing.
+    if (auto const* traversal = navigable.ongoing_navigation().get_pointer<OngoingTraversal>())
+        m_expected_ongoing_navigation = *traversal;
+    else if (m_request.navigation_id.has_value())
+        m_expected_ongoing_navigation = *m_request.navigation_id;
     m_population_page = population_page;
     if (source.has_value() && m_request.source_snapshot_params.has_transient_activation && source->page->is_open() && source->page->has_traversable() && source->page->has_transient_user_activation())
         m_source_page = source->page;
@@ -285,7 +290,7 @@ bool NavigationLoader::attempt_to_populate_the_history_entrys_document(Canonical
         m_source_origin = m_request.history_entry.document_state.initiator_origin;
     m_redirects_update_entry = redirects_update_entry;
     m_population_completion_steps = move(completion_steps);
-    m_navigation_params_creation = population_page.start_creating_navigation_params(navigable, m_request, source, allow_POST, may_read_local_file, [weak_this = make_weak_ptr()](NavigationPopulationResult result) {
+    m_navigation_params_creation = population_page.start_creating_navigation_params(navigable, m_request, m_expected_ongoing_navigation, source, allow_POST, may_read_local_file, [weak_this = make_weak_ptr()](NavigationPopulationResult result) {
         if (weak_this)
             weak_this->did_create_navigation_params(move(result));
     });
@@ -333,14 +338,9 @@ void NavigationLoader::attempt_to_create_a_non_fetch_scheme_document(URL::URL co
 {
     auto& navigable = *m_navigable;
     auto& population_page = *m_population_page;
-    auto const& ongoing_navigation = navigable.ongoing_navigation();
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#process-a-navigate-response
-    // NB: The reload job keeps its traversal marker while it populates the entry.
-    auto is_reload_traversal = m_request.navigation_timing_type == Web::Bindings::NavigationTimingType::Reload
-        && ongoing_navigation.has<CanonicalNavigable::Traversal>();
-    if (!population_page.is_open()
-        || (m_request.navigation_id.has_value() && navigable.ongoing_navigation_id() != m_request.navigation_id && !is_reload_traversal)) {
+    if (!population_page.is_open() || navigable.ongoing_navigation() != m_expected_ongoing_navigation) {
         complete_population(nullptr);
         return;
     }
@@ -394,15 +394,10 @@ void NavigationLoader::decide_response_handling()
 }
 
 // AD-HOC: A navigation that is no longer the ongoing navigation when its response's type is known does not act on
-//         its response. A reload whose traversal is ongoing still is.
+//         its response.
 bool NavigationLoader::is_no_longer_the_ongoing_navigation() const
 {
-    if (!m_navigable || !m_request.navigation_id.has_value())
-        return false;
-    if (m_request.navigation_timing_type == Web::Bindings::NavigationTimingType::Reload && m_navigable->ongoing_navigation().has<CanonicalNavigable::Traversal>())
-        return false;
-    auto ongoing_navigation_id = m_navigable->ongoing_navigation_id();
-    return !ongoing_navigation_id.has_value() || *ongoing_navigation_id != m_request.navigation_id;
+    return m_navigable && m_navigable->ongoing_navigation() != m_expected_ongoing_navigation;
 }
 
 void NavigationLoader::end_population_before_deciding_response_handling()

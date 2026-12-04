@@ -25,6 +25,8 @@
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/NavigationFetch.h>
+#include <LibWebView/NavigationParams.h>
+#include <LibWebView/OngoingNavigation.h>
 
 namespace WebView {
 
@@ -61,7 +63,7 @@ public:
 
     // The source client context is what the UI process recorded of the environment the request's fetch client names,
     // if it names one. Returns null for a navigation that fetches whose fetch client has no such record.
-    static RefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context, AllowPOST, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+    static RefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, OngoingNavigation expected_ongoing_navigation, RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context, AllowPOST, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
 
     ~NavigationParamsCreation();
 
@@ -80,7 +82,7 @@ public:
     void ongoing_navigation_changed();
 
 private:
-    NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, AllowPOST, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+    NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, OngoingNavigation expected_ongoing_navigation, AllowPOST, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
 
     ErrorOr<void> create_the_navigation_params(RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context);
     void continue_in_parallel();
@@ -98,6 +100,7 @@ private:
     NonnullRefPtr<BrowsingSession> m_session;
     CanonicalNavigable& m_navigable;
     Web::HTML::NavigationPopulationRequest m_population_request;
+    OngoingNavigation m_expected_ongoing_navigation;
     NonnullRefPtr<NavigationNetworkLoader> m_network_loader;
     OtherProcessSteps m_other_process_steps;
     AllowPOST m_allow_POST { AllowPOST::Yes };

@@ -132,7 +132,7 @@ void ApplyHistoryStep::get_changing_and_nonchanging_navigables()
         changing_navigables.remove_all_matching([&](CanonicalNavigable const& navigable) {
             auto const& target_entry = *m_session_history.get_the_target_history_entry(navigable, m_target_step);
             auto crosses_documents = !navigable.active_document_is(target_entry) || target_entry.document_state->reload_pending;
-            return navigable.ongoing_navigation_id().has_value() || (crosses_documents && !navigable.ongoing_navigation().has<CanonicalNavigable::Traversal>());
+            return navigable.ongoing_navigation_id().has_value() || (crosses_documents && !navigable.ongoing_navigation().has<OngoingTraversal>());
         });
     }
 
