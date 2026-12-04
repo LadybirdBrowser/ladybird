@@ -13,6 +13,40 @@
 
 namespace Web::HTML {
 
+// NB: The exports of the Rust bindings that invoke the callbacks of callback reactions, declared on the Rust side in
+//     Libraries/LibWeb/Bindings/Rust/src/html/custom_element_reactions.rs.
+extern "C" {
+void web_html_invoke_custom_element_callback(DOM::Element*, WebIDL::CallbackType*);
+void web_html_invoke_custom_element_adopted_callback(DOM::Element*, WebIDL::CallbackType*, DOM::Document*, DOM::Document*);
+void web_html_invoke_custom_element_attribute_changed_callback(DOM::Element*, WebIDL::CallbackType*, FlatPtr attribute_name, FlatPtr old_value, FlatPtr new_value, FlatPtr namespace_);
+void web_html_invoke_custom_element_form_associated_callback(DOM::Element*, WebIDL::CallbackType*, DOM::Element* form);
+void web_html_invoke_custom_element_form_disabled_callback(DOM::Element*, WebIDL::CallbackType*, bool is_disabled);
+}
+
+// Invokes the reaction's callback function with the reaction's arguments and "report", and callback this value set to
+// the element.
+static void invoke_callback_reaction(DOM::Element& element, WebIDL::CallbackType& callback, DOM::CustomElementCallbackReactionArguments const& arguments)
+{
+    arguments.visit(
+        [&](Empty) {
+            web_html_invoke_custom_element_callback(&element, &callback);
+        },
+        [&](DOM::CustomElementAdoptedCallbackReactionArguments const& adopted_arguments) {
+            web_html_invoke_custom_element_adopted_callback(&element, &callback, adopted_arguments.old_document.ptr(), adopted_arguments.new_document.ptr());
+        },
+        [&](DOM::CustomElementAttributeChangedCallbackReactionArguments const& attribute_changed_arguments) {
+            auto raw_identity = [](auto const& string) -> FlatPtr { return string.has_value() ? string->raw_identity() : 0; };
+            web_html_invoke_custom_element_attribute_changed_callback(&element, &callback, attribute_changed_arguments.attribute_name.raw_identity(),
+                raw_identity(attribute_changed_arguments.old_value), raw_identity(attribute_changed_arguments.new_value), raw_identity(attribute_changed_arguments.namespace_uri));
+        },
+        [&](DOM::CustomElementFormAssociatedCallbackReactionArguments const& form_associated_arguments) {
+            web_html_invoke_custom_element_form_associated_callback(&element, &callback, form_associated_arguments.form.ptr());
+        },
+        [&](DOM::CustomElementFormDisabledCallbackReactionArguments const& form_disabled_arguments) {
+            web_html_invoke_custom_element_form_disabled_callback(&element, &callback, form_disabled_arguments.is_disabled);
+        });
+}
+
 template<typename ElementQueue>
 static void invoke_custom_element_reactions_impl(ElementQueue& element_queue)
 {
@@ -45,17 +79,17 @@ static void invoke_custom_element_reactions_impl(ElementQueue& element_queue)
                 [&](DOM::CustomElementCallbackReaction& custom_element_callback_reaction) -> void {
                     // -> callback reaction
                     //      Invoke reaction's callback function with reaction's arguments and "report", and callback this value set to element.
-                    Bindings::invoke_custom_element_callback_reaction(*element, *custom_element_callback_reaction.callback, custom_element_callback_reaction.arguments);
+                    invoke_callback_reaction(*element, *custom_element_callback_reaction.callback, custom_element_callback_reaction.arguments);
                 },
                 [&](DOM::CustomElementConnectedMoveCallbackReaction& connected_move_reaction) -> void {
                     // -> callback reaction with connectedMoveCallback fallback steps
                     //      If disconnectedCallback is not null, then call disconnectedCallback with no arguments.
                     if (connected_move_reaction.disconnected_callback)
-                        Bindings::invoke_custom_element_lifecycle_callback(*element, *connected_move_reaction.disconnected_callback);
+                        web_html_invoke_custom_element_callback(&*element, connected_move_reaction.disconnected_callback.ptr());
 
                     //      If connectedCallback is not null, then call connectedCallback with no arguments.
                     if (connected_move_reaction.connected_callback)
-                        Bindings::invoke_custom_element_lifecycle_callback(*element, *connected_move_reaction.connected_callback);
+                        web_html_invoke_custom_element_callback(&*element, connected_move_reaction.connected_callback.ptr());
                 });
         }
     }

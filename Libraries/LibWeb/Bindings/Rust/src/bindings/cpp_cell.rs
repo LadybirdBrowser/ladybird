@@ -30,6 +30,8 @@ pub(crate) mod cpp_class {
     pub(crate) enum AbortAlgorithm {}
     /// A GC::Function<void(ByteBuffer)>, a Streams::ReadableStreamDefaultReader::SuccessSteps.
     pub(crate) enum BytesSteps {}
+    /// A WebIDL::CallbackType.
+    pub(crate) enum CallbackType {}
     /// A CSS::CSSRule.
     pub(crate) enum CSSRule {}
     /// A CSS::CSSStyleDeclaration.
