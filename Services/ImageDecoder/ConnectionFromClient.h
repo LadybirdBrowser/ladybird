@@ -47,6 +47,7 @@ public:
         Gfx::BitmapSequence bitmaps;
         Vector<u32> durations;
         Gfx::ColorSpace color_profile;
+        Optional<Gfx::GainMap> gain_map;
 
         // Non-null for streaming animated sessions:
         RefPtr<Gfx::ImageDecoder> decoder;

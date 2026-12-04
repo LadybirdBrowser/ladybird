@@ -13,6 +13,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/Promise.h>
 #include <LibGfx/ColorSpace.h>
+#include <LibGfx/GainMap.h>
 #include <LibIPC/ConnectionToServer.h>
 
 namespace ImageDecoderClient {
@@ -31,11 +32,13 @@ struct DecodedImage {
     Vector<u32> all_durations;
     Gfx::ColorSpace color_space;
     i64 session_id { 0 };
+    Optional<Gfx::GainMap> gain_map {};
 };
 
 struct DecodedFirstFrame {
     NonnullRefPtr<Gfx::Bitmap> bitmap;
     Gfx::ColorSpace color_space;
+    Optional<Gfx::GainMap> gain_map {};
 };
 
 class Client final
@@ -64,7 +67,7 @@ private:
     void verify_event_loop() const;
     virtual void die() override;
 
-    virtual void did_decode_image(i64 request_id, bool is_animated, u32 loop_count, Gfx::BitmapSequence bitmap_sequence, Vector<u32> durations, Gfx::FloatPoint scale, Gfx::ColorSpace color_space, i64 session_id) override;
+    virtual void did_decode_image(i64 request_id, bool is_animated, u32 loop_count, Gfx::BitmapSequence bitmap_sequence, Vector<u32> durations, Gfx::FloatPoint scale, Gfx::ColorSpace color_space, i64 session_id, Optional<Gfx::GainMap> gain_map) override;
     virtual void did_fail_to_decode_image(i64 request_id, String error_message) override;
 
     virtual void did_decode_animation_frames(i64 session_id, Gfx::BitmapSequence bitmaps) override;

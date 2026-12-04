@@ -98,6 +98,7 @@ NonnullRefPtr<Core::Promise<DecodedImage>> RemoteImageCodecPlugin::decode_image(
                 decoded_image.frames.empend(move(frame.bitmap), frame.duration);
             }
             decoded_image.color_space = move(result.color_space);
+            decoded_image.gain_map = move(result.gain_map);
             promise->resolve(move(decoded_image));
             client_may_have_become_idle();
             return {};
@@ -118,7 +119,7 @@ ErrorOr<DecodedFirstFrame> RemoteImageCodecPlugin::decode_first_frame_synchronou
     auto result = client->decode_first_frame_synchronously(bytes);
     client_may_have_become_idle();
     auto frame = TRY(move(result));
-    return DecodedFirstFrame { move(frame.bitmap), move(frame.color_space) };
+    return DecodedFirstFrame { move(frame.bitmap), move(frame.color_space), move(frame.gain_map) };
 }
 
 void RemoteImageCodecPlugin::stop_animation_decode(i64 session_id)

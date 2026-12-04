@@ -30,7 +30,7 @@ static bool reply_is_accepted(Gfx::BitmapSequence sequence, Vector<u32> duration
     Array<u8, 1> encoded_data { 0 };
     auto promise = client->decode_image(encoded_data, {}, {});
 
-    (void)MUST(client->handle(make<Messages::ImageDecoderClient::DidDecodeImage>(0, session_id != 0, 0, move(sequence), move(durations), Gfx::FloatPoint { 1, 1 }, Gfx::ColorSpace {}, session_id)));
+    (void)MUST(client->handle(make<Messages::ImageDecoderClient::DidDecodeImage>(0, session_id != 0, 0, move(sequence), move(durations), Gfx::FloatPoint { 1, 1 }, Gfx::ColorSpace {}, session_id, Optional<Gfx::GainMap> {})));
 
     VERIFY(promise->is_resolved() || promise->is_rejected());
     return promise->is_resolved();

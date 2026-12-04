@@ -12,6 +12,7 @@
 #include <LibCore/Promise.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/Forward.h>
+#include <LibGfx/GainMap.h>
 #include <LibIPC/Forward.h>
 #include <LibWeb/Export.h>
 
@@ -30,11 +31,13 @@ struct DecodedImage {
     Vector<u32> all_durations;
     Gfx::ColorSpace color_space;
     i64 session_id { 0 };
+    Optional<Gfx::GainMap> gain_map {};
 };
 
 struct DecodedFirstFrame {
     NonnullRefPtr<Gfx::Bitmap> bitmap;
     Gfx::ColorSpace color_space;
+    Optional<Gfx::GainMap> gain_map {};
 };
 
 class WEB_API ImageCodecPlugin {

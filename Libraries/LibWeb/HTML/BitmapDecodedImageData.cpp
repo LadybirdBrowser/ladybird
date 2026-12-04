@@ -197,7 +197,7 @@ Optional<Gfx::DecodedImageFrame> BitmapDecodedImageData::ensure_frame() const
     }
 
     // NB: The pixels are those of the discarded frame, so the frame keeps its id, by which caches may still hold it.
-    auto frame_or_error = Gfx::DecodedImageFrame::create_with_id(m_frame_id, *decoded.bitmap, move(decoded.color_space));
+    auto frame_or_error = Gfx::DecodedImageFrame::create_with_id(m_frame_id, *decoded.bitmap, move(decoded.color_space), move(decoded.gain_map));
     if (frame_or_error.is_error()) {
         dbgln("BitmapDecodedImageData: Could not hold frame decoded again: {}", frame_or_error.error());
         did_fail_to_decode_again();
