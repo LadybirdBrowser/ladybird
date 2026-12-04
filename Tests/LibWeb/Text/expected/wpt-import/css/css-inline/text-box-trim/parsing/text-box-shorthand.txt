@@ -1,0 +1,23 @@
+Harness status: OK
+
+Found 18 tests
+
+18 Pass
+Pass	e.style['text-box'] = "normal" should set text-box-edge
+Pass	e.style['text-box'] = "normal" should set text-box-trim
+Pass	e.style['text-box'] = "normal" should not set unrelated longhands
+Pass	e.style['text-box'] = "none" should set text-box-edge
+Pass	e.style['text-box'] = "none" should set text-box-trim
+Pass	e.style['text-box'] = "none" should not set unrelated longhands
+Pass	e.style['text-box'] = "trim-start" should set text-box-edge
+Pass	e.style['text-box'] = "trim-start" should set text-box-trim
+Pass	e.style['text-box'] = "trim-start" should not set unrelated longhands
+Pass	e.style['text-box'] = "ex text" should set text-box-edge
+Pass	e.style['text-box'] = "ex text" should set text-box-trim
+Pass	e.style['text-box'] = "ex text" should not set unrelated longhands
+Pass	e.style['text-box'] = "cap" should set text-box-edge
+Pass	e.style['text-box'] = "cap" should set text-box-trim
+Pass	e.style['text-box'] = "cap" should not set unrelated longhands
+Pass	e.style['text-box'] = "trim-end alphabetic" should set text-box-edge
+Pass	e.style['text-box'] = "trim-end alphabetic" should set text-box-trim
+Pass	e.style['text-box'] = "trim-end alphabetic" should not set unrelated longhands

@@ -8992,6 +8992,11 @@ pub(crate) fn floor_list_item_automatic_block_size_by_marker_line_height(
     if marker.is_invalid() {
         return automatic_content_block_size;
     }
+    // The marker's line height is already part of the first line box, which text-box-trim then trims.
+    let trim_sides = inline_formatting_context::TextBoxTrimSides::of_block_container(&pass, node);
+    if trim_sides.start || trim_sides.end {
+        return automatic_content_block_size;
+    }
     automatic_content_block_size.max(StyleValues::for_node(&pass, marker).line_height())
 }
 

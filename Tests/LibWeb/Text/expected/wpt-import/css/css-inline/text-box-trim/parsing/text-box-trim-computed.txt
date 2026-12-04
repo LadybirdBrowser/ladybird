@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Property text-box-trim value 'none'
+Pass	Property text-box-trim value 'trim-start'
+Pass	Property text-box-trim value 'trim-end'
+Pass	Property text-box-trim value 'trim-both'

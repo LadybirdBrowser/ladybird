@@ -1,0 +1,2 @@
+balanced: 60
+greedy: 60

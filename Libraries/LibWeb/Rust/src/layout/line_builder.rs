@@ -1887,22 +1887,24 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         } = self.align_fragments_of_line(line_index, inline_offset, block_offset);
         let fragment_count = self.line(line_index).fragments.len();
         let current_block_offset = self.current_block_offset;
+        let (text_box_trim_start, text_box_trim_end) =
+            self.text_box_trim_of_line(line_index, earliest, latest, line_box_baseline);
 
         let refitted = self.float_fit_height() > CssPixels::default();
         let normal_subtree_shift = if has_line_relative_aligned_subtree || refitted {
             self.current_block_offset - earliest
         } else {
             CssPixels::default()
-        };
+        } - text_box_trim_start;
         for subtree in &mut aligned_subtrees {
             subtree.shift = if subtree.alignment == vertical_align::TOP {
                 self.current_block_offset - subtree.block_start
             } else {
                 self.current_block_offset + latest - earliest - subtree.block_end
-            };
+            } - text_box_trim_start;
         }
 
-        if has_line_relative_aligned_subtree || refitted {
+        if has_line_relative_aligned_subtree || refitted || text_box_trim_start != CssPixels::default() {
             for fragment_index in 0..fragment_count {
                 let style_source = self.line(line_index).fragments[fragment_index].style_source;
                 let shift = self.subtree_shift_for_box(style_source, &aligned_subtrees, normal_subtree_shift);
@@ -1981,7 +1983,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         }
         {
             let mut line = self.line_mut(line_index);
-            line.block_length = latest - earliest;
+            line.block_length = latest - earliest - text_box_trim_start;
             line.block_start = current_block_offset;
             line.block_end = current_block_offset + line.block_length;
             // Retain the advance used by begin_new_line, so a reused prefix resumes at the same position.
@@ -1991,7 +1993,38 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             line.baseline =
                 first_unshifted_text_baseline.unwrap_or(line_box_baseline + block_offset) + normal_subtree_shift;
         }
+        if let Some(trim) = text_box_trim_end {
+            self.context().set_text_box_trim_end_of_formatted_line(line_index, trim);
+        }
         self.should_advance_to_last_line_box_block_end = true;
+    }
+
+    // https://drafts.csswg.org/css-inline-3/#text-box-trim
+    /// How far text-box-trim moves the block-start edge of the line at `line_index` down, if it's the first formatted
+    /// line, and how far it moves its block-end edge up, if it's the last.
+    fn text_box_trim_of_line(
+        &self,
+        line_index: usize,
+        earliest: CssPixels,
+        latest: CssPixels,
+        line_box_baseline: CssPixels,
+    ) -> (CssPixels, Option<CssPixels>) {
+        let sides = self.context().text_box_trim_sides();
+        if (!sides.start && !sides.end) || !self.line(line_index).counts_toward_widows_and_orphans() {
+            return (CssPixels::default(), None);
+        }
+        // "trim the block-start side of the first formatted line to the specified metric of its root inline box"
+        // FIXME: Floats among the trimmed lines should move with them, too.
+        let (over, under) = text_box_edge_metrics(self.containing_style());
+        let baseline = self.current_block_offset + line_box_baseline;
+        let is_first_formatted_line = !self.is_continuation && self.lines_known_to_hold_no_content.is_some();
+        let start = if sides.start && is_first_formatted_line {
+            baseline - over - earliest
+        } else {
+            CssPixels::default()
+        };
+        let end = sides.end.then(|| latest - (baseline + under));
+        (start, end)
     }
 
     /// Aligns the fragments of the line at `line_index` within its line box, and finds the extent of that line box.
@@ -2563,6 +2596,28 @@ impl TextLayoutBounds {
 
 pub(crate) fn font_metric_in_whole_pixels(metric: f32) -> CssPixels {
     CssPixels::from_integer(metric.round_ties_even() as i64)
+}
+
+// https://drafts.csswg.org/css-inline-3/#text-box-edge
+/// How far above and below its baseline the metrics that the text-box-edge of a box's style names reach.
+fn text_box_edge_metrics(style: StyleValues) -> (CssPixels, CssPixels) {
+    use crate::css::css_enums::{text_box_edge_over, text_box_edge_under};
+
+    let metrics = style.font().first_available_font_metrics();
+    // "the auto keyword uses the value of line-fit-edge, interpreting leading (the initial value) as text."
+    // FIXME: Use the ideographic baselines for ideographic and ideographic-ink, rather than the text ones.
+    let over = match style.text_box_edge_over() {
+        text_box_edge_over::CAP => CssPixels::nearest_value_for_f32(metrics.cap_height),
+        text_box_edge_over::EX => CssPixels::nearest_value_for_f32(metrics.x_height),
+        _ => font_metric_in_whole_pixels(style.font_ascent()),
+    };
+    let under = match style.text_box_edge_under() {
+        text_box_edge_under::ALPHABETIC => {
+            -CssPixels::nearest_value_for_f32(style.first_available_font().facts().alphabetic_baseline)
+        }
+        _ => font_metric_in_whole_pixels(style.font_descent()),
+    };
+    (over, under)
 }
 
 /// The block size of the content area of an inline box: its font's ascent plus descent. Unlike a normal line-height,

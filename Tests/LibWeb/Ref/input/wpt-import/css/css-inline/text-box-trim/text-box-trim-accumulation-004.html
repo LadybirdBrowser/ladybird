@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<title>Test trimming both sides of the inline content</title>
+<link rel="help" href="https://drafts.csswg.org/css-inline-3/#text-box-trim">
+<link rel="help" href="https://drafts.csswg.org/css-inline-3/#text-box-edge">
+<meta name="assert"
+      content="text-box-trim values set by multiple ancestors accumulate instead
+               of overwrite each other. Note that the first inner box is not the last
+               formatted line for trim-end."
+>
+<link rel="match" href="../../../../../expected/wpt-import/css/css-inline/text-box-trim/text-box-trim-accumulation-004-ref.html">
+<link rel="stylesheet" href="../../../fonts/baseline-diagnostic/baseline-diagnostic-font.css">
+<meta charset="utf-8">
+<style>
+.spacer {
+  block-size: 100px;
+  background: lightgray;
+}
+
+.outer {
+  text-box-trim: trim-end;
+  text-box-edge: ex alphabetic;
+}
+
+.middle {
+  text-box-trim: trim-start;
+  text-box-edge: ex alphabetic;
+}
+
+.inner {
+  font: 100px/1 BaselineDiagnosticAlphabeticZero;
+}
+</style>
+<div class="spacer"></div>
+<div class="outer">
+  <div class="middle">
+    <div class="inner">█BxIF</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="inner">█BxIF</div>
+</div>
+<div class="spacer"></div>

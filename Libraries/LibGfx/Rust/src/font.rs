@@ -73,6 +73,7 @@ pub struct FfiFontSnapshot {
     pub line_gap: f32,
     pub x_height: f32,
     pub cap_height: f32,
+    pub alphabetic_baseline: f32,
     pub zero_advance: f32,
     pub average_character_advance: f32,
     pub maximum_character_advance: f32,
@@ -99,6 +100,8 @@ pub struct FontFacts {
     pub line_gap: f32,
     pub x_height: f32,
     pub cap_height: f32,
+    /// How far the font's alphabetic baseline sits above the baseline its glyphs are drawn on, in pixels.
+    pub alphabetic_baseline: f32,
     pub zero_advance: f32,
     /// The average and maximum horizontal advances in pixels. A missing metric is zero.
     pub character_advances: (f32, f32),
@@ -327,6 +330,7 @@ impl FontHandle {
                 line_gap: snapshot.line_gap,
                 x_height: snapshot.x_height,
                 cap_height: snapshot.cap_height,
+                alphabetic_baseline: snapshot.alphabetic_baseline,
                 zero_advance: snapshot.zero_advance,
                 character_advances: (snapshot.average_character_advance, snapshot.maximum_character_advance),
                 pixel_size: snapshot.pixel_size,

@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	getBoundingClientRect.top
+Pass	getBoundingClientRect.height
+Pass	elementFromPoint: 10px above the client rect
+Pass	elementFromPoint: 10px below the client rect

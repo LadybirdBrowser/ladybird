@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<title>Test trimming applied dynamically</title>
+<link rel="help" href="https://drafts.csswg.org/css-inline-3/#text-box-trim">
+<link rel="match" href="../../../../../expected/wpt-import/css/css-inline/text-box-trim/text-box-trim-set-dynamically-ref.html">
+<link rel="stylesheet" href="../../../fonts/baseline-diagnostic/baseline-diagnostic-font.css">
+<meta charset="utf-8">
+<style>
+#container {
+  font: 100px/1 BaselineDiagnosticAlphabeticZero;
+}
+</style>
+<div id="container">
+  <div class="inner">█BxIF</div>
+  <div class="inner">█BxIF</div>
+  <div class="inner">█BxIF</div>
+</div>
+<script>
+document.body.offsetHeight;
+container.style.textBox = "trim-both ex alphabetic";
+</script>

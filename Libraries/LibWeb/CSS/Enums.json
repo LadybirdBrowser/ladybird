@@ -1185,6 +1185,27 @@
     "middle",
     "end"
   ],
+  "text-box-edge-over": [
+    "auto",
+    "text",
+    "ideographic",
+    "ideographic-ink",
+    "cap",
+    "ex"
+  ],
+  "text-box-edge-under": [
+    "auto",
+    "text",
+    "ideographic",
+    "ideographic-ink",
+    "alphabetic"
+  ],
+  "text-box-trim": [
+    "none",
+    "trim-start",
+    "trim-end",
+    "trim-both"
+  ],
   "text-decoration-line": [
     "none",
     "underline",

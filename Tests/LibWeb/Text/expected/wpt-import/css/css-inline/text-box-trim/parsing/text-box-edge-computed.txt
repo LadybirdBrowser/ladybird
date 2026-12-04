@@ -1,0 +1,32 @@
+Harness status: OK
+
+Found 27 tests
+
+27 Pass
+Pass	Property text-box-edge value 'auto'
+Pass	Property text-box-edge value 'text'
+Pass	Property text-box-edge value 'ideographic'
+Pass	Property text-box-edge value 'ideographic-ink'
+Pass	Property text-box-edge value 'cap'
+Pass	Property text-box-edge value 'ex'
+Pass	Property text-box-edge value 'alphabetic'
+Pass	Property text-box-edge value 'text text'
+Pass	Property text-box-edge value 'text ideographic'
+Pass	Property text-box-edge value 'text ideographic-ink'
+Pass	Property text-box-edge value 'cap alphabetic'
+Pass	Property text-box-edge value 'cap ideographic'
+Pass	Property text-box-edge value 'cap ideographic-ink'
+Pass	Property text-box-edge value 'ex alphabetic'
+Pass	Property text-box-edge value 'ex ideographic'
+Pass	Property text-box-edge value 'ex ideographic-ink'
+Pass	Property text-box-edge value 'ideographic text'
+Pass	Property text-box-edge value 'ideographic alphabetic'
+Pass	Property text-box-edge value 'ideographic ideographic'
+Pass	Property text-box-edge value 'ideographic ideographic-ink'
+Pass	Property text-box-edge value 'ideographic-ink text'
+Pass	Property text-box-edge value 'ideographic-ink alphabetic'
+Pass	Property text-box-edge value 'ideographic-ink ideographic'
+Pass	Property text-box-edge value 'ideographic-ink ideographic-ink'
+Pass	Property text-box-edge value 'cap text'
+Pass	Property text-box-edge value 'ex text'
+Pass	Property text-box-edge value 'text alphabetic'

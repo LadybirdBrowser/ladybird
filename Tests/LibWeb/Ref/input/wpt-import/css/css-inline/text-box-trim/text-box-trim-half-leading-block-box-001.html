@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<title>text-box-trim propagation is blocked by empty block boxes</title>
+<link rel="help" href="https://drafts.csswg.org/css-inline-3/#text-box-trim">
+<link rel="help" href="https://www.w3.org/TR/css-pseudo-4/#first-text-line">
+<link rel="stylesheet" type="text/css" href="../../../fonts/ahem.css" />
+<link rel="match" href="../../../../../expected/wpt-import/css/css-inline/text-box-trim/text-box-trim-half-leading-block-box-001-ref.html">
+
+<style>
+.div-parent {
+  outline: 1px solid orange;
+  font: 20px/3 Ahem;
+  text-box-trim: trim-both;
+  text-box-edge: text;
+}
+</style>
+
+<div class="div-parent">
+  <div></div>
+  <div>Testline1</div>
+  <div>Testline2</div>
+  <div>Testline3</div>
+  <div></div>
+</div>

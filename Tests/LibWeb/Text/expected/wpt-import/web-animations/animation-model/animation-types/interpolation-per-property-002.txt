@@ -1,8 +1,8 @@
 Harness status: OK
 
-Found 441 tests
+Found 449 tests
 
-428 Pass
+436 Pass
 13 Fail
 Pass	Setup
 Pass	isolation (type: discrete) has testInterpolation function
@@ -311,6 +311,14 @@ Pass	text-anchor (type: discrete) has testInterpolation function
 Pass	text-anchor uses discrete animation when animating between "middle" and "end" with linear easing
 Pass	text-anchor uses discrete animation when animating between "middle" and "end" with effect easing
 Pass	text-anchor uses discrete animation when animating between "middle" and "end" with keyframe easing
+Pass	text-box-edge (type: discrete) has testInterpolation function
+Pass	text-box-edge uses discrete animation when animating between "auto" and "text" with linear easing
+Pass	text-box-edge uses discrete animation when animating between "auto" and "text" with effect easing
+Pass	text-box-edge uses discrete animation when animating between "auto" and "text" with keyframe easing
+Pass	text-box-trim (type: discrete) has testInterpolation function
+Pass	text-box-trim uses discrete animation when animating between "none" and "trim-start" with linear easing
+Pass	text-box-trim uses discrete animation when animating between "none" and "trim-start" with effect easing
+Pass	text-box-trim uses discrete animation when animating between "none" and "trim-start" with keyframe easing
 Pass	text-decoration (type: discrete) has testInterpolation function
 Fail	text-decoration uses discrete animation when animating between "underline" and "overline" with linear easing
 Fail	text-decoration uses discrete animation when animating between "underline" and "overline" with effect easing
