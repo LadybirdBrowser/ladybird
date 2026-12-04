@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHardwareVideoDecoder.h>
@@ -67,6 +68,36 @@ bool library_matches_these_headers(FFmpegFunctions const& functions)
     auto negotiates_formats_where_expected = codec_context->get_format == functions.avcodec_default_get_format;
     functions.avcodec_free_context(&codec_context);
     return negotiates_formats_where_expected;
+}
+
+DecoderErrorOr<AVBufferRef*> shared_device_context(FFmpegFunctions const& functions, AVHWDeviceType device_type, StringView acceleration_name, Function<void(AVHWDeviceContext&)> const& describe_device)
+{
+    struct SharedDeviceContext {
+        FFmpegFunctions const* functions { nullptr };
+        AVHWDeviceType device_type { AV_HWDEVICE_TYPE_NONE };
+        AVBufferRef* reference { nullptr };
+    };
+    static NeverDestroyed<Mutex> mutex;
+    static NeverDestroyed<Vector<SharedDeviceContext>> shared_device_contexts;
+
+    MutexLocker locker { *mutex };
+    for (auto const& shared_device_context : *shared_device_contexts) {
+        if (shared_device_context.functions == &functions && shared_device_context.device_type == device_type)
+            return shared_device_context.reference;
+    }
+
+    auto* reference = functions.av_hwdevice_ctx_alloc(device_type);
+    if (reference == nullptr)
+        return DecoderError::format(DecoderErrorCategory::Memory, "Could not allocate an FFmpeg {} device context", acceleration_name);
+    ArmedScopeGuard free_reference = [&] { functions.av_buffer_unref(&reference); };
+
+    describe_device(*reinterpret_cast<AVHWDeviceContext*>(reference->data));
+    if (functions.av_hwdevice_ctx_init(reference) < 0)
+        return DecoderError::format(DecoderErrorCategory::NotImplemented, "FFmpeg could not use the {} device", acceleration_name);
+
+    shared_device_contexts->append({ &functions, device_type, reference });
+    free_reference.disarm();
+    return reference;
 }
 
 HardwareFrameContents::~HardwareFrameContents()
@@ -348,6 +379,16 @@ void FFmpegHardwareVideoDecoder::free_decoding_frames(Vector<DecodingFrame> deco
 {
     for (auto& decoding_frame : decoding_frames)
         m_functions.av_frame_free(&decoding_frame.frame);
+}
+
+FFmpegHardwareVideoDecoder::DecodedOutput FFmpegHardwareVideoDecoder::output_holding_frame(DecodingFrame& decoding_frame, NonnullRefPtr<VideoSurface> surface)
+{
+    auto const& frame = *decoding_frame.frame;
+    Gfx::Size<u32> size { static_cast<u32>(frame.width), static_cast<u32>(frame.height) };
+    auto bit_depth = bit_depth_of(frames_context_of(frame));
+    auto contents = make_ref_counted<HardwareFrameContents>(m_functions, decoding_frame.frame);
+    decoding_frame.frame = nullptr;
+    return DecodedOutput { move(surface), move(contents), decoding_frame.timing, size, bit_depth, decoding_frame.cicp };
 }
 
 DecoderErrorOr<NonnullRefPtr<VideoSurface>> FFmpegHardwareVideoDecoder::cached_surface_for_frame(AVFrame const& frame, u64 key, Function<DecoderErrorOr<NonnullRefPtr<VideoSurface>>()> const& create)

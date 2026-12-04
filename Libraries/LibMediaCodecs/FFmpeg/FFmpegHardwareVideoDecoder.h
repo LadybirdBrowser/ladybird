@@ -27,6 +27,10 @@ AVHWFramesContext& frames_context_of(AVFrame const&);
 u8 bit_depth_of(AVHWFramesContext const&);
 // Whether the library lays out the structs that hardware decoding uses as the headers this was compiled against do.
 bool library_matches_these_headers(FFmpegFunctions const&);
+// The decoders of an acceleration share one device context around the process's device for each FFmpeg, since a context
+// only works with the FFmpeg that made it. The first decoder to ask describes the device, and the context lives as long
+// as the process does.
+DecoderErrorOr<AVBufferRef*> shared_device_context(FFmpegFunctions const&, AVHWDeviceType, StringView acceleration_name, Function<void(AVHWDeviceContext&)> const& describe_device);
 
 // Keeps a decoded frame out of FFmpeg's pool, so that it is not decoded over while it is held anywhere.
 class HardwareFrameContents final : public VideoSurfaceContents {
@@ -100,6 +104,9 @@ protected:
     virtual u64 completion_value_of(AVFrame const&) const { return 0; }
     // Runs on the completion thread. The frame stays the decoding frame's to free unless this takes it.
     virtual DecoderErrorOr<DecodedOutput> complete_frame(DecodingFrame&) = 0;
+
+    // Takes the decoding frame's frame, to be held until the output's frame is released.
+    DecodedOutput output_holding_frame(DecodingFrame&, NonnullRefPtr<VideoSurface>);
 
     // Only the completion thread calls this. A frames context recycles its surfaces, so each one's export is kept by its
     // key and reused when the surface comes back.
