@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const attempt = (label, steps) => {
+            try {
+                println(`${label}: ${steps()}`);
+            } catch (e) {
+                println(`${label}: ${e.name} ${e.message} ${e.constructor === window[e.name] || e instanceof DOMException}`);
+            }
+        };
+        for (const [name, prototype] of [["HTMLStyleElement", HTMLStyleElement.prototype], ["SVGStyleElement", SVGStyleElement.prototype], ["HTMLLinkElement", HTMLLinkElement.prototype]]) {
+            for (const member of ["disabled", "sheet"]) {
+                const descriptor = Object.getOwnPropertyDescriptor(prototype, member);
+                if (!descriptor) {
+                    println(`${name}.${member}: none`);
+                    continue;
+                }
+                println(`${name}.${member}: ${descriptor.get.name} ${descriptor.set?.name} ${descriptor.enumerable} ${descriptor.configurable}`);
+                for (const wrongThis of [{}, null, document.createElement("div")])
+                    attempt(`${member} with a wrong this`, () => descriptor.get.call(wrongThis));
+                if (descriptor.set)
+                    attempt(`set ${member} with a wrong this`, () => descriptor.set.call(document.createElement("div"), true));
+            }
+        }
+
+        const style = document.createElement("style");
+        println(`detached: ${style.sheet} ${style.disabled}`);
+        style.disabled = true;
+        println(`disabled without a sheet: ${style.disabled}`);
+        style.textContent = "p { color: green }";
+        document.head.appendChild(style);
+        const sheet = style.sheet;
+        println(`attached: ${sheet instanceof CSSStyleSheet} ${sheet === style.sheet} ${style.disabled} ${sheet.disabled}`);
+        style.disabled = 1;
+        println(`disabled: ${style.disabled} ${sheet.disabled}`);
+        style.disabled = { valueOf() { println("valueOf"); return 0; } };
+        println(`converted: ${style.disabled} ${sheet.disabled}`);
+        sheet.disabled = true;
+        println(`through the sheet: ${style.disabled}`);
+        style.disabled = "";
+        style.textContent = "p { color: red }";
+        println(`replaced: ${style.sheet !== sheet} ${style.sheet.disabled} ${style.disabled}`);
+        style.remove();
+        println(`removed: ${style.sheet} ${style.disabled}`);
+
+        const svgStyle = document.createElementNS("http://www.w3.org/2000/svg", "style");
+        svgStyle.textContent = "rect { fill: green }";
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.appendChild(svgStyle);
+        document.body.appendChild(svg);
+        println(`svg: ${svgStyle.sheet instanceof CSSStyleSheet} ${svgStyle.disabled}`);
+        svgStyle.disabled = true;
+        println(`svg disabled: ${svgStyle.disabled} ${svgStyle.sheet.disabled}`);
+        svg.remove();
+
+        const link = document.createElement("link");
+        println(`link: ${link.sheet}`);
+        link.rel = "stylesheet";
+        link.href = "data:text/css,p%20%7B%20color%3A%20green%20%7D";
+        link.onload = () => {
+            const linkSheet = link.sheet;
+            println(`loaded link: ${linkSheet instanceof CSSStyleSheet} ${linkSheet === link.sheet} ${linkSheet.cssRules.length}`);
+            link.remove();
+            println(`removed link: ${link.sheet}`);
+            done();
+        };
+        document.head.appendChild(link);
+    });
+</script>

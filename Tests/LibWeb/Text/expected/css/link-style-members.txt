@@ -1,0 +1,40 @@
+HTMLStyleElement.disabled: get disabled set disabled true true
+disabled with a wrong this: TypeError Not an object of type HTMLStyleElement true
+disabled with a wrong this: TypeError Not an object of type HTMLStyleElement true
+disabled with a wrong this: TypeError Not an object of type HTMLStyleElement true
+set disabled with a wrong this: TypeError Not an object of type HTMLStyleElement true
+HTMLStyleElement.sheet: get sheet undefined true true
+sheet with a wrong this: TypeError Not an object of type HTMLStyleElement true
+sheet with a wrong this: TypeError Not an object of type HTMLStyleElement true
+sheet with a wrong this: TypeError Not an object of type HTMLStyleElement true
+SVGStyleElement.disabled: get disabled set disabled true true
+disabled with a wrong this: TypeError Not an object of type SVGStyleElement true
+disabled with a wrong this: TypeError Not an object of type SVGStyleElement true
+disabled with a wrong this: TypeError Not an object of type SVGStyleElement true
+set disabled with a wrong this: TypeError Not an object of type SVGStyleElement true
+SVGStyleElement.sheet: get sheet undefined true true
+sheet with a wrong this: TypeError Not an object of type SVGStyleElement true
+sheet with a wrong this: TypeError Not an object of type SVGStyleElement true
+sheet with a wrong this: TypeError Not an object of type SVGStyleElement true
+HTMLLinkElement.disabled: get disabled set disabled true true
+disabled with a wrong this: TypeError Not an object of type HTMLLinkElement true
+disabled with a wrong this: TypeError Not an object of type HTMLLinkElement true
+disabled with a wrong this: TypeError Not an object of type HTMLLinkElement true
+set disabled with a wrong this: TypeError Not an object of type HTMLLinkElement true
+HTMLLinkElement.sheet: get sheet undefined true true
+sheet with a wrong this: TypeError Not an object of type HTMLLinkElement true
+sheet with a wrong this: TypeError Not an object of type HTMLLinkElement true
+sheet with a wrong this: TypeError Not an object of type HTMLLinkElement true
+detached: null false
+disabled without a sheet: false
+attached: true true false false
+disabled: true true
+converted: true true
+through the sheet: true
+replaced: true false false
+removed: null false
+svg: true false
+svg disabled: true true
+link: null
+loaded link: true true 1
+removed link: null
