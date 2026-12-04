@@ -2766,6 +2766,11 @@ impl Request {
             // NB: Advertised HTTP/3 is often unreachable (e.g. UDP blocked along the path). Give up on the alternative
             //     quickly so the request falls back to the origin instead of waiting out the full connect timeout.
             self.set_long_option(CURLOPT_CONNECTTIMEOUT, ALTERNATIVE_SERVICE_CONNECT_TIMEOUT_IN_SECONDS);
+        } else {
+            // NB: Left to itself, libcurl has a request share any connection to the host that takes more than one
+            //     request, and so a connection to an alternative service that speaks HTTP/3. A request that is tried
+            //     again because such a connection failed would fail with the next one.
+            self.set_long_option(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2TLS);
         }
 
         // Exclude proxy CONNECT responses from origin headers.
