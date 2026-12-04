@@ -1,0 +1,12 @@
+Ladybird now paints no outer box shadow when the spread leaves its shape
+empty, as a negative spread does for a zero-height box.
+
+Run in Chrome 158.0.8127.89, Firefox 151.0 and WebKit 26.5 with
+engine-compare.mjs, a zero-height box with “box-shadow: 0 0 20px -10px”,
+a zero-width one, and a 10px-tall one with a 10px negative spread
+all painted nothing, as Ladybird now does. Blink’s BoxPainterBase::
+PaintNormalBoxShadow() skips a shadow whose outset fill_rect is
+empty, and WebKit’s BackgroundPainter::paintBoxShadow() one whose
+shadowShape is empty. Gecko’s nsCSSRendering::PaintBoxShadowOuter()
+inflates its shadowRect by the spread the same way, but where it then
+drops the empty rect wasn’t traced.
