@@ -5,8 +5,8 @@
 # The members of the interfaces implemented in C++ that are [RustBindings], see has_cpp_steps(). Their Rust bindings
 # check the this value and convert the arguments as they do for any member implemented in Rust, then hand the IDL
 # values of the arguments to the C++ steps through one export per interface, which the C++ bindings of the interface
-# define. The export switches on the number of the member, reads the arguments, calls the C++ method of the
-# implementation and converts its result to a JS value.
+# define. The export calls the function of the member with the number, which reads the arguments, calls the C++ method
+# of the implementation and converts its result to a JS value.
 #
 # The IDL values travel in an array of 64-bit slots, which the Rust bindings fill and the export reads, each type in a
 # fixed number of slots: one for a boolean, a number, a string (its AK representation, which the Rust bindings lend for
@@ -839,7 +839,8 @@ def write_cpp_steps_export(
     includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
     receiver = cpp_receiver(interface, context, includes)
 
-    cases = []
+    export = cpp_steps_export(interface)
+    functions = []
     for number, entry in enumerate(members):
         member = entry.member
         is_static = entry.kind == "static operation"
@@ -930,25 +931,37 @@ def write_cpp_steps_export(
                 lines.append(
                     f"return {to_javascript_value(member.return_type, 'R', includes, context, realm_argument)};"
                 )
-        body = "".join(f"            {line}\n" for line in lines)
-        cases.append(f"        case {number}: {{\n{body}        }}\n")
-
-    export = cpp_steps_export(interface)
-    out.write(
-        f"""// NB: The Rust bindings of the [RustBindings] members of {interface.name} run their C++ steps here, by the number of
-//     the member, with the IDL values of their arguments in slots, see Meta/Generators/libweb_bindings/rust_cpp_steps.py.
-extern "C" WEB_API JSCompletion {export}(void* receiver, void* this_realm, u16 member, u64 const* slots);
-JSCompletion {export}(void* receiver, void* this_realm, u16 member, [[maybe_unused]] u64 const* slots)
+        body = "".join(f"        {line}\n" for line in lines)
+        function = f"{export}_{number}"
+        functions.append(function)
+        out.write(
+            f"""static JSCompletion {function}([[maybe_unused]] void* receiver, JS::Realm& this_object_realm, [[maybe_unused]] u64 const* slots)
 {{
-    auto& this_object_realm = *static_cast<JS::Realm*>(this_realm);
     auto& vm = this_object_realm.vm();
     [[maybe_unused]] auto& realm = *vm.current_realm();
     auto steps = [&]() -> JS::ThrowCompletionOr<JS::Value> {{
-        switch (member) {{
-{"".join(cases)}        }}
-        VERIFY_NOT_REACHED();
-    }};
+{body}    }};
     return JS::HostABI::completion_to_abi(steps());
+}}
+
+"""
+        )
+
+    table = "".join(f"    {function},\n" for function in functions)
+    out.write(
+        f"""// NB: The Rust bindings of the [RustBindings] members of {interface.name} run their C++ steps here, by the number of
+//     the member, with the IDL values of their arguments in slots, see Meta/Generators/libweb_bindings/rust_cpp_steps.py.
+//     The steps of each member are a function of their own, which the export calls through a table, so that the stack
+//     frame of a call holds only the values of that member: the garbage collector scans the stack conservatively, and
+//     a frame that all members shared would keep the stale values of earlier calls, and so the cells they point to,
+//     alive.
+extern "C" WEB_API JSCompletion {export}(void* receiver, void* this_realm, u16 member, u64 const* slots);
+JSCompletion {export}(void* receiver, void* this_realm, u16 member, u64 const* slots)
+{{
+    static constexpr JSCompletion (*steps[])(void*, JS::Realm&, u64 const*) = {{
+{table}    }};
+    VERIFY(member < array_size(steps));
+    return steps[member](receiver, *static_cast<JS::Realm*>(this_realm), slots);
 }}
 
 """
