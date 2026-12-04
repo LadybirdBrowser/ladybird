@@ -397,13 +397,24 @@ pub(crate) fn records_compute_differently(
     }
 }
 
+// Whether the computed value of the property is the currentcolor keyword, or a list of nothing else, which a change of
+// color alone leaves the same. A value that holds currentcolor among other parts, like a shadow, can change in those.
 fn originates_from_current_color(longhands: crate::css::style::ViewLonghands<'_>, property_id: u16) -> bool {
     let value = longhands
         .inheritance_dependent_value(property_id)
         .filter(|value| crate::css::style_value::retained_value_depends_on_current_color(value))
         .or_else(|| longhands.handle(property_id))
         .expect("a transition property must have a computed value");
-    crate::css::style_value::retained_value_depends_on_current_color(value)
+    match value.data() {
+        StyleValueData::ValueList { values, .. } => {
+            !values.as_slice().is_empty()
+                && values
+                    .as_slice()
+                    .iter()
+                    .all(|value| value_is_current_color(value.data()))
+        }
+        value => value_is_current_color(value),
+    }
 }
 
 fn prepare_transition_values(

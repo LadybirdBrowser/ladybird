@@ -1,0 +1,3 @@
+box-shadow transitions: rgb(0, 0, 0) 6px 6px 0px 0px
+text-shadow transitions: rgb(0, 0, 0) 6px 6px 0px
+a change of color alone starts no transition: 0 rgb(255, 0, 0) 4px 4px 0px 0px
