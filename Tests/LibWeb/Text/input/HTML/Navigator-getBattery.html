@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe></iframe>
+<script>
+    asyncTest(async done => {
+        const frame = document.querySelector("iframe").contentWindow;
+        const promise = frame.navigator.getBattery();
+        println(`same promise: ${promise === frame.navigator.getBattery()}`);
+        println(`promise from the frame: ${promise instanceof frame.Promise}`);
+        try {
+            await promise;
+            println("fulfilled");
+        } catch (error) {
+            println(`rejected: ${error.name}, from the frame: ${error instanceof frame.DOMException}`);
+        }
+        done();
+    });
+</script>
