@@ -24,7 +24,9 @@
 #include <core/SkSurface.h>
 #include <core/SkYUVAInfo.h>
 #include <core/SkYUVAPixmaps.h>
+#include <gpu/ganesh/GrBackendSurface.h>
 #include <gpu/ganesh/GrDirectContext.h>
+#include <gpu/ganesh/GrYUVABackendTextures.h>
 #include <gpu/ganesh/SkImageGanesh.h>
 #include <gpu/ganesh/SkSurfaceGanesh.h>
 #include <private/SkHdrMetadata.h>
@@ -82,6 +84,27 @@ static SkYUVAInfo::Subsampling skia_subsampling(Media::Subsampling subsampling)
     if (!subsampling.x() && subsampling.y())
         return SkYUVAInfo::Subsampling::k440;
     return SkYUVAInfo::Subsampling::k420;
+}
+
+Gfx::ColorSpace color_space_of(Media::CodingIndependentCodePoints cicp)
+{
+    auto color_space = Gfx::ColorSpace::from_cicp(cicp);
+    if (color_space.is_error())
+        return {};
+    return color_space.release_value();
+}
+
+sk_sp<SkImage> sk_image_from_two_plane_textures(GrDirectContext& gr_context, GrBackendTexture const& luma, GrBackendTexture const& chroma, Gfx::IntSize size, Media::Subsampling subsampling, Media::CodingIndependentCodePoints cicp)
+{
+    SkYUVAInfo yuva_info {
+        SkISize::Make(size.width(), size.height()),
+        SkYUVAInfo::PlaneConfig::kY_UV,
+        skia_subsampling(subsampling),
+        skia_yuv_color_space(cicp),
+    };
+    GrBackendTexture plane_textures[SkYUVAInfo::kMaxPlanes] { luma, chroma };
+    GrYUVABackendTextures yuva_textures { yuva_info, plane_textures, kTopLeft_GrSurfaceOrigin };
+    return SkImages::TextureFromYUVATextures(&gr_context, yuva_textures, Gfx::to_skia_color_space(color_space_of(cicp)));
 }
 
 static u16 expand_sample_to_full_16_bit_range(u16 sample, u8 bit_depth)
@@ -414,10 +437,7 @@ static sk_sp<SkImage> in_standard_dynamic_range(Media::VideoFrame const& frame, 
 
 static Gfx::ColorSpace color_space_of(Media::VideoFrame const& frame)
 {
-    auto color_space_result = Gfx::ColorSpace::from_cicp(frame.cicp());
-    if (color_space_result.is_error())
-        return {};
-    return color_space_result.release_value();
+    return color_space_of(frame.cicp());
 }
 
 sk_sp<SkImage> sk_image_from_video_frame(Media::VideoFrame const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)

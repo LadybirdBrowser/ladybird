@@ -103,10 +103,6 @@ sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, M
     image_info.fCurrentQueueFamily = HANDED_OVER_QUEUE_FAMILY;
     image_info.fYcbcrConversionInfo = ycbcr_info;
 
-    auto color_space = Gfx::ColorSpace {};
-    if (auto color_space_result = Gfx::ColorSpace::from_cicp(cicp); !color_space_result.is_error())
-        color_space = color_space_result.release_value();
-
     auto size = surface.dma_buf().size;
     auto backend_texture = GrBackendTextures::MakeVk(size.width(), size.height(), image_info);
     auto release_image = [](void* context) { delete static_cast<Gfx::ImportedYCbCrVulkanImage*>(context); };
@@ -114,7 +110,7 @@ sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, M
     auto color_type = kRGB_888x_SkColorType;
     if (imported->format() == VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16)
         color_type = kRGBA_1010102_SkColorType;
-    return SkImages::BorrowTextureFrom(gr_context, backend_texture, kTopLeft_GrSurfaceOrigin, color_type, kOpaque_SkAlphaType, Gfx::to_skia_color_space(color_space), release_image, imported.leak_ptr());
+    return SkImages::BorrowTextureFrom(gr_context, backend_texture, kTopLeft_GrSurfaceOrigin, color_type, kOpaque_SkAlphaType, Gfx::to_skia_color_space(color_space_of(cicp)), release_image, imported.leak_ptr());
 }
 
 void video_surface_image_will_show_new_frame(SkImage& image)
