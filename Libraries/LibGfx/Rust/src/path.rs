@@ -248,6 +248,26 @@ impl Path {
         self.geometry_mut().arc_to(point, radius, large_arc, sweep);
     }
 
+    /// An arc of an ellipse, from the current point on it to the given point, with the center of the ellipse and the
+    /// angle that the arc turns by on the unit circle that the ellipse is a mapping of, as a caller that knows them
+    /// gives them. A positive angle turns from the x axis to the y axis. The rotation is in radians.
+    pub fn elliptical_arc_around_center_to(
+        &mut self,
+        point: FloatPoint,
+        center: FloatPoint,
+        radii: FloatSize,
+        x_axis_rotation: f32,
+        sweep_angle: f64,
+    ) {
+        self.geometry_mut().elliptical_arc_around_center_to(
+            point,
+            center,
+            (radii.width, radii.height),
+            x_axis_rotation,
+            sweep_angle,
+        );
+    }
+
     pub fn close(&mut self) {
         self.geometry_mut().close();
     }
@@ -627,6 +647,38 @@ mod tests {
         assert_approximately(vertices.first().unwrap().point.x, 10.0, 0.000_000_5);
         assert_approximately(vertices.last().unwrap().point.x, 10.0, 0.000_000_5);
         assert_approximately(vertices.last().unwrap().distance, 20.0 * std::f32::consts::PI, 0.05);
+    }
+
+    #[test]
+    fn half_turns_around_the_center_of_a_circle_are_the_arcs_between_their_end_points() {
+        let mut by_end_points = Path::new();
+        by_end_points.move_to(point(8.0, 7.0));
+        by_end_points.arc_to(point(2.0, 7.0), 3.0, false, true);
+        by_end_points.arc_to(point(8.0, 7.0), 3.0, false, true);
+
+        let mut around_center = Path::new();
+        around_center.move_to(point(8.0, 7.0));
+        let radii = FloatSize {
+            width: 3.0,
+            height: 3.0,
+        };
+        around_center.elliptical_arc_around_center_to(
+            point(2.0, 7.0),
+            point(5.0, 7.0),
+            radii,
+            0.0,
+            std::f64::consts::PI,
+        );
+        around_center.elliptical_arc_around_center_to(
+            point(8.0, 7.0),
+            point(5.0, 7.0),
+            radii,
+            0.0,
+            std::f64::consts::PI,
+        );
+
+        assert_eq!(around_center.verbs().len(), 5);
+        assert!(around_center == by_end_points);
     }
 
     #[test]
