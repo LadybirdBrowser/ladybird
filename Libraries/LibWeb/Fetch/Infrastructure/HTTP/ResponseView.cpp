@@ -23,6 +23,7 @@ bool web_fetch_response_get_header(ResponseView*, ReadonlyBytes name, void* byte
 void web_fetch_response_sort_and_combine(ResponseView*, void* headers, void (*on_header)(void*, ReadonlyBytes name, ReadonlyBytes value));
 bool web_fetch_response_extract_length(ResponseView*, u64* out_length);
 bool web_fetch_response_has_content_coding(ResponseView*);
+bool web_fetch_response_is_cors_same_origin(ResponseView*);
 FlatPtr web_fetch_response_extract_mime_type(ResponseView*);
 FlatPtr web_fetch_response_url(ResponseView*, bool exclude_fragment);
 bool web_fetch_response_has_body(ResponseView*);
@@ -156,6 +157,11 @@ bool web_fetch_response_has_content_coding(ResponseView* response)
             return true;
     }
     return false;
+}
+
+bool web_fetch_response_is_cors_same_origin(ResponseView* response)
+{
+    return response->is_cors_same_origin();
 }
 
 FlatPtr web_fetch_response_extract_mime_type(ResponseView* response)

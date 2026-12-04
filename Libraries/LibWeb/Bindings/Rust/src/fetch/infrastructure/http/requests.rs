@@ -9,9 +9,11 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm};
+use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
+use crate::fetch::infrastructure::http::response_view::mime_type_if_not_null;
 
 unsafe extern "C" {
     fn web_fetch_request_create() -> *mut c_void;
@@ -25,6 +27,7 @@ unsafe extern "C" {
     fn web_fetch_request_reset_for_non_empty_init(request: *mut c_void);
     fn web_fetch_request_set_referrer_from_init(request: *mut c_void, realm: *mut c_void, referrer: usize) -> bool;
     fn web_fetch_request_header_list(request: *mut c_void) -> *mut c_void;
+    fn web_fetch_request_extract_mime_type(request: *mut c_void) -> usize;
     fn web_fetch_request_has_body(request: *mut c_void) -> bool;
     fn web_fetch_request_set_body(request: *mut c_void, body: *mut c_void);
     fn web_fetch_request_method(
@@ -123,6 +126,13 @@ impl CppRequest {
         unsafe {
             web_fetch_request_set_referrer_from_init(self.as_ptr(), realm.as_ptr().cast(), referrer.raw_identity())
         }
+    }
+
+    /// The result of extracting a MIME type from the request's header list,
+    /// https://fetch.spec.whatwg.org/#concept-header-extract-mime-type
+    pub(crate) fn extract_mime_type(&self) -> Option<MimeType> {
+        // SAFETY: The request is live, and LibWeb hands over 0 or the serialization of the MIME type.
+        unsafe { mime_type_if_not_null(web_fetch_request_extract_mime_type(self.as_ptr())) }
     }
 
     /// https://fetch.spec.whatwg.org/#concept-request-header-list

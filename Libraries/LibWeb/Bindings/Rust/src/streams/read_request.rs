@@ -69,7 +69,7 @@ impl ReadRequest {
                 let result = create_iterator_result_object(vm, current_realm(vm), Value::UNDEFINED, true);
                 resolve_promise(vm, *promise, Value::from_object(result));
             }
-            Self::ReadLoop(read_loop) => read_loop.close_steps(),
+            Self::ReadLoop(read_loop) => read_loop.close_steps(vm),
             Self::AsyncIterator { reader, promise } => {
                 async_iterator_read_request_steps::close_steps(vm, *reader, *promise);
             }
@@ -85,7 +85,7 @@ impl ReadRequest {
         match self {
             // Reject promise with e.
             Self::DefaultReaderRead(promise) => reject_promise(vm, *promise, error),
-            Self::ReadLoop(read_loop) => read_loop.error_steps(error),
+            Self::ReadLoop(read_loop) => read_loop.error_steps(vm, error),
             Self::AsyncIterator { reader, promise } => {
                 async_iterator_read_request_steps::error_steps(vm, *reader, *promise, error);
             }

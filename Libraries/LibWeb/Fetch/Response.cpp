@@ -8,7 +8,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
-#include <LibWeb/Fetch/Body.h>
 #include <LibWeb/Fetch/BodyInit.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Response.h>
@@ -47,18 +46,6 @@ GC::Ref<Response> Response::create(GC::Ref<ResponseView> response, Headers::Guar
 GC::Ref<ResponseView> Response::response() const
 {
     return *web_rust_fetch_response_response(this);
-}
-
-bool Response::ok() const
-{
-    // The ok getter steps are to return true if this’s response’s status is an ok status; otherwise false.
-    return Infrastructure::is_ok_status(response()->status());
-}
-
-void Response::array_buffer(GC::Ref<WebIDL::Promise> promise) const
-{
-    auto response = this->response();
-    consume_body(promise, response->body(), ConsumeBodyType::ArrayBuffer, nullptr, response);
 }
 
 // Steps 3 to 6 of initialize a response, on a new response whose header list the Headers object of the Response

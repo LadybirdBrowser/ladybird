@@ -28,12 +28,6 @@ public:
 
     // https://fetch.spec.whatwg.org/#concept-response-response
     [[nodiscard]] GC::Ref<Infrastructure::ResponseView> response() const;
-
-    // https://fetch.spec.whatwg.org/#dom-response-ok
-    [[nodiscard]] bool ok() const;
-
-    // https://fetch.spec.whatwg.org/#dom-body-arraybuffer
-    void array_buffer(GC::Ref<WebIDL::Promise>) const;
 };
 
 }

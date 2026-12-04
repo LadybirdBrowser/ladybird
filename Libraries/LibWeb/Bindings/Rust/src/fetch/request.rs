@@ -701,39 +701,39 @@ impl Request {
         Ok(body::body_used(self.associated_body()))
     }
 
-    fn consume_body(&self, promise: WebIdlPromise, r#type: ConsumeBodyType) -> WebIdlResult<()> {
-        body::consume_body(promise, self.associated_body(), r#type, Some(&self.request), None);
+    fn consume_body(&self, vm: &Vm, promise: WebIdlPromise, r#type: ConsumeBodyType) -> WebIdlResult<()> {
+        body::consume_body(vm, promise, self.associated_body(), r#type, Some(&self.request), None);
         Ok(())
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-arraybuffer
-    pub(crate) fn array_buffer(&self, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
-        self.consume_body(promise, ConsumeBodyType::ArrayBuffer)
+    pub(crate) fn array_buffer(&self, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+        self.consume_body(cx.vm(), promise, ConsumeBodyType::ArrayBuffer)
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-blob
-    pub(crate) fn blob(&self, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
-        self.consume_body(promise, ConsumeBodyType::Blob)
+    pub(crate) fn blob(&self, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+        self.consume_body(cx.vm(), promise, ConsumeBodyType::Blob)
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-bytes
-    pub(crate) fn bytes(&self, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
-        self.consume_body(promise, ConsumeBodyType::Bytes)
+    pub(crate) fn bytes(&self, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+        self.consume_body(cx.vm(), promise, ConsumeBodyType::Bytes)
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-formdata
-    pub(crate) fn form_data(&self, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
-        self.consume_body(promise, ConsumeBodyType::FormData)
+    pub(crate) fn form_data(&self, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+        self.consume_body(cx.vm(), promise, ConsumeBodyType::FormData)
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-json
-    pub(crate) fn json(&self, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
-        self.consume_body(promise, ConsumeBodyType::Json)
+    pub(crate) fn json(&self, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+        self.consume_body(cx.vm(), promise, ConsumeBodyType::Json)
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-text
-    pub(crate) fn text(&self, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
-        self.consume_body(promise, ConsumeBodyType::Text)
+    pub(crate) fn text(&self, cx: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+        self.consume_body(cx.vm(), promise, ConsumeBodyType::Text)
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-textstream

@@ -4,20 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibJS/Runtime/Error.h>
 #include <LibJS/Runtime/HostModule.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibJS/Runtime/VM.h>
-#include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
-#include <LibWeb/Fetch/Response.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/WebAssembly/WebAssembly.h>
-#include <LibWeb/WebIDL/Promise.h>
 
 extern "C" {
 
@@ -30,7 +26,6 @@ JSCompletion web_rust_web_assembly_parse_a_webassembly_module(JSVM*, void* realm
 // What the WebAssembly JavaScript Interface asks of LibWeb, declared on the Rust side in
 // Libraries/LibWeb/Bindings/Rust/src/web_assembly.
 JSCompletion web_bindings_ensure_csp_does_not_block_wasm_byte_compilation(void* realm);
-JSCompletion web_bindings_consume_webassembly_response(void* realm, JSValue unwrapped_source, void** body_promise);
 bool web_bindings_current_agent_cluster(u64* agent_cluster);
 bool web_bindings_agent_cluster_of_realm(void* realm, u64* agent_cluster);
 }
@@ -102,48 +97,5 @@ bool web_bindings_agent_cluster_of_realm(void* realm, u64* agent_cluster)
 {
     auto& settings = Web::Bindings::principal_host_defined_environment_settings_object(*static_cast<JS::Realm*>(realm));
     return write_agent_cluster(settings.agent_cluster_id(), agent_cluster);
-}
-
-// https://webassembly.github.io/spec/web-api/index.html#compile-a-potential-webassembly-response
-JSCompletion web_bindings_consume_webassembly_response(void* realm_pointer, JSValue unwrapped_source_value, void** body_promise)
-{
-    using namespace Web;
-    auto& realm = *static_cast<JS::Realm*>(realm_pointer);
-    auto& vm = realm.vm();
-    auto unwrapped_source = JS::HostABI::value_from_abi(unwrapped_source_value);
-    auto type_error = [&](Utf16String message) {
-        return JS::HostABI::completion_to_abi(JS::ThrowCompletionOr<void> { vm.throw_completion<JS::TypeError>(move(message)) });
-    };
-
-    // 1. Let response be unwrappedSource’s response.
-    auto* response_object = unwrapped_source.is_object()
-        ? Bindings::impl_from<Fetch::Response>(&unwrapped_source.as_object())
-        : nullptr;
-    if (!response_object)
-        return JS::HostABI::completion_to_abi(JS::ThrowCompletionOr<void> { vm.throw_completion<JS::TypeError>(JS::ErrorType::NotAnObjectOfType, "Response") });
-    auto response = response_object->response();
-
-    // 2. Let mimeType be the result of getting `Content-Type` from response’s header list.
-    // 3. If mimeType is null, reject returnValue with a TypeError and abort these substeps.
-    // 4. Remove all HTTP tab or space byte from the start and end of mimeType.
-    // 5. If mimeType is not a byte-case-insensitive match for `application/wasm`, reject returnValue with a TypeError and abort these substeps.
-    // Note: extra parameters are not allowed, including the empty `application/wasm;`.
-    // FIXME: Validate these extra constraints that are not checked by extract_mime_type()
-    if (auto mime = Fetch::Infrastructure::extract_mime_type(response->header_list()); !mime.has_value() || mime.value().essence() != "application/wasm"sv)
-        return type_error("Response does not match the application/wasm MIME type"_utf16);
-
-    // 6. If response is not CORS-same-origin, reject returnValue with a TypeError and abort these substeps.
-    if (!response->is_cors_same_origin())
-        return type_error("Response is not CORS-same-origin"_utf16);
-
-    // 7. If response’s status is not an ok status, reject returnValue with a TypeError and abort these substeps.
-    if (!response_object->ok())
-        return type_error("Response does not represent an ok status"_utf16);
-
-    // 8. Consume response’s body as an ArrayBuffer, and let bodyPromise be the result.
-    auto promise = WebIDL::create_promise(realm);
-    response_object->array_buffer(promise);
-    *body_promise = promise.ptr();
-    return JS::HostABI::completion_to_abi(JS::ThrowCompletionOr<void> {});
 }
 }
