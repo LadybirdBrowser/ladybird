@@ -12,6 +12,7 @@
 #include <LibCore/Process.h>
 #include <LibCore/SocketAddress.h>
 #include <LibCore/System.h>
+#include <LibTest/SocketPair.h>
 #include <LibTest/TestCase.h>
 #include <fcntl.h>
 
@@ -78,7 +79,7 @@ TEST_CASE(child_writes_to_a_handle_it_takes_by_name)
 
 TEST_CASE(child_sends_on_a_socket_it_takes_by_name)
 {
-    auto sockets = MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
+    auto sockets = MUST(Test::create_socket_pair());
     auto report = run_child({
         .commands = { "send-on-socket"sv, "peer"sv, "hello"sv },
         .inherited_handles = { { "peer"sv, sockets[1] } },
@@ -121,7 +122,7 @@ TEST_CASE(taking_a_name_that_was_not_given_fails)
 TEST_CASE(taking_a_handle_of_the_other_kind_fails)
 {
     auto pipe = MUST(Core::System::pipe2(O_CLOEXEC));
-    auto sockets = MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
+    auto sockets = MUST(Test::create_socket_pair());
     auto report = run_child({
         .commands = { "take-socket"sv, "pipe"sv, "take-handle"sv, "socket"sv, "take-handle"sv, "pipe"sv, "take-socket"sv, "socket"sv },
         .inherited_handles = { { "pipe"sv, pipe[1] }, { "socket"sv, sockets[1] } },

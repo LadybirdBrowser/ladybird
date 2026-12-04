@@ -12,6 +12,7 @@
 #include <LibCore/System.h>
 #include <LibIPC/Attachment.h>
 #include <LibIPC/Transport.h>
+#include <LibTest/SocketPair.h>
 #include <LibTest/TestCase.h>
 
 using namespace AK::TimeLiterals;
@@ -135,7 +136,7 @@ TEST_CASE(attachments_keep_their_kind_through_the_handle_broker)
     auto receiver = MUST(pair.remote_handle.create_transport());
 
     auto pipe = MUST(Core::System::pipe2(O_CLOEXEC));
-    auto sockets = MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
+    auto sockets = MUST(Test::create_socket_pair());
     Vector<IPC::Attachment> attachments;
     attachments.append(IPC::Attachment::from_handle(move(pipe[1])));
     attachments.append(IPC::Attachment::from_handle(move(pipe[0])));
@@ -175,7 +176,7 @@ TEST_CASE(a_transport_that_disconnects_when_the_peer_stops_reading_refuses_a_pos
 
 TEST_CASE(socket_transports_carry_messages)
 {
-    auto sockets = MUST(Core::System::socketpair(AF_LOCAL, SOCK_STREAM, 0));
+    auto sockets = MUST(Test::create_socket_pair());
     auto sender = MUST(IPC::Transport::from_socket(MUST(Core::LocalSocket::adopt(move(sockets[0])))));
     auto receiver = MUST(IPC::Transport::from_socket(MUST(Core::LocalSocket::adopt(move(sockets[1])))));
 
