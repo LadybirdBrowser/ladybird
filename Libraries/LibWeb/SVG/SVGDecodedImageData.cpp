@@ -7,6 +7,7 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
 #include <LibAudio/RecordStream.h>
+#include <LibCompositing/DisplayList/RegisteredImageFrames.h>
 #include <LibGC/Heap.h>
 #include <LibGC/WeakHashMap.h>
 #include <LibGfx/Bitmap.h>
@@ -280,7 +281,7 @@ Layout::RustFFI::DocumentHost const* SVGDecodedImageData::render_at_scale(Painti
     navigable.set_viewport_size(key.css_size);
     Layout::ForcedReadScope read { *m_document };
     m_document->update_layout(DOM::UpdateLayoutReason::SVGDecodedImageDataRender);
-    if (!m_document->record_display_list(read, key.paint_config, Painting::PaintCommandCacheMode::ReadWrite))
+    if (!m_document->record_display_list(read, {}, Painting::PaintCommandCacheMode::ReadWrite))
         return nullptr;
 
     VERIFY(m_document->has_committed_viewport_box());
@@ -311,6 +312,56 @@ Layout::RustFFI::DocumentHost const* SVGDecodedImageData::render_at_scale(Painti
     return host;
 }
 
+// Force dark classifies an SVG image as a whole, from a sample of its authored pixels, as it does a raster image: An
+// image that comes out as an icon or line art is inverted as one picture, which keeps the contrast between its parts.
+void SVGDecodedImageData::classify_for_force_dark(Painting::VectorImageKey const& key) const
+{
+    auto* compositor_host = host_compositor();
+    auto const* host = m_document->layout_node_arena_if_created() ? m_document->layout_node_arena().host() : nullptr;
+    if (!compositor_host || !host)
+        return;
+    auto ffi_key = Painting::vector_image_key_to_ffi(key);
+
+    auto verdict = m_force_dark_verdicts.first_matching([&](auto const& verdict) {
+        return verdict.css_size == key.css_size && verdict.raster_scale == key.raster_scale && verdict.color_scheme == key.color_scheme;
+    });
+    if (!verdict.has_value()) {
+        Gfx::IntSize list_size {
+            max(1, static_cast<int>(lroundf(key.css_size.width().to_float() * key.raster_scale))),
+            max(1, static_cast<int>(lroundf(key.css_size.height().to_float() * key.raster_scale))),
+        };
+        // The classifier samples at most about a thousand pixels, so a sample this size shows it all it would see.
+        constexpr int maximum_sample_dimension = 64;
+        auto scale = min(1.f, static_cast<float>(maximum_sample_dimension) / max(list_size.width(), list_size.height()));
+        Gfx::IntSize sample_size { max(1, static_cast<int>(lroundf(list_size.width() * scale))), max(1, static_cast<int>(lroundf(list_size.height() * scale))) };
+        auto bitmap = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, sample_size);
+        if (bitmap.is_error())
+            return;
+        Painting::ImagePaint paint { Painting::ImagePaint::VectorImage { .host = host, .key = key, .list_size = list_size } };
+        Painting::ImagePaintRequest request {
+            .document = *m_document,
+            .dest_rect = { {}, sample_size.to_type<float>() },
+            .image_rendering = CSS::ImageRendering::Auto,
+            .color_scheme = key.color_scheme,
+            .gradient_stop_color_resolution_style = {},
+            .accumulated_scale = { 1, 1 },
+        };
+        if (!Painting::rasterize_image_paint(*compositor_host, paint, request, 1, bitmap.value()))
+            return;
+        auto frame = Gfx::DecodedImageFrame::create(*bitmap.value());
+        if (frame.is_error())
+            return;
+        auto should_invert = Compositing::classify_image_frame_for_force_dark(frame.value());
+        // An image resized through many sizes would otherwise keep a verdict for each; a dropped one is worked out again.
+        constexpr size_t maximum_force_dark_verdicts = 8;
+        if (m_force_dark_verdicts.size() >= maximum_force_dark_verdicts)
+            m_force_dark_verdicts.remove(0);
+        m_force_dark_verdicts.append({ key.css_size, key.raster_scale, key.color_scheme, should_invert });
+        verdict = m_force_dark_verdicts.last();
+    }
+    Layout::RustFFI::render_state_set_vector_image_force_dark(host, &ffi_key, verdict->should_invert);
+}
+
 // An SVG image inside another SVG image has an SVG page as its host. Walk up to the page that shows the outermost one.
 Compositor::CompositorHost* SVGDecodedImageData::host_compositor() const
 {
@@ -330,7 +381,7 @@ RefPtr<Gfx::Bitmap> SVGDecodedImageData::render_frame(Gfx::IntSize size) const
     if (bitmap.is_error())
         return nullptr;
 
-    Painting::VectorImageKey key { size.to_type<CSSPixels>(), 1, m_color_scheme, {} };
+    Painting::VectorImageKey key { size.to_type<CSSPixels>(), 1, m_color_scheme };
     auto const* host = render_at_scale(key);
     if (!host)
         return nullptr;
@@ -535,6 +586,7 @@ void SVGDecodedImageData::invalidate_cached_rendering()
     m_vector_content_identity = next_vector_content_identity();
     m_natural_size.clear();
     m_cached_rendered_frames.clear();
+    m_force_dark_verdicts.clear();
     if (auto* arena = m_document->layout_node_arena_if_created())
         Layout::RustFFI::render_state_forget_vector_images(arena->host());
 }
@@ -570,7 +622,7 @@ Optional<Painting::ImagePaint> SVGDecodedImageData::image_paint(Painting::ImageP
     Painting::VectorImageKey key;
     Gfx::IntSize list_size;
     if (m_root_element->active_view_box().has_value()) {
-        key = { raster_size.to_type<CSSPixels>(), 1, color_scheme, {} };
+        key = { raster_size.to_type<CSSPixels>(), 1, color_scheme };
         list_size = raster_size;
     } else {
         auto css_size = CSSPixelSize {
@@ -582,7 +634,7 @@ Optional<Painting::ImagePaint> SVGDecodedImageData::image_paint(Painting::ImageP
             raster_scale = 1;
         auto maximum_raster_scale = static_cast<float>(maximum_raster_dimension) / max(css_size.width(), css_size.height()).to_float();
         raster_scale = min(raster_scale, maximum_raster_scale);
-        key = { css_size, raster_scale, color_scheme, {} };
+        key = { css_size, raster_scale, color_scheme };
         list_size = {
             max(1, static_cast<int>(lroundf(css_size.width().to_float() * raster_scale))),
             max(1, static_cast<int>(lroundf(css_size.height().to_float() * raster_scale))),

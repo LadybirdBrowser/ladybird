@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-keeps-colorful-svg-images-as-authored-ref.html">
+<style>
+    body { margin: 0; }
+    img, div, svg { display: block; }
+</style>
+<img src="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27100%27%20height%3D%27100%27%3E%3Crect%20width%3D%27100%27%20height%3D%27100%27%20fill%3D%27%23f6d2dd%27/%3E%3Crect%20x%3D%2725%27%20y%3D%2725%27%20width%3D%2750%27%20height%3D%2750%27%20fill%3D%27%23202020%27/%3E%3C/svg%3E">
+<div style="width: 100px; height: 100px; background-image: url(&quot;data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27100%27%20height%3D%27100%27%3E%3Crect%20width%3D%27100%27%20height%3D%27100%27%20fill%3D%27%23f6d2dd%27/%3E%3Crect%20x%3D%2725%27%20y%3D%2725%27%20width%3D%2750%27%20height%3D%2750%27%20fill%3D%27%23202020%27/%3E%3C/svg%3E&quot;)"></div>
+<script>
+    // Force dark classifies an SVG image as a whole, as it does a raster image: One with colors of its own isn't line art,
+    // and stays as authored, like the same SVG inline at this size.
+</script>
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

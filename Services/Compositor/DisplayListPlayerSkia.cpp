@@ -73,6 +73,7 @@ struct DisplayListPlayerSkia::RasterState {
         Gfx::IntRect visible_rect_in_raster_pixels {};
         SkMatrix placement {};
         bool draws_pixel_exact { false };
+        bool applies_force_dark { false };
     };
     Vector<VectorImageInProgress, 2> vector_images_in_progress;
 };
@@ -1518,9 +1519,12 @@ RustFFI::VectorImageReplay DisplayListPlayerSkia::begin_vector_image(RustFFI::Ve
                 auto source_rect = visible_rect_in_raster_pixels.translated(-raster_rect.location());
                 auto destination_rect = placement.mapRect(to_skia_rect(visible_rect_in_raster_pixels));
                 auto sampling = draws_pixel_exact ? SkSamplingOptions() : SkSamplingOptions(SkFilterMode::kLinear);
+                SkPaint paint;
+                if (command.apply_force_dark)
+                    paint.setColorFilter(force_dark_image_color_filter());
                 canvas.save();
                 canvas.setMatrix(SkMatrix::I());
-                canvas.drawImageRect(&image, to_skia_rect(source_rect), destination_rect, sampling, nullptr, SkCanvas::kStrict_SrcRectConstraint);
+                canvas.drawImageRect(&image, to_skia_rect(source_rect), destination_rect, sampling, &paint, SkCanvas::kStrict_SrcRectConstraint);
                 canvas.restore();
             };
 
@@ -1560,6 +1564,7 @@ RustFFI::VectorImageReplay DisplayListPlayerSkia::begin_vector_image(RustFFI::Ve
                             .visible_rect_in_raster_pixels = visible_rect_in_raster_pixels,
                             .placement = placement,
                             .draws_pixel_exact = draws_pixel_exact,
+                            .applies_force_dark = command.apply_force_dark,
                         });
                         return RustFFI::VectorImageReplay::IntoRaster;
                     }
@@ -1568,7 +1573,21 @@ RustFFI::VectorImageReplay DisplayListPlayerSkia::begin_vector_image(RustFFI::Ve
         }
     }
 
-    canvas.save();
+    // The image is inverted as one picture, once its records have composited it, as a raster of it would be.
+    if (command.apply_force_dark) {
+        SkPaint paint;
+        paint.setColorFilter(force_dark_image_color_filter());
+        // Without bounds the layer would span the whole clip. A device pixel of margin covers the snapped placement.
+        SkMatrix inverse;
+        if (total_matrix.invert(&inverse)) {
+            auto bounds = inverse.mapRect(total_matrix.mapRect(to_skia_rect(command.rect)).makeOutset(1, 1));
+            canvas.saveLayer(&bounds, &paint);
+        } else {
+            canvas.saveLayer(nullptr, &paint);
+        }
+    } else {
+        canvas.save();
+    }
     // Axis-aligned content edges snap to the device pixel grid, the way integer-rect drawing
     // commands land there by construction — otherwise float rounding in the transform chain
     // leaves single-pixel antialiasing slivers along edges meant to be pixel-exact. The snapped
@@ -1607,9 +1626,12 @@ void DisplayListPlayerSkia::end_vector_image()
     auto source_rect = vector_image.visible_rect_in_raster_pixels.translated(-vector_image.raster_rect_in_raster_pixels.location());
     auto destination_rect = vector_image.placement.mapRect(to_skia_rect(vector_image.visible_rect_in_raster_pixels));
     auto sampling = vector_image.draws_pixel_exact ? SkSamplingOptions() : SkSamplingOptions(SkFilterMode::kLinear);
+    SkPaint paint;
+    if (vector_image.applies_force_dark)
+        paint.setColorFilter(force_dark_image_color_filter());
     canvas.save();
     canvas.setMatrix(SkMatrix::I());
-    canvas.drawImageRect(image.get(), to_skia_rect(source_rect), destination_rect, sampling, nullptr, SkCanvas::kStrict_SrcRectConstraint);
+    canvas.drawImageRect(image.get(), to_skia_rect(source_rect), destination_rect, sampling, &paint, SkCanvas::kStrict_SrcRectConstraint);
     canvas.restore();
 }
 

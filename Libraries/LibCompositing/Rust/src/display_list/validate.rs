@@ -506,6 +506,7 @@ fn validate_command_fields(
         T::PaintVectorImage => {
             nested.add(offset_of!(PaintVectorImage, records))?;
             p.bool_at(offset_of!(PaintVectorImage, requires_direct_replay))?;
+            p.bool_at(offset_of!(PaintVectorImage, apply_force_dark))?;
         }
         T::CompositorScrollbar => {
             p.bool_at(offset_of!(CompositorScrollbar, vertical))?;

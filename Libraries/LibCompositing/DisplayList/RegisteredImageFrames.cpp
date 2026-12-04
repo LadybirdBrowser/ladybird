@@ -14,7 +14,7 @@ namespace Compositing {
 // Coarse by design: the verdict only must tell line art from photos; a large image shouldn't pay per-pixel to be asked.
 static constexpr size_t max_sampled_pixels = 1000;
 
-static bool classify_image_frame_for_force_dark(Gfx::DecodedImageFrame const& frame)
+bool classify_image_frame_for_force_dark(Gfx::DecodedImageFrame const& frame)
 {
     auto bitmap = frame.bitmap_sharing_pixels();
     auto size = bitmap->size();

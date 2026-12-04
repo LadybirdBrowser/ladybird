@@ -1036,7 +1036,7 @@ fn paint_image_layer_in_current_space<O: Observer>(
                 geometry.raster_scale,
                 *content_identity,
                 recorder.vector_image_color_scheme(vector_image_source.owner()),
-                recorder.vector_image_force_dark(),
+                recorder.vector_image_classifies_for_force_dark(),
             ));
             // OPTIMIZATION: Paint a single untransformed SVG tile directly to keep filters clipped to the background.
             //               Rasterize other tiles to preserve placement, subpixel opacity and seamless boundaries.
