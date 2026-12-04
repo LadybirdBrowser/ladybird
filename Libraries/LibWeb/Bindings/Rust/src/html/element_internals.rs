@@ -15,6 +15,7 @@ use libweb_rust::dom::bindings::{
     VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING,
 };
 use libweb_rust::dom::node::NodeCell;
+use libwebcommon_rust::infra::strings::normalize_newlines;
 
 use super::custom_state_set::CustomStateSet;
 use super::validity_state::ValidityState;
@@ -146,7 +147,7 @@ pub(crate) fn set_validity(
     }
 
     // 5. Set message to the result of normalizing newlines given message.
-    // FIXME: Normalize newlines in the message.
+    let message = normalize_newlines(&message.to_utf16());
 
     // 6. For each entry flag → value of flags, set element's validity flag with the name flag to value.
     // 7. Set element's validation message to the empty string if all of element's validity flags are false; otherwise
