@@ -6113,6 +6113,19 @@ impl<'pass> BlockFormattingContext<'pass> {
         child_input: &LayoutInput,
         containing_block_position_in_root: FfiCssPixelPoint,
     ) -> Option<ChildJobAhead> {
+        match self.plan_of_child_ahead(child, block_container, child_input, containing_block_position_in_root) {
+            ChildAheadPlan::Job(job) => Some(job),
+            ChildAheadPlan::ReusesStoredLayout | ChildAheadPlan::NotEligible => None,
+        }
+    }
+
+    fn plan_of_child_ahead(
+        &self,
+        child: Node,
+        block_container: BlockContainer,
+        child_input: &LayoutInput,
+        containing_block_position_in_root: FfiCssPixelPoint,
+    ) -> ChildAheadPlan {
         let mut adjusted_input = child_input.clone();
         self.adjust_table_cell_child_input(child, &block_container, &mut adjusted_input);
         let child_input = &adjusted_input;
@@ -6134,9 +6147,9 @@ impl<'pass> BlockFormattingContext<'pass> {
             );
             let validity = fc_run_cache::run_root_validity(pass, child);
             if self.stored_in_flow_layout_of(child, validity, &key).is_some() {
-                return None;
+                return ChildAheadPlan::ReusesStoredLayout;
             }
-            return Some(ChildJobAhead::InFlow(Box::new(InFlowChildJob {
+            return ChildAheadPlan::Job(ChildJobAhead::InFlow(Box::new(InFlowChildJob {
                 child,
                 run_root: self.run.box_,
                 root_cells: self.root_cells,
@@ -6147,9 +6160,16 @@ impl<'pass> BlockFormattingContext<'pass> {
                 validity,
             })));
         }
-        let shape =
-            self.run_shape_of_child_ahead(child, block_container, child_input, containing_block_position_in_root)?;
-        (!formatting_context::shape_would_reuse_stored_run(pass, &shape)).then_some(ChildJobAhead::Run(shape))
+        let Some(shape) =
+            self.run_shape_of_child_ahead(child, block_container, child_input, containing_block_position_in_root)
+        else {
+            return ChildAheadPlan::NotEligible;
+        };
+        if formatting_context::shape_would_reuse_stored_run(pass, &shape) {
+            ChildAheadPlan::ReusesStoredLayout
+        } else {
+            ChildAheadPlan::Job(ChildJobAhead::Run(shape))
+        }
     }
 
     /// Lays out `first_child` and the siblings after it that a block container can lay out on other threads, which the
@@ -6173,13 +6193,42 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
         // NB: Sizing a child ahead reads floats only to be repeated when the child is laid out in this flow.
         let float_reads = self.float_reads.get();
-        let jobs =
-            parallel_layout::fork_candidates(&pass, pass.siblings_from(first_child, Node::INVALID), |child| child)
-                .into_iter()
-                .filter_map(|child| {
-                    self.job_of_child_ahead(child, block_container, child_input, containing_block_position_in_root)
-                })
-                .collect();
+        // OPTIMIZATION: Where one sibling that is not marked for layout would reuse its stored layout, the block
+        //               container hands its children the same inputs as last time, so every unmarked sibling would
+        //               reuse its own. Then only the marked siblings are looked at as jobs. A layout that follows a
+        //               small change does not size and probe every clean sibling twice.
+        let arena = pass.arena();
+        // NB: The sibling that answers for the others is the first one that can be laid out ahead at all.
+        let mut marked: smallvec::SmallVec<[Node; 8]> = smallvec::SmallVec::new();
+        let mut unmarked_reuse_stored_layouts = None;
+        for child in pass.siblings_from(first_child, Node::INVALID) {
+            if arena.node_needs_layout_update(child) {
+                marked.push(child);
+            } else if unmarked_reuse_stored_layouts.is_none() && !arena.data(child).first_child.get().is_invalid() {
+                unmarked_reuse_stored_layouts = match self.plan_of_child_ahead(
+                    child,
+                    block_container,
+                    child_input,
+                    containing_block_position_in_root,
+                ) {
+                    ChildAheadPlan::ReusesStoredLayout => Some(true),
+                    ChildAheadPlan::Job(_) => Some(false),
+                    ChildAheadPlan::NotEligible => None,
+                };
+            }
+        }
+        let unmarked_reuse_stored_layouts = unmarked_reuse_stored_layouts == Some(true);
+        let siblings: smallvec::SmallVec<[Node; 8]> = if unmarked_reuse_stored_layouts {
+            marked
+        } else {
+            pass.siblings_from(first_child, Node::INVALID).collect()
+        };
+        let jobs = parallel_layout::fork_candidates(&pass, siblings, |child| child)
+            .into_iter()
+            .filter_map(|child| {
+                self.job_of_child_ahead(child, block_container, child_input, containing_block_position_in_root)
+            })
+            .collect();
         self.float_reads.set(float_reads);
         let Ok(tasks) =
             parallel_layout::lay_out_in_parallel(&pass, jobs, ChildJobAhead::child, |pass, job| job.lay_out(pass))
@@ -9007,4 +9056,14 @@ pub(crate) fn take_table_inline_layout_kept_for(
         return None;
     }
     Some(layout)
+}
+
+/// What a block container does with a child ahead of the walk over its children.
+enum ChildAheadPlan {
+    /// The child is laid out on another thread.
+    Job(ChildJobAhead),
+    /// The walk reuses the layout that is stored for the child, so there is nothing to do ahead.
+    ReusesStoredLayout,
+    /// The child is not one that can be laid out ahead.
+    NotEligible,
 }
