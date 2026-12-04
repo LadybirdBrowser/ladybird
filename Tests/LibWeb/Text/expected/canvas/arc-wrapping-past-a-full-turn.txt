@@ -1,0 +1,5 @@
+clockwise from 6 to -0.5: 0000
+counterclockwise from -6 to 0.5: 0000
+clockwise from 6 to 5.5 + 2 pi: 1111
+clockwise from 0 to 1: 0000
+counterclockwise from 0 to 1: 1111
