@@ -23,7 +23,6 @@
 
 namespace Web::WebIDL {
 
-bool is_buffer_source_type(JS::Value);
 WEB_API ErrorOr<ByteBuffer> get_buffer_source_copy(JS::Object const& buffer_source);
 WEB_API ErrorOr<ByteBuffer> get_buffer_source_copy(BufferSource const&);
 WEB_API ErrorOr<ByteBuffer> get_buffer_source_copy(ArrayBufferView const&);

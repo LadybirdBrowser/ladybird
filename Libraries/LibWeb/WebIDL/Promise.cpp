@@ -282,12 +282,6 @@ void mark_promise_as_handled(Promise const& promise)
     promise_object.set_is_handled();
 }
 
-bool is_promise_fulfilled(Promise const& promise)
-{
-    auto const& promise_object = as<JS::Promise>(*promise.promise());
-    return promise_object.state() == JS::Promise::State::Fulfilled;
-}
-
 struct WaitForAllResults : JS::Cell {
     GC_CELL(WaitForAllResults, JS::Cell);
     GC_DECLARE_ALLOCATOR(WaitForAllResults);
