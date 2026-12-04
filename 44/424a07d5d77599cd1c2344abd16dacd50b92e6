@@ -1,0 +1,20 @@
+For every file item, Ladybird’s webkitGetAsEntry() now returns a
+FileSystemFileEntry whose file() hands its callback a new File, from a
+task, as the Entries API spec has it.
+
+Gecko does the same: Its DataTransferItem::GetAsEntry() wraps the item’s
+File in a FileSystemFileEntry in a new FileSystem, whatever the File
+came from. WebKit’s DataTransferItem::getAsEntry() makes an entry for
+every file item too, with DOMFileSystem::createEntryForFile(). But its
+file() goes through DOMFileSystem::getFile(), which reads the file from
+disk, and gives a NotFoundError for one with no path there, as a
+script-created file has. And Blink’s DataTransferItemFileSystem::
+webkitGetAsEntry() returns null for every item but a file on disk.
+
+Run in Chrome 158.0.8127.89, Firefox 151.0 and WebKit 26.5 with
+engine-compare.mjs, on a script-created DataTransfer: Chrome returns
+null, and Firefox and WebKit a FileSystemFileEntry. Its file() hands
+Firefox’s callback a File asynchronously (not the one getAsFile()
+returns), and WebKit’s error callback a NotFoundError. On wpt.fyi, of
+the 4 subtests in webkitGetAsEntry.html, Chrome passes 1, Firefox 3 and
+Safari 2; Ladybird now passes 2.
