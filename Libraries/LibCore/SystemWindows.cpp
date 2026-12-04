@@ -29,8 +29,6 @@
 
 namespace Core::System {
 
-int windows_socketpair(SOCKET socks[2], int make_overlapped);
-
 ErrorOr<void> set_socket_blocking(SocketHandle::NativeType socket, bool enabled)
 {
     u_long value = enabled ? 0 : 1;
@@ -216,18 +214,6 @@ ErrorOr<void> setsockopt(SocketHandle::NativeType sockfd, int level, int option,
     if (::setsockopt(sockfd, level, option, static_cast<char const*>(value), value_size) == SOCKET_ERROR)
         return Error::from_windows_error();
     return {};
-}
-
-ErrorOr<Array<SocketHandle, 2>> socketpair(int domain, int type, int protocol)
-{
-    if (domain != AF_LOCAL || type != SOCK_STREAM || protocol != 0)
-        return Error::from_string_literal("Unsupported argument value");
-
-    SOCKET socks[2] = {};
-    if (windows_socketpair(socks, true))
-        return Error::from_windows_error();
-
-    return Array<SocketHandle, 2> { SocketHandle::adopt(socks[0]), SocketHandle::adopt(socks[1]) };
 }
 
 // A security descriptor that admits only the user this process runs as, where the default would let every user on

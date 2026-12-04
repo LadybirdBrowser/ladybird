@@ -49,7 +49,6 @@ if (WIN32)
         MappedFileWindows.cpp
         ProcessWindows.cpp
         SocketWindows.cpp
-        SocketpairWindows.cpp
         SystemWindows.cpp
         TCPServerWindows.cpp
         UDPServerWindows.cpp
