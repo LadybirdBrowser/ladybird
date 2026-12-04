@@ -1,0 +1,52 @@
+kind: getter get kind 0, setter none, enumerable true
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+id: getter get id 0, setter none, enumerable true
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+label: getter get label 0, setter none, enumerable true
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+enabled: getter get enabled 0, setter set enabled 1, enumerable true
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+muted: getter get muted 0, setter none, enumerable true
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+readyState: getter get readyState 0, setter none, enumerable true
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+  getter with a wrong this: TypeError Not an object of type MediaStreamTrack
+enabled setter with a wrong this: TypeError Not an object of type MediaStreamTrack
+RTCRtpSender.track: getter get track 0, setter none
+  getter with a wrong this: TypeError Not an object of type RTCRtpSender
+  getter with a wrong this: TypeError Not an object of type RTCRtpSender
+  getter with a wrong this: TypeError Not an object of type RTCRtpSender
+RTCRtpReceiver.track: getter get track 0, setter none
+  getter with a wrong this: TypeError Not an object of type RTCRtpReceiver
+  getter with a wrong this: TypeError Not an object of type RTCRtpReceiver
+  getter with a wrong this: TypeError Not an object of type RTCRtpReceiver
+sender tracks: null null
+receiver tracks: true true true
+audio: kind audio, id string 36 true, label "", enabled true, muted false, readyState live
+video: kind video, id string 36 true, label "", enabled true, muted false, readyState live
+same id: true, distinct ids: true
+set enabled to false: false
+set enabled to 0: false
+set enabled to : false
+set enabled to true: true
+set enabled to no: true
+set enabled to null: false
+set enabled to undefined: false
+set enabled to [object Object]: true
+set kind: audio
+set readyState in strict mode: TypeError Cannot set property 'readyState' of [object MediaStreamTrack]
+clone: kind audio, id string 36 true, label "", enabled true, muted false, readyState live distinct true new id true
+stopped: kind video, id string 36 true, label "", enabled false, muted false, readyState ended
+enabled after stop: true
+after close: kind audio, id string 36 true, label "", enabled true, muted false, readyState ended

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const attempt = (label, steps) => {
+            try {
+                println(`${label}: ${steps()}`);
+            } catch (e) {
+                println(`${label}: ${e.name} ${e.message}`);
+            }
+        };
+        const describe = track => `kind ${track.kind}, id ${typeof track.id} ${track.id.length} ${/^[0-9a-f-]+$/.test(track.id)}, label ${JSON.stringify(track.label)}, enabled ${track.enabled}, muted ${track.muted}, readyState ${track.readyState}`;
+
+        for (const name of ["kind", "id", "label", "enabled", "muted", "readyState"]) {
+            const descriptor = Object.getOwnPropertyDescriptor(MediaStreamTrack.prototype, name);
+            println(`${name}: getter ${descriptor.get.name} ${descriptor.get.length}, setter ${descriptor.set ? `${descriptor.set.name} ${descriptor.set.length}` : "none"}, enumerable ${descriptor.enumerable}`);
+            for (const wrongThis of [{}, null, document.body])
+                attempt("  getter with a wrong this", () => descriptor.get.call(wrongThis));
+        }
+        attempt("enabled setter with a wrong this", () => Object.getOwnPropertyDescriptor(MediaStreamTrack.prototype, "enabled").set.call({}, false));
+        for (const [interfaceName, prototype] of [["RTCRtpSender", RTCRtpSender.prototype], ["RTCRtpReceiver", RTCRtpReceiver.prototype]]) {
+            const descriptor = Object.getOwnPropertyDescriptor(prototype, "track");
+            println(`${interfaceName}.track: getter ${descriptor.get.name} ${descriptor.get.length}, setter ${descriptor.set ? "yes" : "none"}`);
+            for (const wrongThis of [{}, null, new RTCPeerConnection()])
+                attempt("  getter with a wrong this", () => descriptor.get.call(wrongThis));
+        }
+
+        const connection = new RTCPeerConnection();
+        const audio = connection.addTransceiver("audio");
+        const video = connection.addTransceiver("video");
+        println(`sender tracks: ${audio.sender.track} ${video.sender.track}`);
+        const audioTrack = audio.receiver.track;
+        const videoTrack = video.receiver.track;
+        println(`receiver tracks: ${audioTrack instanceof MediaStreamTrack} ${audioTrack === audio.receiver.track} ${videoTrack === video.receiver.track}`);
+        println(`audio: ${describe(audioTrack)}`);
+        println(`video: ${describe(videoTrack)}`);
+        println(`same id: ${audioTrack.id === audioTrack.id}, distinct ids: ${audioTrack.id !== videoTrack.id}`);
+
+        for (const value of [false, 0, "", true, "no", null, undefined, {}]) {
+            attempt(`set enabled to ${String(value)}`, () => {
+                audioTrack.enabled = value;
+                return audioTrack.enabled;
+            });
+        }
+        attempt("set kind", () => {
+            audioTrack.kind = "video";
+            return audioTrack.kind;
+        });
+        attempt("set readyState in strict mode", () => {
+            "use strict";
+            audioTrack.readyState = "ended";
+            return audioTrack.readyState;
+        });
+
+        const clone = audioTrack.clone();
+        println(`clone: ${describe(clone)} distinct ${clone !== audioTrack} new id ${clone.id !== audioTrack.id}`);
+        videoTrack.enabled = false;
+        videoTrack.stop();
+        println(`stopped: ${describe(videoTrack)}`);
+        videoTrack.enabled = true;
+        println(`enabled after stop: ${videoTrack.enabled}`);
+
+        audio.sender.replaceTrack(clone);
+        connection.close();
+        println(`after close: ${describe(audioTrack)}`);
+    });
+</script>
