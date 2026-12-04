@@ -2,6 +2,6 @@ Harness status: OK
 
 Found 2 tests
 
-2 Fail
-Fail	setValidity() should normalize newlines with the customError flag set
-Fail	setValidity() should normalize newlines with another validity flag set
+2 Pass
+Pass	setValidity() should normalize newlines with the customError flag set
+Pass	setValidity() should normalize newlines with another validity flag set
