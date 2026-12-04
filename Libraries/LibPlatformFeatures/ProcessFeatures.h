@@ -30,6 +30,8 @@ public:
 
     static void initialize_for_current_process(ProcessFeatures);
     static ProcessFeatures const& the();
+    // Answers that a feature is not enabled if it is another process's, or if this process was given no features.
+    static bool is_enabled_in_current_process(Feature);
 
 private:
     FeatureProcess m_process;

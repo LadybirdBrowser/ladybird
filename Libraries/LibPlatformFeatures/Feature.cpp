@@ -65,6 +65,8 @@ StringView feature_id(Feature feature)
         return "d3d12_video.bundled_ffmpeg.vp9"sv;
     case Feature::D3D12VideoBundledFFmpegAV1:
         return "d3d12_video.bundled_ffmpeg.av1"sv;
+    case Feature::SystemFFmpegH265AlphaLayers:
+        return "system_ffmpeg.h265_alpha_layers"sv;
     }
     VERIFY_NOT_REACHED();
 }
@@ -110,6 +112,8 @@ FeatureProcess process_of(Feature feature)
     case Feature::D3D12VideoBundledFFmpegVP9:
     case Feature::D3D12VideoBundledFFmpegAV1:
         return FeatureProcess::VideoDecoderServer;
+    case Feature::SystemFFmpegH265AlphaLayers:
+        return FeatureProcess::MediaServer;
     }
     VERIFY_NOT_REACHED();
 }
@@ -160,6 +164,8 @@ Optional<Feature> dependency_of(Feature feature)
     case Feature::D3D12VideoBundledFFmpegVP9:
     case Feature::D3D12VideoBundledFFmpegAV1:
         return Feature::D3D12VideoBundledFFmpeg;
+    case Feature::SystemFFmpegH265AlphaLayers:
+        return {};
     }
     VERIFY_NOT_REACHED();
 }
@@ -171,6 +177,8 @@ StringView process_name(FeatureProcess process)
         return "ladybird-gpu"sv;
     case FeatureProcess::VideoDecoderServer:
         return "ladybird-video"sv;
+    case FeatureProcess::MediaServer:
+        return "ladybird-media"sv;
     }
     VERIFY_NOT_REACHED();
 }

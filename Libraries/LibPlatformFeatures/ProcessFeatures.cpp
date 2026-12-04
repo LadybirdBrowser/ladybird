@@ -63,4 +63,11 @@ ProcessFeatures const& ProcessFeatures::the()
     return s_current_process_features->value();
 }
 
+bool ProcessFeatures::is_enabled_in_current_process(Feature feature)
+{
+    if (!s_current_process_features->has_value() || process_of(feature) != the().m_process)
+        return false;
+    return the().is_enabled(feature);
+}
+
 }
