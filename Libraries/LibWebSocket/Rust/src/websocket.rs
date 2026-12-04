@@ -332,6 +332,13 @@ impl WebSocket {
         if self.state != InternalState::Closing {
             return;
         }
+        // https://datatracker.ietf.org/doc/html/rfc6455#section-7.1.1
+        // The client SHOULD wait for the server to close the connection but MAY close the connection at any time after
+        // sending and receiving a Close message
+        // NB: The closing handshake is complete once the server's Close frame has arrived, so the close is a clean one.
+        if self.last_close_code != CloseStatusCode::NoStatusReceived as u16 {
+            return self.connection_ended();
+        }
         self.fail_connection(
             CloseStatusCode::AbnormalClosure,
             Error::ServerClosedSocket,
