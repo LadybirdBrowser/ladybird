@@ -20,7 +20,7 @@ use crate::frame_inputs::FrameInputs;
 use crate::host::{ContextTimer, Host, PendingFrame};
 use crate::raster_host::{PaintingResources, RasterHost, SurfaceBlend, SurfaceSampling};
 use crate::remote_layers::ShowingLayer;
-use crate::surfaces::painting_surface::PaintingSurface;
+use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::PresentableSurface;
 use crate::window_server::{FrameSublayer, PlannedSublayer, WindowServer, sublayers_for_frame};
 use damage::{FrameDamage, PaintedFrame, StoreDamage};
@@ -1054,7 +1054,10 @@ impl ContextPresenting {
         let (surface, holds_earlier_frame) = match self.surface_drawn_by_parent.take() {
             Some(surface) if surface.size() == raster_size => (surface, true),
             _ => {
-                let Some(surface) = env.raster.create_surface(raster_size, None, false) else {
+                let Some(surface) = env
+                    .raster
+                    .create_surface(raster_size, None, false, PixelRange::Standard)
+                else {
                     // The parent draws nothing of the context into the tiles it rasters now. A new generation makes
                     // the next frame of the parent key those tiles again, and so paint the context again.
                     self.frame_generation += 1;
@@ -1218,16 +1221,18 @@ impl ContextPresenting {
         if let Some(painted_frame) = painted_frame_shown_by_window_server
             .filter(|painted_frame| painted_frame.layers.window_server_shows_every_layer())
         {
-            let composited = env
-                .raster
-                .create_surface(self.size_of_latest_rendered_frame, None, false)?;
+            let composited =
+                env.raster
+                    .create_surface(self.size_of_latest_rendered_frame, None, false, PixelRange::Standard)?;
             composite_layers_shown_by_window_server(&composited, painted_frame);
             return Some(composited);
         }
         let mut source = self.backing_stores.latest_rendered_surface()?;
         if let Some(painted_frame) = painted_frame_shown_by_window_server {
             let source_size = source.size();
-            let composited = env.raster.create_surface(source_size, Some(&source), false);
+            let composited = env
+                .raster
+                .create_surface(source_size, Some(&source), false, PixelRange::Standard);
             if let Some(composited) = composited {
                 let source_rect = rect_of_size(source_size);
                 env.raster.draw_surface(

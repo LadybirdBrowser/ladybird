@@ -510,6 +510,7 @@ pub struct WindowServerCompositing {
     /// composites inside the effects it can composite, so that a frame all of whose layers it shows needs no surface
     /// of its own. One that does not shows no layer of the frame, not even its canvases and videos.
     pub shows_tiles_of_painted_layers: bool,
+    pub shows_extended_range_tiles: bool,
     /// Whether it runs what it shows below a layer through a blur and color matrices, as a backdrop filter does.
     pub filters_what_is_below_layers: bool,
 }
@@ -1642,6 +1643,7 @@ impl LayerStack {
     ) -> WindowServerPresentationOfMedia {
         let window_server_compositing = WindowServerCompositing {
             shows_tiles_of_painted_layers: true,
+            shows_extended_range_tiles: true,
             filters_what_is_below_layers: true,
         };
         let world_of_frame = WorldTransformsWorkedOutAsRead::new(

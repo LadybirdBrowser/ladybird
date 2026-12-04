@@ -11,7 +11,7 @@
 use crate::backing_stores::{FfiNewStore, NewStore, Publication, SharedImageToPublish, StoreKind};
 use crate::cpp_object::{CppObject, FfiCppObject};
 use crate::host::WebContentClientId;
-use crate::surfaces::painting_surface::PaintingSurface;
+use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::PresentableSurface;
 use crate::webgl::host::{
     ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, PresentOutcome, VideoFrameCopy, WebGLHost,
@@ -219,10 +219,10 @@ pub struct FfiRasterHost {
     pub host: *mut c_void,
 
     /// A new surface with one reference that the caller takes over, or null where it could not be made. The surface is
-    /// made like the one given, or for the GPU the compositor renders with where none is given. The last argument also
-    /// inherits LCD text for pixel-aligned copies.
+    /// made like the one given, or for the GPU the compositor renders with where none is given. It can also inherit
+    /// LCD text for pixel-aligned copies.
     pub create_surface:
-        unsafe extern "C" fn(*mut c_void, IntSize, *const PaintingSurface, bool) -> *const PaintingSurface,
+        unsafe extern "C" fn(*mut c_void, IntSize, *const PaintingSurface, bool, PixelRange) -> *const PaintingSurface,
     pub surface_save: unsafe extern "C" fn(*const PaintingSurface) -> i32,
     pub surface_restore_to_count: unsafe extern "C" fn(*const PaintingSurface, i32),
     pub surface_translate: unsafe extern "C" fn(*const PaintingSurface, f32, f32),
@@ -260,7 +260,9 @@ pub struct FfiRasterHost {
     /// A new surface of the size, made like the one given, with one reference that the caller takes over, or null
     /// where none could be made.
     pub create_presentable_surface:
-        unsafe extern "C" fn(*mut c_void, IntSize, *const PaintingSurface) -> *const PresentableSurface,
+        unsafe extern "C" fn(*mut c_void, IntSize, *const PaintingSurface, PixelRange) -> *const PresentableSurface,
+
+    pub set_iosurface_content_headroom: unsafe extern "C" fn(*mut c_void, f32),
 
     pub live_content: unsafe extern "C" fn(
         *mut c_void,
@@ -493,11 +495,18 @@ impl RasterHost {
         size: IntSize,
         like: Option<&Rc<PaintingSurface>>,
         inherits_lcd_text: bool,
+        pixel_range: PixelRange,
     ) -> Option<Rc<PaintingSurface>> {
         let like = like.map_or(std::ptr::null(), Rc::as_ptr);
         // SAFETY: The host outlives this, and hands over a new surface or null.
         unsafe {
-            PaintingSurface::adopted_from_ffi((self.0.create_surface)(self.host(), size, like, inherits_lcd_text))
+            PaintingSurface::adopted_from_ffi((self.0.create_surface)(
+                self.host(),
+                size,
+                like,
+                inherits_lcd_text,
+                pixel_range,
+            ))
         }
     }
 
@@ -631,6 +640,7 @@ impl RasterHost {
         &self,
         size: IntSize,
         like: &Rc<PaintingSurface>,
+        pixel_range: PixelRange,
     ) -> Option<Rc<PresentableSurface>> {
         // SAFETY: The host outlives this, and hands over a new surface or null.
         unsafe {
@@ -638,8 +648,19 @@ impl RasterHost {
                 self.host(),
                 size,
                 Rc::as_ptr(like),
+                pixel_range,
             ))
         }
+    }
+
+    pub fn set_surface_content_headroom(&self, surface: &PresentableSurface, headroom: f32) {
+        #[cfg(target_os = "macos")]
+        if let Some(io_surface) = surface.io_surface() {
+            // SAFETY: The presentable surface keeps the IOSurface alive.
+            unsafe { (self.0.set_iosurface_content_headroom)(io_surface, headroom) };
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (surface, headroom);
     }
 
     pub fn live_content(&self, context_id: CompositorContextId, canvas_ids: &[u64]) -> LiveContent {

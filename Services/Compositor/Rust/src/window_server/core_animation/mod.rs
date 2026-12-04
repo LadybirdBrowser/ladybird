@@ -68,6 +68,7 @@ impl WindowServer for CoreAnimationWindowServer {
     fn compositing(&self) -> WindowServerCompositing {
         WindowServerCompositing {
             shows_tiles_of_painted_layers: true,
+            shows_extended_range_tiles: true,
             filters_what_is_below_layers: quartz_core::backdrop_filters_are_available(),
         }
     }

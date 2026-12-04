@@ -228,6 +228,7 @@ impl WindowServer for DirectCompositionWindowServer {
         WindowServerCompositing {
             shows_tiles_of_painted_layers: self.shared.device_showing_composition_textures.is_some(),
             // DirectComposition has no backdrop filters, so those effects stay with the compositor.
+            shows_extended_range_tiles: false,
             filters_what_is_below_layers: false,
         }
     }

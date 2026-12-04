@@ -45,6 +45,7 @@ struct PaintingSurface::Impl {
     RefPtr<Bitmap> bitmap;
     bool wraps_shared_image { false };
     Function<void(PaintingSurface&)> on_flush {};
+    PixelRange pixel_range { PixelRange::Standard };
 };
 
 void PaintingSurface::destroy_impl(void* impl)
@@ -58,7 +59,8 @@ void PaintingSurface::destroy_impl(void* impl)
 NonnullRefPtr<PaintingSurface> PaintingSurface::adopt_impl(IntSize size, NonnullOwnPtr<Impl> impl)
 {
     auto const* gpu_backend_context = impl->context.ptr();
-    return adopt_ref(const_cast<PaintingSurface&>(*Compositor::RustFFI::compositor_painting_surface_create(size, gpu_backend_context, impl.leak_ptr(), destroy_impl)));
+    auto pixel_range = static_cast<Compositor::RustFFI::PixelRange>(impl->pixel_range);
+    return adopt_ref(const_cast<PaintingSurface&>(*Compositor::RustFFI::compositor_painting_surface_create(size, gpu_backend_context, pixel_range, impl.leak_ptr(), destroy_impl)));
 }
 
 PaintingSurface::Impl& PaintingSurface::impl() const
@@ -204,9 +206,9 @@ NonnullRefPtr<PaintingSurface> PaintingSurface::create_with_size(IntSize size, B
     return MUST(try_create_with_size(size, color_type, alpha_type, move(context), color_space, text_antialiasing));
 }
 
-ErrorOr<NonnullRefPtr<PaintingSurface>> PaintingSurface::try_create_with_size(IntSize size, BitmapFormat color_type, AlphaType alpha_type, RefPtr<SkiaBackendContext> context, ColorSpace const& color_space, TextAntialiasing text_antialiasing)
+ErrorOr<NonnullRefPtr<PaintingSurface>> PaintingSurface::try_create_with_size(IntSize size, BitmapFormat color_type, AlphaType alpha_type, RefPtr<SkiaBackendContext> context, ColorSpace const& color_space, TextAntialiasing text_antialiasing, PixelRange pixel_range)
 {
-    auto sk_color_type = to_skia_color_type(color_type);
+    auto sk_color_type = pixel_range == PixelRange::Extended ? kRGBA_F16_SkColorType : to_skia_color_type(color_type);
     auto sk_alpha_type = to_skia_alpha_type(color_type, alpha_type);
     auto image_info = SkImageInfo::Make(size.width(), size.height(), sk_color_type, sk_alpha_type, skia_color_space_of_pixels(color_space));
 
@@ -215,8 +217,16 @@ ErrorOr<NonnullRefPtr<PaintingSurface>> PaintingSurface::try_create_with_size(In
         //     rasterizing coverage masks on the CPU and uploading them as textures.
         auto properties = Compositor::skia_text_surface_properties(SkSurfaceProps::kDynamicMSAA_Flag, text_antialiasing == TextAntialiasing::LCD);
         auto surface = SkSurfaces::RenderTarget(context->sk_context(), skgpu::Budgeted::kNo, image_info, 0, &properties);
-        if (surface)
-            return adopt_impl(size, make<Impl>(context, surface, nullptr));
+        if (surface) {
+            auto impl = make<Impl>(context, surface, nullptr);
+            impl->pixel_range = pixel_range;
+            return adopt_impl(size, move(impl));
+        }
+    }
+
+    if (pixel_range == PixelRange::Extended)
+        return Error::from_string_literal("An extended-range painting surface requires GPU storage");
+    if (context) {
         dbgln("Unable to create GPU surface for size {}x{}, falling back to CPU", size.width(), size.height());
         context = nullptr;
     }
@@ -241,19 +251,32 @@ NonnullRefPtr<PaintingSurface> PaintingSurface::wrap_bitmap(Bitmap& bitmap, Text
 }
 
 #ifdef AK_OS_MACOS
-NonnullRefPtr<PaintingSurface> PaintingSurface::create_from_shared_image_buffer(SharedImageBuffer& shared_image_buffer, NonnullRefPtr<SkiaBackendContext> context, Origin origin)
+ErrorOr<NonnullRefPtr<PaintingSurface>> PaintingSurface::create_from_shared_image_buffer(SharedImageBuffer& shared_image_buffer, NonnullRefPtr<SkiaBackendContext> context, Origin origin)
 {
     auto const& iosurface_handle = shared_image_buffer.iosurface_handle();
-    auto metal_texture = context->metal_context().create_texture_from_iosurface(iosurface_handle, MetalTextureFormat::BGRA8, 0);
+    bool extended_range = shared_image_buffer.pixel_range() == PixelRange::Extended;
+    auto texture_format = extended_range ? MetalTextureFormat::RGBA16Float : MetalTextureFormat::BGRA8;
+    auto metal_texture = context->metal_context().create_texture_from_iosurface(iosurface_handle, texture_format, 0);
+    if (!metal_texture)
+        return Error::from_string_literal("Unable to create a Metal texture from an IOSurface");
     IntSize const size { metal_texture->width(), metal_texture->height() };
-    auto image_info = SkImageInfo::Make(size.width(), size.height(), kBGRA_8888_SkColorType, kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
+    auto color_type = extended_range ? kRGBA_F16_SkColorType : kBGRA_8888_SkColorType;
     GrMtlTextureInfo mtl_info;
     mtl_info.fTexture = sk_ret_cfp(metal_texture->texture());
     auto backend_render_target = GrBackendRenderTargets::MakeMtl(metal_texture->width(), metal_texture->height(), mtl_info);
-    auto surface = SkSurfaces::WrapBackendRenderTarget(context->sk_context(), backend_render_target, origin_to_sk_origin(origin), kBGRA_8888_SkColorType, SkColorSpace::MakeSRGB(), nullptr);
-    return adopt_impl(size, make<Impl>(context, surface, nullptr, true));
+    auto surface = SkSurfaces::WrapBackendRenderTarget(context->sk_context(), backend_render_target, origin_to_sk_origin(origin), color_type, SkColorSpace::MakeSRGB(), nullptr);
+    if (!surface)
+        return Error::from_string_literal("Unable to use an IOSurface as a Skia render target");
+    auto impl = make<Impl>(context, surface, nullptr, true);
+    impl->pixel_range = shared_image_buffer.pixel_range();
+    return adopt_impl(size, move(impl));
 }
 #endif
+
+PixelRange PaintingSurface::pixel_range() const
+{
+    return impl().pixel_range;
+}
 
 void PaintingSurface::read_into_bitmap(Bitmap& bitmap, IntPoint source_position, ColorSpace const& color_space) const
 {

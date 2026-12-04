@@ -1928,6 +1928,7 @@ mod tests {
         let window_server = WhatWindowServerShowsOfFrame {
             compositing: WindowServerCompositing {
                 shows_tiles_of_painted_layers: true,
+                shows_extended_range_tiles: false,
                 filters_what_is_below_layers: true,
             },
             can_show_media_of_layer: &|_| true,
@@ -1969,6 +1970,7 @@ mod tests {
         stack.running_animations_can_show_within(|_| true, &composite_offsets, VIEWPORT);
         let window_server_compositing = WindowServerCompositing {
             shows_tiles_of_painted_layers: true,
+            shows_extended_range_tiles: false,
             filters_what_is_below_layers: true,
         };
         for window_server_composites_effects in [true, false] {
