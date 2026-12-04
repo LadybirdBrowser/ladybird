@@ -679,7 +679,7 @@ void ConnectionFromClient::populate_navigation(Web::PageId page_id, Web::HTML::N
 
 void ConnectionFromClient::stop_loading(Web::PageId page_id)
 {
-    if (auto page = this->page(page_id); page.has_value())
+    if (auto page = this->page(page_id); page.has_value() && page->page().has_local_traversable())
         page->page().local_traversable()->stop_loading();
 }
 
