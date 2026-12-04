@@ -3,12 +3,12 @@
 
 [Exposed=Window, RustBindings]
 interface RTCRtpTransceiver {
-    readonly attribute DOMString? mid;
-    [SameObject] readonly attribute RTCRtpSender sender;
-    [SameObject] readonly attribute RTCRtpReceiver receiver;
-    attribute RTCRtpTransceiverDirection direction;
-    readonly attribute RTCRtpTransceiverDirection? currentDirection;
-    [ImplementedAs=stop_method] undefined stop();
+    [ImplementedIn=Rust] readonly attribute DOMString? mid;
+    [SameObject, ImplementedIn=Rust] readonly attribute RTCRtpSender sender;
+    [SameObject, ImplementedIn=Rust] readonly attribute RTCRtpReceiver receiver;
+    [ImplementedIn=Rust] attribute RTCRtpTransceiverDirection direction;
+    [ImplementedIn=Rust] readonly attribute RTCRtpTransceiverDirection? currentDirection;
+    [ImplementedIn=Rust] undefined stop();
     undefined setCodecPreferences(sequence<RTCRtpCodec> codecs);
 };
 
