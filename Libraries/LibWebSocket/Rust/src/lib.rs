@@ -19,5 +19,6 @@ mod websocket;
 mod tests;
 
 pub use connection_info::ConnectionInfo;
+pub use handshake::is_handshake_header;
 pub use message::Message;
 pub use websocket::{CLOSING_HANDSHAKE_TIMEOUT, CloseStatusCode, Error, Event, RandomSource, ReadyState, WebSocket};
