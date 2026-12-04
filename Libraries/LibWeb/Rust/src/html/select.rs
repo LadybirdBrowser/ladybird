@@ -192,14 +192,16 @@ fn placeholder_label_option(main_thread: &MainThread<'_>, select: NodeRef) -> Op
         return None;
     }
     // and if the value of the first option element in the select element's list of options (if any) is the empty
-    // string, and that option element's parent node is the select element (and not an optgroup element), then that
-    // option is the select element's placeholder label option.
+    // string, and that option element does not have an ancestor optgroup in between itself and the select element,
+    // then that option is the select element's placeholder label option.
     let mut first_option = None;
     for_each_option(select, |option| {
         first_option = Some(option);
         false
     });
-    first_option.filter(|option| option::value(main_thread, *option).is_empty() && option.parent() == Some(select))
+    first_option.filter(|option| {
+        option::value(main_thread, *option).is_empty() && !has_optgroup_ancestor_below(*option, select)
+    })
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element%3Asuffering-from-being-missing
