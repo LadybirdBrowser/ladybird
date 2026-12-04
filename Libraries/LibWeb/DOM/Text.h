@@ -25,7 +25,6 @@ class WEB_API Text
 
 public:
     [[nodiscard]] static GC::Ref<Text> create(Document&, Utf16String data);
-    [[nodiscard]] static GC::Ref<Text> create_for_constructor(JS::Object&, Utf16String data);
 
     // ^Node
     virtual Utf16FlyString node_name() const override { return "#text"_utf16_fly_string; }

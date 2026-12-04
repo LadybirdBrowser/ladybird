@@ -17,10 +17,10 @@ use super::css_rule::RuleText;
 use super::css_unit_value::CSSUnitValue;
 use super::highlight_registry::HighlightRegistry;
 use crate::bindings::interface::{Ref, cell_from_abi};
+use crate::bindings::services::web_css_realm_document;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 unsafe extern "C" {
-    fn web_css_realm_document(realm: *mut c_void) -> *mut c_void;
     fn web_css_namespace_highlight_registry(document: *mut c_void) -> *mut c_void;
     fn web_css_namespace_is_registered(document: *mut c_void, name: usize) -> bool;
     fn web_css_namespace_parse_initial_value_descriptor(document: *mut c_void, value: usize) -> *const c_void;

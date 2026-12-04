@@ -76,6 +76,19 @@ unsafe extern "C" {
     /// finds or creates it.
     pub(crate) fn web_bindings_wrap_wrappable(realm: *mut c_void, wrappable: *mut c_void) -> *mut c_void;
 
+    /// The associated Document of the Window that is the global object of the realm, as the start of its cell.
+    pub(crate) fn web_css_realm_document(realm: *mut c_void) -> *mut c_void;
+
+    /// The wrapper in the wrapper world of the realm of the new Bindings::GCAllocatedWrappable of a constructor whose
+    /// steps are Rust, with the prototype as its [[Prototype]], as the C++ bindings of a constructor create it. The
+    /// interface name is the Web::Bindings::InterfaceName of the interface.
+    pub(crate) fn web_bindings_wrap_constructed_object(
+        realm: *mut c_void,
+        wrappable: *mut c_void,
+        prototype: *mut c_void,
+        interface_name: u16,
+    ) -> *mut c_void;
+
     /// Whether a "require-trusted-types-for" Content Security Policy directive was ever made in this process.
     pub(crate) fn web_bindings_a_require_trusted_types_for_directive_was_made() -> bool;
 

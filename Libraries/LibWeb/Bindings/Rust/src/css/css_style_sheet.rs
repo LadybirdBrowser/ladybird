@@ -24,10 +24,10 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_from_abi};
 use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
+use crate::bindings::services::web_css_realm_document;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 unsafe extern "C" {
-    fn web_css_realm_document(realm: *mut c_void) -> *mut c_void;
     fn web_css_style_sheet_construct(
         document: *mut c_void,
         has_base_url: bool,
