@@ -48,7 +48,17 @@ DecoderErrorOr<NonnullOwnPtr<FFmpegVideoDecoder>> FFmpegVideoDecoder::try_create
     if (!codec_context)
         return DecoderError::format(DecoderErrorCategory::Memory, "Failed to allocate FFmpeg codec context for codec {}", codec_id);
 
-    TRY(set_codec_initialization_data(functions, *codec_context, codec_id, codec_initialization_data));
+    Optional<Codecs::H265::BaseLayerRestriction> base_layer_restriction;
+    if (codec_id == CodecID::H265 && !PlatformFeatures::ProcessFeatures::is_enabled_in_current_process(PlatformFeatures::Feature::SystemFFmpegH265AlphaLayers))
+        base_layer_restriction = Codecs::H265::BaseLayerRestriction {};
+
+    auto configuration_for_ffmpeg = codec_initialization_data;
+    Optional<ByteBuffer> restricted_configuration;
+    if (base_layer_restriction.has_value())
+        restricted_configuration = DECODER_TRY_ALLOC(base_layer_restriction.value().restricted_configuration(codec_initialization_data));
+    if (restricted_configuration.has_value())
+        configuration_for_ffmpeg = restricted_configuration.value().bytes();
+    TRY(set_codec_initialization_data(functions, *codec_context, codec_id, configuration_for_ffmpeg));
     VERIFY(functions.av_opt_set_int(codec_context, "threads", min(Core::System::hardware_concurrency(), 4u), 0) == 0);
     // Frame threading and dav1d's frame delay hold decoded frames back until more coded data arrives.
     VERIFY(functions.av_opt_set_int(codec_context, "thread_type", FF_THREAD_SLICE, 0) == 0);
@@ -73,7 +83,7 @@ DecoderErrorOr<NonnullOwnPtr<FFmpegVideoDecoder>> FFmpegVideoDecoder::try_create
         return DecoderError::format(DecoderErrorCategory::Memory, "Failed to create a video frame pool: {}", frame_pool_result.release_error());
 
     memory_guard.disarm();
-    return DECODER_TRY_ALLOC(try_make<FFmpegVideoDecoder>(functions, codec_id, codec_initialization_data, codec_context, packet, frame, frame_pool_result.release_value()));
+    return DECODER_TRY_ALLOC(try_make<FFmpegVideoDecoder>(functions, codec_id, codec_initialization_data, codec_context, packet, frame, frame_pool_result.release_value(), move(base_layer_restriction)));
 }
 
 Optional<DecoderCapabilities> FFmpegVideoDecoder::capabilities(ParsedCodec const& codec)
@@ -86,16 +96,17 @@ DecoderErrorOr<NonnullOwnPtr<FFmpegVideoDecoder>> FFmpegVideoDecoder::try_create
     return try_create(FFmpegFunctions::bundled(), codec_id, codec_initialization_data);
 }
 
-FFmpegVideoDecoder::FFmpegVideoDecoder(FFmpegFunctions const& functions, CodecID codec_id, ReadonlyBytes codec_initialization_data, AVCodecContext* codec_context, AVPacket* packet, AVFrame* frame, NonnullRefPtr<VideoFramePool> frame_pool)
+FFmpegVideoDecoder::FFmpegVideoDecoder(FFmpegFunctions const& functions, CodecID codec_id, ReadonlyBytes codec_initialization_data, AVCodecContext* codec_context, AVPacket* packet, AVFrame* frame, NonnullRefPtr<VideoFramePool> frame_pool, Optional<Codecs::H265::BaseLayerRestriction> base_layer_restriction)
     : m_functions(functions)
     , m_name(ffmpeg_decoder_name(functions, "Software"sv, codec_id))
+    , m_base_layer_restriction(move(base_layer_restriction))
+    , m_decodes_alpha_layers(codec_id == CodecID::H265 && !m_base_layer_restriction.has_value())
     , m_codec_context(codec_context)
     , m_packet(packet)
     , m_frame(frame)
     , m_frame_pool(move(frame_pool))
     , m_frames_awaiting_output(codec_id, codec_initialization_data)
 {
-    m_decodes_alpha_layers = codec_id == CodecID::H265 && PlatformFeatures::ProcessFeatures::is_enabled_in_current_process(PlatformFeatures::Feature::SystemFFmpegH265AlphaLayers);
 }
 
 FFmpegVideoDecoder::~FFmpegVideoDecoder()
@@ -109,6 +120,10 @@ FFmpegVideoDecoder::~FFmpegVideoDecoder()
 DecoderErrorOr<void> FFmpegVideoDecoder::receive_coded_data(CodedFrame const& coded_frame, DecodeIntent intent)
 {
     auto key = TRY(m_frames_awaiting_output.add(coded_frame, intent));
+    if (m_base_layer_restriction.has_value()) {
+        if (auto restricted_frame = DECODER_TRY_ALLOC(m_base_layer_restriction.value().restricted_frame(coded_frame)); restricted_frame.has_value())
+            return send_coded_frame(m_functions, *m_codec_context, *m_packet, restricted_frame.value(), key);
+    }
     return send_coded_frame(m_functions, *m_codec_context, *m_packet, coded_frame, key);
 }
 

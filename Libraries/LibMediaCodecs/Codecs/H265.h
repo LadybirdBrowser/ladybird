@@ -15,6 +15,7 @@
 #include <AK/Span.h>
 #include <AK/Vector.h>
 #include <LibGfx/Color.h>
+#include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/Color/ColorMetadata.h>
 #include <LibMediaCodecs/Export.h>
 
@@ -168,6 +169,21 @@ public:
     // The HDR metadata a base layer NAL unit carries, if any. The scene peak applies to the picture the NAL unit is part
     // of, and the rest to its coded video sequence.
     static MEDIACODECS_API ColorMetadata high_dynamic_range_metadata_of_nal_unit(ReadonlyBytes nal_unit);
+    static MEDIACODECS_API bool video_parameter_set_declares_enhancement_layers(ReadonlyBytes nal_unit);
+    // Makes a video parameter set declare the base layer alone. Only vps_max_layers_minus1 changes.
+    static MEDIACODECS_API void restrict_video_parameter_set_to_base_layer(Bytes nal_unit);
+
+    class MEDIACODECS_API BaseLayerRestriction {
+    public:
+        // Empty if no video parameter set needs restricting.
+        ErrorOr<Optional<ByteBuffer>> restricted_configuration(ReadonlyBytes configuration_record);
+        // Empty if no video parameter set in the frame's data or the configuration it brings needs restricting.
+        ErrorOr<Optional<CodedFrame>> restricted_frame(CodedFrame const&);
+
+    private:
+        u8 m_nal_unit_length_size { 4 };
+    };
+
     static MEDIACODECS_API Optional<Gfx::AlphaType> alpha_type_of_nal_unit(ReadonlyBytes nal_unit);
 
     // Parse the fields needed for parameter-set tracking and output reordering from a complete NAL unit,
