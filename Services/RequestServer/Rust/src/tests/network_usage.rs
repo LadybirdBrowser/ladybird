@@ -4,14 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::Base64Alphabet;
-use libcrypto_rust::{ShaHashKind, sha_digest};
 use libhttp_rust::cache::CacheMode;
 use libipc_rust::wire::ByteString;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use super::harness::{TestHttpServer, TestService, default_options, run_test, start_request, wire_url};
+use super::harness::{
+    TestHttpServer, TestService, default_options, run_test, start_request, websocket_accept_for_key, wire_url,
+};
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
     RequestServer_SiteBinding, Requests_NetworkUsage, request_client, request_server, request_server_control,
@@ -80,13 +80,7 @@ async fn start_websocket_server(greeting: &'static str) -> (String, tokio::task:
                         name.eq_ignore_ascii_case("Sec-WebSocket-Key").then(|| value.trim())
                     })
                     .expect("the opening handshake of a WebSocket has a key");
-                let digest = sha_digest(
-                    ShaHashKind::Sha1,
-                    format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
-                )
-                .expect("SHA-1 digests any input");
-                let accept = ak::encode_base64(&digest, Base64Alphabet::Base64, false);
-                let accept = String::from_utf16_lossy(&accept.to_utf16());
+                let accept = websocket_accept_for_key(key);
 
                 let mut response = format!(
                     "HTTP/1.1 101 Switching Protocols\r\n\

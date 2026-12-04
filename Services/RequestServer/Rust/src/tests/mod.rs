@@ -9,7 +9,9 @@
 // NB: Not every test needs all of what the harness has.
 #[allow(dead_code)]
 mod harness;
+mod tls_server;
 
+mod certificate_exceptions;
 mod content_coding_retry;
 mod network_usage;
 mod proxy_host_resolution;
