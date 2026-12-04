@@ -502,12 +502,10 @@ TEST_CASE(the_window_of_a_fetched_document_takes_the_navigations_reserved_enviro
     auto reserved_environment_id = params->reserved_environment->id;
 
     auto loader = WebView::NavigationLoader::create(population_request(traversable, "http://a.test/"sv));
-    results[0].response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string };
     loader->did_finish_navigation_params_creation(move(results[0]), {});
-    auto const* navigation_params = loader->document_navigation_params();
-    VERIFY(navigation_params);
-    auto [document, initialization] = traversable.create_and_initialize_a_document(*navigation_params, { 1, 2 });
-    loader->set_document(*document, move(initialization));
+    auto const& navigation_params = loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No).navigation_params;
+    auto [document, initialization] = traversable.create_and_initialize_a_document(navigation_params, { 1, 2 });
+    loader->did_place_document(*document, move(initialization));
 
     EXPECT(document->relevant_global_object().relevant_settings_object().id() == reserved_environment_id);
     auto population = loader->take_population();
@@ -546,12 +544,10 @@ TEST_CASE(the_pdf_viewer_uses_its_own_document_params_and_keeps_the_pdf_response
     auto fetched_request_referrer = fetched.request->referrer();
 
     auto loader = WebView::NavigationLoader::create(request);
-    results[0].response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::PDF, "application/pdf"_string };
     loader->did_finish_navigation_params_creation(move(results[0]), {});
-    auto const* navigation_params = loader->document_navigation_params();
-    VERIFY(navigation_params);
-    auto [document, initialization] = traversable.create_and_initialize_a_document(*navigation_params, { 1, 2 });
-    loader->set_document(*document, move(initialization));
+    auto const& navigation_params = loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::PDF, "application/pdf"_string }, WebView::NavigationLoader::IsNavigationFailure::No).navigation_params;
+    auto [document, initialization] = traversable.create_and_initialize_a_document(navigation_params, { 1, 2 });
+    loader->did_place_document(*document, move(initialization));
 
     EXPECT(document->origin().is_opaque());
     EXPECT(document->active_sandboxing_flag_set() == Web::HTML::SandboxingFlagSet {});
@@ -805,12 +801,10 @@ TEST_CASE(a_srcdoc_documents_window_id_is_given_without_a_reserved_environment)
     spin_until([&] { return results.size() == 1; });
 
     auto loader = WebView::NavigationLoader::create(request);
-    results[0].response_handling = Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string };
     loader->did_finish_navigation_params_creation(move(results[0]), {});
-    auto const* navigation_params = loader->document_navigation_params();
-    VERIFY(navigation_params);
-    auto [document, initialization] = frame.create_and_initialize_a_document(*navigation_params, { 1, 2 });
-    loader->set_document(*document, move(initialization));
+    auto const& navigation_params = loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No).navigation_params;
+    auto [document, initialization] = frame.create_and_initialize_a_document(navigation_params, { 1, 2 });
+    loader->did_place_document(*document, move(initialization));
 
     auto population = loader->take_population();
     VERIFY(population.document.has_value());
@@ -905,10 +899,10 @@ ResponseCheck check_the_response(WebView::CanonicalNavigable const& navigable, S
     loader->did_finish_navigation_params_creation(move(population_result), {});
 
     ResponseCheck check;
-    loader->check_whether_the_response_creates_its_document(navigable, [&](auto const&, Utf16FlyString const& directive, URL::URL const&) {
+    auto blocked = loader->check_whether_the_response_creates_its_document(navigable, [&](auto const&, Utf16FlyString const& directive, URL::URL const&) {
         check.violated_directives.append(directive);
     });
-    check.creates_document = !loader->response_creates_navigation_error_document();
+    check.creates_document = !blocked.has_value();
     return check;
 }
 

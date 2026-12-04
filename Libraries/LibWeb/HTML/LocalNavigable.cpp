@@ -487,13 +487,12 @@ void LocalNavigable::set_current_session_history_entry(RefPtr<SessionHistoryEntr
     m_current_session_history_entry = move(entry);
 }
 
-// AD-HOC: The UI process ran steps 1-4 of attempting to populate the history entry's document. Continue at the
-//         algorithm's queued-global-task boundary instead of restarting the algorithm in this process.
+// The Hub selected this host after the displayed window ran the response task.
 void LocalNavigable::continue_navigation_at_population(NavigationPopulation population)
 {
     auto navigation_id = population.navigation_id.value();
     if (!active_document() || !active_window()) {
-        page().client().navigation_population_failed(population.navigable_id, navigation_id);
+        page().client().navigation_population_failed(population.navigable_id, navigation_id, ResponseBodyAdopted::No);
         return;
     }
     auto navigable = GC::Ref { *this };
@@ -505,14 +504,16 @@ void LocalNavigable::continue_navigation_at_population(NavigationPopulation popu
     // AD-HOC: A navigation this process started after the UI process sent this request supersedes it, and the UI
     //         process ends this one once it hears of that one. Until then the newer navigation stays parked here, or
     //         queued if it is to a javascript: URL, and must stay the ongoing navigation: otherwise its unload check
-    //         would find itself superseded, leaving no navigation to go on. The task below finds this navigation
-    //         superseded, as it does one superseded after this point.
+    //         would find itself superseded, leaving no navigation to go on.
     auto ongoing_navigation = navigable->ongoing_navigation();
     auto const* ongoing_navigation_id = ongoing_navigation.get_pointer<Utf16String>();
     auto is_superseded_by_newer_navigation = ongoing_navigation_id && *ongoing_navigation_id != navigation_id
         && (navigable->has_navigation_parked_for_population(*ongoing_navigation_id) || navigable->m_queued_javascript_url_navigations.contains_slow(*ongoing_navigation_id));
-    if (!is_superseded_by_newer_navigation)
-        navigable->set_ongoing_navigation(navigation_id);
+    if (is_superseded_by_newer_navigation) {
+        page().client().navigation_population_failed(id(), navigation_id, ResponseBodyAdopted::No);
+        return;
+    }
+    navigable->set_ongoing_navigation(navigation_id);
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
     // 15. If navigable's parent is non-null, then set navigable's is delaying load events to true.
@@ -528,10 +529,11 @@ void LocalNavigable::continue_navigation_at_population(NavigationPopulation popu
     auto completion_steps = GC::create_function(navigable->heap(), GC::captures(navigable, history_entry, population.history_handling, navigation_id, population.user_involvement), [](auto& navigable, auto& history_entry, auto& history_handling, auto& navigation_id, auto& user_involvement, GC::Ptr<PopulateSessionHistoryEntryDocumentOutput> output) {
         // AD-HOC: This check is not in the spec but we should not continue navigation if ongoing navigation id has changed.
         if (navigable->ongoing_navigation() != navigation_id) {
+            auto response_body_adopted = output && output->document_to_create ? ResponseBodyAdopted::Yes : ResponseBodyAdopted::No;
             if (output && output->document_to_create)
                 output->document_to_create->discard();
             navigable->stop_delaying_load_events_for_navigation(navigation_id);
-            navigable->page().client().navigation_population_failed(navigable->id(), navigation_id);
+            navigable->page().client().navigation_population_failed(navigable->id(), navigation_id, response_body_adopted);
             return;
         }
 
@@ -551,7 +553,7 @@ void LocalNavigable::continue_navigation_at_population(NavigationPopulation popu
             navigable->set_ongoing_navigation({});
             navigable->set_delaying_load_events(false);
         }
-        page().client().navigation_population_failed(id(), navigation_id);
+        page().client().navigation_population_failed(id(), navigation_id, ResponseBodyAdopted::Yes);
     }
 }
 
@@ -1873,8 +1875,6 @@ ErrorOr<void> LocalNavigable::queue_navigation_and_traversal_task_for_session_hi
             output->document_to_create = DocumentToCreate::create(*params, GC::create_function(self.heap(), GC::captures(error.failed_url, error.message), [](auto& url, auto& message, NavigationParams const& params) -> GC::Ref<DOM::Document> {
                 return create_navigation_error_document(params, url, message);
             }));
-            if (error.report_navigation_failed && WebDriver::BiDi::is_active())
-                WebDriver::BiDi::navigation_event(self, "browsingContext.navigationFailed"sv, navigation_id, error.failed_url);
         } else if (pdf_response) {
             output->document_to_create = load_pdf_viewer(*params, *pdf_response);
         } else if (document_type.has_value()) {
@@ -1942,7 +1942,7 @@ void LocalNavigable::navigate_to_a_javascript_url_from_ui_process(URL::URL const
 {
     auto window = active_window();
     if (has_been_destroyed() || !window) {
-        page().client().navigation_population_failed(id(), navigation_id);
+        page().client().navigation_population_failed(id(), navigation_id, ResponseBodyAdopted::No);
         return;
     }
 
@@ -2626,7 +2626,7 @@ void LocalNavigable::navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastru
     //         load-event delay and tell the UI that the admitted navigation produced no document.
     auto finish_loading_without_navigation = [&] {
         stop_delaying_load_events_for_navigation(navigation_id);
-        active_browsing_context()->page().client().navigation_population_failed(id(), navigation_id);
+        active_browsing_context()->page().client().navigation_population_failed(id(), navigation_id, ResponseBodyAdopted::No);
     };
 
     // 1. Assert: historyHandling is "replace".
@@ -2870,7 +2870,7 @@ void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable> navigable, His
         if (pending_document)
             pending_document->discard();
         navigable->set_delaying_load_events(false);
-        navigable->page().client().navigation_population_failed(navigable->id(), navigation_id);
+        navigable->page().client().navigation_population_failed(navigable->id(), navigation_id, pending_document ? ResponseBodyAdopted::Yes : ResponseBodyAdopted::No);
         return;
     }
 

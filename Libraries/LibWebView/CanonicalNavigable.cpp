@@ -1158,40 +1158,28 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host_i
     return page;
 }
 
-ErrorOr<CanonicalNavigable::PageToPopulateDocument> CanonicalNavigable::obtain_page_to_populate_document(CanonicalSessionHistoryEntry& entry, NavigationLoader& loader, WebContentPage& population_page)
+ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(CanonicalDocumentState& state, NavigationLoader::DocumentToPlace const& to_place, WebContentPage& population_page)
 {
-    auto const* navigation_params = loader.document_navigation_params();
-    if (!navigation_params)
-        return PageToPopulateDocument { population_page, nullptr };
-
-    NonnullRefPtr document_state = entry.document_state;
+    NonnullRefPtr document_state = state;
     auto document_id = Application::the().allocate_ui_process_cross_process_id();
-    auto const* fetched_params = loader.result().navigation_params.get_pointer<NavigationParams>();
-    bool is_navigation_error = loader.response_creates_navigation_error_document();
-    bool is_pdf_viewer = loader.response_uses_the_pdf_viewer();
-
-    // A file-backed PDF is placed with local file content, even though its viewer has a new opaque origin.
-    auto const& resource_origin = is_pdf_viewer ? fetched_params->origin : navigation_params->origin;
-    auto initiator_origin = is_pdf_viewer ? Optional<URL::Origin> {} : document_state->initiator_origin;
     auto active_host = active_document().host();
-    auto initialized = create_and_initialize_a_document(*navigation_params, document_id,
+    auto initialized = create_and_initialize_a_document(to_place.navigation_params, document_id,
         active_host && active_host->is_open() ? ReuseInitialWindow::Yes : ReuseInitialWindow::No);
 
     // A new process cannot reuse the displayed window, even if the documents' origins permit it.
     if (initialized.initialization.reused_window_document_id.has_value()) {
-        initialized.document->determine_whether_it_is_local_file_content(blob_url_store(), resource_origin);
-        if (process_to_host(*initialized.document, initiator_origin) != &active_host->client())
-            initialized = create_and_initialize_a_document(*navigation_params, document_id, ReuseInitialWindow::No);
+        initialized.document->determine_whether_it_is_local_file_content(blob_url_store(), to_place.resource_origin);
+        if (process_to_host(*initialized.document, to_place.initiator_origin) != &active_host->client())
+            initialized = create_and_initialize_a_document(to_place.navigation_params, document_id, ReuseInitialWindow::No);
     }
 
     auto document = move(initialized.document);
-    loader.set_document(*document, move(initialized.initialization));
-    populate_document(document_state, document, resource_origin);
+    populate_document(document_state, document, to_place.resource_origin);
 
     // The population page hosts a child navigable's error document.
     NonnullRefPtr<WebContentPage> host = population_page;
-    if (!is_navigation_error || is_top_level_traversable()) {
-        auto host_or_error = obtain_page_to_host(*document, initiator_origin);
+    if (!to_place.is_navigation_error || is_top_level_traversable()) {
+        auto host_or_error = obtain_page_to_host(*document, to_place.initiator_origin);
         if (host_or_error.is_error()) {
             abandon_populated_document(document_state, *document);
             return host_or_error.release_error();
@@ -1205,7 +1193,7 @@ ErrorOr<CanonicalNavigable::PageToPopulateDocument> CanonicalNavigable::obtain_p
 
     // The host takes the navigable over when the document is activated, after the displayed document is unloaded.
     place_populated_document(*document, *host);
-    return PageToPopulateDocument { move(host), move(document) };
+    return PlacedDocument { move(host), move(document), move(initialized.initialization) };
 }
 
 RefPtr<CanonicalDocument> CanonicalNavigable::document_with_id(Web::HTML::CrossProcessId id) const

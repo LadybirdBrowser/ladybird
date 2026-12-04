@@ -173,12 +173,13 @@ public:
     ErrorOr<NonnullRefPtr<WebContentPage>> obtain_page_to_host(CanonicalDocument const&, Optional<URL::Origin> const& initiator_origin);
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
-    // The page to run the task step 5 queues, with the document it populates if the response creates one.
-    struct PageToPopulateDocument {
-        NonnullRefPtr<WebContentPage> page;
-        RefPtr<CanonicalDocument> document;
+    // The document populated for the document state, and the page to host it, which runs the task step 5 queues.
+    struct PlacedDocument {
+        NonnullRefPtr<WebContentPage> host;
+        NonnullRefPtr<CanonicalDocument> document;
+        Web::HTML::DocumentInitialization initialization;
     };
-    ErrorOr<PageToPopulateDocument> obtain_page_to_populate_document(CanonicalSessionHistoryEntry&, NavigationLoader&, WebContentPage& population_page);
+    ErrorOr<PlacedDocument> place_document(CanonicalDocumentState&, NavigationLoader::DocumentToPlace const&, WebContentPage& population_page);
 
     // A page hosting a document populated for the navigable when it is not the page hosting the displayed one. The
     // displayed document stays with its host until the next is activated, so that it is unloaded there before the

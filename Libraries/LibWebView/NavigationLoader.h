@@ -61,9 +61,20 @@ public:
 
     ~NavigationLoader();
 
-    NavigationParams* document_navigation_params();
-    void set_document(CanonicalDocument const&, Web::HTML::DocumentInitialization);
-    bool response_uses_the_pdf_viewer() const;
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#process-a-navigate-response
+    // The document the response creates: the params to create it from, and the origins its placement depends on.
+    struct DocumentToPlace {
+        NavigationParams const& navigation_params;
+        URL::Origin const& resource_origin;
+        Optional<URL::Origin> initiator_origin;
+        bool is_navigation_error { false };
+    };
+    enum class IsNavigationFailure : bool {
+        No,
+        Yes,
+    };
+    DocumentToPlace choose_the_document(Web::HTML::NavigationDocumentContent, IsNavigationFailure);
+    void did_place_document(CanonicalDocument const&, Web::HTML::DocumentInitialization);
 
     using PopulationCompletionSteps = Function<void(RefPtr<WebContentPage>)>;
 
@@ -98,9 +109,8 @@ public:
     Optional<WebDriverBiDiResponseEnd> take_webdriver_bidi_response_end();
     // The download adopted the response body, which the loader no longer stops.
     void did_hand_response_body_to_a_download();
-    // Selects an inline error document if a response policy check fails, reporting any CSP violations.
-    void check_whether_the_response_creates_its_document(CanonicalNavigable const&, NavigationResponseViolationReporter const&);
-    bool response_creates_navigation_error_document() const;
+    // The error page of a response that a policy check blocks, reporting any CSP violations.
+    [[nodiscard]] Optional<Web::HTML::NavigationErrorPage> check_whether_the_response_creates_its_document(CanonicalNavigable const&, NavigationResponseViolationReporter const&);
     // Moves the response to the document host's RequestServer for its top-level site, if different.
     void move_response_body_to(RequestServerSiteBindings const& host_bindings, Function<void(bool)> completion_steps);
     Optional<Requests::RequestTransferLeaseKey> const& response_body_transfer_lease() const { return m_response_body_transfer_lease; }
@@ -110,6 +120,8 @@ public:
     Web::HTML::NavigationPopulationRequest const& request() const { return m_request; }
     NavigationPopulationResult const& result() const;
     Web::HTML::NavigationPopulation take_population();
+    // A host that refused the population before adopting its response body leaves the response's end to the loader.
+    void did_refuse_handoff_before_adopting_response_body();
     void reclaim_response_body_after_failed_handoff();
 
 private:
@@ -118,9 +130,9 @@ private:
     struct ResponseBodyBytesToRead {
         u32 byte_count { 0 };
     };
-    Variant<Web::HTML::NavigationResponseHandling, ResponseBodyBytesToRead> determine_response_handling(Optional<ReadonlyBytes> resource_header) const;
-    void decide_response_handling();
-    bool is_no_longer_the_ongoing_navigation() const;
+    Variant<Web::HTML::NavigationResponseHandling, ResponseBodyBytesToRead> document_loading_result(Optional<ReadonlyBytes> resource_header) const;
+    void load_document();
+    void populate_document(Web::HTML::NavigationDocumentContent, IsNavigationFailure);
     void end_population_before_deciding_response_handling();
     void did_decide_response_handling(Web::HTML::NavigationResponseHandling, Requests::RequestTimingInfo const* = nullptr);
     NavigationParams create_navigation_params_for_inline_content(URL::URL const&, Web::HTML::SandboxingFlagSet) const;
@@ -131,9 +143,14 @@ private:
     void release_response_body();
     void finish_response_without_body(Requests::RequestTimingInfo const*);
     void report_webdriver_bidi_response_end(Optional<StringView> error, Requests::RequestTimingInfo const* = nullptr);
+    bool navigation_response_is_current() const;
+    void check_that_the_navigation_is_ongoing(Function<void(NavigationLoader&, bool is_ongoing)>);
+    void process_navigation_response();
     void did_create_navigation_params(NavigationPopulationResult);
     void attempt_to_create_a_non_fetch_scheme_document(URL::URL const&, URL::Origin const& initiator_origin);
-    void queue_population_task();
+    void hand_off_to_external_software(URL::URL const&, URL::Origin const& initiator_origin);
+    void report_navigation_failed(URL::URL const&);
+    void hand_response_body_to_document_host();
     void complete_population(RefPtr<WebContentPage>);
     void abandon_populated_document();
 
@@ -141,10 +158,11 @@ private:
     Optional<NavigationPopulationResult> m_result;
     Optional<Web::HTML::NavigationDocumentContent> m_document_content;
     Optional<NavigationParams> m_inline_document_params;
-    Optional<Web::HTML::NavigationErrorPage> m_navigation_error;
+    bool m_is_navigation_failure { false };
     Optional<Web::HTML::DocumentInitialization> m_document_initialization;
     bool m_replace_fragment_directive { false };
     Optional<WebDriverBiDiResponseEnd> m_webdriver_bidi_response_end;
+    Optional<WebDriverBiDiResponseEnd> m_handed_off_webdriver_bidi_response_end;
     RefPtr<Requests::Request> m_response_body_request;
     RefPtr<NavigationRequestServerClient> m_response_body_client;
     RefPtr<RequestServerInstance> m_response_body_request_server;
@@ -158,6 +176,7 @@ private:
     RefPtr<NavigationParamsCreation> m_navigation_params_creation;
     PopulationCompletionSteps m_population_completion_steps;
     WeakPtr<CanonicalNavigable> m_navigable;
+    Web::HTML::CrossProcessId m_displayed_document_id {};
     OngoingNavigation m_expected_ongoing_navigation;
     RefPtr<CanonicalSessionHistoryEntry> m_entry;
     RefPtr<WebContentPage> m_population_page;
