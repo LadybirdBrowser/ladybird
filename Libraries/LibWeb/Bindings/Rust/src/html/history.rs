@@ -342,7 +342,8 @@ impl History {
 // What follows is the interface of History for LibWeb's C++ code.
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_history_create(vm: &Vm, document: &LentCppCell<cpp_class::Document>) -> *mut c_void {
+pub extern "C" fn web_rust_history_create(document: &LentCppCell<cpp_class::Document>) -> *mut c_void {
+    let vm = document.vm();
     cell_into_abi(History::create(vm, CppDocument::from_lent(document)))
 }
 

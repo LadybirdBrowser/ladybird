@@ -150,7 +150,8 @@ pub extern "C" fn web_file_list_create(vm: &Vm) -> *mut c_void {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_file_list_add_file(vm: &Vm, list: &InterfaceCell, file: &InterfaceCell) {
+pub extern "C" fn web_file_list_add_file(list: &InterfaceCell, file: &InterfaceCell) {
+    let vm = list.vm();
     let (list, file) = (list.object::<FileList>(), file.object::<File>());
     list.add_file(vm, file);
 }

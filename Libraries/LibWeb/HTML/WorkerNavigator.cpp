@@ -6,7 +6,6 @@
  */
 
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HTML/WorkerNavigator.h>
 
@@ -14,12 +13,12 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/worker_navigator.rs.
-void* web_rust_worker_navigator_create(JSVM*, WorkerGlobalScope*);
+void* web_rust_worker_navigator_create(WorkerGlobalScope*);
 }
 
 GC::Ref<WorkerNavigator> WorkerNavigator::create(WorkerGlobalScope& global_scope)
 {
-    return *static_cast<WorkerNavigator*>(web_rust_worker_navigator_create(JS::HostABI::vm_to_abi(JS::VM::the()), &global_scope));
+    return *static_cast<WorkerNavigator*>(web_rust_worker_navigator_create(&global_scope));
 }
 
 }

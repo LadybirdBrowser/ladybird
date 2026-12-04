@@ -16,7 +16,7 @@ use core::cell::OnceCell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::Trace;
 
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWorkerGlobalScope;
@@ -147,7 +147,9 @@ impl WorkerNavigator {
 
 /// A new WorkerNavigator of the WorkerGlobalScope.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_worker_navigator_create(vm: &Vm, global_scope: *mut c_void) -> *mut c_void {
+pub extern "C" fn web_rust_worker_navigator_create(global_scope: *mut c_void) -> *mut c_void {
+    // SAFETY: LibWeb passes a live WorkerGlobalScope.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(global_scope) };
     // SAFETY: LibWeb passes a live WorkerGlobalScope.
     let global_scope = unsafe { CppWorkerGlobalScope::from_raw(global_scope) };
     cell_into_abi(allocate(vm, |_| WorkerNavigator {
