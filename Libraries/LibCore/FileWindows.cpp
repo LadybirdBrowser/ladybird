@@ -308,9 +308,4 @@ ErrorOr<struct stat> File::fstat(Handle const& handle)
     return fstat_of_handle(handle.native());
 }
 
-ErrorOr<struct stat> File::fstat(int fd)
-{
-    return fstat_of_handle(to_handle(fd));
-}
-
 }

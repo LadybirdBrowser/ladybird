@@ -34,7 +34,9 @@ public:
     static ErrorOr<NonnullOwnPtr<CrashReport>> create(ProcessType);
     static bool is_supported();
 
+#if !defined(AK_OS_WINDOWS)
     int fd() const { return m_file->fd(); }
+#endif
     Core::Handle const& handle() const { return m_file->handle(); }
     ByteString const& saved_name() const { return m_saved_name; }
 

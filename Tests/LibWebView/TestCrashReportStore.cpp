@@ -38,10 +38,10 @@ static FILETIME file_time_from(UnixDateTime time)
     return { static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32) };
 }
 
-static void set_modified_time(int fd, UnixDateTime modified)
+static void set_modified_time(Core::Handle const& file, UnixDateTime modified)
 {
     auto time = file_time_from(modified);
-    VERIFY(SetFileTime(to_handle(fd), nullptr, nullptr, &time));
+    VERIFY(SetFileTime(file.native(), nullptr, nullptr, &time));
 }
 
 static void set_modified_time(ByteString const& path, UnixDateTime modified)
@@ -50,36 +50,35 @@ static void set_modified_time(ByteString const& path, UnixDateTime modified)
     auto* handle = CreateFileW(wide_path.data(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING, 0, nullptr);
     VERIFY(handle != INVALID_HANDLE_VALUE);
-    ScopeGuard close_handle = [&] { CloseHandle(handle); };
-    set_modified_time(to_fd(handle), modified);
+    set_modified_time(Core::Handle::adopt(handle), modified);
 }
 
-static bool lock_like_a_running_browser(int fd)
+static bool lock_like_a_running_browser(Core::Handle const& file)
 {
     OVERLAPPED overlapped {};
     overlapped.OffsetHigh = 0x80000000;
-    return LockFileEx(to_handle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped);
+    return LockFileEx(file.native(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped);
 }
 #else
 static constexpr int crash_signal = SIGSEGV;
 static constexpr auto crash_termination = "Termination signal: SIGSEGV\nTermination signal number: 11\n"sv;
 
-static void set_modified_time(int fd, UnixDateTime modified)
+static void set_modified_time(Core::Handle const& file, UnixDateTime modified)
 {
     auto time = modified.to_timespec();
     timespec times[2] { time, time };
-    VERIFY(futimens(fd, times) == 0);
+    VERIFY(futimens(file.fd(), times) == 0);
 }
 
 static void set_modified_time(ByteString const& path, UnixDateTime modified)
 {
     auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    set_modified_time(file->fd(), modified);
+    set_modified_time(file->handle(), modified);
 }
 
-static bool lock_like_a_running_browser(int fd)
+static bool lock_like_a_running_browser(Core::Handle const& file)
 {
-    return flock(fd, LOCK_EX | LOCK_NB) == 0;
+    return flock(file.fd(), LOCK_EX | LOCK_NB) == 0;
 }
 #endif
 
@@ -108,7 +107,7 @@ static void write_file(StringView name, StringView contents, UnixDateTime modifi
     auto directory = MUST(Core::Directory::create(test_directory(), Core::Directory::CreateDirectories::Yes));
     auto file = MUST(directory.open(name, Core::File::OpenMode::Write));
     MUST(file->write_until_depleted(contents.bytes()));
-    set_modified_time(file->fd(), modified);
+    set_modified_time(file->handle(), modified);
 }
 
 // A name the store accepts: a UTC timestamp, a known process, and a six character suffix.
@@ -379,7 +378,7 @@ static ByteString write_pending_report(int signal, time_t modified, Optional<Str
     if (build_description.has_value())
         MUST(record.record_build_description(*build_description));
 
-    set_modified_time(record.fd(), UnixDateTime::from_seconds_since_epoch(modified));
+    set_modified_time(record.handle(), UnixDateTime::from_seconds_since_epoch(modified));
     return name;
 }
 
@@ -494,7 +493,7 @@ TEST_CASE(a_pending_report_held_by_a_running_browser_is_left_alone)
 
     // A live browser holds this lock for its lifetime. Process IDs get recycled, so they could not
     // tell a running browser from an unrelated process that inherited its number.
-    VERIFY(lock_like_a_running_browser(held->fd()));
+    VERIFY(lock_like_a_running_browser(held->handle()));
     EXPECT_EQ(MUST(test_store().recover_pending_reports()), 0u);
 
     held->close();

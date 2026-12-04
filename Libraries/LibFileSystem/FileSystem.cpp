@@ -45,10 +45,12 @@ static ErrorOr<struct stat> stat_path(StringView path)
     return Core::File::stat(path);
 }
 
+#ifndef AK_OS_WINDOWS
 static ErrorOr<struct stat> stat_fd(int fd)
 {
     return Core::File::fstat(fd);
 }
+#endif
 
 // LibFileSystem is the portable home for path operations, so it is the one place
 // (outside LibCore's own backends) still allowed to reach for platform primitives.
@@ -140,10 +142,12 @@ bool exists(StringView path)
     return !stat_path(path).is_error();
 }
 
+#ifndef AK_OS_WINDOWS
 bool exists(int fd)
 {
     return !stat_fd(fd).is_error();
 }
+#endif
 
 bool is_regular_file(StringView path)
 {
@@ -154,6 +158,7 @@ bool is_regular_file(StringView path)
     return S_ISREG(st.st_mode);
 }
 
+#ifndef AK_OS_WINDOWS
 bool is_regular_file(int fd)
 {
     auto st_or_error = stat_fd(fd);
@@ -162,6 +167,7 @@ bool is_regular_file(int fd)
     auto st = st_or_error.release_value();
     return S_ISREG(st.st_mode);
 }
+#endif
 
 bool is_directory(StringView path)
 {
@@ -172,6 +178,7 @@ bool is_directory(StringView path)
     return S_ISDIR(st.st_mode);
 }
 
+#ifndef AK_OS_WINDOWS
 bool is_directory(int fd)
 {
     auto st_or_error = stat_fd(fd);
@@ -180,6 +187,7 @@ bool is_directory(int fd)
     auto st = st_or_error.release_value();
     return S_ISDIR(st.st_mode);
 }
+#endif
 
 #ifdef AK_OS_WINDOWS
 bool is_link(StringView path)
