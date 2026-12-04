@@ -43,6 +43,11 @@ impl ByteQueue {
             last.extend_from_slice(bytes);
             return;
         }
+        // NB: An empty chunk is the one that was kept for what is written next. One that has no room for it goes, so
+        //     that the first chunk always has the bytes that are read next.
+        if self.chunks.back().is_some_and(Vec::is_empty) {
+            self.chunks.pop_back();
+        }
         let mut chunk = Vec::with_capacity(bytes.len().max(CHUNK_SIZE));
         chunk.extend_from_slice(bytes);
         self.chunks.push_back(chunk);
