@@ -98,6 +98,7 @@ struct RemoteVideoDecoder::State : public AtomicRefCounted<State> {
     bool server_decoder_has_any_decode_in_progress { false };
     // The server's decoder to start from.
     u32 first_hosted_decoder_index { 0 };
+    DecoderSearch decoder_search { DecoderSearch::FromIndexOnward };
     // Which of the server's decoders it created, once it has, and that decoder's latest name.
     Optional<u32> created_hosted_decoder_index;
     String decoder_name;
@@ -502,8 +503,10 @@ private:
     {
         auto index_is_valid = true;
         with_decoder(decoder_id, [&](RemoteVideoDecoder::State& state) -> CallerWakeup {
-            // The decoder comes at or after the one asked for, among the decoders that a set may hold.
-            if (hosted_decoder_index < state.first_hosted_decoder_index || hosted_decoder_index >= MAXIMUM_DECODER_COUNT_IN_SET) {
+            auto index_was_asked_for = hosted_decoder_index >= state.first_hosted_decoder_index;
+            if (state.decoder_search == DecoderSearch::OnlyAtIndex)
+                index_was_asked_for = hosted_decoder_index == state.first_hosted_decoder_index;
+            if (!index_was_asked_for || hosted_decoder_index >= MAXIMUM_DECODER_COUNT_IN_SET) {
                 index_is_valid = false;
                 return {};
             }
@@ -594,20 +597,21 @@ Optional<DecoderCapabilities> RemoteVideoDecoder::capabilities(ParsedCodec const
     return *capabilities;
 }
 
-DecoderErrorOr<VideoDecoderInSet> RemoteVideoDecoder::try_create(ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, u32 first_hosted_decoder_index)
+DecoderErrorOr<VideoDecoderInSet> RemoteVideoDecoder::try_create(ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, u32 first_hosted_decoder_index, DecoderSearch decoder_search)
 {
     auto codec_configuration = DECODER_TRY_ALLOC(ByteBuffer::copy(codec_initialization_data));
     auto state = DECODER_TRY_ALLOC(try_make_ref_counted<State>());
-    auto decoder = DECODER_TRY_ALLOC(adopt_nonnull_own_or_enomem(new (nothrow) RemoteVideoDecoder(codec, move(codec_configuration), first_hosted_decoder_index, move(state))));
+    auto decoder = DECODER_TRY_ALLOC(adopt_nonnull_own_or_enomem(new (nothrow) RemoteVideoDecoder(codec, move(codec_configuration), first_hosted_decoder_index, decoder_search, move(state))));
     TRY(decoder->start_server_decoder());
     auto hosted_decoder_index = decoder->m_hosted_decoder_index;
     return VideoDecoderInSet { move(decoder), hosted_decoder_index };
 }
 
-RemoteVideoDecoder::RemoteVideoDecoder(ParsedCodec codec, ByteBuffer codec_configuration, u32 first_hosted_decoder_index, NonnullRefPtr<State> state)
+RemoteVideoDecoder::RemoteVideoDecoder(ParsedCodec codec, ByteBuffer codec_configuration, u32 first_hosted_decoder_index, DecoderSearch decoder_search, NonnullRefPtr<State> state)
     : m_codec(move(codec))
     , m_codec_configuration(move(codec_configuration))
     , m_hosted_decoder_index(first_hosted_decoder_index)
+    , m_decoder_search(decoder_search)
     , m_state(move(state))
 {
 }
@@ -661,6 +665,7 @@ DecoderErrorOr<void> RemoteVideoDecoder::request_server_decoder()
         m_state->connection = connection;
         m_state->decoder_id = decoder_id;
         m_state->first_hosted_decoder_index = m_hosted_decoder_index;
+        m_state->decoder_search = m_decoder_search;
         m_state->note_progress_while_locked();
         generation = m_state->generation;
     }
@@ -670,7 +675,7 @@ DecoderErrorOr<void> RemoteVideoDecoder::request_server_decoder()
     auto connection_is_open = false;
     connection.with_target([&](auto& connection) {
         connection.register_decoder(decoder_id, m_state);
-        connection.async_create_decoder(decoder_id, generation, m_codec, m_hosted_decoder_index, m_codec_configuration);
+        connection.async_create_decoder(decoder_id, generation, m_codec, m_hosted_decoder_index, m_decoder_search, m_codec_configuration);
         connection_is_open = true;
     });
     if (!connection_is_open) {
