@@ -1,0 +1,20 @@
+--- a/include/mimalloc/types.h
++++ b/include/mimalloc/types.h
+@@ -186,7 +186,7 @@
+ #define MI_SMALL_PAGE_SHIFT               (MI_SEGMENT_SLICE_SHIFT)       // 64KiB
+ #endif
+ #ifndef MI_MEDIUM_PAGE_SHIFT
+-#define MI_MEDIUM_PAGE_SHIFT              ( 3 + MI_SMALL_PAGE_SHIFT)     // 512KiB
++#define MI_MEDIUM_PAGE_SHIFT              ( 1 + MI_SMALL_PAGE_SHIFT)     // 128KiB
+ #endif
+ 
+ // Derived constants
+@@ -200,7 +200,7 @@
+ #define MI_MEDIUM_PAGE_SIZE               (MI_ZU(1)<<MI_MEDIUM_PAGE_SHIFT)
+ 
+ #define MI_SMALL_OBJ_SIZE_MAX             (MI_SMALL_PAGE_SIZE/8)   // 8 KiB on 64-bit
+-#define MI_MEDIUM_OBJ_SIZE_MAX            (MI_MEDIUM_PAGE_SIZE/8)  // 64 KiB on 64-bit
++#define MI_MEDIUM_OBJ_SIZE_MAX            (MI_MEDIUM_PAGE_SIZE/2)  // 64 KiB on 64-bit
+ #define MI_MEDIUM_OBJ_WSIZE_MAX           (MI_MEDIUM_OBJ_SIZE_MAX/MI_INTPTR_SIZE)
+ #define MI_LARGE_OBJ_SIZE_MAX             (MI_SEGMENT_SIZE/2)      // 16 MiB on 64-bit
+ #define MI_LARGE_OBJ_WSIZE_MAX            (MI_LARGE_OBJ_SIZE_MAX/MI_INTPTR_SIZE)
