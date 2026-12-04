@@ -509,6 +509,8 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
 
     // 11. Otherwise:
     if (!window) {
+        auto const& new_window = initialization.window.get<HTML::NewWindow>();
+
         // 1. Let oacHeader be the result of getting a structured field value given `Origin-Agent-Cluster` and "item"
         //    from navigationParams's response's header list.
         // 2. Let requestsOAC be true if oacHeader is not null and oacHeader[0] is the boolean true; otherwise false.
@@ -518,7 +520,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
         // NB: These steps ran when navigationParams's initialization was prepared.
 
         // 5. Let realmExecutionContext be the result of creating a new realm given agent and the following customizations:
-        auto realm_execution_context = HTML::create_window_realm(window, *browsing_context, initialization.cross_origin_isolation_mode);
+        auto realm_execution_context = HTML::create_window_realm(window, *browsing_context, new_window.cross_origin_isolation_mode);
 
         // 6. Set window to the global object of realmExecutionContext's Realm component.
         window = HTML::window_from_global_object(realm_execution_context->realm()->global_object());
@@ -539,10 +541,10 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
             creation_url,
             move(realm_execution_context),
             navigation_params.reserved_environment_target_browsing_context,
-            initialization.top_level_creation_url,
-            initialization.top_level_origin,
-            initialization.agent_cluster_id,
-            initialization.cross_origin_isolation_mode,
+            new_window.top_level_creation_url,
+            new_window.top_level_origin,
+            new_window.agent_cluster_id,
+            new_window.cross_origin_isolation_mode,
             initialization.environment_id);
     }
 

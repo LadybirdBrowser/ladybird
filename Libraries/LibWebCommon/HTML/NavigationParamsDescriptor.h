@@ -110,6 +110,20 @@ struct NavigationEnvironmentDescriptor {
     bool is_secure_context { false };
 };
 
+// The window of the initial about:blank document with this ID, which the new document reuses.
+struct ReusedWindow {
+    CrossProcessId document_id;
+};
+
+// The values that set up a new window's environment settings object.
+struct NewWindow {
+    bool has_reserved_environment { false };
+    URL::URL top_level_creation_url;
+    URL::Origin top_level_origin;
+    Optional<u64> agent_cluster_id;
+    CrossOriginIsolationMode cross_origin_isolation_mode { CrossOriginIsolationMode::None };
+};
+
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
 // The results of the steps that initialize the canonical document, used by the agent creating its DOM.
 struct DocumentInitialization {
@@ -120,14 +134,9 @@ struct DocumentInitialization {
     OpenerPolicy opener_policy;
     PermissionsPolicy::PermissionsPolicy permissions_policy;
 
-    Optional<CrossProcessId> reused_window_document_id;
+    Variant<ReusedWindow, NewWindow> window;
     EnvironmentId environment_id;
-    bool has_reserved_environment { false };
-    URL::URL top_level_creation_url;
-    URL::Origin top_level_origin;
-    Optional<u64> agent_cluster_id;
     bool agent_cluster_is_origin_keyed { false };
-    CrossOriginIsolationMode cross_origin_isolation_mode { CrossOriginIsolationMode::None };
     Optional<u64> new_browsing_context_group_id;
 
     Optional<URL::URL> referrer;
@@ -179,6 +188,18 @@ WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationFetchTimingInf
 
 template<>
 WEBCOMMON_API ErrorOr<Web::HTML::NavigationFetchTimingInfoDescriptor> decode(Decoder&);
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::ReusedWindow const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::HTML::ReusedWindow> decode(Decoder&);
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NewWindow const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::HTML::NewWindow> decode(Decoder&);
 
 template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::DocumentInitialization const&);

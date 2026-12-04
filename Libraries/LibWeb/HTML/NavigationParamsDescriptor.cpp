@@ -112,7 +112,7 @@ ErrorOr<GC::Ref<NavigationParams>> create_navigation_params_from_document(JS::Re
 {
     // NB: The caller checked that the document whose window the navigation reuses is still active.
     GC::Ptr<Window> window_to_reuse;
-    if (document.initialization.reused_window_document_id.has_value())
+    if (document.initialization.window.has<ReusedWindow>())
         window_to_reuse = navigable.active_window();
 
     RefPtr<Fetch::Infrastructure::FetchTimingInfo> fetch_timing_info;
@@ -129,7 +129,7 @@ ErrorOr<GC::Ref<NavigationParams>> create_navigation_params_from_document(JS::Re
         navigation_timing_type,
         move(document.about_base_url));
     navigation_params->window_to_reuse = window_to_reuse;
-    if (navigation_params->initialization.has_reserved_environment)
+    if (auto const* new_window = navigation_params->initialization.window.get_pointer<NewWindow>(); new_window && new_window->has_reserved_environment)
         navigation_params->reserved_environment_target_browsing_context = navigable.active_browsing_context();
     navigation_params->fetch_timing_info = move(fetch_timing_info);
     return navigation_params;
