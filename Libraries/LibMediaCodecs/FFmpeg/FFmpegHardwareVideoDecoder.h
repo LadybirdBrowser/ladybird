@@ -9,7 +9,6 @@
 #ifdef USE_VULKAN_DMABUF_IMAGES
 
 #    include <AK/FixedArray.h>
-#    include <AK/HashMap.h>
 #    include <AK/NumericLimits.h>
 #    include <LibMediaCodecs/CodecID.h>
 #    include <LibMediaCodecs/DecodeCompletionQueue.h>
@@ -18,6 +17,7 @@
 #    include <LibMediaCodecs/VideoDecoder.h>
 #    include <LibMediaCodecs/VideoFramePool.h>
 #    include <LibMediaCodecs/VideoSurface.h>
+#    include <LibMediaCodecs/VideoSurfaceCache.h>
 
 namespace FFMPEG_ABI_NAMESPACE {
 
@@ -152,7 +152,7 @@ private:
 
     // Only the completion thread uses these. The context is referenced so that a new one can't take its address.
     AVBufferRef* m_frames_context_of_surfaces { nullptr };
-    HashMap<u64, NonnullRefPtr<VideoSurface>> m_surfaces_by_key;
+    VideoSurfaceCache m_surface_cache;
 };
 
 }
