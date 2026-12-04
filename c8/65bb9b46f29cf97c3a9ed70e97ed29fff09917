@@ -1,0 +1,25 @@
+When a color picker is canceled, Ladybird puts back the value the input
+had when the picker opened, and fires input if that changes the value,
+but not change, since the value ends where the last committed change
+left it. So a value that a script assigns while the picker is open is
+undone too, as every engine below keeps the color from when its picker
+opened: colorWhenOpened_, mInitialColor, and m_initialColor.
+
+Blink does the same, by source reading: Escape in its color popup
+(color_picker.js) first sends colorWhenOpened_ back as a chosen color
+when the selection differs from it, and ColorInputType::DidChooseColor()
+fires input for that. ColorInputType::DidEndChooser() then calls
+EnqueueChangeEvent(), which fires change only for a value that differs
+from the one at the last change event, so it fires none.
+
+Gecko restores the initial color too. For a canceled dialog, its GTK
+nsColorPicker::Done() hands back mInitialColor, and its callback object,
+nsColorPickerShownCallback, fires input if that changes the value. But
+it also fires change whenever earlier previews set its mValueChanged,
+which reports the canceled previews as a committed change. In WebKitGTK,
+a canceled WebColorPickerGtk puts back m_initialColor by way of its own
+didChooseColor(), and WebKit’s ColorInputType::didChooseColor() fires
+change along with input for every chosen color, previews included.
+Ladybird’s previews fire input only, like Blink’s, so it follows Blink
+here as well. A page can’t drive any of these pickers, so this comes
+from reading the engines’ sources.
