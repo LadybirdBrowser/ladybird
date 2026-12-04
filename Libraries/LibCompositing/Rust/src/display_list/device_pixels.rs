@@ -37,6 +37,16 @@ impl DevicePixelConverter {
         to_device_pixels((css_pixels.to_double() * self.device_pixels_per_css_pixel).ceil())
     }
 
+    /// A width snapped as a border width is a whole number of device pixels, which the nearest CSS pixel value only
+    /// approximates, so it rounds to them rather than enclosing them; a nonzero width still covers at least one.
+    pub fn border_width_device_pixels(&self, css_pixels: CssPixels) -> i32 {
+        let device_pixels = self.rounded_device_pixels(css_pixels);
+        if device_pixels == 0 && css_pixels > CssPixels::default() {
+            return 1;
+        }
+        device_pixels
+    }
+
     pub fn floored_device_pixels(&self, css_pixels: CssPixels) -> i32 {
         to_device_pixels((css_pixels.to_double() * self.device_pixels_per_css_pixel).floor())
     }

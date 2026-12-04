@@ -51,7 +51,7 @@ pub(crate) fn border_side(
     BorderDataDevicePixels {
         color: Color(color),
         line_style,
-        width: converter.enclosing_device_pixels(width),
+        width: converter.border_width_device_pixels(width),
     }
 }
 
