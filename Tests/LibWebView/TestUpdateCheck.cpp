@@ -18,8 +18,7 @@ static constexpr auto RELEASES = R"~~~({
       "version": "2026.47.0",
       "published": "2026-11-20T12:00:00Z",
       "downloads": [
-        { "platform": "source", "name": "ladybird-2026.47.0-source.tar.xz" },
-        { "platform": "Linux", "architecture": "x86_64", "name": "ladybird-2026.47.0-Linux-x86_64.tar.xz" }
+        { "platform": "source", "name": "ladybird-2026.47.0-source.tar.xz" }
       ],
       "repositories": {
         "apt": {
