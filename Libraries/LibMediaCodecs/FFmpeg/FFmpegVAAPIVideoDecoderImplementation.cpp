@@ -111,7 +111,7 @@ DecoderErrorOr<FFmpegVAAPIVideoDecoderImplementation::DecodedOutput> FFmpegVAAPI
 
     // The driver may still be decoding into the surface, which must be finished before another device reads it.
     if (auto result = m_display.wait_for_surface(surface_id); result.is_error())
-        return DecoderError::format(DecoderErrorCategory::Unknown, "Could not finish decoding a frame: {}", result.error());
+        return DecoderError::format(DecoderErrorCategory::Corrupted, "Could not finish decoding a frame: {}", result.error());
 
     // The surface is exported once, however many frames are decoded into it. A surface that cannot be exported, such as
     // one that NVIDIA's driver exports a buffer per plane of, leaves the stream to another decoder.

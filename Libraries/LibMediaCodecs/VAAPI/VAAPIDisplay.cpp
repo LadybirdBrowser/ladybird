@@ -5,10 +5,12 @@
  */
 
 #include <AK/Array.h>
+#include <AK/ByteString.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/OwnPtr.h>
 #include <AK/ScopeGuard.h>
 #include <AK/StringView.h>
+#include <LibMediaCodecs/GpuDeviceFailure.h>
 #include <LibMediaCodecs/VAAPI/VAAPIDisplay.h>
 #include <dlfcn.h>
 #include <libdrm/drm_fourcc.h>
@@ -353,11 +355,12 @@ ErrorOr<Gfx::LinuxDmaBufHandle> VAAPIDisplay::export_surface(u32 surface) const
 
 ErrorOr<void> VAAPIDisplay::wait_for_surface(u32 surface) const
 {
-    if (auto status = m_libva.vaSyncSurface(m_display, surface); status != VA_STATUS_SUCCESS) {
-        dbgln("VA-API could not finish decoding into a surface: {}", m_libva.vaErrorStr(status));
-        return Error::from_string_literal("VA-API could not finish decoding into a surface");
-    }
-    return {};
+    auto status = m_libva.vaSyncSurface(m_display, surface);
+    if (status == VA_STATUS_SUCCESS)
+        return {};
+    if (status == VA_STATUS_ERROR_DECODING_ERROR)
+        return Error::from_string_literal("VA-API could not decode the bitstream into a surface");
+    end_process_after_gpu_device_failure(ByteString::formatted("VA-API could not finish decoding into a surface: {}", m_libva.vaErrorStr(status)));
 }
 
 }

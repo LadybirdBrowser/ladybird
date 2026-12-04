@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ByteString.h>
 #include <AK/Diagnostics.h>
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
@@ -14,9 +15,9 @@
 #include <LibMediaCodecs/FFmpeg/FFmpegHelpers.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVulkanVideoDecoderBackend.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVulkanVideoDecoderImplementation.h>
+#include <LibMediaCodecs/GpuDeviceFailure.h>
 #include <LibPlatformFeatures/ProcessFeatures.h>
 #include <libdrm/drm_fourcc.h>
-#include <signal.h>
 #include <string.h>
 
 // A build against another FFmpeg release's headers has already included this inside its namespace.
@@ -138,10 +139,9 @@ DecoderErrorOr<AVBufferRef*> device_context_for(FFmpegFunctions const& functions
     return reference;
 }
 
-// Unbounded, like FFmpeg's own waits, so that a stalled device is recovered from by restarting the process. Only a lost
-// device lets the work be abandoned, since it no longer runs. Otherwise, the process ends itself without a crash report,
-// since freeing what the work may still use would be unsafe.
-bool wait_for_semaphore(VkDevice device, VkSemaphore semaphore, u64 value)
+// Unbounded, like FFmpeg's own waits, so that a stalled device is recovered from by restarting the process. A failed
+// wait, including one on a lost device, also ends the process, since freeing what the work may still use is unsafe.
+void wait_for_semaphore(VkDevice device, VkSemaphore semaphore, u64 value)
 {
     VkSemaphoreWaitInfo wait_info {};
     wait_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
@@ -149,13 +149,8 @@ bool wait_for_semaphore(VkDevice device, VkSemaphore semaphore, u64 value)
     wait_info.pSemaphores = &semaphore;
     wait_info.pValues = &value;
     auto result = vkWaitSemaphores(device, &wait_info, NumericLimits<u64>::max());
-    if (result == VK_SUCCESS)
-        return true;
-    if (result == VK_ERROR_DEVICE_LOST)
-        return false;
-    dbgln("Waiting for Vulkan Video work failed with VkResult {}, ending the process", to_underlying(result));
-    raise(SIGKILL);
-    VERIFY_NOT_REACHED();
+    if (result != VK_SUCCESS)
+        end_process_after_gpu_device_failure(ByteString::formatted("Waiting for Vulkan Video work failed with VkResult {}", to_underlying(result)));
 }
 
 // Reads the semaphore of the frame's image, and the value that its latest work signals, which FFmpeg updates on
@@ -416,8 +411,7 @@ DecoderErrorOr<FFmpegVulkanVideoDecoderImplementation::DecodedOutput> FFmpegVulk
 {
     auto& frame = *decoding_frame.frame;
 
-    if (!wait_for_semaphore(m_device.logical_device(), semaphore_value_of(frame).semaphore, decoding_frame.completion_value))
-        return DecoderError::with_description(DecoderErrorCategory::Unknown, "The Vulkan device was lost while decoding a frame"sv);
+    wait_for_semaphore(m_device.logical_device(), semaphore_value_of(frame).semaphore, decoding_frame.completion_value);
 
     auto const& frames_context = frames_context_of(frame);
     Gfx::Size<u32> size { static_cast<u32>(frame.width), static_cast<u32>(frame.height) };
@@ -607,8 +601,7 @@ DecoderErrorOr<NonnullRefPtr<VulkanExportableImagePool::Image>> FFmpegVulkanVide
     source_vulkan_context.unlock_frame(&source_context, source);
 
     // The command buffer is reused for the next copy.
-    if (!wait_for_semaphore(logical_device, semaphore, copied_semaphore_value))
-        return DecoderError::with_description(DecoderErrorCategory::Unknown, "The Vulkan device was lost while copying a decoded frame"sv);
+    wait_for_semaphore(logical_device, semaphore, copied_semaphore_value);
 
     return destination;
 }
