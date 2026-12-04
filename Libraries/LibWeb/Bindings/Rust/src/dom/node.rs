@@ -10,11 +10,13 @@ use ak::Utf16String;
 use libweb_rust::dom::bindings::{self as dom_bindings, CloneNodeError, HookException, NodesOrStringsMethod, TreeLink};
 use libweb_rust::dom::node::NodeCell;
 
+use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{
     DomNode, NodeOrDOMString, check_validity, dom_exception, hook_exception, insert_nodes_or_strings,
     validity_exception,
 };
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::dom::document_or_shadow_root::{NodeObject, node_object};
 
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
 #[inline(always)]
@@ -62,6 +64,13 @@ pub(crate) struct GetRootNodeOptions {
 #[inline(always)]
 pub(crate) fn parent_node(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
     Ok(tree_link(this, TreeLink::Parent))
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-childnodes
+pub(crate) fn child_nodes(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    // The childNodes getter steps are to return a NodeList rooted at this matching only children.
+    // NB: A node keeps the NodeList it returns in its C++ rare data, and so returns the same one each time.
+    Ok(node_object(this, cx, NodeObject::ChildNodes).expect("a node keeps its child nodes list"))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-firstchild

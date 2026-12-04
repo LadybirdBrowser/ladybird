@@ -38,6 +38,7 @@ enum class NodeObject : u8 {
     CustomElementRegistry,
     StyleSheets,
     Children,
+    ChildNodes,
 };
 
 // The collections of the elements of a node that web_dom_node_collection() makes.
@@ -133,6 +134,8 @@ void* web_dom_node_object(Node* node, NodeObject which)
         return Bindings::style_sheets(as<ShadowRoot>(*node)).ptr();
     case NodeObject::Children:
         return as<ParentNode>(*node).children().ptr();
+    case NodeObject::ChildNodes:
+        return node->child_nodes().ptr();
     }
     VERIFY_NOT_REACHED();
 }
