@@ -85,22 +85,24 @@ pub fn error_string(result: c_int) -> String {
 impl Multi {
     /// Makes a multi handle, which must be made and used inside a `tokio::task::LocalSet`. It tells the watch that it
     /// is given of the events that it handles.
-    pub fn new(maximum_connections_per_host: c_long, event_loop_watch: Option<Rc<EventLoopWatch>>) -> Rc<Self> {
-        let multi = Rc::new_cyclic(|this| {
-            // SAFETY: libcurl was initialized before the service started.
-            let handle = unsafe { curl_multi_init() };
-            assert!(!handle.is_null(), "libcurl makes a multi handle");
-            Self {
-                handle,
-                callback_state: Box::new(CallbackState {
-                    event_loop_watch,
-                    ..CallbackState::default()
-                }),
-                watches: RefCell::default(),
-                timer: RefCell::default(),
-                on_done: RefCell::default(),
-                this: this.clone(),
-            }
+    pub fn new(maximum_connections_per_host: c_long, event_loop_watch: Option<Rc<EventLoopWatch>>) -> Option<Rc<Self>> {
+        // SAFETY: libcurl was initialized before the service started.
+        let handle = unsafe { curl_multi_init() };
+        // NB: A multi handle opens a socket pair to be woken through, which a process that is out of file descriptors
+        //     can't do.
+        if handle.is_null() {
+            return None;
+        }
+        let multi = Rc::new_cyclic(|this| Self {
+            handle,
+            callback_state: Box::new(CallbackState {
+                event_loop_watch,
+                ..CallbackState::default()
+            }),
+            watches: RefCell::default(),
+            timer: RefCell::default(),
+            on_done: RefCell::default(),
+            this: this.clone(),
         });
 
         let callback_state = (&raw const *multi.callback_state).cast_mut().cast::<c_void>();
@@ -152,7 +154,7 @@ impl Multi {
             }
         }));
 
-        multi
+        Some(multi)
     }
 
     pub fn set_on_done(&self, on_done: impl Fn(&[(*mut CURL, c_int)]) + 'static) {
