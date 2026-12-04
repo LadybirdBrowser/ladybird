@@ -5,14 +5,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The serialization steps of DOMException, https://webidl.spec.whatwg.org/#idl-DOMException, which LibWeb implements in
-//! C++ (Libraries/LibWeb/WebIDL/DOMException.cpp).
+//! The constructor steps, the getters and the serialization steps of DOMException,
+//! https://webidl.spec.whatwg.org/#idl-DOMException, whose fields LibWeb keeps in C++
+//! (Libraries/LibWeb/WebIDL/DOMException.cpp).
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Object, Realm};
+use libweb_rust::dom::strings::units_equal_ascii;
 
 use crate::bindings::WebIdlResult;
 use crate::html::structured_serialize::reader::StructuredSerializeReader;
@@ -81,4 +83,113 @@ pub(crate) fn deserialization_steps(serialized: &StructuredSerializeReader) -> W
     // FIXME: 3. If any other data is attached to serialized, then deserialize and attach it to value.
 
     Ok(DOMExceptionFields { name, message })
+}
+
+/// The legacy code of the error name `name` in the error names table, or 0 if it has none.
+/// https://webidl.spec.whatwg.org/#dfn-error-names-table
+fn legacy_code(name: &Utf16String) -> u16 {
+    const LEGACY_CODES: [(&str, u16); 22] = [
+        ("IndexSizeError", 1),
+        ("HierarchyRequestError", 3),
+        ("WrongDocumentError", 4),
+        ("InvalidCharacterError", 5),
+        ("NoModificationAllowedError", 7),
+        ("NotFoundError", 8),
+        ("NotSupportedError", 9),
+        ("InUseAttributeError", 10),
+        ("InvalidStateError", 11),
+        ("SyntaxError", 12),
+        ("InvalidModificationError", 13),
+        ("NamespaceError", 14),
+        ("InvalidAccessError", 15),
+        ("TypeMismatchError", 17),
+        ("SecurityError", 18),
+        ("NetworkError", 19),
+        ("AbortError", 20),
+        ("URLMismatchError", 21),
+        ("QuotaExceededError", 22),
+        ("TimeoutError", 23),
+        ("InvalidNodeTypeError", 24),
+        ("DataCloneError", 25),
+    ];
+    // NB: DOMStringSizeError, NoDataAllowedError and ValidationError have legacy codes, but are not error names, so a
+    //     DOMException with one of them as its name has the code 0.
+    let units = name.as_units();
+    LEGACY_CODES
+        .iter()
+        .find(|(error_name, _)| units_equal_ascii(units, error_name))
+        .map_or(0, |&(_, code)| code)
+}
+
+// NB: The members run on the JS runtime, which the tests of the crate do not link.
+#[cfg(not(test))]
+pub(crate) use members::*;
+
+#[cfg(not(test))]
+mod members {
+    use core::ffi::c_void;
+    use core::ptr::NonNull;
+
+    use ak::Utf16String;
+    use libjs_rust::api::wrappable_of;
+
+    use super::legacy_code;
+    use crate::bindings::conversions::CppInterface;
+    use crate::bindings::interface::ConstructedCppCell;
+    use crate::bindings::{CallContext, WebIdlResult};
+
+    unsafe extern "C" {
+        fn web_dom_exception_name(exception: NonNull<c_void>) -> usize;
+        fn web_dom_exception_message(exception: NonNull<c_void>) -> usize;
+        fn web_dom_exception_create_for_constructor(message: usize, name: usize) -> *mut c_void;
+    }
+
+    /// The DOMException that the wrapper `this` wraps.
+    #[inline(always)]
+    fn exception(this: &CppInterface) -> NonNull<c_void> {
+        wrappable_of(&this.wrapper()).expect("a wrapper of a DOMException wraps one")
+    }
+
+    /// The name of the DOMException that the wrapper `this` wraps.
+    #[inline(always)]
+    fn name_of(this: &CppInterface) -> Utf16String {
+        // SAFETY: The wrapper keeps the exception alive, and LibWeb hands over the string.
+        unsafe { Utf16String::from_raw_owned(web_dom_exception_name(exception(this))) }
+    }
+
+    /// https://webidl.spec.whatwg.org/#dom-domexception-domexception
+    pub(crate) fn construct(
+        _: &mut CallContext,
+        message: Utf16String,
+        name: Utf16String,
+    ) -> WebIdlResult<ConstructedCppCell> {
+        // 1. Set this’s name to name.
+        // 2. Set this’s message to message.
+        // SAFETY: The call borrows the strings.
+        let exception =
+            unsafe { web_dom_exception_create_for_constructor(message.raw_identity(), name.raw_identity()) };
+        Ok(ConstructedCppCell(
+            NonNull::new(exception).expect("LibWeb creates the exception"),
+        ))
+    }
+
+    /// https://webidl.spec.whatwg.org/#dom-domexception-name
+    pub(crate) fn name(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+        // The name getter steps are to return this’s name.
+        Ok(name_of(this))
+    }
+
+    /// https://webidl.spec.whatwg.org/#dom-domexception-message
+    pub(crate) fn message(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Utf16String> {
+        // The message getter steps are to return this’s message.
+        // SAFETY: The wrapper keeps the exception alive, and LibWeb hands over the string.
+        Ok(unsafe { Utf16String::from_raw_owned(web_dom_exception_message(exception(this))) })
+    }
+
+    /// https://webidl.spec.whatwg.org/#dom-domexception-code
+    pub(crate) fn code(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<u16> {
+        // The code getter steps are to return the legacy code indicated in the error names table for this’s name, or 0
+        // if no such entry exists in the table.
+        Ok(legacy_code(&name_of(this)))
+    }
 }

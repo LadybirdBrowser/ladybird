@@ -2,11 +2,11 @@
 [Exposed=*, Serializable, RustBindings]
 interface DOMException {
 
-    constructor(optional DOMString message = "", optional DOMString name = "Error");
+    [ImplementedIn=Rust] constructor(optional DOMString message = "", optional DOMString name = "Error");
 
-    readonly attribute DOMString name;
-    readonly attribute DOMString message;
-    readonly attribute unsigned short code;
+    [ImplementedIn=Rust] readonly attribute DOMString name;
+    [ImplementedIn=Rust] readonly attribute DOMString message;
+    [ImplementedIn=Rust] readonly attribute unsigned short code;
 
     const unsigned short INDEX_SIZE_ERR = 1;
     const unsigned short DOMSTRING_SIZE_ERR = 2;

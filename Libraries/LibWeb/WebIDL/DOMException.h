@@ -19,35 +19,6 @@
 
 namespace Web::WebIDL {
 
-// The following have a legacy code value but *don't* produce it as
-// DOMException.code value when used as name (and are therefore omitted here):
-// - DOMStringSizeError (DOMSTRING_SIZE_ERR = 2)
-// - NoDataAllowedError (NO_DATA_ALLOWED_ERR = 6)
-// - ValidationError (VALIDATION_ERR = 16)
-#define ENUMERATE_DOM_EXCEPTION_LEGACY_CODES   \
-    __ENUMERATE(IndexSizeError, 1)             \
-    __ENUMERATE(HierarchyRequestError, 3)      \
-    __ENUMERATE(WrongDocumentError, 4)         \
-    __ENUMERATE(InvalidCharacterError, 5)      \
-    __ENUMERATE(NoModificationAllowedError, 7) \
-    __ENUMERATE(NotFoundError, 8)              \
-    __ENUMERATE(NotSupportedError, 9)          \
-    __ENUMERATE(InUseAttributeError, 10)       \
-    __ENUMERATE(InvalidStateError, 11)         \
-    __ENUMERATE(SyntaxError, 12)               \
-    __ENUMERATE(InvalidModificationError, 13)  \
-    __ENUMERATE(NamespaceError, 14)            \
-    __ENUMERATE(InvalidAccessError, 15)        \
-    __ENUMERATE(TypeMismatchError, 17)         \
-    __ENUMERATE(SecurityError, 18)             \
-    __ENUMERATE(NetworkError, 19)              \
-    __ENUMERATE(AbortError, 20)                \
-    __ENUMERATE(URLMismatchError, 21)          \
-    __ENUMERATE(QuotaExceededError, 22)        \
-    __ENUMERATE(TimeoutError, 23)              \
-    __ENUMERATE(InvalidNodeTypeError, 24)      \
-    __ENUMERATE(DataCloneError, 25)
-
 // https://webidl.spec.whatwg.org/#idl-DOMException-error-names
 // Same order as in the spec document, also matches the legacy codes order above.
 // Omits QuotaExceededError as that has it's own DOMException derived interface.
@@ -84,30 +55,20 @@ namespace Web::WebIDL {
     __ENUMERATE(OperationError)                      \
     __ENUMERATE(NotAllowedError)
 
-static u16 get_legacy_code_for_name(Utf16FlyString const& name)
-{
-#define __ENUMERATE(ErrorName, code)           \
-    if (name == #ErrorName##_utf16_fly_string) \
-        return code;
-    ENUMERATE_DOM_EXCEPTION_LEGACY_CODES
-#undef __ENUMERATE
-    return 0;
-}
-
 // https://webidl.spec.whatwg.org/#idl-DOMException
+// NB: The Rust bindings run its constructor and the getters of its attributes, see
+//     Bindings/Rust/src/webidl/dom_exception.rs.
 class WEB_API DOMException : public Bindings::GCAllocatedWrappable {
     WEB_WRAPPABLE(DOMException, Bindings::GCAllocatedWrappable);
     GC_DECLARE_ALLOCATOR(DOMException);
 
 public:
     static GC::Ref<DOMException> create(Utf16FlyString name, Utf16String const& message);
-    static GC::Ref<DOMException> create_for_constructor(Utf16String const& message, Utf16String const& name) { return create(Utf16FlyString::from_utf16(name.utf16_view()), message); }
 
     virtual ~DOMException() override;
 
     Utf16FlyString const& name() const { return m_name; }
     Utf16FlyString const& message() const { return m_message; }
-    u16 code() const { return get_legacy_code_for_name(m_name); }
 
     JS::ErrorData& error_data() { return m_error_data->error_data(); }
     JS::ErrorData const& error_data() const { return m_error_data->error_data(); }
