@@ -187,4 +187,11 @@ On Linux, use `readelf -n <binary>` to match the ELF build ID, then
 On Windows, a build ID is the binary's PDB GUID followed by its age as eight
 hex digits, which `llvm-readobj --coff-debug-directory <binary>` prints as
 `PDBGUID` and `PDBAge`. Use `llvm-symbolizer --obj=<binary> --relative-address
-<object-address>` with the matching PDB next to the binary.
+<object-address>` with the matching PDB next to the binary. A build configured
+with `LADYBIRD_GENERATE_SYMBOL_FILES` names its PDBs without a path, and its
+`ladybird_Symbols` component holds every binary that the browser installs in a
+folder named by the build ID that reports give for it, with its PDB next to it,
+so `llvm-symbolizer --obj=symbols/<build-id>/<binary>` finds both. DLLs from
+vcpkg ports that are built without PDBs, such as Skia's, are kept there without
+one, in a folder named by the link timestamp and image size that identify them
+instead.

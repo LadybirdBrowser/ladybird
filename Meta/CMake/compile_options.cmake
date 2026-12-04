@@ -317,6 +317,13 @@ elseif (CMAKE_BUILD_TYPE STREQUAL "Release")
     endif()
 endif()
 
+if (MSVC AND LADYBIRD_GENERATE_SYMBOL_FILES)
+    add_cxx_link_options(/DEBUG /PDBALTPATH:%_PDB%)
+    if (NOT ENABLE_ADDRESS_SANITIZER)
+        add_cxx_link_options(/OPT:REF,ICF)
+    endif()
+endif()
+
 if (LADYBIRD_ENABLE_LTO)
     include(CheckIPOSupported)
     check_ipo_supported(RESULT IPO_AVAILABLE OUTPUT output)
