@@ -310,8 +310,7 @@ pub(crate) fn attribute_change_steps(
         && units_equal_ascii(name.local_name().units(), "rel")
         && let Some(list) = form_core(form).rel_list.get()
     {
-        let value = attribute_in_no_namespace(as_element(main_thread, form), "rel").map(StringField::to_utf16_string);
-        hooks::dom_token_list_attribute_changed(main_thread, list, value.as_ref());
+        hooks::dom_token_list_attribute_changed(main_thread, list);
     }
 }
 

@@ -26,7 +26,6 @@ use crate::dom::queries::descendant_text_content;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
-use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 
 /// The state of an output element.
@@ -177,10 +176,5 @@ pub(crate) fn attribute_change_steps(
     let Some(list) = output_core(&output).html_for.get() else {
         return;
     };
-    let value = output
-        .read(main_thread)
-        .as_element()
-        .and_then(|element| attribute(element, "for"))
-        .map(|value| value.to_utf16_string());
-    hooks::dom_token_list_attribute_changed(main_thread, list, value.as_ref());
+    hooks::dom_token_list_attribute_changed(main_thread, list);
 }
