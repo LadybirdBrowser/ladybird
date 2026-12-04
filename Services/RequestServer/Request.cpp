@@ -1168,7 +1168,7 @@ void Request::handle_read_cache_state()
             return;
 
         m_cache_entry_reader->send_to(
-            [this](int fd, size_t offset, size_t length) { return m_client_request_pipe->transfer_file(fd, offset, length); },
+            [this](Core::Handle const& file, size_t offset, size_t length) { return m_client_request_pipe->transfer_file(file, offset, length); },
             m_client_request_pipe->create_writer_notifier(),
             weak_callback(*this, [](auto& self, auto bytes_sent) {
                 self.m_bytes_transferred_to_client = bytes_sent;

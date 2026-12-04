@@ -34,7 +34,7 @@ public:
     ErrorOr<IPC::File> take_reader();
 
     ErrorOr<size_t> write(ReadonlyBytes bytes);
-    ErrorOr<size_t> transfer_file(int fd, size_t offset, size_t length);
+    ErrorOr<size_t> transfer_file(Core::Handle const& file, size_t offset, size_t length);
     NonnullRefPtr<Core::Notifier> create_writer_notifier() const;
 
     NonnullRefPtr<Core::Notifier> create_hang_up_notifier() const;

@@ -296,7 +296,6 @@ ErrorOr<NonnullOwnPtr<CacheEntryReader>> CacheEntryReader::create(DiskCache& dis
     auto path = path_for_cache_entry(disk_cache.cache_directory(), cache_key, vary_key);
 
     auto file = TRY(Core::File::open(path.string(), Core::File::OpenMode::Read));
-    auto fd = file->fd();
 
     CacheHeader cache_header;
     size_t cache_header_size { 0 };
@@ -340,13 +339,12 @@ ErrorOr<NonnullOwnPtr<CacheEntryReader>> CacheEntryReader::create(DiskCache& dis
 
     auto data_offset = cache_header_size + cache_header.url_size + cache_header.reason_phrase_size;
 
-    return adopt_own(*new CacheEntryReader { disk_cache, index, cache_key, vary_key, move(url), move(path), move(file), fd, cache_header, move(reason_phrase), move(response_headers), data_offset, data_size });
+    return adopt_own(*new CacheEntryReader { disk_cache, index, cache_key, vary_key, move(url), move(path), move(file), cache_header, move(reason_phrase), move(response_headers), data_offset, data_size });
 }
 
-CacheEntryReader::CacheEntryReader(DiskCache& disk_cache, CacheIndex& index, CacheDigest const& cache_key, CacheDigest const& vary_key, String url, LexicalPath path, NonnullOwnPtr<Core::File> file, int fd, CacheHeader cache_header, Optional<String> reason_phrase, NonnullRefPtr<HeaderList> response_headers, u64 data_offset, u64 data_size)
+CacheEntryReader::CacheEntryReader(DiskCache& disk_cache, CacheIndex& index, CacheDigest const& cache_key, CacheDigest const& vary_key, String url, LexicalPath path, NonnullOwnPtr<Core::File> file, CacheHeader cache_header, Optional<String> reason_phrase, NonnullRefPtr<HeaderList> response_headers, u64 data_offset, u64 data_size)
     : CacheEntry(disk_cache, index, cache_key, vary_key, move(url), move(path), cache_header)
     , m_file(move(file))
-    , m_fd(fd)
     , m_reason_phrase(move(reason_phrase))
     , m_response_headers(move(response_headers))
     , m_data_offset(data_offset)
@@ -460,7 +458,7 @@ void CacheEntryReader::send_without_blocking()
         return;
     }
 
-    auto result = m_transfer_body(m_fd, m_data_offset + m_bytes_sent, m_data_size - m_bytes_sent);
+    auto result = m_transfer_body(m_file->handle(), m_data_offset + m_bytes_sent, m_data_size - m_bytes_sent);
 
     if (result.is_error()) {
         if (!result.error().is_errno() || (result.error().code() != EAGAIN && result.error().code() != EWOULDBLOCK))

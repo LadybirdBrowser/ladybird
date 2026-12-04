@@ -162,7 +162,7 @@ ErrorOr<size_t> RequestPipe::write(ReadonlyBytes bytes)
     return m_writer->start_write(size);
 }
 
-ErrorOr<size_t> RequestPipe::transfer_file(int fd, size_t offset, size_t length)
+ErrorOr<size_t> RequestPipe::transfer_file(Core::Handle const& file, size_t offset, size_t length)
 {
     TRY(m_writer->finish_write_in_flight());
 
@@ -174,7 +174,7 @@ ErrorOr<size_t> RequestPipe::transfer_file(int fd, size_t offset, size_t length)
     position.Offset = static_cast<DWORD>(offset);
     position.OffsetHigh = static_cast<DWORD>(static_cast<u64>(offset) >> 32);
     DWORD bytes_read = 0;
-    if (!ReadFile(to_handle(fd), m_writer->buffer.data(), static_cast<DWORD>(size), &bytes_read, &position))
+    if (!ReadFile(file.native(), m_writer->buffer.data(), static_cast<DWORD>(size), &bytes_read, &position))
         return Error::from_windows_error();
     if (bytes_read == 0)
         return Error::from_string_literal("The file ended before the range that was to be transferred from it");
