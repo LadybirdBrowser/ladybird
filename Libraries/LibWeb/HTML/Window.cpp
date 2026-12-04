@@ -359,11 +359,20 @@ WebIDL::ExceptionOr<GC::Ptr<WindowProxy>> Window::window_open_steps(Utf16View ur
     if (target_navigable == nullptr)
         return nullptr;
 
-    // 17. If noopener is true or windowType is "new with no opener", then return null.
-    if (no_opener == TokenizedFeature::NoOpener::Yes || window_type == WindowType::NewWithNoOpener)
+    // 17. If windowType is "new with no opener", then return null.
+    if (window_type == WindowType::NewWithNoOpener)
         return nullptr;
 
-    // 18. Return targetNavigable's active WindowProxy.
+    // 18. If noopener is true and target is not an ASCII case-insensitive match for "_self", "_parent", or "_top", then
+    //     return null.
+    if (no_opener == TokenizedFeature::NoOpener::Yes
+        && !target.equals_ignoring_ascii_case(u"_self"sv)
+        && !target.equals_ignoring_ascii_case(u"_parent"sv)
+        && !target.equals_ignoring_ascii_case(u"_top"sv)) {
+        return nullptr;
+    }
+
+    // 19. Return targetNavigable's active WindowProxy.
     return target_navigable->active_window_proxy();
 }
 
