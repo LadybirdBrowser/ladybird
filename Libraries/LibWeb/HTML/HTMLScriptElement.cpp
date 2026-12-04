@@ -78,157 +78,35 @@ void HTMLScriptElement::post_connection()
     script_element_post_connection();
 }
 
-// https://github.com/w3c/trusted-types/blob/0f01aee35c3684e8cb20e7d83445ad65938f545d/spec/index.bs#L1341
-TrustedTypes::TrustedScriptURLOrString HTMLScriptElement::src() const
-{
-    // 1. Let element be the result of running this's get the element.
+// The setters of HTMLScriptElement that set the script text, as web_html_script_element_set_script_text() takes them.
+enum class ScriptTextSetter : u8 {
+    Text,
+    TextContent,
+    InnerText,
+};
 
-    // 2. Let contentAttributeValue be the result of running this's get the content attribute.
-    auto maybe_src = get_attribute(AttributeNames::src);
-
-    // 3. If contentAttributeValue is null, then return the empty string.
-    if (!maybe_src.has_value())
-        return Utf16String {};
-
-    auto const& raw = *maybe_src;
-
-    // 4. Let urlString be the result of encoding-parsing-and-serializing a URL given contentAttributeValue, relative to element's node document.
-    auto url_string = document().encoding_parse_and_serialize_url(raw);
-
-    // 5. If urlString is not failure, then return urlString.
-    if (url_string.has_value())
-        return *url_string;
-
-    // 6. Return contentAttributeValue, converted to a scalar value string.
-    return Utf16String {};
+extern "C" {
+// NB: The Rust bindings of HTMLScriptElement call this, see Bindings/Rust/src/html/html_script_element.rs, with the
+//     value that getting the Trusted Type compliant string gave.
+WEB_API void web_html_script_element_set_script_text(HTMLScriptElement*, ScriptTextSetter, FlatPtr value);
 }
 
-// https://www.w3.org/TR/trusted-types/#the-text-idl-attribute
-WebIDL::ExceptionOr<void> HTMLScriptElement::set_text(TrustedTypes::TrustedScriptOrString text)
+void web_html_script_element_set_script_text(HTMLScriptElement* element, ScriptTextSetter setter, FlatPtr raw_value)
 {
-    // 1. Let value be the result of calling Get Trusted Type compliant string with
-    //    TrustedScript, this’s relevant global object, the given value, HTMLScriptElement text, and script.
-    auto const value = TRY(get_trusted_type_compliant_string(
-        TrustedTypes::TrustedTypeName::TrustedScript,
-        HTML::relevant_global_object(*this),
-        text,
-        TrustedTypes::InjectionSink::HTMLScriptElement_text,
-        TrustedTypes::Script.view()));
+    auto value = Utf16String::from_raw(raw_value);
 
-    // 2. Set this’s script text value to the given value.
-    set_string_text(value);
-
-    // 3. String replace all with the given value within this.
-    string_replace_all(value);
-    return {};
-}
-
-// https://www.w3.org/TR/trusted-types/#the-src-idl-attribute
-WebIDL::ExceptionOr<void> HTMLScriptElement::set_src(TrustedTypes::TrustedScriptURLOrString text)
-{
-    // 1. Let value be the result of calling Get Trusted Type compliant string with
-    //    TrustedScriptURL, this’s relevant global object, the given value, HTMLScriptElement src, and script.
-    auto const value = TRY(TrustedTypes::get_trusted_type_compliant_string(
-        TrustedTypes::TrustedTypeName::TrustedScriptURL,
-        HTML::relevant_global_object(*this),
-        text,
-        TrustedTypes::InjectionSink::HTMLScriptElement_src,
-        TrustedTypes::Script.view()));
-
-    // 2. Set this’s src content attribute to value.
-    set_attribute_value(AttributeNames::src, value);
-    return {};
-}
-
-// https://w3c.github.io/trusted-types/dist/spec/#the-textContent-idl-attribute
-Variant<GC::Ref<TrustedTypes::TrustedScript>, Utf16String, Empty> HTMLScriptElement::text_content() const
-{
-    // 1. Return the result of running get text content with this.
-    return descendant_text_content();
-}
-
-// https://w3c.github.io/trusted-types/dist/spec/#the-textContent-idl-attribute
-WebIDL::ExceptionOr<void> HTMLScriptElement::set_text_content(TrustedTypes::NullableTrustedScriptOrString text)
-{
-    // NOTE: We still require this from the base implementation.
-    // https://dom.spec.whatwg.org/#dom-node-textcontent
-    // The textContent setter steps are to, if the given value is null, act as if it was the empty string instead, and then run set text content with this and the given value.
-    TrustedTypes::TrustedScriptOrString non_null_text = text.has<Empty>()
-        ? ""_utf16
-        : text.downcast<TrustedTypes::TrustedScriptOrString>();
-
-    // 1. Let value be the result of calling Get Trusted Type compliant string with
-    //    TrustedScript, this's relevant global object, the given value, HTMLScriptElement textContent, and script.
-    auto const value = TRY(TrustedTypes::get_trusted_type_compliant_string(
-        TrustedTypes::TrustedTypeName::TrustedScript,
-        HTML::relevant_global_object(*this),
-        non_null_text,
-        TrustedTypes::InjectionSink::HTMLScriptElement_textContent,
-        TrustedTypes::Script.view()));
-
-    // 2. Set this’s script text value to value.
-    set_string_text(value);
-
-    // 3. Run set text content with this and value.
-    string_replace_all(value);
-    return {};
-}
-
-// https://w3c.github.io/trusted-types/dist/spec/#the-innerText-idl-attribute
-TrustedTypes::TrustedScriptOrString HTMLScriptElement::inner_text()
-{
-    // 1. Return the result of running get text content with this.
-    return get_the_text_steps();
-}
-
-// https://w3c.github.io/trusted-types/dist/spec/#the-innerText-idl-attribute
-WebIDL::ExceptionOr<void> HTMLScriptElement::set_inner_text(TrustedTypes::TrustedScriptOrString text)
-{
-    // 1. Let value be the result of calling Get Trusted Type compliant string with
-    //    TrustedScript, this’s relevant global object, the given value, HTMLScriptElement innerText, and script.
-    auto const value = TRY(TrustedTypes::get_trusted_type_compliant_string(
-        TrustedTypes::TrustedTypeName::TrustedScript,
-        HTML::relevant_global_object(*this),
-        text,
-        TrustedTypes::InjectionSink::HTMLScriptElement_innerText,
-        TrustedTypes::Script.view()));
-
-    // 2. Set this’s script text value to value.
-    set_string_text(value);
-
-    // 3. Run set the inner text steps with this and value.
-    HTMLElement::set_inner_text(value);
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-async
-bool HTMLScriptElement::async() const
-{
-    // 1. If this's force async is true, then return true.
-    if (is_force_async())
-        return true;
-
-    // 2. If this's async content attribute is present, then return true.
-    if (has_attribute(HTML::AttributeNames::async))
-        return true;
-
-    // 3. Return false.
-    return false;
-}
-
-void HTMLScriptElement::set_async(bool async)
-{
-    // 1. Set this's force async to false.
-    set_force_async(false);
-
-    // 2. If the given value is true, then set this's async content attribute to the empty string.
-    if (async) {
-        set_attribute_value(HTML::AttributeNames::async, ""_utf16);
+    // NB: These are steps 2 and 3 of each setter, whose spec text the Rust bindings have.
+    element->set_string_text(value);
+    switch (setter) {
+    case ScriptTextSetter::Text:
+    case ScriptTextSetter::TextContent:
+        element->string_replace_all(move(value));
+        return;
+    case ScriptTextSetter::InnerText:
+        element->HTMLElement::set_inner_text(value);
+        return;
     }
-    // 3. Otherwise, remove this's async content attribute.
-    else {
-        remove_attribute(HTML::AttributeNames::async);
-    }
+    VERIFY_NOT_REACHED();
 }
 
 WebIDL::ExceptionOr<void> HTMLScriptElement::cloned(Node& copy, bool subtree) const

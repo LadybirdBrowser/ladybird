@@ -150,6 +150,8 @@ pub(crate) mod html_output_element;
 #[cfg(not(test))]
 pub(crate) mod html_progress_element;
 #[cfg(not(test))]
+pub(crate) mod html_script_element;
+#[cfg(not(test))]
 pub(crate) mod html_select_element;
 #[cfg(not(test))]
 pub(crate) mod html_slot_element;

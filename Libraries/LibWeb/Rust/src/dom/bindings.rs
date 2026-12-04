@@ -97,6 +97,7 @@ use super::qualified_name::ensure as ensure_qualified_name;
 use super::qualified_name::is_valid_attribute_local_name as qualified_name_is_valid_attribute_local_name;
 use super::qualified_name::is_valid_name;
 use super::qualified_name::validate_and_extract;
+use super::queries;
 use super::queries::LocatedNamespace;
 use super::queries::LocatedNamespaceKind;
 use super::queries::XMLNS_NAMESPACE;
@@ -197,6 +198,7 @@ pub use crate::html::options_collection::OptionsException;
 use crate::html::output;
 use crate::html::popover;
 pub use crate::html::popover::PopoverException;
+use crate::html::script;
 use crate::html::select;
 use crate::html::table;
 pub use crate::html::table::TableException;
@@ -1933,6 +1935,41 @@ pub unsafe fn collection_item(collection: &CollectionCell, index: u32) -> Option
     let node = collection::item(&mut main_thread, collection, index)?;
     // SAFETY: The collection keeps the nodes it represents alive for as long as the caller holds the collection.
     Some(unsafe { &*core::ptr::from_ref(node.cell()) })
+}
+
+/// https://html.spec.whatwg.org/multipage/scripting.html#script-force-async
+///
+/// # Safety
+///
+/// The node must be a live HTML script element.
+#[inline(always)]
+pub unsafe fn script_element_force_async(this: &NodeCell) -> bool {
+    script::force_async(this)
+}
+
+/// Sets the force async of the HTML script element.
+/// https://html.spec.whatwg.org/multipage/scripting.html#script-force-async
+///
+/// # Safety
+///
+/// The node must be a live HTML script element.
+#[inline(always)]
+pub unsafe fn set_script_element_force_async(this: &NodeCell, value: bool) {
+    script::set_force_async(this, value);
+}
+
+/// https://dom.spec.whatwg.org/#concept-child-text-content
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn child_text_content(this: &NodeCell) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(this, &main_thread) };
+    queries::child_text_content(&main_thread, node)
 }
 
 /// The select element on which the options collection whose cell starts at `collection` is rooted.

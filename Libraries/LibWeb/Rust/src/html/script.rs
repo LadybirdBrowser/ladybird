@@ -42,6 +42,34 @@ pub struct ScriptCore {
     pub steps_to_run_when_the_result_is_ready: Cell<u8>,
 }
 
+/// Where an HTMLScriptElement keeps its core, in bytes from the start of its cell, which HTMLOrSVGScriptElement.cpp
+/// asserts.
+pub const HTML_SCRIPT_ELEMENT_SCRIPT_CORE_OFFSET: usize = 344;
+
+/// The core of the HTML script element `element`.
+#[inline(always)]
+pub(crate) fn html_script_element_core(element: &NodeCell) -> &ScriptCore {
+    // SAFETY: An HTMLScriptElement embeds its core HTML_SCRIPT_ELEMENT_SCRIPT_CORE_OFFSET bytes into its cell.
+    unsafe {
+        &*core::ptr::from_ref(element)
+            .byte_add(HTML_SCRIPT_ELEMENT_SCRIPT_CORE_OFFSET)
+            .cast::<ScriptCore>()
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/scripting.html#script-force-async
+#[inline(always)]
+pub(crate) fn force_async(element: &NodeCell) -> bool {
+    html_script_element_core(element).has(SCRIPT_FORCE_ASYNC)
+}
+
+/// Sets the force async of the HTML script element `element` to `value`.
+/// https://html.spec.whatwg.org/multipage/scripting.html#script-force-async
+#[inline(always)]
+pub(crate) fn set_force_async(element: &NodeCell, value: bool) {
+    html_script_element_core(element).set(SCRIPT_FORCE_ASYNC, value);
+}
+
 /// https://html.spec.whatwg.org/multipage/scripting.html#script-force-async
 pub const SCRIPT_FORCE_ASYNC: u8 = 1 << 0;
 /// https://html.spec.whatwg.org/multipage/scripting.html#already-started
