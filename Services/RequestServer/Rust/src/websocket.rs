@@ -88,18 +88,10 @@ fn join(values: &[Vec<u8>]) -> Vec<u8> {
 
 /// Creates shared memory that holds the bytes, as a `Core::AnonymousBuffer` goes over IPC.
 fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> {
-    use std::os::fd::FromRawFd;
     use std::os::unix::fs::FileExt;
 
-    // NB: Whoever receives the memory seals its size, so that it cannot shrink under them.
-    // SAFETY: memfd_create() reads a NUL-terminated name, and returns a new descriptor that nothing else owns.
-    let file = unsafe {
-        let fd = libc::memfd_create(c"".as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING);
-        if fd < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        std::fs::File::from_raw_fd(fd)
-    };
+    // NB: Whoever receives the memory seals its size where the system can, so that it cannot shrink under them.
+    let file = std::fs::File::from(libipc_rust::create_anonymous_file()?);
     file.set_len(bytes.len() as u64)?;
     file.write_all_at(bytes, 0)?;
     Ok(Core_AnonymousBuffer {

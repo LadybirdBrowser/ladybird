@@ -10,7 +10,8 @@ use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ffi::CString;
-use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
@@ -315,20 +316,10 @@ struct RequestPipe {
 
 impl RequestPipe {
     fn create() -> std::io::Result<Self> {
-        let mut sockets = [0; 2];
-        // SAFETY: This writes two descriptors to `sockets`, which the pipe then owns.
-        let (reader, writer) = unsafe {
-            if libc::socketpair(
-                libc::AF_LOCAL,
-                libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
-                0,
-                sockets.as_mut_ptr(),
-            ) < 0
-            {
-                return Err(std::io::Error::last_os_error());
-            }
-            (OwnedFd::from_raw_fd(sockets[0]), OwnedFd::from_raw_fd(sockets[1]))
-        };
+        let (reader, writer) = UnixStream::pair()?;
+        reader.set_nonblocking(true)?;
+        writer.set_nonblocking(true)?;
+        let (reader, writer) = (OwnedFd::from(reader), OwnedFd::from(writer));
 
         // Increase socket buffer sizes from the OS default to allow larger writes/reads per syscall, significantly
         // improving throughput for large response bodies.

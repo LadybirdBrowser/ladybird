@@ -3086,6 +3086,7 @@ name = "requestserver_service"
 version = "0.1.0"
 dependencies = [
  "ak",
+ "getrandom 0.4.2",
  "ladybird_allocator",
  "libc",
  "libcrypto_rust",

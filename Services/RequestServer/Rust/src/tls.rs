@@ -10,6 +10,7 @@ use core::ffi::{CStr, c_int, c_long, c_void};
 use std::ffi::CString;
 use std::rc::Rc;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::aia::{AiaCollector, apply_aia_verification};
 use crate::certificate_exceptions::has_any_certificate_exception;
@@ -82,8 +83,71 @@ fn enabled_cipher_suites() -> &'static CipherSuiteLists {
 
 /// Reads what the handshakes need from the system. OpenSSL reads its configuration for this, which the sandbox may not
 /// allow later, so this has to be called before the sandbox is applied.
-pub fn initialize() {
+pub fn initialize(uses_custom_root_certificates: bool) {
+    USES_CUSTOM_ROOT_CERTIFICATES.store(uses_custom_root_certificates, Ordering::Relaxed);
     let _ = enabled_cipher_suites();
+}
+
+/// Whether the service was told which root certificates to trust, in place of those that the system trusts.
+static USES_CUSTOM_ROOT_CERTIFICATES: AtomicBool = AtomicBool::new(false);
+
+/// curl parses the system's root certificates for every connection on macOS, because it keeps its store cache off when
+/// verifying through the system trust APIs, and the parsed store costs about 1 MiB for as long as the connection lives.
+/// So all connections share one parsed store, replaced as often as curl would replace a store it caches.
+///
+/// # Safety
+/// `ssl_context` must be a live SSL context.
+#[cfg(target_os = "macos")]
+unsafe fn share_certificate_store(ssl_context: *mut SSL_CTX) {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    struct SharedStore {
+        store: *mut X509_STORE,
+        expiry: Instant,
+    }
+    // SAFETY: OpenSSL counts the references to a store atomically, and locks the store when it reads it.
+    unsafe impl Send for SharedStore {}
+
+    const SHARED_STORE_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
+    static SHARED_STORE: Mutex<Option<SharedStore>> = Mutex::new(None);
+
+    // NB: A custom certificate is only trusted by the handles that set it, so those handles can't share a store.
+    if USES_CUSTOM_ROOT_CERTIFICATES.load(Ordering::Relaxed) {
+        return;
+    }
+
+    let now = Instant::now();
+    let mut shared_store = SHARED_STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: The caller gave a live context, which keeps its store alive, and the shared store holds a reference to
+    //         the store that it names.
+    unsafe {
+        match &*shared_store {
+            Some(shared) if now < shared.expiry => {
+                // NB: The SSL_CTX takes over the reference, and frees the store curl just parsed for it.
+                if X509_STORE_up_ref(shared.store) == 1 {
+                    SSL_CTX_set_cert_store(ssl_context, shared.store);
+                }
+            }
+            _ => {
+                // NB: curl ignores errors when it loads the store. An empty store stays with this connection only,
+                //     and the next connection tries again.
+                let store = SSL_CTX_get_cert_store(ssl_context);
+                if store.is_null()
+                    || OPENSSL_sk_num(X509_STORE_get0_objects(store)) == 0
+                    || X509_STORE_up_ref(store) != 1
+                {
+                    return;
+                }
+                if let Some(expired) = shared_store.replace(SharedStore {
+                    store,
+                    expiry: now + SHARED_STORE_LIFETIME,
+                }) {
+                    X509_STORE_free(expired.store);
+                }
+            }
+        }
+    }
 }
 
 /// The version of the OpenSSL that libcurl says it uses, in what `curl_version_info()` has as its `ssl_version`.
@@ -299,10 +363,11 @@ pub unsafe extern "C" fn configure_ssl_context(
         }
     }
 
-    // FIXME: On macOS, curl parses the system's root certificates for every connection, because it keeps its store
-    //        cache off when verifying through the system trust APIs, and the parsed store costs about 1 MiB for as
-    //        long as the connection lives. All connections that use no custom certificate should share one parsed
-    //        store here, replaced as often as curl would replace a store it caches.
+    #[cfg(target_os = "macos")]
+    // SAFETY: The context is alive.
+    unsafe {
+        share_certificate_store(ssl_context);
+    }
 
     // FIXME: On Windows, curl opens the certificate stores of the system as something to write to, which the system
     //        refuses to a sandboxed process, and curl then trusts no certificate at all. The certificates that the

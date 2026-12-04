@@ -232,9 +232,7 @@ impl Resolver {
             Box::new(is_ipv6_globally_reachable),
             Box::new(|| {
                 let mut id = [0; 2];
-                // SAFETY: This writes as many random bytes as `id` holds.
-                let byte_count = unsafe { libc::getrandom(id.as_mut_ptr().cast(), id.len(), 0) };
-                (byte_count == 2).then(|| u16::from_ne_bytes(id))
+                getrandom::fill(&mut id).ok().map(|()| u16::from_ne_bytes(id))
             }),
         );
         resolver.set_server(settings.server(), Instant::now());

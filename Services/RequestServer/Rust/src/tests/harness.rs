@@ -80,7 +80,8 @@ fn run_services<const COUNT: usize>(options: [Options; COUNT], test: impl AsyncF
     INITIALIZE.call_once(|| {
         // SAFETY: Nothing uses libcurl before this, and no other test gets here meanwhile.
         assert_eq!(unsafe { curl_global_init(CURL_GLOBAL_DEFAULT) }, CURLE_OK);
-        tls::initialize();
+        // NB: Tests name the certificates that they trust for each service.
+        tls::initialize(true);
     });
 
     let runtime = tokio::runtime::Builder::new_current_thread()

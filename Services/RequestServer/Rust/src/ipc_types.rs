@@ -113,14 +113,18 @@ impl Decode for Core_AnonymousBuffer {
 /// the message.
 #[cfg(all(unix, not(target_vendor = "apple")))]
 pub struct IPC_TransportHandle(pub libipc_rust::transport::SocketHandle);
+#[cfg(target_vendor = "apple")]
+pub struct IPC_TransportHandle(pub libipc_rust::transport::MachPortPair);
+#[cfg(windows)]
+pub struct IPC_TransportHandle(pub libipc_rust::transport::PipeHandle);
 
-#[cfg(all(unix, not(target_vendor = "apple")))]
 impl Encode for IPC_TransportHandle {
     fn encode(&self, _: &mut Encoder) -> Result<(), EncodeError> {
         // NB: A handle is the only owner of its end of the connection, so it goes once, by value.
         unreachable!("a transport handle is encoded by value")
     }
 
+    #[cfg(all(unix, not(target_vendor = "apple")))]
     fn encode_owned(self, encoder: &mut Encoder) -> Result<(), EncodeError> {
         let handle = self.0;
         encoder.append_attachment(Attachment::from_fd(handle.socket).map_err(EncodeError::Attachment)?);
@@ -131,10 +135,33 @@ impl Encode for IPC_TransportHandle {
         }
         Ok(())
     }
+
+    #[cfg(target_vendor = "apple")]
+    fn encode_owned(self, encoder: &mut Encoder) -> Result<(), EncodeError> {
+        use libipc_rust::mach::{MACH_MSG_TYPE_MOVE_RECEIVE, MACH_MSG_TYPE_MOVE_SEND};
+
+        let handle = self.0;
+        encoder.append_attachment(Attachment::from_mach_port(
+            handle.receive_right,
+            MACH_MSG_TYPE_MOVE_RECEIVE,
+        ));
+        encoder.append_attachment(Attachment::from_mach_port(handle.send_right, MACH_MSG_TYPE_MOVE_SEND));
+        // NB: Nothing has been read off a connection whose rights are still in a handle.
+        encoder.encode(&Vec::<u8>::new())?;
+        encoder.encode_size(0)
+    }
+
+    #[cfg(windows)]
+    fn encode_owned(self, encoder: &mut Encoder) -> Result<(), EncodeError> {
+        let handle = self.0;
+        encoder.append_attachment(Attachment::from_descriptor(handle.descriptor));
+        encoder.encode(&handle.unprocessed_bytes)?;
+        encoder.encode_size(0)
+    }
 }
 
-#[cfg(all(unix, not(target_vendor = "apple")))]
 impl Decode for IPC_TransportHandle {
+    #[cfg(all(unix, not(target_vendor = "apple")))]
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         let socket = decoder
             .take_attachment()?
@@ -149,6 +176,48 @@ impl Decode for IPC_TransportHandle {
             socket,
             unprocessed_bytes,
             unprocessed_attachments,
+        }))
+    }
+
+    #[cfg(target_vendor = "apple")]
+    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+        use libipc_rust::mach::{MACH_MSG_TYPE_MOVE_RECEIVE, MACH_MSG_TYPE_MOVE_SEND, MACH_PORT_DEAD, MACH_PORT_NULL};
+
+        let (receive_right, receive_disposition) = decoder.take_attachment()?.into_mach_port();
+        let (send_right, send_disposition) = decoder.take_attachment()?.into_mach_port();
+        if receive_disposition != MACH_MSG_TYPE_MOVE_RECEIVE
+            || send_disposition != MACH_MSG_TYPE_MOVE_SEND
+            || [MACH_PORT_NULL, MACH_PORT_DEAD].contains(&receive_right.name())
+            || send_right.name() == MACH_PORT_NULL
+        {
+            return Err(DecodeError::InvalidValue("invalid transport handle right"));
+        }
+
+        // NB: A connection whose rights arrive in a handle has had nothing read off it that a handle of this kind
+        //     could carry.
+        let unprocessed_bytes: Vec<u8> = decoder.decode()?;
+        let attachment_count = decoder.decode_size()?;
+        if !unprocessed_bytes.is_empty() || attachment_count != 0 {
+            return Err(DecodeError::InvalidValue("transport handle with unprocessed data"));
+        }
+        Ok(Self(libipc_rust::transport::MachPortPair {
+            receive_right,
+            send_right,
+        }))
+    }
+
+    #[cfg(windows)]
+    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+        let descriptor = decoder.take_attachment()?.into_descriptor();
+        let unprocessed_bytes = decoder.decode()?;
+        if decoder.decode_size()? != 0 {
+            return Err(DecodeError::InvalidValue(
+                "transport handle with unprocessed attachments",
+            ));
+        }
+        Ok(Self(libipc_rust::transport::PipeHandle {
+            descriptor,
+            unprocessed_bytes,
         }))
     }
 }
