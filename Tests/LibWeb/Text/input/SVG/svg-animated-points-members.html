@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const svgNamespace = "http://www.w3.org/2000/svg";
+        const attempt = (label, steps) => {
+            try {
+                println(`${label}: ${steps()}`);
+            } catch (e) {
+                println(`${label}: ${e.name} ${e.message} ${e.constructor === window[e.name]}`);
+            }
+        };
+        const listText = list => [...Array(list.numberOfItems).keys()].map(i => `${list.getItem(i).x},${list.getItem(i).y}`).join(" ");
+        for (const [interfaceObject, localName, otherLocalName] of [[SVGPolylineElement, "polyline", "polygon"], [SVGPolygonElement, "polygon", "polyline"]]) {
+            for (const name of ["points", "animatedPoints"]) {
+                const descriptor = Object.getOwnPropertyDescriptor(interfaceObject.prototype, name);
+                println(`${localName} ${name}: ${descriptor.get.name} ${descriptor.set} ${descriptor.enumerable} ${descriptor.configurable}`);
+                for (const wrongThis of [{}, null, document.createElementNS(svgNamespace, otherLocalName), document.createElementNS(svgNamespace, "rect")])
+                    attempt(`${localName} ${name} with a wrong this`, () => descriptor.get.call(wrongThis));
+            }
+
+            const element = document.createElementNS(svgNamespace, localName);
+            element.setAttribute("points", "1,2 3,4");
+            const points = element.points;
+            const animatedPoints = element.animatedPoints;
+            println(`${localName} same object: ${points === element.points} ${animatedPoints === element.animatedPoints} ${points !== animatedPoints}`);
+            println(`${localName} lists: ${points instanceof SVGPointList} ${listText(points)} | ${listText(animatedPoints)}`);
+            element.setAttribute("points", "5,6");
+            println(`${localName} after setAttribute: ${listText(points)} | ${listText(animatedPoints)}`);
+            points.appendItem(document.createElementNS(svgNamespace, "svg").createSVGPoint());
+            println(`${localName} after appendItem: ${element.getAttribute("points")} | ${listText(animatedPoints)}`);
+            attempt(`${localName} animatedPoints.clear()`, () => animatedPoints.clear());
+            const fresh = document.createElementNS(svgNamespace, localName);
+            println(`${localName} fresh: ${fresh.animatedPoints.numberOfItems} ${fresh.points.numberOfItems}`);
+
+            const frame = document.createElement("iframe");
+            document.body.appendChild(frame);
+            const otherPoints = Object.getOwnPropertyDescriptor(frame.contentWindow[interfaceObject.name].prototype, "points").get.call(fresh);
+            println(`${localName} other realm: ${otherPoints === fresh.points} ${otherPoints instanceof SVGPointList}`);
+            frame.remove();
+        }
+    });
+</script>
