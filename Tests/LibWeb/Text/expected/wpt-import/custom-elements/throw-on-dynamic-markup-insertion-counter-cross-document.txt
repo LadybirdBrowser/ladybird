@@ -1,0 +1,29 @@
+Harness status: OK
+
+Found 24 tests
+
+24 Pass
+Pass	document.open() on parser's Document throws InvalidStateError in constructor when parent moved to another document
+Pass	document.open() on target Document throws InvalidStateError in constructor when parent moved to another document
+Pass	document.open() on unrelated Document does not throw in constructor when parent moved to another document
+Pass	document.write() on parser's Document throws InvalidStateError in constructor when parent moved to another document
+Pass	document.write() on target Document throws InvalidStateError in constructor when parent moved to another document
+Pass	document.write() on unrelated Document does not throw in constructor when parent moved to another document
+Pass	document.writeln() on parser's Document throws InvalidStateError in constructor when parent moved to another document
+Pass	document.writeln() on target Document throws InvalidStateError in constructor when parent moved to another document
+Pass	document.writeln() on unrelated Document does not throw in constructor when parent moved to another document
+Pass	document.close() on parser's Document throws InvalidStateError in constructor when parent moved to another document
+Pass	document.close() on target Document throws InvalidStateError in constructor when parent moved to another document
+Pass	document.close() on unrelated Document does not throw in constructor when parent moved to another document
+Pass	document.open() on parser's Document throws InvalidStateError in attributeChangedCallback when parent moved to another document
+Pass	document.open() on target Document throws InvalidStateError in attributeChangedCallback when parent moved to another document
+Pass	document.open() on unrelated Document does not throw in attributeChangedCallback when parent moved to another document
+Pass	document.write() on parser's Document throws InvalidStateError in attributeChangedCallback when parent moved to another document
+Pass	document.write() on target Document throws InvalidStateError in attributeChangedCallback when parent moved to another document
+Pass	document.write() on unrelated Document does not throw in attributeChangedCallback when parent moved to another document
+Pass	document.writeln() on parser's Document throws InvalidStateError in attributeChangedCallback when parent moved to another document
+Pass	document.writeln() on target Document throws InvalidStateError in attributeChangedCallback when parent moved to another document
+Pass	document.writeln() on unrelated Document does not throw in attributeChangedCallback when parent moved to another document
+Pass	document.close() on parser's Document throws InvalidStateError in attributeChangedCallback when parent moved to another document
+Pass	document.close() on target Document throws InvalidStateError in attributeChangedCallback when parent moved to another document
+Pass	document.close() on unrelated Document does not throw in attributeChangedCallback when parent moved to another document
