@@ -102,6 +102,43 @@ def rust_to_idl_value(
                 f"{what} has the type {idl_type} with [{integer_attribute}], which the Rust bindings only handle on "
                 "integer types"
             )
+    if "LegacyNullToEmptyString" in attributes and isinstance(idl_type, IDLUnionType) and not idl_type.nullable:
+        # NB: The IDL puts [LegacyNullToEmptyString] on a union for its DOMString member, as in
+        #     (TrustedHTML or [LegacyNullToEmptyString] DOMString). A union that includes no nullable type or
+        #     dictionary converts null to that member, https://webidl.spec.whatwg.org/#js-union
+        string_members = [
+            member_type
+            for member_type in union_member_types(idl_type, context)
+            if member_type.name in DOM_STRING_TYPES and not member_type.nullable
+        ]
+        if len(string_members) == 1 and not any(
+            member_type.nullable or context.dictionary(member_type) is not None
+            for member_type in union_member_types(idl_type, context)
+        ):
+
+            def without_legacy_null_to_empty_string(extended_attributes: dict[str, str]) -> dict[str, str]:
+                return {
+                    attribute: argument
+                    for attribute, argument in extended_attributes.items()
+                    if attribute != "LegacyNullToEmptyString"
+                }
+
+            union_type = IDLUnionType(
+                idl_type.member_types,
+                extended_attributes=without_legacy_null_to_empty_string(idl_type.extended_attributes),
+            )
+            conversion = rust_to_idl_value(
+                union_type,
+                without_legacy_null_to_empty_string(parameter_attributes),
+                value,
+                identifier,
+                context,
+                what,
+            )
+            variant = f"{rust_union_path(idl_type, context, what)}::{rust_union_variant(string_members[0])}"
+            # 1. If V is null and the conversion is to an IDL type associated with the [LegacyNullToEmptyString]
+            #    extended attribute, then return the DOMString value that represents the empty string.
+            return f"if {value}.is_null() {{ Ok({variant}(Utf16String::default())) }} else {{ {conversion} }}"
     if "LegacyNullToEmptyString" in attributes and (idl_type.nullable or name not in DOM_STRING_TYPES):
         raise UnsupportedByRustBindings(
             f"{what} has the type {idl_type} with [LegacyNullToEmptyString], which applies to DOMString only"

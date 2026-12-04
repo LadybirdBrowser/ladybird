@@ -1,5 +1,5 @@
 // https://w3c.github.io/uievents/#uievent
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface UIEvent : Event {
     constructor(DOMString type, optional UIEventInit eventInitDict = {});
     // FIXME: Spec issue: We use a WindowProxy instead of a Window: https://github.com/w3c/uievents/issues/388

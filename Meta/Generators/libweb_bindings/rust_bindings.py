@@ -21,6 +21,7 @@
 
 import textwrap
 
+from contextlib import ExitStack
 from io import StringIO
 from typing import Callable
 from typing import Dict
@@ -78,6 +79,10 @@ from Generators.libweb_bindings.rust_types import cpp_getter_attributes
 from Generators.libweb_bindings.rust_types import cpp_getter_export
 from Generators.libweb_bindings.rust_types import cpp_interface_name_constant
 from Generators.libweb_bindings.rust_types import dictionary_holds_sequence_of_cells
+from Generators.libweb_bindings.rust_types import rust_dictionary_type
+from Generators.libweb_bindings.rust_types import union_holds_sequence_of_cells
+from Generators.libweb_bindings.rust_types import cpp_defines_rust_attribute
+from Generators.libweb_bindings.rust_types import cpp_steps_types
 from Generators.libweb_bindings.rust_types import dom_node_handles
 from Generators.libweb_bindings.rust_types import dom_node_interface
 from Generators.libweb_bindings.rust_types import dom_range_interface
@@ -93,12 +98,12 @@ from Generators.libweb_bindings.rust_types import is_promise_type
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import range_interface_name
-from Generators.libweb_bindings.rust_types import rust_definition_is_generated
 from Generators.libweb_bindings.rust_types import rust_dictionary_path
 from Generators.libweb_bindings.rust_types import rust_enumeration_variant
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_interface_path
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
+from Generators.libweb_bindings.rust_types import rust_attribute_function
 from Generators.libweb_bindings.rust_types import rust_module_path
 from Generators.libweb_bindings.rust_types import rust_parameter_type
 from Generators.libweb_bindings.rust_types import rust_type
@@ -107,6 +112,7 @@ from Generators.libweb_bindings.rust_types import rust_union_variant
 from Generators.libweb_bindings.rust_types import union_member_types
 from Generators.libweb_bindings.rust_types import wrapper_host_class_checks_this
 from Generators.libweb_bindings.rust_types import wrapper_host_class_pointer_symbol
+from Generators.libweb_bindings.rust_usage import ConversionDirections
 from Generators.libweb_bindings.rust_usage import DefinitionUsage
 from Generators.libweb_bindings.security_checks import SecurityCheckType
 from Generators.libweb_bindings.security_checks import cross_origin_functions
@@ -118,6 +124,7 @@ from Utils.webidl_parser import Attribute
 from Utils.webidl_parser import Dictionary
 from Utils.webidl_parser import Enumeration
 from Utils.webidl_parser import IDLParameterizedType
+from Utils.webidl_parser import IDLType
 from Utils.webidl_parser import IDLUnionType
 from Utils.webidl_parser import Interface
 from Utils.webidl_parser import Module
@@ -1299,7 +1306,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     use crate::bindings::interface::{
         Inherits, Interface, Ref, Wrapped, cell_class, construct_arguments, construct_wrapper, create_dictionary_object,
         define_attribute, define_cached_attribute, define_constants, define_direct_getter_attribute,
-        define_indexed_properties_iterator, define_unforgeable_attribute, define_unforgeable_operation,
+        define_indexed_properties_iterator, define_unforgeable_operation,
         define_interface_object_properties, define_operation, define_to_string_tag, define_unimplemented_property,
         define_value_iterator_properties, entry_point_arguments, implementation_if, implementation_of,
         navigator_compatibility_mode_is, NavigatorCompatibilityMode, SecurityCheckType, prototype_from_new_target, realm_exposes_experimental_member, realm_is_secure_context,
@@ -1359,15 +1366,18 @@ def write_rust_operation_set(
     resolution = operation_set.function
     if returns_promise:
         resolution = f"{operation_set.function.removesuffix('_function')}_overload_resolution"
-    write_operation_overload_resolution(
-        out,
-        context,
-        interface,
-        name,
-        resolution,
-        [overload.operation for overload in operation_set.overloads],
-        [overload.steps_function for overload in operation_set.overloads],
-    )
+    with ExitStack() as stack:
+        if all(has_cpp_steps(overload.operation) for overload in operation_set.overloads):
+            stack.enter_context(cpp_steps_types())
+        write_operation_overload_resolution(
+            out,
+            context,
+            interface,
+            name,
+            resolution,
+            [overload.operation for overload in operation_set.overloads],
+            [overload.steps_function for overload in operation_set.overloads],
+        )
     if returns_promise:
         out.write(
             f"""
@@ -2654,6 +2664,16 @@ def with_ce_reactions(call: str) -> str:
 def write_rust_attribute_setter(
     out: TextIO, context: GenerationContext, interface: Interface, attribute: RustAttribute
 ) -> None:
+    if has_cpp_steps(attribute.attribute):
+        with cpp_steps_types():
+            write_rust_attribute_setter_function(out, context, interface, attribute)
+    else:
+        write_rust_attribute_setter_function(out, context, interface, attribute)
+
+
+def write_rust_attribute_setter_function(
+    out: TextIO, context: GenerationContext, interface: Interface, attribute: RustAttribute
+) -> None:
     """The native function of the setter of an attribute, in the order of the C++ bindings: the value is read before
     the this value is checked, and a missing value is undefined instead of an error."""
     name = attribute.attribute.name
@@ -2793,6 +2813,16 @@ def write_rust_legacy_lenient_setter(
 
 
 def write_rust_operation(
+    out: TextIO, context: GenerationContext, interface: Interface, name: str, function: str, overload: RustOperation
+) -> None:
+    if has_cpp_steps(overload.operation):
+        with cpp_steps_types():
+            write_rust_operation_function(out, context, interface, name, function, overload)
+    else:
+        write_rust_operation_function(out, context, interface, name, function, overload)
+
+
+def write_rust_operation_function(
     out: TextIO, context: GenerationContext, interface: Interface, name: str, function: str, overload: RustOperation
 ) -> None:
     """The native function of the steps of an operation, in the order of the C++ bindings: the this value is checked,
@@ -2999,34 +3029,45 @@ pub(crate) mod definitions {
     use crate::bindings::new_global_object::{run_in_a_new_global_object, serialize_to_json_in_a_new_global_object};
 """
     )
-    for name in usage.rust_enumerations:
-        enumeration = context.enumerations[name]
-        if rust_definition_is_generated(enumeration.path, context):
-            write_generated_enumeration(out, enumeration)
-    for name in usage.rust_dictionaries:
-        dictionary = context.dictionaries[name]
-        if rust_dictionary_path(dictionary, context).startswith(f"{GENERATED_DEFINITIONS_MODULE}::"):
-            write_generated_dictionary(out, context, dictionary)
-    for union_type in usage.rust_unions:
-        path = rust_union_path(union_type, context, f"the union {union_type}")
-        if path.startswith(f"{GENERATED_DEFINITIONS_MODULE}::"):
+    write_rust_definition_conversions(out, context, usage.rust_dictionaries, usage.rust_enumerations, usage.rust_unions)
+    with cpp_steps_types():
+        for name in usage.cpp_steps_enumerations:
+            write_generated_enumeration(out, context.enumerations[name])
+        for name in usage.cpp_steps_dictionaries:
+            write_generated_dictionary(out, context, context.dictionaries[name])
+        for union_type in usage.cpp_steps_unions:
+            path = rust_union_path(union_type, context, f"the union {union_type}")
             write_generated_union(out, context, union_type, path.removeprefix(f"{GENERATED_DEFINITIONS_MODULE}::"))
-    for name, directions in usage.rust_dictionaries.items():
+        write_rust_definition_conversions(
+            out, context, usage.cpp_steps_dictionaries, usage.cpp_steps_enumerations, usage.cpp_steps_unions
+        )
+    for interface in usage.rust_any_interfaces.values():
+        write_any_interface_from_js(out, interface, context)
+    out.write("}\n")
+
+
+def write_rust_definition_conversions(
+    out: TextIO,
+    context: GenerationContext,
+    dictionaries: Dict[str, ConversionDirections],
+    enumerations: Dict[str, ConversionDirections],
+    unions: Dict[IDLUnionType, ConversionDirections],
+) -> None:
+    """The conversions of the dictionaries, enumerations and unions, in the directions that their uses need."""
+    for name, directions in dictionaries.items():
         dictionary = context.dictionaries[name]
         if directions.from_js:
             write_dictionary_from_js(out, context, dictionary)
         if directions.to_js:
             write_dictionary_to_js(out, context, dictionary)
         write_rust_dictionary_json_conversions(out, context, dictionary)
-    for name, directions in usage.rust_enumerations.items():
+    for name, directions in enumerations.items():
         enumeration = context.enumerations[name]
         if directions.from_js:
             write_enumeration_from_js(out, context, enumeration)
         if directions.to_js:
             write_enumeration_to_js(out, context, enumeration)
-    for interface in usage.rust_any_interfaces.values():
-        write_any_interface_from_js(out, interface, context)
-    for union_type, directions in usage.rust_unions.items():
+    for union_type, directions in unions.items():
         if directions.from_js:
             if is_dom_node_handle_union(union_type, context):
                 with dom_node_handles():
@@ -3035,7 +3076,6 @@ pub(crate) mod definitions {
                 write_union_from_js(out, context, union_type)
         if directions.to_js:
             write_union_to_js(out, context, union_type)
-    out.write("}\n")
 
 
 def write_generated_enumeration(out: TextIO, enumeration: Enumeration) -> None:
@@ -3062,35 +3102,55 @@ def write_generated_union(out: TextIO, context: GenerationContext, union_type: I
             or dom_range_interface(member_type, context) is not None
         ):
             raise UnsupportedByRustBindings(f"{what} has a node or range member, which no generated enum holds yet")
-        variants.append(f"        {rust_union_variant(member_type)}({rust_type(member_type, context, what)}),\n")
+        variants.append(
+            f"        {rust_union_variant(member_type)}({generated_rust_type(member_type, context, what)}),\n"
+        )
+    lifetime = ""
+    if union_holds_sequence_of_cells(union_type, context):
+        # NB: The enum keeps the sequence alive in a MarkedVec for as long as the reference to the VM lives.
+        lifetime = "<'vm>"
+        variants = [variant.replace("'_", "'vm") for variant in variants]
     out.write(
         f"""
     /// The union {union_type}, whose values the bindings hand to C++ steps.
-    pub(crate) enum {name} {{
+    pub(crate) enum {name}{lifetime} {{
 {"".join(variants)}    }}
 """
     )
 
 
+def generated_rust_type(idl_type: IDLType, context: GenerationContext, what: str) -> str:
+    """The Rust type of a member of a generated union or dictionary, which keeps a sequence of values that are or can
+    hold cells alive in a MarkedVec, as the conversions to it do."""
+    if is_sequence_of_cells(idl_type, context):
+        assert isinstance(idl_type, IDLParameterizedType)
+        return f"MarkedVec<'_, {rust_type(idl_type.parameters[0], context, what)}>"
+    return rust_type(idl_type, context, what)
+
+
 def write_generated_dictionary(out: TextIO, context: GenerationContext, dictionary: Dictionary) -> None:
     """The struct of a dictionary whose type the bindings define, see rust_definition_is_generated()."""
-    what = f"the dictionary {dictionary.name}"
+    lifetime = ""
     if dictionary_holds_sequence_of_cells(dictionary, context):
-        raise UnsupportedByRustBindings(f"{what} holds a sequence of cells, which no generated struct holds yet")
+        # NB: The struct keeps the sequences of its members alive in MarkedVecs for as long as the reference to the VM
+        #     lives.
+        lifetime = "<'vm>"
     fields = []
     if dictionary.parent_name:
         fields.append(
-            f"        pub(crate) parent: {rust_dictionary_path(context.dictionaries[dictionary.parent_name], context)},\n"
+            f"        pub(crate) parent: {rust_dictionary_type(context.dictionaries[dictionary.parent_name], context)},\n"
         )
     for member in dictionary.members:
-        member_type = rust_type(member.type, context, f"{dictionary.name}.{member.name}")
+        member_type = generated_rust_type(member.type, context, f"{dictionary.name}.{member.name}")
         if not member.required and member.default_value is None:
             member_type = f"Option<{member_type}>"
         fields.append(f"        pub(crate) {rust_identifier(member.name)}: {member_type},\n")
+    if lifetime:
+        fields = [field.replace("'_", "'vm") for field in fields]
     out.write(
         f"""
     /// The dictionary {dictionary.name}, whose values the bindings hand to C++ steps.
-    pub(crate) struct {dictionary.name} {{
+    pub(crate) struct {dictionary.name}{lifetime} {{
 {"".join(fields)}    }}
 """
     )
@@ -3364,6 +3424,9 @@ pub(crate) mod {rust_module_name(interface)} {{
     for attribute in members.attributes:
         name = attribute.attribute.name
         getter = f"raw_native!({attribute.getter_function})"
+        if cpp_defines_rust_attribute(attribute.attribute):
+            write_rust_attribute_functions(out, interface, attribute)
+            continue
         if "DirectGetter" in attribute.attribute.extended_attributes:
             # NB: The engine follows the compressed pointer at the offset from the node or range itself, and returns the
             #     main world wrapper of the node it names, without calling the getter. libweb_rust::dom::bindings has the
@@ -3380,15 +3443,6 @@ pub(crate) mod {rust_module_name(interface)} {{
                 f"libweb_rust::dom::bindings::{title_case_to_snake_case(interface.name).upper()}_{field.upper()}_OFFSET"
             )
             definition = f'define_direct_getter_attribute(vm, realm, prototype, "{name}", {getter}, {offset});'
-        elif "LegacyUnforgeable" in attribute.attribute.extended_attributes:
-            # NB: The C++ bindings call the entry point with the object that the attribute is unforgeable on, and the
-            #     realm keeps the functions of the accessor property for every object of the interface.
-            setter = f"raw_native!({attribute.setter_function})" if attribute.has_setter else "None"
-            cache = "CachedAttribute" in attribute.attribute.extended_attributes
-            definition = (
-                f'define_unforgeable_attribute(vm, realm, prototype, "{interface.namespaced_name}", "{name}", '
-                f"{getter}, {setter}, {'true' if cache else 'false'});"
-            )
         elif attribute.is_cached:
             definition = f'define_cached_attribute(vm, realm, prototype, "{name}", {getter});'
         else:
@@ -3463,6 +3517,22 @@ pub(crate) mod {rust_module_name(interface)} {{
 """
         )
     out.write("}\n")
+
+
+def write_rust_attribute_functions(out: TextIO, interface: Interface, attribute: RustAttribute) -> None:
+    """The statics that hold the functions of an attribute that the C++ bindings define, see
+    cpp_defines_rust_attribute()."""
+    functions = [("getter", attribute.getter_function)]
+    if attribute.has_setter:
+        functions.append(("setter", attribute.setter_function))
+    for kind, function in functions:
+        out.write(
+            f"""
+    /// The {kind} of {interface.name}.{attribute.attribute.name}, with which the C++ bindings define the attribute.
+    #[unsafe(no_mangle)]
+    pub static {rust_attribute_function(interface, attribute.attribute, kind)}: RawNativeFunctionPointer = raw_native!({function});
+"""
+        )
 
 
 def operation_is_unforgeable(operation_set) -> bool:

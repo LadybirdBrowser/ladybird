@@ -36,18 +36,6 @@ unsafe extern "C" {
         interface_name: u16,
     );
 
-    /// The function of the getter or the setter of an unforgeable attribute of the interface, which the realm creates
-    /// with the behaviour on first use and keeps. The names are UTF-8 that is lent for the call.
-    pub(crate) fn web_bindings_ensure_web_unforgeable_function(
-        realm: *mut c_void,
-        interface: *const u8,
-        interface_length: usize,
-        attribute: *const u8,
-        attribute_length: usize,
-        behaviour: libjs_rust::api::RawNativeFunctionPointer,
-        is_setter: bool,
-    ) -> *mut c_void;
-
     /// Makes `wrapper` the wrapper that the world of its realm, which is not a main world, holds for the cell.
     pub(crate) fn web_bindings_set_rust_wrapper(realm: *mut c_void, cell: *mut c_void, wrapper: *mut c_void);
 

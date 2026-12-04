@@ -1,5 +1,5 @@
 // https://webidl.spec.whatwg.org/#quotaexceedederror
-[Exposed=*, Serializable]
+[Exposed=*, Serializable, RustBindings]
 interface QuotaExceededError : DOMException {
     constructor(optional DOMString message = "", optional QuotaExceededErrorOptions options = {});
 

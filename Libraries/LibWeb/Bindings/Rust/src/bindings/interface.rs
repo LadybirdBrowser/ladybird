@@ -33,10 +33,10 @@ use crate::bindings::conversions::implements_cpp_interface;
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::services::{
     web_bindings_define_unforgeable_attributes, web_bindings_ensure_web_constructor, web_bindings_ensure_web_prototype,
-    web_bindings_ensure_web_unforgeable_function, web_bindings_perform_a_security_check,
-    web_bindings_realm_exposes_experimental_member, web_bindings_realm_is_secure_context, web_bindings_realm_is_window,
-    web_bindings_report_an_exception, web_bindings_report_an_exception_to_global_object, web_bindings_rust_wrapper_for,
-    web_bindings_set_rust_wrapper, web_bindings_with_temporary_execution_context,
+    web_bindings_perform_a_security_check, web_bindings_realm_exposes_experimental_member,
+    web_bindings_realm_is_secure_context, web_bindings_realm_is_window, web_bindings_report_an_exception,
+    web_bindings_report_an_exception_to_global_object, web_bindings_rust_wrapper_for, web_bindings_set_rust_wrapper,
+    web_bindings_with_temporary_execution_context,
 };
 
 /// What an implementation can tell the bindings about its objects, as a C++ implementation object does by overriding
@@ -766,50 +766,6 @@ pub(crate) fn define_attribute(
         setter,
         PropertyAttributes::new(Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
     );
-}
-
-/// Defines an unforgeable attribute of an interface implemented in C++ on an object of the interface, whose accessor
-/// functions the realm keeps for every such object: https://webidl.spec.whatwg.org/#define-the-unforgeable-regular-attributes
-/// A [CachedAttribute] one caches the value of its getter on a main world wrapper, as LibWeb's C++ bindings do.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn define_unforgeable_attribute(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    object: Gc<Object>,
-    interface: &str,
-    name: &str,
-    getter: RawNativeFunctionPointer,
-    setter: RawNativeFunctionPointer,
-    cached: bool,
-) {
-    let function = |behaviour: RawNativeFunctionPointer, is_setter: bool| {
-        behaviour.map(|_| {
-            // SAFETY: The realm is live, and the names are lent for the call.
-            let function = unsafe {
-                web_bindings_ensure_web_unforgeable_function(
-                    realm.as_ptr().cast(),
-                    interface.as_ptr(),
-                    interface.len(),
-                    name.as_ptr(),
-                    name.len(),
-                    behaviour,
-                    is_setter,
-                )
-            };
-            // SAFETY: LibWeb returns a live function of the realm.
-            unsafe { Gc::<FunctionObject>::from_non_null(NonNull::new(function.cast()).expect("a function")) }
-        })
-    };
-    let property_key = PropertyKey::from_utf8(name);
-    let getter = function(getter, false);
-    let setter = function(setter, true);
-    // NB: An unforgeable attribute is not configurable.
-    let attributes = PropertyAttributes::new(Attribute::ENUMERABLE);
-    if cached && wrapper_world_of(vm, realm).is_main_world() {
-        object.define_direct_cached_accessor(vm, &property_key, getter, setter, attributes, false);
-    } else {
-        object.define_direct_accessor(vm, &property_key, getter, setter, attributes);
-    }
 }
 
 /// Defines a regular attribute that is read only and [DirectGetter] on the interface prototype object of a node
