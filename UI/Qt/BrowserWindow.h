@@ -255,7 +255,7 @@ public:
 
     double refresh_rate() const { return m_screen_observer->refresh_rate(); }
     Optional<u64> display_id() const { return m_screen_observer->display_id(); }
-    bool screen_shows_high_dynamic_range() const { return m_screen_observer->screen_shows_high_dynamic_range(); }
+    Optional<float> high_dynamic_range_headroom() const { return m_screen_observer->high_dynamic_range_headroom(); }
 
     void on_devtools_enabled();
     void on_devtools_disabled();

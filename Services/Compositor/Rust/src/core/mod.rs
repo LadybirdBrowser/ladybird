@@ -500,6 +500,7 @@ impl CompositorCore {
         context_id: CompositorContextId,
         display_id: Option<u64>,
         refresh_rate: f64,
+        high_dynamic_range_headroom: Option<f32>,
         now: MonotonicTime,
     ) {
         let _entered = self.enter();
@@ -508,11 +509,16 @@ impl CompositorCore {
         let Some(presenting) = self.presenting_of(context_id) else {
             return;
         };
-        let pending_present_frame_scheduled = {
+        let (pending_present_frame_scheduled, headroom_changed) = {
             let mut presenting = presenting.borrow_mut();
+            let previous_headroom = presenting.quantized_high_dynamic_range_headroom();
+            presenting.display_high_dynamic_range_headroom = high_dynamic_range_headroom;
             presenting.display_id = display_id;
             presenting.display_refresh_rate = refresh_rate;
-            presenting.pending_present_frame_scheduled()
+            (
+                presenting.pending_present_frame_scheduled(),
+                previous_headroom != presenting.quantized_high_dynamic_range_headroom(),
+            )
         };
         if pending_present_frame_scheduled {
             self.schedule_pending_present_frame(context_id, now);
@@ -521,6 +527,9 @@ impl CompositorCore {
             .set_maximum_display_refresh_rate(self.maximum_display_refresh_rate());
         // The contexts nested in it that know no display of their own are shown on its display too.
         self.resume_display_ticks_of_contexts_nested_in(context_id, now);
+        if headroom_changed && self.window_server_may_show_high_dynamic_range.get() {
+            self.present_current_frame(context_id, now);
+        }
         self.finish_entry(now);
     }
 

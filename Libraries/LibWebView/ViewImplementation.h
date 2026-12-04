@@ -382,8 +382,9 @@ public:
 
     Optional<u64> display_id() const { return m_display_id; }
     double maximum_frames_per_second() const { return m_maximum_frames_per_second; }
+    Optional<float> high_dynamic_range_headroom() const { return m_high_dynamic_range_headroom; }
     // Sends the display metadata to every page hosting documents of the tab.
-    void set_display_metadata(Optional<u64> display_id, double maximum_frames_per_second, bool screen_shows_high_dynamic_range);
+    void set_display_metadata(Optional<u64> display_id, double maximum_frames_per_second, Optional<float> high_dynamic_range_headroom);
     void set_frame_rate_capped(bool);
 
     struct ScreenRects {
@@ -1094,7 +1095,7 @@ protected:
     double m_device_pixel_ratio { 1.0 };
     Optional<u64> m_display_id;
     double m_maximum_frames_per_second { 60.0 };
-    bool m_screen_shows_high_dynamic_range { false };
+    Optional<float> m_high_dynamic_range_headroom;
     bool m_frame_rate_capped { false };
     bool m_scales_frames_to_fit { false };
 

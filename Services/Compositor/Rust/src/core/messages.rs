@@ -1253,8 +1253,19 @@ impl compositor_control_server::Stub for MessagesFromControl<'_> {
         if !message.refresh_rate.is_finite() || message.refresh_rate <= 0.0 {
             return Err(Misbehavior("Invalid display refresh rate"));
         }
-        self.core
-            .set_display_metadata(message.context_id, message.display_id, message.refresh_rate, self.now);
+        if message
+            .high_dynamic_range_headroom
+            .is_some_and(|headroom| !headroom.is_finite() || headroom < 1.0)
+        {
+            return Err(Misbehavior("Invalid display HDR headroom"));
+        }
+        self.core.set_display_metadata(
+            message.context_id,
+            message.display_id,
+            message.refresh_rate,
+            message.high_dynamic_range_headroom,
+            self.now,
+        );
         Ok(())
     }
 

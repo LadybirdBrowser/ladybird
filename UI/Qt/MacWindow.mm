@@ -606,10 +606,25 @@ static NSScreen* appkit_screen_of_window(QWidget& widget)
     return screen;
 }
 
-bool appkit_window_screen_shows_high_dynamic_range(QWidget& widget)
+Optional<float> appkit_window_screen_high_dynamic_range_headroom(QWidget& widget)
 {
     auto* screen = appkit_screen_of_window(widget);
-    return screen != nil && screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1.0;
+    if (screen == nil || screen.maximumPotentialExtendedDynamicRangeColorComponentValue <= 1.0)
+        return {};
+    return max(1.f, static_cast<float>(screen.maximumExtendedDynamicRangeColorComponentValue));
+}
+
+Function<void()> observe_appkit_screen_parameters_changes(QObject& object, void (*callback)(QObject&))
+{
+    QPointer<QObject> receiver(&object);
+    auto observer = [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification
+                                                                    object:nil
+                                                                     queue:NSOperationQueue.mainQueue
+                                                                usingBlock:^(NSNotification*) {
+                                                                    if (receiver)
+                                                                        callback(*receiver);
+                                                                }];
+    return [observer] { [NSNotificationCenter.defaultCenter removeObserver:observer]; };
 }
 
 Optional<u64> appkit_display_id_for_window(QWidget& widget)
