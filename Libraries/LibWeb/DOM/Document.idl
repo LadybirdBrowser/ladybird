@@ -83,7 +83,7 @@ partial interface Document {
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection forms;
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection scripts;
     [ImplementedIn=Rust] NodeList getElementsByName(DOMString elementName);
-    [DirectGetter, ImplementedAs=current_script_for_bindings] readonly attribute HTMLOrSVGScriptElement? currentScript; // classic scripts in a document tree only
+    [DirectGetter, ImplementedIn=Rust] readonly attribute HTMLOrSVGScriptElement? currentScript; // classic scripts in a document tree only
 
     // dynamic markup insertion
     [CEReactions, ImplementedIn=Rust, ImplementedAs=open] Document open(optional DOMString unused1, optional DOMString unused2); // both arguments are ignored

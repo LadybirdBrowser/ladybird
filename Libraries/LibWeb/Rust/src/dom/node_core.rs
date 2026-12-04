@@ -15,6 +15,7 @@ use libgc_api::member::write_barrier;
 
 use super::event_target::EventTargetMember;
 use super::id_map::IdMapField;
+use super::node_ref::NodeRef;
 use super::strings::FlyStringField;
 use super::strings::StringField;
 use super::weak_cells::WeakCellRegistryField;
@@ -435,6 +436,9 @@ pub struct DocumentCore {
     style_flags: Cell<u8>,
     /// The document's Window, which is its relevant global object while it has a browsing context.
     window: WindowMember,
+    /// The script element that the document's currentScript returns, which C++ sets as it runs the element's script.
+    /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-currentscript
+    current_script: ElementMember,
     /// The live ranges whose start node's node document is the document, as its DOM::WeakCellRegistry of them mirrors
     /// them, see weak_cells.rs.
     /// https://dom.spec.whatwg.org/#concept-live-range
@@ -470,6 +474,8 @@ pub const COLLECTION_ATTRIBUTE_TYPE_COUNT: usize = 5;
 const _: () = assert!(core::mem::offset_of!(DocumentCore, window) == 4);
 
 impl DocumentCore {
+    pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
+
     /// The core of a new document, which has no flags, Window, live ranges, NodeIterators or elements with IDs, and
     /// whose tree versions rust_dom_start_tree_versions_of_document() starts, as the constructor of DOM::Document makes
     /// it.
@@ -480,6 +486,7 @@ impl DocumentCore {
             custom_element_registry_is_global: Cell::new(false),
             style_flags: Cell::new(0),
             window: WindowMember(EventTargetMember::null()),
+            current_script: ElementMember::new(None),
             live_ranges: WeakCellRegistryField::empty(),
             node_iterators: WeakCoreListField::empty(),
             node_tree_version: Cell::new(0),
@@ -561,6 +568,15 @@ impl DocumentCore {
     #[inline(always)]
     pub fn window(&self) -> &WindowMember {
         &self.window
+    }
+
+    /// The script element that the document's currentScript returns.
+    #[inline(always)]
+    pub(super) fn current_script(&self) -> Option<NodeRef> {
+        // SAFETY: The document keeps its current script alive.
+        self.current_script
+            .get()
+            .map(|element| unsafe { NodeRef::from_pointer(element) })
     }
 
     #[inline(always)]

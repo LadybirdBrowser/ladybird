@@ -67,6 +67,7 @@ use super::node::NodeCell;
 use super::node::decompress;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
+use super::node_core::DocumentCore;
 use super::node_core::NodeCore;
 use super::node_core::NodeType;
 use super::node_interface::node_value as node_interface_node_value;
@@ -90,6 +91,7 @@ use super::node_ref::NodeRef;
 pub use super::pre_insert::PreInsertValidity;
 use super::pre_insert::pre_insert as pre_insert_nodes;
 use super::prefix::AttrPrefix;
+use super::prefix::DocumentPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::ShadowRootPrefix;
 use super::prefix::WrappablePrefix;
@@ -238,6 +240,9 @@ pub const NODE_PREVIOUS_SIBLING_OFFSET: usize =
     core::mem::offset_of!(NodePrefix, core) + NodeCore::PREVIOUS_SIBLING_OFFSET;
 /// The offset of the GC::Member that names the next sibling of a node.
 pub const NODE_NEXT_SIBLING_OFFSET: usize = core::mem::offset_of!(NodePrefix, core) + NodeCore::NEXT_SIBLING_OFFSET;
+/// The offset of the GC::Member that names the script element that a document's currentScript returns.
+pub const DOCUMENT_CURRENT_SCRIPT_OFFSET: usize =
+    core::mem::offset_of!(DocumentPrefix, core) + DocumentCore::CURRENT_SCRIPT_OFFSET;
 /// The offset of the GC::Member that names the element of an Attr node.
 pub const ATTR_OWNER_ELEMENT_OFFSET: usize = core::mem::offset_of!(AttrPrefix, core) + AttrCore::OWNER_ELEMENT_OFFSET;
 
@@ -4519,6 +4524,28 @@ pub unsafe fn document_element(this: &NodeCell) -> Option<&NodeCell> {
     core::iter::successors(node.first_child(), |child| child.next_sibling())
         .find(|child| child.is_element())
         .map(|child| cell_of(this, child))
+}
+
+/// The script element that the document's currentScript returns, and whether it is an HTML script element rather
+/// than an SVG one.
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-currentscript
+///
+/// # Safety
+///
+/// The node must be a live document, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn document_current_script(this: &NodeCell) -> Option<(&NodeCell, bool)> {
+    // SAFETY: Guaranteed by the caller.
+    let node = unsafe { node(this) };
+    let script = node.document_core().current_script()?;
+    let is_html_script = script
+        .element_core()
+        .expect("a script is an element")
+        .qualified_name()
+        .parts()
+        .namespace()
+        .is_some_and(|namespace| units_equal_ascii(namespace.units(), HTML_NAMESPACE));
+    Some((cell_of(this, script), is_html_script))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createdocumentfragment
