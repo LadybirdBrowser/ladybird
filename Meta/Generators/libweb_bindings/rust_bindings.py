@@ -3017,7 +3017,7 @@ pub(crate) mod definitions {
         to_dom_string, to_dom_string_treating_null_as_empty, to_double, to_enumeration_value, to_float, to_long,
         to_long_enforcing_range, to_long_long, to_long_long_enforcing_range, to_object, to_octet, to_shared_array_buffer, to_short, to_typed_array,
         to_unrestricted_double, to_unrestricted_float, to_unsigned_long, to_unsigned_long_clamping, to_unsigned_short,
-        to_unsigned_short_clamping,
+        to_unsigned_short_clamping, to_unsigned_short_enforcing_range,
         to_unsigned_long_enforcing_range,
         to_unsigned_long_long, to_unsigned_long_long_enforcing_range, to_usv_string, to_window_proxy,
         window_proxy_from_object, window_proxy_to_js,
@@ -3720,5 +3720,8 @@ def check_rust_members_of_interface(interface: Interface, context: GenerationCon
         if not isinstance(member, Attribute):
             rust_operation_names.add(member.name)
     for operation in interface.regular_operations:
+        # NB: An overload marked [FIXME] is left out of the overload set, whichever language implements the others.
+        if "FIXME" in operation.extended_attributes:
+            continue
         if operation.name in rust_operation_names and not is_member_implemented_in_rust(operation):
             fail(operation.name, "not all of its overloads are")

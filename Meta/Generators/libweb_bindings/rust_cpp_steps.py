@@ -511,12 +511,21 @@ def rust_cpp_steps_call(
     lines: List[str] = []
     offset = 0
     for value, expression, is_parameter in values:
+        count = slot_count(value, context, what)
+        if count == 0:
+            # NB: A dictionary without members has no slots, and C++ creates it from nothing.
+            lines.append(f"let _ = {expression};")
+            continue
         lines.extend(rust_slot_writes(value, expression, offset, interface, context, what, is_parameter))
-        offset += slot_count(value, context, what)
-    if offset == 0:
+        offset += count
+    if offset == 0 and not lines:
         return f"cpp_steps(implementation_pointer(&implementation), &cx, {number}, &[])"
     body = "".join(f"            {line}\n" for line in lines)
     slots = f"[0_u64; {offset}]"
+    if offset == 0:
+        return f"""{{
+{body}            cpp_steps(implementation_pointer(&implementation), &cx, {number}, &[])
+        }}"""
     if any(appends_slots(value.core_type, context) for value, _, _ in values):
         slots = f"crate::bindings::cpp_steps::SlotBuffer::new({offset})"
     return f"""{{
