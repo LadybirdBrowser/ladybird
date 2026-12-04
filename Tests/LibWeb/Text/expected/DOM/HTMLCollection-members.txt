@@ -1,0 +1,61 @@
+elements: length 4: input#first input[name=b] fieldset[name=set] input[name=a]
+elements: item(length) null, item(2**32 - 1) null, item(-1) null
+elements: namedItem("a") input#first
+elements: namedItem("b") input[name=b]
+elements: namedItem("set") fieldset[name=set]
+elements: namedItem("image") null
+elements: namedItem("first") input#first
+elements: namedItem("") null
+selectedOptions: length 2: option#one option#three
+selectedOptions: item(length) null, item(2**32 - 1) null, item(-1) null
+selectedOptions: namedItem("one") option#one
+selectedOptions: namedItem("two") null
+selectedOptions: namedItem("three") option#three
+selectedOptions: namedItem("") null
+options: length 3: option#one option[name=two] option#three
+options: item(length) null, item(2**32 - 1) null, item(-1) null
+options: namedItem("one") option#one
+options: namedItem("two") option[name=two]
+options: namedItem("three") option#three
+rows: length 4: tr#head tr#direct tr#body tr#foot
+rows: item(length) null, item(2**32 - 1) null, item(-1) null
+rows: namedItem("head") tr#head
+rows: namedItem("direct") tr#direct
+rows: namedItem("body") tr#body
+rows: namedItem("foot") tr#foot
+rows: namedItem("missing") null
+tBodies[0].rows: length 1: tr#direct
+tBodies[0].rows: item(length) null, item(2**32 - 1) null, item(-1) null
+tBodies[0].rows: namedItem("body") null
+tBodies[0].rows: namedItem("head") null
+children: length 3: span#x a[name=z] svg[name=null]
+children: item(length) null, item(2**32 - 1) null, item(-1) null
+children: namedItem("x") span#x
+children: namedItem("y") span#x
+children: namedItem("z") a[name=z]
+children: namedItem("g") null
+children: namedItem("svgname") null
+children: namedItem("") null
+getElementsByTagName: length 3: input#first input[name=b] input[name=a]
+getElementsByTagName: item(length) null, item(2**32 - 1) null, item(-1) null
+getElementsByTagName: namedItem("a") input#first
+getElementsByTagName: namedItem("b") input[name=b]
+getElementsByTagName: namedItem("first") input#first
+images: length 1: img[name=image]
+images: item(length) null, item(2**32 - 1) null, item(-1) null
+images: namedItem("image") img[name=image]
+selectedOptions after selecting: length 3: option#one option[name=two] option#three
+selectedOptions after selecting: item(length) null, item(2**32 - 1) null, item(-1) null
+selectedOptions after selecting: namedItem("two") option[name=two]
+rows after deleting: length 3: tr#direct tr#body tr#foot
+rows after deleting: item(length) null, item(2**32 - 1) null, item(-1) null
+rows after deleting: namedItem("head") null
+rows after deleting: namedItem("direct") tr#direct
+children after removing: length 2: a[name=z] svg[name=null]
+children after removing: item(length) null, item(2**32 - 1) null, item(-1) null
+children after removing: namedItem("x") null
+children after removing: namedItem("z") a[name=z]
+wrong this: TypeError
+too few arguments: TypeError
+namedItem(undefined) on a collection with an element named "undefined": a#undefined
+lengths: 1 1

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<form id="form">
+    <input name="a" id="first">
+    <input name="b">
+    <fieldset name="set"><input name="a"></fieldset>
+    <img name="image">
+</form>
+<select id="select" multiple>
+    <option id="one" selected>1</option>
+    <option name="two">2</option>
+    <option id="three" selected>3</option>
+</select>
+<table id="table">
+    <thead><tr id="head"></tr></thead>
+    <tr id="direct"></tr>
+    <tbody><tr id="body"></tr></tbody>
+    <tfoot><tr id="foot"></tr></tfoot>
+</table>
+<div id="container"><span id="x" name="y"></span><a name="z"></a><svg><g id="g" name="svgname"></g></svg></div>
+<script src="../include.js"></script>
+<script>
+    function describe(element) {
+        if (element === null)
+            return "null";
+        return element.id ? `${element.localName}#${element.id}` : `${element.localName}[name=${element.getAttribute("name")}]`;
+    }
+
+    function check(label, collection, names) {
+        const { item, namedItem } = HTMLCollection.prototype;
+        const length = Object.getOwnPropertyDescriptor(HTMLCollection.prototype, "length").get;
+        const count = length.call(collection);
+        const items = [];
+        for (let i = 0; i < count; ++i) {
+            const element = item.call(collection, i);
+            if (element !== collection[i])
+                println(`${label}: item(${i}) differs from the indexed getter`);
+            items.push(describe(element));
+        }
+        println(`${label}: length ${count}: ${items.join(" ")}`);
+        println(`${label}: item(length) ${describe(item.call(collection, count))}, item(2**32 - 1) ${describe(item.call(collection, 2 ** 32 - 1))}, item(-1) ${describe(item.call(collection, -1))}`);
+        for (const name of names) {
+            const element = namedItem.call(collection, name);
+            const expected = name === "" ? null : (collection instanceof HTMLFormControlsCollection ? null : collection[name] ?? null);
+            if (!(collection instanceof HTMLFormControlsCollection) && element !== expected)
+                println(`${label}: namedItem("${name}") differs from the named getter`);
+            println(`${label}: namedItem("${name}") ${describe(element)}`);
+        }
+    }
+
+    test(() => {
+        const form = document.getElementById("form");
+        const select = document.getElementById("select");
+        const table = document.getElementById("table");
+        const container = document.getElementById("container");
+
+        check("elements", form.elements, ["a", "b", "set", "image", "first", ""]);
+        check("selectedOptions", select.selectedOptions, ["one", "two", "three", ""]);
+        check("options", select.options, ["one", "two", "three"]);
+        check("rows", table.rows, ["head", "direct", "body", "foot", "missing"]);
+        check("tBodies[0].rows", table.tBodies[0].rows, ["body", "head"]);
+        check("children", container.children, ["x", "y", "z", "g", "svgname", ""]);
+        check("getElementsByTagName", document.getElementsByTagName("input"), ["a", "b", "first"]);
+        check("images", document.images, ["image"]);
+
+        select.options[1].selected = true;
+        check("selectedOptions after selecting", select.selectedOptions, ["two"]);
+        table.deleteRow(0);
+        check("rows after deleting", table.rows, ["head", "direct"]);
+        container.firstChild.remove();
+        check("children after removing", container.children, ["x", "z"]);
+
+        try {
+            HTMLCollection.prototype.item.call(document.createElement("div").attributes, 0);
+        } catch (e) {
+            println(`wrong this: ${e.constructor.name}`);
+        }
+        try {
+            HTMLCollection.prototype.namedItem.call(container.children);
+        } catch (e) {
+            println(`too few arguments: ${e.constructor.name}`);
+        }
+        println(`namedItem(undefined) on a collection with an element named "undefined": ${(() => { container.firstChild.id = "undefined"; return describe(container.children.namedItem(undefined)); })()}`);
+        println(`lengths: ${HTMLCollection.prototype.item.length} ${HTMLCollection.prototype.namedItem.length}`);
+    });
+</script>
