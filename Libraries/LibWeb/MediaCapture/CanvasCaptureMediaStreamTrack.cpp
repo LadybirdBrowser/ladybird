@@ -177,4 +177,30 @@ void CanvasCaptureMediaStreamTrack::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_canvas);
 }
 
+// The steps of the members of CanvasCaptureMediaStreamTrack that the Rust bindings run in C++, see
+// Bindings/Rust/src/media_capture/canvas_capture_media_stream_track.rs.
+enum class CanvasCaptureMediaStreamTrackSteps : u8 {
+    Canvas,
+    RequestFrame,
+};
+
+extern "C" {
+
+WEB_API DOM::Node* web_canvas_capture_media_stream_track_steps(MediaStreamTrack*, CanvasCaptureMediaStreamTrackSteps);
+
+// Returns the canvas of the track for Canvas, and null otherwise.
+DOM::Node* web_canvas_capture_media_stream_track_steps(MediaStreamTrack* track, CanvasCaptureMediaStreamTrackSteps steps)
+{
+    auto& canvas_track = static_cast<CanvasCaptureMediaStreamTrack&>(*track);
+    switch (steps) {
+    case CanvasCaptureMediaStreamTrackSteps::Canvas:
+        return canvas_track.canvas().ptr();
+    case CanvasCaptureMediaStreamTrackSteps::RequestFrame:
+        canvas_track.request_frame();
+        return nullptr;
+    }
+    VERIFY_NOT_REACHED();
+}
+}
+
 }
