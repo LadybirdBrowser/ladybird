@@ -1349,13 +1349,15 @@ pub struct PaintVectorImage {
     // Whether a raster of the records can differ from replaying them in place: they draw content that changes under
     // them.
     pub requires_direct_replay: bool,
+    pub apply_force_dark: bool,
 }
 display_list_record_fields!(PaintVectorImage {
     vector_image_id,
     rect,
     recorded_size,
     records,
-    requires_direct_replay
+    requires_direct_replay,
+    apply_force_dark
 });
 
 impl DisplayListCommand for PaintVectorImage {

@@ -43,6 +43,7 @@ public:
     // css × raster_scale resolution, and answers the document's host, which keeps it, or none where the image has
     // nothing to show.
     Layout::RustFFI::DocumentHost const* render_at_scale(Painting::VectorImageKey const&) const;
+    void classify_for_force_dark(Painting::VectorImageKey const&) const;
 
     // FIXME: Support SVG animations. :^)
     DOM::Document const& svg_document() const { return *m_document; }
@@ -70,6 +71,13 @@ private:
     static u64 next_vector_content_identity();
 
     mutable HashMap<Gfx::IntSize, Gfx::DecodedImageFrame> m_cached_rendered_frames;
+    struct ForceDarkVerdict {
+        CSSPixelSize css_size;
+        float raster_scale { 1 };
+        CSS::PreferredColorScheme color_scheme;
+        bool should_invert { false };
+    };
+    mutable Vector<ForceDarkVerdict> m_force_dark_verdicts;
 
     mutable CSS::PreferredColorScheme m_color_scheme { CSS::PreferredColorScheme::Auto };
 

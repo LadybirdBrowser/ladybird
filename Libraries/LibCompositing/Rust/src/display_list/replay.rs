@@ -591,6 +591,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                     command.rect.height,
                     command.recorded_size,
                 ),
+                apply_force_dark: command.apply_force_dark,
             };
             if painter.begin_vector_image(&placement, command.requires_direct_replay) == VectorImageReplay::Skipped {
                 return;

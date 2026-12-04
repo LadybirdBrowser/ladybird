@@ -116,6 +116,9 @@ pub struct VectorImagePlacement {
     /// How many raster pixels a raster of the records has for each pixel of `recorded_size`: a power of two, at which
     /// the raster has a pixel for each pixel of the canvas that shows it.
     pub raster_scale: i32,
+    /// Whether the image is drawn with its lightness inverted, as force dark draws a raster image it classifies so. A
+    /// raster the painter keeps of the records stays as authored.
+    pub apply_force_dark: bool,
 }
 
 /// How the painter takes the records of an SVG image.

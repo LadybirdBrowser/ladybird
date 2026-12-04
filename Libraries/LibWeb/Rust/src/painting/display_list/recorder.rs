@@ -1504,6 +1504,7 @@ impl DisplayListRecorder {
                 recorded_size,
                 records: DisplayListDataSpan::default(),
                 requires_direct_replay: false,
+                apply_force_dark: self.force_dark.is_some(),
             },
             &[],
         );

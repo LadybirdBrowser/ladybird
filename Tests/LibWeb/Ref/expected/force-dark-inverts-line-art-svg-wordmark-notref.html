@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    body { margin: 0; }
+    img, div, svg { display: block; }
+</style>
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="48"><rect x="4" y="8" width="40" height="32" fill="black"/><rect x="54" y="8" width="12" height="32" fill="black"/><rect x="76" y="8" width="60" height="10" fill="black"/><rect x="76" y="30" width="60" height="10" fill="black"/><rect x="146" y="8" width="90" height="32" fill="black"/></svg>
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>

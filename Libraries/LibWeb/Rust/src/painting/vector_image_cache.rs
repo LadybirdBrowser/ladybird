@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The records an SVG image's document was rendered as, which the document keeps for the sizes, scales, color
-//! schemes and force-dark settings the pages that draw it asked for, until what it shows changes.
+//! The records an SVG image's document was rendered as, which the document keeps for the sizes, scales and color
+//! schemes the pages that draw it asked for, until what it shows changes.
 
 use crate::css::css_pixels::CssPixels;
 use crate::painting::host::FfiVectorImageRenderRequest;
@@ -22,9 +22,6 @@ pub struct FfiVectorImageKey {
     pub css_height: CssPixels,
     pub raster_scale: f32,
     pub color_scheme: u8,
-    pub force_dark_enabled: bool,
-    pub force_dark_foreground_threshold: i32,
-    pub force_dark_background_threshold: i32,
 }
 
 /// What an SVG image is rendered for: two renderings for one key show the same.
@@ -34,9 +31,6 @@ pub(crate) struct VectorImageKey {
     css_height_raw: i32,
     raster_scale_bits: u32,
     color_scheme: u8,
-    force_dark_enabled: bool,
-    force_dark_foreground_threshold: i32,
-    force_dark_background_threshold: i32,
 }
 
 impl VectorImageKey {
@@ -46,9 +40,6 @@ impl VectorImageKey {
             css_height: request.css_height,
             raster_scale: request.raster_scale,
             color_scheme: request.color_scheme,
-            force_dark_enabled: request.force_dark_enabled,
-            force_dark_foreground_threshold: request.force_dark_foreground_threshold,
-            force_dark_background_threshold: request.force_dark_background_threshold,
         })
     }
 
@@ -58,9 +49,6 @@ impl VectorImageKey {
             css_height_raw: key.css_height.raw_value(),
             raster_scale_bits: key.raster_scale.to_bits(),
             color_scheme: key.color_scheme,
-            force_dark_enabled: key.force_dark_enabled,
-            force_dark_foreground_threshold: key.force_dark_foreground_threshold,
-            force_dark_background_threshold: key.force_dark_background_threshold,
         }
     }
 }
@@ -157,6 +145,20 @@ pub unsafe extern "C" fn render_state_keep_image_frame_as_vector_image(
         VectorImageKey::of(key),
         VectorImageRecords::drawing_image_frame(frame, size),
     );
+}
+
+/// Sets whether force dark inverts, as a whole, the rendering the SVG image document of `host` keeps for `key`.
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_set_vector_image_force_dark(
+    host: &DocumentHost,
+    key: &FfiVectorImageKey,
+    force_dark: bool,
+) {
+    if let Some(vector_image) = host.vector_image(&VectorImageKey::of(key)) {
+        vector_image
+            .force_dark
+            .store(force_dark, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// Has the SVG image document of `host` forget its renderings: what it shows changed.

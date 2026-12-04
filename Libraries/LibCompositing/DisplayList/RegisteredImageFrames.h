@@ -17,6 +17,9 @@
 
 namespace Compositing {
 
+// Whether force dark inverts the lightness of an image with these pixels, as it does an icon or line art.
+COMPOSITING_API bool classify_image_frame_for_force_dark(Gfx::DecodedImageFrame const&);
+
 // An image frame that a client registered. Whatever draws it holds it, so it outlasts its registration for as long as
 // it is drawn.
 class COMPOSITING_API RegisteredImageFrame final : public RefCounted<RegisteredImageFrame> {

@@ -32,6 +32,7 @@ use smallvec::SmallVec;
 use std::collections::HashMap;
 use std::mem::{offset_of, size_of};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The records an SVG image's document was recorded as, which name no visual context, and what they draw. They hold
 /// the records of the SVG images that the image itself draws.
@@ -39,6 +40,9 @@ pub(crate) struct VectorImageRecords {
     id: u64,
     pub(crate) records: Vec<u8>,
     pub(crate) requires_direct_replay: bool,
+    /// Whether force dark inverts the image as a whole, as it does a raster image it classifies so: the host classifies
+    /// the image once its records are kept, before any recording draws them.
+    pub(crate) force_dark: AtomicBool,
     /// The fonts and image frames the records draw.
     pub(crate) resources: DisplayListResources,
 }
@@ -70,6 +74,7 @@ impl VectorImageRecords {
             id: allocate_display_list_id(),
             requires_direct_replay: vector_image_records_require_direct_replay(&records),
             records,
+            force_dark: AtomicBool::new(false),
             resources: drawn,
         })
     }
@@ -93,6 +98,7 @@ impl VectorImageRecords {
             records: recorder.into_builder().finish().bytes,
             // A raster of the records would hold the pixels the frame holds already.
             requires_direct_replay: true,
+            force_dark: AtomicBool::new(false),
             resources,
         })
     }
@@ -103,6 +109,7 @@ impl VectorImageRecords {
             id: allocate_display_list_id(),
             records: Vec::new(),
             requires_direct_replay: false,
+            force_dark: AtomicBool::new(false),
             resources: DisplayListResources::default(),
         })
     }
@@ -262,6 +269,7 @@ fn append_record_holding_vector_image_records(
                     size: growth,
                 },
                 vector_image.requires_direct_replay,
+                command.apply_force_dark && vector_image.force_dark.load(Ordering::Relaxed),
             ));
         }
     }
@@ -304,9 +312,10 @@ fn append_record_holding_vector_image_records(
             span.offset = offset_after_growth(span.offset, &growths);
             write_span(grown_payload, field_offset, span);
         }
-        if let Some((records_span, requires_direct_replay)) = vector_image_records_span {
+        if let Some((records_span, requires_direct_replay, apply_force_dark)) = vector_image_records_span {
             write_span(grown_payload, offset_of!(PaintVectorImage, records), records_span);
             grown_payload[offset_of!(PaintVectorImage, requires_direct_replay)] = u8::from(requires_direct_replay);
+            grown_payload[offset_of!(PaintVectorImage, apply_force_dark)] = u8::from(apply_force_dark);
         }
     }
     grown_header.write_ffi_bytes(&mut out[record_start..record_start + HEADER_SIZE]);
@@ -422,6 +431,7 @@ mod tests {
             recorded_size: IntSize { width: 10, height: 10 },
             records: DisplayListDataSpan::default(),
             requires_direct_replay: false,
+            apply_force_dark: false,
         }
     }
 
