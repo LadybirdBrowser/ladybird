@@ -1592,4 +1592,12 @@ pub async fn run(control: Transport, options: Options) {
             server.client_disconnected(client_id);
         }
     }
+
+    // NB: A request keeps the service alive, and the service keeps the clients that keep their requests. So whatever is
+    //     still at work when the service is asked to quit is let go of here, or it would never get to clean up after
+    //     itself, and a response that was being stored would leave its temporary file in the disk cache.
+    let client_ids: Vec<i32> = server.clients.borrow().keys().copied().collect();
+    for client_id in client_ids {
+        server.client_disconnected(client_id);
+    }
 }
