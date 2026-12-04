@@ -348,9 +348,7 @@ pub extern "C" fn web_rust_media_session_run_action_handler(
         .map(|entry| entry.handler.clone())
         .expect("the session has a handler for the action");
 
-    // SAFETY: A session is a cell of the heap of the VM, which creates the heap with itself as the context and
-    //         outlives every cell in it.
-    let vm = unsafe { &*libgc_api::capi::gc_cell_heap_context(core::ptr::from_ref(session).cast()).cast::<Vm>() };
+    let vm = session.vm();
 
     // 7. Run handler with the details parameter set to: MediaSessionActionDetails.
     // NB: The details object is created in the realm of the handler, with its members in this order.
