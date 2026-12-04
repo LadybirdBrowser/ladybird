@@ -516,22 +516,21 @@ impl Resolver {
         Ok(())
     }
 
-    fn stream_multi(&self) -> Rc<Multi> {
-        self.stream_multi
-            .borrow_mut()
-            .get_or_insert_with(|| {
-                let multi = Multi::new(0, None);
-                let this = self.this.clone();
-                multi.set_on_done(move |done| {
-                    if let Some(this) = this.upgrade() {
-                        for &(easy, result) in done {
-                            this.stream_finished_connecting(easy, result);
-                        }
-                    }
-                });
-                multi
-            })
-            .clone()
+    fn stream_multi(&self) -> Option<Rc<Multi>> {
+        if let Some(multi) = &*self.stream_multi.borrow() {
+            return Some(multi.clone());
+        }
+        let multi = Multi::new(0, None)?;
+        let this = self.this.clone();
+        multi.set_on_done(move |done| {
+            if let Some(this) = this.upgrade() {
+                for &(easy, result) in done {
+                    this.stream_finished_connecting(easy, result);
+                }
+            }
+        });
+        *self.stream_multi.borrow_mut() = Some(multi.clone());
+        Some(multi)
     }
 
     fn connect_stream(
@@ -542,6 +541,8 @@ impl Resolver {
         server_name: &str,
     ) -> Result<(), String> {
         const SETUP_FAILED: &str = "Failed to set up connecting to the DNS server";
+
+        let multi = self.stream_multi().ok_or_else(|| SETUP_FAILED.to_owned())?;
 
         // SAFETY: libcurl was initialized before the service started.
         let easy = unsafe { curl_easy_init() };
@@ -658,7 +659,7 @@ impl Resolver {
         self.connections
             .borrow_mut()
             .insert(connection, Connection::Stream(stream));
-        self.stream_multi().add(easy);
+        multi.add(easy);
         Ok(())
     }
 

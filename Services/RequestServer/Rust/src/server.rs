@@ -451,21 +451,25 @@ impl Server {
                         return;
                     }
                 };
-                let client_id = self.allocate_client_id();
-
                 let make_multi = |maximum_connections_per_host| {
-                    let multi = Multi::new(maximum_connections_per_host, Some(self.event_loop_watch.clone()));
+                    let multi = Multi::new(maximum_connections_per_host, Some(self.event_loop_watch.clone()))?;
                     let weak_server = self.this.clone();
                     multi.set_on_done(move |done| {
                         if let Some(server) = weak_server.upgrade() {
                             server.transfers_done(done);
                         }
                     });
-                    multi
+                    Some(multi)
                 };
-                let multi = make_multi(MAXIMUM_CONNECTIONS_PER_HOST);
                 // NB: Each WebSocket has a connection of its own, however many there are to a host.
-                let websocket_multi = make_multi(0);
+                let (Some(multi), Some(websocket_multi)) = (make_multi(MAXIMUM_CONNECTIONS_PER_HOST), make_multi(0))
+                else {
+                    ak::warnln!("RequestServer: Failed to create the multi handles of a client");
+                    // NB: As above, closing the connection is what ends the wait of the UI process.
+                    self.control.close();
+                    return;
+                };
+                let client_id = self.allocate_client_id();
 
                 let is_private = new_client.is_private == RequestServer_IsPrivate::Yes;
                 if is_private {
