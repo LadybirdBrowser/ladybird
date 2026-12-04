@@ -2402,7 +2402,7 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
     }
 
     // 15. Update document for history step application given navigable's active document, historyEntry, true,
-    //     scriptHistoryIndex, scriptHistoryLength, and historyHandling.
+    //     scriptHistoryLength, scriptHistoryIndex, and historyHandling.
     active_document()->update_for_history_step_application(*history_entry, true, script_history_length, script_history_index, navigation_type);
 
     // https://wicg.github.io/scroll-to-text-fragment/#restricting-the-text-fragment
