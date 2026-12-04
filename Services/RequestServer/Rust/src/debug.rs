@@ -4,15 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The debug output of the service, which is compiled in by the features of the crate that the build turns on for the
-//! debug macros of the same names.
+//! Debug output switches. Each is a crate feature that the build enables along with the C++ debug macro of the same
+//! name.
 
-/// Whether the service logs what its requests do: `REQUESTSERVER_DEBUG`.
+/// `REQUESTSERVER_DEBUG`: logs what requests do.
 pub const REQUESTSERVER_DEBUG: bool = cfg!(feature = "requestserver-debug");
 
-/// Whether the service logs what goes over the network, and what keeps it from getting there:
-/// `REQUESTSERVER_WIRE_DEBUG`. See Documentation/RequestServerWireLogging.md.
+/// `REQUESTSERVER_WIRE_DEBUG`: logs request timing on the wire, and what holds requests up. See
+/// Documentation/RequestServerWireLogging.md.
 pub const REQUESTSERVER_WIRE_DEBUG: bool = cfg!(feature = "wire-debug");
 
-/// Whether libcurl logs what the transfers of requests do: `CURL_DEBUG`.
+/// `CURL_DEBUG`: has libcurl log verbosely for every transfer.
 pub const CURL_DEBUG: bool = cfg!(feature = "curl-debug");

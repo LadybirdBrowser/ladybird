@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! A libcurl multi handle that the runtime of the thread drives: it watches the sockets that libcurl asks it to and
-//! keeps the timer that libcurl asks it for.
+//! A libcurl multi handle driven by the thread's runtime, which watches the sockets and runs the timer that libcurl
+//! asks for.
 
 use core::ffi::{c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
@@ -22,16 +22,16 @@ use crate::curl_sys::*;
 use crate::socket::{self, Socket, WatchedSocket};
 use crate::wire_log::EventLoopWatch;
 
-/// What libcurl tells its callbacks, which the multi handle acts on once libcurl has returned.
+/// What libcurl told its callbacks. The multi handle acts on it once libcurl has returned.
 #[derive(Default)]
 struct CallbackState {
-    /// The sockets to watch from now on, each with what to watch it for.
+    /// The sockets to watch from now on, and what to watch each of them for.
     socket_updates: RefCell<Vec<(curl_socket_t, c_int)>>,
-    /// When to next tell libcurl that its timer went off, if at all.
+    /// When libcurl's timer is due, if it wants one.
     deadline: Cell<Option<Instant>>,
-    /// Shared with the task that waits for the deadline, which must not hold on to the multi handle while it waits.
+    /// Wakes the timer task, which shares this so that it need not hold the multi handle while it waits.
     deadline_changed: Rc<Notify>,
-    /// What the multi handle tells of the events that it handles, if their timing is watched.
+    /// Where the events that the multi handle handles are reported, for the stall logging.
     event_loop_watch: Option<Rc<EventLoopWatch>>,
 }
 
@@ -42,7 +42,7 @@ pub struct Multi {
     callback_state: Box<CallbackState>,
     watches: RefCell<HashMap<curl_socket_t, JoinHandle<()>>>,
     timer: RefCell<Option<JoinHandle<()>>>,
-    /// Called with the transfers that libcurl says are done in one go, and their results.
+    /// Called with every transfer that libcurl reports as done in one pass, and their results.
     on_done: RefCell<Option<OnDone>>,
     this: Weak<Multi>,
 }
@@ -83,13 +83,11 @@ pub fn error_string(result: c_int) -> String {
 }
 
 impl Multi {
-    /// Makes a multi handle, which must be made and used inside a `tokio::task::LocalSet`. It tells the watch that it
-    /// is given of the events that it handles.
+    /// Makes a multi handle, which must be made and used inside a `tokio::task::LocalSet`.
     pub fn new(maximum_connections_per_host: c_long, event_loop_watch: Option<Rc<EventLoopWatch>>) -> Option<Rc<Self>> {
         // SAFETY: libcurl was initialized before the service started.
         let handle = unsafe { curl_multi_init() };
-        // NB: A multi handle opens a socket pair to be woken through, which a process that is out of file descriptors
-        //     can't do.
+        // NB: A multi handle opens a socket pair to wake itself, which fails when the process is out of descriptors.
         if handle.is_null() {
             return None;
         }
@@ -127,18 +125,17 @@ impl Multi {
         let deadline_changed = multi.callback_state.deadline_changed.clone();
         *multi.timer.borrow_mut() = Some(tokio::task::spawn_local(async move {
             loop {
-                // NB: The task must not keep the multi handle alive while it waits, or nothing could let go of the
-                //     handle, and its connections would stay open for as long as the process runs.
+                // NB: The task must not keep the multi handle alive while it waits, or the handle and its connections
+                //     would never be dropped.
                 let Some(deadline) = weak_multi.upgrade().map(|multi| multi.callback_state.deadline.get()) else {
                     return;
                 };
                 match deadline {
                     None => deadline_changed.notified().await,
                     Some(deadline) => {
-                        // OPTIMIZATION: The runtime keeps time in whole milliseconds and rounds a wait up to the next
-                        //               one, which would hold every transfer back by that long, as libcurl asks for
-                        //               a timer that is due at once whenever a transfer is added. Such a timer only
-                        //               waits for the tasks that are ready to run.
+                        // OPTIMIZATION: libcurl asks for a timer that is due immediately whenever a transfer is added.
+                        //               The runtime keeps time in whole milliseconds and rounds waits up, so sleeping
+                        //               would delay every transfer by up to a millisecond. Yield once instead.
                         let is_due = if deadline <= Instant::now() {
                             tokio::task::yield_now().await;
                             weak_multi
@@ -180,9 +177,9 @@ impl Multi {
         self.update_watches();
     }
 
-    /// Takes an easy handle out, whether its transfer is done or not.
-    // NB: Neither this nor `add` reports the transfers that are done, as whoever calls them may be in the middle of
-    //     handling one. They are reported the next time that libcurl runs.
+    /// Removes an easy handle, whether its transfer is done or not.
+    // NB: Neither this nor `add` reports finished transfers, as the caller may be in the middle of handling one. They
+    //     are reported the next time libcurl runs.
     pub fn remove(&self, easy: *mut CURL) {
         // SAFETY: Both handles are alive.
         let result = unsafe { curl_multi_remove_handle(self.handle, easy) };
@@ -190,7 +187,8 @@ impl Multi {
         self.update_watches();
     }
 
-    /// Acts on what libcurl told its callbacks while something else called into it, such as unpausing a transfer.
+    /// Acts on what libcurl told its callbacks during a call that did not go through the multi handle, such as
+    /// unpausing a transfer.
     pub fn after_libcurl_ran(&self) {
         self.update_watches();
         self.report_done_transfers();
@@ -215,8 +213,8 @@ impl Multi {
     }
 
     fn update_watches(&self) {
-        // NB: libcurl may close a socket and open another with the same number before it returns, so only the last
-        //     thing it said about a socket still holds, and what it said then is about the socket as it is now.
+        // NB: libcurl may close a socket and open another with the same number before it returns, so only its last
+        //     update for a given number applies, and it describes the socket that has that number now.
         let updates = std::mem::take(&mut *self.callback_state.socket_updates.borrow_mut());
         for (index, &(socket, what)) in updates.iter().enumerate() {
             if updates[index + 1..]
@@ -234,8 +232,8 @@ impl Multi {
                 CURL_POLL_INOUT => Interest::READABLE | Interest::WRITABLE,
                 _ => continue,
             };
-            // NB: The watch has a socket of its own for the connection, so that it is the watch that decides when what
-            //     it watches goes away, whenever libcurl closes the socket.
+            // NB: The watch gets a duplicate of the socket, so that what it has registered with the runtime stays open
+            //     until the watch itself is done, whenever libcurl closes its own.
             // SAFETY: libcurl asks for a socket to be watched while it has the socket open.
             let Ok(socket_to_watch) = (unsafe { socket::duplicate_raw(socket) }) else {
                 continue;
@@ -269,13 +267,13 @@ impl Multi {
             let Some(multi) = multi.upgrade() else {
                 return;
             };
-            // NB: If libcurl stops watching the socket in here, this task ends where it next waits.
+            // NB: If libcurl stops watching the socket during this call, the task is aborted at its next await.
             multi.note_event_tick("curl-socket-ready");
             multi.socket_action("multi_socket_action(socket)", socket, event_bitmask);
             drop(multi);
 
-            // NB: The runtime reports a socket once each time it becomes ready, but libcurl wants to hear of it for as
-            //     long as it is ready, so only forget that it was once it no longer is.
+            // NB: The runtime reports readiness once per change, but libcurl expects to be called for as long as the
+            //     socket is ready, so the readiness is only cleared once the socket really is not ready anymore.
             if socket::is_ready(&watched_socket.socket(), interest) {
                 tokio::task::yield_now().await;
             } else {

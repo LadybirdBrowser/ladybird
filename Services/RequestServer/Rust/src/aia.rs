@@ -21,7 +21,7 @@ use crate::certificate_exceptions::{certificate_fingerprint, has_certificate_exc
 use crate::ipc_types::Requests_CertificateError;
 use crate::openssl_sys::*;
 
-// This maximum matches a value that was tuned with telemetry from a widely used browser.
+// A certificate rarely names more than a couple of caIssuers URLs. Any beyond this many are ignored.
 const MAX_CA_ISSUERS_URLS_PER_CERTIFICATE: usize = 5;
 
 // On macOS, curl leaves OpenSSL's trust store empty, so OpenSSL cannot identify missing issuers or untrusted roots.
@@ -159,26 +159,14 @@ struct SharedState {
     failed_urls: HashMap<String, Instant>,
 }
 
-// NB: Only the one thread of the service reaches this state, both from its tasks and from the callbacks that OpenSSL
-//     calls on it. The locks are there to make the static sound, and are never held across a call that verifies.
+// NB: Only the service's one thread touches this state, from its tasks and from the callbacks OpenSSL calls on it.
+//     The locks exist to make the static sound, and are never held across a verification.
 static SHARED_STATES: LazyLock<[Mutex<SharedState>; 2]> = LazyLock::new(Default::default);
 
 fn shared_state(is_private: bool) -> MutexGuard<'static, SharedState> {
     SHARED_STATES[usize::from(is_private)]
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-}
-
-/// The number of entries in a stack, where a stack that is null has none.
-///
-/// # Safety
-/// `stack` must be null or point to a live stack.
-unsafe fn stack_length(stack: *const OPENSSL_STACK) -> c_int {
-    if stack.is_null() {
-        return 0;
-    }
-    // SAFETY: The caller gave a live stack.
-    unsafe { OPENSSL_sk_num(stack) }
 }
 
 /// Collects the caIssuers URLs from a certificate's AIA extension. Only http URLs are returned: fetching an
@@ -361,7 +349,6 @@ unsafe fn promote_fetched_intermediates(context: *mut X509_STORE_CTX, collector:
                 continue;
             }
 
-            // Dropping the oldest entry releases its reference to the certificate.
             if cache.len() >= MAX_CACHED_INTERMEDIATES {
                 cache.remove(0);
             }
@@ -413,6 +400,14 @@ struct VerificationFailure {
 }
 
 impl VerificationFailure {
+    fn into_rejection(self, fingerprint: String) -> RejectedCertificate {
+        RejectedCertificate {
+            fingerprint,
+            errors: self.errors,
+            details: self.details,
+        }
+    }
+
     fn add(&mut self, verify_error: c_int) {
         match verify_error {
             X509_V_OK => {}
@@ -603,11 +598,7 @@ unsafe fn apply_certificate_exception(context: *mut X509_STORE_CTX, result: c_in
                 collector
                     .chain_for_system_verifier
                     .replace(Some(ChainForSystemVerifier {
-                        rejection: RejectedCertificate {
-                            fingerprint,
-                            errors: failure.errors,
-                            details: failure.details,
-                        },
+                        rejection: failure.into_rejection(fingerprint),
                         certificates,
                     }));
                 return false;
@@ -633,15 +624,13 @@ unsafe fn apply_certificate_exception(context: *mut X509_STORE_CTX, result: c_in
         return true;
     }
 
-    collector.rejected_certificate.replace(Some(RejectedCertificate {
-        fingerprint,
-        errors: failure.errors,
-        details: failure.details,
-    }));
+    collector
+        .rejected_certificate
+        .replace(Some(failure.into_rejection(fingerprint)));
     false
 }
 
-/// Call after curl rejects the certificate to record any deferred system verification errors.
+/// Records any deferred system verification errors. Call this after curl rejects the certificate.
 pub fn explain_system_verifier_refusal(collector: &AiaCollector) {
     #[cfg(not(target_os = "macos"))]
     let _ = collector;
@@ -667,11 +656,9 @@ pub fn explain_system_verifier_refusal(collector: &AiaCollector) {
             return;
         }
 
-        collector.rejected_certificate.replace(Some(RejectedCertificate {
-            fingerprint: chain.rejection.fingerprint,
-            errors: failure.errors,
-            details: failure.details,
-        }));
+        collector
+            .rejected_certificate
+            .replace(Some(failure.into_rejection(chain.rejection.fingerprint)));
     }
 }
 
@@ -683,11 +670,11 @@ unsafe extern "C" fn verify_callback(context: *mut X509_STORE_CTX, collector_dat
     let collector = unsafe { collector_data.cast::<AiaCollector>().as_ref() };
     let is_private = collector.is_some_and(|collector| collector.is_private);
 
-    // Add the fetched intermediates alongside the certificates the server sent, as untrusted material to build paths
+    // Offer the fetched intermediates next to the certificates the server sent, as untrusted material to build paths
     // with.
-    // SAFETY: OpenSSL passes a live context. The stack made here only borrows the certificates in it: those of the
-    //         server belong to the context, and those of the caches stay where they are until this function takes the
-    //         stack back out of the context, since nothing else runs on this thread meanwhile.
+    // SAFETY: OpenSSL passes a live context. The stack made here only borrows its certificates: the server's belong to
+    //         the context, and the cached ones stay put until this function takes the stack back out of the context,
+    //         since nothing else runs on this thread meanwhile.
     let (server_untrusted, untrusted) = unsafe {
         let server_untrusted = X509_STORE_CTX_get0_untrusted(context);
         let untrusted = if server_untrusted.is_null() {
@@ -718,8 +705,8 @@ unsafe extern "C" fn verify_callback(context: *mut X509_STORE_CTX, collector_dat
         collector.is_some_and(|collector| unsafe { apply_certificate_exception(context, result, collector) });
 
     if !untrusted.is_null() {
-        // SAFETY: The context is alive, and gets back the stack that it came with. Nothing refers to the stack made
-        //         above any longer, and freeing it leaves the certificates that it borrowed alone.
+        // SAFETY: The context is alive, and gets back the stack it came with. Nothing refers to the stack made above
+        //         any longer, and freeing it leaves the borrowed certificates alone.
         unsafe {
             X509_STORE_CTX_set0_untrusted(context, server_untrusted);
             OPENSSL_sk_free(untrusted);
@@ -817,8 +804,8 @@ unsafe extern "C" fn collector_ex_data_free(
     _: *mut c_void,
 ) {
     if !pointer.is_null() {
-        // SAFETY: What apply_aia_verification() stored in the slot is a collector, along with a reference to it that
-        //         it took for the slot, which is given back here.
+        // SAFETY: apply_aia_verification() stored a collector in the slot, along with a strong reference taken for
+        //         the slot. That reference is released here.
         drop(unsafe { Rc::from_raw(pointer.cast::<AiaCollector>().cast_const()) });
     }
 }

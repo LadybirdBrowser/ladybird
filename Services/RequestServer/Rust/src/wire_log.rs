@@ -59,10 +59,7 @@ pub unsafe fn log_network_activity(
     is_revalidation: bool,
     kind: RequestType,
 ) {
-    if !REQUESTSERVER_WIRE_DEBUG {
-        return;
-    }
-    if easy.is_null() {
+    if !REQUESTSERVER_WIRE_DEBUG || easy.is_null() {
         return;
     }
 
@@ -173,8 +170,8 @@ pub enum LifecycleEvent {
     CompleteObserved,
 }
 
-/// What a request saw of its transfer, for the `wire+:`, `wire++:` and `wire^:` lines. A request only has one while
-/// the logging is on.
+/// Per-request transfer statistics, for the `wire+:`, `wire++:` and `wire^:` lines. A request only has one while the
+/// logging is on.
 #[derive(Default)]
 pub struct WireStats {
     // Decoded-side (sampled as the response body arrives, after curl decompresses)
@@ -221,7 +218,7 @@ pub struct WireStats {
 }
 
 impl WireStats {
-    /// Starts the stats of a request that was just created, if they are kept at all.
+    /// Starts the stats of a newly created request, if the logging is on.
     pub fn create_if_enabled() -> Option<Box<Self>> {
         REQUESTSERVER_WIRE_DEBUG.then(|| {
             Box::new(Self {
@@ -247,7 +244,7 @@ impl WireStats {
         *field = Some(Instant::now());
     }
 
-    /// Takes note of a piece of the decoded response body.
+    /// Records a chunk of the decoded response body.
     pub fn record_chunk(&mut self, bytes: usize) {
         if !REQUESTSERVER_WIRE_DEBUG {
             return;
@@ -278,12 +275,9 @@ impl WireStats {
         self.max_chunk_bytes = self.max_chunk_bytes.max(bytes);
     }
 
-    /// Takes note of how many bytes of the response libcurl has read from the network so far.
+    /// Records how many bytes of the response libcurl has read from the network so far.
     pub fn record_wire_progress(&mut self, download_now: curl_off_t) {
-        if !REQUESTSERVER_WIRE_DEBUG {
-            return;
-        }
-        if download_now <= 0 || download_now == self.last_wire_dlnow {
+        if !REQUESTSERVER_WIRE_DEBUG || download_now <= 0 || download_now == self.last_wire_dlnow {
             return;
         }
 
@@ -304,8 +298,7 @@ impl WireStats {
         self.last_wire_dlnow = download_now;
     }
 
-    /// Takes note that the pipe to the client takes bytes again, if it was full, and logs how long it was if that was
-    /// long.
+    /// Records that the pipe to the client accepts bytes again. Logs how long it was full, if that was long.
     pub fn pipe_takes_bytes(&mut self, method: &[u8], url: &str) {
         if !REQUESTSERVER_WIRE_DEBUG {
             return;
@@ -325,7 +318,7 @@ impl WireStats {
         }
     }
 
-    /// Takes note that the pipe to the client is full, with this many bytes of the response waiting for it.
+    /// Records that the pipe to the client is full, with this many bytes of the response waiting for it.
     pub fn pipe_is_full(&mut self, method: &[u8], url: &str, buffered_bytes: usize) {
         if !REQUESTSERVER_WIRE_DEBUG {
             return;
@@ -343,10 +336,7 @@ impl WireStats {
 
     /// Logs the `wire+:`, `wire++:` and `wire^:` lines of a transfer that libcurl is done with.
     pub fn log(&self) {
-        if !REQUESTSERVER_WIRE_DEBUG {
-            return;
-        }
-        if self.chunk_count == 0 {
+        if !REQUESTSERVER_WIRE_DEBUG || self.chunk_count == 0 {
             return;
         }
 
@@ -455,8 +445,8 @@ impl WireStats {
     }
 }
 
-/// Finds the times that the thread of the service spent away from the events that it handles, for the `wire-stall:`
-/// lines. Every handler of an event says that it runs, and a long time between two of them is a stall.
+/// Detects event loop stalls, for the `wire-stall:` lines. Every event handler reports that it runs, and a long gap
+/// between two of them is a stall.
 #[derive(Default)]
 pub struct EventLoopWatch {
     /// When a handler last ran, and which.
@@ -494,13 +484,13 @@ impl EventLoopWatch {
         self.curl_timer_due_at.set(due_at);
     }
 
-    /// Takes note that the timer of libcurl went off, which is an event like any other.
+    /// Records that libcurl's timer fired, which is an event like any other.
     pub fn curl_timer_fired(&self) {
         self.note_event_tick("curl-timer-fired");
         self.curl_timer_due_at.set(None);
     }
 
-    /// Makes a call into libcurl, and logs how long it took if that was long enough to hold everything else up.
+    /// Makes a call into libcurl, and logs how long it took if that was long enough to hold up everything else.
     pub fn time_curl_call<Result>(&self, label: &str, call: impl FnOnce() -> Result) -> Result {
         if !REQUESTSERVER_WIRE_DEBUG {
             return call();
@@ -517,8 +507,8 @@ impl EventLoopWatch {
     }
 }
 
-/// Counts the requests that a client starts in a tight window, for the `wire-burst:` line, which shows a client that
-/// asks for a page worth of requests in one go.
+/// Counts the requests a client starts within a short window, for the `wire-burst:` line, which shows a client asking
+/// for a page's worth of requests in one go.
 #[derive(Default)]
 pub struct BurstCounter {
     window_started_at: Cell<Option<Instant>>,

@@ -8,6 +8,7 @@
 
 use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 use std::rc::{Rc, Weak};
@@ -42,14 +43,14 @@ use libwebsocket_rust::{CloseStatusCode, Error as WebSocketError, ReadyState};
 pub fn post(transport: &Transport, message: impl EndpointMessage) {
     match message.encode_message() {
         Ok((bytes, attachments)) => {
-            // NB: A peer that is gone is found out about where its messages are read.
+            // NB: Posting to a peer that is gone fails, which is noticed where its messages are read.
             let _ = transport.post_message(bytes, attachments);
         }
         Err(error) => ak::warnln!("RequestServer: Could not encode a message: {error:?}"),
     }
 }
 
-/// A WebSocket that a client asked for, until everything that it is opened with is known.
+/// A WebSocket that a client asked for, while what it takes to open it is still being gathered.
 pub struct PendingWebSocket {
     pub url: Url,
     pub origin: Vec<u8>,
@@ -98,7 +99,7 @@ unsafe extern "C" fn on_aia_body_received(
 pub struct Client {
     pub id: i32,
     pub transport: Arc<Transport>,
-    /// Whether the client sent what no well-behaved client sends, after which nothing that it sent is acted on.
+    /// Set once the client sends something a well-behaved client never would. Nothing it sent after that is handled.
     pub has_misbehaved: Cell<bool>,
     pub site_binding: RequestServer_SiteBinding,
     pub is_private: bool,
@@ -111,7 +112,7 @@ pub struct Client {
     this: Weak<Client>,
 
     pub requests: RefCell<HashMap<u64, RequestRef>>,
-    /// The requests that refresh stored responses, which the client knows nothing of.
+    /// Background revalidations of stored responses, which the client does not know about.
     pub revalidation_requests: RefCell<HashMap<u64, RequestRef>>,
     next_revalidation_request_id: Cell<u64>,
     pub pending_known_hsts_host_lookups: RefCell<HashSet<u64>>,
@@ -121,11 +122,11 @@ pub struct Client {
     pub websockets: RefCell<HashMap<u64, Rc<WebSocket>>>,
     /// The WebSockets that are not open yet: they wait for their cookies, or for a host to be looked up.
     pub pending_websockets: RefCell<HashSet<u64>>,
-    /// What each WebSocket that waits for its cookies asked the UI process for them with, and what to open it with.
+    /// For each WebSocket that is waiting for its cookies, the ID of the cookie request and what to open it with.
     pub websocket_cookie_requests: RefCell<HashMap<u64, (u64, PendingWebSocket)>>,
 
     aia_fetches: RefCell<HashMap<*mut CURL, AiaFetch>>,
-    /// The requests that wait for each fetch that is still looking its host up.
+    /// The requests waiting on each fetch, by URL, whose host is still being looked up.
     pending_aia_lookups: RefCell<HashMap<String, Vec<u64>>>,
 
     bound_top_level_sites: RefCell<HashSet<Utf16String>>,
@@ -137,9 +138,9 @@ pub struct Client {
 
 impl Drop for Client {
     fn drop(&mut self) {
-        // NB: A request that another client adopted keeps the client that started it alive for as long as its transfer
-        //     runs, so the UI process only hears that a client is gone once nothing of the client is at work any more.
-        //     It keeps the RequestServer of a site for as long as that has clients.
+        // NB: A request that another client adopted keeps the client that started it alive while its transfer runs,
+        //     so the UI process is only told that a client is gone once none of its transfers are left. The UI process
+        //     keeps the RequestServer of a site for as long as it has clients.
         if let Some(server) = self.server.upgrade() {
             server.post_to_control(request_server_control_client::messages::ClientDisconnected { client_id: self.id });
         }
@@ -190,7 +191,7 @@ impl Client {
         post(&self.transport, message);
     }
 
-    /// Disconnects a client that sent what no well-behaved client sends.
+    /// Disconnects a client that sent something a well-behaved client never would.
     pub fn did_misbehave(&self, message: &str) {
         ak::warnln!(
             "RequestServer: Client {} misbehaved ({message}), disconnecting.",
@@ -226,11 +227,11 @@ impl Client {
         }
 
         let request = Request::revalidate(server, &this, parameters);
-        // NB: A request that is done right away removes itself later, which is after it is kept here.
+        // NB: A request that completes right away removes itself from a deferred task, which runs after this insert.
         self.revalidation_requests.borrow_mut().insert(request_id, request);
     }
 
-    // NB: Whoever tells the client that a request is complete is in the middle of using the request.
+    // NB: The caller is usually in the middle of using the request, so it is removed from a deferred task.
     pub fn remove_completed_request_later(&self, request_id: u64, kind: RequestType) {
         let this = self.this.clone();
         tokio::task::spawn_local(async move {
@@ -263,7 +264,7 @@ impl Client {
         self.pending_websockets.borrow().len() + self.websockets.borrow().len()
     }
 
-    /// Tells the client that a WebSocket of its was closed before it could be opened.
+    /// Tells the client that one of its WebSockets failed before it could be opened.
     pub fn fail_websocket(&self, websocket_id: u64, error: WebSocketError) {
         self.post(request_client::messages::WebsocketReadyStateChanged {
             websocket_id,
@@ -379,15 +380,13 @@ impl Client {
     ) -> bool {
         // The client may have closed the WebSocket while its cookies were being retrieved.
         let mut cookie_requests = self.websocket_cookie_requests.borrow_mut();
-        let Some((expected_cookie_request_id, _)) = cookie_requests.get(&websocket_id) else {
+        let Entry::Occupied(cookie_request) = cookie_requests.entry(websocket_id) else {
             return true;
         };
-        if *expected_cookie_request_id != cookie_request_id {
+        if cookie_request.get().0 != cookie_request_id {
             return false;
         }
-        let (_, mut pending) = cookie_requests
-            .remove(&websocket_id)
-            .expect("the cookie request was just found");
+        let (_, mut pending) = cookie_request.remove();
         drop(cookie_requests);
 
         // Sent as UTF-8, like the Cookie header of a fetch.
@@ -398,7 +397,7 @@ impl Client {
         true
     }
 
-    // NB: Whoever says that a WebSocket is closed is in the middle of using the WebSocket.
+    // NB: The caller is in the middle of using the WebSocket, so it is removed from a deferred task.
     pub fn remove_websocket_later(&self, websocket_id: u64) {
         let this = self.this.clone();
         tokio::task::spawn_local(async move {
@@ -409,7 +408,7 @@ impl Client {
         });
     }
 
-    /// Fetches the intermediate certificate at a URL, and has the request try again once that is over, whichever way.
+    /// Fetches the intermediate certificate at a URL, and retries the request once the fetch is over, however it ends.
     pub fn fetch_aia_intermediate(&self, server: &Rc<Server>, url: String, for_request_id: u64) {
         if let Some(in_flight) = self
             .aia_fetches
@@ -448,7 +447,7 @@ impl Client {
     }
 
     /// Resolves the hosts that a fetch of an intermediate certificate connects to. Returns the URL to fetch, the proxy
-    /// to fetch it through and what pins the host of the URL to its addresses, or nothing if it cannot be fetched.
+    /// to fetch it through and the CURLOPT_RESOLVE entry for the URL's host, or `None` if it cannot be fetched.
     async fn prepare_aia_fetch(
         this: &Weak<Self>,
         server: &Rc<Server>,

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What the trust evaluation of macOS says about a certificate chain, and why it refuses one.
+//! Asks the trust evaluation of macOS about a certificate chain, and why it refuses one.
 
 use core::ffi::{CStr, c_char, c_long, c_void};
 
@@ -77,7 +77,7 @@ impl Drop for Owned {
 #[derive(Default)]
 pub struct SystemTrustVerdict {
     pub errors: Requests_CertificateError,
-    /// What the system says about the errors that have no flag of their own.
+    /// The system's description of the errors that have no flag of their own.
     pub details: String,
 }
 

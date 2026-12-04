@@ -58,8 +58,7 @@ mod entry {
     use crate::stats_log::{SampleAllocators, StatsLog};
     use crate::tls;
 
-    /// Takes over the connection to the UI process, which it hands over as an inherited socket that
-    /// `SOCKET_TAKEOVER=ipc:<fd>` names.
+    /// Takes over the connection to the UI process, which is an inherited socket named by `SOCKET_TAKEOVER=ipc:<fd>`.
     #[cfg(all(unix, not(target_vendor = "apple")))]
     fn take_over_transport(_: &str) -> Result<Transport, String> {
         use std::os::fd::{FromRawFd, RawFd};
@@ -79,7 +78,7 @@ mod entry {
         Transport::new(socket.into()).map_err(|error| format!("could not start the transport: {error}"))
     }
 
-    /// Takes over the connection to the UI process, which it hands over as an inherited pipe.
+    /// Takes over the connection to the UI process, which is an inherited pipe.
     #[cfg(windows)]
     fn take_over_transport(_: &str) -> Result<Transport, String> {
         use libipc_rust::transport_windows::{DescriptorKind, OwnedDescriptor};
@@ -98,8 +97,8 @@ mod entry {
         Transport::new(descriptor).map_err(|error| format!("could not start the transport: {error}"))
     }
 
-    /// Takes over the connection to the UI process, which hands it over through the Mach bootstrap server that it
-    /// registered under `server_name`.
+    /// Takes over the connection to the UI process, which hands it out through the Mach bootstrap server it registered
+    /// as `server_name`.
     #[cfg(target_vendor = "apple")]
     fn take_over_transport(server_name: &str) -> Result<Transport, String> {
         use libipc_rust::mach;
@@ -117,7 +116,7 @@ mod entry {
         Transport::new(receive_right, send_right).map_err(|error| format!("could not start the transport: {error}"))
     }
 
-    /// Bytes that the C++ entry point lends for the length of a call.
+    /// Bytes that one side of the C++ boundary lends to the other for the duration of a call.
     #[repr(C)]
     pub struct FfiBytes {
         data: *const u8,
@@ -125,20 +124,34 @@ mod entry {
     }
 
     impl FfiBytes {
+        fn lend(bytes: &[u8]) -> Self {
+            Self {
+                data: bytes.as_ptr(),
+                length: bytes.len(),
+            }
+        }
+
+        /// # Safety
+        /// The bytes must be readable, or the length zero.
+        unsafe fn as_slice(&self) -> &[u8] {
+            // SAFETY: The caller promises that the bytes are readable.
+            unsafe { ak::slice_from_raw_parts(self.data, self.length) }
+        }
+
         /// # Safety
         /// The bytes must be readable, or the length zero.
         unsafe fn to_string(&self) -> String {
             // SAFETY: The caller promises that the bytes are readable.
-            String::from_utf8_lossy(unsafe { ak::slice_from_raw_parts(self.data, self.length) }).into_owned()
+            String::from_utf8_lossy(unsafe { self.as_slice() }).into_owned()
         }
 
-        /// The bytes as the path that they name, which need not be UTF-8 where the system does not ask for that.
+        /// Interprets the bytes as a path, which need not be UTF-8 on Unix.
         ///
         /// # Safety
         /// The bytes must be readable, or the length zero.
         unsafe fn to_path(&self) -> PathBuf {
             // SAFETY: The caller promises that the bytes are readable.
-            let bytes = unsafe { ak::slice_from_raw_parts(self.data, self.length) };
+            let bytes = unsafe { self.as_slice() };
             #[cfg(unix)]
             {
                 use std::os::unix::ffi::OsStrExt;
@@ -151,7 +164,7 @@ mod entry {
         }
     }
 
-    /// The bytes of a path as the system has them, for the C++ entry point.
+    /// The native bytes of a path, for the C++ entry point.
     fn path_bytes(path: &Path) -> Vec<u8> {
         #[cfg(unix)]
         {
@@ -200,12 +213,11 @@ mod entry {
         let Some(apply_sandbox) = options.apply_sandbox else {
             return Ok(());
         };
-        let lend = |bytes: &[u8]| FfiBytes {
-            data: bytes.as_ptr(),
-            length: bytes.len(),
-        };
-        let substituted_files: Vec<FfiBytes> = substituted_files.iter().map(|file| lend(file.as_bytes())).collect();
-        let disk_cache_directory = disk_cache_directory.map(lend);
+        let substituted_files: Vec<FfiBytes> = substituted_files
+            .iter()
+            .map(|file| FfiBytes::lend(file.as_bytes()))
+            .collect();
+        let disk_cache_directory = disk_cache_directory.map(FfiBytes::lend);
         // SAFETY: The entry point gave a function to call with its context, and reads what it is lent during the call.
         let is_confined = unsafe {
             apply_sandbox(
@@ -227,11 +239,9 @@ mod entry {
     /// # Safety
     /// Everything that `ffi_options` lends must be readable.
     unsafe fn run(ffi_options: &FfiOptions) -> Result<(), String> {
-        // NB: libcurl takes the path as the bytes that it was given as.
+        // NB: libcurl takes the path as raw bytes, so it is not converted to a string.
         // SAFETY: The caller promises that the bytes are readable.
-        let certificate_path =
-            unsafe { ak::slice_from_raw_parts(ffi_options.certificate_path.data, ffi_options.certificate_path.length) }
-                .to_vec();
+        let certificate_path = unsafe { ffi_options.certificate_path.as_slice() }.to_vec();
         // SAFETY: The caller promises that the bytes are readable.
         let resource_map_path = unsafe { ffi_options.resource_map_path.to_string() };
         let resource_substitutions = (!resource_map_path.is_empty())
@@ -261,7 +271,7 @@ mod entry {
             _ => return Err("Unrecognized disk cache mode".to_owned()),
         };
         let disk_cache = disk_cache_mode.and_then(|mode| {
-            // NB: The cache has nothing to put off until the service runs, which is inside the runtime.
+            // NB: The cache only defers work once the service is running, which is inside the runtime.
             let deferred_invoke = |function: Box<dyn FnOnce()>| {
                 tokio::task::spawn_local(async move { function() });
             };
@@ -274,7 +284,7 @@ mod entry {
             .as_ref()
             .map(|disk_cache| path_bytes(disk_cache.cache_directory()));
 
-        // Alternative services are no longer persisted, so this only holds history.
+        // Alternative services are no longer persisted, so remove the file that older versions left behind.
         if !cache_path.as_os_str().is_empty() {
             let _ = std::fs::remove_file(cache_path.join("alt-svc-cache.txt"));
         }
@@ -300,13 +310,9 @@ mod entry {
                 let Some(guess_mime_type) = guess_mime_type else {
                     return "application/octet-stream".to_owned();
                 };
-                let path = FfiBytes {
-                    data: path.as_ptr(),
-                    length: path.len(),
-                };
                 // SAFETY: The entry point gave a function that reads the path during the call, and returns bytes that
                 //         stay readable.
-                unsafe { guess_mime_type(path).to_string() }
+                unsafe { guess_mime_type(FfiBytes::lend(path.as_bytes())).to_string() }
             }),
         };
 

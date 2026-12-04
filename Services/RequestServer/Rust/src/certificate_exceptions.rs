@@ -24,8 +24,8 @@ struct TrustedCertificate {
 /// The trusted certificates of a host and port, by fingerprint.
 type TrustedCertificates = HashMap<String, TrustedCertificate>;
 
-// NB: Only the one thread of the service reaches the exceptions, both from its tasks and from the callbacks that
-//     OpenSSL calls on it. The lock is there to make the static sound, and is never held across a call into OpenSSL.
+// NB: Only the service's one thread touches the exceptions, from its tasks and from the callbacks OpenSSL calls on
+//     it. The lock exists to make the static sound, and is never held across a call into OpenSSL.
 static CERTIFICATE_EXCEPTIONS: LazyLock<Mutex<HashMap<String, TrustedCertificates>>> = LazyLock::new(Mutex::default);
 
 fn certificate_exceptions() -> MutexGuard<'static, HashMap<String, TrustedCertificates>> {

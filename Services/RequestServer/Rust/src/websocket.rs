@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! A WebSocket of a client. libcurl connects it and completes the opening handshake, and the protocol is then spoken
-//! over the connection that libcurl keeps.
+//! A WebSocket of a client. libcurl connects it and performs the opening handshake, after which LibWebSocket speaks
+//! the protocol over libcurl's connection.
 
-use core::ffi::{c_char, c_long, c_void};
+use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::ffi::CString;
 use std::rc::{Rc, Weak};
@@ -44,16 +44,16 @@ pub struct OpenParameters {
     pub protocols: Vec<Vec<u8>>,
     pub extensions: Vec<Vec<u8>>,
     pub headers: Vec<Header>,
-    /// The page that the performance monitor counts the bytes of the connection for.
+    /// The page that the connection's bytes are attributed to in the performance monitor.
     pub originating_page_id: u64,
     pub proxy: Option<Proxy>,
-    /// What pins the host of the URL to the addresses that it resolved to, unless a proxy resolves it.
+    /// The CURLOPT_RESOLVE entry for the URL's host, unless a proxy resolves it.
     pub resolve_entry: Option<String>,
 }
 
 pub struct WebSocket {
     id: u64,
-    /// The client and the page that the performance monitor counts the bytes of the connection for.
+    /// The client and page that the connection's bytes are attributed to in the performance monitor.
     performance_origin: (i32, u64),
     client: Weak<Client>,
     server: Rc<Server>,
@@ -63,36 +63,27 @@ pub struct WebSocket {
     aia_collector: Rc<AiaCollector>,
 
     protocol: RefCell<libwebsocket_rust::WebSocket>,
-    /// What the protocol wants written that libcurl has not taken yet.
+    /// Bytes from the protocol that libcurl has not accepted yet.
     pending_write: RefCell<Vec<u8>>,
-    /// Tells the task that reads and writes the connection that there is more to write than libcurl took.
+    /// Wakes the I/O task when `pending_write` has bytes that libcurl did not accept right away.
     has_more_to_write: Rc<Notify>,
-    /// What the server answered the opening handshake with, up to the end of its headers.
+    /// The server's response to the opening handshake, up to the end of its headers.
     handshake_response: RefCell<Vec<u8>>,
     io_task: RefCell<Option<JoinHandle<()>>>,
     closing_handshake_timer: RefCell<Option<JoinHandle<()>>>,
     this: Weak<WebSocket>,
 }
 
-impl WebSocket {
-    fn add_network_usage(&self, download_bytes: usize, upload_bytes: usize) {
-        let (client_id, page_id) = self.performance_origin;
-        self.server
-            .network_usage
-            .add(client_id, page_id, download_bytes as u64, upload_bytes as u64);
-    }
-}
-
 fn join(values: &[Vec<u8>]) -> Vec<u8> {
     values.join(&b","[..])
 }
 
-/// Creates shared memory that holds the bytes, as a `Core::AnonymousBuffer` goes over IPC.
+/// Copies the bytes into new shared memory, in the form that a `Core::AnonymousBuffer` is sent over IPC.
 #[cfg(unix)]
 fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> {
     use std::os::unix::fs::FileExt;
 
-    // NB: Whoever receives the memory seals its size where the system can, so that it cannot shrink under them.
+    // NB: The receiver seals the size of the memory where the system supports it, so it is not sealed here.
     let file = std::fs::File::from(libipc_rust::create_anonymous_file()?);
     file.set_len(bytes.len() as u64)?;
     file.write_all_at(bytes, 0)?;
@@ -101,7 +92,7 @@ fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> 
     })
 }
 
-/// Creates shared memory that holds the bytes, as a `Core::AnonymousBuffer` goes over IPC.
+/// Copies the bytes into new shared memory, in the form that a `Core::AnonymousBuffer` is sent over IPC.
 #[cfg(windows)]
 fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> {
     Ok(Core_AnonymousBuffer {
@@ -122,7 +113,7 @@ pub fn copy_from_shared_memory(file: File, size: usize) -> std::io::Result<Vec<u
 }
 
 impl WebSocket {
-    /// Starts connecting a WebSocket for a client, which hears of everything that happens to it from then on.
+    /// Starts connecting a WebSocket for a client, which is told about everything that happens to it from then on.
     pub fn open(server: &Rc<Server>, client: &Rc<Client>, id: u64, parameters: OpenParameters) -> Rc<Self> {
         let OpenParameters {
             url,
@@ -207,8 +198,8 @@ impl WebSocket {
         set_long(CURLOPT_CONNECT_ONLY, 2);
         set_long(CURLOPT_NOSIGNAL, 1);
 
-        // NB: libcurl sends the opening handshake and leaves what the server answers it with unchecked, so the answer is
-        //     kept for the protocol to check. A proxy's answer to CONNECT is not the server's.
+        // NB: libcurl sends the opening handshake but does not validate the server's response, so the response headers
+        //     are collected for the protocol to check. A proxy's response to CONNECT is not part of them.
         set_long(CURLOPT_SUPPRESS_CONNECT_HEADERS, 1);
         // SAFETY: The easy handle is alive, and the options take a callback and a pointer for it. The WebSocket owns the
         //         handle, so it outlives every call of the callback.
@@ -244,13 +235,13 @@ impl WebSocket {
         }
 
         let mut curl_headers = append(std::ptr::null_mut(), &[b"Origin: ", origin.as_slice()].concat());
-        // NB: libcurl sends the key that it is given in place of one of its own, and the protocol checks the answer of
-        //     the server against the key that it knows.
+        // NB: libcurl sends this key instead of generating one, so that the protocol can check the server's response
+        //     against it.
         let key = websocket.protocol.borrow_mut().opening_handshake_key().to_owned();
         curl_headers = append(curl_headers, format!("Sec-WebSocket-Key: {key}").as_bytes());
         for header in &headers {
-            // NB: libcurl leaves out each of its own handshake headers that it is given one for, and the client does
-            //     not get to choose them.
+            // NB: A header given here replaces the one libcurl would send, and the client must not be able to
+            //     override the handshake headers.
             if libwebsocket_rust::is_handshake_header(&header.name) {
                 continue;
             }
@@ -290,6 +281,18 @@ impl WebSocket {
         websocket
     }
 
+    fn add_network_usage(&self, download_bytes: usize, upload_bytes: usize) {
+        let (client_id, page_id) = self.performance_origin;
+        self.server
+            .network_usage
+            .add(client_id, page_id, download_bytes as u64, upload_bytes as u64);
+    }
+
+    fn transport_failed(&self) {
+        self.protocol.borrow_mut().transport_failed();
+        self.pump();
+    }
+
     pub fn ready_state(&self) -> ReadyState {
         self.protocol.borrow().ready_state()
     }
@@ -304,24 +307,21 @@ impl WebSocket {
         self.pump();
     }
 
-    // NB: Whoever opens the WebSocket has not kept it yet, and the client is to hear of it after that.
+    // NB: The caller has not stored the WebSocket yet, and the client must only hear of the failure after it has.
     fn fail_later(&self) {
         let this = self.this.clone();
         tokio::task::spawn_local(async move {
             if let Some(this) = this.upgrade() {
-                this.protocol.borrow_mut().transport_failed();
-                this.pump();
+                this.transport_failed();
             }
         });
     }
 
-    /// libcurl is done connecting, and with the opening handshake if it got that far.
-    pub fn connect_finished(&self, result: core::ffi::c_int) {
+    /// Called when libcurl is done connecting, and with the opening handshake if it got that far.
+    pub fn connect_finished(&self, result: c_int) {
         let socket = (result == CURLE_OK).then(|| self.upgraded_socket()).flatten();
         let Some(socket) = socket else {
-            self.protocol.borrow_mut().transport_failed();
-            self.pump();
-            return;
+            return self.transport_failed();
         };
 
         let handshake_response = self.handshake_response.take();
@@ -333,13 +333,13 @@ impl WebSocket {
             return;
         }
 
-        // NB: There may be data waiting for us already, such as if the server sends some right upon opening the
-        //     WebSocket, which the task reads before it first waits.
+        // NB: The server may have sent data right after its handshake response, so the task reads before it first
+        //     waits.
         let io_task = tokio::task::spawn_local(Self::run(self.this.clone(), socket));
         *self.io_task.borrow_mut() = Some(io_task);
     }
 
-    /// The socket of the connection, if the server answered the opening handshake as it must.
+    /// Returns a socket for the connection, if the server accepted the opening handshake.
     fn upgraded_socket(&self) -> Option<Socket> {
         let easy = self.easy.get();
 
@@ -360,17 +360,16 @@ impl WebSocket {
         {
             return None;
         }
-        // NB: The task that reads and writes the connection waits on a socket of its own for the connection.
+        // NB: The I/O task watches a duplicate of the socket, which stays valid whenever libcurl closes its own.
         // SAFETY: libcurl has the socket open for as long as the easy handle is connected.
         unsafe { socket::duplicate_raw(socket) }.ok()
     }
 
-    /// Reads what arrives on the connection, and writes what libcurl did not take at once.
+    /// Reads what arrives on the connection, and writes what libcurl did not accept right away.
     async fn run(this: Weak<WebSocket>, socket: Socket) {
         let fail = || {
             if let Some(this) = this.upgrade() {
-                this.protocol.borrow_mut().transport_failed();
-                this.pump();
+                this.transport_failed();
             }
         };
 
@@ -390,7 +389,7 @@ impl WebSocket {
             } else {
                 Interest::READABLE | Interest::WRITABLE
             };
-            // NB: The task must not keep the WebSocket alive while it waits, or nothing could let go of the WebSocket.
+            // NB: The task must not keep the WebSocket alive while it waits, or it would never be dropped.
             let has_more_to_write = websocket.has_more_to_write.clone();
             drop(websocket);
 
@@ -414,7 +413,7 @@ impl WebSocket {
         }
     }
 
-    /// Hands the protocol everything that libcurl has of the connection. Returns false once the connection is over.
+    /// Passes everything libcurl has received to the protocol. Returns false once the connection is over.
     fn read_from_connection(&self) -> bool {
         // "Wait on the socket only if curl_easy_recv returns CURLE_AGAIN. The reason for this is libcurl or the SSL
         // library may internally cache some data, therefore you should call curl_easy_recv until all data is read
@@ -440,10 +439,9 @@ impl WebSocket {
             }
             if result != CURLE_OK {
                 ak::warnln!("Failed to read from WebSocket: {}", curl::error_string(result));
-                // NB: What arrived before this has been handled already, such as the server's Close frame, which a
-                //     server may send right before it drops the connection.
-                self.protocol.borrow_mut().transport_failed();
-                self.pump();
+                // NB: Everything that arrived before the error has been handled already, including a Close frame
+                //     that the server may have sent right before dropping the connection.
+                self.transport_failed();
                 return false;
             }
             // "Reading exactly 0 bytes indicates a closed connection." which may be part of the closing handshake.
@@ -459,7 +457,7 @@ impl WebSocket {
         }
     }
 
-    /// Writes what is waiting to be written, as far as the connection takes it. Returns false if the connection failed.
+    /// Writes as much of `pending_write` as the connection accepts. Returns false if the connection failed.
     fn flush_pending_write(&self) -> bool {
         let easy = self.easy.get();
         if easy.is_null() {
@@ -507,13 +505,13 @@ impl WebSocket {
         is_working
     }
 
-    /// Acts on what the protocol produced: writes the bytes that it wants written, and tells the client what happened.
+    /// Acts on what the protocol produced: writes its outgoing bytes, and reports its events to the client.
     fn pump(&self) {
         loop {
             let outgoing_bytes = self.protocol.borrow_mut().take_outgoing_bytes();
             if !outgoing_bytes.is_empty() {
                 {
-                    // OPTIMIZATION: Bytes that have nothing waiting ahead of them are passed on as they are.
+                    // OPTIMIZATION: With nothing queued ahead of them, the bytes are moved instead of copied.
                     let mut pending_write = self.pending_write.borrow_mut();
                     if pending_write.is_empty() {
                         *pending_write = outgoing_bytes;
@@ -566,8 +564,8 @@ impl WebSocket {
                     let timer = tokio::task::spawn_local(async move {
                         tokio::time::sleep(CLOSING_HANDSHAKE_TIMEOUT).await;
                         if let Some(this) = this.upgrade() {
-                            // NB: The timer is this very task, which is not to be stopped for the change of state
-                            //     that it brings about.
+                            // NB: The timeout changes the ready state, which aborts the stored timer. That timer is
+                            //     this very task, so it is taken out first.
                             drop(this.closing_handshake_timer.borrow_mut().take());
                             this.protocol.borrow_mut().closing_handshake_timed_out();
                             this.pump();
@@ -680,7 +678,7 @@ impl WebSocket {
         if let Some(timer) = self.closing_handshake_timer.borrow_mut().take() {
             timer.abort();
         }
-        // NB: This may be the task itself, which then ends where it next waits.
+        // NB: This may be the running task itself, which then ends at its next await.
         if let Some(io_task) = self.io_task.borrow_mut().take() {
             io_task.abort();
         }
@@ -700,7 +698,7 @@ impl WebSocket {
     }
 }
 
-/// Keeps a line of the server's answer to the opening handshake.
+/// Collects one header line of the server's response to the opening handshake.
 unsafe extern "C" fn on_handshake_response_header(
     buffer: *mut c_char,
     size: usize,

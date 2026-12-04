@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Name resolution: the runtime of the thread drives a resolver, which says what to connect to, what to send, and
-//! which names to hand to the system resolver.
+//! Name resolution. This drives LibDNS's resolver, which tells us what to connect to, what to send, and which names
+//! to hand to the system resolver.
 
-use core::ffi::{c_long, c_void};
+use core::ffi::{c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -33,7 +33,7 @@ use crate::server::Server;
 use crate::socket::{self, Socket, WatchedSocket};
 use crate::tls;
 
-/// The connect and handshake take as long as this at most; the resolver gives up on its own a little later.
+/// Upper bound on connecting and handshaking. The resolver gives up on its own a little later.
 const CONNECT_TIMEOUT_IN_SECONDS: c_long = 10;
 
 /// The DNS server that the user configured, if any, and how to use it.
@@ -71,7 +71,7 @@ struct Stream {
     pending_write: RefCell<Vec<u8>>,
     is_connected: Cell<bool>,
     is_closed: Cell<bool>,
-    /// Tells the task that reads and writes the stream that there is more to write than libcurl took.
+    /// Wakes the stream's I/O task when there is more to write than libcurl took.
     has_more_to_write: Notify,
     io_task: RefCell<Option<JoinHandle<()>>>,
 }
@@ -134,9 +134,9 @@ enum Connection {
 /// A name that the system resolver is looking up for the resolver.
 struct SystemRequest {
     task: JoinHandle<()>,
-    /// What the UI process knows the lookup by, if it is the one that makes it.
+    /// The UI process's id for the lookup, if the UI process is making it.
     remote_resolution_id: Option<u64>,
-    /// Tells a lookup that still waits for a thread that it is no longer wanted.
+    /// Tells a lookup that is still waiting for a thread that it is no longer wanted.
     is_abandoned: Arc<AtomicBool>,
 }
 
@@ -178,7 +178,7 @@ fn is_ipv6_globally_reachable() -> bool {
     !(segments[0] == 0x2001 && segments[1] == 0)
 }
 
-/// What the system resolver is called with and answers with, which each system has its own names for.
+/// The system resolver's functions, types and constants under platform-neutral names.
 #[cfg(unix)]
 mod system_resolver {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -215,7 +215,7 @@ mod system_resolver {
     }
 }
 
-/// What the system resolver is called with and answers with, which each system has its own names for.
+/// The system resolver's functions, types and constants under platform-neutral names.
 #[cfg(windows)]
 mod system_resolver {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -386,7 +386,7 @@ impl Resolver {
 
     /// Does what the resolver asks for, until it asks for nothing more.
     fn run_actions(&self) {
-        // The outer call takes the actions that the calls below queue.
+        // Handling an action can queue more. The outermost call takes those as well.
         if self.is_running_actions.replace(true) {
             return;
         }
@@ -403,9 +403,7 @@ impl Resolver {
                     server_name,
                 } => self.connect(connection, kind, address, &server_name),
                 Action::Write { connection, bytes } => self.write(connection, &bytes),
-                Action::Close { connection } => {
-                    self.close(connection);
-                }
+                Action::Close { connection } => self.close(connection),
                 Action::SystemResolve { request, name, family } => {
                     self.resolve_with_system_resolver(request, name, family);
                 }
@@ -428,7 +426,8 @@ impl Resolver {
         self.deadline_changed.notify_one();
     }
 
-    /// Tells the resolver something from the top of the event loop, and does what it then asks for.
+    /// Notifies the resolver from a fresh task, rather than from inside the current call, and runs what it then asks
+    /// for.
     fn notify_later(&self, notify: impl FnOnce(&mut libdns_rust::resolver::Resolver, Instant) + 'static) {
         let this = self.this.clone();
         tokio::task::spawn_local(async move {
@@ -560,22 +559,21 @@ impl Resolver {
         });
 
         // NB: Every option matters, such as the one that keeps a proxy out of the way, so failing to set one is fatal.
-        let set_string = |option, string: &str| {
-            let string = CString::new(string).map_err(|_| SETUP_FAILED.to_owned())?;
-            // SAFETY: The easy handle is alive, and the option takes a string, which libcurl copies.
-            if unsafe { curl_easy_setopt(easy, option, string.as_ptr()) } == CURLE_OK {
+        let check = |result: c_int| {
+            if result == CURLE_OK {
                 Ok(())
             } else {
                 Err(SETUP_FAILED.to_owned())
             }
         };
+        let set_string = |option, string: &str| {
+            let string = CString::new(string).map_err(|_| SETUP_FAILED.to_owned())?;
+            // SAFETY: The easy handle is alive, and the option takes a string, which libcurl copies.
+            check(unsafe { curl_easy_setopt(easy, option, string.as_ptr()) })
+        };
         let set_long = |option, value: c_long| {
             // SAFETY: The easy handle is alive, and the option takes a long.
-            if unsafe { curl_easy_setopt(easy, option, value) } == CURLE_OK {
-                Ok(())
-            } else {
-                Err(SETUP_FAILED.to_owned())
-            }
+            check(unsafe { curl_easy_setopt(easy, option, value) })
         };
 
         // An IPv6 address goes in brackets, in a URL and in a CURLOPT_RESOLVE entry alike.
@@ -585,12 +583,9 @@ impl Resolver {
         };
 
         if kind == ConnectKind::Tls {
-            // RFC 7858, 3.1. Session Initiation.
-            // By default, a DNS server that supports DNS over TLS MUST listen for and accept TCP connections on port
-            // 853.
-            // The server name is what the certificate is checked against; the address, which we looked up already, is
-            // where curl connects to.
-            // CURLOPT_RESOLVE entries look like "[+]HOST:PORT:ADDRESS", and "-HOST:PORT" removes an entry.
+            // The certificate is checked against the server name, while curl connects to the address we already
+            // looked up. CURLOPT_RESOLVE pins one to the other. Its entries look like "[+]HOST:PORT:ADDRESS", and
+            // "-HOST:PORT" removes an entry, so a name that starts with either sign cannot be pinned.
             if server_name.is_empty() || server_name.starts_with('+') || server_name.starts_with('-') {
                 return Err("The DNS server's name cannot be pinned to its address".to_owned());
             }
@@ -616,9 +611,7 @@ impl Resolver {
             // NB: The stream frees the list along with the easy handle, which is the only user of the list.
             stream.resolve_list.set(resolve_list);
             // SAFETY: The easy handle is alive, and the option takes a list, which the stream keeps alive.
-            if unsafe { curl_easy_setopt(easy, CURLOPT_RESOLVE, resolve_list) } != CURLE_OK {
-                return Err(SETUP_FAILED.to_owned());
-            }
+            check(unsafe { curl_easy_setopt(easy, CURLOPT_RESOLVE, resolve_list) })?;
 
             set_string(CURLOPT_PROTOCOLS_STR, "https")?;
             // The server speaks DNS, not HTTP, so offer no HTTP protocols through ALPN.
@@ -628,27 +621,21 @@ impl Resolver {
                 && let Some(certificate_path) = &server.options.certificate_path
             {
                 // SAFETY: The easy handle is alive, and the option takes a string, which libcurl copies.
-                if unsafe { curl_easy_setopt(easy, CURLOPT_CAINFO, certificate_path.as_ptr()) } != CURLE_OK {
-                    return Err(SETUP_FAILED.to_owned());
-                }
+                check(unsafe { curl_easy_setopt(easy, CURLOPT_CAINFO, certificate_path.as_ptr()) })?;
             }
             set_long(CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA)?;
             let configure_ssl_context: curl_ssl_ctx_callback = tls::configure_ssl_context;
             // SAFETY: The easy handle is alive. The option takes a function with this signature, which is handed no
             //         collector, as none is set for it.
-            if unsafe { curl_easy_setopt(easy, CURLOPT_SSL_CTX_FUNCTION, configure_ssl_context) } != CURLE_OK {
-                return Err(SETUP_FAILED.to_owned());
-            }
+            check(unsafe { curl_easy_setopt(easy, CURLOPT_SSL_CTX_FUNCTION, configure_ssl_context) })?;
             // SAFETY: The easy handle is alive.
-            if unsafe { tls::configure_tls_handshake(easy) } != CURLE_OK {
-                return Err(SETUP_FAILED.to_owned());
-            }
+            check(unsafe { tls::configure_tls_handshake(easy) })?;
         } else {
             set_string(CURLOPT_URL, &format!("http://{ip_address}:{}/", address.port()))?;
             set_string(CURLOPT_PROTOCOLS_STR, "http")?;
         }
 
-        // Only the connection, which we then speak DNS over ourselves.
+        // Have curl only connect. We speak DNS over the connection ourselves.
         set_long(CURLOPT_CONNECT_ONLY, 1)?;
         set_long(CURLOPT_CONNECTTIMEOUT, CONNECT_TIMEOUT_IN_SECONDS)?;
         set_long(CURLOPT_NOSIGNAL, 1)?;
@@ -662,7 +649,9 @@ impl Resolver {
         Ok(())
     }
 
-    fn stream_finished_connecting(&self, easy: *mut CURL, result: core::ffi::c_int) {
+    fn stream_finished_connecting(&self, easy: *mut CURL, result: c_int) {
+        const CONNECT_FAILED: &str = "Connecting to the DNS server failed";
+
         let found = self
             .connections
             .borrow()
@@ -685,19 +674,19 @@ impl Resolver {
                 "DNS: Connecting to the DNS server failed: {}",
                 curl::error_string(result)
             );
-            return fail("Connecting to the DNS server failed");
+            return fail(CONNECT_FAILED);
         }
 
         let mut socket: curl_socket_t = CURL_SOCKET_BAD;
         // SAFETY: The easy handle is alive, and the info is written as a socket.
         let info_result = unsafe { curl_easy_getinfo(easy, CURLINFO_ACTIVESOCKET, &raw mut socket) };
         if info_result != CURLE_OK || socket == CURL_SOCKET_BAD {
-            return fail("Connecting to the DNS server failed");
+            return fail(CONNECT_FAILED);
         }
-        // NB: The task that reads and writes the stream waits on a socket of its own for the connection.
+        // NB: The stream's I/O task waits on its own duplicate of the connection's socket.
         // SAFETY: libcurl has the socket open for as long as the easy handle is connected.
         let Ok(socket) = (unsafe { socket::duplicate_raw(socket) }) else {
-            return fail("Connecting to the DNS server failed");
+            return fail(CONNECT_FAILED);
         };
 
         stream.is_connected.set(true);
@@ -791,8 +780,8 @@ impl Resolver {
                 match socket.try_send(bytes) {
                     Ok(_) => {}
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        // NB: The runtime says this of a socket that it has not yet seen to be writable, which is
-                        //     every socket that was just made, so the datagram goes out once the runtime has.
+                        // NB: tokio reports this for a socket it has not yet seen become writable, which includes
+                        //     every new socket. The datagram goes out once it has.
                         let (socket, bytes) = (socket.clone(), bytes.to_vec());
                         tokio::task::spawn_local(async move {
                             let _ = socket.send(&bytes).await;
