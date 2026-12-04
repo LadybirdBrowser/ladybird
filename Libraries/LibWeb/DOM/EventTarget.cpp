@@ -882,6 +882,16 @@ bool EventTarget::has_event_listener(Utf16FlyString const& type) const
     return any_of(event_listeners(), [&type](auto const& listener) { return listener->type == type; });
 }
 
+Vector<Utf16FlyString> EventTarget::event_types_of_event_listeners() const
+{
+    Vector<Utf16FlyString> types;
+    for (auto const& listener : event_listeners()) {
+        if (!types.contains_slow(listener->type))
+            types.append(listener->type);
+    }
+    return types;
+}
+
 bool EventTarget::has_blocking_wheel_event_listener() const
 {
     return any_of(event_listeners(), [](auto const& listener) { return is_blocking_wheel_event_listener(*listener); });

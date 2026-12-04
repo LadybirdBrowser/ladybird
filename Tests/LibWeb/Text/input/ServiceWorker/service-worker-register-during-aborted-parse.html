@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer().withEchoScope(uniqueID());
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: "",
+        });
+        const page = await server.createEcho("GET", "/page.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>
+                window.registered = navigator.serviceWorker.register("${script}");
+                window.stop();
+            <\/script><p id="after">After</p>`,
+        });
+
+        const frame = document.createElement("iframe");
+        frame.src = page;
+        document.body.appendChild(frame);
+        await waitForCondition(() => frame.contentWindow.registered !== undefined);
+        const registration = await frame.contentWindow.registered;
+        println(`Parsed the rest of the document: ${frame.contentDocument.getElementById("after") !== null}`);
+        println(`register() resolved with a registration: ${registration.scope.endsWith("/")}`);
+        println(`unregister(): ${await registration.unregister()}`);
+        frame.remove();
+    });
+</script>

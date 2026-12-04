@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<script src="../../Text/input/include.js"></script>
+<script>
+    window.addEventListener("load", async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `self.addEventListener("install", event => event.waitUntil(new Promise(() => {})));`,
+        });
+        const next = await server.createEcho("GET", "/next.js", { status: 200, headers: { "Content-Type": "text/javascript" }, body: "" });
+        await navigator.serviceWorker.register(script);
+        navigator.serviceWorker.register(next).catch(() => {});
+        document.documentElement.classList.remove("test-wait");
+    });
+</script>
+</html>

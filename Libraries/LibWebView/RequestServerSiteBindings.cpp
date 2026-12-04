@@ -132,6 +132,16 @@ void RequestServerSiteBindings::bind_sites_of(CanonicalDocument const& document)
     bind({ top_level_site.release_value(), URL::Site::serialize_for_partitioning(document.origin()), may_be_without_cross_site_ancestor(document), may_be_same_site(document) });
 }
 
+void RequestServerSiteBindings::bind_sites_of_service_worker(URL::Origin const& origin, URL::Origin const& top_level_origin, bool has_cross_site_ancestor)
+{
+    auto top_level_site = URL::Site::serialize_for_partitioning(top_level_origin);
+    if (!top_level_site.has_value())
+        return;
+
+    auto may_be_same_site = !has_cross_site_ancestor && origin.is_same_site(top_level_origin);
+    bind({ top_level_site.release_value(), URL::Site::serialize_for_partitioning(origin), !has_cross_site_ancestor, may_be_same_site });
+}
+
 void RequestServerSiteBindings::bind_sites_of(RequestServerSiteBindings const& other)
 {
     for (auto const& site : other.m_sites)

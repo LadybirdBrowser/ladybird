@@ -6,9 +6,15 @@
 
 #include <LibGC/Heap.h>
 #include <LibWeb/CookieStore/CookieStore.h>
+#include <LibWeb/Fetch/Fetching/Fetching.h>
+#include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/ServiceWorker/EventNames.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 
 namespace Web::ServiceWorker {
 
@@ -27,6 +33,9 @@ void ServiceWorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
     Base::visit_edges(visitor);
 
     visitor.visit(m_cookie_store);
+    for (auto const& [url, resource] : m_script_resource_map)
+        visitor.visit(resource.response);
+    visitor.visit(m_skip_waiting_promises);
 }
 
 // https://cookiestore.spec.whatwg.org/#ServiceWorkerGlobalScope
@@ -36,6 +45,177 @@ GC::Ref<CookieStore::CookieStore> ServiceWorkerGlobalScope::cookie_store()
     if (!m_cookie_store)
         m_cookie_store = CookieStore::CookieStore::create(relevant_settings_object(*this));
     return *m_cookie_store;
+}
+
+// https://w3c.github.io/ServiceWorker/#dom-serviceworkerglobalscope-skipwaiting
+GC::Ref<WebIDL::Promise> ServiceWorkerGlobalScope::skip_waiting()
+{
+    // NOTE: The skipWaiting() method allows this service worker to progress from the registration's waiting position to
+    //       active even while service worker clients are using the registration.
+
+    // 1. Let promise be a new promise.
+    auto promise = WebIDL::create_promise_for(HTML::relevant_settings_object(*this));
+
+    // 2. Run the following substeps in parallel:
+    //    1. Set service worker's skip waiting flag.
+    //    2. Invoke Try Activate with service worker's containing service worker registration.
+    //    3. Queue a task on service worker's responsible event loop, to resolve promise with undefined.
+    // NB: The Hub runs the substeps, and skip_waiting_finished() queues the task.
+    auto request_id = ++m_next_skip_waiting_request_id;
+    m_skip_waiting_promises.set(request_id, promise);
+    page()->client().page_did_call_service_worker_skip_waiting(request_id);
+
+    // 3. Return promise.
+    return promise;
+}
+
+void ServiceWorkerGlobalScope::skip_waiting_finished(ServiceWorkerRequestId request_id)
+{
+    auto promise = m_skip_waiting_promises.take(request_id);
+    if (!promise.has_value())
+        return;
+    HTML::queue_a_task(HTML::Task::Source::Unspecified, HTML::relevant_settings_object(*this).responsible_event_loop(), nullptr, GC::create_function(heap(), GC::captures(GC::Ref { *this }, *promise), [](auto& self, auto& promise) {
+        HTML::TemporaryExecutionContext const context { HTML::relevant_settings_object(*self).realm(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        WebIDL::resolve_promise(promise);
+    }));
+}
+
+// https://w3c.github.io/ServiceWorker/#installation-algorithm
+void ServiceWorkerGlobalScope::prune_script_resource_map()
+{
+    // 13. Let map be registration's installing worker's script resource map.
+    // 14. Let usedSet be registration's installing worker's set of used scripts.
+    // 15. For each url of map:
+    //     1. If usedSet does not contain url, then remove map[url].
+    m_script_resource_map.remove_all_matching([&](auto const& url, auto const&) {
+        return !m_set_of_used_scripts.contains_slow(url);
+    });
+}
+
+void ServiceWorkerGlobalScope::set_imported_script_resources(Vector<ServiceWorkerScriptResource> resources)
+{
+    for (auto& resource : resources) {
+        auto response = response_from_script_resource(resource);
+        m_script_resource_map.set(resource.url, ScriptResource { .response = response, .body = Core::ImmutableBytes::adopt(move(resource.body)) });
+    }
+}
+
+ServiceWorkerScriptResource script_resource_from_response(URL::URL url, Fetch::Infrastructure::ResponseView const& response, ReadonlyBytes body)
+{
+    return ServiceWorkerScriptResource {
+        .url = move(url),
+        .status = response.status(),
+        .header_list = response.header_list()->headers(),
+        .body = MUST(ByteBuffer::copy(body)),
+    };
+}
+
+GC::Ref<Fetch::Infrastructure::ResponseView> response_from_script_resource(ServiceWorkerScriptResource const& resource)
+{
+    auto response = Fetch::Infrastructure::Response::create();
+    response->set_url_list({ resource.url });
+    response->set_status(resource.status);
+    response->set_header_list(HTTP::HeaderList::create(resource.header_list));
+    return Fetch::Infrastructure::ResponseView::create(response, nullptr);
+}
+
+// https://w3c.github.io/ServiceWorker/#dfn-bad-import-script-response
+static bool is_a_bad_import_script_response(Fetch::Infrastructure::ResponseView const& response)
+{
+    // A bad import script response is a response for which any of the following conditions are met:
+    // - response's type is "error"
+    // - response's status is not an ok status
+    // - The result of extracting a MIME type from response's header list is not a JavaScript MIME type
+    if (response.type() == Fetch::Infrastructure::Response::Type::Error || !Fetch::Infrastructure::is_ok_status(response.status()))
+        return true;
+    auto mime_type = Fetch::Infrastructure::extract_mime_type(response.header_list());
+    return !mime_type.has_value() || !mime_type->is_javascript();
+}
+
+// https://w3c.github.io/ServiceWorker/#importscripts
+HTML::PerformTheFetchHook ServiceWorkerGlobalScope::import_scripts_perform_the_fetch_hook()
+{
+    // When the importScripts(urls) method is called on a ServiceWorkerGlobalScope object, the user agent must import
+    // scripts into worker global scope, given this ServiceWorkerGlobalScope object and urls, and with the following
+    // perform the fetch hook steps, given the request request:
+    return GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& self, NonnullRefPtr<Fetch::Infrastructure::Request> request, HTML::TopLevelModule, HTML::ProcessCustomFetchResponse process_custom_fetch_response) -> WebIDL::ExceptionOr<void> {
+        self->fetch_imported_script(move(request), process_custom_fetch_response);
+        return {};
+    });
+}
+
+// https://w3c.github.io/ServiceWorker/#importscripts
+void ServiceWorkerGlobalScope::fetch_imported_script(NonnullRefPtr<Fetch::Infrastructure::Request> request, HTML::ProcessCustomFetchResponse process_custom_fetch_response)
+{
+    auto stored_response = [&](ScriptResource const& resource) {
+        process_custom_fetch_response->function()(resource.response, resource.body);
+    };
+
+    // 1. Let serviceWorker be request's client's global object's service worker.
+    // 2. Let map be serviceWorker's script resource map.
+    // 3. Let url be request's url.
+    auto url = request->url();
+
+    // 4. If serviceWorker's state is not "parsed" or "installing":
+    if (!first_is_one_of(m_service_worker_state, ServiceWorkerState::Parsed, ServiceWorkerState::Installing)) {
+        // 1. Return map[url] if it exists and a network error otherwise.
+        if (auto resource = m_script_resource_map.get(url); resource.has_value())
+            stored_response(*resource);
+        else
+            process_custom_fetch_response->function()(Fetch::Infrastructure::ResponseView::network_error("The service worker has no stored script for this URL"_string), Empty {});
+        return;
+    }
+
+    // 5. If map[url] exists:
+    if (auto resource = m_script_resource_map.get(url); resource.has_value()) {
+        // 1. Append url to serviceWorker's set of used scripts.
+        if (!m_set_of_used_scripts.contains_slow(url))
+            m_set_of_used_scripts.append(url);
+
+        // 2. Return map[url].
+        stored_response(*resource);
+        return;
+    }
+
+    // 6. Let registration be serviceWorker's containing service worker registration.
+    // 7. Set request's service-workers mode to "none".
+    request->set_service_workers_mode(Fetch::Infrastructure::Request::ServiceWorkersMode::None);
+
+    // 8. Set request's cache mode to "no-cache" if any of the following are true:
+    //    - registration's update via cache mode is "none".
+    //    - FIXME: The current global object's force bypass cache for import scripts flag is set.
+    //    - FIXME: registration is stale.
+    if (m_registration_update_via_cache == ServiceWorkerUpdateViaCache::None)
+        request->set_cache_mode(HTTP::CacheMode::NoCache);
+
+    // 9. Let response be the result of fetching request.
+    Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::ConsumeForCallback };
+    fetch_algorithms_input.process_response_consume_body = GC::create_function(heap(), GC::captures(GC::Ref { *this }, url, process_custom_fetch_response), [](auto& self, auto const& url, auto& process_custom_fetch_response_function, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes body_bytes) {
+        // FIXME: 10. If response's cache state is not "local", set registration's last update check time to the current
+        //            time.
+
+        // 11. If response's unsafe response is a bad import script response, then return a network error.
+        if (is_a_bad_import_script_response(*response->unsafe_response()) || !body_bytes.has<Core::ImmutableBytes>()) {
+            process_custom_fetch_response_function->function()(Fetch::Infrastructure::ResponseView::network_error("The imported script is a bad import script response"_string), Empty {});
+            return;
+        }
+
+        // 12. Set map[url] to response.
+        // NB: The Hub holds the worker's script resource map, so it is told of the script.
+        auto const& body = body_bytes.get<Core::ImmutableBytes>();
+        self->m_script_resource_map.set(url, ScriptResource { .response = response, .body = body });
+        self->page()->client().page_did_import_service_worker_script(script_resource_from_response(url, *response->unsafe_response(), body.bytes()));
+
+        // 13. Append url to serviceWorker's set of used scripts.
+        if (!self->m_set_of_used_scripts.contains_slow(url))
+            self->m_set_of_used_scripts.append(url);
+
+        // FIXME: 14. Set serviceWorker's classic scripts imported flag.
+
+        // 15. Return response.
+        process_custom_fetch_response_function->function()(response, move(body_bytes));
+    });
+    Fetch::Fetching::fetch(HTML::relevant_settings_object(*this), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
 }
 
 }

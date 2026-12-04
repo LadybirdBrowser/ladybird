@@ -77,6 +77,24 @@ GC::Ref<WorkerEnvironmentSettingsObject> WorkerEnvironmentSettingsObject::setup(
     return settings_object;
 }
 
+GC::Ref<WorkerEnvironmentSettingsObject> WorkerEnvironmentSettingsObject::create_for_service_worker(GC::Ref<Page> page, GC::Ref<GC::Cell> execution_context, URL::Origin origin, bool has_cross_site_ancestor, Optional<URL::Origin> top_level_origin, HighResolutionTime::DOMHighResTimeStamp unsafe_creation_time, EnvironmentId id)
+{
+    auto* worker = as_if<WorkerGlobalScope>(Bindings::global_of_realm_execution_context(execution_context));
+    VERIFY(worker);
+
+    auto settings_object = GC::Heap::the().allocate<WorkerEnvironmentSettingsObject>(execution_context, *worker, move(origin), has_cross_site_ancestor, false, unsafe_creation_time, get_random<u64>(), CrossOriginIsolationMode::None);
+    settings_object->id = move(id);
+    settings_object->creation_url = worker->url();
+    settings_object->top_level_creation_url = {};
+    settings_object->top_level_origin = move(top_level_origin);
+    settings_object->target_browsing_context = nullptr;
+
+    Bindings::set_host_defined_of_new_realm(execution_context, *Bindings::create_principal_host_defined(settings_object, page));
+    Bindings::initialize_worker_web_interfaces(*worker);
+
+    return settings_object;
+}
+
 // https://html.spec.whatwg.org/multipage/workers.html#script-settings-for-workers:api-base-url
 URL::URL WorkerEnvironmentSettingsObject::api_base_url() const
 {

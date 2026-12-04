@@ -29,5 +29,12 @@ public:
 
 WEB_API void service_worker_job_settled(ServiceWorkerRequestId, ServiceWorkerJobResult);
 WEB_API void service_worker_registration_lookup_finished(ServiceWorkerRequestId, Vector<ServiceWorkerRegistrationSnapshot>);
+WEB_API void service_worker_registration_state_changed(ServiceWorkerRegistrationId, ServiceWorkerRegistrationSlot target, Optional<ServiceWorkerDescriptor> source);
+WEB_API void service_worker_state_changed(ServiceWorkerDescriptor);
+WEB_API void service_worker_update_found(ServiceWorkerRegistrationId);
+WEB_API void service_worker_ready(ServiceWorkerRequestId, ServiceWorkerRegistrationSnapshot);
+
+WEB_API void dispatch_lifecycle_event(ServiceWorkerGlobalScope&, ServiceWorkerLifecycleEvent, void* ctx, void (*on_finished)(void*, bool failed));
+WEB_API void time_out_lifecycle_event();
 
 }

@@ -1932,6 +1932,11 @@ void PageClient::page_did_dispatch_dom_content_loaded_for_service_worker_jobs(We
     client().async_did_dispatch_dom_content_loaded_for_service_worker_jobs(m_id, environment_id);
 }
 
+void PageClient::page_did_request_service_worker_ready(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id, URL::URL const& creation_url)
+{
+    client().async_did_request_service_worker_ready(m_id, environment_id, request_id, creation_url);
+}
+
 void PageClient::page_did_update_resource_count(i32 count_waiting)
 {
     client().async_did_update_resource_count(m_id, count_waiting);

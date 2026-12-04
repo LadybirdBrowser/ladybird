@@ -137,7 +137,9 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
         } else {
             thread_transport = move(transport.remote_handle);
         }
-        return create_worker_client(move(transport.local), agent_id, *host, owner_client.request_server_site_bindings());
+        return create_worker_client(move(transport.local), agent_id, request.agent_type, *host, [&](RequestServerSiteBindings& bindings) {
+            bindings.bind_sites_of(owner_client.request_server_site_bindings());
+        });
     }();
     // A worker the system cannot give a thread fails to load, as one whose script cannot be fetched does.
     if (client_or_error.is_error()) {
@@ -223,7 +225,9 @@ void WorkerAgentManager::register_dedicated_worker(DedicatedWorkerOwner const& o
 
     auto client_or_error = [&]() -> ErrorOr<NonnullRefPtr<WebWorkerClient>> {
         auto transport = TRY(worker_transport.create_transport());
-        return create_worker_client(move(transport), 0, owner.process, owner.request_server_site_bindings);
+        return create_worker_client(move(transport), 0, Web::HTML::AgentType::DedicatedWorker, owner.process, [&](RequestServerSiteBindings& bindings) {
+            bindings.bind_sites_of(owner.request_server_site_bindings);
+        });
     }();
     if (client_or_error.is_error()) {
         dbgln("Unable to start a dedicated worker: {}", client_or_error.error());
@@ -245,7 +249,11 @@ bool WorkerAgentManager::page_environment_has_cross_site_ancestor(WebContentClie
 //     context has been discarded, leaving it no top-level origin, does not start.
 bool WorkerAgentManager::has_reached_worker_limit(IsPrivate is_private, CanonicalEnvironmentSettingsObject const& outside_settings) const
 {
-    auto top_level_origin = outside_settings.top_level_origin();
+    return has_reached_worker_limit(is_private, outside_settings.top_level_origin());
+}
+
+bool WorkerAgentManager::has_reached_worker_limit(IsPrivate is_private, Optional<URL::Origin> const& top_level_origin) const
+{
     if (!top_level_origin.has_value())
         return true;
     size_t worker_count_of_top_level_site = 0;
@@ -257,17 +265,18 @@ bool WorkerAgentManager::has_reached_worker_limit(IsPrivate is_private, Canonica
     return worker_count_of_top_level_site >= Web::HTML::maximum_worker_count;
 }
 
-ErrorOr<NonnullRefPtr<WebWorkerClient>> WorkerAgentManager::create_worker_client(NonnullOwnPtr<IPC::Transport> transport, Web::HTML::WorkerAgentId agent_id, WebContentClient& host, RequestServerSiteBindings const& owner_request_server_site_bindings)
+ErrorOr<NonnullRefPtr<WebWorkerClient>> WorkerAgentManager::create_worker_client(NonnullOwnPtr<IPC::Transport> transport, Web::HTML::WorkerAgentId agent_id, Web::HTML::AgentType agent_type, WebContentClient& host, Function<void(RequestServerSiteBindings&)> const& bind_sites)
 {
     // A worker belongs to the browsing session of the process its thread runs in.
     auto& session = host.session();
-    auto client = TRY(try_make_ref_counted<WebWorkerClient>(move(transport), session, agent_id));
+    auto client = TRY(try_make_ref_counted<WebWorkerClient>(move(transport), session, agent_id, agent_type));
     client->set_host(host);
 
-    // The worker makes its requests for the sites its owner makes them for.
-    client->request_server_site_bindings().bind_sites_of(owner_request_server_site_bindings);
+    // A worker makes its requests for the sites its owner makes them for, and a service worker for the partition of
+    // its registration.
+    bind_sites(client->request_server_site_bindings());
 
-    // The worker's requests go through the RequestServers of its owner's sites.
+    // The worker's requests go through the RequestServers of the sites it is bound to.
     TRY(client->request_server_site_bindings().connect(session));
     client->async_set_site_compatibility_data(Application::the().site_compatibility_data());
     client->async_set_permission_snapshot(session.permission_manager->snapshot_for({}));
@@ -334,6 +343,74 @@ bool WorkerAgentManager::hosts_shared_worker(WebContentClient const& process) co
     });
 }
 
+bool WorkerAgentManager::hosts_service_worker(WebContentClient const& process) const
+{
+    // A service worker that is closing has no inside settings any more. Its thread may be stuck for a while, but it
+    // does not keep the process.
+    return any_of(m_clients, [&](auto const& client) {
+        return client->agent_type() == Web::HTML::AgentType::ServiceWorker && client->inside_settings() && client->host() == &process;
+    });
+}
+
+ErrorOr<WorkerAgentManager::ServiceWorkerAgent> WorkerAgentManager::start_service_worker_agent(BrowsingSession& session, URL::Origin origin, Optional<URL::Origin> top_level_origin, bool has_cross_site_ancestor)
+{
+    if (has_reached_worker_limit(session.is_private(), top_level_origin))
+        return Error::from_string_literal("The top-level site runs too many workers");
+
+    auto agent_id = ++m_next_agent_id;
+    auto transport = TRY(IPC::Transport::create_paired());
+    auto host = TRY(Application::the().launch_web_content_process_without_page(session));
+    host->async_start_worker_thread(move(transport.remote_handle), Web::HTML::AgentType::ServiceWorker);
+
+    auto client_or_error = create_worker_client(move(transport.local), agent_id, Web::HTML::AgentType::ServiceWorker, *host, [&](RequestServerSiteBindings& bindings) {
+        bindings.bind_sites_of_service_worker(origin, *top_level_origin, has_cross_site_ancestor);
+    });
+    if (client_or_error.is_error()) {
+        host->close_server_if_unused();
+        return client_or_error.release_error();
+    }
+    auto client = client_or_error.release_value();
+
+    auto inside_settings = make<CanonicalWorkerEnvironmentSettingsObject>(origin, top_level_origin, has_cross_site_ancestor, Web::HTML::EnvironmentId::generate());
+    auto environment_id = inside_settings->id();
+    client->set_inside_settings(move(inside_settings), false);
+
+    // The task manager lists a process with the site of its pages, and this one has none.
+    if (auto process = Application::process_manager().find_child(client->child_id()); process.has_value()) {
+        if (!origin.is_opaque())
+            process->set_site_url(URL::Parser::basic_parse(origin.serialize()));
+    }
+
+    return ServiceWorkerAgent {
+        .id = agent_id,
+        .client = move(client),
+        .environment_id = move(environment_id),
+    };
+}
+
+void WorkerAgentManager::close_service_worker_agent(Web::HTML::WorkerAgentId agent_id)
+{
+    auto client_index = m_clients.find_first_index_if([&](auto const& client) {
+        return client->agent_id() == agent_id && client->agent_type() == Web::HTML::AgentType::ServiceWorker;
+    });
+    if (!client_index.has_value())
+        return;
+    auto client = m_clients[*client_index];
+    if (!client->inside_settings())
+        return;
+
+    // A thread leaves as soon as it gets out of the builtin or the request it may be in, and nothing waits for it.
+    client->forget_inside_settings_of_closing_worker();
+    if (client->is_open())
+        client->async_close_worker();
+    if (auto host = client->host()) {
+        Core::deferred_invoke([host = host->make_weak_ptr<WebContentClient>()] {
+            if (auto process = host.strong_ref())
+                process->close_server_if_unused();
+        });
+    }
+}
+
 void WorkerAgentManager::for_each_client_with_inside_settings(Function<IterationDecision(WebWorkerClient&, CanonicalWorkerEnvironmentSettingsObject const&)> const& callback)
 {
     auto clients = m_clients;
@@ -341,6 +418,15 @@ void WorkerAgentManager::for_each_client_with_inside_settings(Function<Iteration
         auto const* inside_settings = client->inside_settings();
         if (inside_settings && callback(*client, *inside_settings) == IterationDecision::Break)
             return;
+    }
+}
+
+void WorkerAgentManager::for_each_agent_environment(Function<void(WebWorkerClient&, CanonicalWorkerEnvironmentSettingsObject const&, BrowsingSession const*)> const& callback) const
+{
+    auto clients = m_clients;
+    for (auto& client : clients) {
+        if (auto const* inside_settings = client->inside_settings())
+            callback(*client, *inside_settings, client->session().ptr());
     }
 }
 

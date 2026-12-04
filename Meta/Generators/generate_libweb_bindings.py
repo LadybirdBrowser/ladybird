@@ -307,7 +307,7 @@ def main() -> int:
     )
     output_files.extend([intrinsic_definitions_header_path, intrinsic_definitions_implementation_path])
 
-    for class_name in ("Window", "DedicatedWorker", "SharedWorker", "AudioWorklet"):
+    for class_name in ("Window", "DedicatedWorker", "SharedWorker", "ServiceWorker", "AudioWorklet"):
         exposed_interface_header_path = output_directory / f"{class_name}ExposedInterfaces.h"
         write_generated_file(exposed_interface_header_path, write_exposed_interface_header, class_name)
         output_files.append(exposed_interface_header_path)
@@ -316,6 +316,7 @@ def main() -> int:
         ("Window", interface_sets.window_exposed),
         ("DedicatedWorker", interface_sets.dedicated_worker_exposed),
         ("SharedWorker", interface_sets.shared_worker_exposed),
+        ("ServiceWorker", interface_sets.service_worker_exposed),
         ("AudioWorklet", interface_sets.audio_worklet_exposed),
     ]
     for class_name, exposed_interfaces in exposed_interface_implementations:
@@ -335,6 +336,7 @@ def main() -> int:
     for global_mixin_interface_name in (
         "AudioWorkletGlobalScope",
         "DedicatedWorkerGlobalScope",
+        "ServiceWorkerGlobalScope",
         "SharedWorkerGlobalScope",
         "Window",
     ):

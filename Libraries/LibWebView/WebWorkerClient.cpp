@@ -23,7 +23,7 @@
 
 namespace WebView {
 
-WebWorkerClient::WebWorkerClient(NonnullOwnPtr<IPC::Transport> transport, BrowsingSession& session, Web::HTML::WorkerAgentId agent_id)
+WebWorkerClient::WebWorkerClient(NonnullOwnPtr<IPC::Transport> transport, BrowsingSession& session, Web::HTML::WorkerAgentId agent_id, Web::HTML::AgentType agent_type)
     : IPC::ConnectionToServer<WebWorkerClientEndpoint, WebWorkerServerEndpoint>(*this, move(transport))
     , m_is_private(session.is_private())
     , m_session(session.make_weak_ptr())
@@ -31,6 +31,7 @@ WebWorkerClient::WebWorkerClient(NonnullOwnPtr<IPC::Transport> transport, Browsi
         async_connect_to_request_server(move(connection.handle), connection.client_id, top_level_site);
     })
     , m_agent_id(agent_id)
+    , m_agent_type(agent_type)
     , m_audio_tab_id(allocate_audio_tab_id())
 {
 }
@@ -64,6 +65,8 @@ void WebWorkerClient::die()
     remove_blob_url_entries();
     release_file_system_handles();
     IndexedDBRegistry::the().remove_owner(*this);
+    if (auto session = m_session.strong_ref())
+        session->service_worker_registry->service_worker_process_did_exit(m_agent_id);
     WorkerAgentManager::the().worker_did_die(m_agent_id);
 
     // NB: The process of a worker on a thread goes on, and so may its use of the decoder.
@@ -324,6 +327,59 @@ void WebWorkerClient::did_request_service_worker_registrations(Web::HTML::Enviro
         .has_cross_site_ancestor = static_cast<CanonicalWorkerEnvironmentSettingsObject const&>(*settings).has_cross_site_ancestor(),
     };
     session->service_worker_registry->get_registrations(client_environment, request_id);
+}
+
+void WebWorkerClient::did_request_service_worker_ready(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL creation_url)
+{
+    auto session = m_session.strong_ref();
+    auto settings = hosted_environment(environment_id);
+    if (!session || !settings.has_value())
+        return;
+    ServiceWorkerClientEnvironment client_environment {
+        .connection = ServiceWorkerClientConnection { *this },
+        .settings = *settings,
+        .has_cross_site_ancestor = static_cast<CanonicalWorkerEnvironmentSettingsObject const&>(*settings).has_cross_site_ancestor(),
+    };
+    session->service_worker_registry->get_ready_registration(client_environment, request_id, move(creation_url));
+}
+
+ServiceWorkerRegistry* WebWorkerClient::service_worker_registry_of_this_service_worker(StringView message_name)
+{
+    auto session = m_session.strong_ref();
+    if (!session)
+        return nullptr;
+    if (m_agent_type != Web::HTML::AgentType::ServiceWorker) {
+        did_misbehave(message_name, "thread runs no service worker"sv);
+        return nullptr;
+    }
+    // A worker that the registry has stopped may still have been finishing what it reports.
+    if (!session->service_worker_registry->is_service_worker_agent(m_agent_id))
+        return nullptr;
+    return session->service_worker_registry.ptr();
+}
+
+void WebWorkerClient::did_import_service_worker_script(Web::ServiceWorker::ServiceWorkerScriptResource script)
+{
+    if (auto* registry = service_worker_registry_of_this_service_worker("did_import_service_worker_script"sv))
+        registry->service_worker_did_import_script(m_agent_id, move(script));
+}
+
+void WebWorkerClient::did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult result, Vector<String> event_types_to_handle)
+{
+    if (auto* registry = service_worker_registry_of_this_service_worker("did_run_service_worker"sv))
+        registry->service_worker_did_run(m_agent_id, result, move(event_types_to_handle));
+}
+
+void WebWorkerClient::did_finish_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, bool succeeded)
+{
+    if (auto* registry = service_worker_registry_of_this_service_worker("did_finish_service_worker_lifecycle_event"sv))
+        registry->service_worker_did_finish_lifecycle_event(m_agent_id, event, succeeded);
+}
+
+void WebWorkerClient::did_call_service_worker_skip_waiting(u64 request_id)
+{
+    if (auto* registry = service_worker_registry_of_this_service_worker("did_call_service_worker_skip_waiting"sv))
+        registry->service_worker_did_call_skip_waiting(m_agent_id, request_id);
 }
 
 void WebWorkerClient::register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport)

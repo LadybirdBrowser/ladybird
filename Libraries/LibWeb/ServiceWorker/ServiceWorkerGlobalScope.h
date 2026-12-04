@@ -6,10 +6,17 @@
 
 #pragma once
 
+#include <AK/HashMap.h>
+#include <LibCore/ImmutableBytes.h>
 #include <LibWeb/Export.h>
+#include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
+#include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 
 namespace Web::ServiceWorker {
+
+WEB_API ServiceWorkerScriptResource script_resource_from_response(URL::URL, Fetch::Infrastructure::ResponseView const&, ReadonlyBytes body);
+WEB_API GC::Ref<Fetch::Infrastructure::ResponseView> response_from_script_resource(ServiceWorkerScriptResource const&);
 
 // https://w3c.github.io/ServiceWorker/#serviceworkerglobalscope
 class WEB_API ServiceWorkerGlobalScope : public HTML::WorkerGlobalScope {
@@ -21,13 +28,46 @@ public:
 
     [[nodiscard]] GC::Ref<CookieStore::CookieStore> cookie_store();
 
+    GC::Ref<WebIDL::Promise> skip_waiting();
+    void skip_waiting_finished(ServiceWorkerRequestId);
+
+    void set_service_worker_state(ServiceWorkerState state) { m_service_worker_state = state; }
+    void set_registration_update_via_cache(ServiceWorkerUpdateViaCache update_via_cache) { m_registration_update_via_cache = update_via_cache; }
+    void prune_script_resource_map();
+    void set_imported_script_resources(Vector<ServiceWorkerScriptResource>);
+
+    virtual HTML::PerformTheFetchHook import_scripts_perform_the_fetch_hook() override;
+
 protected:
     explicit ServiceWorkerGlobalScope(GC::Ref<Web::Page>);
 
 private:
+    virtual void initialize_web_interfaces_impl() override;
     virtual void visit_edges(Cell::Visitor&) override;
 
     GC::Ptr<CookieStore::CookieStore> m_cookie_store;
+
+    // https://w3c.github.io/ServiceWorker/#dfn-state
+    ServiceWorkerState m_service_worker_state { ServiceWorkerState::Parsed };
+
+    // https://w3c.github.io/ServiceWorker/#dfn-update-via-cache
+    ServiceWorkerUpdateViaCache m_registration_update_via_cache { ServiceWorkerUpdateViaCache::Imports };
+
+    struct ScriptResource {
+        GC::Ref<Fetch::Infrastructure::ResponseView> response;
+        Core::ImmutableBytes body;
+    };
+
+    void fetch_imported_script(NonnullRefPtr<Fetch::Infrastructure::Request>, HTML::ProcessCustomFetchResponse);
+
+    // https://w3c.github.io/ServiceWorker/#dfn-script-resource-map
+    OrderedHashMap<URL::URL, ScriptResource> m_script_resource_map;
+
+    // https://w3c.github.io/ServiceWorker/#dfn-set-of-used-scripts
+    Vector<URL::URL> m_set_of_used_scripts;
+
+    HashMap<ServiceWorkerRequestId, GC::Ref<WebIDL::Promise>> m_skip_waiting_promises;
+    ServiceWorkerRequestId m_next_skip_waiting_request_id { 0 };
 };
 
 }

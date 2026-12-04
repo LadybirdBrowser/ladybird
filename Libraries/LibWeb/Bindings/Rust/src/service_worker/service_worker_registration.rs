@@ -7,19 +7,22 @@
 
 //! ServiceWorkerRegistration, https://w3c.github.io/ServiceWorker/#serviceworkerregistration-interface
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::promise::{WebIdlPromise, create_promise};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::service_worker::ServiceWorkerRegistrationSnapshot;
+use crate::html::worker::WorkerType;
 use crate::service_worker::service_worker::{ServiceWorker, get_the_service_worker_object};
+use crate::service_worker::service_worker_container::{ServiceWorkerJobType, schedule_job};
+use crate::service_worker::{LiveObjects, ServiceWorkerDescriptor, ServiceWorkerRegistrationSnapshot};
 
 // https://w3c.github.io/ServiceWorker/#enumdef-serviceworkerupdateviacache
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -79,6 +82,33 @@ impl GetTheParent for ServiceWorkerRegistration {
     }
 }
 
+thread_local! {
+    static REGISTRATION_OBJECTS: RefCell<LiveObjects<ServiceWorkerRegistration>> =
+        const { RefCell::new(LiveObjects::new()) };
+}
+
+pub(crate) fn forget_registration_objects_of_agent() {
+    REGISTRATION_OBJECTS.with_borrow_mut(LiveObjects::clear);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ServiceWorkerRegistrationSlot {
+    Installing,
+    Waiting,
+    Active,
+}
+
+impl ServiceWorkerRegistrationSlot {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Installing),
+            1 => Some(Self::Waiting),
+            2 => Some(Self::Active),
+            _ => None,
+        }
+    }
+}
+
 impl ServiceWorkerRegistration {
     // https://w3c.github.io/ServiceWorker/#dom-serviceworkerregistration-installing
     pub(crate) fn installing(&self, _: &mut CallContext) -> WebIdlResult<Option<Ref<ServiceWorker>>> {
@@ -108,6 +138,81 @@ impl ServiceWorkerRegistration {
     pub(crate) fn update_via_cache(&self, _: &mut CallContext) -> WebIdlResult<ServiceWorkerUpdateViaCache> {
         // The updateViaCache getter steps are to return the service worker registration's update via cache mode.
         Ok(self.update_via_cache.get())
+    }
+
+    // https://w3c.github.io/ServiceWorker/#navigator-service-worker-unregister
+    pub(crate) fn unregister(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+        // NOTE: The unregister() method unregisters the service worker registration. It is important to note that the
+        //       currently controlled service worker client's active service worker's containing service worker
+        //       registration is effective until all the service worker clients (including itself) using this service
+        //       worker registration unload. That is, the unregister() method only affects subsequent navigations.
+
+        // 1. Let registration be the service worker registration.
+        // 2. Let promise be a new promise.
+        let promise = create_promise(cx.vm(), self.realm);
+
+        // 3. Let job be the result of running Create Job with unregister, registration's storage key, registration's
+        //    scope url, null, promise, and this's relevant settings object.
+        // 4. Invoke Schedule Job with job.
+        schedule_job(
+            cx.vm(),
+            self.realm,
+            promise,
+            ServiceWorkerJobType::Unregister,
+            &self.scope_url.to_utf8(),
+            None,
+            WorkerType::Classic,
+            self.update_via_cache.get(),
+        );
+
+        // 5. Return promise.
+        Ok(promise)
+    }
+}
+
+// https://w3c.github.io/ServiceWorker/#update-registration-state-algorithm
+pub(crate) fn service_worker_registration_state_changed(
+    vm: &Vm,
+    registration_id: u64,
+    target: ServiceWorkerRegistrationSlot,
+    source: Option<ServiceWorkerDescriptor>,
+) {
+    // 2. For each registrationObject in registrationObjects:
+    //    1. Queue a task to set the installing attribute of registrationObject to null if registration's installing
+    //       worker is null, or the result of getting the service worker object that represents registration's
+    //       installing worker in registrationObject's relevant settings object.
+    // NB: The waiting and active attributes are set in the same way. The task is the one of the message from the
+    //     Hub.
+    let objects =
+        REGISTRATION_OBJECTS.with_borrow(|objects| objects.matching(vm, |object| object.id == registration_id));
+    for registration_object in objects.values().iter() {
+        let worker = source
+            .as_ref()
+            .map(|source| get_the_service_worker_object(vm, registration_object.realm, source));
+        let attribute = match target {
+            ServiceWorkerRegistrationSlot::Installing => &registration_object.installing,
+            ServiceWorkerRegistrationSlot::Waiting => &registration_object.waiting,
+            ServiceWorkerRegistrationSlot::Active => &registration_object.active,
+        };
+        attribute.set(worker);
+    }
+}
+
+// https://w3c.github.io/ServiceWorker/#installation-algorithm
+pub(crate) fn service_worker_update_found(vm: &Vm, registration_id: u64) {
+    // 9. For each settingsObject of settingsObjects, queue a task on settingsObject's responsible event loop in the DOM
+    //    manipulation task source to run the following steps:
+    // NB: The task is the one of the message from the Hub.
+    // 1. Let registrationObjects be every ServiceWorkerRegistration object in settingsObject's realm, whose service
+    //    worker registration is registration.
+    let objects =
+        REGISTRATION_OBJECTS.with_borrow(|objects| objects.matching(vm, |object| object.id == registration_id));
+
+    // 2. For each registrationObject of registrationObjects, fire an event on registrationObject named updatefound.
+    for registration_object in objects.values().iter() {
+        let event = CppEvent::create(registration_object.realm, "updatefound", false, false, false);
+        event.set_is_trusted(true);
+        registration_object.event_target.dispatch_event(&event);
     }
 }
 
@@ -146,6 +251,7 @@ pub(crate) fn get_the_service_worker_registration_object(
         active: Cell::new(None),
     });
     registration_object.event_target.set_owner(registration_object);
+    REGISTRATION_OBJECTS.with_borrow_mut(|objects| objects.add(vm, registration_object));
 
     // 6. If registration's installing worker is not null, then set registrationObject's installing attribute to the
     //    result of getting the service worker object that represents registration's installing worker in environment.
