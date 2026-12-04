@@ -743,11 +743,14 @@ void Element::download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTM
         url = url_with_suffix.release_value();
     }
 
+    // 6. Let referrerPolicy be subject's hyperlink referrer policy.
+    auto referrer_policy = hyperlink_referrer_policy();
+
     // NB: The download attribute is read once here, before any script can run, so the proposed filename used when
     //     getting the suggested filename reflects its value at the time the download was initiated.
     auto download_attribute = attribute(HTML::AttributeNames::download);
 
-    // 6. If userInvolvement is not "browser UI":
+    // 7. If userInvolvement is not "browser UI":
     if (user_involvement != HTML::UserNavigationInvolvement::BrowserUI) {
         // 1. Assert: subject has a download attribute.
         VERIFY(download_attribute.has_value());
@@ -783,24 +786,21 @@ void Element::download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTM
         return filename.utf16_view().to_utf8_but_should_be_ported_to_utf16().to_byte_string();
     });
 
-    // 7. Run these steps in parallel:
+    // 8. Run these steps in parallel:
     //    1. Optionally, the user agent may abort these steps, if it believes doing so would safeguard the user
     //       from a potentially hostile download.
     //    2. Let request be a new request whose URL is urlString, client is entry settings object, initiator is
-    //       "download", destination is the empty string, and whose synchronous flag and use-URL-credentials flag
-    //       are set.
+    //       "download", destination is the empty string, referrer policy is referrerPolicy, and whose synchronous
+    //       flag and use-URL-credentials flag are set.
     // AD-HOC: The entry settings object may be empty when a hyperlink is activated by the user, so the node
     //         document's relevant settings object is used as the request client instead.
     auto request = Fetch::Infrastructure::Request::create();
     request->set_url(url);
     request->set_client(document().relevant_settings_object().address());
     request->set_initiator(Fetch::Infrastructure::Request::Initiator::Download);
+    request->set_referrer_policy(referrer_policy);
     request->set_use_url_credentials(true);
     // NB: The synchronous flag is not set; the response is instead processed asynchronously on the main thread.
-
-    // AD-HOC: The request's referrer policy is subject's hyperlink referrer policy, as when following the hyperlink.
-    //         See https://github.com/whatwg/html/issues/5623
-    request->set_referrer_policy(hyperlink_referrer_policy());
 
     //    3. Let response be the result of fetching request.
     //    4. Handle as a download response with subject's node navigable and null.
