@@ -33,6 +33,7 @@ if (CPACK_GENERATOR STREQUAL "INNOSETUP")
     set(CPACK_INNOSETUP_SETUP_PrivilegesRequiredOverridesAllowed dialog)
     set(CPACK_INNOSETUP_SETUP_DisableProgramGroupPage ON)
     set(CPACK_INNOSETUP_SETUP_UninstallDisplayIcon "${installed_browser}")
+    set(CPACK_INNOSETUP_SETUP_ChangesAssociations ON)
     set(CPACK_INNOSETUP_SETUP_Compression lzma2/max)
     set(CPACK_INNOSETUP_SETUP_SolidCompression ON)
     set(CPACK_INNOSETUP_ICON_FILE "${CPACK_LADYBIRD_WINDOWS_ICON}")
@@ -43,7 +44,14 @@ if (CPACK_GENERATOR STREQUAL "INNOSETUP")
 
     file(TO_NATIVE_PATH "${CPACK_LADYBIRD_EXECUTABLE_DIRECTORY}" CPACK_INNOSETUP_DEFINE_DirectoryOfExecutables)
     file(TO_NATIVE_PATH "${CPACK_LADYBIRD_RESOURCE_DIRECTORY}" CPACK_INNOSETUP_DEFINE_DirectoryOfResources)
-    set(CPACK_INNOSETUP_EXTRA_SCRIPTS "${CMAKE_CURRENT_LIST_DIR}/innosetup_remove_previous_version.iss")
+    set(CPACK_INNOSETUP_DEFINE_InstalledBrowser "${installed_browser}")
+    set(CPACK_INNOSETUP_DEFINE_ApplicationName "${CPACK_LADYBIRD_WINDOWS_APPLICATION_NAME}")
+    set(CPACK_INNOSETUP_DEFINE_ApplicationDescription "${CPACK_LADYBIRD_WINDOWS_APPLICATION_DESCRIPTION}")
+    set(CPACK_INNOSETUP_DEFINE_ProgId "${CPACK_LADYBIRD_WINDOWS_PROG_ID}")
+    set(CPACK_INNOSETUP_EXTRA_SCRIPTS
+        "${CMAKE_CURRENT_LIST_DIR}/innosetup_remove_previous_version.iss"
+        "${CMAKE_CURRENT_LIST_DIR}/innosetup_register_browser.iss"
+    )
 endif()
 
 # A Linux package targets the ABI of the distribution that built it, so its version names that distribution version:
