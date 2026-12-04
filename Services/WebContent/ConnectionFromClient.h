@@ -123,6 +123,7 @@ private:
     virtual void did_handle_webdriver_mouse_event(Web::PageId page_id, u64 request_id) override;
     virtual void connect_to_web_ui(Web::PageId page_id, IPC::TransportHandle handle) override;
     virtual void connect_to_request_server(IPC::TransportHandle handle, int client_id, Optional<Utf16String> top_level_site) override;
+    virtual void media_server_connection_ready(Optional<IPC::TransportHandle> handle) override;
     virtual void connect_to_test_endpoint(IPC::TransportHandle handle) override;
     virtual void disconnect_from_image_decoder() override;
     virtual void connect_to_compositor_process(IPC::TransportHandle handle, IPC::TransportHandle render_clock_handle) override;

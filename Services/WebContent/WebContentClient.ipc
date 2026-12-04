@@ -195,7 +195,8 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_request_delete_all_cookies(Web::PageId page_id, u64 request_id, URL::URL url) =|
 
     did_lose_request_server_connection(Optional<Utf16String> top_level_site) => (Optional<IPC::TransportHandle> handle)
-    request_media_server_connection() => (Optional<IPC::TransportHandle> handle)
+    // Answered with media_server_connection_ready() once the Browser knows what the system lets a MediaServer use.
+    request_media_server_connection() =|
     request_audio_server_connection() => (Optional<IPC::TransportHandle> handle)
     request_camera_server_connection() => (Optional<IPC::TransportHandle> handle)
     request_webrtc_client_connection() => (Optional<IPC::TransportHandle> handle)

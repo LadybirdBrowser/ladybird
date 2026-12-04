@@ -78,10 +78,16 @@ void ConnectionFromClient::simulate_request_server_connection_loss_and_reconnect
 
 ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_media_server_transport()
 {
-    auto response = send_sync_but_allow_failure<Messages::WebWorkerClient::RequestMediaServerConnection>();
-    if (!response || !response->handle().has_value())
+    async_request_media_server_connection();
+    auto answer = wait_for_specific_endpoint_message<Messages::WebWorkerServer::MediaServerConnectionReady>(MayCancel::Yes);
+    if (!answer || !answer->handle().has_value())
         return Error::from_string_literal("The Browser did not connect a media server");
-    return response->take_handle()->create_transport();
+    return answer->take_handle()->create_transport();
+}
+
+void ConnectionFromClient::media_server_connection_ready(Optional<IPC::TransportHandle>)
+{
+    dbgln("The Browser connected a media server that nothing is waiting for");
 }
 
 ErrorOr<NonnullOwnPtr<IPC::Transport>> ConnectionFromClient::request_image_decoder_transport()

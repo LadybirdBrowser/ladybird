@@ -9,6 +9,7 @@
 #include <LibGfx/YUVData.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/VideoFrame.h>
+#include <LibPlatformFeatures/ProcessFeatures.h>
 
 #include "FFmpegVideoDecoder.h"
 #include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
@@ -94,6 +95,7 @@ FFmpegVideoDecoder::FFmpegVideoDecoder(FFmpegFunctions const& functions, CodecID
     , m_frame_pool(move(frame_pool))
     , m_frames_awaiting_output(codec_id, codec_initialization_data)
 {
+    m_decodes_alpha_layers = codec_id == CodecID::H265 && PlatformFeatures::ProcessFeatures::is_enabled_in_current_process(PlatformFeatures::Feature::SystemFFmpegH265AlphaLayers);
 }
 
 FFmpegVideoDecoder::~FFmpegVideoDecoder()
@@ -218,9 +220,8 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> FFmpegVideoDecoder::take_next_output(C
         }
     }();
 
-    // The bitstream says how a picture's alpha relates to its colour, which FFmpeg does not pass on.
     Optional<Gfx::AlphaType> alpha_type;
-    if (first_is_one_of(pixel_format, AV_PIX_FMT_YUVA420P, AV_PIX_FMT_YUVA422P, AV_PIX_FMT_YUVA444P, AV_PIX_FMT_YUVA420P10, AV_PIX_FMT_YUVA422P10, AV_PIX_FMT_YUVA444P10, AV_PIX_FMT_YUVA422P12, AV_PIX_FMT_YUVA444P12))
+    if (m_decodes_alpha_layers && first_is_one_of(pixel_format, AV_PIX_FMT_YUVA420P, AV_PIX_FMT_YUVA422P, AV_PIX_FMT_YUVA444P, AV_PIX_FMT_YUVA420P10, AV_PIX_FMT_YUVA422P10, AV_PIX_FMT_YUVA444P10, AV_PIX_FMT_YUVA422P12, AV_PIX_FMT_YUVA444P12))
         alpha_type = m_pending_frame->alpha_type;
 
     Gfx::IntSize size { m_frame->width, m_frame->height };

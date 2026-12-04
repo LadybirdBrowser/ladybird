@@ -1258,20 +1258,27 @@ Messages::WebContentClient::DidLoseRequestServerConnectionResponse WebContentCli
     return move(connection.value().handle);
 }
 
-Messages::WebContentClient::RequestMediaServerConnectionResponse WebContentClient::request_media_server_connection()
+void WebContentClient::request_media_server_connection()
 {
-    auto connection = connect_new_media_server_client(m_media_server_client, child_id(), is_private(), [weak_self = make_weak_ptr<WebContentClient>()]() -> ErrorOr<IPC::TransportHandle> {
+    // A MediaServer cannot take in new platform features once it is running, so it is not launched without them.
+    Application::the().when_platform_features_are_current([weak_self = make_weak_ptr<WebContentClient>()] {
         auto self = weak_self.strong_ref();
-        if (!self)
-            return Error::from_string_literal("The WebContent process is gone");
-        return self->connect_audio_server_client();
+        if (!self || !self->is_open())
+            return;
+        auto connection = connect_new_media_server_client(self->m_media_server_client, self->child_id(), self->is_private(), [weak_self]() -> ErrorOr<IPC::TransportHandle> {
+            auto self = weak_self.strong_ref();
+            if (!self)
+                return Error::from_string_literal("The WebContent process is gone");
+            return self->connect_audio_server_client();
+        });
+        if (connection.is_error()) {
+            warnln("Unable to connect a MediaServer client: {}", connection.error());
+            self->async_media_server_connection_ready(OptionalNone {});
+            return;
+        }
+        self->m_media_server_client_id = connection.value().client_id;
+        self->async_media_server_connection_ready(move(connection.value().handle));
     });
-    if (connection.is_error()) {
-        warnln("Unable to connect a MediaServer client: {}", connection.error());
-        return OptionalNone {};
-    }
-    m_media_server_client_id = connection.value().client_id;
-    return move(connection.value().handle);
 }
 
 void WebContentClient::request_video_presentation_channel()

@@ -9,6 +9,7 @@
 #include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
+#include <LibPlatformFeatures/ProcessFeatures.h>
 
 #include "TestMediaCommon.h"
 
@@ -127,6 +128,9 @@ TEST_CASE(an_alpha_layer_is_decoded_into_a_plane_of_the_frame)
         warnln("The system FFmpeg does not decode the alpha layer that VideoToolbox encoded, skipping");
         return;
     }
+
+    // The feature is decided by the Browser for the MediaServer, which this stands in for.
+    PlatformFeatures::ProcessFeatures::initialize_for_current_process(MUST(PlatformFeatures::ProcessFeatures::from_string(PlatformFeatures::FeatureProcess::MediaServer, "system_ffmpeg.h265_alpha_layers"sv)));
 
     size_t checked_frame_count = 0;
     for_each_frame(*library, "./hevc_alpha_ramp_premultiplied.mp4"sv, [&](Media::VideoFrame const& frame) {

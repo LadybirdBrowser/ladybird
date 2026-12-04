@@ -147,17 +147,27 @@ TEST_CASE(a_matching_rule_blocklists_its_feature)
     EXPECT(evaluate_with_test_rules(facts_with_a_separate_dpb()).is_enabled(Feature::YCbCrImport));
 }
 
-TEST_CASE(without_a_gpu_nothing_is_enabled)
+static Vector<Feature> features_depending_on_gpu_painting()
+{
+    Vector<Feature> features;
+    for (auto feature : PlatformFeatures::all_features) {
+        for (auto dependency = PlatformFeatures::dependency_of(feature); dependency.has_value(); dependency = PlatformFeatures::dependency_of(*dependency)) {
+            if (dependency == Feature::GpuPainting)
+                features.append(feature);
+        }
+    }
+    return features;
+}
+
+TEST_CASE(without_a_gpu_the_compositor_and_decoder_server_use_no_feature)
 {
     auto facts = facts_with_a_coinciding_dpb();
     facts.gpu.clear();
     auto decisions = evaluate(facts);
 
     EXPECT_EQ(decisions.status_of(Feature::GpuPainting).state, FeatureStatus::State::Unsupported);
-    for (auto feature : PlatformFeatures::all_features) {
-        if (feature != Feature::GpuPainting)
-            EXPECT_EQ(decisions.status_of(feature).blocking_feature, Feature::GpuPainting);
-    }
+    for (auto feature : features_depending_on_gpu_painting())
+        EXPECT_EQ(decisions.status_of(feature).blocking_feature, Feature::GpuPainting);
 }
 
 TEST_CASE(a_failed_probe_turns_off_gpu_painting)
@@ -185,10 +195,8 @@ TEST_CASE(llvmpipe_and_cpu_vulkan_devices_blocklist_gpu_painting)
     EXPECT_EQ(gpu_painting.state, FeatureStatus::State::Blocklisted);
     EXPECT_EQ(gpu_painting.rule_id, "vulkan-software-rasterizer"sv);
     EXPECT(decisions.features_for(FeatureProcess::Compositor).to_byte_string().is_empty());
-    for (auto feature : PlatformFeatures::all_features) {
-        if (feature != Feature::GpuPainting)
-            EXPECT_EQ(decisions.status_of(feature).blocking_feature, Feature::GpuPainting);
-    }
+    for (auto feature : features_depending_on_gpu_painting())
+        EXPECT_EQ(decisions.status_of(feature).blocking_feature, Feature::GpuPainting);
 
     // Any other CPU Vulkan rasterizer (e.g. SwiftShader) is blocklisted too.
     facts.gpu->device_type = 4; // VK_PHYSICAL_DEVICE_TYPE_CPU
@@ -306,6 +314,33 @@ TEST_CASE(each_process_is_given_only_its_own_features)
         "vulkan_video,vulkan_video.bundled_ffmpeg,vulkan_video.bundled_ffmpeg.direct_export,vulkan_video.bundled_ffmpeg.vp9,vulkan_video.bundled_ffmpeg.av1,vulkan_video.bundled_ffmpeg.av1.keep_sequence_header_enable_ref_mvs_flag,vulkan_video.system_ffmpeg,vulkan_video.system_ffmpeg.h264,vulkan_video.system_ffmpeg.h265,"
         "vaapi_video,vaapi_video.bundled_ffmpeg,vaapi_video.bundled_ffmpeg.vp9,vaapi_video.bundled_ffmpeg.av1,vaapi_video.system_ffmpeg,vaapi_video.system_ffmpeg.h264,vaapi_video.system_ffmpeg.h265,"
         "d3d12_video,d3d12_video.media_foundation,d3d12_video.media_foundation.h264,d3d12_video.media_foundation.h265,d3d12_video.bundled_ffmpeg,d3d12_video.bundled_ffmpeg.vp9,d3d12_video.bundled_ffmpeg.av1"sv);
+    EXPECT_EQ(decisions.features_for(FeatureProcess::MediaServer).to_byte_string(), "system_ffmpeg.h265_alpha_layers"sv);
+}
+
+TEST_CASE(system_ffmpeg_decodes_alpha_layers_only_once_it_takes_the_parameter_sets_of_early_encoders)
+{
+    auto facts = facts_with_a_coinciding_dpb();
+
+    // FFmpeg 7.1.
+    facts.system_ffmpeg->avcodec_version = FFmpegFacts::version(61, 19, 101);
+    EXPECT_EQ(evaluate(facts).status_of(Feature::SystemFFmpegH265AlphaLayers).state, FeatureStatus::State::Unsupported);
+
+    // FFmpeg 8.1.
+    facts.system_ffmpeg->avcodec_version = FFmpegFacts::version(62, 28, 100);
+    auto decisions = evaluate(facts);
+    auto const& status = decisions.status_of(Feature::SystemFFmpegH265AlphaLayers);
+    EXPECT_EQ(status.state, FeatureStatus::State::Blocklisted);
+    EXPECT_EQ(status.rule_id, "system-ffmpeg-alpha-layer-parameter-sets"sv);
+
+    // Builds of this version exist from both before and after the fix.
+    facts.system_ffmpeg->avcodec_version = FFmpegFacts::version(62, 29, 101);
+    EXPECT_EQ(evaluate(facts).status_of(Feature::SystemFFmpegH265AlphaLayers).state, FeatureStatus::State::Blocklisted);
+
+    facts.system_ffmpeg->avcodec_version = FFmpegFacts::version(62, 30, 100);
+    EXPECT(evaluate(facts).is_enabled(Feature::SystemFFmpegH265AlphaLayers));
+
+    facts.system_ffmpeg.clear();
+    EXPECT_EQ(evaluate(facts).status_of(Feature::SystemFFmpegH265AlphaLayers).state, FeatureStatus::State::Unsupported);
 }
 
 TEST_CASE(vaapi_is_blocklisted_on_nvidia)
@@ -412,10 +447,8 @@ TEST_CASE(disabling_a_feature_turns_off_its_dependents_with_the_root_cause)
     auto decisions = evaluate_with_test_rules(facts_with_a_coinciding_dpb(), overrides);
 
     EXPECT_EQ(decisions.status_of(Feature::GpuPainting).state, FeatureStatus::State::DisabledByUser);
-    for (auto feature : PlatformFeatures::all_features) {
-        if (feature != Feature::GpuPainting)
-            EXPECT_EQ(decisions.status_of(feature).blocking_feature, Feature::GpuPainting);
-    }
+    for (auto feature : features_depending_on_gpu_painting())
+        EXPECT_EQ(decisions.status_of(feature).blocking_feature, Feature::GpuPainting);
 }
 
 TEST_CASE(force_enabling_overrides_rules_and_disables)
