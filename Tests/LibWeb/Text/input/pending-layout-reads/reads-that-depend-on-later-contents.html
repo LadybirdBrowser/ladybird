@@ -1,0 +1,429 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    .steps-counter {
+        counter-increment: reads 1000000;
+    }
+    .shows-counter::before {
+        content: counter(reads);
+    }
+    .opens-quote::before,
+    .shows-quote::before {
+        content: open-quote;
+    }
+    @keyframes moved-right {
+        from,
+        to {
+            transform: translateX(50px);
+        }
+    }
+    @container (width > 150px) {
+        .wide-in-wide-container {
+            width: 80px !important;
+        }
+    }
+</style>
+<div id="stage"></div>
+<script>
+    // Each case makes one write and reads two times: once with the layout that the write leaves pending, and once
+    // after a forced layout. The two answers have to be the same. In each case, the answer depends on the write in a
+    // way that is easy to miss.
+    const CASES = {
+        "box beside two floats grows, width": {
+            html: `<div style="width:300px"><div style="float:left;width:100px;height:20px"></div><div style="float:left;clear:left;width:250px;height:20px"></div><div class="t" style="display:flow-root"><div class="c">a</div><div class="d"></div></div></div>`,
+            write: f => (f.d.style.height = "40px"),
+            read: f => f.t.offsetWidth,
+        },
+        "box beside two floats grows, rect of first child": {
+            html: `<div style="width:300px"><div style="float:left;width:100px;height:20px"></div><div style="float:left;clear:left;width:250px;height:20px"></div><div class="t" style="display:flow-root"><div class="c">a</div><div class="d"></div></div></div>`,
+            write: f => (f.d.style.height = "40px"),
+            read: f => rectOf(f.c, f.root),
+        },
+        "box above a float grows into it, width": {
+            html: `<div style="width:500px;display:flow-root"><div style="height:100px"></div><div style="float:left;width:450px;height:50px"></div><div class="t" style="display:flow-root;margin-top:-100px"><div class="c" style="height:50px"></div><div class="d"></div></div></div>`,
+            write: f => (f.d.style.height = "100px"),
+            read: f => f.t.offsetWidth,
+        },
+        "box of fixed width above a float grows into it, rect of first child": {
+            html: `<div style="width:500px;display:flow-root"><div style="height:100px"></div><div style="float:left;width:450px;height:50px"></div><div class="t" style="display:flow-root;width:100px;margin-top:-100px"><div class="c" style="height:50px"></div><div class="d"></div></div></div>`,
+            write: f => (f.d.style.height = "100px"),
+            read: f => rectOf(f.c, f.root),
+        },
+        "stretch width of abspos box at a static position that moves": {
+            html: `<div style="display:flex;position:relative;width:200px;height:50px"><div class="d" style="width:20px"></div><div class="t" style="position:absolute;width:stretch;height:10px"></div></div>`,
+            write: f => (f.d.style.width = "60px"),
+            read: f => f.t.offsetWidth,
+        },
+        "stretch height of abspos box at a static position that moves": {
+            html: `<div style="position:relative;width:200px;height:200px"><div class="d" style="height:20px"></div><div class="t" style="position:absolute;height:stretch;width:10px"></div></div>`,
+            write: f => (f.d.style.height = "60px"),
+            read: f => f.t.offsetHeight,
+        },
+        "abspos box placed from the right grows, rect of abspos child": {
+            html: `<div style="position:relative;width:200px;height:100px"><div class="t" style="position:absolute;right:0;top:0"><div class="d" style="width:50px;height:10px"></div><div class="c" style="position:absolute;left:0;top:0;width:10px;height:10px"></div></div></div>`,
+            write: f => (f.d.style.width = "100px"),
+            read: f => rectOf(f.c, f.root),
+        },
+        "abspos box placed from the right grows, rect of earlier child": {
+            html: `<div style="position:relative;width:200px;height:100px"><div class="t" style="position:absolute;right:0;top:0"><div class="c" style="width:10px;height:10px"></div><div class="d" style="width:50px;height:10px"></div></div></div>`,
+            write: f => (f.d.style.width = "100px"),
+            read: f => rectOf(f.c, f.root),
+        },
+        "abspos box placed from the bottom grows, rect of first child": {
+            html: `<div style="position:relative;width:200px;height:100px"><div class="t" style="position:absolute;left:0;bottom:0;width:50px"><div class="c" style="height:10px"></div><div class="d" style="height:10px"></div></div></div>`,
+            write: f => (f.d.style.height = "40px"),
+            read: f => rectOf(f.c, f.root),
+        },
+        "abspos box of fixed height grows wider, height": {
+            html: `<div style="position:relative;width:200px;height:100px"><div class="t" style="position:absolute;left:0;top:0;height:20px"><div class="d" style="width:50px;height:10px"></div></div></div>`,
+            write: f => (f.d.style.width = "100px"),
+            read: f => f.t.offsetHeight + " " + f.t.clientHeight,
+        },
+        "first size container comes with the write": {
+            html: `<div class="d" style="width:200px"><div class="t wide-in-wide-container" style="width:40px;height:10px"></div></div>`,
+            write: f => {
+                f.d.style.containerType = "inline-size";
+                f.d.style.width = "100px";
+            },
+            read: f => f.t.offsetWidth,
+        },
+        "first size container comes with the write, wide": {
+            html: `<div class="d" style="width:100px"><div class="t wide-in-wide-container" style="width:40px;height:10px"></div></div>`,
+            write: f => {
+                f.d.style.containerType = "inline-size";
+                f.d.style.width = "200px";
+            },
+            read: f => f.t.offsetWidth,
+        },
+        "max-content width after its contents were measured": {
+            html: `<div style="display:flex;width:400px"><div class="t" style="width:max-content"><span class="d">a</span></div></div>`,
+            write: f => (f.d.firstChild.data = "a much longer text"),
+            read: f => f.t.offsetWidth,
+        },
+        "percentage height in abspos box with a max-content limit": {
+            html: `<div style="position:relative;width:200px;height:200px"><div style="position:absolute;top:0;bottom:0;width:100px;max-height:max-content"><div class="t" style="height:50%"></div><div class="d" style="height:20px"></div></div></div>`,
+            write: f => (f.d.style.height = "80px"),
+            read: f => f.t.offsetHeight,
+        },
+        "box after a percentage height in abspos box with a max-content limit, rect": {
+            html: `<div style="position:relative;width:200px;height:200px"><div style="position:absolute;top:0;bottom:0;width:100px;max-height:max-content"><div style="height:50%"></div><div class="t" style="height:10px"></div><div class="d" style="height:20px"></div></div></div>`,
+            write: f => (f.d.style.height = "80px"),
+            read: f => rectOf(f.t, f.root),
+        },
+        "box after a percentage minimum height in abspos box with a max-content limit, rect": {
+            html: `<div style="position:relative;width:200px;height:200px"><div style="position:absolute;top:0;bottom:0;width:100px;max-height:max-content"><div style="min-height:50%"></div><div class="t" style="height:10px"></div><div class="d" style="height:20px"></div></div></div>`,
+            write: f => (f.d.style.height = "80px"),
+            read: f => rectOf(f.t, f.root),
+        },
+        "child of box after a percentage height in abspos box with a max-content limit, rect": {
+            html: `<div style="position:relative;width:200px;height:200px"><div style="position:absolute;top:0;bottom:0;width:100px;max-height:max-content"><div style="height:50%"></div><div><div class="t" style="height:10px"></div></div><div class="d" style="height:20px"></div></div></div>`,
+            write: f => (f.d.style.height = "80px"),
+            read: f => rectOf(f.t, f.root),
+        },
+        "percentage height in flow root in abspos box with a max-content limit": {
+            html: `<div style="position:relative;width:200px;height:200px"><div style="position:absolute;top:0;bottom:0;width:100px;max-height:max-content"><div class="t" style="display:flow-root;height:50%"></div><div class="d" style="height:20px"></div></div></div>`,
+            write: f => (f.d.style.height = "80px"),
+            read: f => f.t.offsetHeight + " " + rectOf(f.t, f.root),
+        },
+        "relative box with a percentage offset in abspos box with a max-content limit, rect": {
+            html: `<div style="position:relative;width:200px;height:200px"><div style="position:absolute;top:0;bottom:0;width:100px;max-height:max-content"><div class="t" style="position:relative;top:50%;height:10px"></div><div class="d" style="height:20px"></div></div></div>`,
+            write: f => (f.d.style.height = "80px"),
+            read: f => rectOf(f.t, f.root),
+        },
+        "percentage height in a flex item that stretches to another item": {
+            html: `<div style="display:flex;width:300px"><div style="flex:0 0 100px"><div class="t" style="height:50%"></div></div><div style="flex:0 0 100px"><div class="d" style="height:20px"></div></div></div>`,
+            write: f => (f.d.style.height = "80px"),
+            read: f => f.t.offsetHeight + " " + rectOf(f.t, f.root),
+        },
+        "percentage height in a grid item that stretches to another item": {
+            html: `<div style="display:grid;grid-template-columns:100px 100px"><div><div class="t" style="height:50%"></div></div><div><div class="d" style="height:20px"></div></div></div>`,
+            write: f => (f.d.style.height = "80px"),
+            read: f => f.t.offsetHeight + " " + rectOf(f.t, f.root),
+        },
+        "percentage height in a table cell beside a cell that grows": {
+            html: `<table style="border-spacing:0"><tr><td style="padding:0;width:100px;height:40px"><div class="t" style="height:50%"></div></td><td style="padding:0;width:100px"><div class="d" style="height:20px"></div></td></tr></table>`,
+            write: f => (f.d.style.height = "80px"),
+            read: f => f.t.offsetHeight + " " + rectOf(f.t, f.root),
+        },
+        "table beside two floats grows, rect of first cell": {
+            html: `<div style="width:300px"><div style="float:left;width:100px;height:20px"></div><div style="float:left;clear:left;width:250px;height:20px"></div><table style="border-spacing:0"><tr><td class="c" style="padding:0;width:20px;height:10px"></td></tr><tr><td style="padding:0"><div class="d"></div></td></tr></table></div>`,
+            write: f => (f.d.style.height = "40px"),
+            read: f => rectOf(f.c, f.root),
+        },
+        "box of fixed height beside two floats, contents change": {
+            html: `<div style="width:300px"><div style="float:left;width:100px;height:20px"></div><div style="float:left;clear:left;width:250px;height:20px"></div><div class="t" style="display:flow-root;height:15px"><div class="c">a</div><div class="d"></div></div></div>`,
+            write: f => (f.d.style.height = "40px"),
+            read: f => f.t.offsetWidth + " " + rectOf(f.c, f.root),
+        },
+        "box below every float grows": {
+            html: `<div style="width:300px"><div style="float:left;width:100px;height:20px"></div><div style="height:30px"></div><div class="t" style="display:flow-root"><div class="c">a</div><div class="d"></div></div></div>`,
+            write: f => (f.d.style.height = "40px"),
+            read: f => f.t.offsetWidth + " " + rectOf(f.c, f.root),
+        },
+        "box beside a float in a flow that a float before it reaches into": {
+            html: `<div style="width:300px"><div style="float:left;width:100px;height:60px"></div><div><div class="t" style="display:flow-root"><div class="c">a</div><div class="d"></div></div></div><div style="float:left;clear:left;width:250px;height:20px"></div></div>`,
+            write: f => (f.d.style.height = "80px"),
+            read: f => f.t.offsetWidth + " " + rectOf(f.c, f.root),
+        },
+        "list item with an inside marker gets a longer number": {
+            html: `<ol style="position:relative;height:50px"><li class="t" style="position:absolute;left:0;top:0;list-style-position:inside">x</li></ol><div class="d" style="height:10px"></div>`,
+            write: f => {
+                f.t.value = 1000000;
+                f.d.style.height = "20px";
+            },
+            read: f => f.t.offsetWidth,
+        },
+        "floated list item with an inside marker gets a longer number": {
+            html: `<ol><li class="t" style="float:left;list-style-position:inside">x</li></ol>`,
+            write: f => (f.t.value = 1000000),
+            read: f => f.t.offsetWidth,
+        },
+        "list with inside markers gets a later start": {
+            html: `<ol class="d" style="position:relative;height:50px"><li class="t" style="position:absolute;left:0;top:0;list-style-position:inside">x</li></ol>`,
+            write: f => (f.d.start = 1000000),
+            read: f => f.t.offsetWidth,
+        },
+        "abspos box that shows a counter that an earlier class steps": {
+            html: `<div class="d"></div><div class="t shows-counter" style="position:absolute;left:0;top:0"></div>`,
+            write: f => f.d.classList.add("steps-counter"),
+            read: f => f.t.offsetWidth,
+        },
+        "abspos box that shows a quote that an earlier class nests": {
+            html: `<div style="quotes:'a' 'b' 'cccccccccc' 'd'"><div class="d"></div><div class="t shows-quote" style="position:absolute;left:0;top:0"></div></div>`,
+            write: f => f.d.classList.add("opens-quote"),
+            read: f => f.t.offsetWidth,
+        },
+        "box after a box that shows a counter that an earlier class steps": {
+            html: `<div class="d"></div><div style="width:fit-content"><span class="shows-counter"></span><div class="t" style="float:left;width:10px;height:10px"></div></div>`,
+            write: f => f.d.classList.add("steps-counter"),
+            read: f => rectOf(f.t, f.root) + " " + f.t.parentNode.offsetWidth,
+        },
+        "animation that starts with the write": {
+            html: `<div class="t" style="width:100px;height:10px"><div class="c" style="width:50%;height:10px"></div></div>`,
+            write: f => f.t.animate([{ width: "300px" }, { width: "300px" }], { duration: 1000000 }),
+            read: f => f.t.offsetWidth + " " + f.c.offsetWidth,
+        },
+        "animation that starts on a box before the box read": {
+            html: `<div class="d" style="height:10px"></div><div class="t" style="height:10px"></div>`,
+            write: f => f.d.animate([{ height: "300px" }, { height: "300px" }], { duration: 1000000 }),
+            read: f => rectOf(f.t, f.root),
+        },
+        "zoomed box in a scrolled viewport": {
+            html: `<div style="zoom:2"><div class="t" style="width:20px;height:20px"></div></div><div style="height:3000px"></div><div class="d">a</div>`,
+            scrollTo: 100,
+            write: f => (f.d.firstChild.data = "a much longer text"),
+            read: f => rectInViewportOf(f.t),
+        },
+        "minimum height from calc-size with a percentage in abspos box": {
+            html: `<div style="position:relative"><div class="d" style="height:100px"></div><div class="t" style="position:absolute;left:0;top:0;width:10px;height:10px;min-height:calc-size(auto, 50%)"></div></div>`,
+            write: f => (f.d.style.height = "200px"),
+            read: f => f.t.offsetHeight,
+        },
+        "margin of a later box collapses through an empty first box": {
+            html: `<div style="height:10px"></div><div class="t"><div class="c"></div><div class="d" style="margin-top:10px;height:10px"></div></div>`,
+            write: f => (f.d.style.marginTop = "50px"),
+            read: f => rectOf(f.t, f.root) + " " + rectOf(f.c, f.root),
+        },
+        "tall box left of the scroll origin, and the page gets shorter": {
+            html: `<div style="height:100px"><div style="margin-left:-500px;width:100px;height:3000px"></div><div class="t" style="height:10px"></div><div class="d" style="height:3000px"></div></div>`,
+            scrollTo: 1000,
+            write: f => (f.d.style.height = "0"),
+            read: f => rectInViewportOf(f.t),
+        },
+        "tall box wholly left of the scroll origin, and the box that made the page long shrinks": {
+            html: `<div class="t" style="height:10px"></div><div style="height:0"><div style="margin-left:-500px;width:10px;height:2000px"></div><div class="d" style="margin-top:-2000px;height:1600px"></div></div>`,
+            scrollTo: 400,
+            write: f => (f.d.style.height = "10px"),
+            read: f => rectInViewportOf(f.t),
+        },
+        "tall box in a box of fixed height, and the page gets shorter": {
+            html: `<div style="height:100px"><div style="width:100px;height:3000px"></div><div class="t" style="height:10px"></div></div><div class="d" style="height:6000px"></div>`,
+            scrollTo: 4000,
+            write: f => (f.d.style.height = "0"),
+            read: f => rectInViewportOf(f.t),
+        },
+        "table with a caption, and a later text changes": {
+            html: `<table class="t" style="border-spacing:0"><caption style="height:30px">caption</caption><tr><td style="padding:0;width:50px;height:20px"></td></tr></table><div class="d">a</div>`,
+            write: f => (f.d.firstChild.data = "a much longer text"),
+            read: f => f.t.offsetWidth + "x" + f.t.offsetHeight + " " + f.t.clientHeight + " " + rectOf(f.t, f.root),
+        },
+        "relative box with a percentage offset in a box that grows past its height": {
+            html: `<div style="display:flow-root;width:200px;height:100px;min-height:max-content"><div class="t" style="position:relative;top:50%;height:20px"></div><div class="d" style="height:80px"></div></div>`,
+            write: f => (f.d.style.height = "180px"),
+            read: f => rectOf(f.t, f.root),
+        },
+        "float with a percentage height in a box that grows past its height": {
+            html: `<div style="display:flow-root;width:200px;height:100px;min-height:max-content"><div class="t" style="float:left;width:20px;height:50%"></div><div class="d" style="height:80px"></div></div>`,
+            write: f => (f.d.style.height = "180px"),
+            read: f => f.t.offsetHeight + " " + rectOf(f.t, f.root),
+        },
+        "float with a percentage minimum height in a box that grows past its height": {
+            html: `<div style="display:flow-root;width:200px;height:100px;min-height:max-content"><div class="t" style="float:left;width:20px;height:10px;min-height:50%"></div><div class="d" style="height:80px"></div></div>`,
+            write: f => (f.d.style.height = "180px"),
+            read: f => f.t.offsetHeight + " " + rectOf(f.t, f.root),
+        },
+        "box with a percentage height in a box that grows past its height": {
+            html: `<div style="display:flow-root;width:200px;height:100px;min-height:max-content"><div class="t" style="height:50%"></div><div class="d" style="height:80px"></div></div>`,
+            write: f => (f.d.style.height = "180px"),
+            read: f => f.t.offsetHeight + " " + rectOf(f.t, f.root),
+        },
+        "box in a box that an animation transforms, and a later text changes": {
+            html: `<div style="animation:moved-right 1000s infinite;width:100px"><div class="t" style="width:20px;height:20px"></div></div><div class="d">a</div>`,
+            write: f => (f.d.firstChild.data = "a much longer text"),
+            read: f => rectInViewportOf(f.t),
+        },
+        "box that an animation transforms, and a later text changes": {
+            html: `<div class="t" style="animation:moved-right 1000s infinite;width:20px;height:20px"></div><div class="d">a</div>`,
+            write: f => (f.d.firstChild.data = "a much longer text"),
+            read: f => rectInViewportOf(f.t),
+        },
+        "abspos box placed from the bottom, and its containing block grows": {
+            html: `<div style="position:relative;width:200px"><div class="t" style="position:absolute;left:0;bottom:0;width:20px;height:20px"></div><div style="height:50px"></div><div class="d" style="height:10px"></div></div>`,
+            write: f => (f.d.style.height = "90px"),
+            read: f => rectOf(f.t, f.root) + " " + f.t.offsetWidth + "x" + f.t.offsetHeight,
+        },
+        "child of abspos box placed from the bottom, and its containing block grows": {
+            html: `<div style="position:relative;width:200px"><div style="position:absolute;left:0;bottom:0;width:20px;height:20px"><div class="t" style="height:5px"></div></div><div style="height:50px"></div><div class="d" style="height:10px"></div></div>`,
+            write: f => (f.d.style.height = "90px"),
+            read: f => rectOf(f.t, f.root),
+        },
+        "viewport scrolled by whole pixels that are not whole device pixels": {
+            html: `<div class="t" style="width:20px;height:20px"></div><div style="height:3000px"></div><div class="d">a</div>`,
+            devicePixelRatio: 1.25,
+            scrollTo: 2,
+            write: f => (f.d.firstChild.data = "a much longer text"),
+            read: f => rectInViewportOf(f.t),
+        },
+        "box below a float gets short enough to fit beside an earlier float": {
+            html: `<div style="width:200px;display:flow-root"><div style="float:left;width:50px;height:20px"></div><div style="float:left;clear:left;width:150px;height:180px"></div><div class="t" style="display:flow-root;width:100px"><div class="c" style="height:20px"></div><div class="d" style="height:80px"></div></div></div>`,
+            write: f => (f.d.style.height = "0"),
+            read: f => rectOf(f.c, f.root) + " " + rectOf(f.t, f.root),
+        },
+        "abspos box that centers on an anchor that an earlier box becomes": {
+            html: `<div style="position:relative;width:300px;height:100px"><div class="d" style="position:absolute;left:200px;top:50px;width:40px;height:10px"></div><div class="t" style="position:absolute;top:0;left:0;right:0;width:20px;height:20px;justify-self:anchor-center;position-anchor:--later-anchor"></div></div>`,
+            write: f => (f.d.style.anchorName = "--later-anchor"),
+            read: f => rectOf(f.t, f.root),
+        },
+        "abspos box with an inset from an anchor that an earlier box becomes": {
+            html: `<div style="position:relative;width:300px;height:100px"><div class="d" style="position:absolute;left:200px;top:50px;width:40px;height:10px"></div><div class="t" style="position:absolute;top:0;left:anchor(--later-inset-anchor right, 5px);width:20px;height:20px"></div></div>`,
+            write: f => (f.d.style.anchorName = "--later-inset-anchor"),
+            read: f => rectOf(f.t, f.root),
+        },
+        "abspos box with a width from an anchor that an earlier box becomes": {
+            html: `<div style="position:relative;width:300px;height:100px"><div class="d" style="position:absolute;left:200px;top:50px;width:40px;height:10px"></div><div class="t" style="position:absolute;top:0;left:0;width:anchor-size(--later-size-anchor width, 20px);height:20px"></div></div>`,
+            write: f => (f.d.style.anchorName = "--later-size-anchor"),
+            read: f => f.t.offsetWidth + " " + rectOf(f.t, f.root),
+        },
+        "abspos box in a position area of an anchor that an earlier box becomes": {
+            html: `<div style="position:relative;width:300px;height:100px"><div class="d" style="position:absolute;left:200px;top:50px;width:40px;height:10px"></div><div class="t" style="position:absolute;position-anchor:--later-area-anchor;position-area:bottom right;width:20px;height:20px"></div></div>`,
+            write: f => (f.d.style.anchorName = "--later-area-anchor"),
+            read: f => rectOf(f.t, f.root),
+        },
+        "tall box of no width, and the box that made the page long shrinks": {
+            html: `<div class="t" style="height:10px"></div><div style="height:0"><div style="width:0;height:2000px"></div><div class="d" style="margin-top:-2000px;height:1600px"></div></div>`,
+            scrollTo: 400,
+            write: f => (f.d.style.height = "10px"),
+            read: f => rectInViewportOf(f.t),
+        },
+        "tall box in a box with layout containment, and the page gets shorter": {
+            html: `<div class="t" style="height:10px"></div><div style="height:10px;contain:layout"><div style="height:2000px"></div><div class="c"></div></div><div class="d" style="height:1600px"></div>`,
+            scrollTo: 400,
+            write: f => {
+                f.c.style.height = "1px";
+                f.d.style.height = "10px";
+            },
+            read: f => rectInViewportOf(f.t),
+        },
+        "tall box in a box without containment, and a later box gets shorter": {
+            html: `<div class="t" style="height:10px"></div><div style="height:10px"><div style="height:2000px"></div><div class="c"></div></div><div class="d" style="height:1600px"></div>`,
+            scrollTo: 400,
+            write: f => {
+                f.c.style.height = "1px";
+                f.d.style.height = "10px";
+            },
+            read: f => rectInViewportOf(f.t),
+        },
+        "block size in a vertical box in a horizontal page": {
+            html: `<div style="writing-mode:vertical-rl;width:200px;height:200px"><div class="t"><div class="c" style="width:10px;height:10px"></div></div><div class="d" style="width:20px;height:20px"></div></div>`,
+            write: f => (f.d.style.width = "60px"),
+            read: f => f.t.offsetWidth + " " + f.t.offsetHeight + " " + rectOf(f.c, f.root),
+        },
+        "contents of a vertical box grow": {
+            html: `<div style="writing-mode:vertical-rl;height:200px;display:inline-block"><div class="t"><div class="c" style="width:10px;height:10px"></div><div class="d" style="width:20px;height:20px"></div></div></div>`,
+            write: f => (f.d.style.width = "60px"),
+            read: f => f.t.offsetWidth + " " + f.t.offsetHeight + " " + rectOf(f.c, f.root),
+        },
+    };
+
+    function rectOf(element, root) {
+        const rect = element.getBoundingClientRect();
+        const rootRect = root.getBoundingClientRect();
+        return `${rect.left - rootRect.left},${rect.top - rootRect.top} ${rect.width}x${rect.height}`;
+    }
+
+    function rectInViewportOf(element) {
+        const rect = element.getBoundingClientRect();
+        return `${rect.left},${rect.top} ${rect.width}x${rect.height}`;
+    }
+
+    function build(html) {
+        const root = document.createElement("div");
+        root.style.cssText = "position:relative;display:flow-root";
+        root.innerHTML = html;
+        document.getElementById("stage").appendChild(root);
+        const query = selector => root.querySelector(selector);
+        return { root, t: query(".t"), c: query(".c"), d: query(".d") };
+    }
+
+    asyncTest(async done => {
+        const output = [];
+        for (const [name, { html, write, read, scrollTo, devicePixelRatio }] of Object.entries(CASES)) {
+            if (devicePixelRatio) internals.setDevicePixelRatio(devicePixelRatio);
+            const fixture = build(html);
+            const readWithScrollOffset = () => `${read(fixture)}${scrollTo ? ` scrolled to ${scrollY}` : ""}`;
+            internals.updateLayoutForTesting();
+            if (scrollTo) window.scrollTo(0, scrollTo);
+            const before = readWithScrollOffset();
+
+            write(fixture);
+            const answerWithLayoutPending = readWithScrollOffset();
+            internals.updateLayoutForTesting();
+            const answerAfterLayout = readWithScrollOffset();
+
+            const verdict =
+                answerWithLayoutPending === answerAfterLayout
+                    ? "same"
+                    : `STALE, with layout pending: ${answerWithLayoutPending}`;
+            output.push(`${name}: ${before} -> ${answerAfterLayout} (${verdict})`);
+            fixture.root.remove();
+            window.scrollTo(0, 0);
+            if (devicePixelRatio) internals.setDevicePixelRatio(1);
+        }
+
+        // An image gets its natural size when it loads, with no write from script.
+        {
+            const fixture = build(`<img class="t"><div class="c" style="width:10px;height:10px"></div>`);
+            internals.updateLayoutForTesting();
+            const read = () => `${fixture.t.offsetWidth}x${fixture.t.offsetHeight} ${rectOf(fixture.c, fixture.root)}`;
+            const before = read();
+            fixture.t.src = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='30' height='20'/>";
+            await new Promise(resolve => (fixture.t.onload = resolve));
+            const answerWithLayoutPending = read();
+            internals.updateLayoutForTesting();
+            const answerAfterLayout = read();
+            const verdict =
+                answerWithLayoutPending === answerAfterLayout
+                    ? "same"
+                    : `STALE, with layout pending: ${answerWithLayoutPending}`;
+            output.push(`image that loads: ${before} -> ${answerAfterLayout} (${verdict})`);
+            fixture.root.remove();
+        }
+
+        // NB: The output goes into the page, so it is printed after the last case.
+        output.forEach(line => println(line));
+        done();
+    });
+</script>
