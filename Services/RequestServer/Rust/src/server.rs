@@ -1566,8 +1566,14 @@ pub async fn run(control: Transport, options: Options) {
             else {
                 break;
             };
-            if let Some(message) = decode_message(&client.transport, message, request_server::Message::decode) {
-                server.handle_client_message(client, message);
+            match decode_message(&client.transport, message, request_server::Message::decode) {
+                Some(message) => server.handle_client_message(client.clone(), message),
+                None => client.has_misbehaved.set(true),
+            }
+            if client.has_misbehaved.get() {
+                taken_messages.remove(&Some(client_id));
+                server.client_disconnected(client_id);
+                break;
             }
         }
         if arrival.is_over {

@@ -98,6 +98,8 @@ unsafe extern "C" fn on_aia_body_received(
 pub struct Client {
     pub id: i32,
     pub transport: Arc<Transport>,
+    /// Whether the client sent what no well-behaved client sends, after which nothing that it sent is acted on.
+    pub has_misbehaved: Cell<bool>,
     pub site_binding: RequestServer_SiteBinding,
     pub is_private: bool,
     /// The multi handle that the requests of the client run in.
@@ -148,6 +150,7 @@ impl Client {
         Rc::new_cyclic(|this| Self {
             id,
             transport: Arc::new(transport),
+            has_misbehaved: Cell::new(false),
             site_binding,
             is_private,
             multi,
@@ -182,6 +185,7 @@ impl Client {
             "RequestServer: Client {} misbehaved ({message}), disconnecting.",
             self.id
         );
+        self.has_misbehaved.set(true);
         self.transport.close();
     }
 
