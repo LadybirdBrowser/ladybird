@@ -1,0 +1,16 @@
+slide left ends flush with the left edge: 0
+slide right ends flush with the right edge: 150
+scroll with loop 1 ends off the left edge: -50
+alternate with loop 2 ends back at the right edge: 150
+alternate with larger contents ends having moved left: -100
+alternate up with larger contents ends having moved up: true
+a stopped marquee doesn't move: 0
+a scroll distance of zero doesn't move: 0
+a scroll distance set later doesn't start it: 0
+a transformed marquee ends in its own coordinates: 150
+a slide with loop 1 ends: 0
+start() after the loops ran leaves it where it ended: 0
+start() after raising loop runs it again from the start: 200
+loop defaults to -1: -1
+setting loop to 0 is ignored: -1 false
+setting loop to 3 sets the attribute: 3

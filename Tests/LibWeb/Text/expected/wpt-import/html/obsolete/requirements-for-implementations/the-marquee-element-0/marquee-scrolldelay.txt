@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	The scrolldelay attribute is a string
+Pass	The scrolldelay attribute is a negative
+Pass	The scrolldelay attribute is less than 60
+Pass	The scrolldelay attribute is greater than 60

@@ -166,6 +166,8 @@ pub(crate) mod html_link_element;
 #[cfg(not(test))]
 pub(crate) mod html_map_element;
 #[cfg(not(test))]
+pub(crate) mod html_marquee_element;
+#[cfg(not(test))]
 pub(crate) mod html_media_element;
 #[cfg(not(test))]
 pub(crate) mod html_meter_element;

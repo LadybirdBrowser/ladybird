@@ -42,6 +42,7 @@ pub(crate) mod legend;
 pub(crate) mod link;
 pub(crate) mod location;
 pub(crate) mod map;
+pub(crate) mod marquee;
 pub(crate) mod media;
 pub(crate) mod media_data;
 pub(crate) mod meta;
