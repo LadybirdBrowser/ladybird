@@ -1,0 +1,10 @@
+Ladybird now runs a global RegExp.prototype[@@match] on an
+unmodified RegExp as one search that makes only the match strings, and
+leaves sticky and Unicode-aware patterns to the generic loop. Each
+engine has such a path, and covers those patterns too: V8 in
+RegExpPrototypeMatchBody() (regexp-match.tq), which calls
+RegExpMatchGlobal(); JavaScriptCore in regExpMatchFast(), which calls
+RegExpObject::matchGlobal(); and SpiderMonkey in RegExpMatch(), which
+calls RegExpGlobalMatchOpt() for an IsOptimizableRegExpObject(). Node
+v26.13.1 gives the same results as Ladybird for every case in the new
+tests, including the legacy static properties after the match.
