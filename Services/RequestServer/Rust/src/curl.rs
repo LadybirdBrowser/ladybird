@@ -135,10 +135,21 @@ impl Multi {
                 match deadline {
                     None => deadline_changed.notified().await,
                     Some(deadline) => {
-                        if tokio::time::timeout_at(deadline, deadline_changed.notified())
-                            .await
-                            .is_err()
-                        {
+                        // OPTIMIZATION: The runtime keeps time in whole milliseconds and rounds a wait up to the next
+                        //               one, which would hold every transfer back by that long, as libcurl asks for
+                        //               a timer that is due at once whenever a transfer is added. Such a timer only
+                        //               waits for the tasks that are ready to run.
+                        let is_due = if deadline <= Instant::now() {
+                            tokio::task::yield_now().await;
+                            weak_multi
+                                .upgrade()
+                                .is_some_and(|multi| multi.callback_state.deadline.get() == Some(deadline))
+                        } else {
+                            tokio::time::timeout_at(deadline, deadline_changed.notified())
+                                .await
+                                .is_err()
+                        };
+                        if is_due {
                             let Some(multi) = weak_multi.upgrade() else {
                                 return;
                             };
