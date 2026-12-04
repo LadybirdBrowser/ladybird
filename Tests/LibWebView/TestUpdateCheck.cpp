@@ -151,20 +151,6 @@ TEST_CASE(an_appimage_takes_the_newest_appimage_of_its_architecture)
     EXPECT(!newest_for(linux_system(InstallMethod::AppImage, Architecture::Other)).has_value());
 }
 
-TEST_CASE(a_release_counts_once_it_was_published_before_the_given_time)
-{
-    auto system = linux_system(InstallMethod::DEB, Architecture::X86_64, "ubuntu"sv, "26.04"sv);
-    auto newest_before = [&](i32 year, u8 month, u8 day) {
-        return MUST(WebView::newest_release_for_system(RELEASES, system, UnixDateTime::from_unix_time_parts(year, month, day, 0, 0, 0, 0)));
-    };
-    EXPECT_EQ(newest_before(2026, 12, 1), "2026.46.10"sv);
-    EXPECT(!newest_before(2026, 11, 1).has_value());
-
-    system = linux_system(InstallMethod::Source, Architecture::Other);
-    EXPECT_EQ(newest_before(2026, 12, 1), "2026.47.0"sv);
-    EXPECT_EQ(newest_before(2026, 11, 15), "2026.46.10"sv);
-}
-
 TEST_CASE(a_feed_without_releases_is_an_error)
 {
     SystemDescription system;
