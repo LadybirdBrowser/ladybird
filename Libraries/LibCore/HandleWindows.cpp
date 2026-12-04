@@ -63,6 +63,10 @@ ErrorOr<SocketHandle> SocketHandle::duplicate() const
 {
     if (!is_valid())
         return Error::from_windows_error(WSAENOTSOCK);
+    // NB: Winsock has a call of its own for copying a socket, which opens the process that the copy is for by its ID.
+    //     A process in a sandbox may be kept from opening anything that way, itself included. A socket is a handle like
+    //     any other, though, and Winsock takes up a handle to a socket that it has not seen before the first time it is
+    //     used, as it does for the sockets that a process inherits or is handed.
     return adopt(reinterpret_cast<SOCKET>(TRY(duplicate_handle(reinterpret_cast<HANDLE>(m_native)))));
 }
 

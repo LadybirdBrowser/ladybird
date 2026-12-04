@@ -154,8 +154,8 @@ CORE_API ErrorOr<void> release_address_space(void* address, size_t size);
 
 #if !defined(AK_OS_WINDOWS)
 CORE_API ErrorOr<void> close(int fd);
-#endif
 CORE_API ErrorOr<int> dup(int source_fd);
+#endif
 // Whether a pipe's read end is read by this process's own code, or by another process's, such as a child that is given
 // it as its standard input. On Windows, a Notifier can only watch a read end that is read internally, and only one that
 // is read externally can be read by code that does not use overlapped I/O.
@@ -176,7 +176,9 @@ CORE_API ErrorOr<Array<Handle, 2>> unnamed_pipe(PipeDirection, size_t buffer_siz
 // is good for: it is not a socket. The device is opened by name, which a process in a sandbox may not be allowed to do.
 CORE_API ErrorOr<Handle> open_socket_poller();
 #endif
+#if !defined(AK_OS_WINDOWS)
 CORE_API ErrorOr<void> set_close_on_exec(int fd, bool enabled);
+#endif
 CORE_API ErrorOr<void> set_close_on_exec(Handle const&, bool enabled);
 CORE_API ErrorOr<void> set_close_on_exec(SocketHandle const&, bool enabled);
 #if !defined(AK_OS_WINDOWS)
