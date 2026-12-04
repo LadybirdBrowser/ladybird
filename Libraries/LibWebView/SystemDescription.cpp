@@ -69,14 +69,10 @@ OSRelease parse_os_release(StringView contents)
 Optional<InstallMethod> parse_package_format(StringView contents)
 {
     auto format = contents.trim_whitespace();
-    if (format == "AppImage"sv)
-        return InstallMethod::AppImage;
-    if (format == "DEB"sv)
-        return InstallMethod::DEB;
-    if (format == "pacman"sv)
-        return InstallMethod::Pacman;
-    if (format == "RPM"sv)
-        return InstallMethod::RPM;
+    for (auto const& traits : install_methods) {
+        if (traits.package_format == format)
+            return traits.install_method;
+    }
     return {};
 }
 
@@ -142,23 +138,11 @@ String describe_memory_size(u64 bytes)
     return MUST(String::formatted("{} GiB", gibibytes));
 }
 
-StringView install_method_name(InstallMethod install_method)
+InstallMethodTraits const& install_method_traits(InstallMethod install_method)
 {
-    switch (install_method) {
-    case InstallMethod::AppImage:
-        return "appimage"sv;
-    case InstallMethod::DEB:
-        return "deb"sv;
-    case InstallMethod::Flatpak:
-        return "flatpak"sv;
-    case InstallMethod::MacOSApp:
-        return "app"sv;
-    case InstallMethod::Pacman:
-        return "pacman"sv;
-    case InstallMethod::RPM:
-        return "rpm"sv;
-    case InstallMethod::Source:
-        return "source"sv;
+    for (auto const& traits : install_methods) {
+        if (traits.install_method == install_method)
+            return traits;
     }
     VERIFY_NOT_REACHED();
 }
@@ -509,8 +493,9 @@ Vector<ReportedSystemDetail> describe_system_for_report()
     add("OS version"sv, version_number_from(view(system.macos_version.has_value() ? system.macos_version : system.os_release.version_id)));
     add("Distribution"sv, view(system.os_release.id));
     add("C library"sv, view(current_c_library()));
-    add("Install method"sv, install_method_name(system.install_method));
-    if (first_is_one_of(system.install_method, InstallMethod::DEB, InstallMethod::RPM))
+    auto const& install_method = install_method_traits(system.install_method);
+    add("Install method"sv, install_method.name);
+    if (install_method.is_native_package)
         add("Package target"sv, view(current_package_target()));
     // A Flatpak is a container of its own, which its runtime describes.
     if (system.install_method == InstallMethod::Flatpak)
