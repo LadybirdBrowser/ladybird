@@ -60,6 +60,9 @@ bool web_html_track_element_has_fetch_controller(HTMLTrackElement&);
 void web_html_track_element_abort_fetch(HTMLTrackElement&);
 void web_html_track_element_queue_task(HTMLTrackElement&, u8 task_source, GC::Cell*, void (*steps)(JSVM*, void*));
 void web_html_track_element_fire_event(HTMLTrackElement&, TrackElementEvent);
+
+// Declared in Bindings/Rust/src/html/html_track_element.rs.
+WEB_API void* web_html_track_element_track(HTMLTrackElement const&);
 }
 
 static JSVM* vm_abi()
@@ -142,22 +145,6 @@ void HTMLTrackElement::parent_changed(GC::Ptr<Node> old_parent)
     web_rust_html_track_element_parent_changed(vm_abi(), m_track.ptr(), text_tracks_of_media_element(old_parent.ptr()), text_tracks_of_media_element(parent()));
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-track-readystate
-WebIDL::UnsignedShort HTMLTrackElement::ready_state()
-{
-    // The readyState attribute must return the numeric value corresponding to the text track readiness state of the
-    // track element's text track, as defined by the following list:
-    // NONE (numeric value 0)
-    //    The text track not loaded state.
-    // LOADING (numeric value 1)
-    //    The text track loading state.
-    // LOADED (numeric value 2)
-    //    The text track loaded state.
-    // ERROR (numeric value 3)
-    //    The text track failed to load state.
-    return to_underlying(m_track->readiness_state());
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#start-the-track-processing-model
 void HTMLTrackElement::fetch_the_track_url(Utf16String const& url, u64 src_generation)
 {
@@ -212,6 +199,11 @@ void web_html_track_element_fetch(HTMLTrackElement& element, FlatPtr url, u64 sr
 bool web_html_track_element_has_fetch_controller(HTMLTrackElement& element)
 {
     return element.has_fetch_controller();
+}
+
+void* web_html_track_element_track(HTMLTrackElement const& element)
+{
+    return static_cast<Bindings::RustInterfaceCell*>(element.track().ptr());
 }
 
 void web_html_track_element_abort_fetch(HTMLTrackElement& element)

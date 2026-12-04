@@ -16,7 +16,6 @@ extern "C" {
 // Defined in Bindings/Rust/src/html/text_track.rs.
 void* web_rust_text_track_create(JSVM*, GC::Cell* track_element);
 GC::Cell* web_rust_text_track_event_target(void* track);
-TextTrack::ReadinessState web_rust_text_track_readiness_state(void* track);
 }
 
 static void* to_abi(TextTrack const* track)
@@ -32,11 +31,6 @@ GC::Ref<TextTrack> TextTrack::create(GC::Ptr<HTMLTrackElement> track_element)
 GC::Ref<DOM::EventTarget> TextTrack::event_target() const
 {
     return static_cast<DOM::EventTarget&>(*web_rust_text_track_event_target(to_abi(this)));
-}
-
-TextTrack::ReadinessState TextTrack::readiness_state() const
-{
-    return web_rust_text_track_readiness_state(to_abi(this));
 }
 
 }

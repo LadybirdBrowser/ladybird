@@ -3817,16 +3817,17 @@ def check_rust_bindings(context: GenerationContext, usage: DefinitionUsage, intr
 
 def check_rust_members_of_interface(interface: Interface, context: GenerationContext) -> None:
     """Raises an error for a member marked [ImplementedIn] that the bindings do not handle: so far, only the regular
-    attributes and operations of an interface implemented in C++ that is not a global interface can be."""
+    attributes, the regular operations and the static operations of an interface implemented in C++ that is not a
+    global interface can be."""
 
     def fail(member: str, message: str) -> None:
         raise UnsupportedByRustBindings(
             f"{interface.path}: {interface.name}.{member} is [ImplementedIn=Rust], but {message}"
         )
 
-    for member in interface.static_attributes + interface.static_operations:
+    for member in interface.static_attributes:
         if "ImplementedIn" in member.extended_attributes:
-            fail(member.name, "the Rust bindings implement no static member of an interface implemented in C++ yet")
+            fail(member.name, "the Rust bindings implement no static attribute of an interface implemented in C++ yet")
     has_default_to_json = any(operation_is_default_to_json(operation) for operation in interface.regular_operations)
     mixin_member_names = {
         member.name

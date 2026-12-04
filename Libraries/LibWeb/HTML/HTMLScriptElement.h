@@ -27,12 +27,6 @@ public:
     virtual void children_changed(ChildrenChangedMetadata const&) override;
     virtual void post_connection() override;
 
-    // https://html.spec.whatwg.org/multipage/scripting.html#dom-script-supports
-    static bool supports(Utf16String const& type)
-    {
-        return type.is_one_of("classic"sv, "module"sv, "importmap"sv);
-    }
-
     virtual WebIDL::ExceptionOr<void> cloned(Node&, bool) const override;
 
 protected:
