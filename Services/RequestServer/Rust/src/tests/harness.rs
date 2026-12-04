@@ -5,10 +5,14 @@
  */
 
 use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
+use ak::Base64Alphabet;
+use libcrypto_rust::{ShaHashKind, sha_digest};
 use libhttp_rust::cache::CacheMode;
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::{ByteString, Decoder, EndpointMessage, decode_message_header};
@@ -19,8 +23,9 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
-    HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_IsPrivate, RequestServer_SiteBinding, URL_URL, request_client,
-    request_server, request_server_control, request_server_control_client,
+    HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_IsPrivate, RequestServer_SiteBinding,
+    Requests_CertificateError, URL_URL, request_client, request_server, request_server_control,
+    request_server_control_client,
 };
 use crate::server::{self, Options};
 use crate::tls;
@@ -69,6 +74,32 @@ pub fn run_test<Test: Future<Output = ()>>(options: Options, test: impl FnOnce(T
             .expect("the service stops once nothing is connected to it")
             .expect("the service does not panic");
     });
+}
+
+/// A directory of a test's own, which goes away with it.
+pub struct TemporaryDirectory {
+    path: PathBuf,
+}
+
+impl TemporaryDirectory {
+    pub fn new(name: &str) -> Self {
+        static NEXT_DIRECTORY_INDEX: AtomicU64 = AtomicU64::new(0);
+
+        let index = NEXT_DIRECTORY_INDEX.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("requestserver-{name}-{}-{index}", std::process::id()));
+        std::fs::create_dir_all(&path).expect("a temporary directory is made");
+        Self { path }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TemporaryDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
 }
 
 /// A message of either direction of a connection: what the service sends on its own, or its answer to a message that
@@ -238,6 +269,31 @@ impl TestService {
             .await;
     }
 
+    /// Has the service trust a certificate of a host and port in spite of some errors, as the user of the UI process
+    /// does once they have reviewed those.
+    pub async fn trust_certificate(
+        &mut self,
+        host: &str,
+        port: u16,
+        fingerprint: &str,
+        errors: Requests_CertificateError,
+        error_details: &str,
+    ) {
+        self.post(request_server_control::messages::TrustCertificate {
+            host: ByteString(host.as_bytes().to_vec()),
+            port,
+            fingerprint: ByteString(fingerprint.as_bytes().to_vec()),
+            errors,
+            error_details: ByteString(error_details.as_bytes().to_vec()),
+        });
+        self.connection
+            .wait_for(|received| match received {
+                Received::Response(request_server_control::Message::TrustCertificateResponse(_)) => Some(()),
+                _ => None,
+            })
+            .await;
+    }
+
     /// Connects a client, as the UI process does for each of its helper processes.
     pub async fn connect_client(&mut self, site_binding: RequestServer_SiteBinding) -> TestClient {
         self.connect_client_with_privacy(site_binding, RequestServer_IsPrivate::No)
@@ -315,6 +371,16 @@ pub fn network_isolation_key(top_level_site: &str, frame_site: Option<&str>) -> 
         is_cross_site_main_frame_navigation: false,
         has_cross_site_ancestor: false,
     }
+}
+
+/// The value of the `Sec-WebSocket-Accept` header that a server answers a `Sec-WebSocket-Key` header with.
+pub fn websocket_accept_for_key(key: &str) -> String {
+    let digest = sha_digest(
+        ShaHashKind::Sha1,
+        format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
+    )
+    .expect("SHA-1 digests any input");
+    String::from_utf16_lossy(&ak::encode_base64(&digest, Base64Alphabet::Base64, false).to_utf16())
 }
 
 pub fn wire_url(url: &str) -> URL_URL {
