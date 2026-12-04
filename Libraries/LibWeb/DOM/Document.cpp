@@ -10841,9 +10841,7 @@ Vector<URL::Origin> Document::internal_ancestor_origin_objects_list_creation_ste
     //         We treat it as a document without ancestors.
     auto ancestor_origins = parent_doc->internal_ancestor_origin_objects_list().value_or({});
 
-    // 6. Let container be document's node navigable's container.
-    // AD-HOC: This isn't used, see https://github.com/whatwg/html/issues/12566
-    // auto container = navigable()->container();
+    // 6. Assert: ancestorOrigins is not null.
 
     return internal_ancestor_origin_objects_list_given_parent(origin(), parent_doc->origin(), ancestor_origins, referrer_policy);
 }
