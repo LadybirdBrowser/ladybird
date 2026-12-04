@@ -10,6 +10,7 @@
 use super::canvas_2d::{Compositing, Paint, Stroke, TapeWriter};
 use super::commands::*;
 use crate::ipc_types::Web_Bindings_PredefinedColorSpace;
+use libgfx_rust::path::Path;
 use libgfx_rust::{
     AffineTransform, Color, FloatPoint, FloatRect, IntPoint, IntRect, IntSize, ScalingMode, WindingRule,
 };
@@ -159,13 +160,11 @@ impl<T: Transport> Recorder<T> {
         self.transport.append_command(self.tape.bytes());
     }
 
-    /// `path` is a serialized `libgfx_rust::path::Path`.
-    pub fn fill_path(&mut self, path: &[u8], paint: &Paint, winding_rule: WindingRule, compositing: &Compositing) {
+    pub fn fill_path(&mut self, path: &Path, paint: &Paint, winding_rule: WindingRule, compositing: &Compositing) {
         self.record(|tape| tape.fill_path(path, paint, winding_rule, compositing));
     }
 
-    /// `path` is a serialized `libgfx_rust::path::Path`.
-    pub fn stroke_path(&mut self, path: &[u8], paint: &Paint, stroke: &Stroke, compositing: &Compositing) {
+    pub fn stroke_path(&mut self, path: &Path, paint: &Paint, stroke: &Stroke, compositing: &Compositing) {
         self.record(|tape| tape.stroke_path(path, paint, stroke, compositing));
     }
 
@@ -262,8 +261,7 @@ impl<T: Transport> Recorder<T> {
         self.record(TapeWriter::restore);
     }
 
-    /// `path` is a serialized `libgfx_rust::path::Path`.
-    pub fn clip_path(&mut self, path: &[u8], winding_rule: WindingRule) {
+    pub fn clip_path(&mut self, path: &Path, winding_rule: WindingRule) {
         self.record(|tape| tape.clip_path(path, winding_rule));
     }
 

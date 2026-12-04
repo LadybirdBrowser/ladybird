@@ -796,12 +796,11 @@ impl ContextState {
             }
         }
 
-        let path_bytes = path.serialize_to_bytes();
         {
             let state = self.drawing_state();
             self.record_draw(&state, |recorder, compositing| {
                 let paint = paint_of(recorder, &state.fill_style, self.context_attributes.color_space);
-                recorder.fill_path(&path_bytes, &paint, winding_rule, compositing);
+                recorder.fill_path(path, &paint, winding_rule, compositing);
             });
         }
         self.did_draw();
@@ -819,7 +818,6 @@ impl ContextState {
         }
 
         let dash_array = self.drawing_state().dash_array();
-        let path_bytes = path.serialize_to_bytes();
 
         {
             let state = self.drawing_state();
@@ -833,7 +831,7 @@ impl ContextState {
             };
             self.record_draw(&state, |recorder, compositing| {
                 let paint = paint_of(recorder, &state.stroke_style, self.context_attributes.color_space);
-                recorder.stroke_path(&path_bytes, &paint, &stroke, compositing);
+                recorder.stroke_path(path, &paint, &stroke, compositing);
             });
         }
         self.did_draw();
@@ -843,8 +841,7 @@ impl ContextState {
         if !self.recorder_is_ready() {
             return;
         }
-        let path_bytes = path.serialize_to_bytes();
-        self.record(|recorder| recorder.clip_path(&path_bytes, winding_rule));
+        self.record(|recorder| recorder.clip_path(path, winding_rule));
     }
 }
 
