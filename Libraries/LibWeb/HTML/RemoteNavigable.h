@@ -80,7 +80,6 @@ public:
     virtual GC::Ptr<Navigable> active_browsing_context_one_permitted_sandboxed_navigator() const override;
     virtual ReplicatedContainerState container_state() const override;
 
-    virtual bool has_session_history_entry_and_ready_for_navigation() const override;
     virtual bool delays_the_load_event_of_its_container() const override;
 
     virtual GC::Ptr<DOM::Node> currently_focused_area() override;

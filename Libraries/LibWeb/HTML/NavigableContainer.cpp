@@ -120,20 +120,22 @@ void NavigableContainer::create_new_child_navigable()
     auto history_entry = navigable->active_session_history_entry();
 
     // NB: An SVG image's page has no UI process to run the traversal steps.
-    if (page.client().is_svg_page_client()) {
-        navigable->set_has_session_history_entry_and_ready_for_navigation();
+    if (page.client().is_svg_page_client())
         return;
-    }
 
     // 12. Append the following session history traversal steps to traversable:
     // NB: The UI process appends them once it has the navigable.
+    // AD-HOC: In a document created for a history traversal, completing this navigable's creation can restore its
+    //         session history, and the document's load event waits until then.
+    m_content_navigable_may_be_restored = this->document().is_loading_for_a_history_traversal();
     auto operation_id = page.history_executor().record_history_operation({
         .local_target_navigable_id = navigable->id(),
         .local_target_entry = history_entry,
         .on_complete = GC::create_function(heap(), GC::captures(*this, navigable), [](auto& self, auto& navigable, HistoryOperationOutcome) {
-            if (navigable->has_been_destroyed() || self.content_navigable() != navigable)
+            auto content_navigable = self.content_navigable();
+            if (!content_navigable || content_navigable->id() != navigable->id() || !self.m_content_navigable_may_be_restored)
                 return;
-            navigable->set_has_session_history_entry_and_ready_for_navigation();
+            self.m_content_navigable_may_be_restored = false;
             self.document().schedule_html_parser_end_check();
         }),
     });
@@ -498,9 +500,6 @@ void NavigableContainer::content_navigable_completely_finished_loading()
 // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#potentially-delays-the-load-event
 bool NavigableContainer::currently_delays_the_load_event() const
 {
-    if (!content_navigable_has_session_history_entry_and_ready_for_navigation())
-        return true;
-
     if (!m_potentially_delays_the_load_event)
         return false;
 
@@ -509,6 +508,9 @@ bool NavigableContainer::currently_delays_the_load_event() const
     // and any of the following are true:
     if (!m_content_navigable)
         return false;
+
+    if (m_content_navigable_may_be_restored)
+        return true;
 
     return m_content_navigable->delays_the_load_event_of_its_container();
 }
@@ -730,13 +732,6 @@ PermissionsPolicy::PermissionsPolicy NavigableContainer::create_a_permissions_po
     auto container_policy = container->process_permissions_policy_attributes();
     auto const& node_document = container->document();
     return PermissionsPolicy::create_a_permissions_policy_for_a_navigable(PermissionsPolicy::NavigableContainerPolicyInputs { node_document.permissions_policy(), node_document.origin(), container_policy }, origin);
-}
-
-bool NavigableContainer::content_navigable_has_session_history_entry_and_ready_for_navigation() const
-{
-    if (!content_navigable())
-        return false;
-    return m_content_navigable->has_session_history_entry_and_ready_for_navigation();
 }
 
 void NavigableContainer::set_potentially_delays_the_load_event(bool value)
