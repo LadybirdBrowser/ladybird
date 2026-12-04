@@ -20,6 +20,7 @@ set(SOURCES
     Fetch/Fetching/NetworkObserverHooks.cpp
     Fetch/Fetching/PendingResponse.cpp
     Fetch/Fetching/RefCountedFlag.cpp
+    Fetch/Fetching/RemoteClientContext.cpp
     Fetch/Fetching/RequestHeaders.cpp
     Fetch/Infrastructure/FetchParams.cpp
     Fetch/Infrastructure/FetchTimingInfo.cpp
