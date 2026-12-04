@@ -8,4 +8,5 @@ enum Web::ContentSecurityPolicy::RemoteViolationDirective : u8 {
     ObjectSrc,
     FormAction,
     ConnectSrc,
+    WorkerSrc,
 }

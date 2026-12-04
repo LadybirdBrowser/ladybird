@@ -26,12 +26,12 @@ static ErrorOr<RemoteViolationDirective> decode_directive_from(T const& value)
 
 TEST_CASE(directives_survive_ipc)
 {
-    for (auto directive : { RemoteViolationDirective::FrameSrc, RemoteViolationDirective::ObjectSrc, RemoteViolationDirective::FormAction, RemoteViolationDirective::ConnectSrc })
+    for (auto directive : { RemoteViolationDirective::FrameSrc, RemoteViolationDirective::ObjectSrc, RemoteViolationDirective::FormAction, RemoteViolationDirective::ConnectSrc, RemoteViolationDirective::WorkerSrc })
         EXPECT_EQ(MUST(decode_directive_from(directive)), directive);
 }
 
 TEST_CASE(a_value_the_declaration_does_not_list_is_refused)
 {
-    EXPECT(decode_directive_from<u8>(4).is_error());
+    EXPECT(decode_directive_from<u8>(5).is_error());
     EXPECT(decode_directive_from<u8>(255).is_error());
 }
