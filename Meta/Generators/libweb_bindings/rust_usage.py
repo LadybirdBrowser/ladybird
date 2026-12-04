@@ -14,6 +14,7 @@ from typing import Set
 
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.rust_members import rust_members
+from Generators.libweb_bindings.rust_types import cpp_constructors
 from Generators.libweb_bindings.rust_types import cpp_interface
 from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
@@ -152,11 +153,17 @@ class DefinitionUsage:
         for module in self.context.modules:
             interface = module.interface
             rust_members_of_cpp_interface = rust_implemented_members(interface)
-            if rust_members_of_cpp_interface is not None:
+            constructors = cpp_constructors(interface)
+            if rust_members_of_cpp_interface is not None or constructors:
                 assert interface is not None
-                # NB: The bindings of the members check that their this value implements the interface.
+                # NB: The bindings of the members check that their this value implements the interface, and those of
+                #     the constructor find its interface prototype object.
                 self.cpp_interfaces_named_by_rust[interface.name] = interface
-                self._name_members_for_rust(rust_members_of_cpp_interface)
+                if rust_members_of_cpp_interface is not None:
+                    self._name_members_for_rust(rust_members_of_cpp_interface)
+                for constructor in constructors:
+                    for parameter in constructor.parameters:
+                        self._name_for_rust(parameter.type, from_js=True, to_js=False, for_cpp_steps=True)
                 continue
             if interface is None or not is_implemented_in_rust(interface):
                 continue

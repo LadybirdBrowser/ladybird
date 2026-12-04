@@ -28,10 +28,12 @@ from Generators.libweb_bindings.rust_event_handlers import DEFINE_EVENT_HANDLER_
 from Generators.libweb_bindings.rust_event_handlers import is_event_handler_in_rust
 from Generators.libweb_bindings.rust_reflection import DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT
 from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
+from Generators.libweb_bindings.rust_types import cpp_constructors
 from Generators.libweb_bindings.rust_types import cpp_defines_rust_attribute
 from Generators.libweb_bindings.rust_types import cpp_getter_attributes
 from Generators.libweb_bindings.rust_types import cpp_getter_export
 from Generators.libweb_bindings.rust_types import rust_attribute_function
+from Generators.libweb_bindings.rust_types import rust_cpp_constructor_entry_point
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
 from Generators.libweb_bindings.rust_types import rust_static_operation_definition_entry_point
@@ -307,17 +309,26 @@ namespace Web::Bindings {{
     constants.define_the_constants(out, context, includes, interface)
     attributes.define_the_static_attributes(out, includes, interface)
     operations.define_the_static_operations(out, includes, interface)
+    out.write("}\n\n")
+    if cpp_constructors(interface):
+        out.write(
+            f'extern "C" JSCompletion {rust_cpp_constructor_entry_point(interface)}(JSVM*, JSObject* constructor, JSObject* new_target);\n\n'
+        )
     out.write(
-        f"""}}
-
-JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::construct([[maybe_unused]] JS::HostFunction& constructor, [[maybe_unused]] JS::FunctionObject& new_target)
+        f"""JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::construct([[maybe_unused]] JS::HostFunction& constructor, [[maybe_unused]] JS::FunctionObject& new_target)
 {{
 """
     )
-    if len(interface.constructors) > 1:
-        raise without_rust_bindings(interface, "its overloaded constructor")
-    if interface.constructors:
-        constructors.write_constructor_steps(out, context, includes, interface, interface.constructors[0])
+    if cpp_constructors(interface):
+        # NB: The Rust bindings convert the arguments and call the C++ steps, see write_rust_cpp_constructors().
+        includes.add("LibJS/HostClassBuilder.h")
+        out.write(
+            f"""    auto object = TRY(JS::HostABI::completion_from_abi<JS::Value>({rust_cpp_constructor_entry_point(interface)}(JS::HostABI::vm_to_abi(constructor.vm()), JS::HostABI::object_to_abi(&constructor), JS::HostABI::object_to_abi(&new_target))));
+    return GC::Ref {{ object.as_object() }};
+"""
+        )
+    elif interface.constructors:
+        constructors.write_html_constructor_steps(out, interface, interface.constructors[0], includes)
     else:
         out.write(
             f'    return constructor.vm().throw_completion<JS::TypeError>(JS::ErrorType::NotAConstructor, "{interface.name}");\n'
@@ -349,7 +360,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::constr
             )
         out.write("\n")
         write_cpp_getter_export(out, context, includes, interface)
-        write_cpp_steps_export(out, context, includes, interface)
+    write_cpp_steps_export(out, context, includes, interface)
 
     out.write(f"""void {interface.prototype_class}::initialize(JS::Realm& realm, JS::Object& object)
 {{
