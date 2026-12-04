@@ -278,7 +278,6 @@ function (generate_js_bindings target)
     set(bindings_generator_dependencies
         "${bindings_generator}"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/__init__.py"
-        "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/arguments.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/attributes.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/callback_interfaces.py"
         "${LADYBIRD_SOURCE_DIR}/Meta/Generators/libweb_bindings/constants.py"
