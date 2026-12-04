@@ -16,6 +16,7 @@
 #    include <LibMediaCodecs/FFmpeg/FFmpegVAAPIVideoDecoder.h>
 #endif
 #ifdef AK_OS_WINDOWS
+#    include <LibMediaCodecs/FFmpeg/FFmpegD3D12VAVideoDecoder.h>
 #    include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.h>
 #endif
 
@@ -57,9 +58,11 @@ ReadonlySpan<VideoDecoderRegistration> hardware_video_decoders()
     };
     return decoders;
 #elif defined(AK_OS_WINDOWS)
-    // Media Foundation decodes H.264 and HEVC, on the GPU where it can and in software otherwise.
+    // Media Foundation decodes H.264 and HEVC, on the GPU where it can and in software otherwise. FFmpeg decodes VP9 and
+    // AV1 only on the GPU.
     static constexpr Array decoders {
         VideoDecoderRegistration { WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder::capabilities, create_windows_media_foundation_video_decoder },
+        VideoDecoderRegistration { FFmpeg::FFmpegD3D12VAVideoDecoder::capabilities, FFmpeg::FFmpegD3D12VAVideoDecoder::try_create },
     };
     return decoders;
 #elif defined(USE_VULKAN_DMABUF_IMAGES)

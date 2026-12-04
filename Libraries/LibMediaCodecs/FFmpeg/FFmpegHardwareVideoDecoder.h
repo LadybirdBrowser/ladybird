@@ -6,7 +6,9 @@
 
 #pragma once
 
-#ifdef USE_VULKAN_DMABUF_IMAGES
+#include <AK/Platform.h>
+
+#if defined(USE_VULKAN_DMABUF_IMAGES) || defined(AK_OS_WINDOWS)
 
 #    include <AK/FixedArray.h>
 #    include <AK/NumericLimits.h>

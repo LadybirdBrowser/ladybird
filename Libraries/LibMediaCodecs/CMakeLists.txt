@@ -46,6 +46,8 @@ endif()
 if (WIN32)
     list(APPEND SOURCES
         Direct3D12/D3D12VideoDevice.cpp
+        FFmpeg/FFmpegD3D12VAVideoDecoder.cpp
+        FFmpeg/FFmpegHardwareVideoDecoder.cpp
         WindowsMediaFoundation/WindowsMediaFoundation.cpp
         WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.cpp
     )
