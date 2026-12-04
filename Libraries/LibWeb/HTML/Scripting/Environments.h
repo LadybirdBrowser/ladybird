@@ -181,6 +181,9 @@ public:
         return HighResolutionTime::coarsen_time(unsafe_walltime, cross_origin_isolated_capability());
     }
 
+    // NB: The Rust bindings read the realm execution context at this offset.
+    static size_t realm_execution_context_offset() { return offsetof(EnvironmentSettingsObject, m_realm_execution_context); }
+
 protected:
     explicit EnvironmentSettingsObject(NonnullOwnPtr<JS::ExecutionContext>);
 

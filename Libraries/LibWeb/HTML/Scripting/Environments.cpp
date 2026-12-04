@@ -45,6 +45,27 @@
 
 namespace Web::HTML {
 
+// NB: The Rust bindings implement calling scripts and the entry and incumbent concepts, in
+//     Libraries/LibWeb/Bindings/Rust/src/html/environments.rs.
+extern "C" {
+void web_html_prepare_to_run_script(JS::VM&, EnvironmentSettingsObject&);
+void web_html_clean_up_after_running_script(JS::VM&, EnvironmentSettingsObject&);
+void web_html_prepare_to_run_a_callback(JS::VM&, EnvironmentSettingsObject&);
+void web_html_clean_up_after_running_a_callback(JS::VM&, EnvironmentSettingsObject&);
+void* web_html_incumbent_settings_object(JS::VM&);
+void* web_html_entry_realm(JS::VM&);
+
+// NB: What the Rust bindings read of an environment settings object, and how they perform a microtask checkpoint.
+extern size_t const web_html_environment_settings_object_realm_execution_context_offset;
+size_t const web_html_environment_settings_object_realm_execution_context_offset = EnvironmentSettingsObject::realm_execution_context_offset();
+
+void web_html_perform_a_microtask_checkpoint();
+void web_html_perform_a_microtask_checkpoint()
+{
+    perform_a_microtask_checkpoint();
+}
+}
+
 GC_DEFINE_ALLOCATOR(Environment);
 
 GC::Ref<Environment> Environment::create(EnvironmentId id, URL::URL creation_url, Optional<URL::URL> top_level_creation_url,
@@ -207,62 +228,19 @@ RunScriptDecision can_run_script(EnvironmentSettingsObject const& settings)
     return RunScriptDecision::Run;
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#prepare-to-run-script
 void prepare_to_run_script(EnvironmentSettingsObject& settings)
 {
-    // 1. Push settings's realm execution context onto the JavaScript execution context stack; it is now the running JavaScript execution context.
-    settings.realm().vm().push_execution_context(settings.realm_execution_context());
-
-    // FIXME: 2. Add settings to the surrounding agent's event loop's currently running task's script evaluation environment settings object set.
+    web_html_prepare_to_run_script(settings.vm(), settings);
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#clean-up-after-running-script
 void clean_up_after_running_script(EnvironmentSettingsObject const& settings)
 {
-    auto& vm = settings.global_object().vm();
-
-    // 1. Assert: settings's realm execution context is the running JavaScript execution context.
-    VERIFY(&settings.realm_execution_context() == &vm.running_execution_context());
-
-    // 2. Remove settings's realm execution context from the JavaScript execution context stack.
-    vm.pop_execution_context();
-
-    // 3. If the JavaScript execution context stack is now empty, perform a microtask checkpoint. (If this runs scripts, these algorithms will be invoked reentrantly.)
-    if (!vm.has_running_execution_context())
-        current_event_loop().perform_a_microtask_checkpoint();
+    web_html_clean_up_after_running_script(settings.vm(), const_cast<EnvironmentSettingsObject&>(settings));
 }
 
-static JS::ExecutionContext* top_most_script_having_execution_context(JS::VM& vm)
-{
-    // Here, the topmost script-having execution context is the topmost entry of the JavaScript execution context stack that has a non-null ScriptOrModule component,
-    // or null if there is no such entry in the JavaScript execution context stack.
-    auto execution_context = vm.last_execution_context_matching([&](JS::ExecutionContext* context) {
-        return !context->script_or_module().has<Empty>();
-    });
-
-    if (!execution_context.has_value())
-        return nullptr;
-
-    return execution_context.value();
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#prepare-to-run-a-callback
 void prepare_to_run_callback(EnvironmentSettingsObject& settings)
 {
-    auto& vm = settings.global_object().vm();
-
-    // 1. Push settings onto the backup incumbent settings object stack.
-    // NOTE: The spec doesn't say which event loop's stack to put this on. However, all the examples of the incumbent settings object use iframes and cross browsing context communication to demonstrate the concept.
-    //       This means that it must rely on some global state that can be accessed by all browsing contexts, which is the event loop of their agent.
-    HTML::current_event_loop().push_onto_backup_incumbent_realm_stack(settings);
-
-    // 2. Let context be the topmost script-having execution context.
-    auto* context = top_most_script_having_execution_context(vm);
-
-    // 3. If context is not null, increment context's skip-when-determining-incumbent counter.
-    if (context) {
-        HTML::current_event_loop().increment_skip_when_determining_incumbent_counter(*context);
-    }
+    web_html_prepare_to_run_a_callback(settings.vm(), settings);
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#parse-a-url
@@ -309,25 +287,9 @@ Optional<Utf16String> EnvironmentSettingsObject::encoding_parse_and_serialize_ur
     return utf16_string_from_url_ascii(parsed_url->serialize());
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#clean-up-after-running-a-callback
 void clean_up_after_running_callback(EnvironmentSettingsObject const& settings)
 {
-    auto& vm = settings.global_object().vm();
-
-    // 1. Let context be the topmost script-having execution context.
-    auto* context = top_most_script_having_execution_context(vm);
-
-    // 2. If context is not null, decrement context's skip-when-determining-incumbent counter.
-    if (context) {
-        HTML::current_event_loop().decrement_skip_when_determining_incumbent_counter(*context);
-    }
-
-    // 3. Assert: the topmost entry of the backup incumbent realm stack is settings.
-    auto& event_loop = HTML::current_event_loop();
-    VERIFY(&event_loop.top_of_backup_incumbent_realm_stack() == &settings);
-
-    // 4. Remove settings from the backup incumbent realm stack.
-    event_loop.pop_backup_incumbent_realm_stack();
+    web_html_clean_up_after_running_a_callback(settings.vm(), const_cast<EnvironmentSettingsObject&>(settings));
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-script
@@ -420,28 +382,9 @@ GC::Ptr<EnvironmentSettingsObject> environment_settings_object_with_id(Environme
     return current_event_loop().environment_settings_object_with_id(id);
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#incumbent-settings-object
 EnvironmentSettingsObject& incumbent_settings_object()
 {
-    auto& event_loop = HTML::current_event_loop();
-    auto& vm = event_loop.vm();
-
-    // 1. Let context be the topmost script-having execution context.
-    auto* context = top_most_script_having_execution_context(vm);
-
-    // 2. If context is null, or if context's skip-when-determining-incumbent counter is greater than zero, then:
-    if (!context || event_loop.skip_when_determining_incumbent_counter(*context) > 0) {
-        // 1. Assert: the backup incumbent settings object stack is not empty.
-        // 1. Assert: the backup incumbent realm stack is not empty.
-        // NOTE: If this assertion fails, it's because the incumbent realm was used with no involvement of JavaScript.
-        VERIFY(!event_loop.is_backup_incumbent_realm_stack_empty());
-
-        // 2. Return the topmost entry of the backup incumbent realm stack.
-        return event_loop.top_of_backup_incumbent_realm_stack();
-    }
-
-    // 3. Return context's Realm component's settings object.
-    return principal_realm_settings_object(*context->realm());
+    return *static_cast<EnvironmentSettingsObject*>(web_html_incumbent_settings_object(JS::VM::the()));
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-incumbent-global
@@ -650,22 +593,9 @@ WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(Window co
     return const_cast<Window&>(window);
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#concept-entry-realm
 JS::Realm& entry_realm()
 {
-    auto& event_loop = HTML::current_event_loop();
-    auto& vm = event_loop.vm();
-
-    // With this in hand, we define the entry execution context to be the most recently pushed item in the JavaScript execution context stack that is a realm execution context.
-    // The entry realm is the entry execution context's Realm component.
-    auto entry_execution_context = vm.last_execution_context_matching([](JS::ExecutionContext* context) {
-        if (!context->realm())
-            return false;
-        return &principal_realm_settings_object(*context->realm()).realm_execution_context() == context;
-    });
-
-    VERIFY(entry_execution_context.has_value());
-    return *entry_execution_context.value()->realm();
+    return *static_cast<JS::Realm*>(web_html_entry_realm(JS::VM::the()));
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#entry-settings-object

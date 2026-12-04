@@ -1,0 +1,278 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! Calling scripts, https://html.spec.whatwg.org/multipage/webappapis.html#calling-scripts, and the entry and incumbent
+//! concepts, https://html.spec.whatwg.org/multipage/webappapis.html#realms-settings-objects-global-objects, with the
+//! state of the surrounding agent that they keep. The environment settings objects themselves stay in C++, whose
+//! callers reach these algorithms through the exports at the end of the module.
+
+use core::cell::RefCell;
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
+use libjs_rust::api::{
+    EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Realm, ScriptOrModule, Trace, Vm,
+};
+
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
+
+unsafe extern "C" {
+    /// The offset of the realm execution context of an HTML::EnvironmentSettingsObject, which the settings object owns
+    /// and holds in a pointer at that offset.
+    static web_html_environment_settings_object_realm_execution_context_offset: usize;
+
+    /// Performs a microtask checkpoint on the event loop of the surrounding agent,
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
+    fn web_html_perform_a_microtask_checkpoint();
+}
+
+/// What the algorithms of this module keep for the surrounding agent.
+#[derive(Default, Trace)]
+struct AgentData {
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#backup-incumbent-settings-object-stack
+    // NB: The spec gives every event loop one. An agent has one event loop, so its stack is kept here.
+    backup_incumbent_settings_object_stack: GcRefCell<Vec<CppEnvironmentSettingsObject>>,
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#skip-when-determining-incumbent-counter
+    // NB: Only the execution contexts whose counter is not zero, with the counter, which saves execution contexts the
+    //     room for one.
+    #[gc(untraced = "the execution contexts are on the execution context stack, which the VM traces")]
+    skip_when_determining_incumbent_counters: RefCell<Vec<(NonNull<ExecutionContext>, u32)>>,
+}
+
+static AGENT_DATA_CLASS: EmbedderClass<AgentData> = EmbedderClass::new("HTMLScriptingAgentData");
+
+impl EmbedderValue for AgentData {
+    const CLASS: &'static EmbedderClass<Self> = &AGENT_DATA_CLASS;
+}
+
+/// The data of the surrounding agent, which the first use in an agent creates.
+#[inline]
+fn agent_data(vm: &Vm) -> Gc<EmbedderCell<AgentData>> {
+    if let Some(data) = vm.agent_data::<AgentData>() {
+        return data;
+    }
+    create_agent_data(vm)
+}
+
+#[cold]
+fn create_agent_data(vm: &Vm) -> Gc<EmbedderCell<AgentData>> {
+    let data = AGENT_DATA_CLASS.allocate(vm, |_| AgentData::default());
+    vm.set_agent_data(data);
+    data
+}
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
+fn realm_execution_context(settings: &CppEnvironmentSettingsObject) -> NonNull<ExecutionContext> {
+    // SAFETY: The settings object is live, and owns its realm execution context, which it holds in a pointer at that
+    //         offset from its construction on.
+    unsafe {
+        let offset = web_html_environment_settings_object_realm_execution_context_offset;
+        let context = settings
+            .as_ptr()
+            .byte_add(offset)
+            .cast::<*mut ExecutionContext>()
+            .read();
+        NonNull::new(context).expect("a settings object has a realm execution context")
+    }
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#prepare-to-run-script
+pub(crate) fn prepare_to_run_script(vm: &Vm, settings: &CppEnvironmentSettingsObject) {
+    // 1. Push settings's realm execution context onto the JavaScript execution context stack; it is now the running
+    //    JavaScript execution context.
+    vm.push_execution_context(realm_execution_context(settings));
+
+    // FIXME: 2. Add settings to the surrounding agent's event loop's currently running task's script evaluation
+    //           environment settings object set.
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#clean-up-after-running-script
+pub(crate) fn clean_up_after_running_script(vm: &Vm, settings: &CppEnvironmentSettingsObject) {
+    // 1. Assert: settings's realm execution context is the running JavaScript execution context.
+    assert_eq!(
+        vm.running_execution_context(),
+        Some(realm_execution_context(settings)),
+        "the realm execution context of the settings object is running"
+    );
+
+    // 2. Remove settings's realm execution context from the JavaScript execution context stack.
+    vm.pop_execution_context();
+
+    // 3. If the JavaScript execution context stack is now empty, perform a microtask checkpoint. (If this runs scripts,
+    //    these algorithms will be invoked reentrantly.)
+    if vm.running_execution_context().is_none() {
+        // SAFETY: The surrounding agent has an event loop.
+        unsafe { web_html_perform_a_microtask_checkpoint() };
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#topmost-script-having-execution-context
+fn topmost_script_having_execution_context(vm: &Vm) -> Option<NonNull<ExecutionContext>> {
+    // Here, the topmost script-having execution context is the topmost entry of the JavaScript execution context stack
+    // that has a non-null ScriptOrModule component, or null if there is no such entry in the JavaScript execution
+    // context stack.
+    vm.last_execution_context_matching(|context| {
+        // SAFETY: The VM passes a live context of its stack.
+        !matches!(unsafe { context.as_ref() }.script_or_module(), ScriptOrModule::Empty)
+    })
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#prepare-to-run-a-callback
+pub(crate) fn prepare_to_run_a_callback(vm: &Vm, settings: &CppEnvironmentSettingsObject) {
+    let data = agent_data(vm);
+
+    // 1. Push settings onto the backup incumbent settings object stack.
+    data.backup_incumbent_settings_object_stack
+        .borrow_mut(vm)
+        .push(settings.clone());
+
+    // 2. Let context be the topmost script-having execution context.
+    // 3. If context is not null, increment context's skip-when-determining-incumbent counter.
+    if let Some(context) = topmost_script_having_execution_context(vm) {
+        let mut counters = data.skip_when_determining_incumbent_counters.borrow_mut();
+        match counters.iter_mut().find(|(counted, _)| *counted == context) {
+            Some((_, count)) => *count += 1,
+            None => counters.push((context, 1)),
+        }
+    }
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#clean-up-after-running-a-callback
+pub(crate) fn clean_up_after_running_a_callback(vm: &Vm, settings: &CppEnvironmentSettingsObject) {
+    let data = agent_data(vm);
+
+    // 1. Let context be the topmost script-having execution context.
+    // 2. If context is not null, decrement context's skip-when-determining-incumbent counter.
+    if let Some(context) = topmost_script_having_execution_context(vm) {
+        let mut counters = data.skip_when_determining_incumbent_counters.borrow_mut();
+        let index = counters
+            .iter()
+            .position(|(counted, _)| *counted == context)
+            .expect("the topmost script-having execution context has a skip-when-determining-incumbent counter");
+        let count = &mut counters[index].1;
+        assert!(*count > 0);
+        *count -= 1;
+        if *count == 0 {
+            counters.remove(index);
+        }
+    }
+
+    let mut stack = data.backup_incumbent_settings_object_stack.borrow_mut(vm);
+
+    // 3. Assert: the topmost entry of the backup incumbent settings object stack is settings.
+    assert!(
+        stack.last().is_some_and(|top| top.as_ptr() == settings.as_ptr()),
+        "the settings object is the topmost entry of the backup incumbent settings object stack"
+    );
+
+    // 4. Remove settings from the backup incumbent settings object stack.
+    stack.pop();
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#incumbent-settings-object
+pub(crate) fn incumbent_settings_object(vm: &Vm) -> CppEnvironmentSettingsObject {
+    // 1. Let context be the topmost script-having execution context.
+    let context = topmost_script_having_execution_context(vm);
+
+    // 2. If context is null, or if context's skip-when-determining-incumbent counter is greater than zero:
+    let skips_context = |context: NonNull<ExecutionContext>| {
+        let data = agent_data(vm);
+        let counters = data.skip_when_determining_incumbent_counters.borrow();
+        counters.iter().any(|(counted, _)| *counted == context)
+    };
+    let context = match context {
+        Some(context) if !skips_context(context) => context,
+        _ => {
+            let data = agent_data(vm);
+            let stack = data.backup_incumbent_settings_object_stack.borrow();
+
+            // 1. Assert: the backup incumbent settings object stack is not empty.
+            // NB: If this assertion fails, it's because the incumbent settings object was used with no involvement of
+            //     JavaScript.
+            // 2. Return the topmost entry of the backup incumbent settings object stack.
+            return stack
+                .last()
+                .expect("the backup incumbent settings object stack is not empty")
+                .clone();
+        }
+    };
+
+    // 3. Return context's Realm component's settings object.
+    // SAFETY: The context is live, on the stack of the VM.
+    let realm = unsafe { context.as_ref() }
+        .realm()
+        .expect("a script-having execution context has a realm");
+    settings_object_of_realm(vm, realm)
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#concept-entry-realm
+fn entry_realm(vm: &Vm) -> Gc<Realm> {
+    // With this in hand, we define the entry execution context to be the most recently pushed item in the JavaScript
+    // execution context stack that is a realm execution context. The entry realm is the entry execution context's Realm
+    // component.
+    let entry_execution_context = vm
+        .last_execution_context_matching(|context| {
+            // SAFETY: The VM passes a live context of its stack.
+            let Some(realm) = unsafe { context.as_ref() }.realm() else {
+                return false;
+            };
+            realm_execution_context(&settings_object_of_realm(vm, realm)) == context
+        })
+        .expect("there is an entry execution context");
+    // SAFETY: The context is live, on the stack of the VM.
+    unsafe { entry_execution_context.as_ref() }
+        .realm()
+        .expect("a realm execution context has a realm")
+}
+
+/// prepare_to_run_script(), for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_prepare_to_run_script(
+    vm: &Vm,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) {
+    prepare_to_run_script(vm, &CppEnvironmentSettingsObject::from_lent(settings));
+}
+
+/// clean_up_after_running_script(), for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_clean_up_after_running_script(
+    vm: &Vm,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) {
+    clean_up_after_running_script(vm, &CppEnvironmentSettingsObject::from_lent(settings));
+}
+
+/// prepare_to_run_a_callback(), for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_prepare_to_run_a_callback(
+    vm: &Vm,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) {
+    prepare_to_run_a_callback(vm, &CppEnvironmentSettingsObject::from_lent(settings));
+}
+
+/// clean_up_after_running_a_callback(), for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_clean_up_after_running_a_callback(
+    vm: &Vm,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) {
+    clean_up_after_running_a_callback(vm, &CppEnvironmentSettingsObject::from_lent(settings));
+}
+
+/// incumbent_settings_object(), for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_incumbent_settings_object(vm: &Vm) -> *mut c_void {
+    incumbent_settings_object(vm).as_ptr()
+}
+
+/// entry_realm(), for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_entry_realm(vm: &Vm) -> *mut c_void {
+    entry_realm(vm).as_ptr().cast()
+}

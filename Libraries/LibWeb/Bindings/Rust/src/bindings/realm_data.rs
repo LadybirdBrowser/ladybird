@@ -13,9 +13,11 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, FunctionObject, Gc, GcRefCell, Object, Realm, Trace, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, GcRefCell, Object, Realm, Trace,
+    Vm,
 };
 
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::Ref;
 
 use crate::bindings::services::web_bindings_wrapper_world;
@@ -44,6 +46,8 @@ impl WrapperWorld {
 pub(crate) struct RealmData {
     #[gc(untraced)]
     wrapper_world: Cell<Option<WrapperWorld>>,
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-realm-settings-object
+    settings_object: ForeignCellSlot,
     /// https://streams.spec.whatwg.org/#count-queuing-strategy-size-function
     pub(crate) count_queuing_strategy_size_function: Cell<Option<Gc<FunctionObject>>>,
     /// https://streams.spec.whatwg.org/#byte-length-queuing-strategy-size-function
@@ -69,6 +73,22 @@ pub(crate) struct RealmData {
     /// The paths that the move() and remove() calls of FileSystemHandle objects that have yet to run hold.
     #[gc(untraced)]
     pub(crate) file_system_held_paths: HeldPaths,
+}
+
+impl RealmData {
+    /// The settings object of the realm, once LibWeb was asked for it.
+    #[inline]
+    pub(crate) fn settings_object(&self) -> Option<CppEnvironmentSettingsObject> {
+        // SAFETY: The slot only ever holds the realm's live settings object, which it keeps alive.
+        self.settings_object
+            .get()
+            .map(|settings_object| unsafe { CppEnvironmentSettingsObject::from_raw(settings_object.as_ptr()) })
+    }
+
+    pub(crate) fn set_settings_object(&self, settings_object: &CppEnvironmentSettingsObject) {
+        // SAFETY: The settings object is a live cell of the heap the realm is in.
+        unsafe { self.settings_object.set(NonNull::new(settings_object.as_ptr())) };
+    }
 }
 
 static REALM_DATA_CLASS: EmbedderClass<RealmData> = EmbedderClass::new("RealmData");

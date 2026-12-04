@@ -19,9 +19,13 @@ use libjs_rust::api::{
 use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::conversions::ToJs;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise};
 use crate::bindings::{CallContext, Exception};
+use crate::html::environments::{
+    clean_up_after_running_a_callback, clean_up_after_running_script, prepare_to_run_a_callback, prepare_to_run_script,
+};
 
 unsafe extern "C" {
     /// A new WebIDL::CallbackType of the object, whose callback context is the incumbent settings object.
@@ -33,24 +37,17 @@ unsafe extern "C" {
     /// The associated realm of the WebIDL::CallbackType, https://webidl.spec.whatwg.org/#dfn-associated-realm
     fn web_bindings_callback_associated_realm(callback: *mut c_void) -> *mut c_void;
 
-    /// Prepares to run script with the settings object of the realm, and then to run a callback with the callback
-    /// context of the WebIDL::CallbackType, and returns the settings object of the realm. Unless
-    /// `refuse_from_inactive_window` is false, it does neither, and returns null, if the realm's global object is a
-    /// Window whose associated Document is not fully active.
-    fn web_bindings_prepare_to_run_callback(
-        realm: *mut c_void,
-        callback: *mut c_void,
-        refuse_from_inactive_window: bool,
-    ) -> *mut c_void;
-
-    /// Cleans up after running a callback with the callback context of the WebIDL::CallbackType, and then after running
-    /// script with the settings object that web_bindings_prepare_to_run_callback() returned.
-    fn web_bindings_clean_up_after_running_callback(callback: *mut c_void, relevant_settings: *mut c_void);
+    /// Whether the settings object is that of a Window whose associated Document is not fully active.
+    fn web_bindings_is_settings_object_of_inactive_window(settings_object: *mut c_void) -> bool;
 }
 
 /// The offset of WebIDL::CallbackType::callback, the callback object, in a WebIDL::CallbackType, which CallbackType.cpp
 /// asserts.
 const CALLBACK_OBJECT_OFFSET: usize = 16;
+
+/// The offset of WebIDL::CallbackType::callback_context, the callback context, in a WebIDL::CallbackType, which
+/// CallbackType.cpp asserts.
+const CALLBACK_CONTEXT_OFFSET: usize = 20;
 
 /// What invoking a callback function does with an exception that the callback throws,
 /// https://webidl.spec.whatwg.org/#invoke-a-callback-function
@@ -138,33 +135,63 @@ impl CallbackType {
         }
     }
 
+    /// https://webidl.spec.whatwg.org/#dfn-callback-context
+    #[inline(always)]
+    fn callback_context(&self) -> CppEnvironmentSettingsObject {
+        let callback = NonNull::new(self.as_ptr()).expect("the slot holds a callback");
+        // SAFETY: The slot keeps the callback alive, and a WebIDL::CallbackType holds its live callback context in the
+        //         GC::NonnullMember at that offset.
+        unsafe {
+            CppEnvironmentSettingsObject::from_raw(
+                dom_bindings::nonnull_member_at(callback, CALLBACK_CONTEXT_OFFSET).as_ptr(),
+            )
+        }
+    }
+
     /// Prepares to run script with the settings object of the realm, and to run a callback with the callback's callback
-    /// context, and returns the realm's settings object, unless the realm's global object is a Window whose associated
-    /// Document is not fully active, when it returns the NotSupportedError to complete with instead.
+    /// context, and returns the realm's settings object, unless `refuse_from_inactive_window` is true and the realm's
+    /// global object is a Window whose associated Document is not fully active, when it returns the NotSupportedError to
+    /// complete with instead.
     fn prepare_to_run(
         &self,
+        vm: &Vm,
         realm: Gc<Realm>,
         refuse_from_inactive_window: bool,
-    ) -> Result<RelevantSettings, Exception> {
-        // SAFETY: The realm is live, and the slot keeps the callback alive.
-        let relevant_settings = unsafe {
-            web_bindings_prepare_to_run_callback(realm.as_ptr().cast(), self.as_ptr(), refuse_from_inactive_window)
-        };
-        if relevant_settings.is_null() {
+    ) -> Result<CppEnvironmentSettingsObject, Exception> {
+        // Let relevant settings be realm’s settings object.
+        let relevant_settings = settings_object_of_realm(vm, realm);
+
+        // Let stored settings be value’s callback context.
+        let stored_settings = self.callback_context();
+
+        // AD-HOC: See CallbackType::invoke().
+        // SAFETY: The settings object is live.
+        if refuse_from_inactive_window
+            && unsafe { web_bindings_is_settings_object_of_inactive_window(relevant_settings.as_ptr()) }
+        {
             return Err(Exception::Dom(
                 "NotSupportedError",
                 ak::Utf16String::from_utf8("Cannot run a callback from a window whose document is not fully active"),
             ));
         }
-        Ok(RelevantSettings(relevant_settings))
+
+        // Prepare to run script with relevant settings.
+        prepare_to_run_script(vm, &relevant_settings);
+
+        // Prepare to run a callback with stored settings.
+        prepare_to_run_a_callback(vm, &stored_settings);
+
+        Ok(relevant_settings)
     }
 
     /// Cleans up after running a callback with the callback's callback context, and after running script with the
     /// relevant settings.
-    fn clean_up_after_running(&self, relevant_settings: RelevantSettings) {
-        // SAFETY: The slot keeps the callback alive, and the settings object is the live one prepare_to_run() returned,
-        //         which the realm that it is for keeps alive.
-        unsafe { web_bindings_clean_up_after_running_callback(self.as_ptr(), relevant_settings.0) }
+    fn clean_up_after_running(&self, vm: &Vm, relevant_settings: &CppEnvironmentSettingsObject) {
+        // 1. Clean up after running a callback with stored settings.
+        clean_up_after_running_a_callback(vm, &self.callback_context());
+
+        // 2. Clean up after running script with relevant settings.
+        clean_up_after_running_script(vm, relevant_settings);
     }
 
     /// The steps of invoking the callback function that are the same for every return type,
@@ -205,7 +232,7 @@ impl CallbackType {
         //         See https://github.com/whatwg/webidl/issues/993.
         // 8. Prepare to run script with relevant realm.
         // 9. Prepare to run a callback with stored realm.
-        let relevant_settings = match self.prepare_to_run(realm, true) {
+        let relevant_settings = match self.prepare_to_run(vm, realm, true) {
             Ok(relevant_settings) => relevant_settings,
             Err(exception) => return (realm, Err(exception.throw(&CallContext::new(vm, realm)))),
         };
@@ -225,7 +252,7 @@ impl CallbackType {
         //     2. Clean up after running script with relevant settings.
         //        FIXME: This follows an older version of the spec, which takes a realm, so F's associated realm's
         //               settings object is used instead.
-        self.clean_up_after_running(relevant_settings);
+        self.clean_up_after_running(vm, &relevant_settings);
 
         (realm, call_result)
     }
@@ -293,7 +320,7 @@ impl CallbackType {
         // 7. Prepare to run script with relevant settings.
         // 8. Prepare to run a callback with stored settings.
         let relevant_settings = self
-            .prepare_to_run(realm, refuse_from_inactive_window)
+            .prepare_to_run(vm, realm, refuse_from_inactive_window)
             .map_err(|exception| exception.throw(&CallContext::new(vm, realm)))?;
 
         // 9. Let X be O.
@@ -333,7 +360,7 @@ impl CallbackType {
         // 15. Return: at this point completion will be set to an ECMAScript completion value.
         //     1. Clean up after running a callback with stored settings.
         //     2. Clean up after running script with relevant settings.
-        self.clean_up_after_running(relevant_settings);
+        self.clean_up_after_running(vm, &relevant_settings);
 
         //     3. If completion is a normal completion, return completion.
         //     4. If completion is an abrupt completion and the operation has a return type that is not a promise type, return completion.
@@ -342,9 +369,6 @@ impl CallbackType {
         completion
     }
 }
-
-/// The settings object of the realm of a callback that is running.
-struct RelevantSettings(*mut c_void);
 
 impl CallbackFunction {
     pub(crate) fn as_ptr(&self) -> *mut c_void {
@@ -411,7 +435,7 @@ impl CallbackFunction {
         // 8. Prepare to run a callback with stored settings.
         let relevant_settings = self
             .0
-            .prepare_to_run(realm, true)
+            .prepare_to_run(vm, realm, true)
             .map_err(|exception| exception.throw(&CallContext::new(vm, realm)))?;
 
         // FIXME: 9. Let jsArgs be the result of converting args to a JavaScript arguments list. If this throws an exception, set completion to the completion value representing the thrown exception and jump to the step labeled return.
@@ -427,7 +451,7 @@ impl CallbackFunction {
         // 13. Return: at this point completion will be set to an IDL value or an abrupt completion.
         //     1. Clean up after running a callback with stored settings.
         //     2. Clean up after running script with relevant settings.
-        self.0.clean_up_after_running(relevant_settings);
+        self.0.clean_up_after_running(vm, &relevant_settings);
 
         //     3. If completion is an abrupt completion, throw completion.[[Value]].
         //     4. Return completion.

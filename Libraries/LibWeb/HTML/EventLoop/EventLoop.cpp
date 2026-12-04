@@ -116,7 +116,6 @@ void EventLoop::visit_edges(Visitor& visitor)
     visitor.visit(m_task_queue);
     m_microtask_queue.for_each([&](auto& task) { visitor.visit(task); });
     visitor.visit(m_currently_running_task);
-    visitor.visit(m_backup_incumbent_realm_stack);
     visitor.visit(m_rendering_task_function);
     visitor.visit(m_system_event_loop_timer);
     visitor.visit(m_idle_period_timer);
@@ -2033,53 +2032,6 @@ void EventLoop::ensure_documents_sorted() const
         visit(visit, i);
 
     m_documents = move(sorted);
-}
-
-void EventLoop::push_onto_backup_incumbent_realm_stack(GC::Ref<EnvironmentSettingsObject> environment_settings_object)
-{
-    m_backup_incumbent_realm_stack.append(environment_settings_object);
-}
-
-void EventLoop::pop_backup_incumbent_realm_stack()
-{
-    m_backup_incumbent_realm_stack.take_last();
-}
-
-EnvironmentSettingsObject& EventLoop::top_of_backup_incumbent_realm_stack()
-{
-    return m_backup_incumbent_realm_stack.last();
-}
-
-u32 EventLoop::skip_when_determining_incumbent_counter(JS::ExecutionContext const& execution_context) const
-{
-    for (auto const& counter : m_skip_when_determining_incumbent_counters) {
-        if (counter.execution_context == &execution_context)
-            return counter.count;
-    }
-    return 0;
-}
-
-void EventLoop::increment_skip_when_determining_incumbent_counter(JS::ExecutionContext const& execution_context)
-{
-    for (auto& counter : m_skip_when_determining_incumbent_counters) {
-        if (counter.execution_context == &execution_context) {
-            ++counter.count;
-            return;
-        }
-    }
-    m_skip_when_determining_incumbent_counters.append({ &execution_context, 1 });
-}
-
-void EventLoop::decrement_skip_when_determining_incumbent_counter(JS::ExecutionContext const& execution_context)
-{
-    auto index = m_skip_when_determining_incumbent_counters.find_first_index_if([&](auto const& counter) {
-        return counter.execution_context == &execution_context;
-    });
-    VERIFY(index.has_value());
-    auto& counter = m_skip_when_determining_incumbent_counters[*index];
-    VERIFY(counter.count > 0);
-    if (--counter.count == 0)
-        m_skip_when_determining_incumbent_counters.remove(*index);
 }
 
 void EventLoop::register_environment_settings_object(Badge<EnvironmentSettingsObject>, EnvironmentSettingsObject& environment_settings_object)
