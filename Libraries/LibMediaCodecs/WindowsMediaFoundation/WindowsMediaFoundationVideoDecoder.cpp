@@ -194,7 +194,13 @@ DecoderErrorOr<NonnullOwnPtr<WindowsMediaFoundationVideoDecoder>> WindowsMediaFo
     if (frame_pool_result.is_error())
         return DecoderError::format(DecoderErrorCategory::Memory, "Failed to create a video frame pool: {}", frame_pool_result.release_error());
 
-    auto decoder = DECODER_TRY_ALLOC(adopt_nonnull_own_or_enomem(new (nothrow) WindowsMediaFoundationVideoDecoder(codec_id, codec_initialization_data, move(transform), move(completion_queue), frame_pool_result.release_value())));
+    // The tracker can only start following HDR metadata before it is given the configuration.
+    auto configured_codec = parse_configuration_record(codec_id, codec_initialization_data).value_or(ParsedCodec { codec_id });
+    auto format_tracker = TRY(Codecs::StreamFormatTracker::create(configured_codec, {}));
+    format_tracker->follow_high_dynamic_range_metadata();
+    TRY(format_tracker->apply_configuration(codec_initialization_data));
+
+    auto decoder = DECODER_TRY_ALLOC(adopt_nonnull_own_or_enomem(new (nothrow) WindowsMediaFoundationVideoDecoder(codec_id, move(transform), move(completion_queue), frame_pool_result.release_value(), move(format_tracker))));
     TRY(decoder->apply_codec_configuration(codec_initialization_data));
     // Some decoders refuse every output format until they have seen input, so this is retried when they ask.
     (void)decoder->negotiate_output_format();
@@ -206,12 +212,12 @@ DecoderErrorOr<NonnullOwnPtr<WindowsMediaFoundationVideoDecoder>> WindowsMediaFo
     return decoder;
 }
 
-WindowsMediaFoundationVideoDecoder::WindowsMediaFoundationVideoDecoder(CodecID codec_id, ReadonlyBytes codec_initialization_data, NonnullOwnPtr<Transform> transform, NonnullOwnPtr<CompletionQueue> completion_queue, NonnullRefPtr<VideoFramePool> frame_pool)
+WindowsMediaFoundationVideoDecoder::WindowsMediaFoundationVideoDecoder(CodecID codec_id, NonnullOwnPtr<Transform> transform, NonnullOwnPtr<CompletionQueue> completion_queue, NonnullRefPtr<VideoFramePool> frame_pool, NonnullOwnPtr<Codecs::StreamFormatTracker> format_tracker)
     : m_codec_id(codec_id)
     , m_transform(move(transform))
     , m_completion_queue(move(completion_queue))
     , m_frame_pool(move(frame_pool))
-    , m_high_dynamic_range_metadata_tracker(codec_id, codec_initialization_data)
+    , m_format_tracker(move(format_tracker))
 {
 }
 
@@ -285,7 +291,9 @@ DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::receive_coded_data(Code
         TRY(apply_codec_configuration(*configuration));
 
     auto access_unit = TRY(annex_b_access_unit_for(coded_frame));
-    auto const& high_dynamic_range_metadata = m_high_dynamic_range_metadata_tracker.apply_coded_frame(coded_frame);
+    // A frame whose headers cannot all be read still goes to the transform, with the metadata that could be.
+    (void)m_format_tracker->apply_coded_frame(coded_frame);
+    auto const& high_dynamic_range_metadata = m_format_tracker->high_dynamic_range_metadata_tracker().metadata();
 
     auto sample = TRY(create_input_sample(access_unit, coded_frame.presentation_timestamp(), coded_frame.duration()));
     auto sample_time = sample_time_from_duration(coded_frame.presentation_timestamp());
@@ -560,7 +568,7 @@ void WindowsMediaFoundationVideoDecoder::flush()
 {
     m_transform->transform->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
     m_submitted_frames.clear();
-    m_high_dynamic_range_metadata_tracker.forget_stream();
+    m_format_tracker->high_dynamic_range_metadata_tracker().forget_stream();
     m_draining = false;
     m_drained = false;
     m_next_input_is_discontinuous = true;

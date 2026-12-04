@@ -112,6 +112,8 @@ public:
 
     H265::ParameterSetStore const& parameter_sets() const { return m_parameter_sets; }
     u8 nal_unit_length_size() const { return m_nal_unit_length_size; }
+    // The size within the conformance window of the SPS that the latest slice refers to through its PPS.
+    virtual Optional<Gfx::IntSize> picture_size() const override;
     virtual Optional<FixedArray<u8>> configuration_record() const override { return H265::configuration_record_from_parameter_sets(m_parameter_sets); }
 
     // What the coded slices of the last frame applied say about how it relates to random access.
@@ -131,6 +133,7 @@ private:
     H265::ParameterSetStore m_parameter_sets;
     NALUnitFraming m_nal_unit_framing;
     u8 m_nal_unit_length_size { 4 };
+    Optional<u8> m_slice_picture_parameter_set_id;
     AccessUnit m_access_unit;
 };
 

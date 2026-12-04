@@ -86,6 +86,9 @@ public:
         u8 bit_depth_chroma;
         u32 pic_width_in_luma_samples;
         u32 pic_height_in_luma_samples;
+        // The size within the conformance window, or zero when the window is out of range.
+        u32 width;
+        u32 height;
         CodingIndependentCodePoints cicp;
     };
 
@@ -159,6 +162,8 @@ public:
     static MEDIACODECS_API Optional<VideoParameterSet> parse_video_parameter_set(ReadonlyBytes nal_unit);
     static MEDIACODECS_API Optional<SequenceParameterSet> parse_sequence_parameter_set(ReadonlyBytes nal_unit);
     static MEDIACODECS_API Optional<PictureParameterSet> parse_picture_parameter_set(ReadonlyBytes nal_unit);
+    // The PPS that a base layer coded slice segment refers to, from its slice segment header.
+    static MEDIACODECS_API Optional<u8> picture_parameter_set_id_of_slice(ReadonlyBytes nal_unit);
 
     static MEDIACODECS_API Optional<ParameterSets> parse_parameter_sets_from_configuration_record(ReadonlyBytes configuration_record);
     // A configuration record holding the stored parameter sets, for frames whose NAL units each follow a four-byte
