@@ -1,0 +1,40 @@
+currentScript getter: get currentScript 0
+during a classic script: script#classic
+during an SVG script: script#svg
+during a module script: null
+after the scripts ran: null
+in an iframe: inner, , seen through the parent getter
+inserted: script#added true
+in a shadow tree: null
+in an event handler: null
+wrong this currentScript: TypeError
+wrong this currentScript: TypeError
+wrong this currentScript: TypeError
+another document: null
+supports: supports 1
+  supports("classic"): true
+  supports("module"): true
+  supports("importmap"): true
+  supports("speculationrules"): false
+  supports("Classic"): false
+  supports("MODULE"): false
+  supports(""): false
+  supports("text/javascript"): false
+  supports(" classic"): false
+  supports(null): false
+  supports(undefined): false
+  supports(1): false
+supports(): TypeError
+supports(symbol): TypeError
+supports with another this: true true
+track getters: get readyState 0 get track 0
+track: readyState 0 true same true kind subtitles mode disabled
+after setting attributes: captions label
+iframe track: true through this realm's getter true 0
+after loading: readyState 2 cues 1 in the list true
+after failing: readyState 3
+wrong this readyState: TypeError
+wrong this track: TypeError
+wrong this readyState: TypeError
+wrong this track: TypeError
+track object kept: kept
