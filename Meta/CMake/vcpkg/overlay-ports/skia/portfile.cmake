@@ -24,6 +24,7 @@ vcpkg_from_github(
         014-fix-direct3d.patch
 
         015-dont-merge-dmsaa-and-texture-barrier-ops-tasks.patch
+        016-direct3d-plane-slice.patch
 )
 
 # De-vendor

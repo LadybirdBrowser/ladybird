@@ -1,0 +1,119 @@
+diff --git a/include/gpu/ganesh/d3d/GrD3DTypes.h b/include/gpu/ganesh/d3d/GrD3DTypes.h
+index 2759109..cc7ed4c 100644
+--- a/include/gpu/ganesh/d3d/GrD3DTypes.h
++++ b/include/gpu/ganesh/d3d/GrD3DTypes.h
+@@ -185,6 +185,8 @@ struct GrD3DTextureResourceInfo {
+     uint32_t                 fLevelCount           = 0;
+     unsigned int             fSampleQualityPattern = DXGI_STANDARD_MULTISAMPLE_QUALITY_PATTERN;
+     skgpu::Protected         fProtected            = skgpu::Protected::kNo;
++    // Ladybird: The plane of a planar resource, such as NV12, that is sampled through fFormat.
++    uint32_t                 fPlaneSlice           = 0;
+ 
+     GrD3DTextureResourceInfo() = default;
+ 
+@@ -214,14 +216,16 @@ struct GrD3DTextureResourceInfo {
+             , fSampleCount(info.fSampleCount)
+             , fLevelCount(info.fLevelCount)
+             , fSampleQualityPattern(info.fSampleQualityPattern)
+-            , fProtected(info.fProtected) {}
++            , fProtected(info.fProtected)
++            , fPlaneSlice(info.fPlaneSlice) {}
+ 
+ #if 1
+     bool operator==(const GrD3DTextureResourceInfo& that) const {
+         return fResource == that.fResource && fResourceState == that.fResourceState &&
+                fFormat == that.fFormat && fSampleCount == that.fSampleCount &&
+                fLevelCount == that.fLevelCount &&
+-               fSampleQualityPattern == that.fSampleQualityPattern && fProtected == that.fProtected;
++               fSampleQualityPattern == that.fSampleQualityPattern && fProtected == that.fProtected &&
++               fPlaneSlice == that.fPlaneSlice;
+     }
+ #endif
+ };
+diff --git a/src/gpu/ganesh/d3d/GrD3DCpuDescriptorManager.cpp b/src/gpu/ganesh/d3d/GrD3DCpuDescriptorManager.cpp
+index 8a6978b..028e3e7 100644
+--- a/src/gpu/ganesh/d3d/GrD3DCpuDescriptorManager.cpp
++++ b/src/gpu/ganesh/d3d/GrD3DCpuDescriptorManager.cpp
+@@ -52,16 +52,17 @@ GrD3DDescriptorHeap::CPUHandle GrD3DCpuDescriptorManager::createConstantBufferVi
+ 
+ GrD3DDescriptorHeap::CPUHandle GrD3DCpuDescriptorManager::createShaderResourceView(
+         GrD3DGpu* gpu, ID3D12Resource* resource,
+-        unsigned int mostDetailedMip, unsigned int mipLevels) {
++        unsigned int mostDetailedMip, unsigned int mipLevels,
++        DXGI_FORMAT viewFormat, unsigned int planeSlice) {
+     const GrD3DDescriptorHeap::CPUHandle& descriptor =
+             fShaderViewDescriptorPool.allocateHandle(gpu);
+-    // TODO: for 4:2:0 YUV formats we'll need to map two different views, one for Y and one for UV.
+-    // For now map the entire resource.
++    // Ladybird: A wrapped texture is viewed through the format and plane slice that its info names.
+     D3D12_SHADER_RESOURCE_VIEW_DESC desc = {};
+-    desc.Format = resource->GetDesc().Format;
++    desc.Format = viewFormat != DXGI_FORMAT_UNKNOWN ? viewFormat : resource->GetDesc().Format;
+     desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+     desc.Texture2D.MostDetailedMip = mostDetailedMip;
+     desc.Texture2D.MipLevels = mipLevels;
++    desc.Texture2D.PlaneSlice = planeSlice;
+     desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+     gpu->device()->CreateShaderResourceView(resource, &desc, descriptor.fHandle);
+     return descriptor;
+diff --git a/src/gpu/ganesh/d3d/GrD3DCpuDescriptorManager.h b/src/gpu/ganesh/d3d/GrD3DCpuDescriptorManager.h
+index 4a8bcbc..7b3ea82 100644
+--- a/src/gpu/ganesh/d3d/GrD3DCpuDescriptorManager.h
++++ b/src/gpu/ganesh/d3d/GrD3DCpuDescriptorManager.h
+@@ -32,7 +32,9 @@ public:
+     GrD3DDescriptorHeap::CPUHandle createShaderResourceView(GrD3DGpu*,
+                                                             ID3D12Resource* resource,
+                                                             unsigned int mostDetailedMip,
+-                                                            unsigned int mipLevels);
++                                                            unsigned int mipLevels,
++                                                            DXGI_FORMAT viewFormat,
++                                                            unsigned int planeSlice);
+     GrD3DDescriptorHeap::CPUHandle createUnorderedAccessView(GrD3DGpu*,
+                                                              ID3D12Resource* resource,
+                                                              unsigned int mipSlice);
+diff --git a/src/gpu/ganesh/d3d/GrD3DResourceProvider.cpp b/src/gpu/ganesh/d3d/GrD3DResourceProvider.cpp
+index b9412a4..045e582 100644
+--- a/src/gpu/ganesh/d3d/GrD3DResourceProvider.cpp
++++ b/src/gpu/ganesh/d3d/GrD3DResourceProvider.cpp
+@@ -106,8 +106,10 @@ GrD3DDescriptorHeap::CPUHandle GrD3DResourceProvider::createConstantBufferView(
+ }
+ 
+ GrD3DDescriptorHeap::CPUHandle GrD3DResourceProvider::createShaderResourceView(
+-        ID3D12Resource* resource, unsigned int highestMip, unsigned int mipLevels) {
+-    return fCpuDescriptorManager.createShaderResourceView(fGpu, resource, highestMip, mipLevels);
++        ID3D12Resource* resource, unsigned int highestMip, unsigned int mipLevels,
++        DXGI_FORMAT viewFormat, unsigned int planeSlice) {
++    return fCpuDescriptorManager.createShaderResourceView(fGpu, resource, highestMip, mipLevels,
++                                                          viewFormat, planeSlice);
+ }
+ 
+ GrD3DDescriptorHeap::CPUHandle GrD3DResourceProvider::createUnorderedAccessView(
+diff --git a/src/gpu/ganesh/d3d/GrD3DResourceProvider.h b/src/gpu/ganesh/d3d/GrD3DResourceProvider.h
+index 5184977..2f78ec8 100644
+--- a/src/gpu/ganesh/d3d/GrD3DResourceProvider.h
++++ b/src/gpu/ganesh/d3d/GrD3DResourceProvider.h
+@@ -58,7 +58,9 @@ public:
+                                                             size_t size);
+     GrD3DDescriptorHeap::CPUHandle createShaderResourceView(ID3D12Resource* resource,
+                                                             unsigned int mostDetailedMip = 0,
+-                                                            unsigned int mipLevels = -1);
++                                                            unsigned int mipLevels = -1,
++                                                            DXGI_FORMAT viewFormat = DXGI_FORMAT_UNKNOWN,
++                                                            unsigned int planeSlice = 0);
+     GrD3DDescriptorHeap::CPUHandle createUnorderedAccessView(ID3D12Resource* resource,
+                                                              unsigned int mipSlice);
+     void recycleShaderView(const GrD3DDescriptorHeap::CPUHandle&);
+diff --git a/src/gpu/ganesh/d3d/GrD3DTexture.cpp b/src/gpu/ganesh/d3d/GrD3DTexture.cpp
+index 5dba7aa..0a5fc1e 100644
+--- a/src/gpu/ganesh/d3d/GrD3DTexture.cpp
++++ b/src/gpu/ganesh/d3d/GrD3DTexture.cpp
+@@ -108,7 +108,8 @@ sk_sp<GrD3DTexture> GrD3DTexture::MakeWrappedTexture(GrD3DGpu* gpu,
+                                                        : GrMipmapStatus::kNotAllocated;
+ 
+     GrD3DDescriptorHeap::CPUHandle shaderResourceView =
+-            gpu->resourceProvider().createShaderResourceView(info.fResource.get());
++            gpu->resourceProvider().createShaderResourceView(info.fResource.get(), 0, -1,
++                                                             info.fFormat, info.fPlaneSlice);
+ 
+     return sk_sp<GrD3DTexture>(new GrD3DTexture(gpu, dimensions, info, std::move(state),
+                                                 shaderResourceView, mipmapStatus, cacheable,
