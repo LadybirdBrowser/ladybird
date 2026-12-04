@@ -1,0 +1,99 @@
+HTMLLinkElement.relList: enumerable true, configurable true, getter get relList/0, setter set relList/1
+  before first get: one two (2)
+  same object: true
+  after setAttribute: three
+  after namespaced setAttribute: three
+  PutForwards: four  five four (2)
+  toggle: four five six
+  after removeAttribute: "" (0)
+  supports: true, true, false
+  clone: true cloned
+  adopted: true cloned
+  wrong this: TypeError true
+  wrong this: TypeError true
+  setter on wrong this: TypeError
+HTMLLinkElement.sizes: enumerable true, configurable true, getter get sizes/0, setter set sizes/1
+  before first get: one two (2)
+  same object: true
+  after setAttribute: three
+  after namespaced setAttribute: three
+  PutForwards: four  five four (2)
+  toggle: four five six
+  after removeAttribute: "" (0)
+  supports: TypeError
+  clone: true cloned
+  adopted: true cloned
+  wrong this: TypeError true
+  wrong this: TypeError true
+  setter on wrong this: TypeError
+HTMLLinkElement.blocking: enumerable true, configurable true, getter get blocking/0, setter set blocking/1
+  before first get: one two (2)
+  same object: true
+  after setAttribute: three
+  after namespaced setAttribute: three
+  PutForwards: four  five four (2)
+  toggle: four five six
+  after removeAttribute: "" (0)
+  supports: true, true, false
+  clone: true cloned
+  adopted: true cloned
+  wrong this: TypeError true
+  wrong this: TypeError true
+  setter on wrong this: TypeError
+HTMLScriptElement.blocking: enumerable true, configurable true, getter get blocking/0, setter set blocking/1
+  before first get: one two (2)
+  same object: true
+  after setAttribute: three
+  after namespaced setAttribute: three
+  PutForwards: four  five four (2)
+  toggle: four five six
+  after removeAttribute: "" (0)
+  supports: true, true, false
+  clone: true cloned
+  adopted: true cloned
+  wrong this: TypeError true
+  wrong this: TypeError true
+  setter on wrong this: TypeError
+HTMLStyleElement.blocking: enumerable true, configurable true, getter get blocking/0, setter set blocking/1
+  before first get: one two (2)
+  same object: true
+  after setAttribute: three
+  after namespaced setAttribute: three
+  PutForwards: four  five four (2)
+  toggle: four five six
+  after removeAttribute: "" (0)
+  supports: true, true, false
+  clone: true cloned
+  adopted: true cloned
+  wrong this: TypeError true
+  wrong this: TypeError true
+  setter on wrong this: TypeError
+HTMLIFrameElement.sandbox: enumerable true, configurable true, getter get sandbox/0, setter set sandbox/1
+  before first get: one two (2)
+  same object: true
+  after setAttribute: three
+  after namespaced setAttribute: three
+  PutForwards: four  five four (2)
+  toggle: four five six
+  after removeAttribute: "" (0)
+  supports: true, true, false
+  clone: true cloned
+  adopted: true cloned
+  wrong this: TypeError true
+  wrong this: TypeError true
+  setter on wrong this: TypeError
+SVGAElement.relList: enumerable true, configurable true, getter get relList/0, setter set relList/1
+  before first get: one two (2)
+  same object: true
+  after setAttribute: three
+  after namespaced setAttribute: three
+  PutForwards: four  five four (2)
+  toggle: four five six
+  after removeAttribute: "" (0)
+  supports: no exception
+  clone: true cloned
+  adopted: true cloned
+  wrong this: TypeError true
+  wrong this: TypeError true
+  setter on wrong this: TypeError
+distinct lists: true
