@@ -32,18 +32,11 @@ public:
     int detail() const { return m_detail; }
     virtual u32 which() const { return 0; }
 
-    void init_ui_event(Utf16FlyString const& type, bool bubbles, bool cancelable, GC::Ptr<HTML::WindowProxy> view, int detail)
+    // NB: The steps of initUIEvent() after the dispatch flag check, which the Rust bindings of UIEvent call, see
+    //     Bindings/Rust/src/ui_events/ui_event.rs.
+    void initialize_ui_event(Utf16FlyString const& type, bool bubbles, bool cancelable, GC::Ptr<HTML::WindowProxy> view, int detail)
     {
-        // Initializes attributes of an UIEvent object. This method has the same behavior as initEvent().
-
-        // 1. If this’s dispatch flag is set, then return.
-        if (dispatched())
-            return;
-
-        // 2. Initialize this with type, bubbles, and cancelable.
         initialize_event(type, bubbles, cancelable);
-
-        // Implementation Defined: Initialise other values.
         m_view = view;
         m_detail = detail;
     }

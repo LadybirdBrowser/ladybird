@@ -5,6 +5,7 @@
  */
 
 #include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/UIEvents/UIEvent.h>
 
@@ -37,6 +38,8 @@ UIEvent::UIEvent(Utf16FlyString const& event_name, UIEventInit const& event_init
     , m_view(event_init.view)
     , m_detail(event_init.detail)
 {
+    // NB: The Rust bindings of UIEvent read the detail at this offset into the cell.
+    static_assert(offsetof(UIEvent, m_detail) == DOM::RustFFI::UI_EVENT_DETAIL_OFFSET);
 }
 
 UIEvent::~UIEvent() = default;
@@ -45,6 +48,23 @@ void UIEvent::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_view);
+}
+
+extern "C" {
+
+// Called by Bindings/Rust/src/ui_events/ui_event.rs.
+WEB_API u32 web_ui_events_ui_event_which(UIEvent*);
+WEB_API void web_ui_events_ui_event_init(UIEvent*, FlatPtr type, bool bubbles, bool cancelable, JSObject* view, i32 detail);
+
+u32 web_ui_events_ui_event_which(UIEvent* event)
+{
+    return event->which();
+}
+
+void web_ui_events_ui_event_init(UIEvent* event, FlatPtr type, bool bubbles, bool cancelable, JSObject* view, i32 detail)
+{
+    event->initialize_ui_event(Utf16FlyString { Utf16String::from_raw(type) }, bubbles, cancelable, view ? HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(view)) : nullptr, detail);
+}
 }
 
 }

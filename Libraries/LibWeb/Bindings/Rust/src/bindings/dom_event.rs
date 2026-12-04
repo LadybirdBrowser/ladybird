@@ -16,6 +16,7 @@ use libjs_rust::api::{
 
 use libweb_rust::dom::bindings::EventCell;
 
+use crate::bindings::conversions::CppInterface;
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
 
 unsafe extern "C" {
@@ -32,6 +33,12 @@ unsafe extern "C" {
 pub(crate) struct DomEvent(NonNull<c_void>);
 
 impl DomEvent {
+    /// The event that the wrapper of an event wraps, if it is one.
+    #[inline(always)]
+    pub(crate) fn of_wrapper(wrapper: &CppInterface) -> Option<Self> {
+        wrappable_of(&wrapper.wrapper()).map(Self)
+    }
+
     /// The start of the event's cell, as LibWeb's C++ exports take it.
     #[inline(always)]
     pub(crate) fn as_ptr(&self) -> *mut c_void {

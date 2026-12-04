@@ -28,6 +28,9 @@ pub const EVENT_CORE_OFFSET: usize = 32;
 /// Where DOM::Event keeps the GC::Member that names its target, in bytes from the start of the event's cell.
 pub const EVENT_TARGET_MEMBER_OFFSET: usize = EVENT_CORE_OFFSET + offset_of!(EventCore, target);
 
+/// Where UIEvents::UIEvent keeps its detail, in bytes from the start of the event's cell, which UIEvent.cpp asserts.
+pub const UI_EVENT_DETAIL_OFFSET: usize = 128;
+
 /// The values of the eventPhase attribute, which C++ names DOM::Event::Phase.
 /// https://dom.spec.whatwg.org/#dom-event-eventphase
 pub const EVENT_PHASE_NONE: u8 = 0;
@@ -423,6 +426,11 @@ impl EventCore {
     #[inline(always)]
     pub(super) fn is_trusted(&self) -> bool {
         self.is_trusted.get()
+    }
+
+    #[inline(always)]
+    pub(super) fn dispatch(&self) -> bool {
+        self.dispatch.get()
     }
 
     #[inline(always)]
