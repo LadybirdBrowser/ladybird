@@ -38,7 +38,7 @@ ErrorOr<NonnullOwnPtr<SharedFontProvider>> SharedFontProvider::create_from_catal
         return create_empty(generation, move(callbacks));
     }
 
-    auto mapping = Core::MappedFile::map_from_handle_range(file.take_handle(), "font catalog"sv, 0, static_cast<size_t>(size));
+    auto mapping = Core::MappedFile::map_from_shared_memory(file.take_handle(), "font catalog"sv, static_cast<size_t>(size));
     if (mapping.is_error()) {
         dbgln("SharedFontProvider: Unable to map font catalog: {}. Using an empty catalog.", mapping.error());
         return create_empty(generation, move(callbacks));
@@ -59,7 +59,7 @@ ErrorOr<NonnullOwnPtr<SharedFontProvider>> SharedFontProvider::create_empty(u64 
     auto buffer = TRY(Core::AnonymousBuffer::create_with_size(serialized.size()));
     serialized.bytes().copy_to({ buffer.data<u8>(), buffer.size() });
     auto file = IPC::File::adopt_handle(TRY(buffer.handle().duplicate()));
-    auto mapping = TRY(Core::MappedFile::map_from_handle_range(file.take_handle(), "empty font catalog"sv, 0, serialized.size()));
+    auto mapping = TRY(Core::MappedFile::map_from_shared_memory(file.take_handle(), "empty font catalog"sv, serialized.size()));
     return create(move(mapping), generation, move(callbacks));
 }
 

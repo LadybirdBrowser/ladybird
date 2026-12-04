@@ -36,6 +36,11 @@ ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_handle_range(Handle hand
     return map_from_fd_range_and_close(handle.release(), path, offset, size, mode);
 }
 
+ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_shared_memory(Handle handle, StringView path, size_t size, Mode mode)
+{
+    return map_from_handle_range(move(handle), path, 0, size, mode);
+}
+
 ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_fd_and_close(int fd, [[maybe_unused]] StringView path, Mode mode)
 {
     ArmedScopeGuard fd_close_guard = [fd] {

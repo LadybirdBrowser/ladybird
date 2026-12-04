@@ -119,8 +119,7 @@ TEST_CASE(map_from_anon_fd_as_read_only)
     auto const payload = "mapped read-only"sv;
     memcpy(original.data<void>(), payload.characters_without_null_termination(), payload.length());
 
-    auto fd = MUST(Core::System::dup(original.fd()));
-    auto mapping = MUST(Core::MappedFile::map_from_fd_range_and_close(fd, "anonymous buffer"sv, 0, original.size()));
+    auto mapping = MUST(Core::MappedFile::map_from_shared_memory(MUST(original.handle().duplicate()), "anonymous buffer"sv, original.size()));
 
     EXPECT_EQ(mapping->bytes().slice(0, payload.length()), payload.bytes());
 }

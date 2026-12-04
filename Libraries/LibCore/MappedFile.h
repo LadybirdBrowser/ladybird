@@ -28,6 +28,7 @@ public:
     static ErrorOr<NonnullOwnPtr<MappedFile>> map_from_fd_range_and_close(int fd, StringView path, off_t offset, size_t size, Mode mode = Mode::ReadOnly);
     static ErrorOr<NonnullOwnPtr<MappedFile>> map_from_handle(Handle, StringView path, Mode mode = Mode::ReadOnly);
     static ErrorOr<NonnullOwnPtr<MappedFile>> map_from_handle_range(Handle, StringView path, off_t offset, size_t size, Mode mode = Mode::ReadOnly);
+    static ErrorOr<NonnullOwnPtr<MappedFile>> map_from_shared_memory(Handle, StringView path, size_t size, Mode mode = Mode::ReadOnly);
     virtual ~MappedFile();
 
     // Non-stream APIs for using MappedFile as a simple POSIX API wrapper.
