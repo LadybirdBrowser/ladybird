@@ -32,9 +32,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/ipc.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/sem.h>
+#include <sys/shm.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -691,6 +694,98 @@ TEST_CASE(common_runtime_refuses_memory_locking_without_crashing)
     EXPECT(WIFEXITED(status));
     if (WIFEXITED(status))
         EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
+static constexpr key_t intel_media_driver_key = 'D' << 24 | 'V' << 8 | 'X';
+
+TEST_CASE(intel_media_driver_policy_looks_up_only_the_drivers_key)
+{
+    auto status = run_with_policy(
+        [](auto& policy) { policy.allow_intel_media_driver_ipc(); },
+        [] {
+            VERIFY(semget(intel_media_driver_key, 1, 0) >= 0 || errno == ENOENT);
+            VERIFY(shmget(intel_media_driver_key, 0, 0) >= 0 || errno == ENOENT);
+        });
+    EXPECT(WIFEXITED(status));
+    if (WIFEXITED(status))
+        EXPECT_EQ(WEXITSTATUS(status), 0);
+
+    status = run_with_policy(
+        [](auto& policy) { policy.allow_intel_media_driver_ipc(); },
+        [] { (void)semget(intel_media_driver_key + 1, 1, 0); });
+    EXPECT(WIFSIGNALED(status));
+    if (WIFSIGNALED(status))
+        EXPECT_EQ(WTERMSIG(status), SIGSYS);
+
+    status = run_with_policy(
+        [](auto& policy) { policy.allow_intel_media_driver_ipc(); },
+        [] { (void)shmget(intel_media_driver_key + 1, 0, 0); });
+    EXPECT(WIFSIGNALED(status));
+    if (WIFSIGNALED(status))
+        EXPECT_EQ(WTERMSIG(status), SIGSYS);
+}
+
+TEST_CASE(intel_media_driver_policy_allows_what_the_driver_does_with_its_semaphore_and_segment)
+{
+    // The policy lets only the driver's key be looked up, so the semaphore and segment are made beforehand.
+    auto semaphore = semget(IPC_PRIVATE, 1, 0600);
+    VERIFY(semaphore >= 0);
+    auto segment = shmget(IPC_PRIVATE, 4096, 0600);
+    VERIFY(segment >= 0);
+
+    auto status = run_with_policy(
+        [](auto& policy) { policy.allow_intel_media_driver_ipc(); },
+        [semaphore, segment] {
+            VERIFY(semctl(semaphore, 0, SETVAL, 0) == 0);
+            semid_ds semaphore_status {};
+            VERIFY(semctl(semaphore, 0, IPC_STAT, &semaphore_status) == 0);
+
+            sembuf lock[2] {};
+            lock[1].sem_op = 1;
+            lock[1].sem_flg = SEM_UNDO;
+            VERIFY(syscall(__NR_semop, semaphore, lock, 2) == 0);
+
+            auto* memory = shmat(segment, nullptr, 0);
+            VERIFY(memory != reinterpret_cast<void*>(-1));
+            shmid_ds segment_status {};
+            VERIFY(shmctl(segment, IPC_STAT, &segment_status) == 0);
+            VERIFY(segment_status.shm_nattch == 1);
+            VERIFY(shmdt(memory) == 0);
+            VERIFY(shmctl(segment, IPC_RMID, nullptr) == 0);
+
+            sembuf unlock {};
+            unlock.sem_op = -1;
+            unlock.sem_flg = SEM_UNDO;
+            VERIFY(syscall(__NR_semtimedop, semaphore, &unlock, 1, nullptr) == 0);
+            VERIFY(semctl(semaphore, 0, GETZCNT) == 0);
+            VERIFY(semctl(semaphore, 0, IPC_RMID) == 0);
+        });
+
+    (void)shmctl(segment, IPC_RMID, nullptr);
+    (void)semctl(semaphore, 0, IPC_RMID);
+    EXPECT(WIFEXITED(status));
+    if (WIFEXITED(status))
+        EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
+TEST_CASE(intel_media_driver_policy_refuses_other_semaphore_and_shared_memory_commands)
+{
+    for (auto command : { IPC_SET, IPC_INFO, SEM_STAT, GETALL }) {
+        auto status = run_with_policy(
+            [](auto& policy) { policy.allow_intel_media_driver_ipc(); },
+            [command] { (void)syscall(__NR_semctl, -1, 0, command, 0); });
+        EXPECT(WIFSIGNALED(status));
+        if (WIFSIGNALED(status))
+            EXPECT_EQ(WTERMSIG(status), SIGSYS);
+    }
+    for (auto command : { IPC_SET, IPC_INFO, SHM_STAT, SHM_LOCK }) {
+        auto status = run_with_policy(
+            [](auto& policy) { policy.allow_intel_media_driver_ipc(); },
+            [command] { (void)syscall(__NR_shmctl, -1, command, 0); });
+        EXPECT(WIFSIGNALED(status));
+        if (WIFSIGNALED(status))
+            EXPECT_EQ(WTERMSIG(status), SIGSYS);
+    }
 }
 
 TEST_CASE(readonly_open_policy_accepts_the_flags_opendir_and_libpulse_use)
