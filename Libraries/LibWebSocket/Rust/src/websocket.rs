@@ -118,10 +118,15 @@ struct MessageBytes {
     end: u64,
 }
 
+const MASKING_KEY_POOL_SIZE: usize = 1024;
+
 pub struct WebSocket {
     state: InternalState,
     connection: ConnectionInfo,
     random_source: RandomSource,
+    /// Random bytes that masking keys are taken from, and how many of them were taken.
+    masking_key_pool: [u8; MASKING_KEY_POOL_SIZE],
+    masking_key_pool_offset: usize,
 
     websocket_key: String,
     subprotocol_in_use: Vec<u8>,
@@ -160,6 +165,8 @@ impl WebSocket {
             state: InternalState::EstablishingProtocolConnection,
             connection,
             random_source,
+            masking_key_pool: [0; MASKING_KEY_POOL_SIZE],
+            masking_key_pool_offset: MASKING_KEY_POOL_SIZE,
             websocket_key: String::new(),
             subprotocol_in_use: Vec::new(),
             has_received_close_frame: false,
@@ -221,7 +228,7 @@ impl WebSocket {
         let key = self.opening_handshake_key().to_owned();
         let request = handshake::build_request(&self.connection, &key);
         self.set_state(InternalState::WaitingForServerHandshake);
-        self.send_bytes(&request, 0);
+        self.send_bytes(request, 0);
     }
 
     /// The value of the `Sec-WebSocket-Key` header of the opening handshake, which is for a transport that sends the
@@ -648,22 +655,34 @@ impl WebSocket {
         // Section 10.3:
         // > Clients MUST choose a new masking key for each frame, using an algorithm
         // > that cannot be predicted by end applications that provide data
+        // OPTIMIZATION: The keys are taken from random bytes that are asked for many at a time, as asking for the 4
+        //               bytes of one key costs about as much as asking for all of them.
+        if self.masking_key_pool_offset == MASKING_KEY_POOL_SIZE {
+            (self.random_source)(&mut self.masking_key_pool);
+            self.masking_key_pool_offset = 0;
+        }
         let mut masking_key = [0; 4];
-        (self.random_source)(&mut masking_key);
+        masking_key.copy_from_slice(&self.masking_key_pool[self.masking_key_pool_offset..][..4]);
+        self.masking_key_pool_offset += 4;
         frame.extend_from_slice(&masking_key);
         // Mask the payload
-        frame.extend(
-            payload
-                .iter()
-                .zip(masking_key.iter().cycle())
-                .map(|(byte, key_byte)| byte ^ key_byte),
-        );
+        // OPTIMIZATION: The payload is copied in one go and then masked 8 bytes at a time.
+        let payload_start = frame.len();
+        frame.extend_from_slice(payload);
+        let wide_key = u64::from_ne_bytes([masking_key, masking_key].concat().try_into().unwrap());
+        let (chunks, remainder) = frame[payload_start..].as_chunks_mut::<8>();
+        for chunk in chunks {
+            *chunk = (u64::from_ne_bytes(*chunk) ^ wide_key).to_ne_bytes();
+        }
+        for (byte, key_byte) in remainder.iter_mut().zip(masking_key.iter().cycle()) {
+            *byte ^= key_byte;
+        }
 
         let is_message_frame = matches!(op_code, OpCode::Text | OpCode::Binary | OpCode::Continuation);
-        self.send_bytes(&frame, if is_message_frame { payload.len() as u64 } else { 0 });
+        self.send_bytes(frame, if is_message_frame { payload.len() as u64 } else { 0 });
     }
 
-    fn send_bytes(&mut self, bytes: &[u8], message_byte_count: u64) {
+    fn send_bytes(&mut self, bytes: Vec<u8>, message_byte_count: u64) {
         // A frame's message bytes come last.
         let end = self.bytes_passed_to_connection + bytes.len() as u64;
         if message_byte_count > 0 {
@@ -673,7 +692,12 @@ impl WebSocket {
             });
         }
         self.bytes_passed_to_connection = end;
-        self.outgoing_bytes.extend_from_slice(bytes);
+        // OPTIMIZATION: Bytes that have nothing waiting ahead of them are passed on as they are.
+        if self.outgoing_bytes.is_empty() {
+            self.outgoing_bytes = bytes;
+        } else {
+            self.outgoing_bytes.extend_from_slice(&bytes);
+        }
     }
 
     /// The connection is over, with or without the server having sent a Close frame.

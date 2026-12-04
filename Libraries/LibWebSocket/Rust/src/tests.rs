@@ -477,3 +477,21 @@ fn invalid_opening_handshake_response_fails_connection() {
         assert!(result.closed);
     }
 }
+
+#[test]
+fn sent_payloads_of_every_length_are_masked_with_the_whole_key() {
+    for length in 0..40 {
+        let payload: Vec<u8> = (0..length).collect();
+        let mut websocket = open_websocket();
+        websocket.take_outgoing_bytes();
+        websocket.send(&Message::new(payload.clone(), false));
+        let frame = websocket.take_outgoing_bytes();
+        let (key, masked) = frame[2..].split_at(4);
+        let unmasked: Vec<u8> = masked
+            .iter()
+            .zip(key.iter().cycle())
+            .map(|(byte, key)| byte ^ key)
+            .collect();
+        assert_eq!(unmasked, payload);
+    }
+}

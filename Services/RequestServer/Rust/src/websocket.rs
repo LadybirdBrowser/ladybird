@@ -512,7 +512,15 @@ impl WebSocket {
         loop {
             let outgoing_bytes = self.protocol.borrow_mut().take_outgoing_bytes();
             if !outgoing_bytes.is_empty() {
-                self.pending_write.borrow_mut().extend_from_slice(&outgoing_bytes);
+                {
+                    // OPTIMIZATION: Bytes that have nothing waiting ahead of them are passed on as they are.
+                    let mut pending_write = self.pending_write.borrow_mut();
+                    if pending_write.is_empty() {
+                        *pending_write = outgoing_bytes;
+                    } else {
+                        pending_write.extend_from_slice(&outgoing_bytes);
+                    }
+                }
                 if !self.flush_pending_write() {
                     self.pending_write.borrow_mut().clear();
                     self.protocol.borrow_mut().transport_failed();
