@@ -26,6 +26,7 @@ public:
     virtual void did_create_event_loop(Core::EventLoop&) = 0;
 
     virtual void create_platform_actions() = 0;
+    virtual OwnPtr<WebView::DefaultBrowser> create_default_browser() = 0;
     virtual Optional<String> ui_font_family() const = 0;
     virtual Web::CSS::PreferredColorScheme interface_color_scheme() const = 0;
     virtual Optional<String> system_font_family() const = 0;

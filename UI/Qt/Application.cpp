@@ -103,6 +103,10 @@
 #    include <UI/Qt/X11Window.h>
 #endif
 
+#if defined(AK_OS_WINDOWS)
+#    include <UI/Qt/DefaultBrowserWindows.h>
+#endif
+
 #if !defined(AK_OS_WINDOWS)
 #    include <sys/wait.h>
 #    include <unistd.h>
@@ -491,6 +495,14 @@ public:
 
 Application* Application::s_the = nullptr;
 
+#ifndef LADYBIRD_HUB_IN_OWN_PROCESS
+static void refresh_default_browser_when_activated(Qt::ApplicationState state)
+{
+    if (state == Qt::ApplicationActive)
+        Application::hub().default_browser().refresh();
+}
+#endif
+
 ErrorOr<NonnullOwnPtr<Application>> Application::create(Main::Arguments const& arguments)
 {
     auto application = adopt_own(*new Application);
@@ -531,6 +543,7 @@ ErrorOr<NonnullOwnPtr<Application>> Application::create(Main::Arguments const& a
     QObject::connect(&SystemAppearance::the(), &SystemAppearance::contrast_changed, [] {
         hub().platform_contrast_preference_changed();
     });
+    QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, refresh_default_browser_when_activated);
 #endif
     return application;
 }
@@ -1191,6 +1204,15 @@ void Application::initialize_platform_actions(PageOptions const& options)
         qapplication.create_dock_menu();
 #endif
     }
+}
+
+OwnPtr<WebView::DefaultBrowser> Application::create_default_browser()
+{
+#if defined(AK_OS_WINDOWS)
+    return make<DefaultBrowserWindows>();
+#else
+    return {};
+#endif
 }
 
 void Application::will_create_event_loop(Main::Arguments& arguments)

@@ -407,6 +407,10 @@ NonnullOwnPtr<WebView::DefaultBrowser> Application::create_default_browser()
 {
     if (ui_info())
         return make<DefaultBrowserInUI>();
+    if (m_host) {
+        if (auto default_browser = m_host->create_default_browser())
+            return default_browser.release_nonnull();
+    }
     return WebView::Application::create_default_browser();
 }
 
