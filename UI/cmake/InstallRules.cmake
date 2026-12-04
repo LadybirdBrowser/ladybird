@@ -248,7 +248,31 @@ if (MSVC)
     include(InstallRequiredSystemLibraries)
 endif()
 
-if (LADYBIRD_GENERATE_SYMBOL_FILES)
+if (LADYBIRD_GENERATE_SYMBOL_FILES AND WIN32)
+    set(symbol_files_runtime_dir "${CMAKE_BINARY_DIR}/symbol-files-runtime")
+    set(pdb_directory_arguments "--pdb-directory \"${CMAKE_RUNTIME_OUTPUT_DIRECTORY}\"")
+    if (NOT "${VCPKG_INSTALLED_DIR}" STREQUAL "")
+        string(APPEND pdb_directory_arguments " --pdb-directory \"${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}\"")
+    endif()
+
+    install(CODE "
+    file(REMOVE_RECURSE \"${symbol_files_runtime_dir}\")
+    execute_process(
+      COMMAND \"${CMAKE_COMMAND}\" -E env --unset=DESTDIR
+        \"${CMAKE_COMMAND}\" --install \"${CMAKE_BINARY_DIR}\" --config \"\${CMAKE_INSTALL_CONFIG_NAME}\"
+        --component ladybird_Runtime --prefix \"${symbol_files_runtime_dir}\"
+      OUTPUT_QUIET
+      COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(
+      COMMAND \"${Python3_EXECUTABLE}\" \"${LADYBIRD_SOURCE_DIR}/Meta/write-windows-symbol-files.py\"
+        --output \"\${CMAKE_INSTALL_PREFIX}/symbols\" ${pdb_directory_arguments} \"${symbol_files_runtime_dir}\"
+      COMMAND_ERROR_IS_FATAL ANY)
+    file(REMOVE_RECURSE \"${symbol_files_runtime_dir}\")
+  "
+        COMPONENT ladybird_Symbols
+        EXCLUDE_FROM_ALL
+    )
+elseif (LADYBIRD_GENERATE_SYMBOL_FILES)
     set(symbol_files_dir "${CMAKE_BINARY_DIR}/symbols")
     set(symbol_files)
     foreach (target IN LISTS ladybird_applications)
