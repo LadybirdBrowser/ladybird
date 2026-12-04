@@ -74,6 +74,7 @@ public:
     // Reads the format of the last frame in a coded frame that describes one. A coded frame may pack several VP9
     // frames behind a superframe index, and only key and intra-only frames carry a full description.
     static MEDIACODECS_API Optional<FrameHeader> parse_frame_header(ReadonlyBytes coded_frame);
+    static MEDIACODECS_API bool starts_with_keyframe(ReadonlyBytes coded_frame);
 };
 
 }

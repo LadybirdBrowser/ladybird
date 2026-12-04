@@ -1,4 +1,5 @@
 set(SOURCES
+    AlphaVideoDecoders.cpp
     AudioDecoderRegistry.cpp
     CodecParameters.cpp
     Codecs/AAC.cpp
@@ -28,6 +29,7 @@ set(SOURCES
     NonReferenceFrameDetector.cpp
     PairedVideoDecoders.cpp
     RawYUVVideoDecoder.cpp
+    SeparateAlphaVideoDecoder.cpp
     VideoDecoderRegistry.cpp
     VideoDecoderServerConnection.cpp
     VideoFrame.cpp

@@ -159,7 +159,7 @@ TEST_CASE(creation_passes_over_decoders_that_cannot_decode_the_codec_and_continu
 namespace {
 
 // Hands back the first decoder of the sets after it, as a wrapper that found nothing to add to it would.
-Media::DecoderErrorOr<Media::VideoDecoderInSet> create_wrapped_decoder(Media::ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, u32 first_decoder_index, i32 first_wrapped_set_index)
+Media::DecoderErrorOr<Media::VideoDecoderInSet> create_wrapped_decoder(Media::ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, Media::VideoStreamTraits const&, u32 first_decoder_index, i32 first_wrapped_set_index)
 {
     auto position = Media::first_wrapped_decoder_position(first_decoder_index, first_wrapped_set_index);
     auto wrapped = TRY(Media::create_video_decoder_starting_at(codec, codec_initialization_data, position.set_index, position.first_decoder_index));

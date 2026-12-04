@@ -594,6 +594,26 @@ TEST_CASE(vp9_frame_header_reads_the_last_frame_of_a_superframe)
     EXPECT_EQ(header->size, Gfx::IntSize(640, 360));
 }
 
+TEST_CASE(vp9_coded_frames_say_whether_they_start_with_a_keyframe)
+{
+    Array<u8, 16> keyframe { 0x82, 0x49, 0x83, 0x42, 0x00, 0x35, 0x50, 0x1d, 0xf6, 0x12, 0x38, 0x24, 0x1c, 0x18, 0xb8, 0x10 };
+    Array<u8, 4> inter_frame { 0x86, 0x00, 0x00, 0x00 };
+    EXPECT(Media::Codecs::VP9::starts_with_keyframe(keyframe));
+    EXPECT(!Media::Codecs::VP9::starts_with_keyframe(inter_frame));
+    EXPECT(!Media::Codecs::VP9::starts_with_keyframe({}));
+
+    // A keyframe ahead of an inter frame, behind an index of one size byte each.
+    Vector<u8> superframe;
+    superframe.append(keyframe.data(), keyframe.size());
+    superframe.append(inter_frame.data(), inter_frame.size());
+    u8 marker = 0xc0 | 0x1;
+    superframe.append(marker);
+    superframe.append(static_cast<u8>(keyframe.size()));
+    superframe.append(static_cast<u8>(inter_frame.size()));
+    superframe.append(marker);
+    EXPECT(Media::Codecs::VP9::starts_with_keyframe(superframe));
+}
+
 TEST_CASE(vp9_frame_header_rejects_frames_that_describe_no_format)
 {
     // An inter frame takes its size from a reference rather than coding one.
