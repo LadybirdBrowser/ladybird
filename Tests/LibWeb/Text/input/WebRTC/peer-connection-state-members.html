@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const attempt = (label, steps) => {
+            try {
+                println(`${label}: ${steps()}`);
+            } catch (e) {
+                println(`${label}: ${e.name} ${e.message}`);
+            }
+        };
+        const descriptions = ["localDescription", "currentLocalDescription", "pendingLocalDescription", "remoteDescription", "currentRemoteDescription", "pendingRemoteDescription"];
+        const states = ["signalingState", "iceGatheringState", "iceConnectionState", "connectionState"];
+        const describeDescription = description => description === null ? "null" : `${description.type} ${description.sdp.startsWith("v=0")}`;
+        // NB: ICE gathering starts in parallel once there is a local description, so its state is only printed before.
+        const describe = (connection, shownStates = states) => [
+            ...descriptions.map(name => `${name} ${describeDescription(connection[name])}`),
+            ...shownStates.map(name => `${name} ${connection[name]}`),
+            `sctp ${connection.sctp}`,
+        ].join(", ");
+
+        for (const name of [...descriptions, ...states, "sctp"]) {
+            const getter = Object.getOwnPropertyDescriptor(RTCPeerConnection.prototype, name).get;
+            println(`${name}: ${getter.name} ${getter.length}`);
+            attempt("  wrong this", () => getter.call({}));
+        }
+        for (const name of ["restartIce", "close"]) {
+            const method = RTCPeerConnection.prototype[name];
+            println(`${name}: ${method.name} ${method.length}`);
+            attempt("  wrong this", () => method.call(new EventTarget()));
+        }
+
+        const connection = new RTCPeerConnection();
+        println(`new: ${describe(connection)}`);
+        connection.createDataChannel("test");
+        const offer = await connection.createOffer();
+        await connection.setLocalDescription(offer);
+        println(`with a local offer: ${describe(connection, ["signalingState"])}`);
+        println(`same description object: ${connection.localDescription === connection.localDescription} ${connection.localDescription === connection.pendingLocalDescription}`);
+        println(`description: ${Object.getPrototypeOf(connection.localDescription) === RTCSessionDescription.prototype}`);
+        attempt("restartIce", () => `${connection.restartIce()} ${connection.signalingState}`);
+        attempt("restartIce with arguments", () => `${connection.restartIce(1, 2)} ${connection.signalingState}`);
+        const events = [];
+        connection.onsignalingstatechange = () => events.push("signalingstatechange");
+        connection.onconnectionstatechange = () => events.push("connectionstatechange");
+        attempt("close", () => `${connection.close()} ${describe(connection, ["signalingState", "iceConnectionState", "connectionState"])}`);
+        attempt("close again", () => `${connection.close()} ${connection.signalingState}`);
+        attempt("restartIce after close", () => `${connection.restartIce()} ${connection.signalingState}`);
+        println(`events: ${events.join(", ")}`);
+        done();
+    });
+</script>
