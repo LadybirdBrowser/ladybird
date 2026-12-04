@@ -37,7 +37,12 @@
 namespace Compositor {
 
 #if !defined(AK_OS_MACOS) && !defined(USE_VULKAN_DMABUF_IMAGES) && !defined(USE_DIRECTX)
-sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const&, Media::CodingIndependentCodePoints, Gfx::SkiaBackendContext&)
+sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const&, Media::CodingIndependentCodePoints, Gfx::SkiaBackendContext&, Media::VideoSurface const*)
+{
+    return nullptr;
+}
+
+sk_sp<SkImage> sk_image_of_video_surface_luma(Media::VideoSurface const&, Gfx::SkiaBackendContext&)
 {
     return nullptr;
 }
@@ -214,10 +219,18 @@ struct VideoSurfaceImage {
     MonotonicTime last_drawn_time { MonotonicTime() };
 };
 
+enum class VideoSurfaceImageContent : u8 {
+    Color,
+    LumaAlone,
+};
+
 // Surface IDs are chosen by whoever sent the surface, so images are kept apart per sender.
 struct VideoSurfaceImageKey {
     u64 sender_id { 0 };
     u64 surface_id { 0 };
+    // Zero for an image of a surface alone.
+    u64 attached_alpha_surface_id { 0 };
+    VideoSurfaceImageContent content { VideoSurfaceImageContent::Color };
 
     bool operator==(VideoSurfaceImageKey const&) const = default;
 };
@@ -226,7 +239,11 @@ struct VideoSurfaceImageKey {
 
 template<>
 struct AK::Traits<Compositor::VideoSurfaceImageKey> : public DefaultTraits<Compositor::VideoSurfaceImageKey> {
-    static unsigned hash(Compositor::VideoSurfaceImageKey const& key) { return pair_int_hash(u64_hash(key.sender_id), u64_hash(key.surface_id)); }
+    static unsigned hash(Compositor::VideoSurfaceImageKey const& key)
+    {
+        auto hash = pair_int_hash(pair_int_hash(u64_hash(key.sender_id), u64_hash(key.surface_id)), u64_hash(key.attached_alpha_surface_id));
+        return pair_int_hash(hash, to_underlying(key.content));
+    }
 };
 
 namespace Compositor {
@@ -274,14 +291,15 @@ static void expire_undrawn_video_surface_images()
     schedule_video_surface_image_expiry();
 }
 
-static void make_room_for_video_surface_image(u64 sender_id)
+// Images of the luma of alpha surfaces have a separate budget, as their surfaces come from a separate decoder.
+static void make_room_for_video_surface_image(u64 sender_id, VideoSurfaceImageContent content)
 {
     auto& images = video_surface_images();
     size_t sender_image_count = 0;
     Optional<VideoSurfaceImageKey> least_recently_drawn_key;
     MonotonicTime least_recently_drawn_time = MonotonicTime::now();
     for (auto const& [key, image] : images) {
-        if (key.sender_id != sender_id)
+        if (key.sender_id != sender_id || key.content != content)
             continue;
         sender_image_count++;
         if (!least_recently_drawn_key.has_value() || image->last_drawn_time < least_recently_drawn_time) {
@@ -300,13 +318,16 @@ void allow_video_surface_import()
     s_video_surface_import_is_allowed = true;
 }
 
-static sk_sp<SkImage> image_for_video_surface(Media::VideoFrame const& frame, Media::VideoSurface const& surface, Gfx::SkiaBackendContext& skia_backend_context)
+// The storage is the frame's own or that of its attached alpha, and holds the surface.
+static sk_sp<SkImage> image_for_video_surface(Media::VideoFrame const& frame, Media::VideoFrameStorage const& storage, VideoSurfaceImageContent content, Media::VideoSurface const* attached_alpha_surface, Gfx::SkiaBackendContext& skia_backend_context)
 {
+    VERIFY(content == VideoSurfaceImageContent::Color || attached_alpha_surface == nullptr);
     if (!s_video_surface_import_is_allowed)
         return nullptr;
 
-    auto sender_id = frame.storage()->sender_id();
-    VideoSurfaceImageKey key { sender_id, surface.id() };
+    auto surface = storage.surface().release_nonnull();
+    auto sender_id = storage.sender_id();
+    VideoSurfaceImageKey key { sender_id, surface->id(), attached_alpha_surface ? attached_alpha_surface->id() : 0, content };
 
     auto& images = video_surface_images();
     auto* cached_image = [&]() -> VideoSurfaceImage* {
@@ -321,10 +342,14 @@ static sk_sp<SkImage> image_for_video_surface(Media::VideoFrame const& frame, Me
 
     if (!cached_image) {
         images.remove(key);
-        auto image = sk_image_from_video_surface(surface, frame.cicp(), skia_backend_context);
+        sk_sp<SkImage> image;
+        if (content == VideoSurfaceImageContent::LumaAlone)
+            image = sk_image_of_video_surface_luma(*surface, skia_backend_context);
+        else
+            image = sk_image_from_video_surface(*surface, frame.cicp(), skia_backend_context, attached_alpha_surface);
         if (!image)
             return nullptr;
-        make_room_for_video_surface_image(sender_id);
+        make_room_for_video_surface_image(sender_id, content);
         auto new_image = make<VideoSurfaceImage>(surface, skia_backend_context, frame.cicp(), move(image));
         cached_image = new_image.ptr();
         images.set(key, move(new_image));
@@ -487,17 +512,60 @@ static sk_sp<SkImage> with_color_multiplied_by_alpha_only_once(sk_sp<SkImage> im
     return divided_image;
 }
 
+// Draws the colour of one image with the luma of another, held as its green, as its alpha. The result is premultiplied
+// as Skia samples planes with alpha, so a frame whose colour is premultiplied already needs no more.
+static sk_sp<SkImage> with_luma_image_as_alpha(sk_sp<SkImage> image, sk_sp<SkImage> luma_image, Gfx::AlphaType alpha_type, GrDirectContext* gr_context)
+{
+    static auto& effect = *SkRuntimeEffect::MakeForShader(SkString(R"(
+        uniform shader image;
+        uniform shader luma_image;
+        uniform int color_is_premultiplied;
+        half4 main(float2 coordinates) {
+            half alpha = luma_image.eval(coordinates).g;
+            half3 color = image.eval(coordinates).rgb;
+            if (color_is_premultiplied != 0)
+                return half4(min(color, half3(alpha)), alpha);
+            return half4(color * alpha, alpha);
+        }
+    )"))
+                               .effect.release();
+
+    if (luma_image->dimensions() != image->dimensions())
+        return nullptr;
+
+    // The luma is read as it is stored.
+    SkRuntimeEffectBuilder builder(sk_ref_sp(&effect));
+    builder.child("image") = image->makeShader(SkSamplingOptions {});
+    builder.child("luma_image") = luma_image->makeRawShader(SkSamplingOptions {});
+    builder.uniform("color_is_premultiplied") = alpha_type == Gfx::AlphaType::Premultiplied ? 1 : 0;
+    return image_drawn_by_shader(*image, builder.makeShader(), gr_context);
+}
+
 sk_sp<SkImage> sk_image_from_video_frame(Media::VideoFrame const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
     sk_sp<SkImage> image;
     auto* gr_context = skia_backend_context ? skia_backend_context->sk_context() : nullptr;
     auto surface = frame.surface();
 
-    if (surface != nullptr && skia_backend_context)
-        image = image_for_video_surface(frame, *surface, *skia_backend_context);
+    // Alpha attached in a buffer cannot be sampled alongside a surface, so such a frame is converted in memory.
+    auto const& attached_alpha = frame.attached_alpha();
+    auto attached_alpha_surface = attached_alpha.has_value() ? attached_alpha->storage->surface() : nullptr;
+    if (surface != nullptr && skia_backend_context && (!attached_alpha.has_value() || attached_alpha_surface))
+        image = image_for_video_surface(frame, *frame.storage(), VideoSurfaceImageContent::Color, attached_alpha_surface.ptr(), *skia_backend_context);
+
+    // The two images are drawn together where the alpha surface's luma cannot be sampled as a plane of the colour's.
+    auto color_is_multiplied_by_alpha = false;
+    if (!image && surface != nullptr && attached_alpha_surface && skia_backend_context) {
+        auto color_image = image_for_video_surface(frame, *frame.storage(), VideoSurfaceImageContent::Color, nullptr, *skia_backend_context);
+        auto luma_image = image_for_video_surface(frame, *attached_alpha->storage, VideoSurfaceImageContent::LumaAlone, nullptr, *skia_backend_context);
+        if (color_image && luma_image) {
+            image = with_luma_image_as_alpha(move(color_image), move(luma_image), frame.alpha_type().value(), gr_context);
+            color_is_multiplied_by_alpha = image != nullptr;
+        }
+    }
 
     auto yuv_data = image ? Optional<Gfx::YUVData> {} : frame.yuv_data();
-    if (!image && !yuv_data.has_value() && surface == nullptr)
+    if (!image && surface == nullptr && !frame.pixel_buffer().is_valid())
         return nullptr;
 
     auto color_space = color_space_of(frame);
@@ -511,7 +579,7 @@ sk_sp<SkImage> sk_image_from_video_frame(Media::VideoFrame const& frame, RefPtr<
             Gfx::to_skia_color_space(color_space));
     }
 
-    if (image && frame.alpha_type() == Gfx::AlphaType::Premultiplied)
+    if (image && !color_is_multiplied_by_alpha && frame.alpha_type() == Gfx::AlphaType::Premultiplied)
         image = with_color_multiplied_by_alpha_only_once(move(image), gr_context);
 
     if (!image) {

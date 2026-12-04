@@ -73,7 +73,7 @@ void VideoPresentationServerConnection::create_registered_video_edge(VideoSinkHa
     RemoteVideoSink::Delegates delegates;
     delegates.send_frame = [weak_connection, edge_id](RemoteVideoSink::LentFrame lent_frame) {
         weak_connection.with_target([&](auto& connection) {
-            connection.async_lend_frame(edge_id, lent_frame.lend_id, lent_frame.seek_id, lent_frame.metadata, move(lent_frame.pixels));
+            connection.async_lend_frame(edge_id, lent_frame.lend_id, lent_frame.seek_id, lent_frame.metadata, move(lent_frame.pixels), move(lent_frame.attached_alpha_pixels));
         });
     };
     delegates.send_status = [weak_connection, edge_id](PipelineStatus status, u32 seek_id, PipelineCheckpoint checkpoint) {

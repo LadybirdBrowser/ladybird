@@ -54,6 +54,8 @@ public:
 
     // Reads the pixels back into memory, which works only where the platform lets this process map the surface.
     ErrorOr<NonnullRefPtr<Gfx::Bitmap>> read_back_bitmap(CodingIndependentCodePoints const&, Optional<Gfx::AlphaType>) const;
+    // Gives the pixels of an opaque bitmap the surface's luma as their alpha, under the same limit.
+    ErrorOr<void> apply_luma_as_alpha(Gfx::Bitmap&, Gfx::AlphaType) const;
 
 #ifdef AK_OS_MACOS
     static ErrorOr<NonnullRefPtr<VideoSurface>> create(Core::IOSurfaceHandle);

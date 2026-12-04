@@ -44,6 +44,9 @@ ErrorOr<void> validate_video_surface(Core::IOSurfaceHandle const&);
 // Without an alpha type, the surface is read as opaque.
 ErrorOr<NonnullRefPtr<Bitmap>> bitmap_from_video_surface(Core::IOSurfaceHandle const&, Media::CodingIndependentCodePoints, Optional<AlphaType> = {});
 
+// The bitmap must be opaque. Its pixels are left premultiplied.
+ErrorOr<void> apply_luma_of_video_surface_as_alpha(Core::IOSurfaceHandle const&, Bitmap&, AlphaType);
+
 }
 
 #endif

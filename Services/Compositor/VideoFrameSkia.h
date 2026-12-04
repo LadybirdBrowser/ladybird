@@ -45,7 +45,11 @@ void allow_video_surface_import();
 // Views a decoder's surface as a GPU image, sampling its planes where they already are instead of uploading a copy.
 // Returns null for a surface whose layout is not one the platform decoder produces, or on a platform that cannot
 // sample its surfaces yet.
-sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const&, Media::CodingIndependentCodePoints, Gfx::SkiaBackendContext&);
+// Given a second surface, its luma is sampled as the image's alpha.
+sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const&, Media::CodingIndependentCodePoints, Gfx::SkiaBackendContext&, Media::VideoSurface const* attached_alpha_surface = nullptr);
+// Views the luma of a decoder's surface, as it is stored, as the green of a GPU image. A platform that cannot sample a
+// second surface's luma as alpha in the image above samples it from here instead, and the others return null.
+sk_sp<SkImage> sk_image_of_video_surface_luma(Media::VideoSurface const&, Gfx::SkiaBackendContext&);
 
 // A surface's image stays valid for every frame decoded into the surface, but the decoder hands the surface over afresh
 // with each one, which Skia has to be told before it next samples the image.
