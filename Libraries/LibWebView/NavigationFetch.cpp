@@ -254,7 +254,7 @@ void NavigationNetworkLoader::load_local_file(Web::Fetch::Engine::NetworkLoadReq
         };
         auto read_local_file = [&] -> ErrorOr<LocalFile> {
             auto file = TRY(Core::File::adopt_handle(TRY(open_local_file_for_renderer(path)).take_handle(), Core::File::OpenMode::Read));
-            if (TRY(Core::Directory::is_valid_directory(file->fd())))
+            if (TRY(Core::Directory::is_valid_directory(file->handle())))
                 return Error::from_errno(EISDIR);
             auto stat = TRY(file->stat());
             return LocalFile { TRY(file->read_until_eof()), stat.st_mtime };
