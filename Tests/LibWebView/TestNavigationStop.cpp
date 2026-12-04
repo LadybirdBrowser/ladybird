@@ -6,12 +6,16 @@
 
 #include "HeadlessTest.h"
 #include "PageServer.h"
+#include <AK/AnyOf.h>
 #include <AK/LexicalPath.h>
+#include <AK/StringBuilder.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/Page/InputEvent.h>
+#include <LibWebCommon/UIEvents/MouseButton.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalNavigation.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -22,20 +26,43 @@
 
 namespace {
 
+class TestApplication : public Test::HeadlessApplication {
+    WEB_VIEW_APPLICATION(TestApplication)
+
+public:
+    explicit TestApplication(Optional<ByteString> ladybird_binary_path)
+        : Test::HeadlessApplication(move(ladybird_binary_path))
+    {
+    }
+
+    // A headless view reports an external URL handoff with an error dialog.
+    virtual void display_error_dialog(StringView error_message) const override { m_error_dialogs.append(MUST(String::from_utf8(error_message))); }
+
+    bool has_error_dialog_containing(StringView text) const
+    {
+        return any_of(m_error_dialogs, [&](auto const& message) { return message.contains(text); });
+    }
+
+private:
+    mutable Vector<String> m_error_dialogs;
+};
+
 class TestFixture {
 public:
     explicit TestFixture(StringView name)
         : m_environment(name)
-        , m_application(MUST(m_environment.create_application()))
+        , m_application(MUST(m_environment.create_application<TestApplication>()))
         , m_theme(MUST(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string())))
     {
     }
 
     NonnullOwnPtr<WebView::HeadlessWebView> create_view() const { return WebView::HeadlessWebView::create(m_theme, { 800, 600 }); }
 
+    TestApplication& application() { return *m_application; }
+
 private:
     Test::HeadlessTestEnvironment m_environment;
-    NonnullOwnPtr<Test::HeadlessApplication> m_application;
+    NonnullOwnPtr<TestApplication> m_application;
     Core::AnonymousBuffer m_theme;
 };
 
@@ -59,6 +86,27 @@ void load_page(WebView::HeadlessWebView& view, URL::URL const& url)
     view.on_load_finish = nullptr;
 }
 
+void mouse_down(WebView::ViewImplementation& view, Web::DevicePixelPoint position)
+{
+    view.enqueue_input_event(Web::MouseEvent {
+        .type = Web::MouseEvent::Type::MouseDown,
+        .position = position,
+        .screen_position = position,
+        .button = Web::UIEvents::MouseButton::Primary,
+        .buttons = Web::UIEvents::MouseButton::Primary,
+        .click_count = 1,
+        .browser_data = nullptr,
+    });
+    view.enqueue_input_event(Web::MouseEvent {
+        .type = Web::MouseEvent::Type::MouseUp,
+        .position = position,
+        .screen_position = position,
+        .button = Web::UIEvents::MouseButton::Primary,
+        .click_count = 1,
+        .browser_data = nullptr,
+    });
+}
+
 Optional<Utf16String> uncommitted_navigation_id(WebView::HeadlessWebView& view)
 {
     if (auto navigation = view.traversable().uncommitted_navigation())
@@ -66,6 +114,70 @@ Optional<Utf16String> uncommitted_navigation_id(WebView::HeadlessWebView& view)
     return {};
 }
 
+// The page starts a navigation to web+test:<scheme_data> on a mouse press, alerts, and runs end_of_task later in the same task.
+ByteString external_navigation_page(StringView scheme_data, StringView end_of_task)
+{
+    StringBuilder builder;
+    builder.append(R"html(<!DOCTYPE html>
+<div style="position:fixed;left:0;top:0;width:800px;height:600px"></div>
+<script>
+document.querySelector("div").onmousedown = () => {
+    location.href = "web+test:)html"sv);
+    builder.append(scheme_data);
+    builder.append(R"html(";
+    alert();
+    )html"sv);
+    builder.append(end_of_task);
+    builder.append(R"html(
+};
+</script>)html"sv);
+    return builder.to_byte_string();
+}
+
+// The press gives the page one request for an external URL, and the page's task ends once the UI process has seen it.
+void press_to_start_external_navigation(Test::PageServer& server, WebView::HeadlessWebView& view)
+{
+    load_page(view, server.url("127.0.0.1"sv, "/page"sv));
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool alerted = false;
+    view.on_request_alert = [&](auto const&) { alerted = true; };
+    mouse_down(view, { 400, 300 });
+    spin_until("the page's alert"sv, [&] { return alerted; });
+    view.on_request_alert = nullptr;
+    EXPECT(uncommitted_navigation_id(view).has_value());
+    view.alert_closed();
+}
+
+}
+
+TEST_CASE(a_navigation_stopped_in_the_task_that_starts_it_hands_nothing_off)
+{
+    TestFixture fixture { "TestNavigationStopExternalStop"sv };
+    auto page = external_navigation_page("stopped"sv, "window.stop();"sv);
+    Test::PageServer server { [&](StringView) { return Test::PageResponse { .body = page }; } };
+    auto view = fixture.create_view();
+    press_to_start_external_navigation(server, *view);
+
+    // A handoff comes before the navigation stops being uncommitted.
+    spin_until("the navigation's end"sv, [&] { return !uncommitted_navigation_id(*view).has_value(); });
+    if (fixture.application().has_error_dialog_containing("web+test:stopped"sv)) {
+        warnln("FAIL: a navigation stopped in the task that started it was handed off");
+        VERIFY_NOT_REACHED();
+    }
+}
+
+TEST_CASE(a_navigation_replaced_in_the_task_that_starts_it_hands_nothing_off)
+{
+    TestFixture fixture { "TestNavigationStopExternalReplacement"sv };
+    auto page = external_navigation_page("replaced"sv, "location.href = \"web+test:replacement\";"sv);
+    Test::PageServer server { [&](StringView) { return Test::PageResponse { .body = page }; } };
+    auto view = fixture.create_view();
+    press_to_start_external_navigation(server, *view);
+
+    spin_until("the replacement's handoff"sv, [&] { return fixture.application().has_error_dialog_containing("web+test:replacement"sv); });
+    if (fixture.application().has_error_dialog_containing("web+test:replaced"sv)) {
+        warnln("FAIL: a navigation replaced in the task that started it was handed off");
+        VERIFY_NOT_REACHED();
+    }
 }
 
 TEST_CASE(a_stop_for_a_navigation_that_another_replaced_leaves_the_other)

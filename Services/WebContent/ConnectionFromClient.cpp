@@ -368,14 +368,6 @@ void ConnectionFromClient::report_violation_of_environment(Web::PageId page_id, 
         page->report_violation_of_environment(environment_id, policy_index, directive, move(resource));
 }
 
-void ConnectionFromClient::check_navigation_response(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, Optional<Utf16String> navigation_id, u64 request_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->check_navigation_response(navigable_id, document_id, move(navigation_id), request_id);
-    else
-        async_did_check_navigation_response(page_id, request_id, false);
-}
-
 void ConnectionFromClient::take_text_directive_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, u64 request_id)
 {
     if (auto page = this->page(page_id); page.has_value())

@@ -392,29 +392,6 @@ void PageClient::report_violation_of_environment(Web::HTML::EnvironmentId const&
     Web::ContentSecurityPolicy::report_a_violation_found_in_another_process(*settings, policy_index, directive, move(resource));
 }
 
-void PageClient::check_navigation_response(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, Optional<Utf16String> navigation_id, u64 request_id)
-{
-    auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr());
-    auto discarded = GC::create_function(heap(), GC::captures(*this, request_id), [](auto& self, auto& request_id) {
-        self.client().async_did_check_navigation_response(self.m_id, request_id, false);
-    });
-    if (!navigable || !navigable->active_document() || navigable->active_document()->id() != document_id || !navigable->active_window()) {
-        discarded->function()();
-        return;
-    }
-
-    // 5. Queue a global task on the navigation and traversal task source, given navigable's active window.
-    Web::HTML::queue_global_task(Web::HTML::Task::Source::NavigationAndTraversal, Web::HTML::relevant_global_object(*navigable->active_window()),
-        GC::create_function<void()>(heap(), GC::captures(*this, GC::Ref { *navigable }, document_id, move(navigation_id), request_id), [](auto& self, auto& navigable, auto& document_id, auto& navigation_id, auto& request_id) {
-            auto displayed = navigable->active_document();
-            auto ongoing = navigable->ongoing_navigation();
-            auto is_expected_navigation = navigation_id.has_value() ? ongoing == *navigation_id : ongoing.template has<Empty>();
-            auto is_ongoing = displayed && displayed->id() == document_id && !navigable->has_been_destroyed() && is_expected_navigation;
-            self.client().async_did_check_navigation_response(self.m_id, request_id, is_ongoing);
-        }),
-        Web::HTML::Task::Priority::Normal, discarded);
-}
-
 void PageClient::take_text_directive_user_activation(Web::HTML::CrossProcessId navigable_id, u64 request_id)
 {
     auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr());
