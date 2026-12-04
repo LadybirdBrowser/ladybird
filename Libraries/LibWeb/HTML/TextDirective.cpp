@@ -20,44 +20,6 @@
 
 namespace Web::HTML {
 
-// https://wicg.github.io/scroll-to-text-fragment/#extracting-the-fragment-directive
-Optional<String> remove_the_fragment_directive(URL::URL& url)
-{
-    // 1. Let raw fragment be equal to url's fragment.
-    auto const& raw_fragment = url.fragment();
-
-    // 2. Let fragment directive be null.
-    Optional<String> fragment_directive;
-
-    // 3. If raw fragment is non-null and contains the fragment directive delimiter as a substring:
-    if (raw_fragment.has_value()) {
-        // 1. Let position be the string position variable pointing to the first code point of the first instance, if
-        //    one exists, of the fragment directive delimiter in raw fragment, or past the end of raw fragment otherwise.
-        auto position = raw_fragment->find(":~:"sv);
-        if (position.has_value()) {
-            // 2. Let new fragment be the code point substring by positions of raw fragment from the start of raw
-            //    fragment to position.
-            auto new_fragment = raw_fragment->substring_view(0, *position);
-
-            // 3. Advance position by the code point length of the fragment directive delimiter.
-            *position += 3;
-
-            // 4. If position does not point past the end of raw fragment:
-            if (*position < raw_fragment->length()) {
-                // 1. Set fragment directive to the code point substring to the end of the string raw fragment starting
-                //    from position.
-                fragment_directive = MUST(String::from_utf8(raw_fragment->substring_view(*position)));
-            }
-
-            // 5. Set url's fragment to new fragment.
-            url.set_fragment(move(new_fragment));
-        }
-    }
-
-    // 4. Return fragment directive.
-    return fragment_directive;
-}
-
 // https://wicg.github.io/scroll-to-text-fragment/#text-directives
 // NB: libweb_rust parses the fragment directive, see Rust/src/html/text_directive.rs.
 Vector<TextDirective> parse_the_fragment_directive(StringView fragment_directive)

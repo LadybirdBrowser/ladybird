@@ -79,7 +79,6 @@ enum class HistoryStepResult;
 struct MessageDescriptor;
 struct NavigationPopulation;
 struct NavigationPopulationRequest;
-struct NavigationPopulationResult;
 struct NavigationStartRequest;
 struct OpenerPolicy;
 struct OpenerPolicyEnforcementResult;

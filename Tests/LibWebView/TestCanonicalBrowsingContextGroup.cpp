@@ -186,8 +186,8 @@ TEST_CASE(response_browsing_context_is_activated_only_at_commit)
     auto* initial_context = &traversable.active_browsing_context();
     auto initial_group = initial_context->group();
     auto destination_url = URL::Parser::basic_parse("https://ladybird.org/"sv).release_value();
-    Web::HTML::NavigationResponseDescriptor response {};
-    response.url_list.append(destination_url);
+    auto response = Web::Fetch::Infrastructure::Response::create();
+    response->set_url_list({ destination_url });
     auto destination_document = traversable.create_and_initialize_a_document({
                                                                                  .request = {},
                                                                                  .response = move(response),
@@ -200,7 +200,7 @@ TEST_CASE(response_browsing_context_is_activated_only_at_commit)
                                                                                  },
                                                                                  .reserved_environment = {},
                                                                                  .origin = destination_url.origin(),
-                                                                                 .policy_container = {},
+                                                                                 .policy_container = Web::HTML::PolicyContainer::create(),
                                                                                  .opener_policy = {},
                                                                                  .about_base_url = {},
                                                                              },
@@ -244,8 +244,8 @@ TEST_CASE(child_navigation_under_a_document_that_switched_groups_uses_its_group)
     auto displayed_group = traversable.active_browsing_context().group();
 
     auto destination_url = URL::Parser::basic_parse("https://ladybird.org/"sv).release_value();
-    Web::HTML::NavigationResponseDescriptor response {};
-    response.url_list.append(destination_url);
+    auto response = Web::Fetch::Infrastructure::Response::create();
+    response->set_url_list({ destination_url });
     auto destination_document = traversable.create_and_initialize_a_document({
                                                                                  .request = {},
                                                                                  .response = move(response),
@@ -258,7 +258,7 @@ TEST_CASE(child_navigation_under_a_document_that_switched_groups_uses_its_group)
                                                                                  },
                                                                                  .reserved_environment = {},
                                                                                  .origin = destination_url.origin(),
-                                                                                 .policy_container = {},
+                                                                                 .policy_container = Web::HTML::PolicyContainer::create(),
                                                                                  .opener_policy = {},
                                                                                  .about_base_url = {},
                                                                              },
@@ -287,8 +287,8 @@ TEST_CASE(child_navigation_under_a_document_that_switched_groups_uses_its_group)
     frame.set_active_session_history_entry(WebView::CanonicalSessionHistoryEntry::create(WebView::CanonicalDocumentState::create({}, frame_document)));
 
     auto frame_url = URL::Parser::basic_parse("https://example.org/"sv).release_value();
-    Web::HTML::NavigationResponseDescriptor frame_response {};
-    frame_response.url_list.append(frame_url);
+    auto frame_response = Web::Fetch::Infrastructure::Response::create();
+    frame_response->set_url_list({ frame_url });
     auto document = frame.create_and_initialize_a_document({
                                                                .request = {},
                                                                .response = move(frame_response),
@@ -301,7 +301,7 @@ TEST_CASE(child_navigation_under_a_document_that_switched_groups_uses_its_group)
                                                                },
                                                                .reserved_environment = {},
                                                                .origin = frame_url.origin(),
-                                                               .policy_container = {},
+                                                               .policy_container = Web::HTML::PolicyContainer::create(),
                                                                .opener_policy = {},
                                                                .about_base_url = {},
                                                            },
@@ -465,8 +465,8 @@ static NonnullRefPtr<WebView::CanonicalDocument> navigate_to_a_new_group(WebView
     auto destination_url = URL::Parser::basic_parse("https://a.ladybird.org/"sv).release_value();
     Web::HTML::OpenerPolicy opener_policy;
     opener_policy.value = coop_value;
-    Web::HTML::NavigationResponseDescriptor response {};
-    response.url_list.append(destination_url);
+    auto response = Web::Fetch::Infrastructure::Response::create();
+    response->set_url_list({ destination_url });
     auto document = traversable.create_and_initialize_a_document({
                                                                      .request = {},
                                                                      .response = move(response),
@@ -479,7 +479,7 @@ static NonnullRefPtr<WebView::CanonicalDocument> navigate_to_a_new_group(WebView
                                                                      },
                                                                      .reserved_environment = {},
                                                                      .origin = destination_url.origin(),
-                                                                     .policy_container = {},
+                                                                     .policy_container = Web::HTML::PolicyContainer::create(),
                                                                      .opener_policy = opener_policy,
                                                                      .about_base_url = {},
                                                                  },

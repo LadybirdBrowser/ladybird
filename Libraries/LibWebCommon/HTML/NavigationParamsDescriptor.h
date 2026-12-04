@@ -39,18 +39,6 @@
 
 namespace Web::HTML {
 
-// Request values needed by the Hub after creating the navigation params.
-struct NavigationRequestDescriptor {
-    URL::URL current_url;
-    Fetch::Infrastructure::RequestReferrerType referrer;
-    u16 redirect_count { 0 };
-    bool text_directive_user_activation { false };
-    bool browsing_context_group_has_multiple_contexts { false };
-
-    // The new document's own fetches inherit the navigation's cache mode while it loads.
-    HTTP::CacheMode cache_mode { HTTP::CacheMode::Default };
-};
-
 // The DevTools ids of the requests the UI process fetches start here, above those of RequestServer clients' requests.
 constexpr u64 first_ui_process_network_request_id = 1ull << 62;
 
@@ -122,22 +110,6 @@ struct NavigationEnvironmentDescriptor {
     bool is_secure_context { false };
 };
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigation-params
-// The Hub's result of creating navigation params, before selecting the destination document.
-struct NavigationParamsDescriptor {
-    Optional<NavigationRequestDescriptor> request;
-    NavigationResponseDescriptor response;
-    Optional<NavigationFetchTimingInfoDescriptor> fetch_timing_info;
-    OpenerPolicyEnforcementResult coop_enforcement_result;
-    Optional<NavigationEnvironmentDescriptor> reserved_environment;
-    URL::Origin origin;
-    SerializedPolicyContainer policy_container;
-    SandboxingFlagSet final_sandboxing_flag_set {};
-    ReferrerPolicy::ReferrerPolicy iframe_element_referrer_policy { ReferrerPolicy::ReferrerPolicy::EmptyString };
-    OpenerPolicy opener_policy;
-    Optional<URL::URL> about_base_url;
-};
-
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
 // The results of the steps that initialize the canonical document, used by the agent creating its DOM.
 struct DocumentInitialization {
@@ -173,7 +145,6 @@ struct NonFetchSchemeNavigationParams {
 };
 
 using NavigationParamsNullOrError = Optional<Utf16String>;
-using NavigationParamsVariantDescriptor = Variant<NavigationParamsNullOrError, NavigationParamsDescriptor, NonFetchSchemeNavigationParams>;
 
 }
 

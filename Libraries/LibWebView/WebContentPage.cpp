@@ -3550,12 +3550,12 @@ Messages::WebContentClient::DidStartDownloadWithoutRequestResponse WebContentPag
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
 void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& loader)
 {
-    auto const& navigation_params = loader.result().navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
-    auto const& response = navigation_params.response;
+    auto const& navigation_params = loader.result().navigation_params.get<NavigationParams>();
+    auto const& response = *navigation_params.response;
     // NB: Handling a response with a null body as a download downloads nothing.
-    if (response.body.has<Empty>())
+    if (navigation_params.response_body.has<Empty>())
         return;
-    auto header_list = HTTP::HeaderList::create(response.headers);
+    auto header_list = response.header_list();
 
     auto response_url = response.url().value();
     auto* bidi = WebDriverBiDi::the();
@@ -3593,7 +3593,7 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
         return;
     }
     auto& file_downloader = Application::the().file_downloader();
-    if (auto const* body = response.body.get_pointer<ByteBuffer>()) {
+    if (auto const* body = navigation_params.response_body.get_pointer<ByteBuffer>()) {
         auto download_id = file_downloader.start_download(client().is_private(), response_url, destination.release_value(), body->size());
         if (!is_download_in_progress(file_downloader, download_id)) {
             report_download_finished(0, nullptr, "Navigation download failed"sv);

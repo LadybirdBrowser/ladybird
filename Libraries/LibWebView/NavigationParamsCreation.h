@@ -44,7 +44,7 @@ class WEBVIEW_API NavigationParamsCreation final
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    using CompletionSteps = Function<void(Web::HTML::NavigationPopulationResult)>;
+    using CompletionSteps = Function<void(NavigationPopulationResult)>;
 
     // Reports a violation of the directive of the policy at the index in a document's CSP list, for the URL.
     using ViolationReporter = Function<void(Web::ContentSecurityPolicy::RemoteViolationDirective, u64 policy_index, URL::URL const&)>;
@@ -115,7 +115,7 @@ private:
     Web::HTML::OpenerPolicy m_response_coop;
     ErrorOr<Optional<URL::URL>> m_location_url { OptionalNone {} };
     URL::URL m_current_url;
-    Web::HTML::NavigationPopulationResult m_result;
+    NavigationPopulationResult m_result;
     // The ids DevTools knows the navigation's RequestServer requests by.
     HashMap<Web::Fetch::Engine::TransportId, u64> m_devtools_request_ids;
     bool m_cancelled { false };

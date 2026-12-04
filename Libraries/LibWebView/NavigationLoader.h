@@ -30,6 +30,7 @@
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/NavigationParams.h>
 #include <LibWebView/NavigationRequestServerClient.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/WebContentPage.h>
@@ -59,7 +60,7 @@ public:
 
     ~NavigationLoader();
 
-    Web::HTML::NavigationParamsDescriptor* document_navigation_params();
+    NavigationParams* document_navigation_params();
     void set_document(CanonicalDocument const&, Web::HTML::DocumentInitialization);
     bool response_uses_the_pdf_viewer() const;
 
@@ -77,7 +78,7 @@ public:
 
     // Building the response's descriptor left the end of its WebDriver BiDi events, in the context given, to the
     // process that takes the result. The loader reports that end as a fetch error if it lets go of the response first.
-    void did_finish_navigation_params_creation(Web::HTML::NavigationPopulationResult, Optional<String> webdriver_bidi_context);
+    void did_finish_navigation_params_creation(NavigationPopulationResult, Optional<String> webdriver_bidi_context);
     // Takes the response body of a navigation the UI process fetched through the client's request, which hold the body
     // until a host adopts it. The client stays connected while the loader holds the body.
     [[nodiscard]] bool acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient>, RefPtr<Requests::Request>, HTTP::Cookie::SameSiteContext);
@@ -106,7 +107,7 @@ public:
     // nothing to designate, and get false if RequestServer refused the host.
     void let_host_adopt_response_body(WebContentPage const& host, Function<void(bool)> steps);
     Web::HTML::NavigationPopulationRequest const& request() const { return m_request; }
-    Web::HTML::NavigationPopulationResult const& result() const;
+    NavigationPopulationResult const& result() const;
     Web::HTML::NavigationPopulation take_population();
     void reclaim_response_body_after_failed_handoff();
 
@@ -121,7 +122,7 @@ private:
     bool is_no_longer_the_ongoing_navigation() const;
     void end_population_before_deciding_response_handling();
     void did_decide_response_handling(Web::HTML::NavigationResponseHandling, Requests::RequestTimingInfo const* = nullptr);
-    Web::HTML::NavigationParamsDescriptor create_navigation_params_for_inline_content(URL::URL const&, Web::HTML::SandboxingFlagSet) const;
+    NavigationParams create_navigation_params_for_inline_content(URL::URL const&, Web::HTML::SandboxingFlagSet) const;
     void did_acquire(bool succeeded);
     void set_response_body_callbacks(Requests::Request&);
     void did_designate_response_body_adopter(bool designated);
@@ -129,16 +130,16 @@ private:
     void release_response_body();
     void finish_response_without_body(Requests::RequestTimingInfo const*);
     void report_webdriver_bidi_response_end(Optional<StringView> error, Requests::RequestTimingInfo const* = nullptr);
-    void did_create_navigation_params(Web::HTML::NavigationPopulationResult);
+    void did_create_navigation_params(NavigationPopulationResult);
     void attempt_to_create_a_non_fetch_scheme_document(URL::URL const&, URL::Origin const& initiator_origin);
     void queue_population_task();
     void complete_population(RefPtr<WebContentPage>);
     void abandon_populated_document();
 
     Web::HTML::NavigationPopulationRequest m_request;
-    Optional<Web::HTML::NavigationPopulationResult> m_result;
+    Optional<NavigationPopulationResult> m_result;
     Optional<Web::HTML::NavigationDocumentContent> m_document_content;
-    Optional<Web::HTML::NavigationParamsDescriptor> m_inline_document_params;
+    Optional<NavigationParams> m_inline_document_params;
     Optional<Web::HTML::NavigationErrorPage> m_navigation_error;
     Optional<Web::HTML::DocumentInitialization> m_document_initialization;
     bool m_replace_fragment_directive { false };

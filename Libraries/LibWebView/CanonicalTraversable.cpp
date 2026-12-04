@@ -2095,24 +2095,26 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
     // NB: The UI process creates its newDocument with initiatorOrigin, and with the opener policy evaluating a
     //     javascript: URL gives it: targetNavigable's active document's opener policy.
     auto const& coop = navigable->active_document().opener_policy();
-    Web::HTML::NavigationParamsDescriptor navigation_params {
+    // Evaluate a javascript: URL, step 10: Let response be a new response with
+    //     URL: targetNavigable's active document's URL
+    // NB: WebContent supplies the response's body and header list locally.
+    auto response = Web::Fetch::Infrastructure::Response::create();
+    response->set_url_list({ navigable->active_document_url() });
+    auto policy_container = Web::HTML::PolicyContainer::create();
+    policy_container->embedder_policy = navigable->active_document().embedder_policy();
+    NavigationParams navigation_params {
         .request = {},
-        .response = {},
+        .response = move(response),
         .fetch_timing_info = {},
         .coop_enforcement_result = { .url = history_entry->url, .origin = *initiator_origin, .opener_policy = coop },
         .reserved_environment = {},
         .origin = *initiator_origin,
-        .policy_container = {},
+        .policy_container = policy_container,
         .final_sandboxing_flag_set = navigable->active_document().active_sandboxing_flag_set(),
         .iframe_element_referrer_policy = parameters.iframe_element_referrer_policy,
         .opener_policy = coop,
         .about_base_url = {},
     };
-    // Evaluate a javascript: URL, step 10: Let response be a new response with
-    //     URL: targetNavigable's active document's URL
-    // NB: WebContent supplies the response's body and header list locally.
-    navigation_params.response.url_list.append(navigable->active_document_url());
-    navigation_params.policy_container.embedder_policy = navigable->active_document().embedder_policy();
 
     // 11. Let documentState be a new document state with
     //     [...]
