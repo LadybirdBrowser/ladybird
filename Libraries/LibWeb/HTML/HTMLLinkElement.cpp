@@ -150,13 +150,6 @@ void HTMLLinkElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> ol
     source.move_sheet(*m_loaded_style_sheet, document_or_shadow_root_style_scope());
 }
 
-void HTMLLinkElement::set_media(Utf16View media)
-{
-    set_attribute_value(HTML::AttributeNames::media, media);
-    if (auto sheet = m_loaded_style_sheet)
-        sheet->set_media(media);
-}
-
 Utf16String HTMLLinkElement::media() const
 {
     return get_attribute_value(HTML::AttributeNames::media);

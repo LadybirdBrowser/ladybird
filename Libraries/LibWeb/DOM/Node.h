@@ -314,8 +314,6 @@ public:
     //     that destroys a complete object of an abstract class.
     virtual Utf16FlyString node_name() const { VERIFY_NOT_REACHED(); }
 
-    Utf16String base_uri() const;
-
     virtual Optional<Utf16String> alternative_text() const;
 
     Utf16String descendant_text_content() const;

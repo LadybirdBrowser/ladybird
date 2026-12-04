@@ -13,7 +13,9 @@ pub(crate) use super::form_associated_element::{
 pub(crate) use super::text_control::{select, set_range_text, set_range_text_in_range, set_selection_range};
 
 pub(crate) use super::autocomplete_element::{autocomplete, set_autocomplete};
-use ak::Utf16String;
+use std::sync::LazyLock;
+
+use ak::{Utf16FlyString, Utf16String};
 use libweb_rust::dom::bindings as dom_bindings;
 
 use super::text_control::{
@@ -84,4 +86,11 @@ pub(crate) fn set_value(this: &DomNode, _: &mut CallContext, value: Utf16String)
 pub(crate) fn text_length(this: &DomNode, _: &mut CallContext) -> WebIdlResult<u32> {
     // SAFETY: The node is a live textarea element, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::text_area_text_length(this.cell()) })
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-type
+pub(crate) fn r#type(_: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16FlyString> {
+    static TEXTAREA: LazyLock<Utf16FlyString> = LazyLock::new(|| Utf16FlyString::from_utf8("textarea"));
+    // The type IDL attribute must return the value "textarea".
+    Ok(TEXTAREA.clone())
 }

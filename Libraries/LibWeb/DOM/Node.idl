@@ -16,7 +16,7 @@ interface Node : EventTarget {
     [ImplementedIn=Rust] readonly attribute unsigned short nodeType;
     [ImplementedIn=Rust] readonly attribute DOMString nodeName;
 
-    readonly attribute USVString baseURI;
+    [ImplementedIn=Rust] readonly attribute USVString baseURI;
 
     [ImplementedIn=Rust] readonly attribute boolean isConnected;
     [ImplementedIn=Rust] readonly attribute Document? ownerDocument;

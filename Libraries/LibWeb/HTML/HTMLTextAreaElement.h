@@ -31,11 +31,6 @@ class WEB_API HTMLTextAreaElement final
 public:
     virtual ~HTMLTextAreaElement() override;
 
-    Utf16FlyString type() const
-    {
-        return "textarea"_utf16_fly_string;
-    }
-
     // ^EventTarget
     // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-textarea-element
     // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area

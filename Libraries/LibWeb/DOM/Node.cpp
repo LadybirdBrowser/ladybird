@@ -342,18 +342,24 @@ size_t Node::external_memory_size() const
     return size;
 }
 
+extern "C" {
+
+// Called by the Rust bindings of Node, see Bindings/Rust/src/dom/node.rs, which own the string this returns.
+WEB_API FlatPtr web_dom_node_base_uri(Node const*);
+}
+
 // https://dom.spec.whatwg.org/#dom-node-baseuri
-Utf16String Node::base_uri() const
+FlatPtr web_dom_node_base_uri(Node const* node)
 {
     // 1. Let baseURL be the result of running this’s node document’s get the base URL algorithm.
-    auto base_url = document().get_the_base_url();
+    auto base_url = node->document().get_the_base_url();
 
     // 2. If baseURL is null, then set baseURL to this’s node document’s URL.
     if (!base_url.has_value())
-        base_url = document().url();
+        base_url = node->document().url();
 
     // 3. Return baseURL, serialized.
-    return utf16_string_from_url_ascii(base_url->serialize());
+    return utf16_string_from_url_ascii(base_url->serialize()).into_raw();
 }
 
 Element const* Node::enclosing_link_element() const

@@ -10,7 +10,7 @@ use ak::Utf16String;
 use libweb_rust::dom::bindings::{self as dom_bindings, CloneNodeError, HookException, NodesOrStringsMethod, TreeLink};
 use libweb_rust::dom::node::NodeCell;
 
-use crate::bindings::conversions::CppInterface;
+use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::{
     DomNode, NodeOrDOMString, check_validity, dom_exception, hook_exception, insert_nodes_or_strings,
     validity_exception,
@@ -399,4 +399,16 @@ pub(crate) fn remove(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
     // SAFETY: The node is live, and the bindings run on the main thread.
     unsafe { dom_bindings::remove_from_parent(this.cell()) };
     Ok(())
+}
+
+unsafe extern "C" {
+    fn web_dom_node_base_uri(node: *mut core::ffi::c_void) -> usize;
+}
+
+/// https://dom.spec.whatwg.org/#dom-node-baseuri
+pub(crate) fn base_uri(this: &DomNode, _: &mut CallContext) -> WebIdlResult<UsvString> {
+    // NB: C++ runs the steps, as the node document keeps its URLs there.
+    // SAFETY: The node is live, and LibWeb hands over the serialized URL, which is ASCII.
+    let base_url = unsafe { Utf16String::from_raw_owned(web_dom_node_base_uri(this.as_ptr())) };
+    Ok(UsvString::from_ascii_string(base_url))
 }
