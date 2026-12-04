@@ -28,6 +28,7 @@ use crate::html::environments::{
     agent_data, clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
     prepare_to_run_a_callback, prepare_to_run_script, realm_execution_context, set_up_agent_data,
 };
+use crate::html::promise_rejection_tracking::host_promise_rejection_tracker;
 use crate::indexed_db::internal::algorithms::cleanup_indexed_database_transactions;
 
 unsafe extern "C" {
@@ -148,6 +149,15 @@ fn decoded_svg_document_of_realm(vm: &Vm, realm: Gc<Realm>) -> Option<CppCell> {
     }
     // SAFETY: As above.
     Some(unsafe { CppCell::from_raw(document) })
+}
+
+/// Has the next microtask checkpoint notify about rejected promises, after a promise was rejected without a handler.
+pub(crate) fn did_reject_promise_without_handler(vm: &Vm) {
+    let data = agent_data(vm);
+    data.event_loop()
+        .checkpoint_state()
+        .has_rejected_promises_to_notify_about
+        .set(true);
 }
 
 /// Runs the steps in the decoded SVG document if there is one, as a task with that document does.
@@ -552,6 +562,7 @@ pub extern "C" fn web_html_initialize_agent(
     vm.set_host_promise_job_queue_is_empty(host_promise_job_queue_is_empty);
     vm.set_host_make_job_callback(host_make_job_callback);
     vm.set_host_call_job_callback(host_call_job_callback);
+    vm.set_host_promise_rejection_tracker(host_promise_rejection_tracker);
 }
 
 /// Queues a microtask whose steps are the GC::Function<void()>, with the document if it is a decoded SVG document, for

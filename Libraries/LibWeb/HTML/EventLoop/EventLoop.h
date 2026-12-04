@@ -194,8 +194,6 @@ public:
 
     double compute_deadline() const;
 
-    void did_reject_promise_without_handler() { m_microtask_checkpoint_state.has_rejected_promises_to_notify_about = true; }
-
     void did_run_idle_callback() { m_task_generation_of_last_idle_callback = m_task_generation; }
     void did_request_idle_callback();
 

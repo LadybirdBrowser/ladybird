@@ -8,13 +8,13 @@
 //! hold, which every object of an interface in the realm of that global returns, and what the bindings ask LibWeb
 //! about the realm once.
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, GcRefCell, Object, Realm, Trace,
-    Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, GcRefCell, GcWeak, Object,
+    Promise, Realm, Trace, Vm,
 };
 
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
@@ -70,6 +70,13 @@ pub(crate) struct RealmData {
     pub(crate) pdf_viewer_plugin_objects: GcRefCell<Vec<Ref<Plugin>>>,
     /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-mime-type-objects
     pub(crate) pdf_viewer_mime_type_objects: GcRefCell<Vec<Ref<MimeType>>>,
+    /// The about-to-be-notified rejected promises list of the global object of the realm's settings object, if this
+    /// is the realm of that settings object,
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#about-to-be-notified-rejected-promises-list
+    pub(crate) about_to_be_notified_rejected_promises: GcRefCell<Vec<Gc<Promise>>>,
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#outstanding-rejected-promises-weak-set
+    #[gc(untraced)]
+    pub(crate) outstanding_rejected_promises_weak_set: RefCell<Vec<GcWeak<Promise>>>,
     /// Whether the settings object of the realm is known to have no responsible document that is a decoded SVG
     /// document, which only the realm of a window of a decoded SVG image has.
     #[gc(untraced)]

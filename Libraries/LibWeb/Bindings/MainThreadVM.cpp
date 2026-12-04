@@ -56,7 +56,6 @@
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/Location.h>
-#include <LibWeb/HTML/PromiseRejectionEvent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/ExceptionReporter.h>
@@ -285,86 +284,6 @@ void initialize_agent(HTML::AgentType type)
 
         // 2. Otherwise, return no-code.
         return {};
-    };
-
-    // 8.1.5.3 HostPromiseRejectionTracker(promise, operation), https://html.spec.whatwg.org/multipage/webappapis.html#the-hostpromiserejectiontracker-implementation
-    vm.host_promise_rejection_tracker = [](JS::Promise& promise, JS::Promise::RejectionOperation operation) {
-        auto& vm = JS::VM::the();
-
-        // NB: Nothing reports what an aborted script left behind.
-        if (vm.interrupt_requested())
-            return;
-
-        // 1. Let script be the running script.
-        //    The running script is the script in the [[HostDefined]] field in the ScriptOrModule component of the running JavaScript execution context.
-        HTML::Script* script { nullptr };
-        vm.running_execution_context().script_or_module().visit(
-            [&script](GC::Ref<JS::Script>& js_script) {
-                script = as<HTML::ClassicScript>(HTML::script_from_host_defined(js_script->host_defined()));
-            },
-            [&script](GC::Ref<JS::Module>& js_module) {
-                script = as<HTML::ModuleScript>(HTML::script_from_host_defined(js_module->host_defined()));
-            },
-            [](Empty) {
-            });
-
-        // 2. If script is a classic script and script's muted errors is true, then return.
-        // NOTE: is<T>() returns false if nullptr is passed.
-        if (is<HTML::ClassicScript>(script)) {
-            auto const& classic_script = static_cast<HTML::ClassicScript const&>(*script);
-            if (classic_script.muted_errors() == HTML::ClassicScript::MutedErrors::Yes)
-                return;
-        }
-
-        // 3. Let settingsObject be the current settings object.
-        // 4. If script is not null, then set settings object to script's settings object.
-        auto& settings_object = script ? script->settings_object() : HTML::current_settings_object();
-
-        auto track_promise_rejection = [&](auto& global_mixin) {
-            // 5. Let global be settingsObject's global object.
-            auto& global = global_mixin.this_impl();
-
-            switch (operation) {
-            // 6. If operation is "reject",
-            case JS::Promise::RejectionOperation::Reject:
-                // 1. Append promise to global's about-to-be-notified rejected promises list.
-                global_mixin.push_onto_about_to_be_notified_rejected_promises_list(promise);
-                HTML::current_event_loop().did_reject_promise_without_handler();
-                break;
-            // 7. If operation is "handle",
-            case JS::Promise::RejectionOperation::Handle: {
-                // 1. If global's about-to-be-notified rejected promises list contains promise, then remove promise from that list and return.
-                bool removed_about_to_be_notified_rejected_promise = global_mixin.remove_from_about_to_be_notified_rejected_promises_list(promise);
-                if (removed_about_to_be_notified_rejected_promise)
-                    return;
-
-                // 3. Remove promise from global's outstanding rejected promises weak set.
-                bool removed_outstanding_rejected_promise = global_mixin.remove_from_outstanding_rejected_promises_weak_set(&promise);
-
-                // 2. If global's outstanding rejected promises weak set does not contain promise, then return.
-                // NOTE: This is done out of order because removed_outstanding_rejected_promise will be false if the promise wasn't in the set or true if it was and got removed.
-                if (!removed_outstanding_rejected_promise)
-                    return;
-
-                // 4. Queue a global task on the DOM manipulation task source given global to fire an event named rejectionhandled at global, using PromiseRejectionEvent,
-                //    with the promise attribute initialized to promise, and the reason attribute initialized to the value of promise's [[PromiseResult]] internal slot.
-                auto& global_object = settings_object.global_object();
-                auto& realm = settings_object.realm();
-                HTML::queue_global_task(HTML::Task::Source::DOMManipulation, global_object, GC::create_function(GC::Heap::the(), GC::captures(global, promise, realm), [](auto& global, auto& promise, auto& realm) {
-                    auto promise_rejection_event = HTML::create_promise_rejection_event(realm, HTML::EventNames::rejectionhandled, {}, promise, promise.result());
-                    global.dispatch_event(promise_rejection_event);
-                }));
-                break;
-            }
-            default:
-                VERIFY_NOT_REACHED();
-            }
-        };
-
-        if (auto* worklet_global_scope = impl_from<HTML::WorkletGlobalScope>(&settings_object.global_object()))
-            track_promise_rejection(*worklet_global_scope);
-        else
-            track_promise_rejection(HTML::relevant_window_or_worker_global_scope(settings_object.global_object()));
     };
 
     // 8.1.5.4.2 HostEnqueueFinalizationRegistryCleanupJob(finalizationRegistry), https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuefinalizationregistrycleanupjob

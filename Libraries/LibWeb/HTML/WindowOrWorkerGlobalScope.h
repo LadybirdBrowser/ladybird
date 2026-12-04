@@ -105,14 +105,6 @@ public:
     bool is_in_error_reporting_mode() const { return m_in_error_reporting_mode; }
     void set_in_error_reporting_mode(bool value) { m_in_error_reporting_mode = value; }
 
-    void push_onto_outstanding_rejected_promises_weak_set(GC::Ptr<JS::Promise>);
-    bool remove_from_outstanding_rejected_promises_weak_set(GC::Ptr<JS::Promise>);
-
-    void push_onto_about_to_be_notified_rejected_promises_list(GC::Ref<JS::Promise>);
-    bool remove_from_about_to_be_notified_rejected_promises_list(GC::Ref<JS::Promise>);
-
-    void notify_about_rejected_promises(Badge<EventLoop>);
-
     ImportMap& import_map() { return m_import_map; }
     ImportMap const& import_map() const { return m_import_map; }
     void set_import_map(ImportMap const& import_map) { m_import_map = import_map; }
@@ -187,13 +179,6 @@ private:
     // Objects with pending activity, such as a WebSocket with a listener for events still to come, which this global
     // keeps alive. They're held here rather than rooted, so they can't keep their global alive.
     HashTable<GC::Ref<DOM::EventTarget>> m_objects_with_pending_activity;
-
-    // https://html.spec.whatwg.org/multipage/webappapis.html#about-to-be-notified-rejected-promises-list
-    GC::Ptr<GC::HeapVector<GC::Ref<JS::Promise>>> m_about_to_be_notified_rejected_promises_list;
-
-    // https://html.spec.whatwg.org/multipage/webappapis.html#outstanding-rejected-promises-weak-set
-    // The outstanding rejected promises weak set must not create strong references to any of its members, and implementations are free to limit its size, e.g. by removing old entries from it when new ones are added.
-    Vector<GC::Weak<JS::Promise>> m_outstanding_rejected_promises_weak_set;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-global-import-map
     // A global object has an import map, initially an empty import map.

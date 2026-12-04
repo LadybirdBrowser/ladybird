@@ -250,4 +250,14 @@ void ClassicScript::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_script_record);
 }
 
+// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/promise_rejection_tracking.rs.
+extern "C" {
+bool web_html_classic_script_has_muted_errors(ClassicScript& script);
+}
+
+bool web_html_classic_script_has_muted_errors(ClassicScript& script)
+{
+    return script.muted_errors() == ClassicScript::MutedErrors::Yes;
+}
+
 }
