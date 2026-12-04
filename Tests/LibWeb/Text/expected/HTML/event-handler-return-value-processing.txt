@@ -1,0 +1,19 @@
+onclick returning false: defaultPrevented true
+onclick returning true: defaultPrevented false
+onclick returning 0: defaultPrevented false
+onclick returning "": defaultPrevented false
+onclick returning null: defaultPrevented false
+onclick returning undefined: defaultPrevented false
+element onerror: 1 argument(s), this is target true, ErrorEvent true
+element onerror returning false: defaultPrevented true
+window onerror: this is window true, arguments ["boom","file.js",12,34], error the error
+window onerror returning true: defaultPrevented true
+window onerror: this is window true, arguments ["boom","file.js",12,34], error the error
+window onerror returning false: defaultPrevented false
+window onerror returning true for a plain Event: defaultPrevented false
+onbeforeunload returning "leave?": defaultPrevented true, returnValue "leave?"
+onbeforeunload returning null: defaultPrevented false, returnValue ""
+onbeforeunload returning false: defaultPrevented true, returnValue "false"
+onbeforeunload returning "": defaultPrevented true, returnValue ""
+onbeforeunload with a returnValue set: defaultPrevented true, returnValue "first"
+onbeforeunload returning false for a plain Event: defaultPrevented false

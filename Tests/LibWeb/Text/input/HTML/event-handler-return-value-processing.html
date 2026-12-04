@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    // NB: The window error events that this dispatches are no errors of the test.
+    removeTestErrorHandler();
+
+    test(() => {
+        const target = document.getElementById("target");
+
+        for (const returnValue of [false, true, 0, "", null, undefined]) {
+            target.onclick = () => returnValue;
+            const event = new MouseEvent("click", { cancelable: true });
+            target.dispatchEvent(event);
+            println(`onclick returning ${JSON.stringify(returnValue)}: defaultPrevented ${event.defaultPrevented}`);
+        }
+
+        target.onerror = function (...args) {
+            println(`element onerror: ${args.length} argument(s), this is target ${this === target}, ErrorEvent ${args[0] instanceof ErrorEvent}`);
+            return false;
+        };
+        let event = new ErrorEvent("error", { cancelable: true, message: "boom" });
+        target.dispatchEvent(event);
+        println(`element onerror returning false: defaultPrevented ${event.defaultPrevented}`);
+        target.onerror = null;
+
+        for (const returnValue of [true, false]) {
+            window.onerror = function (...args) {
+                println(`window onerror: this is window ${this === window}, arguments ${JSON.stringify(args.slice(0, 4))}, error ${args[4]}`);
+                return returnValue;
+            };
+            event = new ErrorEvent("error", { cancelable: true, message: "boom", filename: "file.js", lineno: 12, colno: 34, error: "the error" });
+            window.dispatchEvent(event);
+            println(`window onerror returning ${returnValue}: defaultPrevented ${event.defaultPrevented}`);
+        }
+
+        window.onerror = () => true;
+        event = new Event("error", { cancelable: true });
+        window.dispatchEvent(event);
+        println(`window onerror returning true for a plain Event: defaultPrevented ${event.defaultPrevented}`);
+        window.onerror = null;
+
+        for (const returnValue of ["leave?", null, false, ""]) {
+            window.onbeforeunload = () => returnValue;
+            event = document.createEvent("BeforeUnloadEvent");
+            event.initEvent("beforeunload", false, true);
+            window.dispatchEvent(event);
+            println(`onbeforeunload returning ${JSON.stringify(returnValue)}: defaultPrevented ${event.defaultPrevented}, returnValue ${JSON.stringify(event.returnValue)}`);
+        }
+
+        window.onbeforeunload = () => "second";
+        event = document.createEvent("BeforeUnloadEvent");
+        event.initEvent("beforeunload", false, true);
+        event.returnValue = "first";
+        window.dispatchEvent(event);
+        println(`onbeforeunload with a returnValue set: defaultPrevented ${event.defaultPrevented}, returnValue ${JSON.stringify(event.returnValue)}`);
+
+        window.onbeforeunload = () => false;
+        event = new Event("beforeunload", { cancelable: true });
+        window.dispatchEvent(event);
+        println(`onbeforeunload returning false for a plain Event: defaultPrevented ${event.defaultPrevented}`);
+        window.onbeforeunload = null;
+    });
+</script>
