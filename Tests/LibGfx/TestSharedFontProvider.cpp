@@ -44,7 +44,7 @@ static IPC::File copy_bytes_to_file(ReadonlyBytes bytes)
 static NonnullOwnPtr<Core::MappedFile> map_bytes(ReadonlyBytes bytes)
 {
     auto file = copy_bytes_to_file(bytes);
-    return MUST(Core::MappedFile::map_from_handle_range(file.take_handle(), "font catalog test"sv, 0, bytes.size()));
+    return MUST(Core::MappedFile::map_from_shared_memory(file.take_handle(), "font catalog test"sv, bytes.size()));
 }
 
 static ByteBuffer make_catalog()
