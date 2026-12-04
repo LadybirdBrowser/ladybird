@@ -34,10 +34,6 @@ public:
 
     CSS::StyleSheetState* sheet();
     CSS::StyleSheetState const* sheet() const;
-    CSS::CSSStyleSheet* cssom_sheet() const;
-
-    bool disabled();
-    void set_disabled(bool disabled);
 
     enum class AnyFailed : u8 {
         No,

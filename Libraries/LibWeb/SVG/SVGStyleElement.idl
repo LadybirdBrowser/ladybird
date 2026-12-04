@@ -3,7 +3,7 @@
 interface SVGStyleElement : SVGElement {
     [Reflect] attribute DOMString media;
     [Reflect] attribute DOMString title;
-    attribute boolean disabled;
+    [ImplementedIn=Rust] attribute boolean disabled;
 
     // obsolete members
     [Reflect] attribute DOMString type;

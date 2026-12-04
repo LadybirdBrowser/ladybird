@@ -28,3 +28,5 @@ pub(crate) fn sizes(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOM
 pub(crate) fn blocking(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<DOMTokenList>> {
     reflected_token_list(this, TokenListAttribute::Blocking)
 }
+
+pub(crate) use crate::css::link_style::sheet;
