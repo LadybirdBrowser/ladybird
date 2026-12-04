@@ -3,7 +3,7 @@
 enum MediaStreamTrackState { "live", "ended" };
 enum MediaStreamTrackKind { "audio", "video" };
 
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface MediaStreamTrack : EventTarget {
     [ImplementedAs=track_kind] readonly attribute MediaStreamTrackKind kind;
     readonly attribute DOMString id;

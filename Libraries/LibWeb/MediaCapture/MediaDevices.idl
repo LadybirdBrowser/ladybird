@@ -1,5 +1,5 @@
 // https://w3c.github.io/mediacapture-main/#mediadevices
-[Exposed=Window, SecureContext]
+[Exposed=Window, SecureContext, RustBindings]
 interface MediaDevices : EventTarget {
     attribute EventHandler ondevicechange;
     [CreatesPromise] Promise<sequence<MediaDeviceInfo>> enumerateDevices();
