@@ -1917,7 +1917,10 @@ impl Request {
 
     fn transition_to_state(&mut self, state: State) {
         // Let clients stop waiting for a cache-only result before DNS or a stalled cache writer can delay the response.
-        if self.notify_on_cache_miss && !self.informed_client_requires_network && state == State::DnsLookup {
+        if self.notify_on_cache_miss
+            && !self.informed_client_requires_network
+            && matches!(state, State::DnsLookup | State::WaitForCache)
+        {
             self.informed_client_requires_network = true;
             self.client.post(request_client::messages::RequestRequiresNetwork {
                 request_id: self.request_id,
