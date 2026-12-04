@@ -502,8 +502,8 @@ private:
     {
         auto index_is_valid = true;
         with_decoder(decoder_id, [&](RemoteVideoDecoder::State& state) -> CallerWakeup {
-            // The decoder comes at or after the one asked for, and the last index would leave none to fall back to.
-            if (hosted_decoder_index < state.first_hosted_decoder_index || hosted_decoder_index == NumericLimits<u32>::max()) {
+            // The decoder comes at or after the one asked for, among the decoders that a set may hold.
+            if (hosted_decoder_index < state.first_hosted_decoder_index || hosted_decoder_index >= MAXIMUM_DECODER_COUNT_IN_SET) {
                 index_is_valid = false;
                 return {};
             }

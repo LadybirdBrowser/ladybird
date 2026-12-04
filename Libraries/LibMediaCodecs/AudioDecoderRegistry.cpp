@@ -17,6 +17,9 @@ static Vector<ReadonlySpan<AudioDecoderRegistration>>& installed_audio_decoder_s
 
 void install_audio_decoders(Vector<ReadonlySpan<AudioDecoderRegistration>> sets)
 {
+    VERIFY(sets.size() <= MAXIMUM_DECODER_SET_COUNT);
+    for (auto set : sets)
+        VERIFY(set.size() <= MAXIMUM_DECODER_COUNT_IN_SET);
     installed_audio_decoder_sets() = move(sets);
 }
 
