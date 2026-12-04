@@ -1,0 +1,2 @@
+after open in a listener: about:srcdoc
+after open in a direct call: parent URL
