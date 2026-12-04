@@ -501,13 +501,20 @@ def rust_interface(idl_type: IDLType, context: GenerationContext) -> Optional[In
     return interface if is_implemented_in_rust(interface) else None
 
 
+# NB: The modules of the IDL files whose names title_case_to_snake_case() cannot split into their words.
+RUST_MODULE_NAMES = {
+    "HTMLIFrameElement": "html_iframe_element",
+}
+
+
 def rust_module_path(idl_path: Path) -> str:
     """The Rust module of the hand-written definitions of an IDL file, which follows from its path:
     Encoding/TextEncoder.idl names crate::encoding::text_encoder."""
     parts = idl_path.parts
     namespace = parts[parts.index("LibWeb") + 1]
     module = "webidl" if namespace == "WebIDL" else title_case_to_snake_case(namespace)
-    return f"crate::{module}::{title_case_to_snake_case(idl_path.stem)}"
+    stem = RUST_MODULE_NAMES.get(idl_path.stem, title_case_to_snake_case(idl_path.stem))
+    return f"crate::{module}::{stem}"
 
 
 def cpp_interface(idl_type: IDLType, context: GenerationContext) -> Optional[Interface]:

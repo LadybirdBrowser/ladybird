@@ -9,7 +9,6 @@
 
 #include <LibWeb/HTML/LazyLoadingElement.h>
 #include <LibWeb/HTML/NavigableContainer.h>
-#include <LibWeb/TrustedTypes/TrustedHTML.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::HTML {
@@ -47,9 +46,6 @@ public:
     GC::Ref<DOM::DOMTokenList> sandbox();
 
     SandboxingFlagSet iframe_sandboxing_flag_set() const { return m_iframe_sandboxing_flag_set; }
-
-    TrustedTypes::TrustedHTMLOrString srcdoc();
-    WebIDL::ExceptionOr<void> set_srcdoc(TrustedTypes::TrustedHTMLOrString const& value);
 
     virtual void visit_edges(Cell::Visitor&) override;
 
