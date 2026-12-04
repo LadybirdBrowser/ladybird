@@ -254,8 +254,6 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
                     crash_report->set_platform_features_description(WebView::Application::the().describe_platform_features_for_report(*feature_process));
 #    if defined(AK_OS_WINDOWS)
                 options.inherited_handles.append({ "crash-report"sv, crash_report->handle() });
-                process_arguments.append("--crash-report-fd"sv);
-                process_arguments.append(ByteString::number(crash_report->fd()));
 #    else
                 // Reserve a distinct destination so dup2 clears close-on-exec
                 // in the child, including on the Linux fork/exec path.

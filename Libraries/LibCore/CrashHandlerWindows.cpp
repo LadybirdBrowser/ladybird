@@ -148,10 +148,10 @@ static void handle_abort(int)
     TerminateProcess(GetCurrentProcess(), CrashHandler::abort_exit_code);
 }
 
-ErrorOr<void> CrashHandler::initialize(int fd)
+ErrorOr<void> CrashHandler::initialize(Handle const& report)
 {
-    TRY(Core::System::set_close_on_exec(fd, true));
-    s_report_handle = to_handle(fd);
+    TRY(Core::System::set_close_on_exec(report, true));
+    s_report_handle = report.native();
 
     Image executable;
     if (image_at_base(GetModuleHandleW(nullptr), executable))
