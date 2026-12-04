@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<iframe></iframe>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const otherWindow = document.querySelector("iframe").contentWindow;
+        const protoName = object => {
+            const proto = Object.getPrototypeOf(object);
+            for (const [prefix, global] of [["", window], ["iframe ", otherWindow]]) {
+                for (const name of ["Event", "UIEvent", "EventTarget", "Range", "StaticRange", "Document", "DOMParser"]) {
+                    if (proto === global[name].prototype)
+                        return prefix + name;
+                }
+            }
+            return "other";
+        };
+
+        for (const name of ["Event", "UIEvent", "EventTarget", "Range", "StaticRange", "Document", "DOMParser"])
+            println(`${name}: name ${window[name].name}, length ${window[name].length}`);
+
+        const describeEvent = e => `${protoName(e)} type=${e.type} bubbles=${e.bubbles} cancelable=${e.cancelable} composed=${e.composed} isTrusted=${e.isTrusted} timeStamp>0=${e.timeStamp > 0} defaultPrevented=${e.defaultPrevented}${e instanceof UIEvent || e instanceof otherWindow.UIEvent ? ` view=${e.view === window ? "window" : e.view === otherWindow ? "iframe window" : e.view} detail=${e.detail}` : ""}`;
+        println(describeEvent(new Event("a")));
+        println(describeEvent(new Event("b", { bubbles: true, cancelable: true, composed: true })));
+        println(describeEvent(new Event(1, null)));
+        println(describeEvent(new UIEvent("c")));
+        println(describeEvent(new UIEvent("d", { bubbles: 1, view: window, detail: 4.7 })));
+        println(describeEvent(new UIEvent("e", { view: otherWindow, detail: -1 })));
+        const order = [];
+        new UIEvent({ toString() { order.push("type"); return "t"; } }, {
+            get bubbles() { order.push("bubbles"); return false; },
+            get cancelable() { order.push("cancelable"); return false; },
+            get composed() { order.push("composed"); return false; },
+            get detail() { order.push("detail"); return 0; },
+            get view() { order.push("view"); return null; },
+        });
+        println(`UIEvent conversion order: ${order.join(",")}`);
+        for (const [label, f] of [
+            ["Event without type", () => new Event()],
+            ["UIEvent without type", () => new UIEvent()],
+            ["UIEvent with a non-window view", () => new UIEvent("x", { view: {} })],
+            ["Event with a non-object init", () => new Event("x", 1)],
+            ["Event called", () => Event("x")],
+            ["EventTarget called", () => EventTarget()],
+            ["StaticRange without init", () => new StaticRange()],
+            ["StaticRange with a missing member", () => new StaticRange({ startContainer: document, startOffset: 0, endContainer: document })],
+            ["StaticRange with a non-node", () => new StaticRange({ startContainer: {}, startOffset: 0, endContainer: document, endOffset: 0 })],
+            ["StaticRange with a doctype start", () => new StaticRange({ startContainer: document.doctype, startOffset: 0, endContainer: document, endOffset: 0 })],
+            ["StaticRange with an attr end", () => new StaticRange({ startContainer: document, startOffset: 0, endContainer: document.createAttribute("a"), endOffset: 0 })],
+            ["StaticRange with both invalid", () => new StaticRange({ startContainer: document.createAttribute("a"), startOffset: 0, endContainer: document.doctype, endOffset: 0 })],
+            ["Range called", () => Range()],
+            ["Document called", () => Document()],
+            ["DOMParser called", () => DOMParser()],
+        ]) {
+            try {
+                f();
+                println(`${label}: no exception`);
+            } catch (e) {
+                println(`${label}: ${e.name} ${JSON.stringify(e.message)} ${e instanceof DOMException ? "DOMException" : e instanceof TypeError ? "TypeError" : "other"}`);
+            }
+        }
+
+        const target = new EventTarget();
+        let heard = 0;
+        target.addEventListener("x", () => heard++);
+        target.dispatchEvent(new Event("x"));
+        println(`EventTarget: ${protoName(target)} heard=${heard}`);
+
+        const text = document.createTextNode("hello");
+        const staticRange = new StaticRange({ startContainer: text, startOffset: 9, endContainer: document.body, endOffset: 1 });
+        println(`StaticRange: ${protoName(staticRange)} ${staticRange.startContainer === text} ${staticRange.startOffset} ${staticRange.endContainer === document.body} ${staticRange.endOffset} collapsed=${staticRange.collapsed}`);
+        const offsetOrder = [];
+        new StaticRange({
+            get endContainer() { offsetOrder.push("endContainer"); return document; },
+            get endOffset() { offsetOrder.push("endOffset"); return 0; },
+            get startContainer() { offsetOrder.push("startContainer"); return document; },
+            get startOffset() { offsetOrder.push("startOffset"); return 0; },
+        });
+        println(`StaticRange conversion order: ${offsetOrder.join(",")}`);
+        println(`StaticRange offset conversion: ${new StaticRange({ startContainer: document, startOffset: -1, endContainer: document, endOffset: 4294967297 }).startOffset} ${new StaticRange({ startContainer: document, startOffset: -1, endContainer: document, endOffset: 4294967297 }).endOffset}`);
+
+        const range = new Range();
+        println(`Range: ${protoName(range)} start=${range.startContainer === document} end=${range.endContainer === document} ${range.startOffset} ${range.endOffset}`);
+        const otherRange = new otherWindow.Range();
+        println(`iframe Range: ${protoName(otherRange)} start=${otherRange.startContainer === otherWindow.document}`);
+        const reflectRange = Reflect.construct(otherWindow.Range, [], Range);
+        println(`iframe Range with this new.target: ${protoName(reflectRange)} start=${reflectRange.startContainer === otherWindow.document}`);
+
+        const newDocument = new Document();
+        println(`Document: ${protoName(newDocument)} ${newDocument.URL} ${newDocument.contentType} ${newDocument.compatMode} ${newDocument.characterSet} children=${newDocument.childNodes.length} origin same=${newDocument.location === null}`);
+        const otherDocument = new otherWindow.Document();
+        println(`iframe Document: ${protoName(otherDocument)} ${otherDocument.URL}`);
+        const parser = new DOMParser();
+        println(`DOMParser: ${protoName(parser)} ${parser.parseFromString("<p>x</p>", "text/html").body.textContent}`);
+        println(`iframe DOMParser: ${protoName(new otherWindow.DOMParser())}`);
+
+        const otherTarget = new otherWindow.Function();
+        otherTarget.prototype = 1;
+        for (const name of ["Event", "UIEvent", "EventTarget", "Range", "Document", "DOMParser"]) {
+            const object = Reflect.construct(window[name], name.endsWith("Event") ? ["x"] : [], otherTarget);
+            println(`${name} with an iframe new.target with a non-object prototype: ${protoName(object)}`);
+        }
+        println(`StaticRange with an iframe new.target with a non-object prototype: ${protoName(Reflect.construct(StaticRange, [{ startContainer: document, startOffset: 0, endContainer: document, endOffset: 0 }], otherTarget))}`);
+
+        const kept = [];
+        for (const name of ["Event", "UIEvent", "EventTarget", "Range", "Document", "DOMParser"]) {
+            const Derived = class extends window[name] {
+                constructor() {
+                    super(...(name.endsWith("Event") ? ["derived"] : []));
+                    this.extra = name;
+                }
+            };
+            kept.push(new Derived());
+        }
+        kept.push(new (class extends StaticRange {
+            constructor() {
+                super({ startContainer: document, startOffset: 0, endContainer: document, endOffset: 0 });
+                this.extra = "StaticRange";
+            }
+        })());
+        await internals.gcAsync();
+        println(`subclasses: ${kept.map(object => `${object.extra}:${Object.getPrototypeOf(Object.getPrototypeOf(object)) === window[object.extra].prototype}`).join(" ")}`);
+        done();
+    });
+</script>
