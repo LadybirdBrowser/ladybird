@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const cases = [
+        ["link", "HTMLLinkElement", "relList", "rel", "stylesheet"],
+        ["link", "HTMLLinkElement", "sizes", "sizes", null],
+        ["link", "HTMLLinkElement", "blocking", "blocking", "render"],
+        ["script", "HTMLScriptElement", "blocking", "blocking", "render"],
+        ["style", "HTMLStyleElement", "blocking", "blocking", "render"],
+        ["iframe", "HTMLIFrameElement", "sandbox", "sandbox", "allow-scripts"],
+        ["svg:a", "SVGAElement", "relList", "rel", null],
+    ];
+
+    function create(tagName) {
+        if (tagName.startsWith("svg:"))
+            return document.createElementNS(SVG_NS, tagName.substring(4));
+        return document.createElement(tagName);
+    }
+
+    test(() => {
+        for (const [tagName, interfaceName, property, attribute, supportedToken] of cases) {
+            const label = `${interfaceName}.${property}`;
+            const descriptor = Object.getOwnPropertyDescriptor(window[interfaceName].prototype, property);
+            println(`${label}: enumerable ${descriptor.enumerable}, configurable ${descriptor.configurable}, getter ${descriptor.get.name}/${descriptor.get.length}, setter ${descriptor.set.name}/${descriptor.set.length}`);
+
+            const element = create(tagName);
+            element.setAttribute(attribute, "one two");
+            const list = element[property];
+            println(`  before first get: ${list.value} (${list.length})`);
+            println(`  same object: ${list === element[property]}`);
+            element.setAttribute(attribute, "three");
+            println(`  after setAttribute: ${list.value}`);
+            element.setAttributeNS("urn:test", "test:" + attribute, "namespaced");
+            println(`  after namespaced setAttribute: ${list.value}`);
+            element[property] = "four  five four";
+            println(`  PutForwards: ${element.getAttribute(attribute)} (${list.length})`);
+            list.toggle("six");
+            println(`  toggle: ${element.getAttribute(attribute)}`);
+            element.removeAttribute(attribute);
+            println(`  after removeAttribute: "${list.value}" (${list.length})`);
+
+            if (supportedToken !== null) {
+                println(`  supports: ${list.supports(supportedToken)}, ${list.supports(supportedToken.toUpperCase())}, ${list.supports("bogus")}`);
+            } else {
+                try {
+                    list.supports("x");
+                    println("  supports: no exception");
+                } catch (e) {
+                    println(`  supports: ${e.name}`);
+                }
+            }
+
+            element.setAttribute(attribute, "cloned");
+            const clone = element.cloneNode();
+            println(`  clone: ${clone[property] !== list} ${clone[property].value}`);
+
+            const otherDocument = document.implementation.createHTMLDocument();
+            otherDocument.body.appendChild(element);
+            println(`  adopted: ${element[property] === list} ${list.value}`);
+
+            for (const wrongThis of [document.createElement("div"), {}]) {
+                try {
+                    descriptor.get.call(wrongThis);
+                    println("  wrong this: no exception");
+                } catch (e) {
+                    println(`  wrong this: ${e.name} ${e instanceof TypeError}`);
+                }
+            }
+            try {
+                descriptor.set.call(document.createElement("div"), "x");
+                println("  setter on wrong this: no exception");
+            } catch (e) {
+                println(`  setter on wrong this: ${e.name}`);
+            }
+        }
+
+        const link = document.createElement("link");
+        println(`distinct lists: ${link.relList !== link.sizes && link.sizes !== link.blocking && link.relList !== link.blocking}`);
+    });
+</script>
