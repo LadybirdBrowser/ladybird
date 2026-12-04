@@ -1,4 +1,4 @@
-[Exposed=Window, LegacyUnenumerableNamedProperties]
+[Exposed=Window, LegacyUnenumerableNamedProperties, RustBindings]
 interface HTMLAllCollection {
     readonly attribute unsigned long length;
     getter Element (unsigned long index);
