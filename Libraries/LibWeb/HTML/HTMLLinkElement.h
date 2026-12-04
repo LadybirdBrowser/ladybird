@@ -61,7 +61,6 @@ public:
     Utf16String media() const;
 
     RefPtr<CSS::StyleSheetState> sheet() const;
-    CSS::CSSStyleSheet* cssom_sheet() const;
 
     enum class AnyFailed : u8 {
         No,

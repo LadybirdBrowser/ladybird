@@ -30,6 +30,7 @@ pub(crate) mod svg_number_list;
 pub(crate) mod svg_point_list;
 pub(crate) mod svg_preserve_aspect_ratio;
 pub(crate) mod svg_string_list;
+pub(crate) mod svg_style_element;
 pub(crate) mod svg_transform;
 pub(crate) mod svg_transform_list;
 pub(crate) mod svga_element;

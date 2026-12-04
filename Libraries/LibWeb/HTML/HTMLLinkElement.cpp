@@ -155,12 +155,6 @@ Utf16String HTMLLinkElement::media() const
     return get_attribute_value(HTML::AttributeNames::media);
 }
 
-// https://drafts.csswg.org/cssom/#dom-linkstyle-sheet
-CSS::CSSStyleSheet* HTMLLinkElement::cssom_sheet() const
-{
-    return m_loaded_style_sheet ? &m_loaded_style_sheet->cssom_sheet() : nullptr;
-}
-
 RefPtr<CSS::StyleSheetState> HTMLLinkElement::sheet() const
 {
     return m_loaded_style_sheet;
