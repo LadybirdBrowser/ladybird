@@ -1,0 +1,14 @@
+after insertion: false outer
+after the shadow tree: outer
+classic: first true true
+descriptor: get currentScript undefined true true
+in a shadow tree: null
+in a task: null
+in an event listener: null
+inserted: inserted true
+module: null
+other document: null
+svg: svg true
+wrong this: TypeError Not an object of type Document
+wrong this: TypeError Not an object of type Document
+wrong this: TypeError Not an object of type Document
