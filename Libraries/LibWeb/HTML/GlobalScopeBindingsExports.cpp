@@ -194,6 +194,10 @@ static JS::Value window_proxy_value(JS::Realm& realm, GC::Ptr<WindowProxy const>
     return &const_cast<WindowProxy&>(*window_proxy).object();
 }
 
+// NB: Invokes an animation frame callback with « now », and reports what it throws in the realm. The Rust bindings
+//     implement it, in Libraries/LibWeb/Bindings/Rust/src/html/window_or_worker_global_scope.rs.
+extern "C" void web_html_invoke_animation_frame_callback(JS::VM&, WebIDL::CallbackType&, double now, JS::Realm&);
+
 extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
 void web_html_window_move_or_resize(DOM::EventTarget*, WindowMoveOrResize, i32, i32);
@@ -580,10 +584,7 @@ JSCompletion web_html_global_scope_request_animation_frame(DOM::EventTarget* tar
     //     would keep a callback that never runs (a hidden document gets no animation frames) alive for the life of
     //     the process, and with it the window, its document, and everything the document holds.
     auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *callback }), [](GC::Ref<WebIDL::CallbackType>& callback, double now) {
-        auto& callback_realm = callback->callback->shape().realm();
-        auto result = WebIDL::invoke_callback(*callback, {}, { { JS::Value(now) } });
-        if (result.is_error())
-            report_exception(result, callback_realm);
+        web_html_invoke_animation_frame_callback(callback->vm(), *callback, now, callback->callback->shape().realm());
     });
     return completion_of(vm, JS::Value(as_window(target).request_animation_frame(handler)));
 }
