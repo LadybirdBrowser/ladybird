@@ -7,13 +7,26 @@
 //! The members of ServiceWorkerGlobalScope that are implemented in Rust,
 //! https://w3c.github.io/ServiceWorker/#serviceworkerglobalscope
 
+use core::ffi::c_void;
+
 use libjs_rust::api::Value;
 
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::html::window_or_worker_global_scope::{GlobalScopeObject, global_scope_object};
+use crate::html::window_or_worker_global_scope::{GlobalScopeObject, global_scope_cell, global_scope_object};
+
+unsafe extern "C" {
+    /// Runs the skipWaiting() method steps of the ServiceWorkerGlobalScope, and returns their promise.
+    fn web_html_service_worker_global_scope_skip_waiting(global_scope: *mut c_void) -> Value;
+}
 
 /// https://cookiestore.spec.whatwg.org/#dom-serviceworkerglobalscope-cookiestore
 pub(crate) fn cookie_store(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
     global_scope_object(this, cx, GlobalScopeObject::ServiceWorkerCookieStore)
+}
+
+/// https://w3c.github.io/ServiceWorker/#dom-serviceworkerglobalscope-skipwaiting
+pub(crate) fn skip_waiting(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<Value> {
+    // SAFETY: The global scope is live.
+    Ok(unsafe { web_html_service_worker_global_scope_skip_waiting(global_scope_cell(this)) })
 }

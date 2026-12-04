@@ -4020,6 +4020,26 @@ void ConnectionFromClient::service_worker_registration_lookup_finished(u64 reque
     Web::ServiceWorker::service_worker_registration_lookup_finished(request_id, move(registrations));
 }
 
+void ConnectionFromClient::service_worker_registration_state_changed(u64 registration_id, Web::ServiceWorker::ServiceWorkerRegistrationSlot target, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> source)
+{
+    Web::ServiceWorker::service_worker_registration_state_changed(registration_id, target, move(source));
+}
+
+void ConnectionFromClient::service_worker_update_found(u64 registration_id)
+{
+    Web::ServiceWorker::service_worker_update_found(registration_id);
+}
+
+void ConnectionFromClient::service_worker_ready(u64 request_id, Web::ServiceWorker::ServiceWorkerRegistrationSnapshot registration)
+{
+    Web::ServiceWorker::service_worker_ready(request_id, move(registration));
+}
+
+void ConnectionFromClient::service_worker_state_changed(Web::ServiceWorker::ServiceWorkerDescriptor worker)
+{
+    Web::ServiceWorker::service_worker_state_changed(move(worker));
+}
+
 void ConnectionFromClient::did_worker_agent_fail_loading_script(Web::HTML::WorkerAgentOwnerToken owner_token)
 {
     Web::HTML::WorkerAgentParent::did_fail_loading_worker_script(owner_token);

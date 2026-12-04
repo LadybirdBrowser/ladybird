@@ -39,6 +39,26 @@ enum Web::ServiceWorker::ServiceWorkerJobError : u8 {
 }
 
 [ExistingCpp]
+enum Web::ServiceWorker::ServiceWorkerRegistrationSlot : u8 {
+    Installing,
+    Waiting,
+    Active,
+}
+
+[ExistingCpp]
+enum Web::ServiceWorker::ServiceWorkerLifecycleEvent : u8 {
+    Install,
+    Activate,
+}
+
+[ExistingCpp]
+enum Web::ServiceWorker::RunServiceWorkerResult : u8 {
+    Failure,
+    AbruptCompletion,
+    NormalCompletion,
+}
+
+[ExistingCpp]
 struct Web::ServiceWorker::ServiceWorkerDescriptor {
     u64 id;
     URL::URL script_url;
@@ -61,8 +81,28 @@ struct Web::ServiceWorker::ServiceWorkerJobRequest {
     Web::ServiceWorker::ServiceWorkerJobType job_type;
     Web::HTML::SerializedEnvironmentSettingsObject client;
     URL::URL scope_url;
-    URL::URL script_url;
+    Optional<URL::URL> script_url;
     Web::HTML::WorkerType worker_type;
     Web::ServiceWorker::ServiceWorkerUpdateViaCache update_via_cache;
     bool client_has_dispatched_dom_content_loaded;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::ServiceWorkerScriptResource {
+    URL::URL url;
+    u16 status;
+    Vector<HTTP::Header> header_list;
+    ByteBuffer body;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::ServiceWorkerStartRequest {
+    Web::ServiceWorker::ServiceWorkerDescriptor worker;
+    Web::HTML::WorkerType worker_type;
+    Web::ServiceWorker::ServiceWorkerRegistrationSnapshot registration;
+    Web::HTML::EnvironmentId environment_id;
+    URL::Origin origin;
+    bool has_cross_site_ancestor;
+    Optional<URL::Origin> top_level_origin;
+    Vector<Web::ServiceWorker::ServiceWorkerScriptResource> script_resources;
 }

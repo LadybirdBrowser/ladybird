@@ -5,7 +5,7 @@ interface ServiceWorkerGlobalScope : WorkerGlobalScope {
     [FIXME, SameObject] readonly attribute ServiceWorkerRegistration registration;
     [FIXME, SameObject] readonly attribute ServiceWorker serviceWorker;
 
-    [FIXME, NewObject] Promise<undefined> skipWaiting();
+    [NewObject, ImplementedIn=Rust, ReturnsJSValue] Promise<undefined> skipWaiting();
 
     attribute EventHandler oninstall;
     attribute EventHandler onactivate;

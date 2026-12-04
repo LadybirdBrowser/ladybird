@@ -36,11 +36,15 @@ class WEBVIEW_API WebWorkerClient final
     C_OBJECT_ABSTRACT(WebWorkerClient);
 
 public:
-    WebWorkerClient(NonnullOwnPtr<IPC::Transport>, BrowsingSession&, Web::HTML::WorkerAgentId agent_id);
+    WebWorkerClient(NonnullOwnPtr<IPC::Transport>, BrowsingSession&, Web::HTML::WorkerAgentId agent_id, Web::HTML::AgentType);
     ~WebWorkerClient();
 
     RefPtr<BrowsingSession> session() const { return m_session.strong_ref(); }
     IsPrivate is_private() const { return m_is_private; }
+
+    // Every dedicated worker has the agent ID 0.
+    Web::HTML::WorkerAgentId agent_id() const { return m_agent_id; }
+    Web::HTML::AgentType agent_type() const { return m_agent_type; }
 
     // The sites this worker asked for the permissions of: at most its top-level site.
     Vector<URL::Origin> const& permission_origins() const { return m_permission_origins; }
@@ -89,11 +93,18 @@ public:
     virtual void did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest) override;
     virtual void did_request_service_worker_registration(Web::HTML::EnvironmentId, u64 request_id, URL::URL client_url) override;
     virtual void did_request_service_worker_registrations(Web::HTML::EnvironmentId, u64 request_id) override;
+    virtual void did_request_service_worker_ready(Web::HTML::EnvironmentId, u64 request_id, URL::URL creation_url) override;
+    virtual void did_import_service_worker_script(Web::ServiceWorker::ServiceWorkerScriptResource) override;
+    virtual void did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult, Vector<String> event_types_to_handle) override;
+    virtual void did_finish_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent, bool succeeded) override;
+    virtual void did_call_service_worker_skip_waiting(u64 request_id) override;
 
 private:
     virtual void did_misbehave(StringView message_name, StringView reason) override;
 
     virtual void die() override;
+
+    ServiceWorkerRegistry* service_worker_registry_of_this_service_worker(StringView message_name);
 
     IsPrivate m_is_private { IsPrivate::No };
     WeakPtr<BrowsingSession> m_session;
@@ -103,6 +114,7 @@ private:
     WeakPtr<WebContentClient> m_host;
     Optional<u64> m_image_decoder_client_generation;
     Web::HTML::WorkerAgentId m_agent_id { 0 };
+    Web::HTML::AgentType m_agent_type;
     Vector<URL::Origin> m_permission_origins;
 
     OwnPtr<CanonicalWorkerEnvironmentSettingsObject> m_inside_settings;

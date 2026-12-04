@@ -6,10 +6,13 @@
 
 #pragma once
 
+#include <AK/ByteBuffer.h>
 #include <AK/Optional.h>
 #include <AK/Types.h>
 #include <AK/Variant.h>
 #include <AK/Vector.h>
+#include <LibGC/Forward.h>
+#include <LibHTTP/Header.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Bindings/ServiceWorker.h>
@@ -40,6 +43,25 @@ enum class ServiceWorkerJobError : u8 {
     SecurityError,
 };
 
+// https://w3c.github.io/ServiceWorker/#update-registration-state-algorithm
+enum class ServiceWorkerRegistrationSlot : u8 {
+    Installing,
+    Waiting,
+    Active,
+};
+
+enum class ServiceWorkerLifecycleEvent : u8 {
+    Install,
+    Activate,
+};
+
+// https://w3c.github.io/ServiceWorker/#run-service-worker-algorithm
+enum class RunServiceWorkerResult : u8 {
+    Failure,
+    AbruptCompletion,
+    NormalCompletion,
+};
+
 // https://w3c.github.io/ServiceWorker/#dfn-service-worker
 struct ServiceWorkerDescriptor {
     ServiceWorkerId id { 0 };
@@ -62,7 +84,7 @@ struct ServiceWorkerJobRequest {
     ServiceWorkerJobType job_type { ServiceWorkerJobType::Register };
     HTML::SerializedEnvironmentSettingsObject client;
     URL::URL scope_url;
-    URL::URL script_url;
+    Optional<URL::URL> script_url;
     HTML::WorkerType worker_type { HTML::WorkerType::Classic };
     ServiceWorkerUpdateViaCache update_via_cache { ServiceWorkerUpdateViaCache::Imports };
     bool client_has_dispatched_dom_content_loaded { false };
@@ -70,6 +92,33 @@ struct ServiceWorkerJobRequest {
 
 using ServiceWorkerJobResult = Variant<ServiceWorkerRegistrationSnapshot, bool, ServiceWorkerJobError>;
 
+// https://w3c.github.io/ServiceWorker/#dfn-script-resource-map
+struct ServiceWorkerScriptResource {
+    URL::URL url;
+    u16 status { 200 };
+    Vector<HTTP::Header> header_list;
+    ByteBuffer body;
+};
+
+// https://w3c.github.io/ServiceWorker/#run-service-worker-algorithm
+struct ServiceWorkerStartRequest {
+    ServiceWorkerDescriptor worker;
+    HTML::WorkerType worker_type { HTML::WorkerType::Classic };
+    ServiceWorkerRegistrationSnapshot registration;
+
+    // https://w3c.github.io/ServiceWorker/#setup-serviceworkerglobalscope
+    HTML::EnvironmentId environment_id;
+    URL::Origin origin;
+    bool has_cross_site_ancestor { false };
+    Optional<URL::Origin> top_level_origin;
+
+    // https://w3c.github.io/ServiceWorker/#dfn-script-resource-map
+    Vector<ServiceWorkerScriptResource> script_resources;
+};
+
 }
+
+GC_UNTRACED_CAPTURE(Web::ServiceWorker::ServiceWorkerDescriptor);
+GC_UNTRACED_CAPTURE(Web::ServiceWorker::ServiceWorkerRegistrationSnapshot);
 
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypesCodecs.h>

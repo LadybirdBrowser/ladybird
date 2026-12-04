@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	Registering within Service-Worker-Allowed path
+Pass	Registering within Service-Worker-Allowed path (absolute URL)
+Pass	Registering within Service-Worker-Allowed path with parent reference
+Pass	Registering outside Service-Worker-Allowed path
+Pass	Registering outside Service-Worker-Allowed path with parent reference
+Pass	Service-Worker-Allowed is cross-origin to script, registering on a normally allowed scope
+Pass	Service-Worker-Allowed is cross-origin to script, registering on a normally disallowed scope
+Pass	Service-Worker-Allowed is cross-origin to page, same-origin to script

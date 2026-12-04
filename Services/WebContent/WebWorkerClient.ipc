@@ -39,4 +39,9 @@ endpoint WebWorkerClient {
     did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request) =|
     did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL client_url) =|
     did_request_service_worker_registrations(Web::HTML::EnvironmentId environment_id, u64 request_id) =|
+    did_request_service_worker_ready(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL creation_url) =|
+    did_import_service_worker_script(Web::ServiceWorker::ServiceWorkerScriptResource script) =|
+    did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult result, Vector<String> event_types_to_handle) =|
+    did_finish_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, bool succeeded) =|
+    did_call_service_worker_skip_waiting(u64 request_id) =|
 }

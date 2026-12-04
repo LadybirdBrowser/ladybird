@@ -1,0 +1,44 @@
+Harness status: OK
+
+Found 39 tests
+
+39 Pass
+Pass	Registering script with no MIME type
+Pass	Registering script with bad MIME type
+Pass	Registering script with JSON MIME type application/json
+Pass	Registering script with JSON MIME type text/json
+Pass	Registering script with JSON MIME type application/manifest+json
+Pass	Registering script that imports script with no MIME type
+Pass	Registering script that imports script with bad MIME type
+Pass	Registering script with good MIME type application/ecmascript
+Pass	Registering script that imports script with good MIME type application/ecmascript
+Pass	Registering script with good MIME type application/javascript
+Pass	Registering script that imports script with good MIME type application/javascript
+Pass	Registering script with good MIME type application/x-ecmascript
+Pass	Registering script that imports script with good MIME type application/x-ecmascript
+Pass	Registering script with good MIME type application/x-javascript
+Pass	Registering script that imports script with good MIME type application/x-javascript
+Pass	Registering script with good MIME type text/ecmascript
+Pass	Registering script that imports script with good MIME type text/ecmascript
+Pass	Registering script with good MIME type text/javascript
+Pass	Registering script that imports script with good MIME type text/javascript
+Pass	Registering script with good MIME type text/javascript1.0
+Pass	Registering script that imports script with good MIME type text/javascript1.0
+Pass	Registering script with good MIME type text/javascript1.1
+Pass	Registering script that imports script with good MIME type text/javascript1.1
+Pass	Registering script with good MIME type text/javascript1.2
+Pass	Registering script that imports script with good MIME type text/javascript1.2
+Pass	Registering script with good MIME type text/javascript1.3
+Pass	Registering script that imports script with good MIME type text/javascript1.3
+Pass	Registering script with good MIME type text/javascript1.4
+Pass	Registering script that imports script with good MIME type text/javascript1.4
+Pass	Registering script with good MIME type text/javascript1.5
+Pass	Registering script that imports script with good MIME type text/javascript1.5
+Pass	Registering script with good MIME type text/jscript
+Pass	Registering script that imports script with good MIME type text/jscript
+Pass	Registering script with good MIME type text/livescript
+Pass	Registering script that imports script with good MIME type text/livescript
+Pass	Registering script with good MIME type text/x-ecmascript
+Pass	Registering script that imports script with good MIME type text/x-ecmascript
+Pass	Registering script with good MIME type text/x-javascript
+Pass	Registering script that imports script with good MIME type text/x-javascript

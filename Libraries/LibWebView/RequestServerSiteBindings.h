@@ -51,6 +51,9 @@ public:
     // gives it.
     void bind_sites_of(CanonicalDocument const&);
 
+    // Binds the process to the sites of a service worker, with the grants that its registration's partition gives it.
+    void bind_sites_of_service_worker(URL::Origin const& origin, URL::Origin const& top_level_origin, bool has_cross_site_ancestor);
+
     // Binds the process to every site that another process is bound to, as for a worker that process starts.
     void bind_sites_of(RequestServerSiteBindings const&);
 

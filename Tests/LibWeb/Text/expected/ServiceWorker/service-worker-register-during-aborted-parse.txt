@@ -1,0 +1,3 @@
+Parsed the rest of the document: false
+register() resolved with a registration: true
+unregister(): true

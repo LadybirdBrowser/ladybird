@@ -71,6 +71,7 @@ public:
     // NB: The Rust bindings run each classic script with rethrow errors set to true. run_classic_script returns false if
     //     the script rethrew an exception, which aborts these steps and which the bindings then rethrow.
     WebIDL::ExceptionOr<void> import_scripts(Vector<Utf16String> const& urls, Function<bool(ClassicScript&)> const& run_classic_script, PerformTheFetchHook = nullptr);
+    virtual PerformTheFetchHook import_scripts_perform_the_fetch_hook() { return nullptr; }
 
     GC::Ref<CSS::FontFaceSet> fonts();
 
@@ -106,6 +107,7 @@ public:
     void terminate_a_worker();
 
     void initialize_policy_container(GC::Ref<Fetch::Infrastructure::ResponseView const> response, GC::Ref<EnvironmentSettingsObject> environment);
+    void set_policy_container(NonnullRefPtr<PolicyContainer>);
     [[nodiscard]] bool check_embedder_policy(EmbedderPolicy const& owner_policy) const;
     [[nodiscard]] ContentSecurityPolicy::Directives::Directive::Result run_csp_initialization() const;
 

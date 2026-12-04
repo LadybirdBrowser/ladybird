@@ -43,6 +43,7 @@
 #include <WebContent/Worker/ConnectionFromClient.h>
 #include <WebContent/Worker/DedicatedWorkerThreadLink.h>
 #include <WebContent/Worker/PageHost.h>
+#include <WebContent/Worker/ServiceWorkerHost.h>
 #include <WebContent/Worker/WorkerHost.h>
 #include <WebContent/Worker/WorkerThread.h>
 
@@ -185,6 +186,10 @@ void ConnectionFromClient::begin_closing()
         m_worker_host->terminate();
         return;
     }
+    if (m_service_worker_host) {
+        m_service_worker_host->terminate();
+        return;
+    }
     JS::VM::the().request_interrupt();
     Web::HTML::current_event_loop().destroy_once_script_has_finished();
 }
@@ -250,6 +255,9 @@ void ConnectionFromClient::release_agent_state()
     if (m_worker_host)
         m_worker_host->run_closing_steps();
     m_worker_host = nullptr;
+    if (m_service_worker_host)
+        m_service_worker_host->run_closing_steps();
+    m_service_worker_host = nullptr;
 
     m_transformers.clear();
     m_pending_transform_inits.clear();
@@ -380,6 +388,15 @@ void ConnectionFromClient::start_worker(URL::URL url, Web::HTML::WorkerType type
     m_worker_host->run(page(), move(implicit_port), outside_settings, credentials, is_shared, move(origin), move(environment_id), has_process_to_itself);
 }
 
+void ConnectionFromClient::start_service_worker(Web::ServiceWorker::ServiceWorkerStartRequest request)
+{
+    if (!m_page_host)
+        return;
+
+    m_service_worker_host = make_ref_counted<ServiceWorkerHost>(move(request));
+    m_service_worker_host->start(page());
+}
+
 void ConnectionFromClient::connect_shared_worker(Web::HTML::TransferDataEncoder message_port, Web::HTML::SerializedEnvironmentSettingsObject outside_settings)
 {
     if (!m_worker_host)
@@ -418,6 +435,40 @@ void ConnectionFromClient::service_worker_job_settled(u64 request_id, Web::Servi
 void ConnectionFromClient::service_worker_registration_lookup_finished(u64 request_id, Vector<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> registrations)
 {
     Web::ServiceWorker::service_worker_registration_lookup_finished(request_id, move(registrations));
+}
+
+void ConnectionFromClient::service_worker_registration_state_changed(u64 registration_id, Web::ServiceWorker::ServiceWorkerRegistrationSlot target, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> source)
+{
+    Web::ServiceWorker::service_worker_registration_state_changed(registration_id, target, move(source));
+}
+
+void ConnectionFromClient::service_worker_update_found(u64 registration_id)
+{
+    Web::ServiceWorker::service_worker_update_found(registration_id);
+}
+
+void ConnectionFromClient::service_worker_ready(u64 request_id, Web::ServiceWorker::ServiceWorkerRegistrationSnapshot registration)
+{
+    Web::ServiceWorker::service_worker_ready(request_id, move(registration));
+}
+
+void ConnectionFromClient::service_worker_state_changed(Web::ServiceWorker::ServiceWorkerDescriptor worker)
+{
+    if (m_service_worker_host)
+        m_service_worker_host->service_worker_state_changed(worker);
+    Web::ServiceWorker::service_worker_state_changed(move(worker));
+}
+
+void ConnectionFromClient::dispatch_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, u64 timeout_ms)
+{
+    if (m_service_worker_host)
+        m_service_worker_host->dispatch_lifecycle_event(event, AK::Duration::from_milliseconds(timeout_ms));
+}
+
+void ConnectionFromClient::service_worker_skip_waiting_finished(u64 request_id)
+{
+    if (m_service_worker_host)
+        m_service_worker_host->skip_waiting_finished(request_id);
 }
 
 void ConnectionFromClient::rtc_transform_init(u64 transform_id, Web::HTML::SerializedTransferRecord options_record)
