@@ -963,6 +963,7 @@ impl DecorationLayout {
     /// The box in the frame moved so that, in device pixels, each position in it is where the turn about `anchor`
     /// takes it, plus a whole number of pixels. So rounding a line's position in the frame rounds it as its painted
     /// position would be rounded, and a line keeps one position across fragments that start at fractions of a pixel.
+    /// For horizontal text, the box is moved so that the decorating box's baseline falls on a whole device pixel.
     fn box_in_device_frame(&self, fragment_rect: CssPixelRect, anchor: IntRect, scale: f64) -> CssPixelRect {
         let (left, top) = (fragment_rect.x.to_double() * scale, fragment_rect.y.to_double() * scale);
         let (right, bottom) = (
@@ -972,7 +973,13 @@ impl DecorationLayout {
         let (anchor_left, anchor_top) = (anchor.x as f64, anchor.y as f64);
         let (anchor_right, anchor_bottom) = ((anchor.x + anchor.width) as f64, (anchor.y + anchor.height) as f64);
         let (dx, dy) = match self.turn {
-            DecorationTurn::None => return self.box_in_frame,
+            // NB: The rasterizer draws horizontal glyphs from a baseline it puts on a whole device pixel. Lines laid
+            //     out from the unrounded baseline instead can round onto the bottom pixel row of the glyphs, where
+            //     skip-ink then finds the glyphs crossing them.
+            DecorationTurn::None => {
+                let baseline = (self.box_in_frame.y + self.set.baseline).to_double() * scale;
+                (0.0, (baseline + 0.5).floor() - baseline)
+            }
             DecorationTurn::Clockwise => (
                 anchor_left - anchor_top + top - left,
                 anchor_right + anchor_top - right - top,
