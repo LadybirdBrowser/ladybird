@@ -26,8 +26,10 @@
 #include <signal.h>
 #include <stddef.h>
 #include <sys/ioctl.h>
+#include <sys/ipc.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/sem.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/ucontext.h>
@@ -1075,6 +1077,18 @@ static char const* syscall_name(long syscall_number)
 #ifdef __NR_seccomp
         CASE_SYSCALL_NAME(seccomp);
 #endif
+#ifdef __NR_semctl
+        CASE_SYSCALL_NAME(semctl);
+#endif
+#ifdef __NR_semget
+        CASE_SYSCALL_NAME(semget);
+#endif
+#ifdef __NR_semop
+        CASE_SYSCALL_NAME(semop);
+#endif
+#ifdef __NR_semtimedop
+        CASE_SYSCALL_NAME(semtimedop);
+#endif
 #ifdef __NR_sendfile
         CASE_SYSCALL_NAME(sendfile);
 #endif
@@ -1101,6 +1115,18 @@ static char const* syscall_name(long syscall_number)
 #endif
 #ifdef __NR_setxattr
         CASE_SYSCALL_NAME(setxattr);
+#endif
+#ifdef __NR_shmat
+        CASE_SYSCALL_NAME(shmat);
+#endif
+#ifdef __NR_shmctl
+        CASE_SYSCALL_NAME(shmctl);
+#endif
+#ifdef __NR_shmdt
+        CASE_SYSCALL_NAME(shmdt);
+#endif
+#ifdef __NR_shmget
+        CASE_SYSCALL_NAME(shmget);
 #endif
 #ifdef __NR_shutdown
         CASE_SYSCALL_NAME(shutdown);
@@ -2943,6 +2969,44 @@ void SeccompPolicy::allow_gpu_device_operations()
         append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<u32>(syscall), 0, 1));
         append(SECCOMP_ERRNO(EPERM));
     }
+}
+
+void SeccompPolicy::allow_intel_media_driver_ipc()
+{
+    // Intel's VA-API driver shares the work of a GPU's two video engines among processes through a SysV semaphore and
+    // shared memory segment. It always uses this key, so only it may be created or looked up. The other calls take the
+    // identifiers those return, which can't be told apart from another process's.
+    static constexpr u32 intel_media_driver_key = 'D' << 24 | 'V' << 8 | 'X';
+    for (u32 syscall_number : { __NR_semget, __NR_shmget }) {
+        append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, syscall_number, 0, 4));
+        append(SECCOMP_LOAD_ARGUMENT(0));
+        append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, intel_media_driver_key, 0, 1));
+        append(SECCOMP_ALLOW);
+        append(SECCOMP_LOAD_SYSCALL_NR);
+    }
+
+    static constexpr Array semaphore_commands { IPC_RMID, IPC_STAT, GETZCNT, SETVAL };
+    append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_semctl, 0, 2 * semaphore_commands.size() + 2));
+    append(SECCOMP_LOAD_ARGUMENT(2));
+    for (auto command : semaphore_commands) {
+        append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<u32>(command), 0, 1));
+        append(SECCOMP_ALLOW);
+    }
+    append(SECCOMP_LOAD_SYSCALL_NR);
+
+    static constexpr Array shared_memory_commands { IPC_RMID, IPC_STAT };
+    append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_shmctl, 0, 2 * shared_memory_commands.size() + 2));
+    append(SECCOMP_LOAD_ARGUMENT(1));
+    for (auto command : shared_memory_commands) {
+        append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, static_cast<u32>(command), 0, 1));
+        append(SECCOMP_ALLOW);
+    }
+    append(SECCOMP_LOAD_SYSCALL_NR);
+
+    SECCOMP_APPEND_ALLOW_SYSCALL(*this, semop);
+    SECCOMP_APPEND_ALLOW_SYSCALL(*this, semtimedop);
+    SECCOMP_APPEND_ALLOW_SYSCALL(*this, shmat);
+    SECCOMP_APPEND_ALLOW_SYSCALL(*this, shmdt);
 }
 
 void SeccompPolicy::allow_process_metadata()
