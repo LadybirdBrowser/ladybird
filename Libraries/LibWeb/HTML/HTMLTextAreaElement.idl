@@ -17,7 +17,7 @@ interface HTMLTextAreaElement : HTMLElement {
     [CEReactions, Reflect, ReflectDefault=2, ReflectPositiveWithFallback] attribute unsigned long rows;
     [CEReactions, Reflect] attribute DOMString wrap;
 
-    readonly attribute DOMString type;
+    [ImplementedIn=Rust] readonly attribute [FlyString] DOMString type;
     [CEReactions, ImplementedIn=Rust] attribute DOMString defaultValue;
     [LegacyNullToEmptyString, ImplementedIn=Rust] attribute DOMString value;
     [ImplementedIn=Rust] readonly attribute unsigned long textLength;
