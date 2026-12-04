@@ -25,9 +25,9 @@ SelectedFile::SelectedFile(Utf16String name, IPC::File file, Optional<i64> last_
 {
 }
 
-Optional<i64> SelectedFile::last_modified_time_of_file(int fd)
+Optional<i64> SelectedFile::last_modified_time_of_file(Core::Handle const& file)
 {
-    auto status = Core::File::fstat(fd);
+    auto status = Core::File::fstat(file);
     if (status.is_error())
         return {};
 #if defined(AK_OS_MACOS)

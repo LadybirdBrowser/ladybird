@@ -41,7 +41,7 @@ ErrorOr<Web::HTML::SelectedFile> create_selected_file(ByteString const& file_pat
     auto name = Utf16String::from_utf8(LexicalPath::basename(file_path));
 
     auto file = TRY(Core::File::open(file_path, Core::File::OpenMode::Read));
-    auto last_modified = Web::HTML::SelectedFile::last_modified_time_of_file(file->fd());
+    auto last_modified = Web::HTML::SelectedFile::last_modified_time_of_file(file->handle());
     return Web::HTML::SelectedFile { move(name), IPC::File::adopt_file(move(file)), last_modified };
 }
 
@@ -51,7 +51,7 @@ ErrorOr<IPC::File> open_local_file_for_renderer(ByteString const& path)
     auto file = TRY(Core::File::open(path, Core::File::OpenMode::Read));
 
     // Files and directories are disk handles, while devices and pipes are not.
-    if (GetFileType(to_handle(file->fd())) != FILE_TYPE_DISK)
+    if (GetFileType(file->handle().native()) != FILE_TYPE_DISK)
         return Error::from_errno(EACCES);
     return IPC::File::adopt_file(move(file));
 #else

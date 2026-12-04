@@ -239,7 +239,7 @@ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteS
 #if defined(AK_OS_WINDOWS)
     // FIXME: Stop waiting after a while, as on the other platforms.
     OVERLAPPED overlapped {};
-    if (!LockFileEx(to_handle(startup_lock->fd()), LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped))
+    if (!LockFileEx(startup_lock->handle().native(), LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped))
         return Error::from_windows_error();
 #else
     // NB: Whoever has the lock is starting on this profile as well. We do not wait for it here, as one that is stuck

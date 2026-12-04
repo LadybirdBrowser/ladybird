@@ -183,7 +183,7 @@ TEST_CASE(a_record_is_gone_once_nothing_holds_it)
 {
     OwnPtr<WebView::CrashReport> report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
     wchar_t path[MAX_PATH + 1] {};
-    auto length = GetFinalPathNameByHandleW(to_handle(report->fd()), path, MAX_PATH, FILE_NAME_NORMALIZED);
+    auto length = GetFinalPathNameByHandleW(report->handle().native(), path, MAX_PATH, FILE_NAME_NORMALIZED);
     EXPECT(length > 0 && length < MAX_PATH);
     EXPECT_NE(GetFileAttributesW(path), INVALID_FILE_ATTRIBUTES);
     report.clear();

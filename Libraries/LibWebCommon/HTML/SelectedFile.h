@@ -10,6 +10,7 @@
 #include <AK/Optional.h>
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
+#include <LibCore/Handle.h>
 #include <LibIPC/File.h>
 #include <LibIPC/Forward.h>
 #include <LibWebCommon/Export.h>
@@ -26,7 +27,7 @@ public:
     SelectedFile(Utf16String name, ByteBuffer contents, Optional<i64> last_modified = {});
     SelectedFile(Utf16String name, IPC::File file, Optional<i64> last_modified = {});
 
-    static Optional<i64> last_modified_time_of_file(int fd);
+    static Optional<i64> last_modified_time_of_file(Core::Handle const&);
 
     SelectedFile(SelectedFile const&);
     SelectedFile(SelectedFile&&) = default;

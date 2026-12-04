@@ -64,7 +64,7 @@ ErrorOr<NonnullOwnPtr<CrashReport>> CrashReport::create(ProcessType process_type
                 continue;
             return Error::from_windows_error();
         }
-        auto file = TRY(Core::File::adopt_fd(to_fd(handle), Core::File::OpenMode::ReadWrite));
+        auto file = TRY(Core::File::adopt_handle(Core::Handle::adopt(handle), Core::File::OpenMode::ReadWrite));
         return make<CrashReport>(move(file), process_type);
     }
     return Error::from_errno(EEXIST);

@@ -20,16 +20,16 @@ ErrorOr<ByteString> absolute_path(StringView path);
 ErrorOr<ByteString> real_path(StringView path);
 
 bool exists(StringView path);
-bool exists(int fd);
-
 bool is_regular_file(StringView path);
-bool is_regular_file(int fd);
-
 bool is_directory(StringView path);
-bool is_directory(int fd);
-
 bool is_link(StringView path);
+
+#if !defined(AK_OS_WINDOWS)
+bool exists(int fd);
+bool is_regular_file(int fd);
+bool is_directory(int fd);
 bool is_link(int fd);
+#endif
 
 enum class RecursionMode {
     Allowed,

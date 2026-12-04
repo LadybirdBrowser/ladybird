@@ -44,6 +44,7 @@ ErrorOr<NonnullOwnPtr<File>> File::adopt_handle(Handle handle, OpenMode mode, Sh
     return file;
 }
 
+#if !defined(AK_OS_WINDOWS)
 ErrorOr<NonnullOwnPtr<File>> File::adopt_fd(int fd, OpenMode mode, ShouldCloseFileDescriptor should_close_file_descriptor)
 {
     if (fd < 0) {
@@ -56,22 +57,15 @@ ErrorOr<NonnullOwnPtr<File>> File::adopt_fd(int fd, OpenMode mode, ShouldCloseFi
     }
 
     auto file = TRY(adopt_nonnull_own_or_enomem(new (nothrow) File(mode, should_close_file_descriptor)));
-#if defined(AK_OS_WINDOWS)
-    file->m_handle = Handle::adopt(to_handle(fd));
-#else
     file->m_handle = Handle::adopt(fd);
-#endif
     return file;
 }
 
 int File::fd() const
 {
-#if defined(AK_OS_WINDOWS)
-    return m_handle.is_valid() ? to_fd(m_handle.native()) : -1;
-#else
     return m_handle.fd();
-#endif
 }
+#endif
 
 #if defined(AK_OS_WINDOWS)
 static ErrorOr<NonnullOwnPtr<File>> adopt_standard_stream(FILE* stream, File::OpenMode mode)

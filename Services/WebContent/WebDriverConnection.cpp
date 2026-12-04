@@ -1940,7 +1940,7 @@ Web::WebDriver::Response WebDriverConnection::element_send_keys_impl(StringView 
                     Optional<i64> last_modified;
                     auto contents_or_error = [&]() -> ErrorOr<ByteBuffer> {
                         auto opened_file = TRY(Core::File::adopt_handle(TRY(file_descriptor_or_error), Core::File::OpenMode::Read));
-                        last_modified = Web::HTML::SelectedFile::last_modified_time_of_file(opened_file->fd());
+                        last_modified = Web::HTML::SelectedFile::last_modified_time_of_file(opened_file->handle());
                         return opened_file->read_until_eof();
                     }();
 
