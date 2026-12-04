@@ -47,8 +47,7 @@ private:
     // These hold everything that names a Media Foundation type, so that the Windows headers stay out of this one.
     struct Transform;
     struct DecodedOutput;
-    // Shared with the completion thread, which can outlive the decoder while it finishes waiting on a frame.
-    class ThreadData;
+    struct CompletionQueue;
 
     struct SubmittedFrame {
         i64 sample_time { 0 };
@@ -58,7 +57,7 @@ private:
         ColorMetadata high_dynamic_range_metadata {};
     };
 
-    WindowsMediaFoundationVideoDecoder(CodecID, ReadonlyBytes codec_initialization_data, NonnullOwnPtr<Transform>, NonnullRefPtr<ThreadData>, NonnullRefPtr<VideoFramePool>);
+    WindowsMediaFoundationVideoDecoder(CodecID, ReadonlyBytes codec_initialization_data, NonnullOwnPtr<Transform>, NonnullOwnPtr<CompletionQueue>, NonnullRefPtr<VideoFramePool>);
 
     DecoderErrorOr<void> apply_codec_configuration(ReadonlyBytes);
     DecoderErrorOr<ByteBuffer> annex_b_access_unit_for(CodedFrame const&);
@@ -72,7 +71,7 @@ private:
 
     CodecID const m_codec_id;
     NonnullOwnPtr<Transform> m_transform;
-    NonnullRefPtr<ThreadData> m_thread_data;
+    NonnullOwnPtr<CompletionQueue> m_completion_queue;
     NonnullRefPtr<VideoFramePool> m_frame_pool;
 
     u8 m_nal_unit_length_size { 4 };
