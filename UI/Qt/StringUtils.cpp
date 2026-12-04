@@ -59,8 +59,8 @@ QByteArray qbytearray_from_ak_string(StringView ak_string)
     return { ak_string.characters_without_null_termination(), static_cast<qsizetype>(ak_string.length()) };
 }
 
-URL::URL ak_url_from_qurl(QUrl const& qurl)
+Optional<URL::URL> ak_url_from_qurl(QUrl const& qurl)
 {
     auto encoded_url = qurl.toEncoded();
-    return URL::Parser::basic_parse(StringView(encoded_url.constData(), encoded_url.size())).value();
+    return URL::Parser::basic_parse(StringView(encoded_url.constData(), encoded_url.size()));
 }
