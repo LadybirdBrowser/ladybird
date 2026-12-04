@@ -28,10 +28,10 @@ extern "C" {
 
 void web_html_broadcast_channel_relevant_settings_object_origin(void* realm, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 void web_html_broadcast_channel_set_strongly_referenced(void* realm, DOM::EventTarget*, bool strongly_referenced);
-void web_html_broadcast_channel_post_message_to_other_processes(void* realm, FlatPtr channel_name, ReadonlyBytes serialized_message, int shared_store_lifeline);
+void web_html_broadcast_channel_post_message_to_other_processes(void* realm, FlatPtr channel_name, ReadonlyBytes serialized_message, Core::Handle::NativeType shared_store_lifeline);
 
 // Defined on the Rust side.
-void web_rust_broadcast_channel_deliver_message_locally(JSVM*, URL::FFI::FfiOrigin const* storage_key_origin, FlatPtr channel_name, URL::FFI::FfiOrigin const* source_origin, ReadonlyBytes serialized_message, int shared_store_lifeline);
+void web_rust_broadcast_channel_deliver_message_locally(JSVM*, URL::FFI::FfiOrigin const* storage_key_origin, FlatPtr channel_name, URL::FFI::FfiOrigin const* source_origin, ReadonlyBytes serialized_message, Core::Handle::NativeType shared_store_lifeline);
 }
 
 static JS::Object& global_object_of(void* realm)
@@ -55,7 +55,7 @@ void web_html_broadcast_channel_set_strongly_referenced(void* realm, DOM::EventT
         global_scope.remove_strong_reference_to_broadcast_channel(*event_target);
 }
 
-void web_html_broadcast_channel_post_message_to_other_processes(void* realm, FlatPtr channel_name, ReadonlyBytes serialized_message, int shared_store_lifeline)
+void web_html_broadcast_channel_post_message_to_other_processes(void* realm, FlatPtr channel_name, ReadonlyBytes serialized_message, Core::Handle::NativeType shared_store_lifeline)
 {
     auto& js_realm = *static_cast<JS::Realm*>(realm);
     auto name = Utf16String::from_raw(channel_name);
@@ -66,7 +66,7 @@ void web_html_broadcast_channel_post_message_to_other_processes(void* realm, Fla
         .environment_id = principal_realm_settings_object(js_realm).id,
         .channel_name = Utf16FlyString::from_utf16(name.utf16_view()),
         .serialized_message = create_ipc_serialization_record(serialized_message, {}),
-        .shared_store_lifeline = SharedStoreLifeline::adopting_fd(shared_store_lifeline),
+        .shared_store_lifeline = SharedStoreLifeline { Core::Handle::adopt(shared_store_lifeline) },
     };
     Bindings::principal_host_defined_page(js_realm).client().page_did_post_broadcast_channel_message(posted_message);
 }
@@ -76,7 +76,7 @@ void deliver_broadcast_channel_message_locally(BroadcastChannelMessage message)
     auto channel_name = Utf16String::from_utf16(message.channel_name.view());
     URL::RustIntegration::lend_origin_to_ffi(message.storage_key.origin, [&](URL::FFI::FfiOrigin const& storage_key_origin) {
         URL::RustIntegration::lend_origin_to_ffi(message.source_origin, [&](URL::FFI::FfiOrigin const& source_origin) {
-            web_rust_broadcast_channel_deliver_message_locally(JS::HostABI::vm_to_abi(JS::VM::the()), &storage_key_origin, move(channel_name).into_raw(), &source_origin, message.serialized_message.data.span(), message.shared_store_lifeline.fd());
+            web_rust_broadcast_channel_deliver_message_locally(JS::HostABI::vm_to_abi(JS::VM::the()), &storage_key_origin, move(channel_name).into_raw(), &source_origin, message.serialized_message.data.span(), message.shared_store_lifeline.handle.native());
         });
     });
 }

@@ -9,11 +9,9 @@
 //! shared memory that hands the pixels of ImageBitmaps over.
 //! C++ sees the record only when it is sent to or received from other processes.
 
-use core::ffi::c_int;
-
 use libjs_rust::api::{
-    ArrayBuffer, DeferGc, Gc, OwnedSharedMemory, SharedStorePin, Trace, borrowed_from_raw_descriptor,
-    duplicate_lifeline_from_raw_descriptor, lifeline_into_raw_descriptor,
+    ArrayBuffer, DeferGc, Gc, NO_DESCRIPTOR, OwnedSharedMemory, RawDescriptor, SharedStorePin, Trace,
+    borrowed_from_raw_descriptor, duplicate_lifeline_from_raw_descriptor, lifeline_into_raw_descriptor,
 };
 
 pub(crate) struct SharedMemory {
@@ -27,7 +25,7 @@ impl SharedMemory {
     /// # Safety
     ///
     /// The descriptor must stay open for the call.
-    pub(crate) unsafe fn duplicate(descriptor: c_int, size: usize) -> Option<Self> {
+    pub(crate) unsafe fn duplicate(descriptor: RawDescriptor, size: usize) -> Option<Self> {
         // SAFETY: The caller keeps the descriptor open.
         let descriptor = unsafe { borrowed_from_raw_descriptor(descriptor) }
             .try_clone_to_owned()
@@ -55,13 +53,13 @@ impl MessageRecord {
     ///
     /// # Safety
     ///
-    /// Each descriptor must stay open for the call, and so must the one of the lifeline, if it is not negative.
+    /// Each descriptor must stay open for the call, and so must the one of the lifeline, if it is not NO_DESCRIPTOR.
     pub(crate) unsafe fn received(
         _: &DeferGc<'_>,
         bytes: &[u8],
-        descriptors: &[c_int],
+        descriptors: &[RawDescriptor],
         sizes: &[usize],
-        shared_store_lifeline: c_int,
+        shared_store_lifeline: RawDescriptor,
     ) -> Self {
         let shared_memory = descriptors
             .iter()
@@ -74,20 +72,20 @@ impl MessageRecord {
             shared_array_buffers: Vec::new(),
             shared_memory,
             // SAFETY: The caller keeps the descriptor open.
-            shared_store_pin: (shared_store_lifeline >= 0)
+            shared_store_pin: (shared_store_lifeline != NO_DESCRIPTOR)
                 .then(|| unsafe { duplicate_lifeline_from_raw_descriptor(shared_store_lifeline) }.ok())
                 .flatten()
                 .map(SharedStorePin::Lifeline),
         }
     }
 
-    /// The descriptor of a lifeline for the stores, which the caller owns, or a negative value for no lifeline, for
+    /// The descriptor of a lifeline for the stores, which the caller owns, or NO_DESCRIPTOR for no lifeline, for
     /// sending the record to other processes.
-    pub(crate) fn duplicate_shared_store_lifeline(&self) -> c_int {
+    pub(crate) fn duplicate_shared_store_lifeline(&self) -> RawDescriptor {
         self.shared_store_pin
             .as_ref()
             .and_then(SharedStorePin::duplicate_lifeline)
-            .map_or(-1, lifeline_into_raw_descriptor)
+            .map_or(NO_DESCRIPTOR, lifeline_into_raw_descriptor)
     }
 }
 

@@ -52,16 +52,16 @@ bool web_structured_serialize_realm_agent_cluster(void* realm, u64* agent_cluste
 bool web_structured_serialize_cpp_interface_name(JSObject*, u16* interface_name);
 bool web_structured_serialize_is_exposed(u16 interface_name, void* realm);
 
-ImageBitmapSharedPixels* web_structured_serialize_gather_image_bitmap_pixels(JSObject* const* transfer_list, size_t count, u32 buffer_index, int* shared_memory, size_t* size);
+ImageBitmapSharedPixels* web_structured_serialize_gather_image_bitmap_pixels(JSObject* const* transfer_list, size_t count, u32 buffer_index, Core::Handle::NativeType* shared_memory, size_t* size);
 void web_structured_serialize_image_bitmap_pixels_destroy(ImageBitmapSharedPixels*);
 
 TransferDataEncoder* web_structured_serialize_transfer_data_holder_create(ReadonlyBytes, TransferAttachment const*, size_t);
 void web_structured_serialize_transfer_data_holder_take(TransferDataEncoder*, void*, ReceiveTransferPayload);
-bool web_structured_serialize_validate_shared_memory(int, size_t);
-SerializedTransferRecord* web_structured_serialize_transfer_record_create(ReadonlyBytes, JSObject* const*, size_t, int const*, size_t const*, size_t, int, TransferDataEncoder* const*, size_t);
+bool web_structured_serialize_validate_shared_memory(Core::Handle::NativeType, size_t);
+SerializedTransferRecord* web_structured_serialize_transfer_record_create(ReadonlyBytes, JSObject* const*, size_t, Core::Handle::NativeType const*, size_t const*, size_t, Core::Handle::NativeType, TransferDataEncoder* const*, size_t);
 void web_structured_serialize_transfer_record_destroy(SerializedTransferRecord*);
-void web_structured_serialize_transfer_record_take(SerializedTransferRecord*, void*, void (*)(void*, ReadonlyBytes, JSObject* const*, size_t, int const*, size_t const*, size_t, int), void (*)(void*, TransferDataEncoder*));
-ReceivedImageBitmapSharedPixels* web_structured_serialize_shared_pixels_create(int const*, size_t const*, size_t);
+void web_structured_serialize_transfer_record_take(SerializedTransferRecord*, void*, void (*)(void*, ReadonlyBytes, JSObject* const*, size_t, Core::Handle::NativeType const*, size_t const*, size_t, Core::Handle::NativeType), void (*)(void*, TransferDataEncoder*));
+ReceivedImageBitmapSharedPixels* web_structured_serialize_shared_pixels_create(Core::Handle::NativeType const*, size_t const*, size_t);
 void web_structured_serialize_shared_pixels_destroy(ReceivedImageBitmapSharedPixels*);
 void web_structured_serialize_transferred_values_append(Vector<GC::Root<JS::Object>>*, JSObject*);
 }
@@ -155,7 +155,7 @@ bool web_structured_serialize_is_exposed(u16 interface_name, void* realm)
 
 // AD-HOC: Gather the pixels of the transferred ImageBitmaps in one buffer of shared memory. Without it, as when there
 //         is not enough memory for it, the pixels travel inline.
-ImageBitmapSharedPixels* web_structured_serialize_gather_image_bitmap_pixels(JSObject* const* transfer_list, size_t count, u32 buffer_index, int* shared_memory, size_t* size)
+ImageBitmapSharedPixels* web_structured_serialize_gather_image_bitmap_pixels(JSObject* const* transfer_list, size_t count, u32 buffer_index, Core::Handle::NativeType* shared_memory, size_t* size)
 {
     Checked<size_t> image_bitmap_pixels_size = 0;
     for (size_t i = 0; i < count; ++i) {
@@ -168,7 +168,7 @@ ImageBitmapSharedPixels* web_structured_serialize_gather_image_bitmap_pixels(JSO
     if (buffer.is_error())
         return nullptr;
     auto* image_bitmap_pixels = new ImageBitmapSharedPixels { .buffer = buffer.release_value(), .buffer_index = buffer_index };
-    *shared_memory = image_bitmap_pixels->buffer.fd();
+    *shared_memory = image_bitmap_pixels->buffer.handle().native();
     *size = image_bitmap_pixels->buffer.size();
     return image_bitmap_pixels;
 }
@@ -193,25 +193,33 @@ void web_structured_serialize_transfer_data_holder_take(TransferDataEncoder* hol
     receive(context, buffer.data().span(), attachments.data(), attachments.size());
 }
 
-bool web_structured_serialize_validate_shared_memory(int descriptor, size_t size)
+static ErrorOr<Core::Handle> duplicate_lent_handle(Core::Handle::NativeType native)
 {
-    auto file = IPC::File::clone_fd(descriptor);
-    if (file.is_error())
+    auto lent = Core::Handle::adopt(native);
+    auto duplicate = lent.duplicate();
+    (void)lent.release();
+    return duplicate;
+}
+
+bool web_structured_serialize_validate_shared_memory(Core::Handle::NativeType descriptor, size_t size)
+{
+    auto handle = duplicate_lent_handle(descriptor);
+    if (handle.is_error())
         return false;
-    auto buffer = Core::AnonymousBuffer::create_from_anon_fd(file.release_value().take_fd(), size);
+    auto buffer = Core::AnonymousBuffer::create_from_handle(handle.release_value(), size);
     if (buffer.is_error())
         return false;
     return !buffer.value().validate_backing_size().is_error();
 }
 
 // Takes over the descriptors and the data holders.
-SerializedTransferRecord* web_structured_serialize_transfer_record_create(ReadonlyBytes data, JSObject* const* shared_array_buffers, size_t shared_array_buffer_count, int const* shared_memory, size_t const* sizes, size_t shared_memory_count, int shared_store_lifeline, TransferDataEncoder* const* holders, size_t holder_count)
+SerializedTransferRecord* web_structured_serialize_transfer_record_create(ReadonlyBytes data, JSObject* const* shared_array_buffers, size_t shared_array_buffer_count, Core::Handle::NativeType const* shared_memory, size_t const* sizes, size_t shared_memory_count, Core::Handle::NativeType shared_store_lifeline, TransferDataEncoder* const* holders, size_t holder_count)
 {
     auto* record = new SerializedTransferRecord;
     record->serialized = create_ipc_serialization_record(data, shared_array_buffers_from_abi(shared_array_buffers, shared_array_buffer_count));
     for (size_t i = 0; i < shared_memory_count; ++i)
-        record->shared_buffers.append(MUST(Core::AnonymousBuffer::create_from_anon_fd(shared_memory[i], sizes[i])));
-    record->shared_store_lifeline = SharedStoreLifeline::adopting_fd(shared_store_lifeline);
+        record->shared_buffers.append(MUST(Core::AnonymousBuffer::create_from_handle(Core::Handle::adopt(shared_memory[i]), sizes[i])));
+    record->shared_store_lifeline = SharedStoreLifeline { Core::Handle::adopt(shared_store_lifeline) };
     for (size_t i = 0; i < holder_count; ++i) {
         record->transfer_data_holders.append(move(*holders[i]));
         delete holders[i];
@@ -225,31 +233,31 @@ void web_structured_serialize_transfer_record_destroy(SerializedTransferRecord* 
 }
 
 // Rust roots the SharedArrayBuffers before this returns.
-void web_structured_serialize_transfer_record_take(SerializedTransferRecord* record, void* context, void (*receive)(void*, ReadonlyBytes, JSObject* const*, size_t, int const*, size_t const*, size_t, int), void (*append_holder)(void*, TransferDataEncoder*))
+void web_structured_serialize_transfer_record_take(SerializedTransferRecord* record, void* context, void (*receive)(void*, ReadonlyBytes, JSObject* const*, size_t, Core::Handle::NativeType const*, size_t const*, size_t, Core::Handle::NativeType), void (*append_holder)(void*, TransferDataEncoder*))
 {
     Vector<JSObject*> buffers;
     for (auto const& buffer : same_agent_shared_array_buffers(record->serialized))
         buffers.append(JS::HostABI::object_to_abi(buffer.ptr()));
-    Vector<int> descriptors;
+    Vector<Core::Handle::NativeType> descriptors;
     Vector<size_t> sizes;
     for (auto const& buffer : record->shared_buffers) {
-        descriptors.append(buffer.fd());
+        descriptors.append(buffer.is_valid() ? buffer.handle().native() : Core::Handle {}.native());
         sizes.append(buffer.size());
     }
-    receive(context, record->serialized.data.span(), buffers.data(), buffers.size(), descriptors.data(), sizes.data(), descriptors.size(), record->shared_store_lifeline.fd());
+    receive(context, record->serialized.data.span(), buffers.data(), buffers.size(), descriptors.data(), sizes.data(), descriptors.size(), record->shared_store_lifeline.handle.native());
     for (auto& holder : record->transfer_data_holders)
         append_holder(context, new TransferDataEncoder(move(holder)));
     record->shared_buffers.clear();
 }
 
-ReceivedImageBitmapSharedPixels* web_structured_serialize_shared_pixels_create(int const* descriptors, size_t const* sizes, size_t count)
+ReceivedImageBitmapSharedPixels* web_structured_serialize_shared_pixels_create(Core::Handle::NativeType const* descriptors, size_t const* sizes, size_t count)
 {
     Vector<Core::AnonymousBuffer> buffers;
     for (size_t i = 0; i < count; ++i) {
-        auto file = IPC::File::clone_fd(descriptors[i]);
-        if (file.is_error())
+        auto handle = duplicate_lent_handle(descriptors[i]);
+        if (handle.is_error())
             return nullptr;
-        auto buffer = Core::AnonymousBuffer::create_from_anon_fd(file.release_value().take_fd(), sizes[i]);
+        auto buffer = Core::AnonymousBuffer::create_from_handle(handle.release_value(), sizes[i]);
         if (buffer.is_error())
             return nullptr;
         buffers.append(buffer.release_value());

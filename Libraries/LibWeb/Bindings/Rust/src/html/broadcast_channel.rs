@@ -9,11 +9,13 @@
 //! BroadcastChannel, https://html.spec.whatwg.org/multipage/web-messaging.html#broadcasting-to-other-browsing-contexts
 
 use core::cell::{Cell, RefCell};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, MarkedVec, Realm, Trace, Value, Vm};
+use libjs_rust::api::{
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, MarkedVec, RawDescriptor, Realm, Trace, Value, Vm,
+};
 use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
 
@@ -45,7 +47,7 @@ unsafe extern "C" {
         realm: *mut c_void,
         channel_name: usize,
         serialized_message: ak::Span<'_, u8>,
-        shared_store_lifeline: c_int,
+        shared_store_lifeline: RawDescriptor,
     );
 }
 

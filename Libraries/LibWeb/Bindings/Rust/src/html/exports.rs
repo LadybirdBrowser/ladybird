@@ -11,12 +11,12 @@
 //! other processes post, and Libraries/LibWeb/HTML/Window.cpp runs the window post message steps.
 //! Libraries/LibWeb/HTML/TextTrackCue.cpp reads and updates the TextTrackCue objects that its text tracks hold.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{Gc, MarkedVec, Object, RawNativeFunctionResult, Realm, Value, Vm};
+use libjs_rust::api::{Gc, MarkedVec, Object, RawDescriptor, RawNativeFunctionResult, Realm, Value, Vm};
 use liburl_rust::FfiOrigin;
 
 use super::broadcast_channel::{BROADCAST_CHANNEL_MESSAGE_CLASS, BroadcastChannel, BroadcastChannelMessage};
@@ -335,7 +335,7 @@ pub extern "C" fn web_rust_shut_down_agent(vm: &Vm) {
 /// # Safety
 ///
 /// `vm` must be the live VM, the origins and the bytes lent, `channel_name` an owned AK::Utf16String, and
-/// `shared_store_lifeline` a descriptor that is open for the call, or negative.
+/// `shared_store_lifeline` a descriptor that is open for the call, or NO_DESCRIPTOR.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_broadcast_channel_deliver_message_locally(
     vm: &Vm,
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn web_rust_broadcast_channel_deliver_message_locally(
     channel_name: Utf16String,
     source_origin: *const FfiOrigin,
     serialized_message: ak::Span<'_, u8>,
-    shared_store_lifeline: c_int,
+    shared_store_lifeline: RawDescriptor,
 ) {
     // SAFETY: The caller lends the origins.
     let (storage_key, source_origin) = unsafe {

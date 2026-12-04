@@ -25,8 +25,8 @@ pub use crate::gc::foreign::ForeignCellSlot;
 pub use crate::gc::gc_ref_cell::{GcRefCell, GcRefMut, ref_cell_for_trace};
 pub use crate::gc::root::{CellRoot, MarkedVec, Root};
 pub use crate::gc::shared_memory::{
-    AsSharedMemory, OwnedSharedMemory, borrowed_from_raw_descriptor, into_raw_descriptor, owned_from_raw_descriptor,
-    raw_descriptor,
+    AsSharedMemory, NO_DESCRIPTOR, OwnedSharedMemory, RawDescriptor, borrowed_from_raw_descriptor, into_raw_descriptor,
+    owned_from_raw_descriptor, raw_descriptor,
 };
 pub use crate::gc::weak::GcWeak;
 pub use crate::interpreter::vm::{TypeErrorRealmScope, Vm};

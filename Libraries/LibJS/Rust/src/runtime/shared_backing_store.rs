@@ -21,13 +21,13 @@
 //! many, to a process that has no use for it, or to nobody.
 
 use core::any::Any;
-use core::ffi::c_int;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 
 use libgc_api::capi::GCPrimitiveStorageHandle;
 
 use crate::gc::primitive_storage::{OutOfMemory, OwnedPrimitiveStorage, ZeroFillNewBytes};
+use crate::gc::shared_memory::RawDescriptor;
 use crate::random::get_random_u64;
 
 /// DataBlock::SharedBackingStore: the bytes of a fixed-length Shared Data Block, which every agent of the process that
@@ -104,15 +104,14 @@ pub type SharedStoreLifeline = std::os::fd::OwnedFd;
 pub type SharedStoreLifeline = std::os::windows::io::OwnedHandle;
 
 /// The lifeline as the descriptor that LibIPC and C++ pass around, which the caller then owns.
-pub fn lifeline_into_raw_descriptor(lifeline: SharedStoreLifeline) -> c_int {
+pub fn lifeline_into_raw_descriptor(lifeline: SharedStoreLifeline) -> RawDescriptor {
     #[cfg(unix)]
     {
         std::os::fd::IntoRawFd::into_raw_fd(lifeline)
     }
     #[cfg(windows)]
     {
-        // AK's to_fd() keeps the low 32 bits, which hold every value a kernel handle can have.
-        std::os::windows::io::IntoRawHandle::into_raw_handle(lifeline) as isize as c_int
+        std::os::windows::io::IntoRawHandle::into_raw_handle(lifeline)
     }
 }
 
@@ -121,7 +120,7 @@ pub fn lifeline_into_raw_descriptor(lifeline: SharedStoreLifeline) -> c_int {
 /// # Safety
 ///
 /// `descriptor` must be open, and owned by nothing else.
-pub unsafe fn lifeline_from_raw_descriptor(descriptor: c_int) -> SharedStoreLifeline {
+pub unsafe fn lifeline_from_raw_descriptor(descriptor: RawDescriptor) -> SharedStoreLifeline {
     // SAFETY: As the caller guarantees.
     unsafe { crate::gc::shared_memory::owned_from_raw_descriptor(descriptor) }
 }
@@ -131,7 +130,9 @@ pub unsafe fn lifeline_from_raw_descriptor(descriptor: c_int) -> SharedStoreLife
 /// # Safety
 ///
 /// `descriptor` must stay open for the call.
-pub unsafe fn duplicate_lifeline_from_raw_descriptor(descriptor: c_int) -> std::io::Result<SharedStoreLifeline> {
+pub unsafe fn duplicate_lifeline_from_raw_descriptor(
+    descriptor: RawDescriptor,
+) -> std::io::Result<SharedStoreLifeline> {
     #[cfg(unix)]
     {
         // SAFETY: As the caller guarantees.
@@ -139,11 +140,8 @@ pub unsafe fn duplicate_lifeline_from_raw_descriptor(descriptor: c_int) -> std::
     }
     #[cfg(windows)]
     {
-        // SAFETY: As the caller guarantees. AK's to_handle() sign-extends the int.
-        unsafe {
-            std::os::windows::io::BorrowedHandle::borrow_raw(descriptor as isize as std::os::windows::io::RawHandle)
-        }
-        .try_clone_to_owned()
+        // SAFETY: As the caller guarantees.
+        unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(descriptor) }.try_clone_to_owned()
     }
 }
 
