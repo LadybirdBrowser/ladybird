@@ -1,0 +1,8 @@
+Ladybird now numbers timers upward from 1, per global, wrapping at
+the largest i32 and skipping IDs still in use. Blink does the same, in
+NextID() in dom_timer.cc; Gecko does in TimeoutManager, with
+mTimeoutIdCounter; and WebKit does with ScriptExecutionContext::
+circularSequentialID(). Run in Chrome 158.0.8127.89, Firefox 151.0,
+and WebKit 26.5, a page’s first three timers get IDs 1, 2, and 3, and
+counting down from a new timer’s ID clears every earlier timer in
+under a millisecond.
