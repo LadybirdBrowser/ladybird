@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<iframe></iframe>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const otherWindow = document.querySelector("iframe").contentWindow;
+        const attempt = (label, construct) => {
+            try {
+                const object = construct();
+                const prototype = Object.getPrototypeOf(object);
+                println(`${label}: ${prototype.constructor.name} same realm prototype ${prototype === window[prototype.constructor.name]?.prototype}`);
+                return object;
+            } catch (e) {
+                println(`${label}: ${e.name} ${e.message}`);
+            }
+        };
+
+        println(`RTCError: name ${RTCError.name}, length ${RTCError.length}`);
+        const error = attempt("RTCError", () => new RTCError({ errorDetail: "dtls-failure", sdpLineNumber: 3 }, "message"));
+        println(`  name ${error.name} message ${JSON.stringify(error.message)} code ${error.code} instanceof DOMException ${error instanceof DOMException} errorDetail ${error.errorDetail}`);
+        attempt("RTCError without a message", () => new RTCError({ errorDetail: "sctp-failure" }));
+        attempt("RTCError with no arguments", () => new RTCError());
+        attempt("RTCError without errorDetail", () => new RTCError({}));
+        attempt("RTCError with a bad errorDetail", () => new RTCError({ errorDetail: "bogus" }));
+        attempt("RTCError with an out of range sentAlert", () => new RTCError({ errorDetail: "dtls-failure", sentAlert: -1 }));
+        attempt("RTCError with a symbol message", () => new RTCError({ errorDetail: "dtls-failure" }, Symbol()));
+        const order = [];
+        attempt("RTCError conversion order", () => new RTCError({
+            get errorDetail() { order.push("errorDetail"); return "dtls-failure"; },
+            get receivedAlert() { order.push("receivedAlert"); return 1; },
+            get sctpCauseCode() { order.push("sctpCauseCode"); return 2; },
+            get sdpLineNumber() { order.push("sdpLineNumber"); return 3; },
+            get sentAlert() { order.push("sentAlert"); return 4; },
+        }, { toString() { order.push("message"); return "m"; } }));
+        println(`  order: ${order.join(", ")}`);
+        attempt("RTCError called without new", () => RTCError({ errorDetail: "dtls-failure" }));
+        attempt("RTCError from the iframe", () => new otherWindow.RTCError({ errorDetail: "dtls-failure" }));
+        class DerivedError extends RTCError {}
+        const derived = attempt("RTCError subclass", () => new DerivedError({ errorDetail: "dtls-failure" }));
+        println(`  subclass instance: ${derived instanceof DerivedError}`);
+
+        for (const name of ["RTCSFrameSenderTransform", "RTCSFrameReceiverTransform"]) {
+            const constructor = window[name];
+            println(`${name}: name ${constructor.name}, length ${constructor.length}`);
+            attempt(`  with a cipher suite`, () => new constructor({ cipherSuite: "AES_128_GCM_SHA256_128" }));
+            attempt(`  with a type`, () => new constructor({ cipherSuite: "AES_128_GCM_SHA256_128", type: "per-packet" }));
+            attempt(`  with a bad type`, () => new constructor({ cipherSuite: "AES_128_GCM_SHA256_128", type: "bogus" }));
+            attempt(`  without a cipher suite`, () => new constructor({}));
+            attempt(`  with no arguments`, () => new constructor());
+            attempt(`  called without new`, () => constructor({ cipherSuite: "AES_128_GCM_SHA256_128" }));
+            const fromIframe = attempt(`  from the iframe`, () => new otherWindow[name]({ cipherSuite: "AES_128_GCM_SHA256_128" }));
+            println(`  iframe prototype: ${Object.getPrototypeOf(fromIframe) === otherWindow[name].prototype}`);
+            const typeOrder = [];
+            attempt(`  conversion order`, () => new constructor({
+                get type() { typeOrder.push("type"); return "per-frame"; },
+                get cipherSuite() { typeOrder.push("cipherSuite"); return "AES_128_GCM_SHA256_128"; },
+            }));
+            println(`  order: ${typeOrder.join(", ")}`);
+        }
+        const receiver = new RTCSFrameReceiverTransform({ cipherSuite: "AES_128_GCM_SHA256_128" });
+        println(`receiver transform is an EventTarget: ${receiver instanceof EventTarget}`);
+    });
+</script>

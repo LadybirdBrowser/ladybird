@@ -1,0 +1,38 @@
+RTCError: name RTCError, length 1
+RTCError: RTCError same realm prototype true
+  name OperationError message "" code 0 instanceof DOMException true errorDetail undefined
+RTCError without a message: RTCError same realm prototype true
+RTCError with no arguments: TypeError RTCError() needs one argument
+RTCError without errorDetail: TypeError Required property errorDetail is missing or undefined
+RTCError with a bad errorDetail: TypeError Invalid value 'bogus' for enumeration type 'RTCErrorDetailType'
+RTCError with an out of range sentAlert: RTCError same realm prototype true
+RTCError with a symbol message: TypeError Cannot convert symbol to string
+RTCError conversion order: RTCError same realm prototype true
+  order: errorDetail, receivedAlert, sctpCauseCode, sdpLineNumber, sentAlert, message
+RTCError called without new: TypeError RTCError constructor must be called with 'new'
+RTCError from the iframe: RTCError same realm prototype false
+RTCError subclass: DerivedError same realm prototype false
+  subclass instance: true
+RTCSFrameSenderTransform: name RTCSFrameSenderTransform, length 1
+  with a cipher suite: RTCSFrameSenderTransform same realm prototype true
+  with a type: RTCSFrameSenderTransform same realm prototype true
+  with a bad type: TypeError Invalid value 'bogus' for enumeration type 'SFrameType'
+  without a cipher suite: TypeError Required property cipherSuite is missing or undefined
+  with no arguments: TypeError RTCSFrameSenderTransform() needs one argument
+  called without new: TypeError RTCSFrameSenderTransform constructor must be called with 'new'
+  from the iframe: RTCSFrameSenderTransform same realm prototype false
+  iframe prototype: true
+  conversion order: RTCSFrameSenderTransform same realm prototype true
+  order: cipherSuite, type
+RTCSFrameReceiverTransform: name RTCSFrameReceiverTransform, length 1
+  with a cipher suite: RTCSFrameReceiverTransform same realm prototype true
+  with a type: RTCSFrameReceiverTransform same realm prototype true
+  with a bad type: RTCSFrameReceiverTransform same realm prototype true
+  without a cipher suite: TypeError Required property cipherSuite is missing or undefined
+  with no arguments: TypeError RTCSFrameReceiverTransform() needs one argument
+  called without new: TypeError RTCSFrameReceiverTransform constructor must be called with 'new'
+  from the iframe: RTCSFrameReceiverTransform same realm prototype false
+  iframe prototype: true
+  conversion order: RTCSFrameReceiverTransform same realm prototype true
+  order: cipherSuite
+receiver transform is an EventTarget: true
