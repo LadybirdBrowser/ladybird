@@ -7,14 +7,56 @@
 #pragma once
 
 #include <AK/Function.h>
+#include <AK/ScopeGuard.h>
 #include <LibCore/File.h>
+#include <LibGfx/VulkanContext.h>
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibMediaCodecs/VideoDecoder.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibMediaCodecs/VideoSurface.h>
+#include <LibPlatformFeatures/ProcessFeatures.h>
 #include <LibTest/TestCase.h>
 
 #include "TestMediaCommon.h"
+
+// Sets up the process's features once, as a VideoDecoderServer with nothing blocked would. Each suite runs in its own
+// process.
+static inline void initialize_video_decoder_server_features(StringView features)
+{
+    static bool is_initialized = false;
+    if (is_initialized)
+        return;
+    PlatformFeatures::ProcessFeatures::initialize_for_current_process(MUST(PlatformFeatures::ProcessFeatures::from_string(PlatformFeatures::FeatureProcess::VideoDecoderServer, features)));
+    is_initialized = true;
+}
+
+#ifdef USE_VULKAN
+// Creates the process's device on the first of the machine's Vulkan devices that it can be created on.
+static inline bool create_on_first_capable_vulkan_device(u32 api_version, Function<bool(VkPhysicalDevice)> const& create_on)
+{
+    VkApplicationInfo application_info {};
+    application_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    application_info.apiVersion = api_version;
+    VkInstanceCreateInfo instance_info {};
+    instance_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    instance_info.pApplicationInfo = &application_info;
+    VkInstance instance = VK_NULL_HANDLE;
+    if (vkCreateInstance(&instance_info, nullptr, &instance) != VK_SUCCESS)
+        return false;
+    ScopeGuard destroy_instance = [&] { vkDestroyInstance(instance, nullptr); };
+
+    u32 count = 0;
+    vkEnumeratePhysicalDevices(instance, &count, nullptr);
+    Vector<VkPhysicalDevice> physical_devices;
+    physical_devices.resize(count);
+    vkEnumeratePhysicalDevices(instance, &count, physical_devices.data());
+    for (auto* physical_device : physical_devices) {
+        if (create_on(physical_device))
+            return true;
+    }
+    return false;
+}
+#endif
 
 // Decodes test files through one hardware decoder. A machine whose GPU or driver cannot decode or export a stream
 // skips its test, so these only fail where decoding goes wrong.
