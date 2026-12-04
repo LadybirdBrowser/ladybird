@@ -1,0 +1,6 @@
+Ladybird now gives a picked file’s modification time to the millisecond
+as File.lastModified. For a file whose mtime was 1443210987123 ms, set
+before Playwright’s setFiles() picked it, Chrome 158.0.8127.89 and
+Firefox 151.0 both report 1443210987123, while WebKit 26.5 reports
+1443210987000, truncated to the second. So Ladybird matches Chrome and
+Firefox, rather than WebKit, in keeping the milliseconds of the mtime.
