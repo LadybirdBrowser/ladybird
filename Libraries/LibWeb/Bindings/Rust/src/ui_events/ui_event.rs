@@ -29,11 +29,23 @@ mod members {
     use libjs_rust::api::{Gc, Object};
     use libweb_rust::dom::bindings::{self as dom_bindings, EventBoolean};
 
+    use super::UIEventInit;
     use crate::bindings::conversions::CppInterface;
     use crate::bindings::dom_event::DomEvent;
+    use crate::bindings::interface::ConstructedCppCell;
     use crate::bindings::{CallContext, WebIdlResult};
 
     unsafe extern "C" {
+        #[allow(clippy::too_many_arguments, reason = "the members of the dictionary pass one by one")]
+        fn web_ui_events_ui_event_create_for_constructor(
+            realm: *mut c_void,
+            r#type: usize,
+            bubbles: bool,
+            cancelable: bool,
+            composed: bool,
+            view: *mut c_void,
+            detail: i32,
+        ) -> *mut c_void;
         fn web_ui_events_ui_event_view(event: *mut c_void) -> *mut c_void;
         fn web_ui_events_ui_event_which(event: *mut c_void) -> u32;
         fn web_ui_events_ui_event_init(
@@ -109,5 +121,35 @@ mod members {
             );
         }
         Ok(())
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-event-constructor
+    pub(crate) fn construct(
+        cx: &mut CallContext,
+        r#type: Utf16String,
+        event_init_dict: UIEventInit,
+    ) -> WebIdlResult<ConstructedCppCell> {
+        // 1. Let event be the result of running the inner event creation steps with this interface, null, now, and
+        //    eventInitDict.
+        // 2. Initialize event’s type attribute to type.
+        // 3. Return event.
+        // NB: C++ runs the steps, in the current realm.
+        // SAFETY: The realm and the view are live, and the call borrows the type.
+        let event = unsafe {
+            web_ui_events_ui_event_create_for_constructor(
+                cx.realm().as_ptr().cast(),
+                r#type.raw_identity(),
+                event_init_dict.parent.bubbles,
+                event_init_dict.parent.cancelable,
+                event_init_dict.parent.composed,
+                event_init_dict
+                    .view
+                    .map_or(core::ptr::null_mut(), |view| view.wrapper().as_ptr().cast()),
+                event_init_dict.detail,
+            )
+        };
+        Ok(ConstructedCppCell(
+            NonNull::new(event).expect("LibWeb creates the event"),
+        ))
     }
 }

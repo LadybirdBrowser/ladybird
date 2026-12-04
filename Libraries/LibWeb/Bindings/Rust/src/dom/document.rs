@@ -53,6 +53,7 @@ use crate::x_path::x_path_expression::XPathExpression;
 use crate::x_path::x_path_result::XPathResult;
 
 unsafe extern "C" {
+    fn web_dom_document_create_for_constructor(realm: *mut c_void) -> *mut c_void;
     fn web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(
         host_suffix_string: usize,
         original_host: *const FfiUrlHost,
@@ -1398,4 +1399,15 @@ pub(crate) fn get_selection(this: &DomNode, _: &mut CallContext) -> WebIdlResult
     }
     // SAFETY: LibWeb returns the cell of a live Selection.
     Ok(Some(unsafe { cell_from_abi(selection) }))
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-document
+pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<DomNode> {
+    // The new Document() constructor steps are to set this’s origin to the origin of current global object’s
+    // associated Document.
+    // NB: C++ creates the document, with the Window of the current realm as its relevant global object.
+    // SAFETY: The realm is live, and its global object is a Window, as Document is exposed only to Window.
+    let document = unsafe { web_dom_document_create_for_constructor(cx.realm().as_ptr().cast()) };
+    // SAFETY: LibWeb returns a live Document.
+    Ok(unsafe { DomNode::from_ptr(document) }.expect("LibWeb creates the document"))
 }

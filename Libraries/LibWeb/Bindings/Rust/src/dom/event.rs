@@ -20,12 +20,15 @@ pub(crate) use members::*;
 #[cfg(not(test))]
 mod members {
     use core::ffi::c_void;
+    use core::ptr::NonNull;
 
     use ak::{Utf16FlyString, Utf16String};
     use libjs_rust::api::Value;
     use libweb_rust::dom::bindings::{self as dom_bindings, EventBoolean};
 
+    use super::EventInit;
     use crate::bindings::dom_event::DomEvent;
+    use crate::bindings::interface::ConstructedCppCell;
     use crate::bindings::{CallContext, WebIdlResult};
 
     /// The steps of an event that web_dom_event_steps() runs.
@@ -49,6 +52,13 @@ mod members {
     }
 
     unsafe extern "C" {
+        fn web_dom_event_create_for_constructor(
+            realm: *mut c_void,
+            r#type: usize,
+            bubbles: bool,
+            cancelable: bool,
+            composed: bool,
+        ) -> *mut c_void;
         fn web_dom_event_type(event: *mut c_void) -> usize;
         fn web_dom_event_time_stamp(event: *mut c_void) -> f64;
         fn web_dom_event_steps(event: *mut c_void, which: EventSteps, value: bool);
@@ -185,5 +195,31 @@ mod members {
         // SAFETY: The event is live, and the string is lent for the call.
         unsafe { web_dom_event_init_event(this.as_ptr(), r#type.raw_identity(), bubbles, cancelable) };
         Ok(())
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-event-constructor
+    pub(crate) fn construct(
+        cx: &mut CallContext,
+        r#type: Utf16String,
+        event_init_dict: EventInit,
+    ) -> WebIdlResult<ConstructedCppCell> {
+        // 1. Let event be the result of running the inner event creation steps with this interface, null, now, and
+        //    eventInitDict.
+        // 2. Initialize event’s type attribute to type.
+        // 3. Return event.
+        // NB: C++ runs the steps, in the current realm.
+        // SAFETY: The realm is live, and the call borrows the type.
+        let event = unsafe {
+            web_dom_event_create_for_constructor(
+                cx.realm().as_ptr().cast(),
+                r#type.raw_identity(),
+                event_init_dict.bubbles,
+                event_init_dict.cancelable,
+                event_init_dict.composed,
+            )
+        };
+        Ok(ConstructedCppCell(
+            NonNull::new(event).expect("LibWeb creates the event"),
+        ))
     }
 }

@@ -13,8 +13,9 @@ use libweb_rust::dom::bindings::{
 };
 use libweb_rust::dom::node::NodeCell;
 
-use crate::bindings::dom_node::{DomNode, hook_exception};
+use crate::bindings::dom_node::{DomNode, current_global_object_associated_document, hook_exception};
 use crate::bindings::dom_range::{DomRange, check_range_exception, range_outcome_exception};
+use crate::bindings::interface::ConstructedCppCell;
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// The node that the cell is, which the DOM keeps alive for as long as it keeps `this` alive.
@@ -257,4 +258,16 @@ pub(crate) fn intersects_node(this: &DomRange, _: &mut CallContext, node: DomNod
 pub(crate) fn to_string(this: &DomRange, _: &mut CallContext) -> WebIdlResult<Utf16String> {
     // SAFETY: The range is live, and the bindings run on the main thread.
     Ok(unsafe { dom_bindings::range_stringify(this.cell()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-range-range
+pub(crate) fn construct(cx: &mut CallContext) -> WebIdlResult<ConstructedCppCell> {
+    // The new Range() constructor steps are to set this’s start and end to (current global object’s associated
+    // Document, 0).
+    let document = current_global_object_associated_document(cx);
+    // SAFETY: The document is live, and LibWeb makes a new live Range with it.
+    let range = unsafe { web_dom_range_create(document.cell(), 0, document.cell(), 0) };
+    Ok(ConstructedCppCell(
+        core::ptr::NonNull::new(range.cast()).expect("LibWeb creates the range"),
+    ))
 }

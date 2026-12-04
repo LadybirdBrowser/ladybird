@@ -1,7 +1,7 @@
 // https://dom.spec.whatwg.org/#document
 [Exposed=Window, RustBindings]
 interface Document : Node {
-    constructor();
+    [ImplementedIn=Rust] constructor();
 
     [SameObject, ImplementedIn=Rust] readonly attribute DOMImplementation implementation;
     [ImplementedIn=Rust, ImplementedAs=url] readonly attribute USVString URL;

@@ -90,3 +90,18 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> DOMParser::parse_from_string(JS::Re
 }
 
 }
+
+namespace Web::HTML {
+
+extern "C" {
+
+// Called by the Rust bindings of DOMParser, see Bindings/Rust/src/html/dom_parser.rs.
+WEB_API DOMParser* web_html_dom_parser_create_for_constructor();
+
+DOMParser* web_html_dom_parser_create_for_constructor()
+{
+    return DOMParser::create().ptr();
+}
+}
+
+}

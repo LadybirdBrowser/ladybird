@@ -11313,3 +11313,18 @@ JS::Value document_named_item_value(WrapperWorld& wrapper_world, JS::Realm& real
 }
 
 }
+
+namespace Web::DOM {
+
+extern "C" {
+
+// Called by the Rust bindings of Document, see Bindings/Rust/src/dom/document.rs.
+WEB_API Document* web_dom_document_create_for_constructor(JS::Realm*);
+
+Document* web_dom_document_create_for_constructor(JS::Realm* realm)
+{
+    return Document::create_for_constructor(realm->global_object()).ptr();
+}
+}
+
+}

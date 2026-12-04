@@ -60,6 +60,8 @@ pub(crate) mod range;
 #[cfg(not(test))]
 pub(crate) mod shadow_root;
 #[cfg(not(test))]
+pub(crate) mod static_range;
+#[cfg(not(test))]
 pub(crate) mod text;
 #[cfg(not(test))]
 pub(crate) mod tree_walker;

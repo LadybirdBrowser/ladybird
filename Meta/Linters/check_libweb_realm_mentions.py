@@ -63,9 +63,10 @@ ALLOWED_REALM_MENTIONS = {
     "CookieStore": (2, 3, "the C++ facade creates the Rust CookieStore in a given realm"),
     "DOM": (
         11,
-        31,
+        35,
         "The AbortSignal and AbortController facades and node helpers use callback/materialization realms; "
         "the C++ glue of the Rust CustomEvent creates it in a given realm; "
+        "the constructor exports for the Rust bindings of Document and Event create them in the realm of the call; "
         "the exports for the Rust bindings of Document and Event return a WindowProxy or wrap event targets in the "
         "realm of the this value",
     ),
@@ -104,6 +105,7 @@ ALLOWED_REALM_MENTIONS = {
         8,
         "policy creation reports CSP violations in the caller's realm, and the Rust factory is created for its global's realm",
     ),
+    "UIEvents": (1, 2, "the constructor export for the Rust bindings of UIEvent creates it in the realm of the call"),
     "WebAssembly": (
         2,
         8,

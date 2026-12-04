@@ -1,7 +1,7 @@
 // https://dom.spec.whatwg.org/#interface-range
 [Exposed=Window, RustBindings]
 interface Range : AbstractRange {
-    constructor();
+    [ImplementedIn=Rust] constructor();
 
     [ImplementedIn=Rust] readonly attribute Node commonAncestorContainer;
 

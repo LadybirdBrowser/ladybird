@@ -1086,3 +1086,18 @@ auto EventTarget::ensure_data() -> Data&
 }
 
 }
+
+namespace Web::DOM {
+
+extern "C" {
+
+// Called by the Rust bindings of EventTarget, see Bindings/Rust/src/dom/event_target.rs.
+WEB_API EventTarget* web_dom_event_target_create_for_constructor();
+
+EventTarget* web_dom_event_target_create_for_constructor()
+{
+    return EventTarget::create().ptr();
+}
+}
+
+}

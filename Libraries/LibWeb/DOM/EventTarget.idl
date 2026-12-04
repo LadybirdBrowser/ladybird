@@ -1,7 +1,7 @@
 // https://dom.spec.whatwg.org/#eventtarget
 [Exposed=*, RustBindings]
 interface EventTarget {
-    constructor();
+    [ImplementedIn=Rust] constructor();
 
     [ImplementedIn=Rust] undefined addEventListener(DOMString type, EventListener? callback, optional (AddEventListenerOptions or boolean) options = {});
     [ImplementedIn=Rust] undefined removeEventListener(DOMString type, EventListener? callback, optional (EventListenerOptions or boolean) options = {});

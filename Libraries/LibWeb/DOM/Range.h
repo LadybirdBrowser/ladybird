@@ -53,7 +53,6 @@ class WEB_API Range final : public AbstractRange {
 
 public:
     [[nodiscard]] static GC::Ref<Range> create(Document&);
-    [[nodiscard]] static WebIDL::ExceptionOr<GC::Ref<Range>> create_for_constructor(JS::Object&);
     [[nodiscard]] static GC::Ref<Range> create(GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset);
 
     virtual ~Range() override;
