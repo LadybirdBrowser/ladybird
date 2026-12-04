@@ -186,7 +186,7 @@ static ErrorOr<Core::Directory> open_report_directory(ByteString const& path,
     if (!(status.st_mode & S_IFDIR))
         return Error::from_errno(ENOTDIR);
     TRY(ensure_owned_by_current_user(to_handle(file->fd())));
-    return Core::Directory::adopt_fd(file->leak_fd(), LexicalPath { path });
+    return Core::Directory::adopt_handle(file->leak_handle(), LexicalPath { path });
 }
 
 static Optional<ReportFileStatus> regular_file_status(DWORD attributes, FILETIME modified, DWORD size_high, DWORD size_low)

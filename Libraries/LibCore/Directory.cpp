@@ -38,11 +38,13 @@ ErrorOr<void> Directory::chown(uid_t uid, gid_t gid)
 }
 #endif
 
+#ifndef AK_OS_WINDOWS
 ErrorOr<bool> Directory::is_valid_directory(int fd)
 {
     auto stat = TRY(File::fstat(fd));
     return stat.st_mode & S_IFDIR;
 }
+#endif
 
 ErrorOr<bool> Directory::is_valid_directory(Handle const& handle)
 {
@@ -50,17 +52,15 @@ ErrorOr<bool> Directory::is_valid_directory(Handle const& handle)
     return stat.st_mode & S_IFDIR;
 }
 
+#ifndef AK_OS_WINDOWS
 ErrorOr<Directory> Directory::adopt_fd(int fd, LexicalPath path)
 {
     // This will also fail if the fd is invalid in the first place.
     if (!TRY(Directory::is_valid_directory(fd)))
         return Error::from_errno(ENOTDIR);
-#ifdef AK_OS_WINDOWS
-    return Directory { Handle::adopt(to_handle(fd)), move(path) };
-#else
     return Directory { Handle::adopt(fd), move(path) };
-#endif
 }
+#endif
 
 ErrorOr<Directory> Directory::adopt_handle(Handle handle, LexicalPath path)
 {
