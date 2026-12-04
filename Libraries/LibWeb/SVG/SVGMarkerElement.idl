@@ -1,5 +1,5 @@
 // https://svgwg.org/svg2-draft/painting.html#InterfaceSVGMarkerElement
-[Exposed=Window]
+[Exposed=Window, RustBindings]
 interface SVGMarkerElement : SVGElement {
 
     // Marker Unit Types
