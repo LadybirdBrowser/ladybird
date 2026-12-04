@@ -35,7 +35,7 @@ static WebView::CanonicalNavigation::Start navigation_for_testing(Utf16String na
         .source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document(),
         .target_snapshot_params = {},
         .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
-        .history_handling = Web::Bindings::NavigationHistoryBehavior::Auto,
+        .history_handling = Web::HTML::HistoryHandlingBehavior::Push,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
         .navigation_id = navigation_id,
         .classic_history_api_state = {},

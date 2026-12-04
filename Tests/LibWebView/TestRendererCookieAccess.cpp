@@ -216,7 +216,7 @@ TEST_CASE(renderer_cookie_access)
         .source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document(),
         .target_snapshot_params = {},
         .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
-        .history_handling = Web::Bindings::NavigationHistoryBehavior::Auto,
+        .history_handling = Web::HTML::HistoryHandlingBehavior::Push,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
         .navigation_id = "navigation"_utf16,
         .navigation_timing_type = Web::Bindings::NavigationTimingType::Navigate,

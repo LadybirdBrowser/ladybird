@@ -26,6 +26,12 @@
 
 namespace WebView {
 
+inline Web::HTML::HistoryHandlingBehavior to_history_handling_behavior(Web::Bindings::NavigationHistoryBehavior history_handling)
+{
+    VERIFY(history_handling != Web::Bindings::NavigationHistoryBehavior::Auto);
+    return history_handling == Web::Bindings::NavigationHistoryBehavior::Push ? Web::HTML::HistoryHandlingBehavior::Push : Web::HTML::HistoryHandlingBehavior::Replace;
+}
+
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
 // One navigation, from its admission until its document is activated or it ends without one.
 class CanonicalNavigation final : public RefCounted<CanonicalNavigation> {
@@ -85,6 +91,13 @@ public:
     RefPtr<WebContentPage> page {};
     // Navigate's historyEntry, whose document state holds the document populated for it.
     RefPtr<CanonicalSessionHistoryEntry> history_entry {};
+    // How the populated document's entry is added to session history. A javascript: URL navigation has none: it
+    // replaces the entry, with the user involvement its agent reports.
+    struct HistoryChange {
+        Web::HTML::HistoryHandlingBehavior history_handling;
+        Web::HTML::UserNavigationInvolvement user_involvement;
+    };
+    Optional<HistoryChange> history_change {};
     // Held so that revoking the blob URL the navigation is to cannot take the entry away from it.
     BlobURLHandle blob_url;
 

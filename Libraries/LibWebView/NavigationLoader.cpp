@@ -190,36 +190,12 @@ NavigationLoader::~NavigationLoader()
     report_webdriver_bidi_response_end("Navigation ended before a document took its response"sv);
 }
 
-// Returns whether a redirect replaced the entry's fragment directive.
-static bool apply_navigation_population_result(Web::HTML::NavigationPopulationRequest& request, NavigationPopulationResult const& result)
-{
-    if (result.replacement_document_state.has_value())
-        request.history_entry.document_state = *result.replacement_document_state;
-    if (result.navigation_same_site_status.has_value())
-        request.history_entry.document_state.navigation_same_site_status = *result.navigation_same_site_status;
-    bool replace_fragment_directive = false;
-    if (result.redirected_url.has_value()) {
-        auto redirected_url = *result.redirected_url;
-        auto fragment_directive = Web::HTML::remove_the_fragment_directive(redirected_url);
-        replace_fragment_directive = fragment_directive.has_value() || result.redirect_replaced_fragment;
-        if (replace_fragment_directive)
-            request.history_entry.directive_state_value = move(fragment_directive);
-        request.history_entry.url = move(redirected_url);
-    }
-    if (result.classic_history_api_state.has_value())
-        request.history_entry.classic_history_api_state = *result.classic_history_api_state;
-    if (result.resource_cleared)
-        request.history_entry.document_state.resource = Empty {};
-    return replace_fragment_directive;
-}
-
 void NavigationLoader::did_finish_navigation_params_creation(NavigationPopulationResult result, Optional<String> webdriver_bidi_context)
 {
     VERIFY(!m_result.has_value());
     VERIFY(!m_response_body_request);
     VERIFY(!m_completion_steps);
 
-    m_replace_fragment_directive = apply_navigation_population_result(m_request, result);
     m_result = move(result);
 
     auto const* navigation_params = m_result->navigation_params.get_pointer<NavigationParams>();
@@ -241,7 +217,7 @@ void NavigationLoader::report_webdriver_bidi_response_end(Optional<StringView> e
         bidi->navigation_response_finished(end->context, end->network_response, 0, timing_info, error);
 }
 
-bool NavigationLoader::attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry& entry, CanonicalNavigable& navigable, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, RedirectsUpdateEntry redirects_update_entry, PopulationCompletionSteps completion_steps)
+bool NavigationLoader::attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry& entry, CanonicalNavigable& navigable, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, PopulationCompletionSteps completion_steps)
 {
     m_entry = entry;
     m_navigable = navigable.make_weak_ptr();
@@ -259,7 +235,6 @@ bool NavigationLoader::attempt_to_populate_the_history_entrys_document(Canonical
         m_source_origin = source->client_context->origin;
     else if (m_request.source_snapshot_params.fetch_client.has_value())
         m_source_origin = m_request.history_entry.document_state.initiator_origin;
-    m_redirects_update_entry = redirects_update_entry;
     m_population_completion_steps = move(completion_steps);
     m_navigation_params_creation = population_page.start_creating_navigation_params(navigable, m_request, m_expected_ongoing_navigation, source, allow_POST, may_read_local_file, [weak_this = make_weak_ptr()](NavigationPopulationResult result) {
         if (weak_this)
@@ -280,9 +255,8 @@ void NavigationLoader::did_create_navigation_params(NavigationPopulationResult r
     NonnullRefPtr creation = m_navigation_params_creation.release_nonnull();
     auto& navigable = *m_navigable;
 
+    m_request.history_entry = creation->take_history_entry();
     did_finish_navigation_params_creation(move(result), WebDriverBiDi::navigable_id(navigable));
-    if (m_redirects_update_entry == RedirectsUpdateEntry::Yes)
-        MUST(m_entry->update_from_descriptor(Web::HTML::create_session_history_entry_descriptor(m_request.history_entry, 0)));
 
     if (!acquire_response_body_fetched_through(creation->response_body_client(), creation->response_body_request(), creation->same_site_context())) {
         complete_population(nullptr);
@@ -360,7 +334,7 @@ void NavigationLoader::process_navigation_response()
     //      then:
     if (auto const* error = m_result->navigation_params.get_pointer<Web::HTML::NavigationParamsNullOrError>()) {
         populate_document(Web::HTML::NavigationErrorPage {
-                              .failed_url = m_result->redirected_url.value_or(m_request.history_entry.url),
+                              .failed_url = m_result->failed_url.value_or(m_request.history_entry.url),
                               .message = error->value_or("Unknown error"_utf16),
                           },
             IsNavigationFailure::Yes);
@@ -938,11 +912,6 @@ Web::HTML::NavigationPopulation NavigationLoader::take_population()
         .navigation_timing_type = m_request.navigation_timing_type,
         .history_handling = m_request.history_handling,
         .user_involvement = m_request.user_involvement,
-        .history_entry = m_request.history_entry,
-        .was_redirected = result.redirected_url.has_value(),
-        .replace_fragment_directive = m_replace_fragment_directive,
-        .update_classic_history_api_state = result.classic_history_api_state.has_value(),
-        .resource_cleared = result.resource_cleared,
         .document = move(document),
     };
 }
@@ -983,14 +952,14 @@ void NavigationLoader::did_place_document(CanonicalDocument const& document, Web
 
     // 5.7. If entry's document state's document is not null:
     // 1. Set entry's document state's ever populated to true.
-    auto& document_state = m_request.history_entry.document_state;
-    document_state.ever_populated = true;
+    auto& updates = m_result->history_entry_updates;
+    updates.ever_populated = true;
 
     // 2. If saveExtraDocumentState is true:
     if (save_extra_document_state) {
         // 1. Let document be entry's document state's document.
         // 2. Set entry's document state's origin to document's origin.
-        document_state.origin = document.origin();
+        updates.origin = document.origin();
 
         // 3. If document's URL requires storing the policy container in history:
         if (Web::HTML::url_requires_storing_the_policy_container_in_history(document.creation_url())) {
@@ -998,18 +967,18 @@ void NavigationLoader::did_place_document(CanonicalDocument const& document, Web
             VERIFY(navigation_params);
 
             // 2. Set entry's document state's history policy container to navigationParams's policy container.
-            document_state.history_policy_container = navigation_params->policy_container->serialize();
+            updates.history_policy_container = navigation_params->policy_container->serialize();
         }
     }
 
     // 3. If entry's document state's request referrer is "client", and navigationParams is a navigation params
     //    (i.e., neither null nor a non-fetch scheme navigation params):
-    if (document_state.request_referrer == Web::Fetch::Infrastructure::RequestReferrer::Client && navigation_params) {
+    if (m_request.history_entry.document_state.request_referrer == Web::Fetch::Infrastructure::RequestReferrer::Client && navigation_params) {
         // 1. Assert: navigationParams's request is not null.
         // FIXME: The request can be null for a srcdoc resource.
         // 2. Set entry's document state's request referrer to navigationParams's request's referrer.
         if (navigation_params->request)
-            document_state.request_referrer = navigation_params->request->referrer();
+            updates.request_referrer = navigation_params->request->referrer();
     }
 
     // https://wicg.github.io/scroll-to-text-fragment/#restricting-the-text-fragment

@@ -39,11 +39,6 @@
 
 namespace WebView {
 
-enum class RedirectsUpdateEntry : bool {
-    No,
-    Yes,
-};
-
 using NavigationResponseViolationReporter = Function<void(Web::ContentSecurityPolicy::Policy const&, Utf16FlyString const& directive_name, URL::URL const& resource)>;
 
 // UI-process owner of navigation population state. It keeps the pending entry
@@ -79,7 +74,7 @@ public:
     using PopulationCompletionSteps = Function<void(RefPtr<WebContentPage>)>;
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
-    [[nodiscard]] bool attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry&, CanonicalNavigable&, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, RedirectsUpdateEntry, PopulationCompletionSteps);
+    [[nodiscard]] bool attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry&, CanonicalNavigable&, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, PopulationCompletionSteps);
     void choose_page_to_populate(WebContentPage&);
     RefPtr<NavigationParamsCreation> const& navigation_params_creation() const { return m_navigation_params_creation; }
     RefPtr<WebContentPage> const& page_to_populate() const { return m_page_to_populate; }
@@ -119,6 +114,7 @@ public:
     void let_host_adopt_response_body(WebContentPage const& host, Function<void(bool)> steps);
     Web::HTML::NavigationPopulationRequest const& request() const { return m_request; }
     NavigationPopulationResult const& result() const;
+    Web::HTML::HistoryEntryUpdates const& history_entry_updates() const { return result().history_entry_updates; }
     Web::HTML::NavigationPopulation take_population();
     // A host that refused the population before adopting its response body leaves the response's end to the loader.
     void did_refuse_handoff_before_adopting_response_body();
@@ -160,7 +156,6 @@ private:
     Optional<NavigationParams> m_inline_document_params;
     bool m_is_navigation_failure { false };
     Optional<Web::HTML::DocumentInitialization> m_document_initialization;
-    bool m_replace_fragment_directive { false };
     Optional<WebDriverBiDiResponseEnd> m_webdriver_bidi_response_end;
     Optional<WebDriverBiDiResponseEnd> m_handed_off_webdriver_bidi_response_end;
     RefPtr<Requests::Request> m_response_body_request;
@@ -182,7 +177,6 @@ private:
     RefPtr<WebContentPage> m_population_page;
     RefPtr<WebContentPage> m_source_page;
     Optional<URL::Origin> m_source_origin;
-    RedirectsUpdateEntry m_redirects_update_entry { RedirectsUpdateEntry::Yes };
     RefPtr<CanonicalDocumentState> m_document_state;
     RefPtr<CanonicalDocument> m_populated_document;
     RefPtr<WebContentPage> m_page_to_populate;

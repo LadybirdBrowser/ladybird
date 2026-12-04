@@ -26,11 +26,10 @@ namespace Web {
 
 struct FinalizeCrossDocumentNavigationHistoryOperationParameters {
     HTML::CrossProcessId navigable_id;
-    // A javascript: URL prepares its history entry in the active document's agent.
+    // A javascript: URL prepares its history entry in the active document's agent, which knows its user involvement.
     Optional<HTML::PendingSessionHistoryEntryDescriptor> history_entry;
     Utf16String navigation_id;
-    HTML::HistoryHandlingBehavior history_handling;
-    HTML::UserNavigationInvolvement user_involvement;
+    Optional<HTML::UserNavigationInvolvement> user_involvement;
     Optional<Web::HTML::EnvironmentId> environment_id;
     Optional<HTML::CrossProcessId> document_id;
     // The iframe element referrer policy of the navigation params that the document is created from.

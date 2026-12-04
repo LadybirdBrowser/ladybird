@@ -16,6 +16,7 @@
 #include <LibWebCommon/ContentSecurityPolicy/Directives/NavigationType.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/DocumentLoading.h>
+#include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HTML/NavigationSourceSnapshot.h>
 #include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
@@ -38,7 +39,7 @@ struct NavigationStartRequest {
     NavigationSourceSnapshot source_snapshot_params;
     TargetSnapshotParams target_snapshot_params;
     ContentSecurityPolicy::Directives::NavigationType csp_navigation_type;
-    Bindings::NavigationHistoryBehavior history_handling;
+    HistoryHandlingBehavior history_handling;
     UserNavigationInvolvement user_involvement;
     Utf16String navigation_id;
     StorageSerializationRecord classic_history_api_state;
@@ -56,7 +57,7 @@ struct NavigationPopulationRequest {
     NavigationSourceSnapshot source_snapshot_params;
     TargetSnapshotParams target_snapshot_params;
     ContentSecurityPolicy::Directives::NavigationType csp_navigation_type;
-    Bindings::NavigationHistoryBehavior history_handling;
+    HistoryHandlingBehavior history_handling;
     UserNavigationInvolvement user_involvement;
     Optional<Utf16String> navigation_id;
     // navTimingType: "navigate" for a navigation, and what step 12.8.1 of apply the history step chose for a traversal.
@@ -109,13 +110,8 @@ struct NavigationPopulation {
     CrossProcessId navigable_id;
     Optional<Utf16String> navigation_id;
     Bindings::NavigationTimingType navigation_timing_type;
-    Bindings::NavigationHistoryBehavior history_handling;
+    HistoryHandlingBehavior history_handling;
     UserNavigationInvolvement user_involvement;
-    PendingSessionHistoryEntryDescriptor history_entry;
-    bool was_redirected { false };
-    bool replace_fragment_directive { false };
-    bool update_classic_history_api_state { false };
-    bool resource_cleared { false };
     Optional<NavigationDocument> document;
 };
 

@@ -157,9 +157,6 @@ WebView::NavigationPopulationResult result_with_response_body_of(int request_ser
     };
     return {
         .navigation_params = move(navigation_params),
-        .redirected_url = {},
-        .classic_history_api_state = {},
-        .replacement_document_state = {},
     };
 }
 
@@ -171,7 +168,7 @@ Web::HTML::NavigationPopulationRequest population_request_for(WebView::HeadlessW
         .source_snapshot_params = Web::HTML::create_navigation_source_snapshot_without_a_source_document(),
         .target_snapshot_params = {},
         .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
-        .history_handling = Web::Bindings::NavigationHistoryBehavior::Auto,
+        .history_handling = Web::HTML::HistoryHandlingBehavior::Push,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
         .navigation_id = navigation_id,
         .navigation_timing_type = Web::Bindings::NavigationTimingType::Navigate,

@@ -78,8 +78,7 @@ struct WEBVIEW_API ChangingNavigable {
     bool update_only { false };
 
     // Steps 2 and 3 of afterDocumentPopulated, which the continuation applies after potential unloads.
-    bool clears_classic_history_api_state { false };
-    bool clears_navigable_target_name { false };
+    Web::HTML::HistoryEntryUpdates history_entry_updates;
 
     // targetEntry's document, as the job's process has it.
     RefPtr<CanonicalDocument> target_document(WebContentPage const& job_page) const;

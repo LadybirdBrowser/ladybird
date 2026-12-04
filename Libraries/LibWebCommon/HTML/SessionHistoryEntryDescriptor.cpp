@@ -262,3 +262,40 @@ ErrorOr<Web::HTML::SessionHistoryDocumentStateDescriptor> IPC::decode(Decoder& d
         .nested_histories = {},
     };
 }
+
+template<>
+ErrorOr<void> IPC::encode(Encoder& encoder, Web::HTML::HistoryEntryUpdates const& updates)
+{
+    TRY(encoder.encode(updates.url));
+    TRY(encoder.encode(updates.replace_fragment_directive));
+    TRY(encoder.encode(updates.fragment_directive));
+    TRY(encoder.encode(updates.clear_classic_history_api_state));
+    TRY(encoder.encode(updates.replacement_document_state));
+    TRY(encoder.encode(updates.navigation_same_site_status));
+    TRY(encoder.encode(updates.clear_resource));
+    TRY(encoder.encode(updates.ever_populated));
+    TRY(encoder.encode(updates.origin));
+    TRY(encoder.encode(updates.history_policy_container));
+    TRY(encoder.encode(updates.request_referrer));
+    TRY(encoder.encode(updates.clear_navigable_target_name));
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::HistoryEntryUpdates> IPC::decode(Decoder& decoder)
+{
+    return Web::HTML::HistoryEntryUpdates {
+        .url = TRY(decoder.decode<Optional<URL::URL>>()),
+        .replace_fragment_directive = TRY(decoder.decode<bool>()),
+        .fragment_directive = TRY(decoder.decode<Optional<String>>()),
+        .clear_classic_history_api_state = TRY(decoder.decode<bool>()),
+        .replacement_document_state = TRY(decoder.decode<Optional<Web::HTML::SessionHistoryDocumentStateDescriptor>>()),
+        .navigation_same_site_status = TRY(decoder.decode<Optional<HTTP::Cookie::SameSiteStatus>>()),
+        .clear_resource = TRY(decoder.decode<bool>()),
+        .ever_populated = TRY(decoder.decode<bool>()),
+        .origin = TRY(decoder.decode<Optional<URL::Origin>>()),
+        .history_policy_container = TRY(decoder.decode<Optional<Web::HTML::SerializedPolicyContainer>>()),
+        .request_referrer = TRY(decoder.decode<Optional<Web::Fetch::Infrastructure::RequestReferrerType>>()),
+        .clear_navigable_target_name = TRY(decoder.decode<bool>()),
+    };
+}

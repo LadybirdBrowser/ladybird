@@ -316,7 +316,7 @@ Web::HTML::NavigationPopulationRequest population_request(WebView::CanonicalNavi
         .source_snapshot_params = move(source_snapshot_params),
         .target_snapshot_params = {},
         .csp_navigation_type = Web::ContentSecurityPolicy::Directives::NavigationType::Other,
-        .history_handling = Web::Bindings::NavigationHistoryBehavior::Auto,
+        .history_handling = Web::HTML::HistoryHandlingBehavior::Push,
         .user_involvement = Web::HTML::UserNavigationInvolvement::None,
         .navigation_id = Utf16String::from_utf8("navigation"sv),
         .navigation_timing_type = Web::Bindings::NavigationTimingType::Navigate,
@@ -571,7 +571,8 @@ TEST_CASE(the_pdf_viewer_uses_its_own_document_params_and_keeps_the_pdf_response
     auto const& pdf = population.document->content.get<Web::HTML::NavigationPDFViewer>();
     EXPECT(pdf.response.body.has<Web::HTML::NavigationResponseBodyHandle>());
     EXPECT_EQ(pdf.response.url_list.last().serialize(), "https://b.test/file.pdf"sv);
-    EXPECT_EQ(population.history_entry.document_state.request_referrer, fetched_request_referrer);
+    VERIFY(loader->history_entry_updates().request_referrer.has_value());
+    EXPECT_EQ(*loader->history_entry_updates().request_referrer, fetched_request_referrer);
 }
 
 TEST_CASE(a_blocked_request_gets_no_client)
@@ -892,9 +893,7 @@ ResponseCheck check_the_response(WebView::CanonicalNavigable const& navigable, S
     };
     WebView::NavigationPopulationResult population_result {
         .navigation_params = move(navigation_params),
-        .redirected_url = {},
-        .classic_history_api_state = {},
-        .replacement_document_state = {},
+
     };
     loader->did_finish_navigation_params_creation(move(population_result), {});
 
@@ -1166,8 +1165,8 @@ TEST_CASE(navigation_params_name_the_body_of_the_last_response_of_a_redirect_cha
     auto const* body = params->response_body.get_pointer<Web::HTML::NavigationResponseBodyHandle>();
     VERIFY(body);
     EXPECT_EQ(body->request_server_request_id, c_request);
-    EXPECT_EQ(result.redirected_url->serialize(), "http://c.test/page"sv);
-    auto const& replacement = result.replacement_document_state;
+    EXPECT_EQ(result.history_entry_updates.url->serialize(), "http://c.test/page"sv);
+    auto const& replacement = result.history_entry_updates.replacement_document_state;
     VERIFY(replacement.has_value());
     EXPECT(replacement->initiator_origin.has_value() && replacement->initiator_origin->is_same_origin(origin_of("http://initiator.test/"sv)));
     EXPECT_EQ(replacement->about_base_url.map([](auto const& url) { return url.serialize(); }), Optional<String> { "http://initiator.test/base/"_string });
@@ -1333,7 +1332,7 @@ TEST_CASE(a_post_navigation_follows_the_redirect_rules_of_fetch)
         auto second = request_server.wait_for_request(method);
         request_server.send_headers(second, 200);
         spin_until([&] { return results.size() == 1; });
-        return Hop { method, request_server.body_of(second), results[0].resource_cleared };
+        return Hop { method, request_server.body_of(second), results[0].history_entry_updates.clear_resource };
     };
 
     auto after_303 = second_hop_after(303);
