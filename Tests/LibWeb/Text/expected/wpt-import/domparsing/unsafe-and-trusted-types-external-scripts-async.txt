@@ -2,16 +2,16 @@ Harness status: OK
 
 Found 12 tests
 
-12 Fail
-Fail	setHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
-Fail	appendHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
-Fail	prependHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
-Fail	beforeHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
-Fail	afterHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
-Fail	replaceWithHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
-Fail	innerHTML with Trusted Types default policy setting runScripts: true: external scripts execute as async
-Fail	outerHTML with Trusted Types default policy setting runScripts: true: external scripts execute as async
-Fail	beforebegin with Trusted Types default policy setting runScripts: true: external scripts execute as async
-Fail	afterbegin with Trusted Types default policy setting runScripts: true: external scripts execute as async
-Fail	beforeend with Trusted Types default policy setting runScripts: true: external scripts execute as async
-Fail	afterend with Trusted Types default policy setting runScripts: true: external scripts execute as async
+12 Pass
+Pass	setHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Pass	appendHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Pass	prependHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Pass	beforeHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Pass	afterHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Pass	replaceWithHTMLUnsafe with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Pass	innerHTML with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Pass	outerHTML with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Pass	beforebegin with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Pass	afterbegin with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Pass	beforeend with Trusted Types default policy setting runScripts: true: external scripts execute as async
+Pass	afterend with Trusted Types default policy setting runScripts: true: external scripts execute as async

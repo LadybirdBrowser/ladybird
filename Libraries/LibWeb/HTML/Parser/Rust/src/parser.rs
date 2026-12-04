@@ -1097,7 +1097,6 @@ impl TreeBuilder {
             // NOTE: The Fragment scripting mode treats parser-inserted scripts as if they were not parser-inserted
             //       (so external scripts execute asynchronously), allowing, for example, executing scripts when applying
             //       a fragment created by createContextualFragment().
-            // FIXME: Keep force async true in Fragment mode; the C++ element configuration currently clears it.
             // NOTE: Setting force async to false ensures that, if the script is external, any document.write() calls
             //       in the script will execute in-line, instead of blowing the document away, as would happen in most
             //       other cases. It also prevents the script from executing until the end tag is seen.

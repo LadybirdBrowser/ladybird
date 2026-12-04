@@ -2,19 +2,19 @@ Harness status: OK
 
 Found 15 tests
 
-15 Fail
-Fail	setHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
-Fail	setHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
-Fail	appendHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
-Fail	appendHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
-Fail	prependHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
-Fail	prependHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
-Fail	beforeHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
-Fail	beforeHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
-Fail	afterHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
-Fail	afterHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
-Fail	replaceWithHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
-Fail	replaceWithHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
-Fail	ShadowRoot.setHTMLUnsafe with { runScripts: true }: external scripts execute as async
-Fail	ShadowRoot.appendHTMLUnsafe with { runScripts: true }: external scripts execute as async
-Fail	ShadowRoot.prependHTMLUnsafe with { runScripts: true }: external scripts execute as async
+15 Pass
+Pass	setHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
+Pass	setHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
+Pass	appendHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
+Pass	appendHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
+Pass	prependHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
+Pass	prependHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
+Pass	beforeHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
+Pass	beforeHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
+Pass	afterHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
+Pass	afterHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
+Pass	replaceWithHTMLUnsafe with { runScripts: true } on connected element: external scripts execute as async
+Pass	replaceWithHTMLUnsafe with { runScripts: true } on disconnected element: external scripts have async=true and execute as async once connected
+Pass	ShadowRoot.setHTMLUnsafe with { runScripts: true }: external scripts execute as async
+Pass	ShadowRoot.appendHTMLUnsafe with { runScripts: true }: external scripts execute as async
+Pass	ShadowRoot.prependHTMLUnsafe with { runScripts: true }: external scripts execute as async
