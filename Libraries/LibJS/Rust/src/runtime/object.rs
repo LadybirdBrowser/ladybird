@@ -297,6 +297,23 @@ pub static ORDINARY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     preserve_identity: None,
 };
 
+/// The this value to call an accessor function with, for a Get or a Set whose receiver is receiver.
+/// AD-HOC: The spec calls the function with the receiver, which is the global object for a global binding, but script
+///         must never see a Window, only its WindowProxy. So, a function that isn't native gets the global this value
+///         of the object's realm instead, and a native one keeps the global object, so that a member of a Window runs
+///         on the Window of the realm that reached it. See https://github.com/tc39/ecma262/issues/907.
+#[inline(always)]
+pub fn accessor_this_value(function: &FunctionObject, receiver: Value) -> Value {
+    if !receiver.is_object() {
+        return receiver;
+    }
+    let object = receiver.as_object();
+    if !object.has_global_object_flag() || function.as_native_function().is_some() {
+        return receiver;
+    }
+    Value::from_object(object.shape().realm().global_environment().global_this_value())
+}
+
 define_cell!(Object, Object, methods: ORDINARY_OBJECT_METHODS);
 
 // SAFETY: Visits the shape, the named properties the shape describes and the indexed properties, which are all the
@@ -2460,7 +2477,7 @@ impl Object {
         }
 
         // 7. Return ? Call(getter, Receiver).
-        let result = call_function_object(vm, getter, receiver, &[])?;
+        let result = call_function_object(vm, getter, accessor_this_value(&getter, receiver), &[])?;
 
         if let Some(accessor) = accessor
             && let Some(cache_object) = cache_object
@@ -2740,7 +2757,7 @@ impl Object {
         update_inline_cache_for_property_change(cacheable_metadata, false);
 
         // 6. Perform ? Call(setter, Receiver, « V »).
-        call_function_object(vm, setter, receiver, &[value])?;
+        call_function_object(vm, setter, accessor_this_value(&setter, receiver), &[value])?;
 
         // 7. Return true.
         Ok(true)

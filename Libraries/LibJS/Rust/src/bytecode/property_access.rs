@@ -23,7 +23,7 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableGetPropertyMetadataType, CacheableSetPropertyMetadata,
-    CacheableSetPropertyMetadataType, Object, PropertyLookupPhase,
+    CacheableSetPropertyMetadataType, Object, PropertyLookupPhase, accessor_this_value,
 };
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -53,7 +53,7 @@ pub fn get_cached_property_value(vm: &Vm, value: Value, this_value: Value) -> Th
     let Some(getter) = value.as_accessor().getter() else {
         return Ok(Value::UNDEFINED);
     };
-    call_function_object(vm, getter, this_value, &[])
+    call_function_object(vm, getter, accessor_this_value(&getter, this_value), &[])
 }
 
 pub fn object_can_cache_property_additions(object: &Object) -> bool {
@@ -591,7 +591,12 @@ pub fn put_by_property_key(
                                     let Some(setter) = value_in_prototype.as_accessor().setter() else {
                                         continue;
                                     };
-                                    call_function_object(vm, setter, this_value, &[value])?;
+                                    call_function_object(
+                                        vm,
+                                        setter,
+                                        accessor_this_value(&setter, this_value),
+                                        &[value],
+                                    )?;
                                     return Ok(());
                                 }
                             }
@@ -606,7 +611,7 @@ pub fn put_by_property_key(
                                 let Some(setter) = value_in_object.as_accessor().setter() else {
                                     continue;
                                 };
-                                call_function_object(vm, setter, this_value, &[value])?;
+                                call_function_object(vm, setter, accessor_this_value(&setter, this_value), &[value])?;
                                 return Ok(());
                             }
                             if !cache.writes_data_property {

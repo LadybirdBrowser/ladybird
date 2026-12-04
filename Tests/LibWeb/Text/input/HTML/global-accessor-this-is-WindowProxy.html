@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    var seen;
+    Object.defineProperty(window, "probe", { get() { seen = this; return 1; }, set(v) { seen = this; }, configurable: true });
+    Object.defineProperty(window, "functionProbe", { get() { seen = this; return () => {}; }, configurable: true });
+    Object.defineProperty(window, "strictProbe", {
+        get: function () { "use strict"; seen = this; return 1; },
+        set: function (v) { "use strict"; seen = this; },
+        configurable: true,
+    });
+    Object.defineProperty(Object.prototype, "inheritedProbe", { get() { seen = this; return 1; }, set(v) { seen = this; }, configurable: true });
+
+    function check(label, f) {
+        seen = undefined;
+        f();
+        println(`${label}: ${seen === window}`);
+    }
+
+    test(() => {
+        check("read", () => probe);
+        check("write", () => { probe = 2; });
+        check("strict read", () => { "use strict"; return probe; });
+        check("strict write", () => { "use strict"; probe = 2; });
+        check("typeof", () => typeof probe);
+        check("compound assignment", () => { probe += 1; });
+        check("increment", () => { probe++; });
+        check("call", () => functionProbe());
+        check("window.probe", () => window.probe);
+        check("indirect eval read", () => (0, eval)("probe"));
+        check("indirect eval write", () => (0, eval)("probe = 3"));
+        check("direct eval read", () => eval("probe"));
+        check("new Function read", () => new Function("return probe")());
+        check("new Function write", () => new Function("probe = 4")());
+        check("inherited read", () => inheritedProbe);
+        check("inherited write", () => { inheritedProbe = 2; });
+        check("repeated read", () => { for (let i = 0; i < 100; i++) probe; });
+        check("repeated write", () => { for (let i = 0; i < 100; i++) probe = i; });
+        check("strict getter", () => strictProbe);
+        check("strict setter", () => { strictProbe = 1; });
+
+        const object = { get withProbe() { seen = this; return 1; } };
+        seen = undefined;
+        with (object) { withProbe; }
+        println(`with statement gets its object: ${seen === object}`);
+    });
+</script>

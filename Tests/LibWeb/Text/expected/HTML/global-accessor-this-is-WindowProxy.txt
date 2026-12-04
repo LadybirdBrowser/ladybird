@@ -1,0 +1,21 @@
+read: true
+write: true
+strict read: true
+strict write: true
+typeof: true
+compound assignment: true
+increment: true
+call: true
+window.probe: true
+indirect eval read: true
+indirect eval write: true
+direct eval read: true
+new Function read: true
+new Function write: true
+inherited read: true
+inherited write: true
+repeated read: true
+repeated write: true
+strict getter: true
+strict setter: true
+with statement gets its object: true
