@@ -839,10 +839,17 @@ JS::Realm* web_bindings_callback_associated_realm(void* callback)
     return &static_cast<WebIDL::CallbackType*>(callback)->associated_realm();
 }
 
-// AD-HOC: See WebIDL::is_settings_object_of_inactive_window().
+// AD-HOC: None of invoking a callback function, constructing one, or calling a user object's operation checks that the
+//         callback's realm can still run script, so a callback from a page that's been navigated away from (or an
+//         iframe that's been removed) would keep running wherever a live object holds it — a timer on the new page's
+//         Window, e.g., which lets the old page's code re-arm itself there and keep the whole old page alive. So the
+//         Rust bindings refuse to call into a realm whose global object is a Window whose associated Document isn't
+//         fully active. See https://github.com/whatwg/webidl/issues/993.
 bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject* settings_object)
 {
-    return WebIDL::is_settings_object_of_inactive_window(*settings_object);
+    // Only a Window's settings object has a responsible document: the Window's associated Document.
+    auto document = settings_object->responsible_document();
+    return document && !document->is_fully_active();
 }
 }
 

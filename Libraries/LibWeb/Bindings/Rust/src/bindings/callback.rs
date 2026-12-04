@@ -21,7 +21,7 @@ use libweb_rust::dom::bindings as dom_bindings;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
-use crate::bindings::interface::report_an_exception_to_global_object;
+use crate::bindings::interface::{report_an_exception, report_an_exception_to_global_object};
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise};
 use crate::bindings::{CallContext, Exception};
 use crate::html::environments::{
@@ -389,6 +389,13 @@ impl CallbackFunction {
         Self(unsafe { CallbackType::from_raw(callback) })
     }
 
+    /// The callback function value that a C++ caller lends, which can be a callback function value whose object is not
+    /// callable, as that of an event handler can be.
+    pub(crate) fn from_lent(callback: &LentCppCell<cpp_class::CallbackType>) -> Self {
+        // SAFETY: A lent callback is a live WebIDL::CallbackType.
+        unsafe { Self::from_raw(NonNull::from(callback).as_ptr().cast()) }
+    }
+
     /// The callback function value of a JS value, https://webidl.spec.whatwg.org/#js-callback-function
     pub(crate) fn from_js(vm: &Vm, value: Value) -> ThrowCompletionOr<Self> {
         CallbackType::from_js(vm, value, false).map(Self)
@@ -477,6 +484,11 @@ impl CallbackFunction {
 
     pub(crate) fn callback_realm(&self) -> Gc<Realm> {
         self.callback_object().shape().realm()
+    }
+
+    /// https://webidl.spec.whatwg.org/#dfn-associated-realm
+    pub(crate) fn associated_realm(&self) -> Gc<Realm> {
+        self.0.associated_realm()
     }
 
     /// The callback function object, https://webidl.spec.whatwg.org/#dfn-callback-function
@@ -595,6 +607,12 @@ impl PromiseCallbackFunction {
         self.0.as_ptr()
     }
 
+    /// The callback function value whose return type is a promise type that a C++ caller lends.
+    fn from_lent(callback: &LentCppCell<cpp_class::CallbackType>) -> Self {
+        // SAFETY: A lent callback is a live WebIDL::CallbackType.
+        Self(unsafe { CallbackType::from_raw(NonNull::from(callback).as_ptr().cast()) })
+    }
+
     /// The callback function value of a JS value, https://webidl.spec.whatwg.org/#js-callback-function
     pub(crate) fn from_js(vm: &Vm, value: Value) -> ThrowCompletionOr<Self> {
         CallbackType::from_js(vm, value, true).map(Self)
@@ -618,5 +636,72 @@ impl PromiseCallbackFunction {
             //     9. Return the result of converting rejectedPromise to the callback function’s return type.
             Err(error) => create_rejected_promise(vm, relevant_realm, error.value()),
         }
+    }
+}
+
+/// Invokes the callback function, whose return type is a promise type, with the arguments, and with callback this value
+/// set to the this value unless it is empty, https://webidl.spec.whatwg.org/#invoke-a-callback-function, for C++.
+/// Returns the WebIDL::Promise that it returns, or one rejected with what it throws.
+///
+/// # Safety
+///
+/// `arguments` must point to `count` live values.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_webidl_invoke_promise_callback(
+    vm: &Vm,
+    callback: &LentCppCell<cpp_class::CallbackType>,
+    this_value: Value,
+    arguments: *const Value,
+    count: usize,
+) -> *mut c_void {
+    let callback = PromiseCallbackFunction::from_lent(callback);
+    // SAFETY: Guaranteed by the caller.
+    let arguments = unsafe { ak::slice_from_raw_parts(arguments, count) };
+    let this_value = (!this_value.is_empty()).then_some(this_value);
+    callback.invoke(vm, this_value, arguments).as_ptr().cast()
+}
+
+/// Invokes the callback function with the arguments and "report", and with callback this value set to the this value
+/// unless it is empty, https://webidl.spec.whatwg.org/#invoke-a-callback-function, for C++.
+///
+/// # Safety
+///
+/// `callback` must be a callback function, and `arguments` must point to `count` live values.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_webidl_invoke_callback_and_report(
+    vm: &Vm,
+    callback: &LentCppCell<cpp_class::CallbackType>,
+    this_value: Value,
+    arguments: *const Value,
+    count: usize,
+) {
+    let callback = CallbackFunction::from_lent(callback);
+    // SAFETY: Guaranteed by the caller.
+    let arguments = unsafe { ak::slice_from_raw_parts(arguments, count) };
+    let this_value = (!this_value.is_empty()).then_some(this_value);
+    let _ = callback
+        .0
+        .invoke_with_exception_behavior(vm, this_value, arguments, ExceptionBehavior::Report);
+}
+
+/// Invokes the callback function with the arguments, and reports what it throws to the console of the realm, for C++
+/// callers that invoke a callback with "report" that way.
+///
+/// # Safety
+///
+/// `callback` must be a callback function, and `arguments` must point to `count` live values.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_webidl_invoke_callback_and_report_exception_in_realm(
+    vm: &Vm,
+    callback: &LentCppCell<cpp_class::CallbackType>,
+    arguments: *const Value,
+    count: usize,
+    realm: Gc<Realm>,
+) {
+    let callback = CallbackFunction::from_lent(callback);
+    // SAFETY: Guaranteed by the caller.
+    let arguments = unsafe { ak::slice_from_raw_parts(arguments, count) };
+    if let Err(error) = callback.invoke(vm, None, arguments) {
+        report_an_exception(realm, error.value());
     }
 }

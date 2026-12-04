@@ -32,7 +32,6 @@
 #include <LibWeb/HTML/Navigation.h>
 #include <LibWeb/HTML/Navigator.h>
 #include <LibWeb/HTML/RemoteWindow.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/SharedWorkerGlobalScope.h>
 #include <LibWeb/HTML/Storage.h>
 #include <LibWeb/HTML/Window.h>
@@ -193,10 +192,6 @@ static JS::Value window_proxy_value(JS::Realm& realm, GC::Ptr<WindowProxy const>
         return &browsing_context->window_proxy_for(Bindings::host_defined_wrapper_world(realm), realm)->object();
     return &const_cast<WindowProxy&>(*window_proxy).object();
 }
-
-// NB: Invokes an animation frame callback with « now », and reports what it throws in the realm. The Rust bindings
-//     implement it, in Libraries/LibWeb/Bindings/Rust/src/html/window_or_worker_global_scope.rs.
-extern "C" void web_html_invoke_animation_frame_callback(JS::VM&, WebIDL::CallbackType&, double now, JS::Realm&);
 
 extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
@@ -554,14 +549,17 @@ u32 web_html_window_request_idle_callback(DOM::EventTarget* target, WebIDL::Call
     // NB: A plain GC reference rather than a GC::Root, for the same reason as in
     //     web_html_global_scope_request_animation_frame() below: the window's idle callback lists trace the handler, so
     //     the callback lives exactly as long as the window's document.
-    auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *callback }), [](GC::Ref<WebIDL::CallbackType>& callback, GC::Ref<RequestIdleCallback::IdleDeadline> deadline) -> JS::Completion {
+    // NB: An exception that the callback throws is reported to the console of the window's principal realm.
+    auto& window = as_window(target);
+    auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *callback }, GC::Ref { window }), [](GC::Ref<WebIDL::CallbackType>& callback, GC::Ref<Window>& window, GC::Ref<RequestIdleCallback::IdleDeadline> deadline) {
         auto& callback_realm = callback->callback->shape().realm();
-        return WebIDL::invoke_callback(*callback, {}, { { wrap(Bindings::host_defined_wrapper_world(callback_realm), callback_realm, deadline) } });
+        JS::Value arguments[] { wrap(Bindings::host_defined_wrapper_world(callback_realm), callback_realm, deadline) };
+        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(callback->vm(), *callback, arguments, 1, window->principal_realm());
     });
     Optional<u32> options_timeout;
     if (has_timeout)
         options_timeout = timeout;
-    return as_window(target).request_idle_callback(handler, options_timeout);
+    return window.request_idle_callback(handler, options_timeout);
 }
 
 void web_html_window_cancel_idle_callback(DOM::EventTarget* target, u32 handle)
@@ -584,7 +582,8 @@ JSCompletion web_html_global_scope_request_animation_frame(DOM::EventTarget* tar
     //     would keep a callback that never runs (a hidden document gets no animation frames) alive for the life of
     //     the process, and with it the window, its document, and everything the document holds.
     auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *callback }), [](GC::Ref<WebIDL::CallbackType>& callback, double now) {
-        web_html_invoke_animation_frame_callback(callback->vm(), *callback, now, callback->callback->shape().realm());
+        JS::Value arguments[] { JS::Value(now) };
+        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(callback->vm(), *callback, arguments, 1, callback->callback->shape().realm());
     });
     return completion_of(vm, JS::Value(as_window(target).request_animation_frame(handler)));
 }
