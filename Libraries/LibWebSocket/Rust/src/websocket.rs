@@ -126,6 +126,8 @@ pub struct WebSocket {
     websocket_key: String,
     subprotocol_in_use: Vec<u8>,
 
+    /// Whether the server sent a Close frame, which may be one without a status code.
+    has_received_close_frame: bool,
     last_close_code: u16,
     last_close_message: Vec<u8>,
 
@@ -160,6 +162,7 @@ impl WebSocket {
             random_source,
             websocket_key: String::new(),
             subprotocol_in_use: Vec::new(),
+            has_received_close_frame: false,
             last_close_code: CloseStatusCode::NoStatusReceived as u16,
             last_close_message: Vec::new(),
             unwritten_message_bytes: VecDeque::new(),
@@ -336,7 +339,7 @@ impl WebSocket {
         // The client SHOULD wait for the server to close the connection but MAY close the connection at any time after
         // sending and receiving a Close message
         // NB: The closing handshake is complete once the server's Close frame has arrived, so the close is a clean one.
-        if self.last_close_code != CloseStatusCode::NoStatusReceived as u16 {
+        if self.has_received_close_frame {
             return self.connection_ended();
         }
         self.fail_connection(
@@ -545,9 +548,13 @@ impl WebSocket {
                     }
                     self.last_close_message = close_message.to_vec();
                 } else {
-                    self.last_close_code = CloseStatusCode::Normal as u16;
+                    // https://datatracker.ietf.org/doc/html/rfc6455#section-7.1.5
+                    // If this Close control frame contains no status code, _The WebSocket Connection Close Code_ is
+                    // considered to be 1005.
+                    self.last_close_code = CloseStatusCode::NoStatusReceived as u16;
                     self.last_close_message.clear();
                 }
+                self.has_received_close_frame = true;
                 // NB: This answers the server's Close frame, unless it is the answer to ours. Either way, the server
                 //     is the one to close the connection.
                 let close_message = self.last_close_message.clone();
@@ -675,7 +682,7 @@ impl WebSocket {
         // If _The WebSocket Connection is Closed_ and no Close control frame was received by the endpoint (such as
         // could occur if the underlying transport connection is lost), _The WebSocket Connection Close Code_ is
         // considered to be 1006.
-        if self.last_close_code == CloseStatusCode::NoStatusReceived as u16 {
+        if !self.has_received_close_frame {
             return self.fail_connection(CloseStatusCode::AbnormalClosure, Error::ServerClosedSocket, "");
         }
         self.set_state(InternalState::Closed);
