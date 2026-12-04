@@ -646,6 +646,17 @@ impl ContextState {
     }
 
     /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.6
+    /// The check that an upload from client-side data or from a TexImageSource makes:
+    /// If a WebGLBuffer is bound to the PIXEL_UNPACK_BUFFER target, generates an INVALID_OPERATION error.
+    pub(crate) fn no_pixel_unpack_buffer_is_bound(&self) -> bool {
+        if self.pixel_unpack_buffer_binding.get().is_some() {
+            self.set_error(GL_INVALID_OPERATION);
+            return false;
+        }
+        true
+    }
+
+    /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.6
     /// Whether an upload from the WebGLBuffer bound to the PIXEL_UNPACK_BUFFER target can go ahead, generating the error
     /// where it can't.
     pub(crate) fn pixel_unpack_buffer_allows_upload(&self, offset: i64) -> bool {

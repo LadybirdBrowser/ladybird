@@ -143,6 +143,9 @@ impl RenderingContext<WebGL2> {
         r#type: u32,
         pixels: Option<ArrayBufferView>,
     ) -> WebIdlResult<()> {
+        if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
         let Some(pixels) = pixels else {
             self.proxy.tex_image2d_robust_angle(
                 target,
@@ -194,6 +197,9 @@ impl RenderingContext<WebGL2> {
         r#type: u32,
         source: TexImageSource,
     ) -> WebIdlResult<()> {
+        if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
         let Some((frame, upload)) = self.read_texture_image_source(&source, format, r#type)? else {
             return Ok(());
         };
@@ -215,6 +221,9 @@ impl RenderingContext<WebGL2> {
         r#type: u32,
         source: TexImageSource,
     ) -> WebIdlResult<()> {
+        if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
         // https://registry.khronos.org/OpenGL-Refpages/es3.0/html/glTexImage2D.xhtml
         // border: This value must be 0.
         if border != 0 {
@@ -245,6 +254,9 @@ impl RenderingContext<WebGL2> {
         src_data: ArrayBufferView,
         src_offset: u64,
     ) -> WebIdlResult<()> {
+        if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
         let Ok(texture_data) = self.texture_data_for_2d_upload(src_data, src_offset, width, height, format, r#type)
         else {
             self.set_error(GL_INVALID_OPERATION);
@@ -284,6 +296,9 @@ impl RenderingContext<WebGL2> {
         r#type: u32,
         pixels: Option<ArrayBufferView>,
     ) -> WebIdlResult<()> {
+        if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
         let Some(pixels) = pixels else {
             if !is_valid_2d_pixel_unpack_state(width, &self.unpack_state.get()) {
                 self.set_error(GL_INVALID_OPERATION);
@@ -330,6 +345,9 @@ impl RenderingContext<WebGL2> {
         r#type: u32,
         source: TexImageSource,
     ) -> WebIdlResult<()> {
+        if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
         let Some((frame, upload)) = self.read_texture_image_source(&source, format, r#type)? else {
             return Ok(());
         };
@@ -351,6 +369,9 @@ impl RenderingContext<WebGL2> {
         r#type: u32,
         source: TexImageSource,
     ) -> WebIdlResult<()> {
+        if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
         let Some((frame, mut upload)) = self.read_texture_image_source(&source, format, r#type)? else {
             return Ok(());
         };
@@ -374,6 +395,9 @@ impl RenderingContext<WebGL2> {
         src_data: ArrayBufferView,
         src_offset: u64,
     ) -> WebIdlResult<()> {
+        if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
         let Ok(texture_data) = self.texture_data_for_2d_upload(src_data, src_offset, width, height, format, r#type)
         else {
             self.set_error(GL_INVALID_OPERATION);
@@ -467,6 +491,9 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length_override: u32,
     ) -> WebIdlResult<()> {
+        if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
         if !self
             .enabled_compressed_texture_formats
             .borrow()
@@ -513,6 +540,9 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length_override: u32,
     ) -> WebIdlResult<()> {
+        if !self.no_pixel_unpack_buffer_is_bound() {
+            return Ok(());
+        }
         if !self.enabled_compressed_texture_formats.borrow().contains(&format) {
             self.set_error(GL_INVALID_ENUM);
             return Ok(());
