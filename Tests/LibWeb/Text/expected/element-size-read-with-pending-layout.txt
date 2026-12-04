@@ -1,0 +1,37 @@
+fixed size, sibling content added: offset=200x30 client=200x30 fresh=200x30 PASS
+percentage width, sibling content added: offset=200x30 client=200x30 fresh=200x30 PASS
+shrink-to-fit inline-block ancestor: offset=250x10 client=250x10 fresh=250x10 PASS
+shrink-to-fit float ancestor: offset=270x10 client=270x10 fresh=270x10 PASS
+abspos ancestor with auto width: offset=230x10 client=230x10 fresh=230x10 PASS
+abspos target with auto width: offset=120x10 client=120x10 fresh=120x10 PASS
+auto-width inline-block target: offset=150x10 client=150x10 fresh=150x10 PASS
+auto-width inline-block target, content added: offset=180x20 client=180x20 fresh=180x20 PASS
+flow-root next to a float that arrives: offset=300x20 client=300x20 fresh=300x20 PASS
+flex item, sibling item added: offset=100x10 client=100x10 fresh=100x10 PASS
+block inside flex item, sibling item added: offset=150x10 client=150x10 fresh=150x10 PASS
+grid item, content added to another item: offset=50x10 client=50x10 fresh=50x10 PASS
+table cell content: offset=26x10 client=26x10 fresh=26x10 PASS
+ancestor width changed by style: offset=250x10 client=250x10 fresh=250x10 PASS
+ancestor class changed: offset=200x10 client=200x10 fresh=200x10 PASS
+ancestor display changed to flex: offset=80x10 client=80x10 fresh=80x10 PASS
+ancestor display changed to inline-block: offset=100x10 client=100x10 fresh=100x10 PASS
+ancestor floated: offset=100x10 client=100x10 fresh=100x10 PASS
+target moved to another container: offset=150x10 client=150x10 fresh=150x10 PASS
+target wrapped in a new inline-block: offset=60x10 client=60x10 fresh=60x10 PASS
+stylesheet added: offset=123x10 client=123x10 fresh=123x10 PASS
+root font size changed with em width: offset=200x40 client=200x40 fresh=200x40 PASS
+percentage height of a fixed-height parent: offset=400x50 client=400x50 fresh=400x50 PASS
+percentage height of a parent whose height changes: offset=400x30 client=400x30 fresh=400x30 PASS
+auto height, sibling content added: offset=400x60 client=400x60 fresh=400x60 PASS
+percentage height of an auto-height parent: offset=400x0 client=400x0 fresh=400x0 PASS
+overflow scroll added to an ancestor: offset=400x100 client=400x100 fresh=400x100 PASS
+target display changed: offset=70x10 client=70x10 fresh=70x10 PASS
+target hidden: offset=0x0 client=0x0 fresh=0x0 PASS
+shadow host width changed: offset=180x10 client=180x10 fresh=180x10 PASS
+shadow tree content added beside the target: offset=200x10 client=200x10 fresh=200x10 PASS
+block inside an inline, sibling content added: offset=400x10 client=400x10 fresh=400x10 PASS
+block inside an inline that becomes an inline-block: offset=90x10 client=90x10 fresh=90x10 PASS
+block inside an inline that gets padding: offset=400x10 client=400x10 fresh=400x10 PASS
+block inside a shadow host that is an inline: offset=400x10 client=400x10 fresh=400x10 PASS
+slotted target, slot container changed: offset=140x10 client=140x10 fresh=140x10 PASS
+slotted target, slot content added: offset=210x10 client=210x10 fresh=210x10 PASS
