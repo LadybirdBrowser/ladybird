@@ -71,6 +71,28 @@ extern "C" {
 
 void web_dom_exception_name_and_message(JSObject*, FlatPtr* name, FlatPtr* message);
 JSObject* web_dom_exception_create(void* realm, FlatPtr name, FlatPtr message);
+
+// Called by the Rust bindings of DOMException, which own the string this returns and lend those it takes.
+WEB_API FlatPtr web_dom_exception_name(Web::WebIDL::DOMException const*);
+WEB_API FlatPtr web_dom_exception_message(Web::WebIDL::DOMException const*);
+WEB_API Web::WebIDL::DOMException* web_dom_exception_create_for_constructor(FlatPtr message, FlatPtr name);
+}
+
+FlatPtr web_dom_exception_name(Web::WebIDL::DOMException const* exception)
+{
+    return exception->name().to_utf16_string().into_raw();
+}
+
+FlatPtr web_dom_exception_message(Web::WebIDL::DOMException const* exception)
+{
+    return exception->message().to_utf16_string().into_raw();
+}
+
+Web::WebIDL::DOMException* web_dom_exception_create_for_constructor(FlatPtr message, FlatPtr name)
+{
+    auto name_string = Utf16String::from_raw(name);
+    auto exception = Web::WebIDL::DOMException::create(Utf16FlyString::from_utf16(name_string.utf16_view()), Utf16String::from_raw(message));
+    return exception.ptr();
 }
 
 void web_dom_exception_name_and_message(JSObject* object, FlatPtr* name, FlatPtr* message)

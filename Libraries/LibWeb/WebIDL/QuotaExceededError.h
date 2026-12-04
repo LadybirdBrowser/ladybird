@@ -17,17 +17,14 @@ struct QuotaExceededErrorOptions;
 
 namespace Web::WebIDL {
 
-using QuotaExceededErrorOptions = Bindings::QuotaExceededErrorOptions;
-
 // https://webidl.spec.whatwg.org/#quotaexceedederror
+// NB: The Rust bindings run its constructor, see Bindings/Rust/src/webidl/quota_exceeded_error.rs.
 class WEB_API QuotaExceededError final : public DOMException {
     WEB_WRAPPABLE(QuotaExceededError, DOMException);
     GC_DECLARE_ALLOCATOR(QuotaExceededError);
 
 public:
     static GC::Ref<QuotaExceededError> create(Utf16String const& message);
-
-    static ExceptionOr<GC::Ref<QuotaExceededError>> create(JS::VM&, Utf16String const& message, QuotaExceededErrorOptions const&);
 
     // A QuotaExceededError with the fields that its deserialization steps read.
     static GC::Ref<QuotaExceededError> create(Utf16FlyString name, Utf16String const& message, Optional<double> quota, Optional<double> requested);

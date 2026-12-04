@@ -438,6 +438,16 @@ pub(crate) fn wrap<T: Interface>(cx: &CallContext, object: Ref<T>) -> Gc<Object>
     wrapper.upcast()
 }
 
+/// The cell of a new object of an interface implemented in C++, which a C++ export created for its constructor.
+pub(crate) struct ConstructedCppCell(pub(crate) NonNull<c_void>);
+
+impl ConstructedCppObject for ConstructedCppCell {
+    #[inline(always)]
+    fn wrappable(&self) -> NonNull<c_void> {
+        self.0
+    }
+}
+
 /// The wrapper that a construction creates for the new object of the interface, with the prototype that the new
 /// target of the construction decides.
 pub(crate) fn construct_wrapper<T: Interface>(

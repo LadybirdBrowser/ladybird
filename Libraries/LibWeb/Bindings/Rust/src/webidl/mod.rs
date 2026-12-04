@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The serialization steps of the serializable interfaces of Web IDL, which LibWeb implements in C++.
+//! The members and the serialization steps of the interfaces of Web IDL, whose objects LibWeb keeps in C++.
 
 pub(crate) mod buffers;
 pub(crate) mod dom_exception;
