@@ -483,9 +483,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     auto unsafe_navigation_start_time = navigation_params.unsafe_navigation_start_time.value_or(HighResolutionTime::unsafe_shared_current_time());
 
     // 3. Let browsingContext be the result of obtaining a browsing context to use for a navigation response given navigationParams.
-    // AD-HOC: The navigation obtained it when its response arrived. The document is created once navigable's active
-    //         document is unloaded, which destroys that document, and the document's link to its browsing context
-    //         with it.
+    // NB: The navigation obtained the browsing context during population.
     GC::Ref browsing_context = *navigation_params.browsing_context;
 
     auto const& initialization = navigation_params.initialization;
@@ -6345,8 +6343,7 @@ void Document::ensure_style_engine_tracks_tree()
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-a-document
-// AD-HOC: A navigation's document is created once the document it replaces is unloaded. unload_of_replaced_document
-//         then stands in for newDocument, and keeps the unload's times until newDocument exists.
+// When the initial Window is reused, keep the unload times until its replacement Document can be created.
 void Document::unload(GC::Ptr<Document> new_document, Optional<UnloadOfReplacedDocument>* unload_of_replaced_document)
 {
     // FIXME: 1. Assert: this is running as part of a task queued on oldDocument's event loop.

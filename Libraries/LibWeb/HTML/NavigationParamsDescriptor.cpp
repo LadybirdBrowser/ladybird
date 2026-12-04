@@ -110,13 +110,10 @@ ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_pdf_navigation_resp
 
 ErrorOr<GC::Ref<NavigationParams>> create_navigation_params_from_document(JS::Realm& realm, LocalNavigable& navigable, Bindings::NavigationTimingType navigation_timing_type, NavigationDocument& document)
 {
+    // NB: The caller checked that the document whose window the navigation reuses is still active.
     GC::Ptr<Window> window_to_reuse;
-    if (auto reused_document_id = document.initialization.reused_window_document_id; reused_document_id.has_value()) {
-        auto active_document = navigable.active_document();
-        if (!active_document || active_document->id() != *reused_document_id || active_document->relevant_settings_object().id != document.initialization.environment_id)
-            return Error::from_string_literal("The document whose window the navigation reuses is no longer active");
+    if (document.initialization.reused_window_document_id.has_value())
         window_to_reuse = navigable.active_window();
-    }
 
     RefPtr<Fetch::Infrastructure::FetchTimingInfo> fetch_timing_info;
     if (document.fetch_timing_info.has_value())

@@ -132,12 +132,11 @@ bool build_xml_document(DOM::Document& document, ByteBuffer const& data, Optiona
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#navigate-html
-static WebIDL::ExceptionOr<GC::Ref<DOM::Document>> load_html_document(HTML::NavigationParams const& navigation_params)
+static WebIDL::ExceptionOr<void> load_html_document(GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params)
 {
     // To load an HTML document, given navigation params navigationParams:
 
     // 1. Let document be the result of creating and initializing a Document object given "html", "text/html", and navigationParams.
-    auto document = TRY(DOM::Document::create_and_initialize(DOM::Document::Type::HTML, "text/html"_utf16_fly_string, navigation_params));
 
     // 2. If document's URL is about:blank, then populate with html/head/body given document.
     // FIXME: The additional check for a non-empty body fixes issues with loading javascript urls in iframes, which
@@ -184,11 +183,11 @@ static WebIDL::ExceptionOr<GC::Ref<DOM::Document>> load_html_document(HTML::Navi
     }
 
     // 4. Return document.
-    return document;
+    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-xml
-static WebIDL::ExceptionOr<GC::Ref<DOM::Document>> load_xml_document(HTML::NavigationParams const& navigation_params, MimeSniff::MimeType type)
+static WebIDL::ExceptionOr<void> load_xml_document(GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params, MimeSniff::MimeType type)
 {
     // When faced with displaying an XML file inline, provided navigation params navigationParams and a string type, user agents
     // must follow the requirements defined in XML and Namespaces in XML, XML Media Types, DOM, and other relevant specifications
@@ -216,8 +215,6 @@ static WebIDL::ExceptionOr<GC::Ref<DOM::Document>> load_xml_document(HTML::Navig
     // the Document.
 
     // FIXME: Actually follow the spec! This is just the ad-hoc code we had before, modified somewhat.
-
-    auto document = TRY(DOM::Document::create_and_initialize(DOM::Document::Type::XML, Utf16FlyString::from_utf8(type.essence()), navigation_params));
 
     Optional<String> content_encoding;
     if (auto maybe_encoding = type.parameters().get("charset"sv); maybe_encoding.has_value())
@@ -265,16 +262,15 @@ static WebIDL::ExceptionOr<GC::Ref<DOM::Document>> load_xml_document(HTML::Navig
     auto& realm = document->relevant_settings_object().realm();
     navigation_params.response->body()->fully_read(realm, process_body, process_body_error, GC::Ref { realm.global_object() });
 
-    return document;
+    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#navigate-text
-static WebIDL::ExceptionOr<GC::Ref<DOM::Document>> load_text_document(HTML::NavigationParams const& navigation_params, MimeSniff::MimeType type)
+static WebIDL::ExceptionOr<void> load_text_document(GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params, MimeSniff::MimeType type)
 {
     // To load a text document, given a navigation params navigationParams and a string type:
 
     // 1. Let document be the result of creating and initializing a Document object given "html", type, and navigationParams.
-    auto document = TRY(DOM::Document::create_and_initialize(DOM::Document::Type::HTML, Utf16FlyString::from_utf8(type.essence()), navigation_params));
 
     // 2. Set document's parser cannot change the mode flag to true.
     document->set_parser_cannot_change_the_mode(true);
@@ -362,16 +358,15 @@ static WebIDL::ExceptionOr<GC::Ref<DOM::Document>> load_text_document(HTML::Navi
     navigation_params.response->body()->fully_read(realm, process_body, process_body_error, GC::Ref { realm.global_object() });
 
     // 6. Return document.
-    return document;
+    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#navigate-media
-static WebIDL::ExceptionOr<GC::Ref<DOM::Document>> load_media_document(HTML::NavigationParams const& navigation_params, MimeSniff::MimeType type)
+static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params, MimeSniff::MimeType type)
 {
     // To load a media document, given navigationParams and a string type:
 
     // 1. Let document be the result of creating and initializing a Document object given "html", type, and navigationParams.
-    auto document = TRY(DOM::Document::create_and_initialize(DOM::Document::Type::HTML, Utf16FlyString::from_utf8(type.essence()), navigation_params));
 
     // 2. Set document's mode to "no-quirks".
     document->set_quirks_mode(DOM::QuirksMode::No);
@@ -460,7 +455,7 @@ static WebIDL::ExceptionOr<GC::Ref<DOM::Document>> load_media_document(HTML::Nav
     }
 
     // 9. Return document.
-    return document;
+    return {};
 
     // The element host element to create for the media is the element given in the table below in the second cell of
     // the row whose first cell describes the media. The appropriate attribute to set is the one given by the third cell
@@ -477,16 +472,12 @@ static WebIDL::ExceptionOr<GC::Ref<DOM::Document>> load_media_document(HTML::Nav
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-ua-inline
 // NB: Steps 1 to 4 ran when navigationParams was created. The bundled pdf.js viewer renders the PDF response.
-static GC::Ref<DOM::Document> load_pdf_document(HTML::NavigationParams const& navigation_params, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
+static void load_pdf_document(GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
 {
     auto pdf_url = navigation_params.response->url().value();
 
     static NeverDestroyed<ByteBuffer> viewer_bytes { MUST(Core::Resource::load_from_uri("resource://ladybird/pdfjs/web/viewer.html"sv))->clone_data() };
 
-    auto const& transport = pdf_response->network_transport();
-    auto body_delivery = transport.has_value() ? transport->handle : RefPtr<Fetch::Engine::NetworkTransportHandle> {};
-    // 5. Create and initialize an HTML document with the inline navigation params.
-    auto document = MUST(DOM::Document::create_and_initialize(DOM::Document::Type::HTML, "text/html"_utf16_fly_string, navigation_params, move(body_delivery)));
     document->set_is_pdf_viewer();
     add_pdf_viewer_ready_listener(document, pdf_response);
 
@@ -504,15 +495,12 @@ static GC::Ref<DOM::Document> load_pdf_document(HTML::NavigationParams const& na
             }));
         }
     }));
-
-    // 8. Return document.
-    return document;
 }
 
-GC::Ref<HTML::DocumentToCreate> load_pdf_viewer(GC::Ref<HTML::NavigationParams> navigation_params, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
+GC::Ref<HTML::PendingDocument> load_pdf_viewer(GC::Ref<HTML::NavigationParams> navigation_params, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
 {
-    return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), GC::captures(pdf_response), [](auto& pdf_response, HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
-        return load_pdf_document(navigation_params, pdf_response);
+    return HTML::PendingDocument::create(navigation_params, HTML::DocumentLoadingAlgorithm::PDF, "text/html"_utf16_fly_string, GC::create_function(GC::Heap::the(), GC::captures(pdf_response), [](auto& pdf_response, GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
+        load_pdf_document(document, navigation_params, pdf_response);
     }),
         pdf_response);
 }
@@ -542,9 +530,8 @@ bool can_load_document_with_type(MimeSniff::MimeType const& type)
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#loading-a-document
-// AD-HOC: This returns the document to create in place of the Document, which is created once navigationParams's
-//         navigable's active document is unloaded.
-GC::Ref<HTML::DocumentToCreate> load_document(GC::Ref<HTML::NavigationParams> navigation_params, HTML::DocumentLoadingAlgorithm algorithm, MimeSniff::MimeType const& type)
+// NB: Returns the pending document and the loading steps that run at activation.
+GC::Ref<HTML::PendingDocument> load_document(GC::Ref<HTML::NavigationParams> navigation_params, HTML::DocumentLoadingAlgorithm algorithm, MimeSniff::MimeType const& type)
 {
     // To load a document given navigation params navigationParams, source snapshot params sourceSnapshotParams,
     // and origin initiatorOrigin, perform the following steps. They return a Document or null.
@@ -562,15 +549,15 @@ GC::Ref<HTML::DocumentToCreate> load_document(GC::Ref<HTML::NavigationParams> na
     // -> an HTML MIME type
     case HTML::DocumentLoadingAlgorithm::HTML:
         // Return the result of loading an HTML document, given navigationParams.
-        return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), [](HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
-            return load_html_document(navigation_params).release_value_but_fixme_should_propagate_errors();
+        return HTML::PendingDocument::create(navigation_params, algorithm, "text/html"_utf16_fly_string, GC::create_function(GC::Heap::the(), [](GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
+            load_html_document(document, navigation_params).release_value_but_fixme_should_propagate_errors();
         }));
 
     // -> an XML MIME type that is not an explicitly supported XML MIME type
     case HTML::DocumentLoadingAlgorithm::XML:
         // Return the result of loading an XML document given navigationParams and type.
-        return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
-            return load_xml_document(navigation_params, type).release_value_but_fixme_should_propagate_errors();
+        return HTML::PendingDocument::create(navigation_params, algorithm, Utf16FlyString::from_utf8(type.essence()), GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
+            load_xml_document(document, navigation_params, type).release_value_but_fixme_should_propagate_errors();
         }));
 
     // -> a JavaScript MIME type
@@ -580,15 +567,15 @@ GC::Ref<HTML::DocumentToCreate> load_document(GC::Ref<HTML::NavigationParams> na
     // -> "text/vtt"
     case HTML::DocumentLoadingAlgorithm::Text:
         // Return the result of loading a text document given navigationParams and type.
-        return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
-            return load_text_document(navigation_params, type).release_value_but_fixme_should_propagate_errors();
+        return HTML::PendingDocument::create(navigation_params, algorithm, Utf16FlyString::from_utf8(type.essence()), GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
+            load_text_document(document, navigation_params, type).release_value_but_fixme_should_propagate_errors();
         }));
 
     // -> a supported image, video, or audio type
     case HTML::DocumentLoadingAlgorithm::Media:
         // Return the result of loading a media document given navigationParams and type.
-        return HTML::DocumentToCreate::create(navigation_params, GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, HTML::NavigationParams const& navigation_params) -> GC::Ref<DOM::Document> {
-            return load_media_document(navigation_params, type).release_value_but_fixme_should_propagate_errors();
+        return HTML::PendingDocument::create(navigation_params, algorithm, Utf16FlyString::from_utf8(type.essence()), GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
+            load_media_document(document, navigation_params, type).release_value_but_fixme_should_propagate_errors();
         }));
 
     case HTML::DocumentLoadingAlgorithm::PDF:

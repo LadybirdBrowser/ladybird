@@ -71,7 +71,7 @@ struct DisplayListRecording;
 namespace Web::HTML {
 
 enum class ClockAnimations : u8;
-class DocumentToCreate;
+class PendingDocument;
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#navigable
 class WEB_API LocalNavigable : public Navigable {
@@ -209,9 +209,11 @@ public:
 
     // Steps 5 on of attempt to populate the history entry's document, for the navigation params the UI process created
     // for the request. Runs no completion steps if this process cannot take the navigation params.
-    ErrorOr<GC::Ptr<DocumentToCreate>> prepare_navigation_population(NavigationPopulation);
+    // The document whose window a population reuses must still be active, with the same environment.
+    bool can_reuse_window_for_population(NavigationPopulation const&) const;
+    ErrorOr<GC::Ptr<PendingDocument>> prepare_navigation_population(NavigationPopulation);
 
-    GC::Ptr<DocumentToCreate> evaluate_javascript_url(URL::URL const&, URL::Origin const& new_document_origin, Utf16String navigation_id);
+    GC::Ptr<PendingDocument> evaluate_javascript_url(URL::URL const&, URL::Origin const& new_document_origin, Utf16String navigation_id);
 
     void reload(Optional<StorageSerializationRecord> navigation_api_state = {}, UserNavigationInvolvement = UserNavigationInvolvement::None, GC::Ptr<NavigationAPIMethodTracker> api_method_tracker = {});
 
@@ -782,16 +784,16 @@ private:
     Vector<Web::AsyncScrollNodeStableID, 1> m_held_boxes;
 };
 
-// AD-HOC: The Document a navigation creates once the document it replaces is unloaded, as what it is created from.
-//         What the steps before then read of the Document is read from there.
-class DocumentToCreate final : public GC::Cell {
-    GC_CELL(DocumentToCreate, GC::Cell);
-    GC_DECLARE_ALLOCATOR(DocumentToCreate);
+// A fresh window can own its Document during population. A reused initial window stays associated
+// with its displayed document until unload finishes.
+class PendingDocument final : public GC::Cell {
+    GC_CELL(PendingDocument, GC::Cell);
+    GC_DECLARE_ALLOCATOR(PendingDocument);
 
 public:
-    using LoadSteps = GC::Function<GC::Ref<DOM::Document>(NavigationParams const&)>;
+    using LoadSteps = GC::Function<void(GC::Ref<DOM::Document>, NavigationParams const&)>;
 
-    static GC::Ref<DocumentToCreate> create(GC::Ref<NavigationParams>, GC::Ref<LoadSteps>, GC::Ptr<Fetch::Infrastructure::ResponseView> response_to_load = {});
+    static GC::Ref<PendingDocument> create(GC::Ref<NavigationParams>, DocumentLoadingAlgorithm, Utf16FlyString content_type, GC::Ref<LoadSteps>, GC::Ptr<Fetch::Infrastructure::ResponseView> response_to_load = {});
 
     URL::Origin origin() const;
     CrossProcessId id() const;
@@ -800,16 +802,21 @@ public:
 
     bool takes_over_window_of(DOM::Document const&) const;
 
-    GC::Ref<DOM::Document> create_document();
+    GC::Ptr<DOM::Document> document() const { return m_document; }
+    GC::Ref<DOM::Document> take_document_for_activation();
     void discard();
 
 private:
-    DocumentToCreate(GC::Ref<NavigationParams>, GC::Ref<LoadSteps>, GC::Ref<Fetch::Infrastructure::ResponseView>);
+    PendingDocument(GC::Ref<NavigationParams>, DocumentLoadingAlgorithm, Utf16FlyString content_type, GC::Ref<LoadSteps>, GC::Ref<Fetch::Infrastructure::ResponseView>);
 
     virtual void visit_edges(Cell::Visitor&) override;
 
     // Null once the document is created or discarded, so that what it was created from is released.
     GC::Ptr<NavigationParams> m_navigation_params;
+    void initialize_document();
+    GC::Ptr<DOM::Document> m_document;
+    DocumentLoadingAlgorithm m_algorithm;
+    Utf16FlyString m_content_type;
     GC::Ptr<LoadSteps> m_load_steps;
     GC::Ptr<Fetch::Infrastructure::ResponseView> m_response_to_load;
 };
@@ -820,7 +827,7 @@ WEB_API GC::WeakHashSet<LocalNavigable>& all_local_navigables();
 WEB_API GC::Ptr<LocalNavigable> local_navigable_with_id(CrossProcessId);
 
 bool navigation_must_be_a_replace(URL::URL const& url, DOM::Document const& document);
-void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable>, UserNavigationInvolvement, RefPtr<SessionHistoryEntry>, GC::Ptr<DocumentToCreate> pending_document, Utf16String navigation_id, bool is_javascript_url = false);
+void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable>, UserNavigationInvolvement, RefPtr<SessionHistoryEntry>, GC::Ptr<PendingDocument> pending_document, Utf16String navigation_id, bool is_javascript_url = false);
 
 WEB_API void check_if_unloading_is_canceled(Page&, Vector<GC::Root<LocalNavigable>> navigables_that_need_before_unload, GC::Ptr<LocalTraversableNavigable> owner, GC::Ptr<LocalTraversableNavigable> traversable, RefPtr<SessionHistoryEntry> target_entry, Optional<UserNavigationInvolvement> user_involvement_for_navigate_events, UnloadPromptShown, GC::Ref<GC::Function<void(CheckIfUnloadingIsCanceledResult, UnloadPromptShown)>> callback);
 void perform_url_and_history_update_steps(DOM::Document& document, URL::URL new_url, Optional<StorageSerializationRecord> = {}, HistoryHandlingBehavior history_handling = HistoryHandlingBehavior::Replace);
