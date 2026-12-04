@@ -1282,17 +1282,29 @@ impl ContextPresenting {
         target: &Rc<PaintingSurface>,
         frame_inputs: &FrameInputs,
     ) {
-        env.raster
-            .paint(env.context_id, target, PaintingResources::Overlays, false, |painter| {
+        env.raster.paint(
+            env.context_id,
+            target,
+            PaintingResources::Overlays,
+            false,
+            None,
+            |painter| {
                 frame_inputs.overlays.paint(painter);
-            });
+            },
+        );
         let Some(layer_overlay_frame) = self.layer_overlay.latest_frame() else {
             return;
         };
-        env.raster
-            .paint(env.context_id, target, PaintingResources::Overlays, false, |painter| {
+        env.raster.paint(
+            env.context_id,
+            target,
+            PaintingResources::Overlays,
+            false,
+            None,
+            |painter| {
                 layer_overlay_frame.records.paint(painter);
-            });
+            },
+        );
     }
 
     /// Until when the compositor layers overlay needs frames without anything else changing.
@@ -1376,6 +1388,7 @@ pub(crate) fn replay_with_scroll_offsets(
         target,
         PaintingResources::Page,
         selection.allows_lcd_text,
+        selection.gain_map_headroom,
         |painter| {
             let replay_frame = ReplayFrame {
                 scroll_offsets,
@@ -1408,8 +1421,13 @@ pub(crate) fn composite_inside_effects_of_frame(
 ) {
     let frame_inputs = frame.frame_inputs;
     let display_list = frame.display_list;
-    env.raster
-        .paint(env.context_id, target, PaintingResources::Page, false, |painter| {
+    env.raster.paint(
+        env.context_id,
+        target,
+        PaintingResources::Page,
+        false,
+        None,
+        |painter| {
             let replay_frame = ReplayFrame {
                 scroll_offsets: frame_inputs.presented_scroll_state_snapshot.device_offsets(),
                 scrollbars: &frame_inputs.scrollbars,
@@ -1427,7 +1445,8 @@ pub(crate) fn composite_inside_effects_of_frame(
                 painter,
                 composite,
             );
-        });
+        },
+    );
 }
 
 #[cfg(test)]

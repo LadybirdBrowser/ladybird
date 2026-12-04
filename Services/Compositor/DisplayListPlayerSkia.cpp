@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Math.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/StringHash.h>
 #include <AK/TemporaryChange.h>
@@ -38,6 +39,7 @@
 #include <Compositor/CanvasSurfaceRegistry.h>
 #include <Compositor/DisplayListPlayerSkia.h>
 #include <Compositor/DisplayListRasterCache.h>
+#include <Compositor/GainMapSkia.h>
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaUtils.h>
 #include <LibCompositing/DisplayList/DisplayListCommand.h>
@@ -45,6 +47,7 @@
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Gradients.h>
+#include <private/SkGainmapShader.h>
 
 namespace Compositor {
 
@@ -130,7 +133,7 @@ struct DisplayListPlayerSkia::PainterCallbacks {
     }
 };
 
-RustFFI::FfiRasterPainter DisplayListPlayerSkia::begin_painting(Gfx::PaintingSurface& surface, DrawnFonts const& fonts, DrawnImageFrames const* image_frames, DisplayListRasterCache& raster_cache, OwnedCanvasSurfaces const* canvas_surfaces, CurrentVideoFrame current_video_frame, bool allows_lcd_text)
+RustFFI::FfiRasterPainter DisplayListPlayerSkia::begin_painting(Gfx::PaintingSurface& surface, DrawnFonts const& fonts, DrawnImageFrames const* image_frames, DisplayListRasterCache& raster_cache, OwnedCanvasSurfaces const* canvas_surfaces, CurrentVideoFrame current_video_frame, bool allows_lcd_text, float gain_map_headroom)
 {
     VERIFY(m_surfaces.is_empty());
     m_surfaces.append(surface);
@@ -139,6 +142,7 @@ RustFFI::FfiRasterPainter DisplayListPlayerSkia::begin_painting(Gfx::PaintingSur
     m_raster_cache = &raster_cache;
     m_canvas_surfaces = canvas_surfaces;
     m_allows_lcd_text = allows_lcd_text;
+    m_gain_map_headroom = gain_map_headroom;
     m_raster_state->base_save_count = surface.canvas().getSaveCount();
     m_current_video_frame = move(current_video_frame);
     return PainterCallbacks::for_player(*this);
@@ -156,6 +160,7 @@ void DisplayListPlayerSkia::end_painting()
     m_raster_cache = nullptr;
     m_canvas_surfaces = nullptr;
     m_allows_lcd_text = false;
+    m_gain_map_headroom = 1.f;
     m_raster_state->opaque_text_background = SkRect::MakeEmpty();
     m_current_video_frame = nullptr;
 }
@@ -554,40 +559,65 @@ sk_sp<SkColorFilter> force_dark_image_color_filter()
 
 void DisplayListPlayerSkia::play_command(DrawScaledDecodedImageFrame const& command)
 {
-    auto image = raster_cache().image_for_image_frame(image_frame(command.frame_id).frame(), command.frame_id, m_skia_backend_context);
+    auto const& registered_frame = image_frame(command.frame_id);
+    auto const& frame = registered_frame.frame();
+    auto image = raster_cache().image_for_image_frame(frame, command.frame_id, m_skia_backend_context);
     if (!image)
         return;
 
     auto dst_rect = to_skia_rect(command.dst_rect);
     auto& canvas = surface().canvas();
+    auto sampling = to_skia_sampling_options(command.scaling_mode);
+    auto should_force_dark = command.apply_force_dark && registered_frame.should_force_dark();
+    auto src_rect = command.src_rect.value_or(Gfx::FloatRect { 0, 0, static_cast<float>(image->width()), static_cast<float>(image->height()) });
+    auto gain_map_shader = [&]() -> sk_sp<SkShader> {
+        if (m_gain_map_headroom <= 1.f || should_force_dark || surface().pixel_range() != Gfx::PixelRange::Extended)
+            return nullptr;
+        auto const* gain_map = frame.gain_map();
+        if (!gain_map || gain_map->metadata.base_hdr_headroom >= gain_map->metadata.alternate_hdr_headroom
+            || m_gain_map_headroom <= AK::exp2(gain_map->metadata.base_hdr_headroom))
+            return nullptr;
+        auto gain_map_image = raster_cache().image_for_image_frame(frame, command.frame_id, m_skia_backend_context, DisplayListRasterCache::ImageRendition::GainMap);
+        if (!gain_map_image)
+            return nullptr;
+
+        auto gain_map_rect = src_rect.scaled(static_cast<float>(gain_map_image->width()) / image->width(), static_cast<float>(gain_map_image->height()) / image->height());
+        return SkGainmapShader::Make(image, to_skia_rect(src_rect), sampling, gain_map_image, to_skia_rect(gain_map_rect),
+            SkSamplingOptions(SkFilterMode::kLinear), Gfx::to_skia_gain_map_info(gain_map->metadata), dst_rect,
+            m_gain_map_headroom, surface().sk_surface().imageInfo().refColorSpace());
+    }();
+
     SkPaint paint;
     paint.setAntiAlias(true);
-    auto should_force_dark = command.apply_force_dark && image_frame(command.frame_id).should_force_dark();
     if (command.isolated_backdrop_color.has_value()) {
-        auto src_rect = command.src_rect.value_or(Gfx::FloatRect { 0, 0, static_cast<float>(image->width()), static_cast<float>(image->height()) });
-        SkMatrix matrix;
-        matrix.setScale(dst_rect.width() / src_rect.width(), dst_rect.height() / src_rect.height());
-        matrix.postTranslate(dst_rect.x() - src_rect.x() * dst_rect.width() / src_rect.width(), dst_rect.y() - src_rect.y() * dst_rect.height() / src_rect.height());
-        auto image_shader = image->makeShader(SkTileMode::kDecal, SkTileMode::kDecal, to_skia_sampling_options(command.scaling_mode), matrix);
+        auto image_shader = move(gain_map_shader);
+        if (!image_shader) {
+            SkMatrix matrix;
+            matrix.setScale(dst_rect.width() / src_rect.width(), dst_rect.height() / src_rect.height());
+            matrix.postTranslate(dst_rect.x() - src_rect.x() * dst_rect.width() / src_rect.width(), dst_rect.y() - src_rect.y() * dst_rect.height() / src_rect.height());
+            image_shader = image->makeShader(SkTileMode::kDecal, SkTileMode::kDecal, sampling, matrix);
+        }
         // The backdrop arrives already resolved by the recorder, so only the image gets the filter; filtering the
         // blended result would run the backdrop through the image transform on top of its own.
         if (should_force_dark)
             image_shader = image_shader->makeWithColorFilter(force_dark_image_color_filter());
         auto backdrop_shader = SkShaders::Color(to_skia_color(command.isolated_backdrop_color.value()));
         paint.setShader(SkShaders::Blend(Gfx::to_skia_blender(command.compositing_and_blending_operator), move(backdrop_shader), move(image_shader)));
-    } else {
-        if (should_force_dark)
-            paint.setColorFilter(force_dark_image_color_filter());
-        if (command.compositing_and_blending_operator != Gfx::CompositingAndBlendingOperator::Normal)
-            paint.setBlender(Gfx::to_skia_blender(command.compositing_and_blending_operator));
+        canvas.drawRect(dst_rect, paint);
+        return;
     }
-    if (command.isolated_backdrop_color.has_value()) {
+
+    if (should_force_dark)
+        paint.setColorFilter(force_dark_image_color_filter());
+    if (command.compositing_and_blending_operator != Gfx::CompositingAndBlendingOperator::Normal)
+        paint.setBlender(Gfx::to_skia_blender(command.compositing_and_blending_operator));
+    if (gain_map_shader) {
+        paint.setShader(move(gain_map_shader));
         canvas.drawRect(dst_rect, paint);
     } else if (command.src_rect.has_value()) {
-        auto src_rect = to_skia_rect(command.src_rect.value());
-        canvas.drawImageRect(image.get(), src_rect, dst_rect, to_skia_sampling_options(command.scaling_mode), &paint, SkCanvas::kStrict_SrcRectConstraint);
+        canvas.drawImageRect(image.get(), to_skia_rect(src_rect), dst_rect, sampling, &paint, SkCanvas::kStrict_SrcRectConstraint);
     } else {
-        canvas.drawImageRect(image.get(), dst_rect, to_skia_sampling_options(command.scaling_mode), &paint);
+        canvas.drawImageRect(image.get(), dst_rect, sampling, &paint);
     }
 }
 

@@ -752,6 +752,7 @@ pub struct ReplaySelection<'a> {
     pub record_spans: Option<&'a [ListSpan]>,
     pub skip_root_isolation_layer: bool,
     pub allows_lcd_text: bool,
+    pub gain_map_headroom: Option<f32>,
     /// Per clip node, whether the compositor applies it as it composites what the replay draws.
     pub clips_left_to_composite: Option<&'a [bool]>,
     /// The effect that the compositor composites the replayed records inside. The replay leaves it out, with the

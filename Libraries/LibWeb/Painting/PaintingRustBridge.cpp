@@ -9,6 +9,7 @@
 #include <LibCore/ElapsedTimer.h>
 #include <LibCore/Environment.h>
 #include <LibGfx/CornerRadii.h>
+#include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/GradientInterpolation.h>
 #include <LibGfx/Matrix4x4.h>
 #include <LibWeb/Animations/RecordHandles.h>
@@ -253,6 +254,10 @@ Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document
             auto const& font = *static_cast<Gfx::Font const*>(font_pointer);
             auto description = ByteString::formatted("{} {}px {}", font.family(), font.pixel_size(), font.weight());
             Layout::RustFFI::layout_arena_paint_push_bytes(description_sink, reinterpret_cast<u8 const*>(description.characters()), description.length()); },
+        .gain_map_size = [](void*, void const* image_frame, Gfx::IntSize* size) {
+            auto const* gain_map = static_cast<Gfx::DecodedImageFrame const*>(image_frame)->gain_map();
+            if (gain_map && gain_map->metadata.base_hdr_headroom < gain_map->metadata.alternate_hdr_headroom)
+                *size = gain_map->image.size(); },
     };
     auto navigable = document.navigable();
     Gfx::IntRect device_viewport_rect { {}, navigable ? navigable->viewport_size_in_device_pixels() : Gfx::IntSize {} };

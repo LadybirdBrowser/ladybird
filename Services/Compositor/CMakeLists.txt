@@ -11,6 +11,7 @@ set(SOURCES
     DisplayListRasterCache.cpp
     DrawnResources.cpp
     FontSkia.cpp
+    GainMapSkia.cpp
     ConnectionFromClient.cpp
     ConnectionFromPresentation.cpp
     ConnectionFromWebContent.cpp

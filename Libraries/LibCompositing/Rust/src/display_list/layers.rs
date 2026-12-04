@@ -637,6 +637,26 @@ impl WindowServerPresentationOfMedia {
         self.presentation_of_layer(layer_index) == LayerPresentation::ShownByWindowServer
     }
 
+    pub fn gain_map_description_of_painted_layer(&self, stack: &LayerStack, layer_index: LayerIndex) -> String {
+        match self.presentation_of_layer(layer_index) {
+            LayerPresentation::ShownByWindowServer if self.window_server_compositing.shows_extended_range_tiles => {
+                "images with gain maps: can be rastered in extended range".into()
+            }
+            presentation => {
+                let reason = match presentation {
+                    LayerPresentation::ShownByWindowServer => {
+                        "the window server shows only standard-range tiles".into()
+                    }
+                    LayerPresentation::InPrecompositedEffect(_) => "inside a precomposited effect".into(),
+                    LayerPresentation::HeldByFrame => self
+                        .why_frame_holds_painted_layer(stack, layer_index)
+                        .map_or_else(|| "held by the frame".into(), |reason| reason.to_string()),
+                };
+                format!("images with gain maps: drawn as base images: {reason}")
+            }
+        }
+    }
+
     /// Whether the compositor precomposites the effect of the composited node of `stack`, which the presentation is of.
     fn effect_of_node_is_precomposited(&self, stack: &LayerStack, node_index: PlacementNodeIndex) -> bool {
         self.presentation_by_layer_index.iter().any(|presentation| {
