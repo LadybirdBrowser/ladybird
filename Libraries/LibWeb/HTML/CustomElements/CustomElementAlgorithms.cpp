@@ -7,16 +7,9 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/TypeCasts.h>
 #include <AK/Vector.h>
-#include <LibGC/Root.h>
 #include <LibGC/WeakInlines.h>
 #include <LibJS/Runtime/FunctionObject.h>
-#include <LibJS/Runtime/PrimitiveString.h>
-#include <LibJS/Runtime/VM.h>
-#include <LibWeb/Bindings/PlatformObject.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Attr.h>
-#include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
@@ -25,13 +18,8 @@
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/HTMLFormElement.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/Namespace.h>
-#include <LibWeb/WebIDL/AbstractOperations.h>
-#include <LibWeb/WebIDL/DOMException.h>
 
 namespace Web::Bindings {
 
@@ -97,96 +85,117 @@ void set_prototype_from_custom_element_definition_if_needed(DOM::Element& elemen
     VERIFY(did_set_prototype);
 }
 
-// https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element
-JS::ThrowCompletionOr<void> upgrade_custom_element(DOM::Element& element, GC::Ref<HTML::CustomElementDefinition> custom_element_definition)
-{
-    auto& realm = element.document().relevant_settings_object().realm();
-    auto& vm = realm.vm();
+}
 
+// NB: The exports for the steps of upgrading an element and of constructing an autonomous custom element that only
+//     change the state of the elements, declared on the Rust side in
+//     Libraries/LibWeb/Bindings/Rust/src/html/custom_element_algorithms.rs.
+namespace Web::HTML {
+
+enum class AutonomousCustomElementCheck : u8 {
+    Passed,
+    HasAttributes,
+    HasChildren,
+    HasParent,
+    InOtherDocument,
+    HasOtherLocalName,
+};
+
+// NB: custom_element_algorithms.rs numbers the checks in this order.
+static_assert(to_underlying(AutonomousCustomElementCheck::HasOtherLocalName) == 5);
+
+extern "C" {
+
+WEB_API bool web_html_custom_element_upgrade_begin(DOM::Element*, CustomElementDefinition*);
+WEB_API CustomElementRegistry* web_html_element_custom_element_registry(DOM::Element*);
+WEB_API SimilarOriginWindowAgent* web_html_set_active_custom_element_constructor(DOM::Node*, JS::FunctionObject* constructor, CustomElementRegistry*);
+WEB_API void web_html_remove_active_custom_element_constructor(SimilarOriginWindowAgent*, JS::FunctionObject* constructor);
+WEB_API void web_html_set_custom_element_state_precustomized(DOM::Element*);
+WEB_API void* web_html_document_relevant_realm(DOM::Document*);
+WEB_API DOM::Document* web_html_node_document(DOM::Node*);
+WEB_API void web_html_custom_element_upgrade_failed(DOM::Element*);
+WEB_API void web_html_custom_element_upgrade_finish(DOM::Element*);
+WEB_API AutonomousCustomElementCheck web_html_finish_constructing_autonomous_custom_element(DOM::Element*, DOM::Document*, FlatPtr local_name, FlatPtr prefix, CustomElementRegistry*);
+
+// Steps 1 to 5 of https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element
+bool web_html_custom_element_upgrade_begin(DOM::Element* element, CustomElementDefinition* custom_element_definition)
+{
     // 1. If element's custom element state is not "undefined" or "uncustomized", then return.
-    if (!element.can_upgrade_custom_element())
-        return {};
+    if (!element->can_upgrade_custom_element())
+        return false;
 
     // 2. Set element's custom element definition to definition.
-    element.set_custom_element_definition(custom_element_definition);
+    element->set_custom_element_definition(custom_element_definition);
 
     // 3. Set element's custom element state to "failed".
-    element.set_custom_element_state(DOM::CustomElementState::Failed);
+    element->set_custom_element_state(DOM::CustomElementState::Failed);
 
     // 4. For each attribute in element's attribute list, in order, enqueue a custom element callback reaction with
     //    element, callback name "attributeChangedCallback", and « attribute's local name, null, attribute's value,
     //    attribute's namespace ».
-    if (auto attributes = element.attributes()) {
+    if (auto attributes = element->attributes()) {
         for (size_t attribute_index = 0; attribute_index < attributes->length(); ++attribute_index) {
             auto attribute = attributes->item(attribute_index);
             VERIFY(attribute);
 
-            element.enqueue_an_attribute_changed_callback_reaction(attribute->local_name(), {}, attribute->value(), attribute->namespace_uri());
+            element->enqueue_an_attribute_changed_callback_reaction(attribute->local_name(), {}, attribute->value(), attribute->namespace_uri());
         }
     }
 
     // 5. If element is connected, then enqueue a custom element callback reaction with element, callback name
     //    "connectedCallback", and « ».
-    if (element.is_connected())
-        element.enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::connectedCallback);
+    if (element->is_connected())
+        element->enqueue_a_custom_element_callback_reaction(CustomElementReactionNames::connectedCallback);
 
-    // 6. Add element to the end of definition's construction stack.
-    custom_element_definition->push_onto_construction_stack(element);
+    return true;
+}
 
-    // 7. Let C be definition's constructor.
-    auto& constructor = custom_element_definition->constructor();
+CustomElementRegistry* web_html_element_custom_element_registry(DOM::Element* element)
+{
+    return element->custom_element_registry().ptr();
+}
 
-    // 8. Set the surrounding agent's active custom element constructor map[C] to element's custom element registry.
-    auto& surrounding_agent = HTML::relevant_similar_origin_window_agent(element);
-    surrounding_agent.active_custom_element_constructor_map.set(static_cast<JS::FunctionObject&>(*constructor.callback), element.custom_element_registry());
+SimilarOriginWindowAgent* web_html_set_active_custom_element_constructor(DOM::Node* node, JS::FunctionObject* constructor, CustomElementRegistry* registry)
+{
+    auto& surrounding_agent = relevant_similar_origin_window_agent(*node);
+    surrounding_agent.active_custom_element_constructor_map.set(*constructor, registry);
+    return &surrounding_agent;
+}
 
-    // 9. Run the following steps while catching any exceptions:
-    auto attempt_to_construct_custom_element = [&]() -> JS::ThrowCompletionOr<void> {
-        // 1. If definition's disable shadow is true and element's shadow root is non-null, then throw a
-        //    "NotSupportedError" DOMException.
-        if (custom_element_definition->disable_shadow() && element.shadow_root())
-            return Web::throw_completion(realm, WebIDL::NotSupportedError::create(realm, "Custom element definition disables shadow DOM and the custom element has a shadow root"_utf16));
+void web_html_remove_active_custom_element_constructor(SimilarOriginWindowAgent* surrounding_agent, JS::FunctionObject* constructor)
+{
+    surrounding_agent->active_custom_element_constructor_map.remove(*constructor);
+}
 
-        // 2. Set element's custom element state to "precustomized".
-        element.set_custom_element_state(DOM::CustomElementState::Precustomized);
+void web_html_set_custom_element_state_precustomized(DOM::Element* element)
+{
+    element->set_custom_element_state(DOM::CustomElementState::Precustomized);
+}
 
-        auto& constructor_realm = constructor.callback->shape().realm();
-        VERIFY(constructor_realm.host_defined());
-        auto element_wrapper = GC::make_root(Bindings::wrap(Bindings::host_defined_wrapper_world(constructor_realm), constructor_realm, GC::Ref { element }));
+void* web_html_document_relevant_realm(DOM::Document* document)
+{
+    return &document->relevant_settings_object().realm();
+}
 
-        // 3. Let constructResult be the result of constructing C, with no arguments.
-        auto construct_result = TRY(WebIDL::construct(constructor, {}));
+DOM::Document* web_html_node_document(DOM::Node* node)
+{
+    return &node->document();
+}
 
-        // 4. If SameValue(constructResult, element) is false, then throw a TypeError.
-        if (!JS::same_value(construct_result, element_wrapper.ptr()))
-            return vm.throw_completion<JS::TypeError>(u"Constructing the custom element returned a different element from the custom element"sv);
+void web_html_custom_element_upgrade_failed(DOM::Element* element)
+{
+    // 1. Set element's custom element definition to null.
+    element->set_custom_element_definition(nullptr);
 
-        return {};
-    };
+    // 2. Empty element's custom element reaction queue.
+    element->clear_custom_element_reaction_queue();
+}
 
-    auto maybe_exception = attempt_to_construct_custom_element();
-
-    // Then, perform the following steps, regardless of whether the above steps threw an exception or not:
-    // 1. Remove the surrounding agent's active custom element constructor map[C].
-    surrounding_agent.active_custom_element_constructor_map.remove(static_cast<JS::FunctionObject&>(*constructor.callback));
-
-    // 2. Remove the last entry from the end of definition's construction stack.
-    custom_element_definition->pop_construction_stack();
-
-    // Finally, if the above steps threw an exception, then:
-    if (maybe_exception.is_throw_completion()) {
-        // 1. Set element's custom element definition to null.
-        element.set_custom_element_definition(nullptr);
-
-        // 2. Empty element's custom element reaction queue.
-        element.clear_custom_element_reaction_queue();
-
-        // 3. Rethrow the exception (thus terminating this algorithm).
-        return maybe_exception.release_error();
-    }
-
+// Steps 10 and 11 of https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element
+void web_html_custom_element_upgrade_finish(DOM::Element* element)
+{
     // 10. If element is a form-associated custom element, then:
-    if (auto* html_element = as_if<HTML::HTMLElement>(&element); html_element && html_element->is_form_associated_custom_element()) {
+    if (auto* html_element = as_if<HTMLElement>(element); html_element && html_element->is_form_associated_custom_element()) {
         // 1. Reset the form owner of element.
         // FIXME: If element is associated with a form element, then enqueue a custom element callback reaction with element, callback name "formAssociatedCallback", and « the associated form ».
         // AD-HOC: We don't do the second part of this step here, because it's inside reset_form_owner.
@@ -197,86 +206,49 @@ JS::ThrowCompletionOr<void> upgrade_custom_element(DOM::Element& element, GC::Re
     }
 
     // 11. Set element's custom element state to "custom".
-    element.set_custom_element_state(DOM::CustomElementState::Custom);
-
-    return {};
+    element->set_custom_element_state(DOM::CustomElementState::Custom);
 }
 
-JS::ThrowCompletionOr<GC::Ref<HTML::HTMLElement>> construct_autonomous_custom_element(DOM::Document& document, Utf16FlyString const& local_name, Optional<Utf16FlyString> const& prefix, GC::Ptr<HTML::CustomElementRegistry> registry, GC::Ref<HTML::CustomElementDefinition> custom_element_definition)
+// Steps 5.1.3.3 to 5.1.3.11 of https://dom.spec.whatwg.org/#concept-create-element
+AutonomousCustomElementCheck web_html_finish_constructing_autonomous_custom_element(DOM::Element* element, DOM::Document* document, FlatPtr local_name, FlatPtr prefix, CustomElementRegistry* registry)
 {
-    auto& realm = document.relevant_settings_object().realm();
+    auto& result = as<HTMLElement>(*element);
 
-    // 1. Let C be definition's constructor.
-    auto& constructor = custom_element_definition->constructor();
+    // 3. Assert: result’s namespace is the HTML namespace.
+    // NB: IDL enforces that result is an HTMLElement object, which all use the HTML namespace.
+    VERIFY(result.namespace_uri() == Namespace::HTML);
 
-    // 2. Set the surrounding agent's active custom element constructor map[C] to registry.
-    auto& surrounding_agent = HTML::relevant_similar_origin_window_agent(document);
-    surrounding_agent.active_custom_element_constructor_map.set(static_cast<JS::FunctionObject&>(*constructor.callback), registry);
+    // 4. If result’s attribute list is not empty, then throw a "NotSupportedError" DOMException.
+    if (result.has_attributes())
+        return AutonomousCustomElementCheck::HasAttributes;
 
-    auto construct_custom_element = [&]() -> JS::ThrowCompletionOr<GC::Ref<HTML::HTMLElement>> {
-        // 3.1. Set result to the result of constructing C, with no arguments.
-        // NOTE: IDL does not currently convert the object for us, so we will have to do it here.
-        auto constructed_element = TRY(WebIDL::construct(constructor, {}));
-        GC::Ptr<HTML::HTMLElement> result;
-        if (constructed_element.is_object())
-            result = Bindings::impl_from<HTML::HTMLElement>(&constructed_element.as_object());
-        if (!result)
-            return JS::throw_completion(JS::TypeError::create(realm, "Custom element constructor must return an object that implements HTMLElement"_utf16));
+    // 5. If result has children, then throw a "NotSupportedError" DOMException.
+    if (result.has_children())
+        return AutonomousCustomElementCheck::HasChildren;
 
-        // FIXME: 3.2. Assert: result's custom element state and custom element definition are initialized.
+    // 6. If result’s parent is not null, then throw a "NotSupportedError" DOMException.
+    if (result.parent())
+        return AutonomousCustomElementCheck::HasParent;
 
-        // 3.3. Assert: result's namespace is the HTML namespace.
-        // Note: IDL enforces that result is an HTMLElement object, which all use the HTML namespace.
-        VERIFY(result->namespace_uri() == Namespace::HTML);
+    // 7. If result’s node document is not document, then throw a "NotSupportedError" DOMException.
+    if (&result.document() != document)
+        return AutonomousCustomElementCheck::InOtherDocument;
 
-        // 3.4. If result's attribute list is not empty, then throw a "NotSupportedError" DOMException.
-        if (result->has_attributes())
-            return Web::throw_completion(realm, WebIDL::NotSupportedError::create(realm, "Synchronously created custom element cannot have attributes"_utf16));
+    // 8. If result’s local name is not equal to localName, then throw a "NotSupportedError" DOMException.
+    if (result.local_name().raw_identity() != local_name)
+        return AutonomousCustomElementCheck::HasOtherLocalName;
 
-        // 3.5. If result has children, then throw a "NotSupportedError" DOMException.
-        if (result->has_children())
-            return Web::throw_completion(realm, WebIDL::NotSupportedError::create(realm, "Synchronously created custom element cannot have children"_utf16));
+    // 9. Set result’s namespace prefix to prefix.
+    result.set_prefix(prefix ? Optional<Utf16FlyString> { Utf16FlyString::from_raw(prefix) } : Optional<Utf16FlyString> {});
 
-        // 3.6. If result's parent is not null, then throw a "NotSupportedError" DOMException.
-        if (result->parent())
-            return Web::throw_completion(realm, WebIDL::NotSupportedError::create(realm, "Synchronously created custom element cannot have a parent"_utf16));
+    // 10. Set result’s is value to null.
+    result.set_is_value(Optional<Utf16FlyString> {});
 
-        // 3.7. If result's node document is not document, then throw a "NotSupportedError" DOMException.
-        if (&result->document() != &document)
-            return Web::throw_completion(realm, WebIDL::NotSupportedError::create(realm, "Synchronously created custom element must be in the same document that element creation was invoked in"_utf16));
+    // 11. Set result’s custom element registry to registry.
+    result.set_custom_element_registry(registry);
 
-        // 3.8. If result's local name is not equal to localName, then throw a "NotSupportedError" DOMException.
-        if (result->local_name() != local_name)
-            return Web::throw_completion(realm, WebIDL::NotSupportedError::create(realm, "Synchronously created custom element must have the same local name that element creation was invoked with"_utf16));
-
-        // 3.9. Set result's namespace prefix to prefix.
-        result->set_prefix(prefix);
-
-        // 3.10. Set result's is value to null.
-        result->set_is_value(Optional<Utf16FlyString> {});
-
-        // 3.11. Set result's custom element registry to registry.
-        result->set_custom_element_registry(registry);
-
-        return GC::Ref { *result };
-    };
-
-    auto maybe_result = construct_custom_element();
-
-    // 4. Remove the surrounding agent's active custom element constructor map[C].
-    surrounding_agent.active_custom_element_constructor_map.remove(static_cast<JS::FunctionObject&>(*constructor.callback));
-
-    if (maybe_result.is_throw_completion())
-        return maybe_result.release_error();
-
-    return maybe_result.release_value();
+    return AutonomousCustomElementCheck::Passed;
 }
-
-void report_custom_element_upgrade_exception(HTML::CustomElementDefinition& custom_element_definition, JS::Value exception)
-{
-    auto& callback = custom_element_definition.constructor();
-    auto& realm = callback.callback->shape().realm();
-    HTML::report_an_exception(realm.global_object(), exception);
 }
 
 }

@@ -71,10 +71,8 @@ static void invoke_custom_element_reactions_impl(ElementQueue& element_queue)
                 [&](DOM::CustomElementUpgradeReaction const& custom_element_upgrade_reaction) -> void {
                     // -> upgrade reaction
                     //      Upgrade element using reaction's custom element definition.
-                    auto maybe_exception = Bindings::upgrade_custom_element(*element, custom_element_upgrade_reaction.custom_element_definition);
                     // If this throws an exception, catch it, and report it for reaction's custom element definition's constructor's corresponding JavaScript object's associated realm's global object.
-                    if (maybe_exception.is_error())
-                        Bindings::report_custom_element_upgrade_exception(*custom_element_upgrade_reaction.custom_element_definition, maybe_exception.error_value());
+                    (void)web_html_upgrade_an_element_and_report(&*element, custom_element_upgrade_reaction.custom_element_definition.ptr());
                 },
                 [&](DOM::CustomElementCallbackReaction& custom_element_callback_reaction) -> void {
                     // -> callback reaction

@@ -13,6 +13,7 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{
     ErrorKind, ErrorType, ForeignCellSlot, Gc, Object, PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm, call,
+    construct,
 };
 
 use libweb_rust::dom::bindings as dom_bindings;
@@ -384,6 +385,53 @@ impl CallbackFunction {
         let _ = self
             .0
             .invoke_with_exception_behavior(vm, Some(this_value), arguments, ExceptionBehavior::Report);
+    }
+
+    // https://webidl.spec.whatwg.org/#construct-a-callback-function
+    // https://whatpr.org/webidl/1437.html#construct-a-callback-function
+    pub(crate) fn construct(&self, vm: &Vm, arguments: &[Value]) -> ThrowCompletionOr<Value> {
+        // 1. Let completion be an uninitialized variable.
+
+        // 2. Let F be the JavaScript object corresponding to callable.
+        let function_object = self.callback_object();
+
+        // 3. If IsConstructor(F) is false, throw a TypeError exception.
+        let function_value = Value::from_object(function_object);
+        if !function_value.is_constructor() {
+            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAConstructor, &[&function_value]);
+        }
+
+        // 4. Let realm be F’s associated realm.
+        let realm = function_object.shape().realm();
+
+        // 5. Let relevant settings be realm’s settings object.
+        // 6. Let stored settings be callable’s callback context.
+        // AD-HOC: See CallbackType::invoke().
+        // 7. Prepare to run script with relevant settings.
+        // 8. Prepare to run a callback with stored settings.
+        let relevant_settings = self
+            .0
+            .prepare_to_run(realm, true)
+            .map_err(|exception| exception.throw(&CallContext::new(vm, realm)))?;
+
+        // FIXME: 9. Let jsArgs be the result of converting args to a JavaScript arguments list. If this throws an exception, set completion to the completion value representing the thrown exception and jump to the step labeled return.
+
+        // 10. Let callResult be Completion(Construct(F, jsArgs)).
+        // 11. If callResult is an abrupt completion, set completion to callResult and jump to the step labeled return.
+        // 12. Set completion to the result of converting callResult.[[Value]] to an IDL value of the same type as
+        //     callable’s return type.
+        //     If this throws an exception, set completion to the completion value representing the thrown exception.
+        // FIXME: This does no conversion.
+        let completion = construct(vm, function_value.as_function(), arguments, None).map(Value::from_object);
+
+        // 13. Return: at this point completion will be set to an IDL value or an abrupt completion.
+        //     1. Clean up after running a callback with stored settings.
+        //     2. Clean up after running script with relevant settings.
+        self.0.clean_up_after_running(relevant_settings);
+
+        //     3. If completion is an abrupt completion, throw completion.[[Value]].
+        //     4. Return completion.
+        completion
     }
 
     /// The realm of the callback context, https://webidl.spec.whatwg.org/#dfn-callback-context

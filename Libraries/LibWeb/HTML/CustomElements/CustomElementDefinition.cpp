@@ -25,8 +25,6 @@ enum class DefinitionFlag : u8 {
 };
 
 enum class ConstructionStackOperation : u8 {
-    Push,
-    Pop,
     Last,
     ReplaceLastWithAlreadyConstructedMarker,
 };
@@ -37,7 +35,7 @@ static_assert(to_underlying(CustomElementDefinition::LifecycleCallback::Attribut
 static_assert(to_underlying(CustomElementDefinition::LifecycleCallback::FormStateRestoreCallback) == 8);
 static_assert(to_underlying(DefinitionName::LocalName) == 1);
 static_assert(to_underlying(DefinitionFlag::DisableShadow) == 2);
-static_assert(to_underlying(ConstructionStackOperation::ReplaceLastWithAlreadyConstructedMarker) == 3);
+static_assert(to_underlying(ConstructionStackOperation::ReplaceLastWithAlreadyConstructedMarker) == 1);
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/custom_element_registry.rs.
@@ -45,7 +43,7 @@ FlatPtr web_rust_custom_element_definition_name(CustomElementDefinition const*, 
 WebIDL::CallbackType* web_rust_custom_element_definition_callback(CustomElementDefinition const*, u8 which);
 bool web_rust_custom_element_definition_flag(CustomElementDefinition const*, DefinitionFlag);
 bool web_rust_custom_element_definition_observes_attribute(CustomElementDefinition const*, FlatPtr attribute_name);
-FlatPtr web_rust_custom_element_definition_construction_stack(JSVM*, CustomElementDefinition const*, ConstructionStackOperation, DOM::Element*);
+FlatPtr web_rust_custom_element_definition_construction_stack(JSVM*, CustomElementDefinition const*, ConstructionStackOperation);
 }
 
 CustomElementDefinition::LifecycleCallback CustomElementDefinition::lifecycle_callback_with_name(Utf16FlyString const& callback_name)
@@ -110,19 +108,9 @@ bool CustomElementDefinition::disable_shadow() const
     return web_rust_custom_element_definition_flag(this, DefinitionFlag::DisableShadow);
 }
 
-void CustomElementDefinition::push_onto_construction_stack(DOM::Element& element)
-{
-    (void)web_rust_custom_element_definition_construction_stack(JS::HostABI::vm_to_abi(JS::VM::the()), this, ConstructionStackOperation::Push, &element);
-}
-
-void CustomElementDefinition::pop_construction_stack()
-{
-    (void)web_rust_custom_element_definition_construction_stack(JS::HostABI::vm_to_abi(JS::VM::the()), this, ConstructionStackOperation::Pop, nullptr);
-}
-
 CustomElementDefinition::ConstructionStackEntry CustomElementDefinition::last_entry_in_construction_stack() const
 {
-    auto last = web_rust_custom_element_definition_construction_stack(JS::HostABI::vm_to_abi(JS::VM::the()), this, ConstructionStackOperation::Last, nullptr);
+    auto last = web_rust_custom_element_definition_construction_stack(JS::HostABI::vm_to_abi(JS::VM::the()), this, ConstructionStackOperation::Last);
     if (last == 0)
         return { .is_empty_stack = true, .element = nullptr };
     if (last == 1)
@@ -132,7 +120,7 @@ CustomElementDefinition::ConstructionStackEntry CustomElementDefinition::last_en
 
 void CustomElementDefinition::replace_last_entry_in_construction_stack_with_already_constructed_marker()
 {
-    (void)web_rust_custom_element_definition_construction_stack(JS::HostABI::vm_to_abi(JS::VM::the()), this, ConstructionStackOperation::ReplaceLastWithAlreadyConstructedMarker, nullptr);
+    (void)web_rust_custom_element_definition_construction_stack(JS::HostABI::vm_to_abi(JS::VM::the()), this, ConstructionStackOperation::ReplaceLastWithAlreadyConstructedMarker);
 }
 
 }

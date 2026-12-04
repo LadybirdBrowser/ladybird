@@ -15,8 +15,6 @@
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementName.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/Namespace.h>
 #include <LibWebCommon/Infra/Strings.h>
 
@@ -168,14 +166,10 @@ WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Document& document, Utf16Fl
         // 3. If synchronousCustomElements is true, then run this step while catching any exceptions:
         if (synchronous_custom_elements_flag) {
             // 1. Upgrade result using definition.
-            auto upgrade_result = Bindings::upgrade_custom_element(*result, *definition);
-
             // If this step threw an exception exception:
-            if (upgrade_result.is_throw_completion()) {
-                // 1. Report exception for definition’s constructor’s corresponding JavaScript object’s associated
-                //    realm’s global object.
-                HTML::report_an_exception(HTML::relevant_global_object(definition->constructor().callback), upgrade_result.error_value());
-
+            // 1. Report exception for definition’s constructor’s corresponding JavaScript object’s associated
+            //    realm’s global object.
+            if (web_html_upgrade_an_element_and_report(result.ptr(), definition.ptr())) {
                 // 2. Set result’s custom element state to "failed".
                 result->set_custom_element_state(CustomElementState::Failed);
             }
@@ -192,26 +186,24 @@ WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Document& document, Utf16Fl
         // 1. If synchronousCustomElements is true:
         if (synchronous_custom_elements_flag) {
             // 3. Run these steps while catching any exceptions:
-            auto constructed_element = Bindings::construct_autonomous_custom_element(
-                document,
-                local_name,
-                prefix,
-                registry,
-                *definition);
-
             // If any of these steps threw an exception, then:
-            if (constructed_element.is_throw_completion()) {
-                // 1. Report exception for definition’s constructor’s corresponding JavaScript object’s associated
-                //    realm’s global object.
-                HTML::report_an_exception(HTML::relevant_global_object(definition->constructor().callback), constructed_element.error_value());
+            // 1. Report exception for definition’s constructor’s corresponding JavaScript object’s associated
+            //    realm’s global object.
+            auto* constructed_element = web_html_construct_autonomous_custom_element_and_report(
+                &document,
+                local_name.raw_identity(),
+                prefix.has_value() ? prefix->raw_identity() : 0,
+                registry.ptr(),
+                definition.ptr());
 
+            if (!constructed_element) {
                 // 2. Set result to the result of creating an element internal given document, HTMLUnknownElement,
                 //    localName, the HTML namespace, prefix, "failed", null, and registry.
                 result = create_element_internal(document, [](auto& document, auto qualified_name) { return create_element_on_heap<HTML::HTMLUnknownElement>(document, qualified_name); }, local_name, Namespace::HTML, prefix, CustomElementState::Failed, {}, registry);
             }
 
             else {
-                result = constructed_element.release_value();
+                result = constructed_element;
             }
         }
 

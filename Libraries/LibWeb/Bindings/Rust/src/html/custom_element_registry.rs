@@ -8,10 +8,10 @@
 //! custom element definitions that a registry holds.
 //!
 //! A registry holds its definitions, its when-defined promise map, its scoped document set and its flags. The elements
-//! stay in C++: their custom element registries and definitions, their upgrades, the HTML element constructors and the
-//! custom element reactions. C++ looks the definitions of a registry up and reads them through the exports at the end
-//! of this module, and the registry runs the steps that walk the elements of a tree through
-//! web_custom_element_registry_steps().
+//! stay in C++: their custom element registries and definitions, the HTML element constructors and the custom element
+//! reaction queues. custom_element_algorithms.rs upgrades them. C++ looks the definitions of a registry up and reads
+//! them through the exports at the end of this module, and the registry runs the steps that walk the elements of a tree
+//! through web_custom_element_registry_steps().
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -173,6 +173,28 @@ static CUSTOM_ELEMENT_DEFINITION_CLASS: EmbedderClass<CustomElementDefinition> =
 
 impl EmbedderValue for CustomElementDefinition {
     const CLASS: &'static EmbedderClass<Self> = &CUSTOM_ELEMENT_DEFINITION_CLASS;
+}
+
+impl CustomElementDefinition {
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-custom-element-definition-constructor
+    pub(crate) fn constructor(&self) -> &CallbackFunction {
+        &self.constructor
+    }
+
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-custom-element-definition-disable-shadow
+    pub(crate) fn disable_shadow(&self) -> bool {
+        self.disable_shadow
+    }
+
+    /// Adds the element to the end of the construction stack.
+    pub(crate) fn push_onto_construction_stack(&self, vm: &Vm, element: CppCell) {
+        self.construction_stack.borrow_mut(vm).push(Some(element));
+    }
+
+    /// Removes the last entry from the end of the construction stack.
+    pub(crate) fn pop_construction_stack(&self, vm: &Vm) {
+        self.construction_stack.borrow_mut(vm).pop();
+    }
 }
 
 type DefinitionRef = Gc<EmbedderCell<CustomElementDefinition>>;
@@ -737,7 +759,7 @@ fn definition_attributes_from_constructor(
 /// # Safety
 ///
 /// `definition` must be the live cell of a custom element definition.
-unsafe fn definition_from_abi<'a>(definition: *mut c_void) -> &'a CustomElementDefinition {
+pub(crate) unsafe fn definition_from_abi<'a>(definition: *mut c_void) -> &'a CustomElementDefinition {
     let definition =
         NonNull::new(definition.cast::<EmbedderCell<CustomElementDefinition>>()).expect("C++ passes a definition");
     // SAFETY: Guaranteed by the caller.
@@ -922,39 +944,24 @@ pub unsafe extern "C" fn web_rust_custom_element_definition_observes_attribute(
 #[derive(Clone, Copy)]
 #[expect(dead_code, reason = "C++ passes the variants")]
 pub(crate) enum ConstructionStackOperation {
-    /// Adds the element to the end of the stack.
-    Push = 0,
-    /// Removes the last entry from the end of the stack.
-    Pop = 1,
     /// Answers the last entry: 0 for an empty stack, 1 for an already constructed marker, or else the element.
-    Last = 2,
+    Last = 0,
     /// Replaces the last entry with an already constructed marker.
-    ReplaceLastWithAlreadyConstructedMarker = 3,
+    ReplaceLastWithAlreadyConstructedMarker = 1,
 }
 
 /// # Safety
 ///
-/// `definition` must be the live cell of a custom element definition, and `element` a live Element for Push.
+/// `definition` must be the live cell of a custom element definition.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_custom_element_definition_construction_stack(
     vm: &Vm,
     definition: *mut c_void,
     operation: ConstructionStackOperation,
-    element: *mut c_void,
 ) -> usize {
     // SAFETY: Guaranteed by the caller.
     let definition = unsafe { definition_from_abi(definition) };
     match operation {
-        ConstructionStackOperation::Push => {
-            // SAFETY: The caller passes a live Element.
-            let element = unsafe { CppCell::from_raw(element) };
-            definition.construction_stack.borrow_mut(vm).push(Some(element));
-            0
-        }
-        ConstructionStackOperation::Pop => {
-            definition.construction_stack.borrow_mut(vm).pop();
-            0
-        }
         ConstructionStackOperation::Last => match definition.construction_stack.borrow().last() {
             None => 0,
             Some(None) => 1,
