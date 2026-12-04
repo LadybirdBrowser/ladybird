@@ -35,3 +35,8 @@ block inside an inline that gets padding: offset=400x10 client=400x10 fresh=400x
 block inside a shadow host that is an inline: offset=400x10 client=400x10 fresh=400x10 PASS
 slotted target, slot container changed: offset=140x10 client=140x10 fresh=140x10 PASS
 slotted target, slot content added: offset=210x10 client=210x10 fresh=210x10 PASS
+pending inline style of a sibling: offset=200x30 fresh=200x30 laid out=false PASS
+pending inline style of the parent: offset=62x30 fresh=62x30 laid out=true PASS
+pending color change: offset=200x30 fresh=200x30 laid out=false PASS
+pending color change with a transition declared: offset=200x30 fresh=200x30 laid out=false PASS
+transition after the read: 1 running

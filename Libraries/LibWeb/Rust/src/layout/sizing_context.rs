@@ -17,6 +17,9 @@ pub(crate) struct AtomicRootInlineSizeResolution {
 pub(crate) struct ResolvedBlockSize {
     pub(crate) content_block_size: CssPixels,
     pub(crate) makes_block_size_definite: bool,
+    /// Whether the block size follows from the style of the box and its layout input alone: no size of the contents
+    /// of the box was asked for to resolve it.
+    pub(crate) follows_layout_input: bool,
 }
 
 impl ResolvedBlockSize {
@@ -25,6 +28,7 @@ impl ResolvedBlockSize {
         if self.makes_block_size_definite {
             cells.has_definite_block_size = true;
         }
+        cells.note_size_follows_layout_input(fragment_tree::SizeHeld::BLOCK, self.follows_layout_input);
     }
 }
 
@@ -2237,15 +2241,22 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             return None;
         }
         let style = self.style(node);
+        let content_sizes_asked_for_before = self.state.content_sizes_asked_for();
         let block_size = self.calculate_inner_block_size(
             sized,
             available_space,
             self.preferred_block_size(node, constraints),
             constraints,
         );
+        let content_block_size = self.clamp_block_size_to_min_max(sized, block_size, available_space, constraints);
+        let makes_block_size_definite = !style.height().is_intrinsic_sizing_constraint();
         Some(ResolvedBlockSize {
-            content_block_size: self.clamp_block_size_to_min_max(sized, block_size, available_space, constraints),
-            makes_block_size_definite: !style.height().is_intrinsic_sizing_constraint(),
+            content_block_size,
+            makes_block_size_definite,
+            // NB: A box with a preferred aspect ratio may take a minimum block size from its contents later.
+            follows_layout_input: makes_block_size_definite
+                && self.state.content_sizes_asked_for() == content_sizes_asked_for_before
+                && !self.facts(node).has_preferred_aspect_ratio(),
         })
     }
 
@@ -2379,6 +2390,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         Some(ResolvedBlockSize {
             content_block_size: block_size,
             makes_block_size_definite,
+            follows_layout_input: false,
         })
     }
 
@@ -2997,6 +3009,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         constraints: ContainingBlockConstraints,
         block_size: Option<CssPixels>,
     ) -> ContentInlineSizes {
+        self.state.note_content_size_asked_for();
         let node = sized.node;
         let mut measured_content = None;
         let mut content_inline_size = |kind| {
@@ -3148,6 +3161,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         block_size: Option<CssPixels>,
         kind: IntrinsicSizeCacheKind,
     ) -> ContentInlineSizeAnswer {
+        self.state.note_content_size_asked_for();
         let answer = self
             .content_inline_size_answered_without_measuring_content(sized, constraints, block_size, kind)
             .unwrap_or_else(|| {
@@ -3584,6 +3598,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         block_size: Option<CssPixels>,
         kind: IntrinsicSizeCacheKind,
     ) -> ContentInlineSizeAnswers {
+        self.state.note_content_size_asked_for();
         if let Some(answer) = self.content_inline_size_ignoring_content(node) {
             return ContentInlineSizeAnswers::of_both(answer);
         }
@@ -3703,6 +3718,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         constraints: ContainingBlockConstraints,
     ) -> CssPixels {
         debug_assert!(!self.establishes_orthogonal_flow(node));
+        self.state.note_content_size_asked_for();
         let kind = IntrinsicSizeCacheKind::MaxContentBlock;
         let key = self.intrinsic_size_cache_key(Some(inline_size), constraints);
         if let Some(cached) = self.max_content_block_size_cache_get(node, key) {
@@ -3846,6 +3862,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         inline_size: CssPixels,
         constraints: ContainingBlockConstraints,
     ) -> CssPixels {
+        self.state.note_content_size_asked_for();
         let node = sized.node;
         // https://www.w3.org/TR/css-sizing-3/#min-content-block-size
         let facts = self.facts(node);
@@ -3877,6 +3894,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         inline_size: CssPixels,
         constraints: ContainingBlockConstraints,
     ) -> CssPixels {
+        self.state.note_content_size_asked_for();
         let node = sized.node;
         if self.establishes_orthogonal_flow(node) && self.has_children(node) {
             return self.content_block_size_of_orthogonal_flow(

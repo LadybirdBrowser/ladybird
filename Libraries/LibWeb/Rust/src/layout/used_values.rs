@@ -165,6 +165,10 @@ pub(crate) struct RootInputCells {
     /// and friends): the table's border area lies outside the grid, so it owns the part of an outer border on the far
     /// side of the first or last grid line, while a cell owns the part on the inner side of its grid lines.
     pub(crate) is_collapsed_borders_table_box: bool,
+    /// Which sizes of the box the sizing steps that set them last took from the style of the box and the layout input
+    /// its formatting context gave it alone, with no size of its contents asked for. The formatting context that
+    /// places the box decides what the placed box holds of this: see [`fragment_tree::SizeHeld`].
+    pub(crate) sizes_found_to_follow_layout_input: fragment_tree::SizeHeld,
 }
 
 impl RootInputCells {
@@ -192,11 +196,34 @@ impl RootInputCells {
         // Negative inline sizes are not allowed in CSS. We have a bug somewhere! Clamp to 0 to avoid doing too much damage.
         self.content_inline_size = clamp_to_max_dimension_value(value.max(CssPixels::default()));
         self.has_definite_inline_size = true;
+        // NB: The caller says nothing about where the size comes from. So the size no longer follows the layout input,
+        //     until a sizing step that knows that it does says so again.
+        self.sizes_found_to_follow_layout_input = self
+            .sizes_found_to_follow_layout_input
+            .without(fragment_tree::SizeHeld::INLINE.with(fragment_tree::SizeHeld::INLINE_BESIDE_FLOATS));
     }
 
     pub(crate) fn set_content_block_size(&mut self, value: CssPixels) {
         // Negative block sizes are not allowed in CSS. We have a bug somewhere! Clamp to 0 to avoid doing too much damage.
         self.content_block_size = clamp_to_max_dimension_value(value.max(CssPixels::default()));
+        self.sizes_found_to_follow_layout_input = self
+            .sizes_found_to_follow_layout_input
+            .without(fragment_tree::SizeHeld::BLOCK);
+    }
+
+    /// Which sizes of the box follow from its style and its layout input alone, as the sizing steps that set them
+    /// last found.
+    pub(crate) fn sizes_following_layout_input(&self) -> fragment_tree::SizeHeld {
+        self.sizes_found_to_follow_layout_input
+    }
+
+    /// Notes whether a sizing step found `size` of the box to follow from its style and layout input alone.
+    pub(crate) fn note_size_follows_layout_input(&mut self, size: fragment_tree::SizeHeld, follows: bool) {
+        self.sizes_found_to_follow_layout_input = if follows {
+            self.sizes_found_to_follow_layout_input.with(size)
+        } else {
+            self.sizes_found_to_follow_layout_input.without(size)
+        };
     }
 
     /// Resolves every margin, border and padding of `style`, with percentages against `basis`.
@@ -306,6 +333,8 @@ impl RootInputCells {
         if from.is_orthogonal_to(to) {
             std::mem::swap(&mut self.content_inline_size, &mut self.content_block_size);
             std::mem::swap(&mut self.has_definite_inline_size, &mut self.has_definite_block_size);
+            // NB: The sizing steps found these for the axes of the other frame.
+            self.sizes_found_to_follow_layout_input = fragment_tree::SizeHeld::NONE;
         }
         self
     }

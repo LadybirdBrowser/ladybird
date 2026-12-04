@@ -44,6 +44,11 @@ pub(super) struct SizeContainerQueryFacts {
 }
 
 impl SizeContainerQueryFacts {
+    /// Whether some element is a size container, or was resolved against as one.
+    pub(super) fn has_any_container(&self) -> bool {
+        !self.queried_containers.is_empty() || !self.available.is_empty()
+    }
+
     pub(super) fn is_queried_container(&self, node: StyleNodeID) -> bool {
         self.queried_containers.contains(&node)
     }
@@ -134,6 +139,12 @@ impl StyleEngine {
             .size_container_queries
             .needing_evaluation_after_layout
             .insert(node);
+    }
+
+    /// Whether some element is a size container, or a size query or a container-relative unit resolved against one: the
+    /// style that such a query or unit decides moves with the layout of the container.
+    pub(crate) fn may_have_styles_decided_by_size_containers(&self) -> bool {
+        self.retained.size_container_queries.has_any_container()
     }
 
     #[must_use]

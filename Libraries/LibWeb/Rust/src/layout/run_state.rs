@@ -260,6 +260,9 @@ pub(crate) struct RunState {
     fragments: Option<fragment_tree::RunFragmentBuilder>,
     /// For the run of a fragmentainer, what it found out so far about breaking in it.
     fragmentainer_outcome: RefCell<super::fragmentation::FragmentainerOutcome>,
+    /// How many times a sizing step of the run asked for a size the contents of a box give it. A sizing step that
+    /// leaves the count as it found it took nothing from the contents of the box it sized.
+    content_sizes_asked_for: Cell<u64>,
 }
 
 /// Where a box is placed: the offset of its content box in the containing block it is placed in.
@@ -456,6 +459,7 @@ impl RunState {
             host_findings: HostFindingsSink::default(),
             fragments,
             fragmentainer_outcome: RefCell::default(),
+            content_sizes_asked_for: Cell::new(0),
         };
         run(&state, pass.for_run(root, root_containing_block, &state.host_findings))
     }
@@ -479,6 +483,15 @@ impl RunState {
     pub(crate) fn take_host_findings(&self) -> Option<Box<HostFindings>> {
         let findings = self.host_findings.take();
         (!findings.is_empty()).then(|| Box::new(findings))
+    }
+
+    pub(crate) fn content_sizes_asked_for(&self) -> u64 {
+        self.content_sizes_asked_for.get()
+    }
+
+    pub(crate) fn note_content_size_asked_for(&self) {
+        self.content_sizes_asked_for
+            .set(self.content_sizes_asked_for.get().wrapping_add(1));
     }
 
     pub(crate) fn is_content_sizing(&self) -> bool {

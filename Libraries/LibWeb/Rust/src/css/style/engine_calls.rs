@@ -1325,6 +1325,16 @@ pub extern "C" fn style_engine_has_size_containers_needing_evaluation_after_layo
     has_size_containers_needing_evaluation_after_layout(host, read)
 }
 
+/// Whether some element is a size container, or a size query or a container-relative unit resolved against one: the
+/// style that such a query or unit decides moves with the layout of the container.
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_may_have_styles_decided_by_size_containers(
+    host: &DocumentHost,
+    read: &BegunRead,
+) -> bool {
+    with_engine(read, host, |engine| engine.may_have_styles_decided_by_size_containers())
+}
+
 type MemoSlot<T> = std::cell::Cell<(u64, T)>;
 
 /// A direct-mapped memo of one answer per key, which keeps the answers of the keys the host asked about last. It doubles

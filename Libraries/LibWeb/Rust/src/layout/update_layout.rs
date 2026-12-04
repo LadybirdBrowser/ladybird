@@ -60,6 +60,123 @@ fn read_arena<A, R>(host: &DocumentHost, read: &BegunRead, args: A, answer: fn(&
     host.ask(read, |state| answer(state.arena_mut(), args))
 }
 
+/// Whether the committed size of the box `node` of `host`'s document still holds while layout work is pending, in
+/// `read`. See [`LayoutNodeArena::committed_box_size_holds`].
+///
+/// `chain` names the elements whose boxes the box is laid out in, from its own element up. `inherited_from` names every element
+/// that the element of the box inherits its style through. None of those may be marked to have its box built again.
+/// The viewport size and scroll offset are those of the document now, in raw CSS pixels.
+///
+/// # Safety
+/// `chain` and `inherited_from` must point at `chain_length` and `inherited_from_length` readable style node IDs.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn render_state_committed_box_size_holds(
+    host: &DocumentHost,
+    read: &BegunRead,
+    node: NodeSlotId,
+    chain: *const u32,
+    chain_length: usize,
+    inherited_from: *const u32,
+    inherited_from_length: usize,
+    viewport_inline_size_raw: i32,
+    viewport_block_size_raw: i32,
+    viewport_scroll_offset_x_raw: i32,
+    viewport_scroll_offset_y_raw: i32,
+    reads_block_size: bool,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (chain, inherited_from) = unsafe {
+        (
+            crate::css::style::bridge::borrow(chain, chain_length),
+            crate::css::style::bridge::borrow(inherited_from, inherited_from_length),
+        )
+    };
+    committed_layout_answers_read(host, read, inherited_from, |arena| {
+        arena.committed_box_size_holds(
+            node,
+            chain,
+            (viewport_inline_size_raw, viewport_block_size_raw),
+            (viewport_scroll_offset_x_raw, viewport_scroll_offset_y_raw),
+            reads_block_size,
+        )
+    })
+}
+
+/// Whether the committed border box of the box `node` still holds, with its place in the viewport, while layout work is
+/// pending. A read of its client rects can then take them as they stand. See
+/// [`render_state_committed_box_size_holds`].
+///
+/// Where it holds, `place_is_in_scrolled_document` says whether the committed place is a place in the document. The
+/// caller then has to take the scroll offset of the viewport off it.
+///
+/// # Safety
+/// `chain` and `inherited_from` must point at `chain_length` and `inherited_from_length` readable style node IDs.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn render_state_committed_box_rect_holds(
+    host: &DocumentHost,
+    read: &BegunRead,
+    node: NodeSlotId,
+    chain: *const u32,
+    chain_length: usize,
+    inherited_from: *const u32,
+    inherited_from_length: usize,
+    viewport_inline_size_raw: i32,
+    viewport_block_size_raw: i32,
+    viewport_scroll_offset_x_raw: i32,
+    viewport_scroll_offset_y_raw: i32,
+    place_is_in_scrolled_document: &mut bool,
+) -> bool {
+    use super::committed_layout_reads::CommittedRect;
+    // SAFETY: Guaranteed by the caller.
+    let (chain, inherited_from) = unsafe {
+        (
+            crate::css::style::bridge::borrow(chain, chain_length),
+            crate::css::style::bridge::borrow(inherited_from, inherited_from_length),
+        )
+    };
+    let mut committed_rect = CommittedRect::DoesNotHold;
+    committed_layout_answers_read(host, read, inherited_from, |arena| {
+        committed_rect = arena.committed_box_rect_holds(
+            node,
+            chain,
+            (viewport_inline_size_raw, viewport_block_size_raw),
+            (viewport_scroll_offset_x_raw, viewport_scroll_offset_y_raw),
+        );
+        committed_rect != CommittedRect::DoesNotHold
+    });
+    *place_is_in_scrolled_document = committed_rect == CommittedRect::HoldsInScrolledDocument;
+    committed_rect != CommittedRect::DoesNotHold
+}
+
+/// Whether the committed layout answers a read of a box, as `holds` says of the boxes. `inherited_from` names the
+/// elements that the element of the box inherits its style through. None of them may be marked to have its box built
+/// again.
+fn committed_layout_answers_read(
+    host: &DocumentHost,
+    read: &BegunRead,
+    inherited_from: &[u32],
+    holds: impl FnOnce(&LayoutNodeArena) -> bool,
+) -> bool {
+    let any_marked_to_build_box_again = host.read_marks(|marks| {
+        inherited_from
+            .iter()
+            .any(|&raw| StyleNodeID::from_raw(raw).is_none_or(|node| marks.may_build_box_again(node)))
+    });
+    if any_marked_to_build_box_again {
+        return false;
+    }
+    // NB: A layout tree build may make the box of an element again without a mark on the element before the build: a
+    //     box that leaves or joins a list has the build make the list items after it again, and so does one that moves
+    //     a counter or the quote depth for the boxes that show them. So no read goes by the committed boxes while a
+    //     build is pending.
+    if host.read_marks(super::tree_update_marks::LayoutTreeUpdateMarks::need_build) {
+        return false;
+    }
+    host.ask(read, |state| holds(state.arena_mut()))
+}
+
 /// The document-side steps of a layout update. Each callback receives the registered
 /// `context`, the owning document, first and answers synchronously; any of them may run the
 /// layout update of another document, so the loop holds no arena borrow across a call. The
@@ -767,10 +884,11 @@ impl LayoutRoundJob {
     /// Runs the round over `state`, and resolves what it owes the host as it ends.
     pub(crate) fn run(self, state: &mut ArenaHandle) -> LayoutRoundAnswer {
         let work = OwedHostWork::default();
+        let viewport_size = (self.facts.viewport_inline_size_raw, self.facts.viewport_block_size_raw);
         let mut answer = self.run_with(state, &work);
         answer.work = work.resolve(state.arena_mut());
         answer.owed_images = OwedImage::take_from(state.arena_mut());
-        state.arena_mut().note_layout_round_ended();
+        state.arena_mut().note_layout_round_ended(viewport_size);
         answer
     }
 

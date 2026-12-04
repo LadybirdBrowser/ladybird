@@ -481,6 +481,12 @@ impl PlacedChild {
         self
     }
 
+    /// The child with what the formatting context that places it holds of its sizes and its place.
+    pub(crate) fn with_size_held(mut self, size_held: fragment_tree::SizeHeld) -> Self {
+        self.facts_decided_by_parent.fragment_facts.show.size_held = size_held;
+        self
+    }
+
     /// The child, a block-level box, with the offset the relative positioning of the inline boxes it interrupts gives
     /// it.
     pub(crate) fn with_offset_from_relatively_positioned_inline_ancestors(mut self, offset: FfiCssPixelPoint) -> Self {

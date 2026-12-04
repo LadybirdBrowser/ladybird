@@ -4,7 +4,7 @@ paint-only client height: 10
 paint-only style updates after inline style setup: []
 deferred style is observable: rgb(255, 0, 0)
 layout offset size: 200x20
-layout style updates: [style stabilization epoch]
+layout style updates: [style stabilization epoch, style stabilization epoch]
 transformed geometry: 18
-visual geometry style updates: [style stabilization epoch]
+visual geometry style updates: [style stabilization epoch, style stabilization epoch]
 merged deferred style is observable: rgb(0, 0, 255)
