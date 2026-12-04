@@ -1,7 +1,7 @@
 // https://dom.spec.whatwg.org/#event
 [Exposed=*]
 interface Event {
-    constructor(DOMString type, optional EventInit eventInitDict = {});
+    [ImplementedIn=Rust] constructor(DOMString type, optional EventInit eventInitDict = {});
 
     [ImplementedIn=Rust] readonly attribute [FlyString] DOMString type;
     [DirectGetter, ImplementedIn=Rust, ReturnsJSValue] readonly attribute EventTarget? target;

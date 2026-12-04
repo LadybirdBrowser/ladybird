@@ -17,11 +17,12 @@ use crate::bindings::dom_event::DomEvent;
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::dom_exception;
 use crate::bindings::event_target::web_bindings_dispatch_event;
-use crate::bindings::interface::{Ref, cell_into_abi};
+use crate::bindings::interface::{ConstructedCppCell, Ref, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 
 unsafe extern "C" {
+    fn web_dom_event_target_create_for_constructor() -> *mut c_void;
     /// Makes an event listener whose type is the interned string whose raw word is `type_`, whose callback is the IDL
     /// callback interface type value of the object `callback` with the incumbent realm as its callback context, and
     /// whose capture, passive, once and signal are the others, and runs steps 5 and 6 of adding it to the event
@@ -222,4 +223,14 @@ pub(crate) fn dispatch_event(this: &DomEventTarget, _: &mut CallContext, event: 
     // 3. Return the result of dispatching event to this.
     // SAFETY: The event target and the event are live, and the bindings run on the main thread.
     Ok(unsafe { web_bindings_dispatch_event(core::ptr::from_ref(this.cell()).cast_mut().cast(), event.as_ptr()) })
+}
+
+/// https://dom.spec.whatwg.org/#dom-eventtarget-eventtarget
+pub(crate) fn construct(_: &mut CallContext) -> WebIdlResult<ConstructedCppCell> {
+    // The new EventTarget() constructor steps are to do nothing.
+    // SAFETY: LibWeb creates a new EventTarget.
+    let target = unsafe { web_dom_event_target_create_for_constructor() };
+    Ok(ConstructedCppCell(
+        core::ptr::NonNull::new(target).expect("LibWeb creates the event target"),
+    ))
 }

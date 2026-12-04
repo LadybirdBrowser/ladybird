@@ -82,6 +82,8 @@ pub(crate) mod data_transfer_item_list;
 #[cfg(not(test))]
 pub(crate) mod dedicated_worker_global_scope;
 #[cfg(not(test))]
+pub(crate) mod dom_parser;
+#[cfg(not(test))]
 pub(crate) mod dom_string_list;
 #[cfg(not(test))]
 pub(crate) mod dom_string_map;

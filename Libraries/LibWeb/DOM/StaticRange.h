@@ -9,21 +9,14 @@
 
 #include <LibWeb/DOM/AbstractRange.h>
 
-namespace Web::Bindings {
-
-struct StaticRangeInit;
-
-}
-
 namespace Web::DOM {
 
+// NB: The Rust bindings run its constructor steps, see Bindings/Rust/src/dom/static_range.rs.
 class StaticRange final : public AbstractRange {
     WEB_WRAPPABLE(StaticRange, AbstractRange);
     GC_DECLARE_ALLOCATOR(StaticRange);
 
 public:
-    static WebIDL::ExceptionOr<GC::Ref<StaticRange>> create(Web::Bindings::StaticRangeInit const&);
-
     StaticRange(Node& start_container, u32 start_offset, Node& end_container, u32 end_offset);
     virtual ~StaticRange() override;
 

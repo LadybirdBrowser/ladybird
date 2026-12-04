@@ -7,12 +7,8 @@
 
 #include <AK/TypeCasts.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/Bindings/StaticRange.h>
-#include <LibWeb/DOM/Attr.h>
-#include <LibWeb/DOM/DocumentType.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/StaticRange.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::DOM {
 
@@ -24,20 +20,6 @@ StaticRange::StaticRange(Node& start_container, u32 start_offset, Node& end_cont
 }
 
 StaticRange::~StaticRange() = default;
-
-// https://dom.spec.whatwg.org/#dom-staticrange-staticrange
-WebIDL::ExceptionOr<GC::Ref<StaticRange>> StaticRange::create(Bindings::StaticRangeInit const& init)
-{
-    // 1. If init["startContainer"] or init["endContainer"] is a DocumentType or Attr node, then throw an "InvalidNodeTypeError" DOMException.
-    if (is<DocumentType>(*init.start_container) || is<Attr>(*init.start_container))
-        return WebIDL::InvalidNodeTypeError::create("startContainer cannot be a DocumentType or Attribute node."_utf16);
-
-    if (is<DocumentType>(*init.end_container) || is<Attr>(*init.end_container))
-        return WebIDL::InvalidNodeTypeError::create("endContainer cannot be a DocumentType or Attribute node."_utf16);
-
-    // 2. Set this’s start to (init["startContainer"], init["startOffset"]) and end to (init["endContainer"], init["endOffset"]).
-    return GC::Heap::the().allocate<StaticRange>(*init.start_container, init.start_offset, *init.end_container, init.end_offset);
-}
 
 // https://dom.spec.whatwg.org/#staticrange-valid
 bool StaticRange::is_valid() const
@@ -58,6 +40,21 @@ bool StaticRange::is_valid() const
 
     // - Its start is before or equal to its end.
     return position_of_boundary_point_relative_to_other_boundary_point(start(), end()) != RelativeBoundaryPointPosition::After;
+}
+
+}
+
+namespace Web::DOM {
+
+extern "C" {
+
+// Called by the Rust bindings of StaticRange, see Bindings/Rust/src/dom/static_range.rs.
+WEB_API StaticRange* web_dom_static_range_create_for_constructor(Node* start_container, u32 start_offset, Node* end_container, u32 end_offset);
+
+StaticRange* web_dom_static_range_create_for_constructor(Node* start_container, u32 start_offset, Node* end_container, u32 end_offset)
+{
+    return GC::Heap::the().allocate<StaticRange>(*start_container, start_offset, *end_container, end_offset).ptr();
+}
 }
 
 }

@@ -98,16 +98,6 @@ GC::Ref<Event> Event::create_for_constructor(Utf16FlyString const& event_name, E
     return GC::Heap::the().allocate<Event>(event_name, event_init, time_stamp);
 }
 
-GC::Ref<Event> Event::create_for_constructor(Utf16FlyString const& event_name, Bindings::EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    return GC::Heap::the().allocate<Event>(event_name, event_init, time_stamp);
-}
-
-GC::Ref<Event> Event::create_for_constructor(Utf16String const& event_name, Bindings::EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp time_stamp)
-{
-    return GC::Heap::the().allocate<Event>(Utf16FlyString::from_utf16(event_name.utf16_view()), event_init, time_stamp);
-}
-
 // https://dom.spec.whatwg.org/#inner-event-creation-steps
 Event::Event(Utf16FlyString const& type, HighResolutionTime::DOMHighResTimeStamp time_stamp)
     : m_type(type)
@@ -339,6 +329,27 @@ JSValue web_dom_event_value(Event* event, JS::Realm* realm, EventValue which)
 void web_dom_event_init_event(Event* event, FlatPtr type, bool bubbles, bool cancelable)
 {
     event->init_event(Utf16FlyString { Utf16String::from_raw(type) }, bubbles, cancelable);
+}
+
+}
+
+namespace Web::DOM {
+
+extern "C" {
+
+// Called by the Rust bindings of Event, see Bindings/Rust/src/dom/event.rs, which lend the type.
+WEB_API Event* web_dom_event_create_for_constructor(JS::Realm*, FlatPtr type, bool bubbles, bool cancelable, bool composed);
+
+Event* web_dom_event_create_for_constructor(JS::Realm* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed)
+{
+    auto type_string = Utf16String::from_raw(type);
+    auto time_stamp = HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(realm->global_object()));
+    auto event = Event::create_for_constructor(Utf16FlyString::from_utf16(type_string.utf16_view()), EventInit { bubbles, cancelable, composed }, time_stamp);
+    // https://dom.spec.whatwg.org/#dom-event-istrusted
+    // When an event is created the attribute must be initialized to false.
+    event->set_is_trusted(false);
+    return event.ptr();
+}
 }
 
 }

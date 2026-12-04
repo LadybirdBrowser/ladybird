@@ -48,11 +48,6 @@ GC::Ref<Range> Range::create(Document& document)
     return GC::Heap::the().allocate<Range>(document);
 }
 
-WebIDL::ExceptionOr<GC::Ref<Range>> Range::create_for_constructor(JS::Object& relevant_global_object)
-{
-    return Range::create(HTML::relevant_window(relevant_global_object).associated_document());
-}
-
 GC::Ref<Range> Range::create(GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset)
 {
     return GC::Heap::the().allocate<Range>(start_container, start_offset, end_container, end_offset);

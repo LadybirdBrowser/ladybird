@@ -17,7 +17,6 @@ namespace Web::Bindings {
 
 enum class InterfaceName : u16;
 class RustInterfaceCell;
-struct EventInit;
 
 }
 
@@ -51,8 +50,6 @@ public:
     [[nodiscard]] static GC::Ref<Event> create_bubbling_composed(Utf16FlyString const& event_name, HighResolutionTime::DOMHighResTimeStamp);
     [[nodiscard]] static GC::Ref<Event> create(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
     [[nodiscard]] static GC::Ref<Event> create_for_constructor(Utf16FlyString const& event_name, EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
-    [[nodiscard]] static GC::Ref<Event> create_for_constructor(Utf16FlyString const& event_name, Bindings::EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
-    [[nodiscard]] static GC::Ref<Event> create_for_constructor(Utf16String const& event_name, Bindings::EventInit const& event_init, HighResolutionTime::DOMHighResTimeStamp);
 
     Event(Utf16FlyString const& type, HighResolutionTime::DOMHighResTimeStamp);
     Event(Utf16FlyString const& type, EventInit const&, HighResolutionTime::DOMHighResTimeStamp);
