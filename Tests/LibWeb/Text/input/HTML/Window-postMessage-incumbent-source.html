@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = `<script>
+            onmessage = event => parent.received(event.data, event.source === parent ? "parent" : event.source === window ? "iframe" : "other");
+            window.target = new EventTarget();
+            target.addEventListener("message", postMessage.bind(window, "listener called from parent script", "*", []));
+        <\/script>`;
+        const iframeLoaded = new Promise(resolve => { iframe.onload = resolve; });
+        document.body.appendChild(iframe);
+        await iframeLoaded;
+
+        const messages = [];
+        window.received = (data, source) => {
+            messages.push(`${data}: ${source}`);
+            if (messages.length < 3)
+                return;
+            for (const message of messages)
+                println(message);
+            done();
+        };
+
+        const iframeWindow = iframe.contentWindow;
+
+        // The incumbent settings object is that of the topmost script-having execution context: this script's.
+        iframeWindow.postMessage("direct call", "*");
+
+        // A listener that runs no script of its own, invoked with this script on the stack, makes this script's
+        // context skip when determining the incumbent settings object, which is then the listener's callback context:
+        // the iframe's, which was incumbent when it added the listener.
+        iframeWindow.target.dispatchEvent(new iframeWindow.Event("message"));
+
+        // A callback that runs no script of its own, invoked with no script on the stack, finds the incumbent settings
+        // object on the backup incumbent settings object stack: its callback context, this script's.
+        iframeWindow.setTimeout(iframeWindow.postMessage.bind(iframeWindow, "timer callback", "*"));
+    });
+</script>

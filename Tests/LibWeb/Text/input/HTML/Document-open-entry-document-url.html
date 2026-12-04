@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = `<script>
+            window.openFromHere = () => document.open();
+            window.target = new EventTarget();
+            target.addEventListener("open", openFromHere);
+        <\/script>`;
+        const iframeLoaded = new Promise(resolve => { iframe.onload = resolve; });
+        document.body.appendChild(iframe);
+        await iframeLoaded;
+
+        const iframeWindow = iframe.contentWindow;
+        const describe = url => url === location.href ? "parent URL" : url;
+
+        // Invoking the listener pushes the realm execution context of the iframe, which makes the iframe's document
+        // the entry document, so its URL stays its own.
+        iframeWindow.target.dispatchEvent(new iframeWindow.Event("open"));
+        iframe.contentDocument.close();
+        println(`after open in a listener: ${describe(iframe.contentDocument.URL)}`);
+
+        // Calling the iframe's function directly pushes no realm execution context, so this document is the entry
+        // document, whose URL opening the iframe's document gives it.
+        iframeWindow.openFromHere();
+        iframe.contentDocument.close();
+        println(`after open in a direct call: ${describe(iframe.contentDocument.URL)}`);
+    });
+</script>
