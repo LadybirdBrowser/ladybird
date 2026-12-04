@@ -843,18 +843,23 @@ impl Server {
                 // Whatever connects to the host would bypass a proxy, and a proxy that resolves names would never see
                 // this lookup, so nothing is looked up while one is configured.
                 let is_proxied = !self.proxy_configuration.borrow().is_empty();
+                // NB: The task must not keep the client alive while it waits, or a client that is gone would keep its
+                //     multi handles for as long as the lookup takes.
+                let (client, resolver) = (Rc::downgrade(&client), client.resolver.clone());
                 tokio::task::spawn_local(async move {
                     let host = String::from_utf8(request.host.0)
                         .ok()
                         .filter(|host| !is_proxied && !host.is_empty() && host.len() <= 253);
                     let addresses = match host {
-                        Some(host) => client
-                            .resolver
+                        Some(host) => resolver
                             .lookup(&host, options)
                             .await
                             .map(|result| result.addresses())
                             .unwrap_or_default(),
                         None => Vec::new(),
+                    };
+                    let Some(client) = client.upgrade() else {
+                        return;
                     };
                     client.post(request_client::messages::HostResolved {
                         lookup_id: request.lookup_id,
