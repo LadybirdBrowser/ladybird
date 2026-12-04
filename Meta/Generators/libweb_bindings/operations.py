@@ -302,24 +302,3 @@ def define_the_stringifier(
 
 """
     )
-
-
-def write_argument_count_check(out: TextIO, function_name: str, argument_count: int) -> None:
-    if argument_count == 0:
-        return
-
-    if argument_count == 1:
-        out.write(
-            f"""    if (vm.argument_count() < 1)
-        return vm.throw_completion<JS::TypeError>(JS::ErrorType::BadArgCountOne, "{function_name}");
-
-"""
-        )
-        return
-
-    out.write(
-        f"""    if (vm.argument_count() < {argument_count})
-        return vm.throw_completion<JS::TypeError>(JS::ErrorType::BadArgCountMany, "{function_name}", "{argument_count}");
-
-"""
-    )

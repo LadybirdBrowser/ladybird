@@ -31,16 +31,18 @@ from typing import TextIO
 from typing import Tuple
 from typing import Union
 
-from Generators.libweb_bindings.arguments import operation_parameter_cpp_type
 from Generators.libweb_bindings.attributes import bindings_attribute_getter_call
 from Generators.libweb_bindings.attributes import bindings_attribute_setter_call
 from Generators.libweb_bindings.attributes import implementation_attribute_getter_call
 from Generators.libweb_bindings.attributes import implementation_attribute_setter_call
 from Generators.libweb_bindings.constructors import cpp_construction_steps
 from Generators.libweb_bindings.context import GenerationContext
+from Generators.libweb_bindings.cpp_types import TypeOptionality
 from Generators.libweb_bindings.cpp_types import add_header_includes_for_idl_type
 from Generators.libweb_bindings.cpp_types import cpp_type
 from Generators.libweb_bindings.cpp_types import cpp_type_for_idl_type
+from Generators.libweb_bindings.cpp_types import cpp_type_for_idl_type_details
+from Generators.libweb_bindings.cpp_types import cpp_value_type
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
 from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
@@ -833,6 +835,28 @@ def cpp_slot_declaration(
     if not value.has_presence:
         return f"auto {name} = {cpp_core_slot_value(value.core_type, offset, interface, context, includes, what)};"
     return f"{declared_type} {name} {{}};\n            {cpp_slot_assignment(value, name, offset, interface, context, includes, what)}"
+
+
+def operation_parameter_cpp_type(parameter: OperationParameter, context: GenerationContext) -> str:
+    """The C++ type of the variable that holds the IDL value of a parameter, which the C++ steps receive."""
+    if parameter.variadic:
+        cpp_type = cpp_type_for_idl_type_details(
+            parameter.type,
+            context,
+            extended_attributes=parameter.extended_attributes,
+        )
+        storage_type_name = cpp_type.contained_storage_type.value
+        return f"{storage_type_name}<{cpp_type.name}>"
+
+    if parameter.optional:
+        return cpp_type_for_idl_type(
+            parameter.type,
+            context,
+            optionality=TypeOptionality.OptionalArgument,
+            extended_attributes=parameter.extended_attributes,
+        )
+
+    return cpp_value_type(parameter, context)
 
 
 def cpp_receiver(interface: Interface, context: GenerationContext, includes: GeneratedIncludes) -> str:
