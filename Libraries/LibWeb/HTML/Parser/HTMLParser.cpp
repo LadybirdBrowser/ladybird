@@ -381,7 +381,7 @@ void HTMLParser::configure_element_created_by_rust_parser(DOM::Element& element)
         script_element->set_already_started(Badge<HTMLParser> {}, true);
 }
 
-GC::Ref<DOM::Element> HTMLParser::create_element_for_rust_parser(Utf16FlyString const& local_name, ReadonlySpan<RustFfiHtmlParserAttribute> attributes, Optional<Utf16FlyString> const& namespace_, DOM::Node& intended_parent, bool had_duplicate_attribute, GC::Ptr<HTMLFormElement> form_element, bool has_template_element_on_stack)
+GC::Ref<DOM::Element> HTMLParser::create_element_for_rust_parser(Utf16FlyString const& local_name, ReadonlySpan<RustFfiHtmlParserAttribute> attributes, Optional<Utf16FlyString> const& namespace_, DOM::Node& intended_parent, bool had_duplicate_attribute, GC::Ptr<HTMLFormElement> form_element, bool parsing_template_contents)
 {
     auto element = create_element_for(local_name, attributes, namespace_, intended_parent);
     configure_element_created_by_rust_parser(element);
@@ -396,10 +396,9 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for_rust_parser(Utf16FlyString 
     //     the element pointed to by the form element pointer, and the parser's insertion target redirection map[the
     //     element pointed to by the form element pointer] does not exist, then associate element with the form
     //     element pointed to by the form element pointer and set element's parser inserted flag.
-    // FIXME: Check the fragment context element and the full parsing-template-contents predicate.
     // NB: The Rust tree builder passes a null form element if the insertion target redirection map has an entry for
     //     the element pointed to by the form element pointer.
-    if (form_element && !has_template_element_on_stack) {
+    if (form_element && !parsing_template_contents && !m_context_element) {
         auto* html_element = as_if<HTML::HTMLElement>(*element);
         if (html_element && html_element->is_form_associated_element() && !html_element->is_form_associated_custom_element()) {
             if ((!html_element->is_listed() || !html_element->has_attribute(HTML::AttributeNames::form))
@@ -1793,7 +1792,7 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragm
     auto parser = GC::Heap::the().allocate<HTMLParser>(*document, scripting_mode, input, FragmentParser::Yes);
     parser->initialize(context_document.relevant_settings_object().realm());
     parser->set_allow_declarative_shadow_roots(allow_declarative_shadow_roots);
-    parser->m_context_element = context; // FIXME: Is this needed?
+    parser->m_context_element = context;
 
     // 10. Set the state of the HTML parser's tokenization stage as follows, switching on context:
     bool const context_element_is_html = context->namespace_uri() == Namespace::HTML;
@@ -2479,7 +2478,7 @@ extern "C" size_t ladybird_html_parser_node_index(size_t node)
     return node_from_html_parser_ffi(node).index();
 }
 
-extern "C" size_t ladybird_html_parser_create_element(void* parser, size_t intended_parent, RustFfiHtmlNamespace namespace_, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t local_name_raw, RustFfiHtmlParserAttribute const* attributes, size_t attribute_count, bool had_duplicate_attribute, size_t form_element, bool has_template_element_on_stack)
+extern "C" size_t ladybird_html_parser_create_element(void* parser, size_t intended_parent, RustFfiHtmlNamespace namespace_, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t local_name_raw, RustFfiHtmlParserAttribute const* attributes, size_t attribute_count, bool had_duplicate_attribute, size_t form_element, bool parsing_template_contents)
 {
     auto& html_parser = parser_from_html_parser_ffi(parser);
     auto local_name = Utf16FlyString::from_raw(local_name_raw);
@@ -2487,7 +2486,7 @@ extern "C" size_t ladybird_html_parser_create_element(void* parser, size_t inten
     GC::Ptr<HTMLFormElement> form_element_ptr;
     if (form_element)
         form_element_ptr = as<HTMLFormElement>(node_from_html_parser_ffi(form_element));
-    auto element = html_parser.create_element_for_rust_parser(local_name, { attributes, attribute_count }, namespace_from_html_parser_ffi(namespace_, namespace_uri_ptr, namespace_uri_len), intended_parent_node, had_duplicate_attribute, form_element_ptr, has_template_element_on_stack);
+    auto element = html_parser.create_element_for_rust_parser(local_name, { attributes, attribute_count }, namespace_from_html_parser_ffi(namespace_, namespace_uri_ptr, namespace_uri_len), intended_parent_node, had_duplicate_attribute, form_element_ptr, parsing_template_contents);
 
     return reinterpret_cast<size_t>(element.ptr());
 }

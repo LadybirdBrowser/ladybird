@@ -349,7 +349,7 @@ extern "C" fn ladybird_html_parser_create_element(
     _attribute_count: usize,
     _had_duplicate_attribute: bool,
     _form_element: usize,
-    _has_template_element_on_stack: bool,
+    _parsing_template_contents: bool,
 ) -> usize {
     with_fake_dom(|dom| dom.create_node(FakeNodeKind::Element(namespace_)))
 }
