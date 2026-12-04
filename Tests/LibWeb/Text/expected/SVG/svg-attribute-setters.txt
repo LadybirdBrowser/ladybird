@@ -1,0 +1,60 @@
+feGaussianBlur.setStdDeviation: setStdDeviation 2
+  1, 2: 1 2 -> 1 2
+  0.5, 1.25: 0.5 1.25 -> 0.5 1.25
+  0, -3: 0 -3 -> 0 -3
+  1e+21, 1e-7: 1e+21 1e-7 -> 1.0000000200408773e+21 1.0000000116860974e-7
+  0.1, 0.3333333333333333: 0.1 0.33333334 -> 0.10000000149011612 0.3333333432674408
+  123456789, 3.4e+38: 123456790 3.4e+38 -> 123456792 3.3999999521443642e+38
+  -123456790000000000000, -123456790000000000000: -123456790000000000000 -123456790000000000000 -> -123456789557014430000 -123456789557014430000
+  4, [object Object]: 4 5 -> 4 5
+  null, false: 0 0 -> 0 0
+  true, : 1 0 -> 1 0
+  NaN, 1: TypeError Expected stdDeviationX to be a finite floating-point number
+  1, Infinity: TypeError Expected stdDeviationY to be a finite floating-point number
+  3.5e+38, 1: TypeError Expected stdDeviationX to be a finite floating-point number
+  Symbol(), 1: TypeError Cannot convert symbol to number
+  one argument: TypeError setStdDeviation() needs 2 arguments
+  no arguments: TypeError setStdDeviation() needs 2 arguments
+  wrong this: TypeError Not an object of type SVGFEGaussianBlurElement
+  conversion order: x, y 7 8
+  mutation: stdDeviation 7 8
+feDropShadow.setStdDeviation: setStdDeviation 2
+  1, 2: 1 2 -> 1 2
+  0.5, 1.25: 0.5 1.25 -> 0.5 1.25
+  0, -3: 0 -3 -> 0 -3
+  1e+21, 1e-7: 1e+21 1e-7 -> 1.0000000200408773e+21 1.0000000116860974e-7
+  0.1, 0.3333333333333333: 0.1 0.33333334 -> 0.10000000149011612 0.3333333432674408
+  123456789, 3.4e+38: 123456790 3.4e+38 -> 123456792 3.3999999521443642e+38
+  -123456790000000000000, -123456790000000000000: -123456790000000000000 -123456790000000000000 -> -123456789557014430000 -123456789557014430000
+  4, [object Object]: 4 5 -> 4 5
+  null, false: 0 0 -> 0 0
+  true, : 1 0 -> 1 0
+  NaN, 1: TypeError Expected stdDeviationX to be a finite floating-point number
+  1, Infinity: TypeError Expected stdDeviationY to be a finite floating-point number
+  3.5e+38, 1: TypeError Expected stdDeviationX to be a finite floating-point number
+  Symbol(), 1: TypeError Cannot convert symbol to number
+  one argument: TypeError setStdDeviation() needs 2 arguments
+  no arguments: TypeError setStdDeviation() needs 2 arguments
+  wrong this: TypeError Not an object of type SVGFEDropShadowElement
+  conversion order: x, y 7 8
+  mutation: stdDeviation 7 8
+setOrientToAuto: setOrientToAuto 0
+setOrientToAngle: setOrientToAngle 1
+setOrientToAuto: undefined auto type 1 angle 0
+setOrientToAuto with arguments: undefined auto type 1 angle 0
+setOrientToAngle 30deg: undefined 30deg type 2 angle 30deg
+setOrientToAngle 1.5rad: undefined 1.5rad type 2 angle 1.5rad
+setOrientToAngle 100grad: undefined 100grad type 2 angle 100grad
+setOrientToAngle 12.5: undefined 12.5 type 2 angle 12.5
+setOrientToAngle 0.1deg: undefined 0.1deg type 2 angle 0.1deg
+setOrientToAngle with its own angle: 10deg type 2 angle 10deg
+setOrientToAngle with the animated angle: undefined 10deg type 2 angle 10deg
+setOrientToAngle(null): TypeError Not an object of type SVGAngle
+setOrientToAngle(undefined): TypeError Not an object of type SVGAngle
+setOrientToAngle(45): TypeError Not an object of type SVGAngle
+setOrientToAngle([object Object]): TypeError Not an object of type SVGAngle
+setOrientToAngle([object SVGLength]): TypeError Not an object of type SVGAngle
+setOrientToAngle(): TypeError setOrientToAngle() needs one argument
+setOrientToAuto with a wrong this: TypeError Not an object of type SVGMarkerElement
+setOrientToAngle with a wrong this: TypeError Not an object of type SVGMarkerElement
+mutations: orient 10deg, orient auto
