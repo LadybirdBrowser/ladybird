@@ -1171,8 +1171,8 @@ impl Navigation {
                 unsafe { web_html_navigation_revoke_history_operation(self.window.as_ptr(), namespace_id, local_id) };
             }
 
-            // 5. If navigation's ongoing API method tracker is non-null, then reject the finished promise for apiMethodTracker
-            //    with reason.
+            // 5. Let apiMethodTracker be navigation's ongoing API method tracker.
+            // 6. If apiMethodTracker is non-null, then reject the finished promise for apiMethodTracker with reason.
             // AD-HOC: This runs before signaling abort, since an abort handler can start a new navigation. Its inner navigate
             //         event firing algorithm asserts that no API method tracker is ongoing, and leaving this one in place would
             //         reject the new navigation's tracker instead.
@@ -1184,7 +1184,7 @@ impl Navigation {
             event.abort_controller().signal().signal_abort(vm, Some(reason), realm);
 
             // 4. Let errorInfo be the result of extracting error information from reason.
-            // 6. Fire an event named navigateerror at navigation using ErrorEvent, with additional attributes initialized
+            // 7. Fire an event named navigateerror at navigation using ErrorEvent, with additional attributes initialized
             //    according to errorInfo.
             // SAFETY: The realm and the Navigation's event target are live.
             unsafe {
@@ -1195,18 +1195,18 @@ impl Navigation {
                 );
             }
 
-            // 7. If navigation's transition is null, then return.
+            // 8. If navigation's transition is null, then return.
             let Some(transition) = self.transition.get() else {
                 return;
             };
 
-            // 8. Reject navigation's transition's committed promise with reason.
+            // 9. Reject navigation's transition's committed promise with reason.
             reject_promise(vm, transition.committed_promise(), reason);
 
-            // 9. Reject navigation's transition's finished promise with reason.
+            // 10. Reject navigation's transition's finished promise with reason.
             reject_promise(vm, transition.finished_promise(), reason);
 
-            // 10. Set navigation's transition to null.
+            // 11. Set navigation's transition to null.
             self.transition.set(None);
         });
     }
