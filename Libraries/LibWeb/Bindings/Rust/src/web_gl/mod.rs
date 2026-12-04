@@ -75,6 +75,8 @@ pub(crate) mod web_gl_shader_precision_format;
 #[cfg(not(test))]
 pub(crate) mod web_gl_sync;
 #[cfg(not(test))]
+pub(crate) mod web_gl_texture;
+#[cfg(not(test))]
 pub(crate) mod web_gl_transform_feedback;
 #[cfg(not(test))]
 pub(crate) mod web_gl_uniform_location;
@@ -148,6 +150,4 @@ web_gl_object::modules_of_interfaces_that_only_inherit_from_web_gl_object! {
     web_gl_renderbuffer::WebGLRenderbuffer,
     /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.3
     web_gl_sampler::WebGLSampler,
-    /// https://registry.khronos.org/webgl/specs/latest/1.0/#5.9
-    web_gl_texture::WebGLTexture,
 }

@@ -358,6 +358,17 @@ impl<V: Version> RenderingContext<V> {
                 return Ok(());
             }
         };
+
+        // https://registry.khronos.org/OpenGL-Refpages/es3.0/html/glBindTexture.xhtml
+        // "GL_INVALID_OPERATION is generated if texture was previously created with a target that doesn't match that of
+        // target."
+        if let Some(texture) = texture {
+            if texture.target().is_some_and(|first_target| first_target != target) {
+                self.set_error(GL_INVALID_OPERATION);
+                return Ok(());
+            }
+            texture.was_bound_to(target);
+        }
         units.set(cx.vm(), self.active_texture_unit.get(), texture);
 
         self.proxy.bind_texture(target, texture_handle);

@@ -1,0 +1,41 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function errorName(gl) {
+            const error = gl.getError();
+            for (const name of ["NO_ERROR", "INVALID_ENUM", "INVALID_VALUE", "INVALID_OPERATION"]) {
+                if (gl[name] === error) return name;
+            }
+            return `0x${error.toString(16)}`;
+        }
+        for (const kind of ["webgl", "webgl2"]) {
+            const canvas = document.createElement("canvas");
+            const gl = canvas.getContext(kind);
+            const a = gl.createTexture();
+            const b = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, a);
+            gl.bindTexture(gl.TEXTURE_CUBE_MAP, b);
+            while (gl.getError() !== gl.NO_ERROR) {}
+            gl.bindTexture(gl.TEXTURE_CUBE_MAP, a);
+            println(`${kind}: binding a 2D texture to TEXTURE_CUBE_MAP: ${errorName(gl)}`);
+            println(`${kind}: TEXTURE_BINDING_CUBE_MAP is the cube map: ${gl.getParameter(gl.TEXTURE_BINDING_CUBE_MAP) === b}`);
+            gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            println(`${kind}: texParameteri(TEXTURE_CUBE_MAP): ${errorName(gl)}`);
+            gl.deleteTexture(a);
+            println(`${kind}: after deleting the 2D texture, TEXTURE_BINDING_CUBE_MAP is the cube map: ${gl.getParameter(gl.TEXTURE_BINDING_CUBE_MAP) === b}`);
+            gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            println(`${kind}: texParameteri(TEXTURE_CUBE_MAP): ${errorName(gl)}`);
+            const c = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, c);
+            gl.bindTexture(gl.TEXTURE_2D, null);
+            gl.bindTexture(gl.TEXTURE_2D, c);
+            println(`${kind}: binding a texture to its own target again: ${errorName(gl)}`);
+            const d = gl.createTexture();
+            gl.bindTexture(0x1234, d);
+            println(`${kind}: binding to an invalid target: ${errorName(gl)}`);
+            gl.bindTexture(gl.TEXTURE_CUBE_MAP, d);
+            println(`${kind}: then binding it to TEXTURE_CUBE_MAP: ${errorName(gl)}`);
+        }
+    });
+</script>
