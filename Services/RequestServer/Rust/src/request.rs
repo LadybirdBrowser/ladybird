@@ -343,7 +343,9 @@ async fn watch_socket_for_request(
 
 struct RequestPipe {
     reader: Socket,
-    writer: Socket,
+    // NB: The runtime watches the end that is written to from the start. Whatever waits for the client to read then has
+    //     nothing left to do that could fail, such as opening another descriptor for the socket to watch.
+    writer: Rc<WatchedSocket>,
 }
 
 impl RequestPipe {
@@ -355,11 +357,14 @@ impl RequestPipe {
         let _ = reader.set_recv_buffer_size(BODY_SOCKET_BUFFER_SIZE);
         let _ = writer.set_send_buffer_size(BODY_SOCKET_BUFFER_SIZE);
 
-        Ok(Self { reader, writer })
+        Ok(Self {
+            reader,
+            writer: Rc::new(WatchedSocket::new(writer, Interest::WRITABLE)?),
+        })
     }
 
     fn write(&self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.writer.send(bytes)
+        self.writer.socket().send(bytes)
     }
 }
 
@@ -951,10 +956,9 @@ impl Request {
             return Err("The response head has not arrived yet");
         };
 
-        let status_sockets = RequestPipe::create().map_err(|_| "Failed to create the status sockets")?;
+        let (status_reader, status_writer) = socket::pair().map_err(|_| "Failed to create the status sockets")?;
         let body = socket::duplicate(&pipe.reader).map_err(|_| "Failed to duplicate the request pipe")?;
-        let watched_status =
-            socket::duplicate(&status_sockets.reader).map_err(|_| "Failed to duplicate the status socket")?;
+        let watched_status = socket::duplicate(&status_reader).map_err(|_| "Failed to duplicate the status socket")?;
 
         let watcher = tokio::task::spawn_local(watch_socket_for_request(
             self.this.clone(),
@@ -962,7 +966,7 @@ impl Request {
             Request::importer_went_away,
         ));
         self.export = Some(Export {
-            status: Some(status_sockets.reader),
+            status: Some(status_reader),
             watcher: Some(watcher),
         });
 
@@ -987,7 +991,7 @@ impl Request {
             response_headers: to_wire_headers(&self.response_headers),
             may_rely_on_certificate_exception: self.may_rely_on_certificate_exception(),
             body: socket::into_file(body),
-            status: socket::into_file(status_sockets.writer),
+            status: socket::into_file(status_writer),
         };
 
         self.release_transfer_lease();
@@ -2237,7 +2241,7 @@ impl Request {
             return self.fail_with(Requests_NetworkError::CacheReadFailed);
         };
 
-        match cache_entry_reader.send_without_blocking(socket::borrow(&pipe.writer)) {
+        match cache_entry_reader.send_without_blocking(socket::borrow(&pipe.writer.socket())) {
             SendProgress::Complete { bytes_sent } => {
                 self.bytes_transferred_to_client = bytes_sent;
                 self.curl_result_code = Some(CURLE_OK);
@@ -2248,17 +2252,9 @@ impl Request {
                 self.fail_with(Requests_NetworkError::CacheReadFailed);
             }
             SendProgress::WouldBlock => {
-                // NB: The task waits on a descriptor of its own for the socket, which it keeps open for as long as it
-                //     waits.
-                let Ok(writer) = socket::duplicate(&pipe.writer) else {
-                    return self.fail_with(Requests_NetworkError::CacheReadFailed);
-                };
-                let this = self.this.clone();
+                let (this, writer) = (self.this.clone(), pipe.writer.clone());
                 tokio::task::spawn_local(async move {
-                    let Ok(writer) = WatchedSocket::new(writer, Interest::WRITABLE) else {
-                        return;
-                    };
-                    if writer.ready(Interest::WRITABLE).await.is_err() {
+                    if writer.wait_until_ready(Interest::WRITABLE).await.is_err() {
                         return;
                     }
                     drop(writer);
@@ -3344,23 +3340,15 @@ impl Request {
         if std::mem::replace(&mut self.is_waiting_for_client_to_read, true) {
             return;
         }
-        // NB: The task waits on a descriptor of its own for the socket, which it keeps open for as long as it waits.
-        let Some(writer) = self
-            .client_request_pipe
-            .as_ref()
-            .and_then(|pipe| socket::duplicate(&pipe.writer).ok())
-        else {
+        let Some(pipe) = &self.client_request_pipe else {
             return;
         };
 
-        let this = self.this.clone();
+        let (this, writer) = (self.this.clone(), pipe.writer.clone());
         tokio::task::spawn_local(async move {
-            let Ok(writer) = WatchedSocket::new(writer, Interest::WRITABLE) else {
-                return;
-            };
-            if writer.ready(Interest::WRITABLE).await.is_err() {
-                return;
-            }
+            // NB: Whether the wait ends with the socket ready or not, what is written next finds out what became of
+            //     the client.
+            let _ = writer.wait_until_ready(Interest::WRITABLE).await;
             drop(writer);
 
             let Some(this) = this.upgrade() else {
