@@ -2565,7 +2565,7 @@ void CanonicalTraversable::finalize_a_cross_document_navigation(HistoryOperation
     //     for performs it when told here.
     if (!requesting_page) {
         if (auto host = navigation->host(); host && host->is_open())
-            host->async_finalize_navigation_without_a_document(navigable->id(), parameters.navigation_id);
+            host->async_navigation_ended(navigable->id(), parameters.navigation_id);
     }
 
     // 3. If historyEntry's document is null, then return.
