@@ -49,6 +49,22 @@ StringView feature_id(Feature feature)
         return "vaapi_video.system_ffmpeg.h264"sv;
     case Feature::VAAPIVideoSystemFFmpegH265:
         return "vaapi_video.system_ffmpeg.h265"sv;
+    case Feature::Direct3DVideoImport:
+        return "direct3d_video_import"sv;
+    case Feature::D3D12Video:
+        return "d3d12_video"sv;
+    case Feature::D3D12VideoMediaFoundation:
+        return "d3d12_video.media_foundation"sv;
+    case Feature::D3D12VideoMediaFoundationH264:
+        return "d3d12_video.media_foundation.h264"sv;
+    case Feature::D3D12VideoMediaFoundationH265:
+        return "d3d12_video.media_foundation.h265"sv;
+    case Feature::D3D12VideoBundledFFmpeg:
+        return "d3d12_video.bundled_ffmpeg"sv;
+    case Feature::D3D12VideoBundledFFmpegVP9:
+        return "d3d12_video.bundled_ffmpeg.vp9"sv;
+    case Feature::D3D12VideoBundledFFmpegAV1:
+        return "d3d12_video.bundled_ffmpeg.av1"sv;
     }
     VERIFY_NOT_REACHED();
 }
@@ -67,6 +83,7 @@ FeatureProcess process_of(Feature feature)
     switch (feature) {
     case Feature::GpuPainting:
     case Feature::YCbCrImport:
+    case Feature::Direct3DVideoImport:
         return FeatureProcess::Compositor;
     case Feature::VulkanVideo:
     case Feature::VulkanVideoBundledFFmpeg:
@@ -85,6 +102,13 @@ FeatureProcess process_of(Feature feature)
     case Feature::VAAPIVideoSystemFFmpeg:
     case Feature::VAAPIVideoSystemFFmpegH264:
     case Feature::VAAPIVideoSystemFFmpegH265:
+    case Feature::D3D12Video:
+    case Feature::D3D12VideoMediaFoundation:
+    case Feature::D3D12VideoMediaFoundationH264:
+    case Feature::D3D12VideoMediaFoundationH265:
+    case Feature::D3D12VideoBundledFFmpeg:
+    case Feature::D3D12VideoBundledFFmpegVP9:
+    case Feature::D3D12VideoBundledFFmpegAV1:
         return FeatureProcess::VideoDecoderServer;
     }
     VERIFY_NOT_REACHED();
@@ -123,6 +147,19 @@ Optional<Feature> dependency_of(Feature feature)
     case Feature::VAAPIVideoSystemFFmpegH264:
     case Feature::VAAPIVideoSystemFFmpegH265:
         return Feature::VAAPIVideoSystemFFmpeg;
+    case Feature::Direct3DVideoImport:
+        return Feature::GpuPainting;
+    case Feature::D3D12Video:
+        return Feature::Direct3DVideoImport;
+    case Feature::D3D12VideoMediaFoundation:
+    case Feature::D3D12VideoBundledFFmpeg:
+        return Feature::D3D12Video;
+    case Feature::D3D12VideoMediaFoundationH264:
+    case Feature::D3D12VideoMediaFoundationH265:
+        return Feature::D3D12VideoMediaFoundation;
+    case Feature::D3D12VideoBundledFFmpegVP9:
+    case Feature::D3D12VideoBundledFFmpegAV1:
+        return Feature::D3D12VideoBundledFFmpeg;
     }
     VERIFY_NOT_REACHED();
 }
