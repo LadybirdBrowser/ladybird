@@ -14,6 +14,10 @@ namespace Web::WebIDL {
 
 GC_DEFINE_ALLOCATOR(CallbackType);
 
+// NB: The Rust bindings read the callback object of a callback at this offset, see
+//     Bindings/Rust/src/bindings/callback.rs.
+static_assert(offsetof(CallbackType, callback) == 16);
+
 CallbackType::CallbackType(JS::Object& callback, HTML::EnvironmentSettingsObject& callback_context, OperationReturnsPromise operation_returns_promise)
     : callback(callback)
     , callback_context(callback_context)

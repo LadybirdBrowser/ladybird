@@ -346,6 +346,7 @@ impl PerformanceObserver {
         }
         let observer = Value::from_object(wrap(cx, this));
         this.callback.invoke(
+            vm,
             Some(observer),
             &[
                 Value::from_object(wrap(cx, observer_entry_list)),

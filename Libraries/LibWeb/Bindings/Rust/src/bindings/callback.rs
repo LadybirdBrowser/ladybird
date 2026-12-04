@@ -12,62 +12,51 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    ErrorKind, ErrorType, ForeignCellSlot, Gc, Object, RawNativeFunctionResult, Realm, ThrowCompletionOr, Trace, Value,
-    Vm,
+    ErrorKind, ErrorType, ForeignCellSlot, Gc, Object, PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm, call,
 };
 
-use crate::bindings::CallContext;
+use libweb_rust::dom::bindings as dom_bindings;
+
 use crate::bindings::conversions::ToJs;
-use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
+use crate::bindings::interface::report_an_exception_to_global_object;
+use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise};
+use crate::bindings::{CallContext, Exception};
 
 unsafe extern "C" {
     /// A new WebIDL::CallbackType of the object, whose callback context is the incumbent settings object.
     fn web_bindings_create_callback_function(callable: *mut c_void, returns_promise: bool) -> *mut c_void;
 
-    /// WebIDL::invoke_callback() of the WebIDL::CallbackType with the this value, if `has_this_value`, and the
-    /// arguments.
-    fn web_bindings_invoke_callback_function(
-        callback: *mut c_void,
-        has_this_value: bool,
-        this_value: u64,
-        arguments: ak::Span<'_, Value>,
-    ) -> RawNativeFunctionResult;
-
-    /// WebIDL::invoke_callback() of the WebIDL::CallbackType with the this value, if `has_this_value`, the arguments
-    /// and the "report" exception behavior.
-    fn web_bindings_invoke_callback_function_and_report(
-        callback: *mut c_void,
-        has_this_value: bool,
-        this_value: u64,
-        arguments: ak::Span<'_, Value>,
-    );
-
     /// The realm of the callback context of the WebIDL::CallbackType, https://webidl.spec.whatwg.org/#dfn-callback-context
     fn web_bindings_callback_context_realm(callback: *mut c_void) -> *mut c_void;
-
-    /// The callback function object of the WebIDL::CallbackType.
-    fn web_bindings_callback_function_callback(callback: *mut c_void) -> *mut c_void;
-
-    /// WebIDL::call_user_object_operation() of the WebIDL::CallbackType, a callback interface value, with the operation
-    /// named by the `operation_name_length` ASCII bytes at `operation_name`, no this value and the arguments.
-    fn web_bindings_call_user_object_operation(
-        callback: *mut c_void,
-        operation_name: *const u8,
-        operation_name_length: usize,
-        arguments: ak::Span<'_, Value>,
-    ) -> RawNativeFunctionResult;
 
     /// The associated realm of the WebIDL::CallbackType, https://webidl.spec.whatwg.org/#dfn-associated-realm
     fn web_bindings_callback_associated_realm(callback: *mut c_void) -> *mut c_void;
 
-    /// WebIDL::invoke_promise_callback() of the WebIDL::CallbackType, whose return type is a promise type, with the this
-    /// value, if `has_this_value`, and the arguments.
-    fn web_bindings_invoke_promise_callback_function(
+    /// Prepares to run script with the settings object of the realm, and then to run a callback with the callback
+    /// context of the WebIDL::CallbackType, and returns the settings object of the realm. Unless
+    /// `refuse_from_inactive_window` is false, it does neither, and returns null, if the realm's global object is a
+    /// Window whose associated Document is not fully active.
+    fn web_bindings_prepare_to_run_callback(
+        realm: *mut c_void,
         callback: *mut c_void,
-        has_this_value: bool,
-        this_value: u64,
-        arguments: ak::Span<'_, Value>,
+        refuse_from_inactive_window: bool,
     ) -> *mut c_void;
+
+    /// Cleans up after running a callback with the callback context of the WebIDL::CallbackType, and then after running
+    /// script with the settings object that web_bindings_prepare_to_run_callback() returned.
+    fn web_bindings_clean_up_after_running_callback(callback: *mut c_void, relevant_settings: *mut c_void);
+}
+
+/// The offset of WebIDL::CallbackType::callback, the callback object, in a WebIDL::CallbackType, which CallbackType.cpp
+/// asserts.
+const CALLBACK_OBJECT_OFFSET: usize = 16;
+
+/// What invoking a callback function does with an exception that the callback throws,
+/// https://webidl.spec.whatwg.org/#invoke-a-callback-function
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExceptionBehavior {
+    Rethrow,
+    Report,
 }
 
 /// A callback function value, https://webidl.spec.whatwg.org/#idl-callback-function
@@ -123,11 +112,242 @@ impl CallbackType {
             ))
         })
     }
+
+    fn as_ptr(&self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+
+    /// The object of the callback function value or the callback interface value.
+    #[inline(always)]
+    fn callback_object(&self) -> Gc<Object> {
+        let callback = NonNull::new(self.as_ptr()).expect("the slot holds a callback");
+        // SAFETY: The slot keeps the callback alive, and a WebIDL::CallbackType holds its live callback object in the
+        //         GC::NonnullMember at that offset.
+        unsafe { Gc::from_non_null(dom_bindings::nonnull_member_at(callback, CALLBACK_OBJECT_OFFSET).cast()) }
+    }
+
+    /// https://webidl.spec.whatwg.org/#dfn-associated-realm
+    fn associated_realm(&self) -> Gc<Realm> {
+        // SAFETY: The slot keeps the callback alive, and LibWeb returns its live associated realm.
+        unsafe {
+            Gc::from_non_null(
+                NonNull::new(web_bindings_callback_associated_realm(self.as_ptr()).cast())
+                    .expect("a callback has an associated realm"),
+            )
+        }
+    }
+
+    /// Prepares to run script with the settings object of the realm, and to run a callback with the callback's callback
+    /// context, and returns the realm's settings object, unless the realm's global object is a Window whose associated
+    /// Document is not fully active, when it returns the NotSupportedError to complete with instead.
+    fn prepare_to_run(
+        &self,
+        realm: Gc<Realm>,
+        refuse_from_inactive_window: bool,
+    ) -> Result<RelevantSettings, Exception> {
+        // SAFETY: The realm is live, and the slot keeps the callback alive.
+        let relevant_settings = unsafe {
+            web_bindings_prepare_to_run_callback(realm.as_ptr().cast(), self.as_ptr(), refuse_from_inactive_window)
+        };
+        if relevant_settings.is_null() {
+            return Err(Exception::Dom(
+                "NotSupportedError",
+                ak::Utf16String::from_utf8("Cannot run a callback from a window whose document is not fully active"),
+            ));
+        }
+        Ok(RelevantSettings(relevant_settings))
+    }
+
+    /// Cleans up after running a callback with the callback's callback context, and after running script with the
+    /// relevant settings.
+    fn clean_up_after_running(&self, relevant_settings: RelevantSettings) {
+        // SAFETY: The slot keeps the callback alive, and the settings object is the live one prepare_to_run() returned,
+        //         which the realm that it is for keeps alive.
+        unsafe { web_bindings_clean_up_after_running_callback(self.as_ptr(), relevant_settings.0) }
+    }
+
+    /// The steps of invoking the callback function that are the same for every return type,
+    /// https://webidl.spec.whatwg.org/#invoke-a-callback-function: the realm of the callback, and the completion, or
+    /// undefined if the callback is not callable.
+    // https://whatpr.org/webidl/1437.html#invoke-a-callback-function
+    fn invoke(
+        &self,
+        vm: &Vm,
+        this_argument: Option<Value>,
+        arguments: &[Value],
+    ) -> (Gc<Realm>, ThrowCompletionOr<Value>) {
+        // 1. Let completion be an uninitialized variable.
+
+        // 2. If thisArg was not given, let thisArg be undefined.
+        let this_argument = this_argument.unwrap_or(Value::UNDEFINED);
+
+        // 3. Let F be the ECMAScript object corresponding to callable.
+        let function_object = self.callback_object();
+
+        // 5. Let realm be F’s associated realm.
+        let realm = function_object.shape().realm();
+
+        // 4. If ! IsCallable(F) is false:
+        if !function_object.is_function() {
+            // 1. Note: This is only possible when the callback function came from an attribute marked with [LegacyTreatNonObjectAsNull].
+
+            // 2. Return the result of converting undefined to the callback function’s return type.
+            return (realm, Ok(Value::UNDEFINED));
+        }
+
+        // 6. Let relevant settings be realm’s settings object.
+        // 7. Let stored settings be callable’s callback context.
+        // AD-HOC: None of invoking a callback function, constructing one, or calling a user object's operation checks
+        //         that the callback's realm can still run script, so a callback from a page that's been navigated away
+        //         from (or an iframe that's been removed) would keep running wherever a live object holds it. So refuse
+        //         to call into a realm whose global object is a Window whose associated Document isn't fully active.
+        //         See https://github.com/whatwg/webidl/issues/993.
+        // 8. Prepare to run script with relevant realm.
+        // 9. Prepare to run a callback with stored realm.
+        let relevant_settings = match self.prepare_to_run(realm, true) {
+            Ok(relevant_settings) => relevant_settings,
+            Err(exception) => return (realm, Err(exception.throw(&CallContext::new(vm, realm)))),
+        };
+
+        // FIXME: 10. Let jsArgs be the result of converting args to a JavaScript arguments list.
+        //            If this throws an exception, set completion to the completion value representing the thrown exception and jump to the step labeled return.
+
+        // 11. Let callResult be Call(F, thisArg, jsArgs).
+        let call_result = call(vm, Value::from_object(function_object), this_argument, arguments);
+
+        // 12. If callResult is an abrupt completion, set completion to callResult and jump to the step labeled return.
+        // 13. Set completion to the result of converting callResult.[[Value]] to an IDL value of the same type as callable’s
+        //     return type. If this throws an exception, set completion to the completion value representing the thrown exception.
+        // FIXME: This does no conversion.
+        // 14. Return: at this point completion will be set to an IDL value or an abrupt completion.
+        //     1. Clean up after running a callback with stored settings.
+        //     2. Clean up after running script with relevant settings.
+        //        FIXME: This follows an older version of the spec, which takes a realm, so F's associated realm's
+        //               settings object is used instead.
+        self.clean_up_after_running(relevant_settings);
+
+        (realm, call_result)
+    }
+
+    /// Invokes the callback function, whose return type is not a promise type, with the exception behavior,
+    /// https://webidl.spec.whatwg.org/#invoke-a-callback-function
+    fn invoke_with_exception_behavior(
+        &self,
+        vm: &Vm,
+        this_argument: Option<Value>,
+        arguments: &[Value],
+        exception_behavior: ExceptionBehavior,
+    ) -> ThrowCompletionOr<Value> {
+        let (relevant_realm, completion) = self.invoke(vm, this_argument, arguments);
+
+        //     3. If completion is an IDL value, return completion.
+        let Err(error) = completion else {
+            return completion;
+        };
+
+        //     4. Assert: completion is an abrupt completion.
+        //     5. If exceptionBehavior is "rethrow", throw completion.[[Value]].
+        if exception_behavior == ExceptionBehavior::Rethrow {
+            return Err(error);
+        }
+
+        //     6. Otherwise, if exceptionBehavior is "report":
+        //        FIXME: 1. Assert: callable’s return type is undefined or any.
+
+        //        2. Report an exception completion.[[Value]] for relevant realm’s global object.
+        report_an_exception_to_global_object(relevant_realm, error.value());
+
+        //        3. Return the unique undefined IDL value.
+        Ok(Value::UNDEFINED)
+    }
+
+    // https://webidl.spec.whatwg.org/#call-a-user-objects-operation
+    fn call_user_object_operation(
+        &self,
+        vm: &Vm,
+        operation_name: &str,
+        this_argument: Option<Value>,
+        arguments: &[Value],
+        refuse_from_inactive_window: bool,
+    ) -> ThrowCompletionOr<Value> {
+        // 1. Let completion be an uninitialized variable.
+
+        // 2. If thisArg was not given, let thisArg be undefined.
+        let mut this_argument = this_argument.unwrap_or(Value::UNDEFINED);
+
+        // 3. Let O be the ECMAScript object corresponding to value.
+        let object = self.callback_object();
+
+        // 4. Let realm be O’s associated realm.
+        // NB: The associated realm of a function is its own realm.
+        let realm = if object.is_function() {
+            object.shape().realm()
+        } else {
+            self.associated_realm()
+        };
+
+        // 5. Let relevant settings be realm’s settings object.
+        // 6. Let stored settings be value’s callback context.
+        // AD-HOC: See CallbackType::invoke().
+        // 7. Prepare to run script with relevant settings.
+        // 8. Prepare to run a callback with stored settings.
+        let relevant_settings = self
+            .prepare_to_run(realm, refuse_from_inactive_window)
+            .map_err(|exception| exception.throw(&CallContext::new(vm, realm)))?;
+
+        // 9. Let X be O.
+        let mut function = Value::from_object(object);
+
+        // 10. If ! IsCallable(O) is false, then:
+        let completion = 'completion: {
+            if !object.is_function() {
+                // 1. Let getResult be Get(O, opName).
+                // 2. If getResult is an abrupt completion, set completion to getResult and jump to the step labeled return.
+                let get_result = match object.get(vm, &PropertyKey::from_utf8(operation_name)) {
+                    Ok(value) => value,
+                    Err(error) => break 'completion Err(error),
+                };
+
+                // 3. Set X to getResult.[[Value]].
+                function = get_result;
+
+                // 4. If ! IsCallable(X) is false, then set completion to a new Completion{[[Type]]: throw, [[Value]]: a newly created TypeError object, [[Target]]: empty}, and jump to the step labeled return.
+                if !function.is_function() {
+                    break 'completion vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAFunction, &[&function]);
+                }
+
+                // 5. Set thisArg to O (overriding the provided value).
+                this_argument = Value::from_object(object);
+            }
+
+            // FIXME: 11. Let esArgs be the result of converting args to an ECMAScript arguments list. If this throws an exception, set completion to the completion value representing the thrown exception and jump to the step labeled return.
+
+            // 12. Let callResult be Call(X, thisArg, esArgs).
+            // 13. If callResult is an abrupt completion, set completion to callResult and jump to the step labeled return.
+            // 14. Set completion to the result of converting callResult.[[Value]] to an IDL value of the same type as the operation’s return type.
+            // FIXME: This does no conversion.
+            call(vm, function, this_argument, arguments)
+        };
+
+        // 15. Return: at this point completion will be set to an ECMAScript completion value.
+        //     1. Clean up after running a callback with stored settings.
+        //     2. Clean up after running script with relevant settings.
+        self.clean_up_after_running(relevant_settings);
+
+        //     3. If completion is a normal completion, return completion.
+        //     4. If completion is an abrupt completion and the operation has a return type that is not a promise type, return completion.
+        // NB: No operation of a callback interface that the bindings implement returns a promise, so the steps that
+        //     follow, which convert the abrupt completion to a rejected promise, are never reached.
+        completion
+    }
 }
+
+/// The settings object of the realm of a callback that is running.
+struct RelevantSettings(*mut c_void);
 
 impl CallbackFunction {
     pub(crate) fn as_ptr(&self) -> *mut c_void {
-        self.0.0.as_ptr()
+        self.0.as_ptr()
     }
 
     /// # Safety
@@ -144,43 +364,26 @@ impl CallbackFunction {
     }
 
     /// Invokes the callback function with the this value and the arguments, https://webidl.spec.whatwg.org/#invoke-a-callback-function
-    pub(crate) fn invoke(&self, this_value: Option<Value>, arguments: &[Value]) -> ThrowCompletionOr<Value> {
-        // SAFETY: The slot keeps the callback alive, and the values are live for the call.
-        unsafe {
-            web_bindings_invoke_callback_function(
-                self.0.0.as_ptr(),
-                this_value.is_some(),
-                this_value.unwrap_or(Value::UNDEFINED).to_raw(),
-                ak::Span::new(arguments),
-            )
-        }
-        .into_completion()
+    pub(crate) fn invoke(&self, vm: &Vm, this_value: Option<Value>, arguments: &[Value]) -> ThrowCompletionOr<Value> {
+        // NB: The exceptionBehavior argument must be supplied if, and only if, callable’s return type is not a promise
+        //     type. Until call sites are updated to respect this, specifications which fail to provide a value here when
+        //     it would be mandatory should be understood as supplying "rethrow".
+        self.0
+            .invoke_with_exception_behavior(vm, this_value, arguments, ExceptionBehavior::Rethrow)
     }
 
     /// Invokes the callback function with the arguments and "report", https://webidl.spec.whatwg.org/#invoke-a-callback-function
-    pub(crate) fn invoke_and_report(&self, arguments: &[Value]) {
-        // SAFETY: The slot keeps the callback alive, and the values are live for the call.
-        unsafe {
-            web_bindings_invoke_callback_function_and_report(
-                self.0.0.as_ptr(),
-                false,
-                Value::UNDEFINED.to_raw(),
-                ak::Span::new(arguments),
-            );
-        }
+    pub(crate) fn invoke_and_report(&self, vm: &Vm, arguments: &[Value]) {
+        let _ = self
+            .0
+            .invoke_with_exception_behavior(vm, None, arguments, ExceptionBehavior::Report);
     }
 
     /// Invokes the callback function with the this value, the arguments and "report", https://webidl.spec.whatwg.org/#invoke-a-callback-function
-    pub(crate) fn invoke_with_this_and_report(&self, this_value: Value, arguments: &[Value]) {
-        // SAFETY: The slot keeps the callback alive, and the values are live for the call.
-        unsafe {
-            web_bindings_invoke_callback_function_and_report(
-                self.0.0.as_ptr(),
-                true,
-                this_value.to_raw(),
-                ak::Span::new(arguments),
-            );
-        }
+    pub(crate) fn invoke_with_this_and_report(&self, vm: &Vm, this_value: Value, arguments: &[Value]) {
+        let _ = self
+            .0
+            .invoke_with_exception_behavior(vm, Some(this_value), arguments, ExceptionBehavior::Report);
     }
 
     /// The realm of the callback context, https://webidl.spec.whatwg.org/#dfn-callback-context
@@ -188,7 +391,7 @@ impl CallbackFunction {
         // SAFETY: The slot keeps the callback alive, and LibWeb returns the live realm of its callback context.
         unsafe {
             Gc::from_non_null(
-                NonNull::new(web_bindings_callback_context_realm(self.0.0.as_ptr()).cast())
+                NonNull::new(web_bindings_callback_context_realm(self.as_ptr()).cast())
                     .expect("a callback context has a realm"),
             )
         }
@@ -200,10 +403,7 @@ impl CallbackFunction {
 
     /// The callback function object, https://webidl.spec.whatwg.org/#dfn-callback-function
     pub(crate) fn callback_object(&self) -> Gc<Object> {
-        // SAFETY: The slot keeps the callback alive, and LibWeb returns its live callback function object.
-        let callback = unsafe { web_bindings_callback_function_callback(self.0.0.as_ptr()) };
-        // SAFETY: The callback function object is live.
-        unsafe { Gc::from_non_null(NonNull::new(callback.cast()).expect("a callback has a function object")) }
+        self.0.callback_object()
     }
 }
 
@@ -236,48 +436,29 @@ impl CallbackInterface {
 
     /// The WebIDL::CallbackType, which this keeps alive.
     pub(crate) fn as_ptr(&self) -> *mut c_void {
-        self.0.0.as_ptr()
+        self.0.as_ptr()
     }
 
-    /// Calls the user object's operation `operation_name`, an ASCII string, with the arguments,
+    /// Calls the user object's operation `operation_name` with the arguments,
     /// https://webidl.spec.whatwg.org/#call-a-user-objects-operation
     pub(crate) fn call_user_object_operation(
         &self,
+        vm: &Vm,
         operation_name: &str,
         arguments: &[Value],
     ) -> ThrowCompletionOr<Value> {
-        // SAFETY: The slot keeps the callback alive, and the name and the values are live for the call.
-        unsafe {
-            web_bindings_call_user_object_operation(
-                self.0.0.as_ptr(),
-                operation_name.as_ptr(),
-                operation_name.len(),
-                ak::Span::new(arguments),
-            )
-        }
-        .into_completion()
+        self.0
+            .call_user_object_operation(vm, operation_name, None, arguments, true)
     }
 
     /// The object of the callback interface value.
     pub(crate) fn callback_object(&self) -> Gc<Object> {
-        // SAFETY: The slot keeps the callback alive, and LibWeb returns its live object.
-        unsafe {
-            Gc::from_non_null(
-                NonNull::new(web_bindings_callback_function_callback(self.0.0.as_ptr()).cast())
-                    .expect("a callback has an object"),
-            )
-        }
+        self.0.callback_object()
     }
 
     /// https://webidl.spec.whatwg.org/#dfn-associated-realm
     pub(crate) fn associated_realm(&self) -> Gc<Realm> {
-        // SAFETY: The slot keeps the callback alive, and LibWeb returns its live associated realm.
-        unsafe {
-            Gc::from_non_null(
-                NonNull::new(web_bindings_callback_associated_realm(self.0.0.as_ptr()).cast())
-                    .expect("a callback has an associated realm"),
-            )
-        }
+        self.0.associated_realm()
     }
 }
 
@@ -314,7 +495,7 @@ impl CallbackInterfaceObject {
 
 impl PromiseCallbackFunction {
     pub(crate) fn as_ptr(&self) -> *mut c_void {
-        self.0.0.as_ptr()
+        self.0.as_ptr()
     }
 
     /// The callback function value of a JS value, https://webidl.spec.whatwg.org/#js-callback-function
@@ -324,16 +505,21 @@ impl PromiseCallbackFunction {
 
     /// Invokes the callback function with the this value and the arguments, https://webidl.spec.whatwg.org/#invoke-a-callback-function:
     /// the promise that it returns, or one rejected with what it throws.
-    pub(crate) fn invoke(&self, this_value: Option<Value>, arguments: &[Value]) -> WebIdlPromise {
-        // SAFETY: The slot keeps the callback alive, and the values are live for the call.
-        //         LibWeb returns a live promise.
-        unsafe {
-            promise_from_abi(web_bindings_invoke_promise_callback_function(
-                self.0.0.as_ptr(),
-                this_value.is_some(),
-                this_value.unwrap_or(Value::UNDEFINED).to_raw(),
-                ak::Span::new(arguments),
-            ))
+    pub(crate) fn invoke(&self, vm: &Vm, this_value: Option<Value>, arguments: &[Value]) -> WebIdlPromise {
+        let (relevant_realm, completion) = self.0.invoke(vm, this_value, arguments);
+
+        match completion {
+            //     3. If completion is an IDL value, return completion.
+            // NB: The value is converted to the promise that the caller receives.
+            Ok(value) => create_resolved_promise(vm, relevant_realm, value),
+
+            //     4. Assert: completion is an abrupt completion.
+            // NB: The steps for the exception behavior do not apply to a callback function whose return type is a
+            //     promise type.
+            //     7. Assert: callable’s return type is a promise type.
+            //     8. Let rejectedPromise be ! Call(%Promise.reject%, %Promise%, «completion.[[Value]]»).
+            //     9. Return the result of converting rejectedPromise to the callback function’s return type.
+            Err(error) => create_rejected_promise(vm, relevant_realm, error.value()),
         }
     }
 }

@@ -501,7 +501,7 @@ impl IntersectionObserver {
         // same thing we do elsewhere and there is a WPT test that relies on this.
         let wrapped_observer = Value::from_object(wrap(cx, this));
         this.callback
-            .invoke_with_this_and_report(wrapped_observer, &[wrapped_queue, wrapped_observer]);
+            .invoke_with_this_and_report(vm, wrapped_observer, &[wrapped_queue, wrapped_observer]);
     }
 }
 

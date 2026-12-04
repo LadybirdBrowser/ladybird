@@ -45,7 +45,7 @@ mod evaluation {
         let arguments = [Value::from_string(PrimitiveString::create(vm, prefix))];
         // https://webidl.spec.whatwg.org/#call-a-user-objects-operation
         // What the resolver throws is reported and not thrown on to the caller, who is told the prefix is unknown.
-        let result = match resolver.call_user_object_operation("lookupNamespaceURI", &arguments) {
+        let result = match resolver.call_user_object_operation(vm, "lookupNamespaceURI", &arguments) {
             Ok(result) => result,
             Err(throw) => {
                 report_an_exception_to_global_object(realm, throw.value());

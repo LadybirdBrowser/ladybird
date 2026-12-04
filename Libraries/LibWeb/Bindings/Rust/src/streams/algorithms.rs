@@ -8,7 +8,7 @@
 //! or a specification that sets a stream up, defines one, holding what its steps refer to. The steps of a variant are
 //! next to the abstract operation that defines them.
 
-use libjs_rust::api::{EmbedderCell, Gc, IteratorRecord, ThrowCompletionOr, Trace, Value};
+use libjs_rust::api::{EmbedderCell, Gc, IteratorRecord, ThrowCompletionOr, Trace, Value, Vm};
 
 use crate::bindings::callback::{CallbackFunction, PromiseCallbackFunction};
 use crate::bindings::conversions::to_unrestricted_double;
@@ -60,14 +60,14 @@ pub(crate) enum StartAlgorithm {
 }
 
 impl StartAlgorithm {
-    pub(crate) fn run(self) -> WebIdlResult<Value> {
+    pub(crate) fn run(self, vm: &Vm) -> WebIdlResult<Value> {
         match self {
             Self::ReturnsUndefined => Ok(Value::UNDEFINED),
             Self::Callback {
                 start,
                 this_value,
                 controller,
-            } => Ok(start.invoke(Some(this_value), &[controller])?),
+            } => Ok(start.invoke(vm, Some(this_value), &[controller])?),
             Self::ReturnsPromise(promise) => Ok(Value::from_object(promise.promise())),
         }
     }
@@ -115,7 +115,7 @@ impl PullAlgorithm {
                 pull,
                 underlying_source,
                 controller,
-            } => pull.invoke(Some(*underlying_source), &[controller.to_js(cx)]),
+            } => pull.invoke(cx.vm(), Some(*underlying_source), &[controller.to_js(cx)]),
             Self::FromIterable {
                 stream,
                 iterator_record,
@@ -183,7 +183,7 @@ impl CancelAlgorithm {
     pub(crate) fn run(&self, cx: &CallContext, reason: Value) -> WebIdlPromise {
         match self {
             Self::ReturnsResolvedUndefined => resolved_with_undefined(cx),
-            Self::Callback { cancel, this_value } => cancel.invoke(Some(*this_value), &[reason]),
+            Self::Callback { cancel, this_value } => cancel.invoke(cx.vm(), Some(*this_value), &[reason]),
             Self::FromIterable { iterator_record } => {
                 readable_stream_from_iterable_cancel_algorithm(cx, *iterator_record, reason)
             }
@@ -232,7 +232,7 @@ impl SizeAlgorithm {
         match self {
             Self::ReturnsOne => Ok(Value::from_i32(1)),
             Self::Strategy(size) => {
-                let size = size.invoke(None, &[chunk])?;
+                let size = size.invoke(cx.vm(), None, &[chunk])?;
                 Ok(Value::from_f64(to_unrestricted_double(cx.vm(), size)?))
             }
         }
@@ -274,7 +274,7 @@ impl WriteAlgorithm {
                 controller,
             } => {
                 let controller = Value::from_object(wrap(cx, *controller));
-                write.invoke(Some(*underlying_sink), &[chunk, controller])
+                write.invoke(cx.vm(), Some(*underlying_sink), &[chunk, controller])
             }
             Self::TransformStream(stream) => transform_stream_default_sink_write_algorithm(cx, *stream, chunk),
             Self::CrossRealm(state) => CrossRealmWritableState::write_algorithm(*state, cx, chunk),
@@ -309,7 +309,7 @@ impl CloseAlgorithm {
     pub(crate) fn run(&self, cx: &CallContext) -> WebIdlPromise {
         match self {
             Self::ReturnsResolvedUndefined => resolved_with_undefined(cx),
-            Self::Callback { close, underlying_sink } => close.invoke(Some(*underlying_sink), &[]),
+            Self::Callback { close, underlying_sink } => close.invoke(cx.vm(), Some(*underlying_sink), &[]),
             Self::TransformStream(stream) => transform_stream_default_sink_close_algorithm(cx, *stream),
             Self::CrossRealm(port) => cross_realm_transform_close_algorithm(cx, *port),
             Self::FileSystemWritableFileStream(stream) => FileSystemWritableFileStream::close_algorithm(*stream, cx),
@@ -341,7 +341,7 @@ impl AbortAlgorithm {
     pub(crate) fn run(&self, cx: &CallContext, reason: Value) -> WebIdlPromise {
         match self {
             Self::ReturnsResolvedUndefined => resolved_with_undefined(cx),
-            Self::Callback { abort, underlying_sink } => abort.invoke(Some(*underlying_sink), &[reason]),
+            Self::Callback { abort, underlying_sink } => abort.invoke(cx.vm(), Some(*underlying_sink), &[reason]),
             Self::TransformStream(stream) => transform_stream_default_sink_abort_algorithm(cx, *stream, reason),
             Self::CrossRealm(port) => cross_realm_transform_abort_algorithm(cx, *port, reason),
             Self::FileSystemWritableFileStream(stream) => FileSystemWritableFileStream::abort_algorithm(*stream, cx),
@@ -379,7 +379,7 @@ impl TransformAlgorithm {
                 controller,
             } => {
                 let controller = Value::from_object(wrap(cx, *controller));
-                transform.invoke(Some(*transformer), &[chunk, controller])
+                transform.invoke(cx.vm(), Some(*transformer), &[chunk, controller])
             }
             Self::Enqueue(controller) => {
                 // 1. Let result be TransformStreamDefaultControllerEnqueue(controller, chunk).
@@ -431,7 +431,7 @@ impl FlushAlgorithm {
                 controller,
             } => {
                 let controller = Value::from_object(wrap(cx, *controller));
-                flush.invoke(Some(*transformer), &[controller])
+                flush.invoke(cx.vm(), Some(*transformer), &[controller])
             }
             Self::CppWrapper(flush_algorithm) => {
                 // 1. Let result be the result of running flushAlgorithm, if flushAlgorithm was given, or null

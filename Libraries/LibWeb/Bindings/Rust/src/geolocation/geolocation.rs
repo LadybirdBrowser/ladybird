@@ -175,13 +175,13 @@ fn timeout_milliseconds(timeout: u32) -> u64 {
 fn invoke_position_callback(vm: &Vm, callback: &CallbackFunction, position: Ref<GeolocationPosition>) {
     let callback_realm = callback.callback_realm();
     let position = wrap(&CallContext::new(vm, callback_realm), position);
-    callback.invoke_and_report(&[Value::from_object(position)]);
+    callback.invoke_and_report(vm, &[Value::from_object(position)]);
 }
 
 fn invoke_position_error_callback(vm: &Vm, callback: &CallbackFunction, error: Ref<GeolocationPositionError>) {
     let callback_realm = callback.callback_realm();
     let error = wrap(&CallContext::new(vm, callback_realm), error);
-    callback.invoke_and_report(&[Value::from_object(error)]);
+    callback.invoke_and_report(vm, &[Value::from_object(error)]);
 }
 
 impl Geolocation {

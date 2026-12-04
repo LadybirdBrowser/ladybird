@@ -169,7 +169,7 @@ inline JS::Completion clean_up_on_return(HTML::EnvironmentSettingsObject& stored
 //         Window, e.g., which lets the old page's code re-arm itself there and keep the whole old page alive. So refuse
 //         to call into a realm whose global object is a Window whose associated Document isn't fully active.
 //         See https://github.com/whatwg/webidl/issues/993.
-static bool is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject& relevant_settings)
+bool is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject& relevant_settings)
 {
     // Only a Window's settings object has a responsible document: the Window's associated Document.
     auto document = relevant_settings.responsible_document();

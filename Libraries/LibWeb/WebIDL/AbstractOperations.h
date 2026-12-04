@@ -34,6 +34,7 @@ enum class RefuseCallbackFromInactiveWindow {
     Yes,
     No,
 };
+bool is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject&);
 JS::Completion call_user_object_operation(CallbackType& callback, Utf16FlyString const& operation_name, Optional<JS::Value> this_argument, ReadonlySpan<JS::Value> args, RefuseCallbackFromInactiveWindow = RefuseCallbackFromInactiveWindow::Yes);
 
 WEB_API JS::ThrowCompletionOr<Utf16String> to_utf16_string(JS::VM&, JS::Value);

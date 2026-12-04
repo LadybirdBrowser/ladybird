@@ -65,7 +65,7 @@ pub(super) fn traverse_with_filter(
             // NB: The node is wrapped in the associated realm of the filter.
             let wrapped_node = wrap_node_in_realm(filter.associated_realm(), node);
             let result = filter
-                .call_user_object_operation("acceptNode", &[Value::from_object(wrapped_node)])
+                .call_user_object_operation(vm, "acceptNode", &[Value::from_object(wrapped_node)])
                 .and_then(|result| result.to_i32(vm));
             match result {
                 // NB: The result is one of the NodeFilter constants, which C++ took as a u8.
