@@ -370,7 +370,7 @@ void SharedResourceRequest::handle_successful_fetch(URL::URL const& url_string, 
             Vector<BitmapDecodedImageData::Frame> frames;
             for (auto& frame : result.frames) {
                 frames.append(BitmapDecodedImageData::Frame {
-                    .frame = TRY(Gfx::DecodedImageFrame::create(*frame.bitmap, result.color_space)),
+                    .frame = TRY(Gfx::DecodedImageFrame::create(*frame.bitmap, result.color_space, move(result.gain_map))),
                     .duration = static_cast<int>(frame.duration),
                 });
             }

@@ -78,10 +78,10 @@ ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(ReadonlyByte
     auto bitmaps = response.take_bitmaps().bitmaps;
     if (bitmaps.size() != 1 || !bitmaps[0])
         return Error::from_string_literal("Image decoding failed");
-    return DecodedFirstFrame { bitmaps[0].release_nonnull(), response.take_color_profile() };
+    return DecodedFirstFrame { bitmaps[0].release_nonnull(), response.take_color_profile(), response.take_gain_map() };
 }
 
-void Client::did_decode_image(i64 request_id, bool is_animated, u32 loop_count, Gfx::BitmapSequence bitmap_sequence, Vector<u32> durations, Gfx::FloatPoint scale, Gfx::ColorSpace color_space, i64 session_id)
+void Client::did_decode_image(i64 request_id, bool is_animated, u32 loop_count, Gfx::BitmapSequence bitmap_sequence, Vector<u32> durations, Gfx::FloatPoint scale, Gfx::ColorSpace color_space, i64 session_id, Optional<Gfx::GainMap> gain_map)
 {
     verify_event_loop();
     auto bitmaps = move(bitmap_sequence.bitmaps);
@@ -122,6 +122,8 @@ void Client::did_decode_image(i64 request_id, bool is_animated, u32 loop_count, 
     image.scale = scale;
     image.frames.ensure_capacity(bitmaps.size());
     image.color_space = move(color_space);
+    if (!is_animated && session_id == 0 && bitmaps.size() == 1)
+        image.gain_map = move(gain_map);
 
     if (session_id != 0) {
         // Streaming animated decode: durations contains ALL frame durations,
