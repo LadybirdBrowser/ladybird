@@ -1,7 +1,7 @@
 // https://dom.spec.whatwg.org/#text
 [Exposed=Window]
 interface Text : CharacterData {
-    constructor(optional DOMString data = "");
+    [ImplementedIn=Rust] constructor(optional DOMString data = "");
 
     [ImplementedIn=Rust, NewObject] Text splitText(unsigned long offset);
     [ImplementedIn=Rust] readonly attribute DOMString wholeText;

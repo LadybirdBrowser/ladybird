@@ -12,8 +12,19 @@ use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::SplitTextError;
 
 pub(crate) use super::document_or_shadow_root::assigned_slot;
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::{DomNode, current_global_object_associated_document, dom_exception};
 use crate::bindings::{CallContext, WebIdlResult};
+
+/// https://dom.spec.whatwg.org/#dom-text-text
+pub(crate) fn construct(cx: &mut CallContext, data: Utf16String) -> WebIdlResult<DomNode> {
+    // The new Text(data) constructor steps are to set this's data to data and this's node document to current
+    // global object's associated Document.
+    let document = current_global_object_associated_document(cx);
+    // SAFETY: The document is live, and the bindings run on the main thread.
+    let node = unsafe { dom_bindings::create_text_node(document.cell(), data) };
+    // SAFETY: The new node is live, and is held on the stack from here on.
+    Ok(unsafe { DomNode::from_cell(node) })
+}
 
 /// https://dom.spec.whatwg.org/#dom-text-splittext
 #[inline(always)]

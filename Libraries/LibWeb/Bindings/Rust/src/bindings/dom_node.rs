@@ -24,9 +24,11 @@ use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::qualified_name;
 
 use crate::bindings::conversions::{CppInterface, ToJs};
-use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
+use crate::bindings::interface::{ConstructedCppObject, SecurityCheckType, perform_a_security_check};
 use crate::bindings::realm_data::wrapper_world_of;
-use crate::bindings::services::{web_bindings_throw_hook_exception, web_bindings_wrap_wrappable};
+use crate::bindings::services::{
+    web_bindings_throw_hook_exception, web_bindings_wrap_wrappable, web_css_realm_document,
+};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 /// A node that a binding runs on, receives or returns, as the start of its cell.
@@ -220,6 +222,23 @@ unsafe fn wrap_wrappable_in_cpp(cx: &CallContext, wrappable: NonNull<c_void>) ->
     let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns the wrapper of the wrappable");
     // SAFETY: LibWeb returns a live wrapper.
     unsafe { Gc::from_non_null(wrapper) }
+}
+
+/// The current global object's associated Document, in which the constructors of the node interfaces create their
+/// nodes.
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-document-window
+pub(crate) fn current_global_object_associated_document(cx: &CallContext) -> DomNode {
+    // SAFETY: The realm is live, and its global object is a Window, as the node interfaces are exposed only to Window.
+    let document = unsafe { web_css_realm_document(cx.realm().as_ptr().cast()) };
+    // SAFETY: LibWeb returns the live associated Document of the Window.
+    unsafe { DomNode::from_ptr(document) }.expect("a Window has an associated Document")
+}
+
+impl ConstructedCppObject for DomNode {
+    #[inline(always)]
+    fn wrappable(&self) -> NonNull<c_void> {
+        self.0.cast()
+    }
 }
 
 /// https://webidl.spec.whatwg.org/#js-interface

@@ -22,7 +22,6 @@ class WEB_API DocumentFragment
 
 public:
     [[nodiscard]] static GC::Ref<DocumentFragment> create(Document&);
-    [[nodiscard]] static GC::Ref<DocumentFragment> create_for_constructor(JS::Object&);
 
     virtual Utf16FlyString node_name() const override { return "#document-fragment"_utf16_fly_string; }
 

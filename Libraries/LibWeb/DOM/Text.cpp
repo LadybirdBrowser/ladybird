@@ -8,10 +8,9 @@
 #include <LibGC/Heap.h>
 #include <LibUnicode/CharacterTypes.h>
 #include <LibUnicode/Segmenter.h>
+#include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/SpellingMarkers.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/TextNode.h>
 
 namespace Web::DOM {
@@ -69,11 +68,6 @@ Text::Text(VtableProbe probe)
 GC::Ref<Text> Text::create(Document& document, Utf16String data)
 {
     return static_cast<Text&>(*RustFFI::rust_dom_create_text(&document, move(data).into_raw()));
-}
-
-GC::Ref<Text> Text::create_for_constructor(JS::Object& relevant_global_object, Utf16String data)
-{
-    return create(HTML::relevant_window(relevant_global_object).associated_document(), move(data));
 }
 
 // Spelling markers belong to the document whose spellchecker flagged the text, so they stay behind when the text moves

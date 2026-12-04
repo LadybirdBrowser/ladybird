@@ -18,6 +18,7 @@ from Generators.libweb_bindings.rust_types import cpp_constructors
 from Generators.libweb_bindings.rust_types import cpp_interface
 from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
+from Generators.libweb_bindings.rust_types import is_constructor_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_named_union
@@ -163,7 +164,12 @@ class DefinitionUsage:
                     self._name_members_for_rust(rust_members_of_cpp_interface)
                 for constructor in constructors:
                     for parameter in constructor.parameters:
-                        self._name_for_rust(parameter.type, from_js=True, to_js=False, for_cpp_steps=True)
+                        self._name_for_rust(
+                            parameter.type,
+                            from_js=True,
+                            to_js=False,
+                            for_cpp_steps=not is_constructor_implemented_in_rust(constructor),
+                        )
                 continue
             if interface is None or not is_implemented_in_rust(interface):
                 continue

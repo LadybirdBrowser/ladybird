@@ -92,6 +92,7 @@ from Generators.libweb_bindings.rust_types import has_rust_bindings_module
 from Generators.libweb_bindings.rust_types import holds_cells
 from Generators.libweb_bindings.rust_types import holds_dom_node_handles
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
+from Generators.libweb_bindings.rust_types import is_constructor_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_cpp_getter
 from Generators.libweb_bindings.rust_types import is_dom_node_handle_union
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
@@ -1314,7 +1315,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         window_proxy_from_object, window_proxy_to_js,
     };
     use crate::bindings::interface::{
-        Inherits, Interface, Ref, Wrapped, cell_class, construct_arguments, construct_wrapper, create_dictionary_object,
+        Inherits, Interface, Ref, Wrapped, cell_class, construct_arguments, construct_cpp_wrapper, construct_wrapper, create_dictionary_object,
         define_attribute, define_cached_attribute, define_constants, define_direct_getter_attribute,
         define_indexed_properties_iterator, define_unforgeable_operation,
         define_interface_object_properties, define_operation, define_to_string_tag, define_unimplemented_property,
@@ -2998,31 +2999,50 @@ def write_rust_cpp_constructors(out: TextIO, context: GenerationContext, interfa
         raise without_rust_bindings(interface, "its overloaded constructor")
     constructor = constructors[0]
     what = constructor_description(interface)
+    interface_name = cpp_interface_name_constant(interface)
     out.write(
         f"""
     /// The constructor steps of the interface, which internally create a new object implementing the interface,
     /// https://webidl.spec.whatwg.org/#internally-create-a-new-object-implementing-the-interface
     fn construct(vm: &Vm, new_target: Gc<Object>) -> ThrowCompletionOr<Value> {{
         let realm = vm.current_realm().expect("a construction runs in a realm");
-        let prototype = prototype_from_new_target(vm, new_target, {cpp_interface_name_constant(interface)})?;
+        let prototype = prototype_from_new_target(vm, new_target, {interface_name})?;
 """
     )
-    with cpp_steps_types():
+    if is_constructor_implemented_in_rust(constructor):
+        # NB: The Rust steps create the C++ object, and the bindings create its wrapper with the prototype, as the C++
+        #     bindings of a constructor do.
         write_argument_count_check(out, interface.name, parameter_list_length(constructor.parameters))
         write_parameter_conversions(out, what, constructor.parameters, context)
-        call = rust_cpp_steps_call(
-            interface,
-            context,
-            key_of_member("constructor", constructor),
-            rust_parameter_values(constructor),
-            what,
+        arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in constructor.parameters)
+        out.write(
+            f"""        let mut cx = CallContext::new(vm, realm);
+        let object = {rust_module_path(interface.path)}::construct(&mut cx{arguments})
+            .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
+        Ok(Value::from_object(construct_cpp_wrapper(realm, prototype, object, {interface_name})))
+    }}
+"""
         )
-    out.write(
-        f"""        let cx = CallContext::new(vm, realm);
+    else:
+        with cpp_steps_types():
+            write_argument_count_check(out, interface.name, parameter_list_length(constructor.parameters))
+            write_parameter_conversions(out, what, constructor.parameters, context)
+            call = rust_cpp_steps_call(
+                interface,
+                context,
+                key_of_member("constructor", constructor),
+                rust_parameter_values(constructor),
+                what,
+            )
+        out.write(
+            f"""        let cx = CallContext::new(vm, realm);
         let result = {call};
         result.map_err(|exception| exception.throw_in_current_realm(cx.vm()))
     }}
-
+"""
+        )
+    out.write(
+        f"""
     /// {interface.constructor_class}::construct() of LibWeb's C++ bindings.
     ///
     /// # Safety
@@ -3289,14 +3309,18 @@ def write_rust_members_of_cpp_interface_with_handles(
     rust_members_of_interface = rust_implemented_members(interface)
     if rust_members_of_interface is None:
         # NB: Only the constructor of the interface has Rust bindings.
+        steps_are_rust = all(
+            is_constructor_implemented_in_rust(constructor) for constructor in cpp_constructors(interface)
+        )
         out.write(
             f"""
-/// The bindings of the constructor of {interface.name}, whose steps are C++.
+/// The bindings of the constructor of {interface.name}, whose steps are {"Rust" if steps_are_rust else "C++"}.
 pub(crate) mod {rust_module_name(interface)} {{
 {RUST_BINDINGS_IMPORTS}
 """
         )
-        write_rust_cpp_steps_export_declaration(out, interface, None)
+        if cpp_steps_members(interface):
+            write_rust_cpp_steps_export_declaration(out, interface, None)
         write_rust_cpp_constructors(out, context, interface)
         out.write("}\n")
         return

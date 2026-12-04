@@ -206,6 +206,8 @@ bool web_bindings_object_is_window_proxy(JSObject* object);
 JSObject* web_bindings_window_proxy_object_in_realm(JSObject* object, void* realm);
 JSObject* web_bindings_create_dom_exception(void* realm, ReadonlyBytes name, FlatPtr message);
 void* web_bindings_wrap_wrappable(void* realm, void* cell);
+JSObject* web_bindings_wrap_constructed_object(void* realm, void* cell, JSObject* prototype, u16 interface_name);
+JSObject* web_bindings_ensure_web_prototype(void* realm, u16 interface_name);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_global_object_of_node_document(void* node);
@@ -241,6 +243,24 @@ void* web_bindings_wrap_wrappable(void* realm, void* cell)
     auto& js_realm = *static_cast<JS::Realm*>(realm);
     auto& wrappable = *static_cast<GCAllocatedWrappable*>(static_cast<GC::Cell*>(cell));
     auto wrapper = wrap(host_defined_wrapper_world(js_realm), js_realm, GC::Ref<Wrappable> { wrappable });
+    return JS::HostABI::object_to_abi(wrapper.ptr());
+}
+
+JSObject* web_bindings_wrap_constructed_object(void* realm, void* cell, JSObject* prototype, u16 interface_name)
+{
+    auto& js_realm = *static_cast<JS::Realm*>(realm);
+    auto& wrappable = *static_cast<GCAllocatedWrappable*>(static_cast<GC::Cell*>(cell));
+    auto wrapper = wrap(host_defined_wrapper_world(js_realm), js_realm, GC::Ref<Wrappable> { wrappable });
+    auto& prototype_object = *JS::HostABI::object_from_abi(prototype);
+
+    // 9. Set instance.[[Prototype]] to prototype.
+    MUST(wrapper->internal_set_prototype_of(&prototype_object));
+
+    // NB: A wrapper whose prototype is not the interface prototype object of its realm carries identity that must stay
+    //     stable for the lifetime of the object, as set_prototype_from_new_target() keeps it.
+    auto* interface_prototype = JS::HostABI::object_from_abi(web_bindings_ensure_web_prototype(&wrapper->shape().realm(), interface_name));
+    if (&prototype_object != interface_prototype)
+        preserve_wrapper(wrappable, *wrapper);
     return JS::HostABI::object_to_abi(wrapper.ptr());
 }
 

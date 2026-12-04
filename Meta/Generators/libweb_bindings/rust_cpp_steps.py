@@ -65,6 +65,7 @@ from Generators.libweb_bindings.rust_types import global_scope_event_target_flag
 from Generators.libweb_bindings.rust_types import has_cpp_steps
 from Generators.libweb_bindings.rust_types import holds_dom_node_handles
 from Generators.libweb_bindings.rust_types import inheriting_interfaces
+from Generators.libweb_bindings.rust_types import is_constructor_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
 from Generators.libweb_bindings.rust_types import is_window_proxy
 from Generators.libweb_bindings.rust_types import named_special_operations
@@ -207,7 +208,8 @@ def cpp_steps_members(interface: Interface) -> List[CppStepsMember]:
                 )
             members.append(CppStepsMember("static operation", operation))
     for constructor in cpp_constructors(interface):
-        members.append(CppStepsMember("constructor", constructor))
+        if not is_constructor_implemented_in_rust(constructor):
+            members.append(CppStepsMember("constructor", constructor))
     return members
 
 

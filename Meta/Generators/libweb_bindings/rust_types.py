@@ -244,6 +244,12 @@ def cpp_constructors(interface: Optional[Interface]) -> List:
     ]
 
 
+def is_constructor_implemented_in_rust(constructor) -> bool:
+    """Whether the constructor of an interface implemented in C++ is [ImplementedIn=Rust]: its steps are Rust code that
+    creates the C++ object, whose wrapper the Rust bindings then create, see write_rust_cpp_constructors()."""
+    return constructor.extended_attributes.get("ImplementedIn") == "Rust"
+
+
 def has_rust_bindings_module(interface: Optional[Interface]) -> bool:
     """Whether the Rust bindings have a module for an interface implemented in C++: for its [ImplementedIn=Rust] and
     [RustBindings] members, or its constructor, see cpp_constructors()."""

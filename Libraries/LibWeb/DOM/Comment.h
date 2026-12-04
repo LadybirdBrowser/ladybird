@@ -18,7 +18,6 @@ class Comment final : public CharacterData {
 
 public:
     [[nodiscard]] static GC::Ref<Comment> create(Document&, Utf16String data);
-    [[nodiscard]] static GC::Ref<Comment> create_for_constructor(JS::Object&, Utf16String data);
 
     virtual Utf16FlyString node_name() const override { return "#comment"_utf16_fly_string; }
 

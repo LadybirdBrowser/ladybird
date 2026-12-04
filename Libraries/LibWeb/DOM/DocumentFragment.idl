@@ -1,7 +1,7 @@
 // https://dom.spec.whatwg.org/#documentfragment
 [Exposed=Window]
 interface DocumentFragment : Node {
-    constructor();
+    [ImplementedIn=Rust] constructor();
 };
 
 DocumentFragment includes ParentNode;

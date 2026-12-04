@@ -36,7 +36,7 @@ use crate::bindings::services::{
     web_bindings_perform_a_security_check, web_bindings_realm_exposes_experimental_member,
     web_bindings_realm_is_secure_context, web_bindings_realm_is_window, web_bindings_report_an_exception,
     web_bindings_report_an_exception_to_global_object, web_bindings_rust_wrapper_for, web_bindings_set_rust_wrapper,
-    web_bindings_with_temporary_execution_context,
+    web_bindings_with_temporary_execution_context, web_bindings_wrap_constructed_object,
 };
 
 /// What an implementation can tell the bindings about its objects, as a C++ implementation object does by overriding
@@ -459,6 +459,35 @@ pub(crate) fn construct_wrapper<T: Interface>(
         register_wrapper_outside_main_world(realm, object, wrapper);
     }
     wrapper
+}
+
+/// A new object of an interface implemented in C++ that the constructor steps of the interface create in Rust.
+pub(crate) trait ConstructedCppObject {
+    /// The start of the cell of the object, a Bindings::GCAllocatedWrappable.
+    fn wrappable(&self) -> NonNull<c_void>;
+}
+
+/// The wrapper that a construction creates for the new object of an interface implemented in C++, which the
+/// Web::Bindings::InterfaceName `interface_name` names, with the prototype that the new target of the construction
+/// decides.
+pub(crate) fn construct_cpp_wrapper(
+    realm: Gc<Realm>,
+    prototype: Gc<Object>,
+    object: impl ConstructedCppObject,
+    interface_name: u16,
+) -> Gc<Object> {
+    // SAFETY: The realm, the object and the prototype are live, and the object implements the interface.
+    let wrapper = unsafe {
+        web_bindings_wrap_constructed_object(
+            realm.as_ptr().cast(),
+            object.wrappable().as_ptr(),
+            prototype.as_ptr().cast(),
+            interface_name,
+        )
+    };
+    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns the wrapper of the new object");
+    // SAFETY: LibWeb returns a live wrapper.
+    unsafe { Gc::from_non_null(wrapper) }
 }
 
 fn register_wrapper_outside_main_world<T: Interface>(realm: Gc<Realm>, object: Ref<T>, wrapper: Gc<HostObject>) {

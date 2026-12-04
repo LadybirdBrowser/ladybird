@@ -4,9 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Window.h>
 
 namespace Web::DOM {
 
@@ -42,11 +41,6 @@ void DocumentFragment::set_host(Web::DOM::Element* element)
 GC::Ref<DocumentFragment> DocumentFragment::create(Document& document)
 {
     return static_cast<DocumentFragment&>(*RustFFI::rust_dom_create_document_fragment(&document));
-}
-
-GC::Ref<DocumentFragment> DocumentFragment::create_for_constructor(JS::Object& relevant_global_object)
-{
-    return create(HTML::relevant_window(relevant_global_object).associated_document());
 }
 
 }
