@@ -107,7 +107,7 @@ impl DataTransferItem {
                 let data = Value::from_string(PrimitiveString::create(vm, data));
                 // AD-HOC: The spec gives no exception behavior, which WebIDL requires for this callback.
                 //         Report exceptions.
-                callback.invoke_and_report(&[data]);
+                callback.invoke_and_report(vm, &[data]);
             },
         );
         Ok(())

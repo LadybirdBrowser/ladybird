@@ -103,13 +103,10 @@ void web_bindings_remove_tasks(void* realm, ReadonlySpan<u64> task_ids);
 u64 web_bindings_currently_running_task(void* realm);
 void web_bindings_spin_until_promise_is_settled(JSObject* promise);
 void* web_bindings_create_callback_function(JSObject* callable, bool returns_promise);
-JSCompletion web_bindings_invoke_callback_function(void* callback, bool has_this_value, JSValue this_value, ReadonlySpan<JSValue> arguments);
-void web_bindings_invoke_callback_function_and_report(void* callback, bool has_this_value, JSValue this_value, ReadonlySpan<JSValue> arguments);
 JS::Realm* web_bindings_callback_context_realm(void* callback);
-JSObject* web_bindings_callback_function_callback(void* callback);
-JSCompletion web_bindings_call_user_object_operation(void* callback, u8 const* operation_name, size_t operation_name_length, ReadonlySpan<JSValue> arguments);
 JS::Realm* web_bindings_callback_associated_realm(void* callback);
-void* web_bindings_invoke_promise_callback_function(void* callback, bool has_this_value, JSValue this_value, ReadonlySpan<JSValue> arguments);
+HTML::EnvironmentSettingsObject* web_bindings_prepare_to_run_callback(void* realm, WebIDL::CallbackType* callback, bool refuse_from_inactive_window);
+void web_bindings_clean_up_after_running_callback(WebIDL::CallbackType* callback, HTML::EnvironmentSettingsObject* relevant_settings);
 HTML::CustomElementReactionsStack* web_bindings_push_element_queue();
 void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack*);
 bool web_bindings_realm_is_window(void* realm);
@@ -833,51 +830,9 @@ void* web_bindings_create_callback_function(JSObject* callable, bool returns_pro
     return GC::Heap::the().allocate<WebIDL::CallbackType>(object, HTML::incumbent_settings_object(), returns_promise ? WebIDL::OperationReturnsPromise::Yes : WebIDL::OperationReturnsPromise::No).ptr();
 }
 
-static GC::RootVector<JS::Value> callback_arguments(ReadonlySpan<JSValue> arguments)
-{
-    GC::RootVector<JS::Value> values;
-    values.ensure_capacity(arguments.size());
-    for (auto argument : arguments)
-        values.unchecked_append(JS::HostABI::value_from_abi(argument));
-    return values;
-}
-
-JSCompletion web_bindings_invoke_callback_function(void* callback, bool has_this_value, JSValue this_value, ReadonlySpan<JSValue> arguments)
-{
-    Optional<JS::Value> this_argument;
-    if (has_this_value)
-        this_argument = JS::HostABI::value_from_abi(this_value);
-    auto completion = WebIDL::invoke_callback(*static_cast<WebIDL::CallbackType*>(callback), this_argument, callback_arguments(arguments));
-    if (completion.is_error())
-        return JS::HostABI::throw_completion_to_abi(completion.value());
-    return JS::HostABI::normal_completion_to_abi(JS::HostABI::value_to_abi(completion.value()));
-}
-
-void web_bindings_invoke_callback_function_and_report(void* callback, bool has_this_value, JSValue this_value, ReadonlySpan<JSValue> arguments)
-{
-    Optional<JS::Value> this_argument;
-    if (has_this_value)
-        this_argument = JS::HostABI::value_from_abi(this_value);
-    (void)WebIDL::invoke_callback(*static_cast<WebIDL::CallbackType*>(callback), this_argument, WebIDL::ExceptionBehavior::Report, callback_arguments(arguments));
-}
-
 JS::Realm* web_bindings_callback_context_realm(void* callback)
 {
     return &static_cast<WebIDL::CallbackType*>(callback)->callback_context->realm();
-}
-
-JSObject* web_bindings_callback_function_callback(void* callback)
-{
-    return JS::HostABI::object_to_abi(static_cast<WebIDL::CallbackType*>(callback)->callback.ptr());
-}
-
-JSCompletion web_bindings_call_user_object_operation(void* callback, u8 const* operation_name, size_t operation_name_length, ReadonlySpan<JSValue> arguments)
-{
-    auto name = Utf16FlyString::from_ascii_without_validation(StringView { reinterpret_cast<char const*>(operation_name), operation_name_length });
-    auto completion = WebIDL::call_user_object_operation(*static_cast<WebIDL::CallbackType*>(callback), name, {}, callback_arguments(arguments));
-    if (completion.is_error())
-        return JS::HostABI::throw_completion_to_abi(completion.value());
-    return JS::HostABI::normal_completion_to_abi(JS::HostABI::value_to_abi(completion.value()));
 }
 
 JS::Realm* web_bindings_callback_associated_realm(void* callback)
@@ -885,12 +840,39 @@ JS::Realm* web_bindings_callback_associated_realm(void* callback)
     return &static_cast<WebIDL::CallbackType*>(callback)->associated_realm();
 }
 
-void* web_bindings_invoke_promise_callback_function(void* callback, bool has_this_value, JSValue this_value, ReadonlySpan<JSValue> arguments)
+// Steps 5 to 8 of https://webidl.spec.whatwg.org/#call-a-user-objects-operation, and steps 6 to 9 of
+// https://webidl.spec.whatwg.org/#invoke-a-callback-function, of which Rust/src/bindings/callback.rs runs the other
+// steps.
+HTML::EnvironmentSettingsObject* web_bindings_prepare_to_run_callback(void* realm, WebIDL::CallbackType* callback, bool refuse_from_inactive_window)
 {
-    Optional<JS::Value> this_argument;
-    if (has_this_value)
-        this_argument = JS::HostABI::value_from_abi(this_value);
-    return WebIDL::invoke_promise_callback(*static_cast<WebIDL::CallbackType*>(callback), this_argument, callback_arguments(arguments)).ptr();
+    // Let relevant settings be realm’s settings object.
+    auto& relevant_settings = HTML::principal_realm_settings_object(*static_cast<JS::Realm*>(realm));
+
+    // Let stored settings be value’s callback context.
+    auto& stored_settings = *callback->callback_context;
+
+    // AD-HOC: See WebIDL::is_settings_object_of_inactive_window().
+    if (refuse_from_inactive_window && WebIDL::is_settings_object_of_inactive_window(relevant_settings))
+        return nullptr;
+
+    // Prepare to run script with relevant settings.
+    HTML::prepare_to_run_script(relevant_settings);
+
+    // Prepare to run a callback with stored settings.
+    HTML::prepare_to_run_callback(stored_settings);
+
+    return &relevant_settings;
+}
+
+// The first two steps of the step labeled return of https://webidl.spec.whatwg.org/#call-a-user-objects-operation and
+// of https://webidl.spec.whatwg.org/#invoke-a-callback-function.
+void web_bindings_clean_up_after_running_callback(WebIDL::CallbackType* callback, HTML::EnvironmentSettingsObject* relevant_settings)
+{
+    // 1. Clean up after running a callback with stored settings.
+    HTML::clean_up_after_running_callback(*callback->callback_context);
+
+    // 2. Clean up after running script with relevant settings.
+    HTML::clean_up_after_running_script(*relevant_settings);
 }
 }
 

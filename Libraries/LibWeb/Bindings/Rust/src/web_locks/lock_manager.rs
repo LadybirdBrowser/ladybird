@@ -347,7 +347,7 @@ impl LockManager {
                         take_request(vm, request.id);
                         queue_web_locks_callback_task(vm, &request.callback, request, |vm, request| {
                             // 1. Let r be the result of invoking callback with null as the only argument.
-                            let r = request.callback.invoke(None, &[Value::NULL]);
+                            let r = request.callback.invoke(vm, None, &[Value::NULL]);
 
                             // 2. Resolve promise with r and abort these steps.
                             resolve_promise(vm, request.promise, Value::from_object(r.promise()));
@@ -447,7 +447,7 @@ impl LockManager {
                 // 2. Let r be the result of invoking callback with a new Lock object associated with lock as the only
                 //    argument.
                 let cx = CallContext::new(vm, lock.realm);
-                let r = callback.invoke(None, &[Value::from_object(wrap(&cx, Lock::create(vm, lock)))]);
+                let r = callback.invoke(vm, None, &[Value::from_object(wrap(&cx, Lock::create(vm, lock)))]);
 
                 // 3. Resolve waiting with r.
                 resolve_promise(vm, waiting, Value::from_object(r.promise()));

@@ -73,7 +73,7 @@ impl FileSystemFileEntry {
                 let new_file = File::create(blob.raw_bytes().to_vec(), file.name_string().clone(), &options);
                 let new_file = allocate(vm, |_| new_file);
                 let new_file = wrap(&CallContext::new(vm, success_callback.callback_realm()), new_file);
-                success_callback.invoke_and_report(&[Value::from_object(new_file)]);
+                success_callback.invoke_and_report(vm, &[Value::from_object(new_file)]);
             },
         );
         Ok(())
