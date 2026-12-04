@@ -4,12 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/ScopeGuard.h>
 #include <LibGfx/VulkanContext.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVAAPIVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 #include <LibMediaCodecs/VAAPI/VAAPIDisplay.h>
-#include <LibPlatformFeatures/ProcessFeatures.h>
 #include <libdrm/drm_fourcc.h>
 
 #include "HardwareDecodeTestHarness.h"
@@ -21,39 +19,15 @@ bool create_process_display()
     if (Media::VAAPIDisplay::the() != nullptr)
         return true;
 
-    // Each suite runs in its own process, so this sets up the process's features once, as VideoDecoderServer would
-    // with nothing blocked.
-    static auto initialized_process = [] {
-        PlatformFeatures::ProcessFeatures::initialize_for_current_process(MUST(PlatformFeatures::ProcessFeatures::from_string(PlatformFeatures::FeatureProcess::VideoDecoderServer,
-            "vaapi_video,vaapi_video.bundled_ffmpeg,vaapi_video.bundled_ffmpeg.vp9,vaapi_video.bundled_ffmpeg.av1,"
-            "vaapi_video.system_ffmpeg,vaapi_video.system_ffmpeg.h264,vaapi_video.system_ffmpeg.h265"sv)));
-        Media::FFmpeg::SystemFFmpeg::load();
-        return true;
-    }();
-    (void)initialized_process;
+    initialize_video_decoder_server_features(
+        "vaapi_video,vaapi_video.bundled_ffmpeg,vaapi_video.bundled_ffmpeg.vp9,vaapi_video.bundled_ffmpeg.av1,"
+        "vaapi_video.system_ffmpeg,vaapi_video.system_ffmpeg.h264,vaapi_video.system_ffmpeg.h265"sv);
+    Media::FFmpeg::SystemFFmpeg::load();
 
-    VkApplicationInfo application_info {};
-    application_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    application_info.apiVersion = VK_API_VERSION_1_1;
-    VkInstanceCreateInfo instance_info {};
-    instance_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
-    instance_info.pApplicationInfo = &application_info;
-    VkInstance instance = VK_NULL_HANDLE;
-    if (vkCreateInstance(&instance_info, nullptr, &instance) != VK_SUCCESS)
-        return false;
-    ScopeGuard destroy_instance = [&] { vkDestroyInstance(instance, nullptr); };
-
-    u32 count = 0;
-    vkEnumeratePhysicalDevices(instance, &count, nullptr);
-    Vector<VkPhysicalDevice> physical_devices;
-    physical_devices.resize(count);
-    vkEnumeratePhysicalDevices(instance, &count, physical_devices.data());
-    for (auto* physical_device : physical_devices) {
+    return create_on_first_capable_vulkan_device(VK_API_VERSION_1_1, [](VkPhysicalDevice physical_device) {
         auto render_node = Gfx::render_node_of(physical_device);
-        if (render_node.has_value() && !Media::VAAPIDisplay::create_for_process(*render_node).is_error())
-            return true;
-    }
-    return false;
+        return render_node.has_value() && !Media::VAAPIDisplay::create_for_process(render_node.value()).is_error();
+    });
 }
 
 Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_vaapi_decoder(Media::CodecID codec_id, ReadonlyBytes codec_initialization_data)
