@@ -1,0 +1,7 @@
+When the user cancels a download, Ladybird closes the download’s body
+stream from the WebContent process, so it has to enter a realm to
+resolve the stream’s promises. Blink, WebKit, and Gecko have no
+equivalent step: Chrome’s DownloadItemImpl::Cancel(), WebKit’s
+Download::cancel(), and Gecko’s nsExternalAppHandler::Cancel() each
+stop a download in the network layer, with no script-visible stream
+and no promise to resolve.
