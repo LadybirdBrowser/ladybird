@@ -105,8 +105,7 @@ void web_bindings_spin_until_promise_is_settled(JSObject* promise);
 void* web_bindings_create_callback_function(JSObject* callable, bool returns_promise);
 JS::Realm* web_bindings_callback_context_realm(void* callback);
 JS::Realm* web_bindings_callback_associated_realm(void* callback);
-HTML::EnvironmentSettingsObject* web_bindings_prepare_to_run_callback(void* realm, WebIDL::CallbackType* callback, bool refuse_from_inactive_window);
-void web_bindings_clean_up_after_running_callback(WebIDL::CallbackType* callback, HTML::EnvironmentSettingsObject* relevant_settings);
+bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject*);
 HTML::CustomElementReactionsStack* web_bindings_push_element_queue();
 void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack*);
 bool web_bindings_realm_is_window(void* realm);
@@ -840,39 +839,10 @@ JS::Realm* web_bindings_callback_associated_realm(void* callback)
     return &static_cast<WebIDL::CallbackType*>(callback)->associated_realm();
 }
 
-// Steps 5 to 8 of https://webidl.spec.whatwg.org/#call-a-user-objects-operation, and steps 6 to 9 of
-// https://webidl.spec.whatwg.org/#invoke-a-callback-function, of which Rust/src/bindings/callback.rs runs the other
-// steps.
-HTML::EnvironmentSettingsObject* web_bindings_prepare_to_run_callback(void* realm, WebIDL::CallbackType* callback, bool refuse_from_inactive_window)
+// AD-HOC: See WebIDL::is_settings_object_of_inactive_window().
+bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject* settings_object)
 {
-    // Let relevant settings be realm’s settings object.
-    auto& relevant_settings = HTML::principal_realm_settings_object(*static_cast<JS::Realm*>(realm));
-
-    // Let stored settings be value’s callback context.
-    auto& stored_settings = *callback->callback_context;
-
-    // AD-HOC: See WebIDL::is_settings_object_of_inactive_window().
-    if (refuse_from_inactive_window && WebIDL::is_settings_object_of_inactive_window(relevant_settings))
-        return nullptr;
-
-    // Prepare to run script with relevant settings.
-    HTML::prepare_to_run_script(relevant_settings);
-
-    // Prepare to run a callback with stored settings.
-    HTML::prepare_to_run_callback(stored_settings);
-
-    return &relevant_settings;
-}
-
-// The first two steps of the step labeled return of https://webidl.spec.whatwg.org/#call-a-user-objects-operation and
-// of https://webidl.spec.whatwg.org/#invoke-a-callback-function.
-void web_bindings_clean_up_after_running_callback(WebIDL::CallbackType* callback, HTML::EnvironmentSettingsObject* relevant_settings)
-{
-    // 1. Clean up after running a callback with stored settings.
-    HTML::clean_up_after_running_callback(*callback->callback_context);
-
-    // 2. Clean up after running script with relevant settings.
-    HTML::clean_up_after_running_script(*relevant_settings);
+    return WebIDL::is_settings_object_of_inactive_window(*settings_object);
 }
 }
 
