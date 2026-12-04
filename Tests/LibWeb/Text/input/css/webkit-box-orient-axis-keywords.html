@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<link rel="stylesheet" href="../../../Ref/input/wpt-import/fonts/ahem.css">
+<style>
+    .clamped {
+        width: 100px;
+        font: 20px/20px Ahem;
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+    }
+</style>
+<div class="clamped" id="vertical" style="-webkit-box-orient: vertical">x x x x x x x x</div>
+<div class="clamped" id="block-axis" style="-webkit-box-orient: block-axis">x x x x x x x x</div>
+<div class="clamped" id="inline-axis" style="-webkit-box-orient: inline-axis">x x x x x x x x</div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        await document.fonts.ready;
+        for (const id of ["vertical", "block-axis", "inline-axis"]) {
+            const element = document.getElementById(id);
+            println(`${id}: ${getComputedStyle(element).webkitBoxOrient}, height ${element.getBoundingClientRect().height}`);
+        }
+        println(`CSS.supports block-axis: ${CSS.supports("-webkit-box-orient", "block-axis")}, inline-axis: ${CSS.supports("-webkit-box-orient", "inline-axis")}`);
+        done();
+    });
+</script>
