@@ -484,7 +484,7 @@ void LocalNavigable::set_current_session_history_entry(RefPtr<SessionHistoryEntr
 void LocalNavigable::continue_navigation_at_population(NavigationPopulation population)
 {
     auto navigation_id = population.navigation_id.value();
-    if (!active_document() || !active_window()) {
+    if (!active_document() || !active_window() || !can_reuse_window_for_population(population)) {
         page().client().navigation_population_failed(population.navigable_id, navigation_id, ResponseBodyAdopted::No);
         return;
     }
@@ -1593,51 +1593,65 @@ bool LocalNavigable::is_familiar_with(Navigable& other)
     return false;
 }
 
-GC_DEFINE_ALLOCATOR(DocumentToCreate);
+GC_DEFINE_ALLOCATOR(PendingDocument);
 
-DocumentToCreate::DocumentToCreate(GC::Ref<NavigationParams> navigation_params, GC::Ref<LoadSteps> load_steps, GC::Ref<Fetch::Infrastructure::ResponseView> response_to_load)
+PendingDocument::PendingDocument(GC::Ref<NavigationParams> navigation_params, DocumentLoadingAlgorithm algorithm, Utf16FlyString content_type, GC::Ref<LoadSteps> load_steps, GC::Ref<Fetch::Infrastructure::ResponseView> response_to_load)
     : m_navigation_params(navigation_params)
+    , m_algorithm(algorithm)
+    , m_content_type(move(content_type))
     , m_load_steps(load_steps)
     , m_response_to_load(response_to_load)
 {
 }
 
-void DocumentToCreate::visit_edges(Cell::Visitor& visitor)
+void PendingDocument::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_navigation_params);
+    visitor.visit(m_document);
     visitor.visit(m_load_steps);
     visitor.visit(m_response_to_load);
 }
 
-URL::Origin DocumentToCreate::origin() const
+URL::Origin PendingDocument::origin() const
 {
     return m_navigation_params->initialization.origin;
 }
 
-CrossProcessId DocumentToCreate::id() const
+CrossProcessId PendingDocument::id() const
 {
     return m_navigation_params->initialization.document_id;
 }
 
-ReferrerPolicy::ReferrerPolicy DocumentToCreate::iframe_element_referrer_policy() const
-{
-    return m_navigation_params->iframe_element_referrer_policy;
-}
-
-EnvironmentId const& DocumentToCreate::environment_id() const
+EnvironmentId const& PendingDocument::environment_id() const
 {
     return m_navigation_params->initialization.environment_id;
 }
 
-bool DocumentToCreate::takes_over_window_of(DOM::Document const& document) const
+ReferrerPolicy::ReferrerPolicy PendingDocument::iframe_element_referrer_policy() const
+{
+    return m_navigation_params->iframe_element_referrer_policy;
+}
+
+bool PendingDocument::takes_over_window_of(DOM::Document const& document) const
 {
     return m_navigation_params->initialization.reused_window_document_id == document.id();
 }
 
-GC::Ref<DOM::Document> DocumentToCreate::create_document()
+void PendingDocument::initialize_document()
 {
-    auto document = m_load_steps->function()(*m_navigation_params);
+    auto type = m_algorithm == DocumentLoadingAlgorithm::XML ? DOM::Document::Type::XML : DOM::Document::Type::HTML;
+    auto const& transport = m_response_to_load->network_transport();
+    m_document = DOM::Document::create_and_initialize(type, m_content_type, *m_navigation_params, transport.has_value() ? transport->handle : nullptr).release_value_but_fixme_should_propagate_errors();
+}
+
+GC::Ref<DOM::Document> PendingDocument::take_document_for_activation()
+{
+    if (!m_document)
+        initialize_document();
+    GC::Ref document = *m_document;
+    m_document = nullptr;
+    m_load_steps->function()(document, *m_navigation_params);
     if (m_response_to_load->network_transport().has_value())
         m_response_to_load->resume_body_delivery();
     m_navigation_params = nullptr;
@@ -1646,10 +1660,13 @@ GC::Ref<DOM::Document> DocumentToCreate::create_document()
     return document;
 }
 
-// A navigation whose document was never created releases the response body held for it.
-void DocumentToCreate::discard()
+// Discarding a pending document also stops its adopted response body.
+void PendingDocument::discard()
 {
-    stop_response_body_delivery(m_response_to_load);
+    if (auto document = exchange(m_document, nullptr))
+        document->destroy();
+    else
+        stop_response_body_delivery(m_response_to_load);
     m_navigation_params = nullptr;
     m_load_steps = nullptr;
     m_response_to_load = nullptr;
@@ -1676,16 +1693,18 @@ static GC::Ref<HTML::BrowsingContext> obtain_a_browsing_context_to_use_for_a_nav
     return new_browsing_context;
 }
 
-GC::Ref<DocumentToCreate> DocumentToCreate::create(GC::Ref<NavigationParams> navigation_params, GC::Ref<LoadSteps> load_steps, GC::Ptr<Fetch::Infrastructure::ResponseView> response_to_load)
+GC::Ref<PendingDocument> PendingDocument::create(GC::Ref<NavigationParams> navigation_params, DocumentLoadingAlgorithm algorithm, Utf16FlyString content_type, GC::Ref<LoadSteps> load_steps, GC::Ptr<Fetch::Infrastructure::ResponseView> response_to_load)
 {
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
     // 1. Let browsingContext be the result of obtaining a browsing context to use for a navigation response given
     //    navigationParams.
-    // AD-HOC: Obtained now, as navigable's active document is unloaded before the document is created.
     navigation_params->browsing_context = obtain_a_browsing_context_to_use_for_a_navigation_response(*navigation_params);
     navigation_params->unsafe_navigation_start_time = HighResolutionTime::unsafe_shared_current_time();
 
-    return GC::Heap::the().allocate<DocumentToCreate>(navigation_params, load_steps, response_to_load ? GC::Ref { *response_to_load } : GC::Ref { *navigation_params->response });
+    auto pending = GC::Heap::the().allocate<PendingDocument>(navigation_params, algorithm, move(content_type), load_steps, response_to_load ? GC::Ref { *response_to_load } : GC::Ref { *navigation_params->response });
+    if (!navigation_params->window_to_reuse)
+        pending->initialize_document();
+    return pending;
 }
 
 enum class RejectedCertificateKind : u8 {
@@ -1743,7 +1762,7 @@ static void add_go_back_listener(DOM::Document& document)
     button->add_event_listener("click"_utf16_fly_string, DOM::IDLEventListener::create(*callback), {});
 }
 
-static GC::Ref<DOM::Document> create_navigation_error_document(NavigationParams const& navigation_params, URL::URL const& url, Utf16String const& error_message)
+static void populate_navigation_error_document(GC::Ref<DOM::Document> document, NavigationParams const& navigation_params, URL::URL const& url, Utf16String const& error_message)
 {
     auto const& page = navigation_params.navigable->page();
     auto certificate_kind = rejected_certificate_kind(*navigation_params.navigable, error_message);
@@ -1761,13 +1780,13 @@ static GC::Ref<DOM::Document> create_navigation_error_document(NavigationParams 
             mention_certificate_setting = page.offers_to_trust_self_signed_certificates() ? MentionCertificateSetting::Invalid : MentionCertificateSetting::Both;
     }
     auto error_html = load_error_page(url, error_message.to_utf8(), mention_certificate_setting, certificate_kind != RejectedCertificateKind::None).release_value_but_fixme_should_propagate_errors();
-    auto document = create_document_for_inline_content(navigation_params, [&error_html, offer_to_trust_certificate, &url](auto& document) {
+    document->set_deferred_parser_start(GC::create_function(document->heap(), GC::captures(document, move(error_html), offer_to_trust_certificate, url), [](auto& document_ref, auto& error_html, auto& offer_to_trust_certificate, auto& url) {
+        auto& document = *document_ref;
         auto scripting_mode = document.is_scripting_enabled() ? HTML::ParserScriptingMode::Normal : HTML::ParserScriptingMode::Disabled;
         auto parser = HTMLParser::create_from_byte_string(document, error_html, scripting_mode, "utf-8"sv);
         parser->run();
         add_go_back_listener(document);
 
-        // FIXME: This should go in create_document_for_inline_content() instead.
         // FIXME: Directly calling parser->the_end results in a deadlock, because it waits for the warning image to load.
         //        However the response is never processed when parser->the_end is called.
         //        Queuing a global task is a workaround for now.
@@ -1785,38 +1804,48 @@ static GC::Ref<DOM::Document> create_navigation_error_document(NavigationParams 
                 return;
             document.page().client().page_did_request_certificate_warning(url, entry->document_state()->cross_process_id());
         }));
-    });
+    }));
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
     // 2. Make document unsalvageable given entry's document state's document and "navigation-failure".
     // AD-HOC: Run once the document is created, for this step and for the HTTP error page alike.
     document->make_unsalvageable("navigation-failure"_utf16);
-    return document;
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#process-a-navigate-response
-// NB: The callers check that the navigable has an active window.
-ErrorOr<GC::Ptr<DocumentToCreate>> LocalNavigable::prepare_navigation_population(NavigationPopulation population)
+bool LocalNavigable::can_reuse_window_for_population(NavigationPopulation const& population) const
 {
     if (!population.document.has_value())
-        return GC::Ptr<DocumentToCreate> {};
+        return true;
+    auto const& initialization = population.document->initialization;
+    if (!initialization.reused_window_document_id.has_value())
+        return true;
+    auto document = active_document();
+    return document && document->id() == *initialization.reused_window_document_id && document->relevant_settings_object().id == initialization.environment_id;
+}
+
+// NB: The callers check that the navigable has an active window that the population can reuse.
+ErrorOr<GC::Ptr<PendingDocument>> LocalNavigable::prepare_navigation_population(NavigationPopulation population)
+{
+    if (!population.document.has_value())
+        return GC::Ptr<PendingDocument> {};
     auto& realm = active_window()->principal_realm();
     TemporaryExecutionContext execution_context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
 
     auto& document = *population.document;
     auto params = TRY(create_navigation_params_from_document(realm, *this, population.navigation_timing_type, document));
     return document.content.visit(
-        [&](NavigationResponseLoadsADocument& document_type) -> ErrorOr<GC::Ptr<DocumentToCreate>> {
+        [&](NavigationResponseLoadsADocument& document_type) -> ErrorOr<GC::Ptr<PendingDocument>> {
             auto type = MimeSniff::MimeType::parse(document_type.type);
             VERIFY(type.has_value());
             return load_document(*params, document_type.algorithm, *type);
         },
-        [&](NavigationErrorPage& error) -> ErrorOr<GC::Ptr<DocumentToCreate>> {
-            return DocumentToCreate::create(*params, GC::create_function(heap(), GC::captures(error.failed_url, error.message), [](auto& url, auto& message, NavigationParams const& params) -> GC::Ref<DOM::Document> {
-                return create_navigation_error_document(params, url, message);
+        [&](NavigationErrorPage& error) -> ErrorOr<GC::Ptr<PendingDocument>> {
+            return PendingDocument::create(*params, DocumentLoadingAlgorithm::HTML, "text/html"_utf16_fly_string, GC::create_function(heap(), GC::captures(error.failed_url, error.message), [](auto& url, auto& message, GC::Ref<DOM::Document> document, NavigationParams const& params) {
+                populate_navigation_error_document(document, params, url, message);
             }));
         },
-        [&](NavigationPDFViewer& viewer) -> ErrorOr<GC::Ptr<DocumentToCreate>> {
+        [&](NavigationPDFViewer& viewer) -> ErrorOr<GC::Ptr<PendingDocument>> {
             auto pdf_response = TRY(create_pdf_navigation_response_from_descriptor(realm, *this, move(viewer.response), move(viewer.fetch_timing_info)));
             return load_pdf_viewer(*params, *pdf_response);
         });
@@ -2414,7 +2443,7 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#evaluate-a-javascript:-url
-GC::Ptr<DocumentToCreate> LocalNavigable::evaluate_javascript_url(URL::URL const& url, URL::Origin const& new_document_origin, Utf16String navigation_id)
+GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const& url, URL::Origin const& new_document_origin, Utf16String navigation_id)
 {
     auto& vm = this->vm();
     VERIFY(active_window());
@@ -2793,7 +2822,7 @@ void LocalTraversableNavigable::request_close_preflight(GC::Ref<GC::Function<voi
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#finalize-a-cross-document-navigation
 // NB: The UI process appends the steps finalizing the navigation, and runs them, once this process reports that
 //     populating historyEntry's document is over.
-void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable> navigable, UserNavigationInvolvement user_involvement, RefPtr<SessionHistoryEntry> history_entry, GC::Ptr<DocumentToCreate> pending_document, Utf16String navigation_id, bool is_javascript_url)
+void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable> navigable, UserNavigationInvolvement user_involvement, RefPtr<SessionHistoryEntry> history_entry, GC::Ptr<PendingDocument> pending_document, Utf16String navigation_id, bool is_javascript_url)
 {
     // NOTE: This is not in the spec but we should not navigate destroyed navigable.
     if (navigable->has_been_destroyed()) {
