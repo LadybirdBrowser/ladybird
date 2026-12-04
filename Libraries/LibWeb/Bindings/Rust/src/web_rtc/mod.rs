@@ -17,6 +17,7 @@ pub(crate) mod rtc_error;
 pub(crate) mod rtc_error_event;
 pub(crate) mod rtc_ice_candidate;
 pub(crate) mod rtc_ice_transport;
+pub(crate) mod rtc_peer_connection;
 pub(crate) mod rtc_peer_connection_ice_error_event;
 pub(crate) mod rtc_peer_connection_ice_event;
 pub(crate) mod rtc_rtp_receiver;

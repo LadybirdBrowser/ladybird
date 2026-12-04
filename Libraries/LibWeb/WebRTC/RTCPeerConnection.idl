@@ -11,27 +11,27 @@ interface RTCPeerConnection : EventTarget {
     Promise<RTCSessionDescriptionInit> createAnswer(optional RTCAnswerOptions options = {});
 
     Promise<undefined> setLocalDescription(optional RTCLocalSessionDescriptionInit description = {});
-    readonly attribute RTCSessionDescription? localDescription;
-    readonly attribute RTCSessionDescription? currentLocalDescription;
-    readonly attribute RTCSessionDescription? pendingLocalDescription;
+    [ImplementedIn=Rust] readonly attribute RTCSessionDescription? localDescription;
+    [ImplementedIn=Rust] readonly attribute RTCSessionDescription? currentLocalDescription;
+    [ImplementedIn=Rust] readonly attribute RTCSessionDescription? pendingLocalDescription;
 
     Promise<undefined> setRemoteDescription(RTCSessionDescriptionInit description);
-    readonly attribute RTCSessionDescription? remoteDescription;
-    readonly attribute RTCSessionDescription? currentRemoteDescription;
-    readonly attribute RTCSessionDescription? pendingRemoteDescription;
+    [ImplementedIn=Rust] readonly attribute RTCSessionDescription? remoteDescription;
+    [ImplementedIn=Rust] readonly attribute RTCSessionDescription? currentRemoteDescription;
+    [ImplementedIn=Rust] readonly attribute RTCSessionDescription? pendingRemoteDescription;
 
     Promise<undefined> addIceCandidate(optional RTCIceCandidateInit candidate = {});
 
-    readonly attribute RTCSignalingState signalingState;
-    readonly attribute RTCIceGatheringState iceGatheringState;
-    readonly attribute RTCIceConnectionState iceConnectionState;
-    readonly attribute RTCPeerConnectionState connectionState;
+    [ImplementedIn=Rust] readonly attribute RTCSignalingState signalingState;
+    [ImplementedIn=Rust] readonly attribute RTCIceGatheringState iceGatheringState;
+    [ImplementedIn=Rust] readonly attribute RTCIceConnectionState iceConnectionState;
+    [ImplementedIn=Rust] readonly attribute RTCPeerConnectionState connectionState;
     [FIXME] readonly attribute boolean? canTrickleIceCandidates;
 
-    undefined restartIce();
+    [ImplementedIn=Rust] undefined restartIce();
     RTCConfiguration getConfiguration();
     [FIXME] undefined setConfiguration(optional RTCConfiguration configuration = {});
-    undefined close();
+    [ImplementedIn=Rust] undefined close();
 
     attribute EventHandler onnegotiationneeded;
     attribute EventHandler onicecandidate;
@@ -74,7 +74,7 @@ interface RTCPeerConnection : EventTarget {
             optional RTCRtpTransceiverInit init = {});
     attribute EventHandler ontrack;
 
-    readonly attribute RTCSctpTransport? sctp;
+    [ImplementedIn=Rust] readonly attribute RTCSctpTransport? sctp;
     RTCDataChannel createDataChannel(USVString label,
             optional RTCDataChannelInit dataChannelDict = {});
     attribute EventHandler ondatachannel;

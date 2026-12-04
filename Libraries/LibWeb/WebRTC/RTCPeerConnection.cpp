@@ -847,6 +847,8 @@ GC::RootVector<GC::Ref<RTCRtpTransceiver>> RTCPeerConnection::collect_transceive
 // FIXME: https://www.w3.org/TR/webrtc/#update-the-negotiation-needed-flag
 void RTCPeerConnection::restart_ice()
 {
+    // FIXME: An offer created after restartIce() and before there is a local description fails with an OperationError,
+    //        as the WebRTC process has no ICE agent to restart yet.
     if (m_is_closed)
         return;
     m_restart_ice = true;
@@ -2227,6 +2229,76 @@ void RTCPeerConnection::on_remote_data_channel_received(u64 channel_id, String l
     m_data_channels_by_id.set(channel_id, channel);
     WebRTCAgent::the().register_data_channel(channel_id, channel);
     dispatch_event(*web_rust_rtc_data_channel_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, channel.ptr()));
+}
+
+// The steps of the members of RTCPeerConnection that the Rust bindings run in C++, see
+// Bindings/Rust/src/web_rtc/rtc_peer_connection.rs.
+enum class RTCPeerConnectionSteps : u8 {
+    LocalDescription,
+    CurrentLocalDescription,
+    PendingLocalDescription,
+    RemoteDescription,
+    CurrentRemoteDescription,
+    PendingRemoteDescription,
+    SignalingState,
+    IceGatheringState,
+    IceConnectionState,
+    ConnectionState,
+    Sctp,
+    RestartIce,
+    Close,
+};
+
+// NB: The Rust bindings get a state back by its index in its enumeration, see rtc_peer_connection.rs.
+static_assert(to_underlying(Bindings::RTCSignalingState::Stable) == 0);
+static_assert(to_underlying(Bindings::RTCSignalingState::Closed) == 5);
+static_assert(to_underlying(Bindings::RTCIceGatheringState::New) == 0);
+static_assert(to_underlying(Bindings::RTCIceGatheringState::Complete) == 2);
+static_assert(to_underlying(Bindings::RTCIceConnectionState::Closed) == 0);
+static_assert(to_underlying(Bindings::RTCIceConnectionState::Connected) == 6);
+static_assert(to_underlying(Bindings::RTCPeerConnectionState::Closed) == 0);
+static_assert(to_underlying(Bindings::RTCPeerConnectionState::Connected) == 5);
+
+extern "C" {
+
+WEB_API FlatPtr web_rtc_peer_connection_steps(RTCPeerConnection&, RTCPeerConnectionSteps);
+
+// Returns the cell of a description or of the SCTP transport, or null, or a state by its index in its enumeration.
+FlatPtr web_rtc_peer_connection_steps(RTCPeerConnection& connection, RTCPeerConnectionSteps steps)
+{
+    auto cell = [](auto pointer) { return bit_cast<FlatPtr>(static_cast<Bindings::RustInterfaceCell*>(pointer.ptr())); };
+    switch (steps) {
+    case RTCPeerConnectionSteps::LocalDescription:
+        return cell(connection.local_description());
+    case RTCPeerConnectionSteps::CurrentLocalDescription:
+        return cell(connection.current_local_description());
+    case RTCPeerConnectionSteps::PendingLocalDescription:
+        return cell(connection.pending_local_description());
+    case RTCPeerConnectionSteps::RemoteDescription:
+        return cell(connection.remote_description());
+    case RTCPeerConnectionSteps::CurrentRemoteDescription:
+        return cell(connection.current_remote_description());
+    case RTCPeerConnectionSteps::PendingRemoteDescription:
+        return cell(connection.pending_remote_description());
+    case RTCPeerConnectionSteps::SignalingState:
+        return to_underlying(connection.signaling_state());
+    case RTCPeerConnectionSteps::IceGatheringState:
+        return to_underlying(connection.ice_gathering_state());
+    case RTCPeerConnectionSteps::IceConnectionState:
+        return to_underlying(connection.ice_connection_state());
+    case RTCPeerConnectionSteps::ConnectionState:
+        return to_underlying(connection.connection_state());
+    case RTCPeerConnectionSteps::Sctp:
+        return cell(connection.sctp());
+    case RTCPeerConnectionSteps::RestartIce:
+        connection.restart_ice();
+        return 0;
+    case RTCPeerConnectionSteps::Close:
+        connection.close();
+        return 0;
+    }
+    VERIFY_NOT_REACHED();
+}
 }
 
 }
