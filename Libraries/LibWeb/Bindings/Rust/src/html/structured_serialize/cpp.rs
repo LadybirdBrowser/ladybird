@@ -9,14 +9,14 @@
 //! bytes over to and the deserializations read the bytes of, C++ platform objects, and the side tables that
 //! SharedArrayBuffers are shared through.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::marker::PhantomData;
 use core::mem::ManuallyDrop;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    ArrayBuffer, AsSharedMemory, Gc, Object, RawNativeFunctionResult, Realm, Value, raw_descriptor,
-    release_stores_of_lost_messages,
+    ArrayBuffer, AsSharedMemory, Gc, NO_DESCRIPTOR, Object, RawDescriptor, RawNativeFunctionResult, Realm, Value,
+    raw_descriptor, release_stores_of_lost_messages,
 };
 
 use crate::bindings::{Exception, WebIdlResult};
@@ -53,14 +53,14 @@ unsafe extern "C" {
         transfer_list: *const *mut c_void,
         count: usize,
         buffer_index: u32,
-        shared_memory: &mut c_int,
+        shared_memory: &mut RawDescriptor,
         size: &mut usize,
     ) -> *mut c_void;
     fn web_structured_serialize_image_bitmap_pixels_destroy(image_bitmap_pixels: *mut c_void);
 
     fn web_structured_serialize_transfer_record_destroy(record: *mut c_void);
     fn web_structured_serialize_shared_pixels_create(
-        descriptors: *const c_int,
+        descriptors: *const RawDescriptor,
         sizes: *const usize,
         count: usize,
     ) -> *mut c_void;
@@ -182,7 +182,7 @@ pub(crate) fn gather_image_bitmap_pixels(
     buffer_index: u32,
 ) -> (ImageBitmapSharedPixels, Option<SharedMemory>) {
     let transfer_list = objects_into_abi(transfer_list);
-    let (mut descriptor, mut size) = (0, 0);
+    let (mut descriptor, mut size) = (NO_DESCRIPTOR, 0);
     // SAFETY: The objects are live, and the call writes to the locals.
     let pixels = ImageBitmapSharedPixels(NonNull::new(unsafe {
         web_structured_serialize_gather_image_bitmap_pixels(

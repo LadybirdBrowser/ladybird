@@ -143,11 +143,7 @@ private:
 //         long as this or a copy of it in any process is open. It gives no access to the stores, whose bytes never leave
 //         their process. See shared_backing_store.rs in LibJS.
 struct WEBCOMMON_API SharedStoreLifeline {
-    static SharedStoreLifeline adopting_fd(int fd);
-
-    int fd() const;
-
-    Optional<IPC::File> file;
+    Core::Handle handle;
 };
 
 struct SerializedTransferRecord {

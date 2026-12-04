@@ -4,20 +4,26 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The descriptor of a shared memory object, as Core::AnonymousBuffer passes it as an int: a file descriptor, or on
-//! Windows a HANDLE that AK's to_fd() narrowed.
-
-use core::ffi::c_int;
+//! The descriptor of a shared memory object, as Core::AnonymousBuffer passes it as the native type of its Core::Handle:
+//! a file descriptor, or on Windows a HANDLE.
 
 #[cfg(unix)]
 pub type OwnedSharedMemory = std::os::fd::OwnedFd;
 #[cfg(unix)]
 pub type BorrowedSharedMemory<'descriptor> = std::os::fd::BorrowedFd<'descriptor>;
+#[cfg(unix)]
+pub type RawDescriptor = std::os::fd::RawFd;
+#[cfg(unix)]
+pub const NO_DESCRIPTOR: RawDescriptor = -1;
 
 #[cfg(windows)]
 pub type OwnedSharedMemory = std::os::windows::io::OwnedHandle;
 #[cfg(windows)]
 pub type BorrowedSharedMemory<'descriptor> = std::os::windows::io::BorrowedHandle<'descriptor>;
+#[cfg(windows)]
+pub type RawDescriptor = std::os::windows::io::RawHandle;
+#[cfg(windows)]
+pub const NO_DESCRIPTOR: RawDescriptor = core::ptr::null_mut();
 
 /// AsFd, or AsHandle on Windows.
 pub trait AsSharedMemory {
@@ -38,44 +44,32 @@ impl<T: std::os::windows::io::AsHandle> AsSharedMemory for T {
     }
 }
 
-#[cfg(windows)]
-fn handle_from_descriptor(descriptor: c_int) -> std::os::windows::io::RawHandle {
-    // AK's to_handle() sign-extends the int.
-    descriptor as isize as std::os::windows::io::RawHandle
-}
-
-#[cfg(windows)]
-fn descriptor_from_handle(handle: std::os::windows::io::RawHandle) -> c_int {
-    // AK's to_fd() keeps the low 32 bits, which hold every value a kernel handle can have.
-    handle as isize as c_int
-}
-
-pub fn raw_descriptor(shared_memory: BorrowedSharedMemory<'_>) -> c_int {
+pub fn raw_descriptor(shared_memory: BorrowedSharedMemory<'_>) -> RawDescriptor {
     #[cfg(unix)]
     {
         std::os::fd::AsRawFd::as_raw_fd(&shared_memory)
     }
     #[cfg(windows)]
     {
-        descriptor_from_handle(std::os::windows::io::AsRawHandle::as_raw_handle(&shared_memory))
+        std::os::windows::io::AsRawHandle::as_raw_handle(&shared_memory)
     }
 }
 
-pub fn into_raw_descriptor(shared_memory: OwnedSharedMemory) -> c_int {
+pub fn into_raw_descriptor(shared_memory: OwnedSharedMemory) -> RawDescriptor {
     #[cfg(unix)]
     {
         std::os::fd::IntoRawFd::into_raw_fd(shared_memory)
     }
     #[cfg(windows)]
     {
-        descriptor_from_handle(std::os::windows::io::IntoRawHandle::into_raw_handle(shared_memory))
+        std::os::windows::io::IntoRawHandle::into_raw_handle(shared_memory)
     }
 }
 
 /// # Safety
 ///
 /// `descriptor` must be open, and owned by nothing else.
-pub unsafe fn owned_from_raw_descriptor(descriptor: c_int) -> OwnedSharedMemory {
+pub unsafe fn owned_from_raw_descriptor(descriptor: RawDescriptor) -> OwnedSharedMemory {
     #[cfg(unix)]
     {
         // SAFETY: As the caller guarantees.
@@ -84,22 +78,16 @@ pub unsafe fn owned_from_raw_descriptor(descriptor: c_int) -> OwnedSharedMemory 
     #[cfg(windows)]
     {
         // SAFETY: As the caller guarantees.
-        unsafe { std::os::windows::io::FromRawHandle::from_raw_handle(handle_from_descriptor(descriptor)) }
+        unsafe { std::os::windows::io::FromRawHandle::from_raw_handle(descriptor) }
     }
 }
 
 /// # Safety
 ///
 /// `descriptor` must stay open for `'descriptor`.
-pub unsafe fn borrowed_from_raw_descriptor<'descriptor>(descriptor: c_int) -> BorrowedSharedMemory<'descriptor> {
-    #[cfg(unix)]
-    {
-        // SAFETY: As the caller guarantees.
-        unsafe { BorrowedSharedMemory::borrow_raw(descriptor) }
-    }
-    #[cfg(windows)]
-    {
-        // SAFETY: As the caller guarantees.
-        unsafe { BorrowedSharedMemory::borrow_raw(handle_from_descriptor(descriptor)) }
-    }
+pub unsafe fn borrowed_from_raw_descriptor<'descriptor>(
+    descriptor: RawDescriptor,
+) -> BorrowedSharedMemory<'descriptor> {
+    // SAFETY: As the caller guarantees.
+    unsafe { BorrowedSharedMemory::borrow_raw(descriptor) }
 }
