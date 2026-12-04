@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<form id="off" autocomplete="off"></form>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const values = [null, "", "on", "OFF", "name", " Section-Blue  shipping  EMAIL ", "home tel", "email webauthn", "username webauthn", "webauthn", "bogus", "street-address", "nickname"];
+        for (const tag of ["input", "select", "textarea"]) {
+            const element = document.createElement(tag);
+            const results = values.map(value => {
+                if (value === null)
+                    element.removeAttribute("autocomplete");
+                else
+                    element.setAttribute("autocomplete", value);
+                return JSON.stringify(element.autocomplete);
+            });
+            println(`${tag}: ${results.join(" ")}`);
+
+            element.autocomplete = "  Name ";
+            println(`${tag} set: ${JSON.stringify(element.getAttribute("autocomplete"))} ${JSON.stringify(element.autocomplete)}`);
+            element.autocomplete = null;
+            println(`${tag} set null: ${JSON.stringify(element.getAttribute("autocomplete"))}`);
+            element.setAttributeNS("urn:other", "autocomplete", "email");
+            element.removeAttribute("autocomplete");
+            element.autocomplete = "tel";
+            println(`${tag} with a namespaced attribute: ${JSON.stringify(element.getAttribute("autocomplete"))} ${JSON.stringify(element.getAttributeNS("urn:other", "autocomplete"))} ${element.attributes.length}`);
+
+            const owned = document.createElement(tag);
+            owned.setAttribute("form", "off");
+            document.body.appendChild(owned);
+            println(`${tag} in an autocomplete=off form: ${JSON.stringify(owned.autocomplete)}`);
+            owned.remove();
+
+            const descriptor = Object.getOwnPropertyDescriptor(element.constructor.prototype, "autocomplete");
+            for (const [label, callback] of [["get", () => descriptor.get.call(document.body)], ["set", () => descriptor.set.call(document.body, "x")]]) {
+                try {
+                    callback();
+                    println(`${tag} wrong this ${label}: no exception`);
+                } catch (e) {
+                    println(`${tag} wrong this ${label}: ${e.constructor.name}`);
+                }
+            }
+        }
+    });
+</script>

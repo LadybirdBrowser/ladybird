@@ -1,0 +1,21 @@
+input: "" "" "on" "off" "name" "section-blue shipping email" "home tel" "email webauthn" "username webauthn" "webauthn" "" "street-address" "nickname"
+input set: "  Name " "name"
+input set null: "null"
+input with a namespaced attribute: "email" "email" 2
+input in an autocomplete=off form: ""
+input wrong this get: TypeError
+input wrong this set: TypeError
+select: "" "" "on" "off" "name" "section-blue shipping email" "home tel" "email webauthn" "username webauthn" "webauthn" "" "street-address" "nickname"
+select set: "  Name " "name"
+select set null: "null"
+select with a namespaced attribute: "email" "email" 2
+select in an autocomplete=off form: ""
+select wrong this get: TypeError
+select wrong this set: TypeError
+textarea: "" "" "on" "off" "name" "section-blue shipping email" "home tel" "email webauthn" "username webauthn" "webauthn" "" "street-address" "nickname"
+textarea set: "  Name " "name"
+textarea set null: "null"
+textarea with a namespaced attribute: "email" "email" 2
+textarea in an autocomplete=off form: ""
+textarea wrong this get: TypeError
+textarea wrong this set: TypeError
