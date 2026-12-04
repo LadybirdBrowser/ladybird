@@ -19,6 +19,7 @@ use libipc_rust::wire::{ByteString, EndpointMessage, Utf16String};
 use crate::aia::{add_fetched_aia_intermediates, mark_aia_url_failed};
 use crate::curl::Multi;
 use crate::curl_sys::*;
+use crate::debug::REQUESTSERVER_DEBUG;
 use crate::dns::Resolver;
 use crate::ipc_types::{
     HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_NetworkIsolationKey, RequestServer_SiteBinding,
@@ -31,6 +32,7 @@ use crate::request::{
 use crate::server::{Server, Transfer};
 use crate::tls;
 use crate::websocket::{OpenParameters, WebSocket};
+use crate::wire_log::BurstCounter;
 use libhttp_rust::header::Header;
 use libhttp_rust::proxy::Proxy;
 use liburl_rust::url::ExcludeFragment;
@@ -111,6 +113,8 @@ pub struct Client {
     pub revalidation_requests: RefCell<HashMap<u64, RequestRef>>,
     next_revalidation_request_id: Cell<u64>,
     pub pending_known_hsts_host_lookups: RefCell<HashSet<u64>>,
+    /// Counts the requests that the client starts in one go, for the wire-activity logging.
+    pub request_bursts: BurstCounter,
 
     pub websockets: RefCell<HashMap<u64, Rc<WebSocket>>>,
     /// The WebSockets that are not open yet: they wait for their cookies, or for a host to be looked up.
@@ -155,6 +159,7 @@ impl Client {
             revalidation_requests: RefCell::default(),
             next_revalidation_request_id: Cell::new(0),
             pending_known_hsts_host_lookups: RefCell::default(),
+            request_bursts: BurstCounter::default(),
             websockets: RefCell::default(),
             pending_websockets: RefCell::default(),
             websocket_cookie_requests: RefCell::default(),
@@ -193,9 +198,17 @@ impl Client {
         let Some(this) = self.this.upgrade() else {
             return;
         };
+        server.event_loop_watch.note_event_tick("ipc-start-revalidation");
         let request_id = self.next_revalidation_request_id.get();
         self.next_revalidation_request_id.set(request_id + 1);
         parameters.request_id = request_id;
+
+        if REQUESTSERVER_DEBUG {
+            ak::dbgln!(
+                "RequestServer: start_revalidation_request({request_id}, {})",
+                parameters.url.as_str()
+            );
+        }
 
         let request = Request::revalidate(server, &this, parameters);
         // NB: A request that is done right away removes itself later, which is after it is kept here.
@@ -444,7 +457,12 @@ impl Client {
             .borrow()
             .proxy_for(parsed.scheme(), Some(&host))
             .cloned();
-        server.resolve_proxy_host(proxy.as_ref()).await.ok()?;
+        if let Err(error) = server.resolve_proxy_host(proxy.as_ref()).await {
+            if REQUESTSERVER_DEBUG {
+                ak::dbgln!("AIA: Proxy lookup failed for {url}: {error}");
+            }
+            return None;
+        }
 
         // Avoid leaking hostnames resolved by the proxy.
         if proxy.as_ref().is_some_and(Proxy::resolves_hostnames) {
@@ -454,8 +472,19 @@ impl Client {
         // Resolve through our own resolver rather than letting curl do it, so the fetch honors the same DNS
         // configuration as every other request this process makes.
         let resolver = this.upgrade()?.resolver.clone();
-        let result = resolver.lookup(&host, server.lookup_options()).await.ok()?;
+        let result = match resolver.lookup(&host, server.lookup_options()).await {
+            Ok(result) => result,
+            Err(error) => {
+                if REQUESTSERVER_DEBUG {
+                    ak::dbgln!("AIA: DNS lookup failed for {url}: {error}");
+                }
+                return None;
+            }
+        };
         if !result.has_addresses() {
+            if REQUESTSERVER_DEBUG {
+                ak::dbgln!("AIA: DNS lookup returned no addresses for {url}");
+            }
             return None;
         }
         let addresses: Vec<String> = result.addresses().iter().map(ToString::to_string).collect();
@@ -593,6 +622,12 @@ impl Client {
             added = add_fetched_aia_intermediates(&fetch.body.borrow(), &collectors);
         }
         if !added {
+            if REQUESTSERVER_DEBUG {
+                ak::dbgln!(
+                    "AIA: intermediate fetch from {} failed (curl={result_code}, status={response_code})",
+                    fetch.url
+                );
+            }
             mark_aia_url_failed(self.is_private, fetch.url.clone());
         }
 

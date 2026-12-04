@@ -20,6 +20,7 @@ use tokio::time::Instant;
 
 use crate::curl_sys::*;
 use crate::socket::{self, Socket, WatchedSocket};
+use crate::wire_log::EventLoopWatch;
 
 /// What libcurl tells its callbacks, which the multi handle acts on once libcurl has returned.
 #[derive(Default)]
@@ -29,16 +30,18 @@ struct CallbackState {
     /// When to next tell libcurl that its timer went off, if at all.
     deadline: Cell<Option<Instant>>,
     deadline_changed: Notify,
+    /// What the multi handle tells of the events that it handles, if their timing is watched.
+    event_loop_watch: Option<Rc<EventLoopWatch>>,
 }
 
-type OnDone = Rc<dyn Fn(*mut CURL, c_int)>;
+type OnDone = Rc<dyn Fn(&[(*mut CURL, c_int)])>;
 
 pub struct Multi {
     handle: *mut CURLM,
     callback_state: Box<CallbackState>,
     watches: RefCell<HashMap<curl_socket_t, JoinHandle<()>>>,
     timer: RefCell<Option<JoinHandle<()>>>,
-    /// Called with each transfer that is done, and its result.
+    /// Called with the transfers that libcurl says are done in one go, and their results.
     on_done: RefCell<Option<OnDone>>,
     this: Weak<Multi>,
 }
@@ -60,11 +63,13 @@ unsafe extern "C" fn on_timeout(_: *mut CURLM, timeout_in_milliseconds: c_long, 
     // SAFETY: The multi handle passes the callback state that it keeps alive.
     let state = unsafe { &*user_data.cast::<CallbackState>() };
     // NB: A negative timeout means that libcurl wants no timer.
-    state.deadline.set(
-        u64::try_from(timeout_in_milliseconds)
-            .ok()
-            .map(|timeout| Instant::now() + Duration::from_millis(timeout)),
-    );
+    let deadline = u64::try_from(timeout_in_milliseconds)
+        .ok()
+        .map(|timeout| Instant::now() + Duration::from_millis(timeout));
+    state.deadline.set(deadline);
+    if let Some(event_loop_watch) = &state.event_loop_watch {
+        event_loop_watch.set_curl_timer_due_at(deadline.map(Instant::into_std));
+    }
     state.deadline_changed.notify_one();
     0
 }
@@ -77,15 +82,19 @@ pub fn error_string(result: c_int) -> String {
 }
 
 impl Multi {
-    /// Makes a multi handle, which must be made and used inside a `tokio::task::LocalSet`.
-    pub fn new(maximum_connections_per_host: c_long) -> Rc<Self> {
+    /// Makes a multi handle, which must be made and used inside a `tokio::task::LocalSet`. It tells the watch that it
+    /// is given of the events that it handles.
+    pub fn new(maximum_connections_per_host: c_long, event_loop_watch: Option<Rc<EventLoopWatch>>) -> Rc<Self> {
         let multi = Rc::new_cyclic(|this| {
             // SAFETY: libcurl was initialized before the service started.
             let handle = unsafe { curl_multi_init() };
             assert!(!handle.is_null(), "libcurl makes a multi handle");
             Self {
                 handle,
-                callback_state: Box::default(),
+                callback_state: Box::new(CallbackState {
+                    event_loop_watch,
+                    ..CallbackState::default()
+                }),
                 watches: RefCell::default(),
                 timer: RefCell::default(),
                 on_done: RefCell::default(),
@@ -126,7 +135,10 @@ impl Multi {
                             .is_err()
                         {
                             state.deadline.set(None);
-                            multi.socket_action(CURL_SOCKET_TIMEOUT, 0);
+                            if let Some(event_loop_watch) = &state.event_loop_watch {
+                                event_loop_watch.curl_timer_fired();
+                            }
+                            multi.socket_action("multi_socket_action(timeout)", CURL_SOCKET_TIMEOUT, 0);
                         }
                     }
                 }
@@ -136,7 +148,7 @@ impl Multi {
         multi
     }
 
-    pub fn set_on_done(&self, on_done: impl Fn(*mut CURL, c_int) + 'static) {
+    pub fn set_on_done(&self, on_done: impl Fn(&[(*mut CURL, c_int)]) + 'static) {
         *self.on_done.borrow_mut() = Some(Rc::new(on_done));
     }
 
@@ -164,10 +176,21 @@ impl Multi {
         self.report_done_transfers();
     }
 
-    fn socket_action(&self, socket: curl_socket_t, event_bitmask: c_int) {
+    fn note_event_tick(&self, label: &'static str) {
+        if let Some(event_loop_watch) = &self.callback_state.event_loop_watch {
+            event_loop_watch.note_event_tick(label);
+        }
+    }
+
+    fn socket_action(&self, label: &str, socket: curl_socket_t, event_bitmask: c_int) {
         let mut running_handles = 0;
+        let running_handles = &raw mut running_handles;
         // SAFETY: The multi handle is alive, and `running_handles` is a place to write to.
-        unsafe { curl_multi_socket_action(self.handle, socket, event_bitmask, &raw mut running_handles) };
+        let call = || unsafe { curl_multi_socket_action(self.handle, socket, event_bitmask, running_handles) };
+        match &self.callback_state.event_loop_watch {
+            Some(event_loop_watch) => event_loop_watch.time_curl_call(label, call),
+            None => call(),
+        };
         self.after_libcurl_ran();
     }
 
@@ -227,7 +250,8 @@ impl Multi {
                 return;
             };
             // NB: If libcurl stops watching the socket in here, this task ends where it next waits.
-            multi.socket_action(socket, event_bitmask);
+            multi.note_event_tick("curl-socket-ready");
+            multi.socket_action("multi_socket_action(socket)", socket, event_bitmask);
             drop(multi);
 
             // NB: The runtime reports a socket once each time it becomes ready, but libcurl wants to hear of it for as
@@ -241,6 +265,7 @@ impl Multi {
     }
 
     fn report_done_transfers(&self) {
+        self.note_event_tick("check-active-requests");
         let mut done = Vec::new();
         loop {
             let mut messages_in_queue = 0;
@@ -264,9 +289,7 @@ impl Multi {
         let Some(on_done) = self.on_done.borrow().clone() else {
             return;
         };
-        for (easy, result) in done {
-            on_done(easy, result);
-        }
+        on_done(&done);
     }
 }
 

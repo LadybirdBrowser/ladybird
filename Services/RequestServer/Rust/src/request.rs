@@ -41,6 +41,7 @@ use crate::certificate_exceptions::has_any_certificate_exception;
 use crate::client::Client;
 use crate::curl::Multi;
 use crate::curl_sys::*;
+use crate::debug::{CURL_DEBUG, REQUESTSERVER_DEBUG, REQUESTSERVER_WIRE_DEBUG};
 use crate::dns::Resolver;
 use crate::ipc_types::{
     AK_Duration, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_ParsedCookie, HTTP_Cookie_PartitionContext,
@@ -52,6 +53,7 @@ use crate::ipc_types::{
 use crate::server::{Server, Transfer};
 use crate::socket::{self, Socket, WatchedSocket};
 use crate::tls;
+use crate::wire_log::{self, LifecycleEvent, WireStats};
 
 const CONNECT_TIMEOUT_IN_SECONDS: c_long = 90;
 const ALTERNATIVE_SERVICE_CONNECT_TIMEOUT_IN_SECONDS: c_long = 2;
@@ -108,6 +110,26 @@ enum State {
     Complete,
     /// Any error occurred during the request's lifetime.
     Error,
+}
+
+impl State {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Init => "Init",
+            Self::ReadCache => "ReadCache",
+            Self::WaitForCache => "WaitForCache",
+            Self::FailedCacheOnly => "FailedCacheOnly",
+            Self::ReadImported => "ReadImported",
+            Self::ServeSubstitution => "ServeSubstitution",
+            Self::WaitForAia => "WaitForAIA",
+            Self::DnsLookup => "DNSLookup",
+            Self::RetrieveCookie => "RetrieveCookie",
+            Self::Connect => "Connect",
+            Self::Fetch => "Fetch",
+            Self::Complete => "Complete",
+            Self::Error => "Error",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -444,6 +466,9 @@ pub struct Request {
     response_body_state: ResponseBodyState,
     /// The reads of the body prefix that wait for more of it to arrive: how many bytes each wants, and its ID.
     response_body_prefix_reads: Vec<(usize, u64)>,
+
+    /// What the wire-activity logging says about the transfer, if it is on.
+    wire_stats: Option<Box<WireStats>>,
 }
 
 pub use crate::ipc_types::RequestServer_RequestType as RequestType;
@@ -490,7 +515,11 @@ pub fn can_pin_host_in_curl_resolve_list(host: &str) -> bool {
 }
 
 pub fn build_curl_resolve_list(addresses: &[String], host: &str, port: u16) -> String {
-    format!("{host}:{port}:{}", addresses.join(","))
+    let resolve_list = format!("{host}:{port}:{}", addresses.join(","));
+    if REQUESTSERVER_DEBUG {
+        ak::dbgln!("RequestServer: Resolve list: {resolve_list}");
+    }
+    resolve_list
 }
 
 pub fn build_curl_connect_to_entry(addresses: &[String], host: &str, port: u16, address_index: u32) -> Option<String> {
@@ -507,7 +536,11 @@ pub fn build_curl_connect_to_entry(addresses: &[String], host: &str, port: u16, 
         address.clone()
     };
 
-    Some(format!("{host}:{port}:{formatted_address}:{port}"))
+    let entry = format!("{host}:{port}:{formatted_address}:{port}");
+    if REQUESTSERVER_DEBUG {
+        ak::dbgln!("RequestServer: Connect-to entry: {entry}");
+    }
+    Some(entry)
 }
 
 pub fn curl_code_to_network_error(code: c_int) -> Requests_NetworkError {
@@ -650,6 +683,12 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
         return CURL_WRITEFUNC_PAUSE;
     }
 
+    if matches!(request.kind, RequestType::Fetch | RequestType::BackgroundRevalidation)
+        && let Some(wire_stats) = &mut request.wire_stats
+    {
+        wire_stats.record_chunk(total_size);
+    }
+
     if request.is_revalidation_request() {
         // If we arrive here, we did not receive an HTTP 304 response code. We must remove the cache entry and inform
         // the client of the new response headers and data.
@@ -698,18 +737,24 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
 unsafe extern "C" fn on_transfer_progress(
     user_data: *mut c_void,
     _download_total: curl_off_t,
-    _download_now: curl_off_t,
+    download_now: curl_off_t,
     _upload_total: curl_off_t,
     upload_now: curl_off_t,
 ) -> c_int {
-    if let Ok(bytes_sent) = u64::try_from(upload_now)
-        && bytes_sent > 0
-    {
-        // SAFETY: libcurl passes the request that the easy handle was given, which is alive while the handle is.
-        let request = unsafe { &*user_data.cast::<RefCell<Request>>() };
-        // NB: libcurl also reports progress as it hands a response over, which is when the request is in use already.
-        if let Ok(mut request) = request.try_borrow_mut() {
+    let bytes_sent = u64::try_from(upload_now).unwrap_or(0);
+    if bytes_sent == 0 && !(REQUESTSERVER_WIRE_DEBUG && download_now > 0) {
+        return 0;
+    }
+
+    // SAFETY: libcurl passes the request that the easy handle was given, which is alive while the handle is.
+    let request = unsafe { &*user_data.cast::<RefCell<Request>>() };
+    // NB: libcurl also reports progress as it hands a response over, which is when the request is in use already.
+    if let Ok(mut request) = request.try_borrow_mut() {
+        if bytes_sent > 0 {
             request.did_send_request_body_bytes(bytes_sent);
+        }
+        if let Some(wire_stats) = &mut request.wire_stats {
+            wire_stats.record_wire_progress(download_now);
         }
     }
     0
@@ -810,6 +855,7 @@ impl Request {
                 response_body_prefix: Vec::new(),
                 response_body_state: ResponseBodyState::Arriving,
                 response_body_prefix_reads: Vec::new(),
+                wire_stats: WireStats::create_if_enabled(),
             })
         })
     }
@@ -1361,6 +1407,8 @@ impl Request {
             return false;
         }
 
+        self.mark_lifecycle_event(LifecycleEvent::CookieCompleted);
+
         // The cookie string goes out as UTF-8. Isomorphic encoding would narrow non-Latin-1 characters to unrelated
         // bytes, CR and LF among them.
         if !cookie.is_empty() {
@@ -1508,7 +1556,14 @@ impl Request {
 
     /// Takes the result of the transfer that libcurl is done with.
     pub fn notify_fetch_complete(&mut self, result_code: c_int) {
+        self.mark_lifecycle_event(LifecycleEvent::CompleteObserved);
         self.handle_fetch_complete(result_code);
+    }
+
+    fn mark_lifecycle_event(&mut self, event: LifecycleEvent) {
+        if let Some(wire_stats) = &mut self.wire_stats {
+            wire_stats.mark_lifecycle_event(event);
+        }
     }
 
     fn handle_fetch_complete(&mut self, result_code: c_int) {
@@ -1518,6 +1573,23 @@ impl Request {
             ))
         {
             return;
+        }
+
+        if matches!(self.kind, RequestType::Fetch | RequestType::BackgroundRevalidation) {
+            // SAFETY: The easy handle is null or the one that the request has, which is alive.
+            unsafe {
+                wire_log::log_network_activity(
+                    self.url.as_str(),
+                    &self.method,
+                    self.easy,
+                    result_code,
+                    self.is_revalidation_request(),
+                    self.kind,
+                );
+            }
+            if let Some(wire_stats) = &self.wire_stats {
+                wire_stats.log();
+            }
         }
 
         if result_code == CURLE_OK {
@@ -1751,6 +1823,12 @@ impl Request {
         self.aia_fetch_count += 1;
         let url = aia_collector.pending_urls.borrow_mut().remove(0);
         aia_collector.attempted_urls.borrow_mut().insert(url.clone());
+        if REQUESTSERVER_DEBUG {
+            ak::dbgln!(
+                "AIA: fetching missing intermediate from {url} (attempt {})",
+                self.aia_fetch_count
+            );
+        }
 
         // NB: The client answers from a task of its own, so the request is waiting by the time that it does.
         self.transition_to_state(State::WaitForAia);
@@ -1816,6 +1894,7 @@ impl Request {
         self.reason_phrase = None;
         self.status_code = None;
         self.response_storage_state = ResponseStorageState::NotStarted;
+        self.wire_stats = WireStats::create_if_enabled();
 
         // Refresh cookies on retry, replacing only our own Cookie field. Client fields precede it; validators may
         // follow.
@@ -1845,6 +1924,16 @@ impl Request {
             });
         }
 
+        if REQUESTSERVER_DEBUG {
+            ak::dbgln!(
+                "Request::Transition[{}]: {} -> {} ({} {})",
+                self.request_id,
+                self.state.name(),
+                state.name(),
+                String::from_utf8_lossy(&self.method),
+                self.url.as_str()
+            );
+        }
         self.state = state;
         self.mark_activity();
         self.process();
@@ -2046,6 +2135,15 @@ impl Request {
                 self.start_wait_for_cache_timer(time_until_stalled);
                 return;
             }
+        }
+
+        if REQUESTSERVER_DEBUG {
+            ak::dbgln!(
+                "RequestServer: Request {} gave up waiting for the cache entry of {} after {}ms; continuing without the disk cache",
+                self.request_id,
+                self.url.as_str(),
+                time_waited.as_millis()
+            );
         }
 
         // A background revalidation exists only to refresh the entry it could not open, so there's nothing left for it
@@ -2336,12 +2434,14 @@ impl Request {
         // Use our resolver so alternatives receive the same DNSSEC validation as the origin.
         let host = self.connect_host().to_owned();
         let (this, resolver, options) = (self.this.clone(), self.resolver.clone(), self.server.lookup_options());
+        self.mark_lifecycle_event(LifecycleEvent::DnsStarted);
         tokio::task::spawn_local(async move {
             let result = resolver.lookup(&host, options).await;
             let Some(this) = this.upgrade() else {
                 return;
             };
             let mut request = this.borrow_mut();
+            request.mark_lifecycle_event(LifecycleEvent::DnsCompleted);
             if request.state != State::DnsLookup {
                 return;
             }
@@ -2383,6 +2483,7 @@ impl Request {
 
         let cookie_request_id = self.server.allocate_cookie_request_id();
         self.cookie_request_id = Some(cookie_request_id);
+        self.mark_lifecycle_event(LifecycleEvent::CookieStarted);
 
         let is_sent = self
             .server
@@ -2460,6 +2561,7 @@ impl Request {
     fn add_easy_handle_to_multi(&mut self) {
         self.server
             .register_transfer(self.easy, Transfer::Request(self.this.clone()));
+        self.mark_lifecycle_event(LifecycleEvent::CurlAdded);
         self.multi.add(self.easy);
         self.easy_is_in_multi = true;
     }
@@ -2495,6 +2597,10 @@ impl Request {
     }
 
     fn handle_fetch_state(&mut self) {
+        if REQUESTSERVER_DEBUG {
+            ak::dbgln!("RequestServer: DNS lookup successful");
+        }
+
         // SAFETY: libcurl was initialized before the service started.
         self.easy = unsafe { curl_easy_init() };
         if self.easy.is_null() {
@@ -2566,6 +2672,9 @@ impl Request {
 
         self.set_string_option(CURLOPT_CUSTOMREQUEST, &self.method);
         self.set_long_option(CURLOPT_FOLLOWLOCATION, 0);
+        if CURL_DEBUG {
+            self.set_long_option(CURLOPT_VERBOSE, 1);
+        }
 
         // Persist revalidation validators so Vary can match them.
         if is_revalidation_request && let Some(cache_entry_reader) = &self.cache_entry_reader {
@@ -2677,7 +2786,7 @@ impl Request {
         }
 
         // Progress callbacks report how much of a request body curl has sent.
-        if self.kind == RequestType::Fetch && !self.request_body.is_empty() {
+        if REQUESTSERVER_WIRE_DEBUG || (self.kind == RequestType::Fetch && !self.request_body.is_empty()) {
             self.set_long_option(CURLOPT_NOPROGRESS, 0);
             // SAFETY: As above.
             unsafe {
@@ -3166,23 +3275,28 @@ impl Request {
             return Ok(());
         };
 
+        if let Some(wire_stats) = &mut self.wire_stats {
+            wire_stats.pipe_takes_bytes(&self.method, self.url.as_str());
+        }
+
         while !self.response_buffer.is_empty() {
             let (bytes, _) = self.response_buffer.as_slices();
             let byte_count = bytes.len();
 
             let written = match pipe.write(bytes) {
                 Ok(written) => written,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    self.wait_for_client_to_read();
-                    return Ok(());
-                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => 0,
                 Err(error) => return Err(error),
             };
 
             self.response_buffer.drain(..written);
             self.bytes_transferred_to_client += written as u64;
 
+            // NB: A pipe that took only some of the bytes has no room for the rest of them.
             if written < byte_count {
+                if let Some(wire_stats) = &mut self.wire_stats {
+                    wire_stats.pipe_is_full(&self.method, self.url.as_str(), self.response_buffer.len());
+                }
                 self.wait_for_client_to_read();
                 return Ok(());
             }
@@ -3224,7 +3338,13 @@ impl Request {
             let mut request = this.borrow_mut();
             request.is_waiting_for_client_to_read = false;
             // NB: A failure to write here means that the client has gone away, and the request goes with it.
-            let _ = request.write_queued_bytes_without_blocking();
+            if let Err(error) = request.write_queued_bytes_without_blocking()
+                && REQUESTSERVER_DEBUG
+            {
+                ak::dbgln!(
+                    "Warning: Failed to write buffered request data (it's likely the client disappeared): {error}"
+                );
+            }
         });
     }
 
@@ -3314,6 +3434,12 @@ impl Request {
 
 impl Drop for Request {
     fn drop(&mut self) {
+        if REQUESTSERVER_DEBUG && !self.response_buffer.is_empty() {
+            ak::dbgln!(
+                "Warning: Request destroyed with buffered data (it's likely that the client disappeared or the request was cancelled)"
+            );
+        }
+
         self.free_curl_structs();
         if let Some(timer) = self.wait_for_cache_timer.take() {
             timer.abort();

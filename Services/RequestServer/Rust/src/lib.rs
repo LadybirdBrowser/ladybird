@@ -23,6 +23,7 @@ mod certificate_exceptions;
 mod client;
 mod curl;
 mod curl_sys;
+mod debug;
 mod dns;
 mod network_usage;
 mod openssl_sys;
@@ -38,6 +39,7 @@ mod system_trust_windows;
 mod tls;
 
 mod websocket;
+mod wire_log;
 
 #[cfg(all(test, unix))]
 mod tests;

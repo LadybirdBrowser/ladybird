@@ -47,6 +47,10 @@ tokio = { version = "1", features = ["io-util"] }
 [features]
 default = []
 allocator = ["dep:ladybird_allocator"]
+# NB: These compile in the debug output that the debug macros of the same names turn on, see AK/Debug.h.in.
+curl-debug = []
+requestserver-debug = []
+wire-debug = []
 
 [lints]
 workspace = true

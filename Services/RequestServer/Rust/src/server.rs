@@ -34,6 +34,7 @@ use crate::certificate_exceptions::add_certificate_exception;
 use crate::client::{Client, PendingWebSocket, post};
 use crate::curl::Multi;
 use crate::curl_sys::CURL;
+use crate::debug::{REQUESTSERVER_DEBUG, REQUESTSERVER_WIRE_DEBUG};
 use crate::dns::{DnsSettings, Resolver};
 use crate::ipc_types::{
     HTTP_Cookie_IncludeCredentials, HTTP_Cookie_PartitionContext, HTTP_Header, HTTP_Proxy, HTTP_ProxyType,
@@ -47,6 +48,7 @@ use crate::request::{FetchParameters, Request, RequestRef, TransferLeaseKey, bui
 use crate::resource_substitution::ResourceSubstitutionMap;
 use crate::stats_log::{self, StatsLog};
 use crate::websocket::WebSocket;
+use crate::wire_log::EventLoopWatch;
 use libwebsocket_rust::{CloseStatusCode, Error as WebSocketError, Message as WebSocketMessage, ReadyState};
 
 /// How long after the size of the disk cache changes the UI process is told of it.
@@ -162,6 +164,8 @@ pub struct Server {
 
     /// What libcurl is working on, by easy handle.
     transfers: RefCell<HashMap<*mut CURL, Transfer>>,
+    /// Hears of the events that the service handles, and logs the stalls between them.
+    pub event_loop_watch: Rc<EventLoopWatch>,
 
     next_cookie_request_id: Cell<u64>,
     next_response_storage_request_id: Cell<u64>,
@@ -353,8 +357,22 @@ impl Server {
         self.transfers.borrow_mut().remove(&easy);
     }
 
-    /// Tells whatever an easy handle belongs to that libcurl is done with it.
-    fn transfer_done(&self, easy: *mut CURL, result: c_int) {
+    /// Tells whatever the easy handles belong to that libcurl is done with them.
+    fn transfers_done(&self, done: &[(*mut CURL, c_int)]) {
+        let mut completions_drained = 0_u64;
+        for &(easy, result) in done {
+            if self.transfer_done(easy, result) {
+                completions_drained += 1;
+            }
+        }
+
+        if REQUESTSERVER_WIRE_DEBUG && completions_drained > 1 {
+            ak::dbgln!("RequestServer wire-batch: drained {completions_drained} completions in one curl multi tick");
+        }
+    }
+
+    /// Tells whatever an easy handle belongs to that libcurl is done with it. Returns whether that is a request.
+    fn transfer_done(&self, easy: *mut CURL, result: c_int) -> bool {
         enum Owner {
             Request(RequestRef),
             AiaFetch(Rc<Client>),
@@ -368,11 +386,15 @@ impl Server {
             None => None,
         };
         match owner {
-            Some(Owner::Request(request)) => request.borrow_mut().notify_fetch_complete(result),
+            Some(Owner::Request(request)) => {
+                request.borrow_mut().notify_fetch_complete(result);
+                return true;
+            }
             Some(Owner::AiaFetch(client)) => client.complete_aia_fetch(self, easy, result),
             Some(Owner::WebSocket(websocket)) => websocket.connect_finished(result),
             None => {}
         }
+        false
     }
 
     fn control_did_misbehave(&self, message: &str) {
@@ -409,11 +431,11 @@ impl Server {
                 let client_id = self.allocate_client_id();
 
                 let make_multi = |maximum_connections_per_host| {
-                    let multi = Multi::new(maximum_connections_per_host);
+                    let multi = Multi::new(maximum_connections_per_host, Some(self.event_loop_watch.clone()));
                     let weak_server = self.this.clone();
-                    multi.set_on_done(move |easy, result| {
+                    multi.set_on_done(move |done| {
                         if let Some(server) = weak_server.upgrade() {
-                            server.transfer_done(easy, result);
+                            server.transfers_done(done);
                         }
                     });
                     multi
@@ -502,6 +524,7 @@ impl Server {
                 }
             }
             Message::RetrievedHttpCookie(retrieved) => {
+                self.event_loop_watch.note_event_tick("ipc-retrieved-cookie");
                 let Some(client) = self.clients.borrow().get(&retrieved.client_id).cloned() else {
                     return;
                 };
@@ -1056,6 +1079,13 @@ impl Server {
 
     fn start_request(self: &Rc<Self>, client: &Rc<Client>, request: request_server::messages::StartRequest) {
         let request_id = request.request_id;
+        self.event_loop_watch.note_event_tick("ipc-start-request");
+        if REQUESTSERVER_DEBUG {
+            ak::dbgln!(
+                "RequestServer: start_request({request_id}, {})",
+                String::from_utf8_lossy(&request.url.serialized.0)
+            );
+        }
 
         if self.is_live_request_id(client, request_id) {
             client.did_misbehave("reused live request ID");
@@ -1094,6 +1124,8 @@ impl Server {
             }
             client.restrict_to_the_grants_of_its_bindings(key, &mut same_site_context);
         }
+
+        client.request_bursts.note_request_started(client.id);
 
         let transfer_lease = request.create_transfer_lease.then_some((client.id, request_id));
         if let Some(transfer_lease) = transfer_lease {
@@ -1424,6 +1456,7 @@ pub async fn run(control: Transport, options: Options) {
         clients: RefCell::default(),
         transfer_leases: RefCell::default(),
         transfers: RefCell::default(),
+        event_loop_watch: Rc::default(),
         next_cookie_request_id: Cell::new(0),
         next_response_storage_request_id: Cell::new(0),
         proxy_configuration: RefCell::default(),

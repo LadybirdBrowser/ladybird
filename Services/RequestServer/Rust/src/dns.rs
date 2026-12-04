@@ -511,11 +511,13 @@ impl Resolver {
         self.stream_multi
             .borrow_mut()
             .get_or_insert_with(|| {
-                let multi = Multi::new(0);
+                let multi = Multi::new(0, None);
                 let this = self.this.clone();
-                multi.set_on_done(move |easy, result| {
+                multi.set_on_done(move |done| {
                     if let Some(this) = this.upgrade() {
-                        this.stream_finished_connecting(easy, result);
+                        for &(easy, result) in done {
+                            this.stream_finished_connecting(easy, result);
+                        }
                     }
                 });
                 multi
