@@ -29,7 +29,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/VideoPlaybackQuality.h>
 #include <LibWeb/HTML/VideoTrack.h>
 #include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HTML/Window.h>
@@ -654,22 +653,28 @@ void HTMLVideoElement::request_rendering_update_for_video_frame_callbacks()
         document().page().client().request_frame();
 }
 
-// https://w3c.github.io/media-playback-quality/#dom-htmlvideoelement-getvideoplaybackquality
-GC::Ref<VideoPlaybackQuality> HTMLVideoElement::get_video_playback_quality()
-{
-    auto frame_counts = video_frame_counts_since_last_load();
-    auto clamp_count = [](u64 count) { return static_cast<WebIDL::UnsignedLong>(min(count, NumericLimits<WebIDL::UnsignedLong>::max())); };
+// The current high resolution time of the relevant global object of a video element and its video frame counts since
+// it last loaded, which getVideoPlaybackQuality() in html_video_element.rs makes its VideoPlaybackQuality of.
+struct VideoPlaybackQualityValues {
+    double current_time;
+    u64 presented_frames;
+    u64 dropped_frames;
+};
+static_assert(offsetof(VideoPlaybackQualityValues, presented_frames) == 8 && sizeof(VideoPlaybackQualityValues) == 24);
 
-    // 1. Let playbackQuality be a new instance of VideoPlaybackQuality.
-    // 2. Set playbackQuality.creationTime to the current high resolution time.
-    // 3. Set playbackQuality.totalVideoFrames to the current value of the total video frame count.
-    // 4. Set playbackQuality.droppedVideoFrames to the current value of the dropped video frame count.
-    // 5. [DEPRECATED] Set playbackQuality.corruptedVideoFrames to the current value of the corrupted video frame count.
-    // 6. Return playbackQuality.
-    return VideoPlaybackQuality::create(
-        HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)),
-        clamp_count(frame_counts.dropped),
-        clamp_count(frame_counts.presented + frame_counts.dropped));
+extern "C" {
+// Called by Bindings/Rust/src/html/html_video_element.rs.
+WEB_API VideoPlaybackQualityValues web_html_video_element_playback_quality_values(HTMLVideoElement*);
+}
+
+VideoPlaybackQualityValues web_html_video_element_playback_quality_values(HTMLVideoElement* video)
+{
+    auto frame_counts = video->video_frame_counts_since_last_load();
+    return {
+        .current_time = HighResolutionTime::current_high_resolution_time(relevant_global_object(*video)),
+        .presented_frames = frame_counts.presented,
+        .dropped_frames = frame_counts.dropped,
+    };
 }
 
 }
