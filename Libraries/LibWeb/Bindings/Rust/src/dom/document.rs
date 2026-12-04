@@ -310,6 +310,23 @@ pub(crate) fn document_element(this: &DomNode, _: &mut CallContext) -> WebIdlRes
     Ok(unsafe { dom_bindings::document_element(this.cell()) }.map(node_of))
 }
 
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-currentscript
+pub(crate) fn current_script(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<HTMLOrSVGScriptElement>> {
+    // The currentScript attribute, on getting, must return the value to which it was most recently set. When the
+    // Document is created, the currentScript must be initialized to null.
+    // NB: The engine reads the field itself, without calling the getter, when the script has a main world wrapper.
+    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    Ok(
+        unsafe { dom_bindings::document_current_script(this.cell()) }.map(|(script, is_html_script)| {
+            if is_html_script {
+                HTMLOrSVGScriptElement::HTMLScriptElement(node_of(script))
+            } else {
+                HTMLOrSVGScriptElement::SVGScriptElement(node_of(script))
+            }
+        }),
+    )
+}
+
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir
 pub(crate) fn dir(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live document, and the bindings run on the main thread.
@@ -920,6 +937,12 @@ pub(crate) use crate::html::visibility_state::VisibilityState as DocumentVisibil
 pub(crate) struct ElementCreationOptions {
     pub(crate) custom_element_registry: Option<Option<Ref<CustomElementRegistry>>>,
     pub(crate) is: Option<Utf16String>,
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#htmlorsvgscriptelement
+pub(crate) enum HTMLOrSVGScriptElement {
+    HTMLScriptElement(DomNode),
+    SVGScriptElement(DomNode),
 }
 
 /// (DOMString or ElementCreationOptions), the options of createElement() and createElementNS().
