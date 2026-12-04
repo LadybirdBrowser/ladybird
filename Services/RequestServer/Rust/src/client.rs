@@ -525,11 +525,11 @@ impl Client {
             return;
         };
 
-        // SAFETY: libcurl was initialized before the service started.
-        let easy = unsafe { curl_easy_init() };
         let Ok(fetch_url) = CString::new(fetch_url) else {
             return self.retry_requests_after_aia(&waiting);
         };
+        // SAFETY: libcurl was initialized before the service started.
+        let easy = unsafe { curl_easy_init() };
         if easy.is_null() {
             return self.retry_requests_after_aia(&waiting);
         }
