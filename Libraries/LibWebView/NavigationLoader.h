@@ -142,7 +142,6 @@ private:
     void finish_response_without_body(Requests::RequestTimingInfo const*);
     void report_webdriver_bidi_response_end(Optional<StringView> error, Requests::RequestTimingInfo const* = nullptr);
     bool navigation_response_is_current() const;
-    void check_that_the_navigation_is_ongoing(Function<void(NavigationLoader&, bool is_ongoing)>);
     void process_navigation_response();
     void did_create_navigation_params(NavigationPopulationResult);
     void attempt_to_create_a_non_fetch_scheme_document(URL::URL const&, URL::Origin const& initiator_origin);

@@ -263,38 +263,11 @@ void NavigationLoader::did_create_navigation_params(NavigationPopulationResult r
         return;
     }
 
-    check_that_the_navigation_is_ongoing([](NavigationLoader& loader, bool is_ongoing) {
-        if (!is_ongoing) {
-            loader.complete_population(nullptr);
-            return;
-        }
-        loader.process_navigation_response();
-    });
-}
-
-// The displayed document's agent decides whether the navigation is still its navigable's ongoing navigation.
-void NavigationLoader::check_that_the_navigation_is_ongoing(Function<void(NavigationLoader&, bool is_ongoing)> steps)
-{
     if (!navigation_response_is_current()) {
-        steps(*this, false);
+        complete_population(nullptr);
         return;
     }
-    auto& navigable = *m_navigable;
-    auto host = navigable.active_document().host();
-
-    // NB: Script cannot end a traversal, and a recovery navigation has no displayed agent to run the task.
-    if (m_expected_ongoing_navigation.has<OngoingTraversal>() || !host) {
-        steps(*this, true);
-        return;
-    }
-    auto const* navigation_id = m_expected_ongoing_navigation.get_pointer<Utf16String>();
-    host->check_navigation_response(navigable.id(), m_displayed_document_id, navigation_id ? Optional<Utf16String> { *navigation_id } : OptionalNone {},
-        [weak_this = make_weak_ptr(), steps = move(steps)](bool is_ongoing) {
-            auto self = weak_this.strong_ref();
-            if (!self || !self->m_population_completion_steps)
-                return;
-            steps(*self, is_ongoing && self->navigation_response_is_current());
-        });
+    process_navigation_response();
 }
 
 bool NavigationLoader::navigation_response_is_current() const
@@ -444,19 +417,12 @@ void NavigationLoader::load_document()
         auto self = weak_this.strong_ref();
         if (!self || !self->m_population_completion_steps)
             return;
-        if (!prefix.bytes.has_value()) {
+        if (!prefix.bytes.has_value() || !self->navigation_response_is_current()) {
             self->end_population_before_deciding_response_handling();
             return;
         }
         auto handling = self->document_loading_result(prefix.bytes->bytes()).get<Web::HTML::NavigationResponseHandling>();
-        // NB: Script in the displayed document can stop the navigation while its first bytes arrive.
-        self->check_that_the_navigation_is_ongoing([handling = move(handling), timing_info = prefix.timing_info](NavigationLoader& loader, bool is_ongoing) mutable {
-            if (!is_ongoing) {
-                loader.end_population_before_deciding_response_handling();
-                return;
-            }
-            loader.did_decide_response_handling(move(handling), timing_info.has_value() ? &*timing_info : nullptr);
-        });
+        self->did_decide_response_handling(move(handling), prefix.timing_info.has_value() ? &*prefix.timing_info : nullptr);
     });
     prefix->when_rejected([weak_this = make_weak_ptr()](Error&) {
         if (auto self = weak_this.strong_ref(); self && self->m_population_completion_steps)

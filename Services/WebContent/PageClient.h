@@ -168,7 +168,6 @@ public:
     void deliver_posted_message(Web::HTML::CrossProcessId navigable_id, Web::HTML::MessageDescriptor);
     void report_violation_of_environment(Web::HTML::EnvironmentId const&, u64 policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective, URL::URL resource);
     void report_navigation_response_violation(Web::HTML::CrossProcessId navigable_id, Web::ContentSecurityPolicy::SerializedPolicy const&, Utf16FlyString const& directive, URL::URL resource);
-    void check_navigation_response(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, Optional<Utf16String> navigation_id, u64 request_id);
     void take_text_directive_user_activation(Web::HTML::CrossProcessId navigable_id, u64 request_id);
     void cancel_navigation_params_creation(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id);
     void finalize_navigation_without_a_document(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id);

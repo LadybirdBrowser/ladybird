@@ -480,7 +480,7 @@ void LocalNavigable::set_current_session_history_entry(RefPtr<SessionHistoryEntr
     m_current_session_history_entry = move(entry);
 }
 
-// The Hub selected this host after the displayed window ran the response task.
+// The page the Hub selected to host the navigation's document continues it here.
 void LocalNavigable::continue_navigation_at_population(NavigationPopulation population)
 {
     auto navigation_id = population.navigation_id.value();
