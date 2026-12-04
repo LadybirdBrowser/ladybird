@@ -97,8 +97,8 @@ TEST_CASE(slice_of_a_mapped_file_is_file_backed)
     }
 
     {
-        auto fd = MUST(Core::File::open(path, Core::File::OpenMode::Read))->leak_fd();
-        auto bytes = MUST(Core::ImmutableBytes::map_from_fd_range_and_close(fd, path, 0, payload.length()));
+        auto handle = MUST(Core::File::open(path, Core::File::OpenMode::Read))->leak_handle();
+        auto bytes = MUST(Core::ImmutableBytes::map_from_handle_range(move(handle), path, 0, payload.length()));
         EXPECT(bytes.is_file_backed());
 
         auto slice = bytes.slice(7, 6);

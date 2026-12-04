@@ -17,7 +17,6 @@
 #include <AK/Checked.h>
 #include <AK/Random.h>
 #include <AK/ScopeGuard.h>
-#include <LibCore/MappedFile.h>
 #include <LibCore/Process.h>
 #include <LibCore/SocketAddress.h>
 #include <LibCore/System.h>
@@ -537,18 +536,6 @@ ErrorOr<AddressInfoVector> getaddrinfo(char const* nodename, char const* servnam
         TRY(addresses.try_append(*result));
 
     return AddressInfoVector { move(addresses), results };
-}
-
-ErrorOr<size_t> transfer_file_through_socket(int source_fd, SocketHandle::NativeType target_socket, size_t source_offset, size_t source_length)
-{
-    // FIXME: We could use TransmitFile (https://learn.microsoft.com/en-us/windows/win32/api/mswsock/nf-mswsock-transmitfile)
-    //        here. But in order to transmit a subset of the file, we have to use overlapped IO.
-
-    if (!AK::is_within_range<off_t>(source_offset))
-        return Error::from_errno(EOVERFLOW);
-
-    auto mapped_file = TRY(MappedFile::map_from_fd_range_and_close(TRY(dup(source_fd)), {}, static_cast<off_t>(source_offset), source_length));
-    return send(target_socket, mapped_file->bytes(), 0);
 }
 
 }
