@@ -10,9 +10,9 @@ interface HTMLObjectElement : HTMLElement {
     [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
     [CEReactions, Reflect] attribute DOMString width;
     [CEReactions, Reflect] attribute DOMString height;
-    readonly attribute Document? contentDocument;
-    readonly attribute WindowProxy? contentWindow;
-    Document? getSVGDocument();
+    [ImplementedIn=Rust] readonly attribute Document? contentDocument;
+    [ImplementedIn=Rust] readonly attribute WindowProxy? contentWindow;
+    [ImplementedIn=Rust] Document? getSVGDocument();
 
     [ImplementedIn=Rust] readonly attribute boolean willValidate;
     [ImplementedIn=Rust] readonly attribute ValidityState validity;

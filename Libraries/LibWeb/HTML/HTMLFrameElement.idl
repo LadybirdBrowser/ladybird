@@ -10,8 +10,8 @@ interface HTMLFrameElement : HTMLElement {
     [CEReactions, Reflect=frameborder] attribute DOMString frameBorder;
     [CEReactions, Reflect=longdesc, URL] attribute USVString longDesc;
     [CEReactions, Reflect=noresize] attribute boolean noResize;
-    readonly attribute Document? contentDocument;
-    readonly attribute WindowProxy? contentWindow;
+    [ImplementedIn=Rust] readonly attribute Document? contentDocument;
+    [ImplementedIn=Rust] readonly attribute WindowProxy? contentWindow;
 
     [CEReactions, LegacyNullToEmptyString, Reflect=marginheight] attribute DOMString marginHeight;
     [CEReactions, LegacyNullToEmptyString, Reflect=marginwidth] attribute DOMString marginWidth;
