@@ -28,7 +28,7 @@ class SharedImageBuffer;
 // NOTE: The texture behind the handle is always DXGI_FORMAT_R8G8B8A8_UNORM with premultiplied alpha.
 struct WindowsD3DHandle {
     IntSize size;
-    IPC::File file;
+    Core::Handle shared_handle;
 };
 #endif
 
