@@ -15,6 +15,7 @@
 #include <Compositor/CompositorWebContentServerEndpoint.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/Types.h>
+#include <LibCore/Handle.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/Rect.h>
@@ -52,7 +53,7 @@ struct FfiSharedBuffer {
     u8* data;
     size_t size;
     // A descriptor of the memory of its own, which the caller takes over.
-    int descriptor;
+    Core::Handle::NativeType descriptor;
     void* owner;
 };
 

@@ -13,6 +13,7 @@ use libcompositing_rust::ipc_types::Core_AnonymousBuffer;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::cpp_connection::{CppConnection, FfiConnection, FfiThreadSafeMessagePoster, ThreadSafeMessagePoster};
 use libipc_rust::wire::{EndpointMessage, File, SyncMessage};
+use libjs_rust::api::{NO_DESCRIPTOR, RawDescriptor};
 
 unsafe extern "C" {
     fn web_canvas_2d_connection_unref(connection: *mut c_void);
@@ -27,7 +28,7 @@ unsafe extern "C" {
     ) -> bool;
     fn web_compositor_create_shared_buffer(size: usize, out: &mut FfiSharedBuffer) -> bool;
     fn web_compositor_shared_buffer_release(owner: *mut c_void);
-    fn web_compositor_shared_buffer_clone_descriptor(owner: *mut c_void) -> i32;
+    fn web_compositor_shared_buffer_clone_descriptor(owner: *mut c_void) -> RawDescriptor;
     fn web_compositor_shared_buffer_image_frame(
         owner: *mut c_void,
         width: i32,
@@ -121,7 +122,7 @@ impl CompositorConnection {
 pub(crate) struct FfiSharedBuffer {
     data: *mut u8,
     size: usize,
-    descriptor: i32,
+    descriptor: RawDescriptor,
     owner: *mut c_void,
 }
 
@@ -136,7 +137,7 @@ impl SharedBuffer {
         let mut buffer = FfiSharedBuffer {
             data: core::ptr::null_mut(),
             size: 0,
-            descriptor: -1,
+            descriptor: NO_DESCRIPTOR,
             owner: core::ptr::null_mut(),
         };
         // SAFETY: C++ fills `buffer` where it answers true.
@@ -162,7 +163,10 @@ impl SharedBuffer {
     pub(crate) fn for_message(&self) -> Core_AnonymousBuffer {
         // SAFETY: The value owns the memory.
         let descriptor = unsafe { web_compositor_shared_buffer_clone_descriptor(self.owner.as_ptr()) };
-        assert!(descriptor >= 0, "the descriptor of shared memory can be cloned");
+        assert!(
+            descriptor != NO_DESCRIPTOR,
+            "the descriptor of shared memory can be cloned"
+        );
         Core_AnonymousBuffer {
             shared_memory: Some((self.size as u64, descriptor_into_file(descriptor))),
         }
@@ -191,17 +195,14 @@ impl Drop for SharedBuffer {
     }
 }
 
-fn descriptor_into_file(descriptor: i32) -> File {
+fn descriptor_into_file(descriptor: RawDescriptor) -> File {
     #[cfg(unix)]
     // SAFETY: C++ hands over a descriptor of its own.
     let descriptor = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(descriptor) };
     #[cfg(windows)]
     // SAFETY: C++ hands over a descriptor of its own.
-    let descriptor = unsafe {
-        libipc_rust::transport_windows::OwnedDescriptor::from_raw(
-            descriptor,
-            libipc_rust::transport_windows::DescriptorKind::Handle,
-        )
-    };
+    let descriptor = libipc_rust::transport_windows::OwnedDescriptor::from(unsafe {
+        <std::os::windows::io::OwnedHandle as std::os::windows::io::FromRawHandle>::from_raw_handle(descriptor)
+    });
     File(descriptor)
 }

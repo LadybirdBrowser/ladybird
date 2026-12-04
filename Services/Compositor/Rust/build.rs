@@ -79,6 +79,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("PresentableSurface", "Compositor::PresentableSurface"),
         ("WeakPresentableSurface", "Compositor::FfiWeakPresentableSurface"),
         ("PresentableSurfacePool", "Compositor::FfiPresentableSurfacePool"),
+        ("NativeHandle", "Core::Handle::NativeType"),
     ] {
         config.export.rename.insert(rust_name.to_string(), cpp_name.to_string());
     }
@@ -89,6 +90,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "PresentableSurface",
             "WeakPresentableSurface",
             "PresentableSurfacePool",
+            "NativeHandle",
         ]
         .map(String::from),
     );
@@ -108,6 +110,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "LibGfx/ScalingMode.h",
             "LibGfx/Size.h",
             "LibGfx/WindingRule.h",
+            "LibCore/Handle.h",
             "LibIPC/RawAttachment.h",
             "LibCompositing/RustFFI.h",
             "LibIPC/RawMessage.h",

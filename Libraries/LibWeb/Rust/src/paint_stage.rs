@@ -60,9 +60,18 @@ pub struct FfiSharedBuffer {
     data: *mut u8,
     size: usize,
     /// A descriptor of the memory of its own, which the caller takes over.
-    descriptor: i32,
+    descriptor: RawDescriptor,
     owner: *mut c_void,
 }
+
+#[cfg(unix)]
+type RawDescriptor = std::os::fd::RawFd;
+#[cfg(unix)]
+const NO_DESCRIPTOR: RawDescriptor = -1;
+#[cfg(windows)]
+type RawDescriptor = std::os::windows::io::RawHandle;
+#[cfg(windows)]
+const NO_DESCRIPTOR: RawDescriptor = std::ptr::null_mut();
 
 /// Posts messages to the compositor from the thread that holds it: Rust encodes what it can, and C++ the fonts, image
 /// frames and screenshot targets, which are C++ objects.
@@ -143,7 +152,7 @@ impl CompositorPoster {
         let mut buffer = FfiSharedBuffer {
             data: std::ptr::null_mut(),
             size: 0,
-            descriptor: -1,
+            descriptor: NO_DESCRIPTOR,
             owner: std::ptr::null_mut(),
         };
         // SAFETY: C++ fills `buffer` where it answers true.
@@ -160,12 +169,11 @@ impl CompositorPoster {
         let descriptor = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(buffer.descriptor) };
         #[cfg(windows)]
         // SAFETY: C++ hands over a descriptor of its own.
-        let descriptor = unsafe {
-            libipc_rust::transport_windows::OwnedDescriptor::from_raw(
+        let descriptor = libipc_rust::transport_windows::OwnedDescriptor::from(unsafe {
+            <std::os::windows::io::OwnedHandle as std::os::windows::io::FromRawHandle>::from_raw_handle(
                 buffer.descriptor,
-                libipc_rust::transport_windows::DescriptorKind::Handle,
             )
-        };
+        });
         Some(Core_AnonymousBuffer {
             shared_memory: Some((size as u64, File(descriptor))),
         })

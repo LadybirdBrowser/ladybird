@@ -214,6 +214,11 @@ pub struct FfiCanvas2DPainter {
     pub play_command: unsafe extern "C" fn(*mut c_void, DisplayListCommandType, ak::Span<'_, u8>),
 }
 
+#[cfg(unix)]
+pub type NativeHandle = std::os::fd::RawFd;
+#[cfg(windows)]
+pub type NativeHandle = std::os::windows::io::RawHandle;
+
 /// The entry points of the mechanism the core drives, and the object they are called on:
 /// `Compositor::RustFFI::FfiRasterHost`.
 #[repr(C)]
@@ -313,7 +318,8 @@ pub struct FfiRasterHost {
 
     /// Maps the shared memory of the descriptor, which it takes over, answering a mapping that `unmap_shared_memory`
     /// drops, or null where the descriptor does not hold that much. Writes where the memory is and its size.
-    pub map_shared_memory: unsafe extern "C" fn(*mut c_void, i32, u64, *mut *mut u8, *mut usize) -> *mut c_void,
+    pub map_shared_memory:
+        unsafe extern "C" fn(*mut c_void, NativeHandle, u64, *mut *mut u8, *mut usize) -> *mut c_void,
     pub unmap_shared_memory: unsafe extern "C" fn(*mut c_void),
     /// Arguments: the context, and the ids of the image frames that a display list or a visual context tree draws.
     /// Has the context hold those it lacks of the image frames its client registered, and answers whether it then
@@ -855,7 +861,7 @@ impl RasterHost {
         #[cfg(unix)]
         let descriptor = std::os::fd::IntoRawFd::into_raw_fd(file.0);
         #[cfg(windows)]
-        let (descriptor, _) = file.0.into_raw();
+        let descriptor = std::os::windows::io::IntoRawHandle::into_raw_handle(std::fs::File::from(file.0));
         let mut data = std::ptr::null_mut();
         let mut mapped_size = 0;
         // SAFETY: The host outlives this, and takes the descriptor over.
