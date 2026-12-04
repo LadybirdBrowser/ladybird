@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonObject.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
@@ -15,20 +16,22 @@
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/NavigationLoader.h>
 
-static Web::HTML::NavigationParamsDescriptor navigation_params_for(URL::URL const& url)
+static WebView::NavigationParams navigation_params_for(URL::URL const& url, u16 status = 200)
 {
-    Web::HTML::NavigationParamsDescriptor params {
+    auto response = Web::Fetch::Infrastructure::Response::create();
+    response->set_url_list({ url });
+    response->set_status(status);
+    WebView::NavigationParams params {
         .request = {},
-        .response = {},
+        .response = move(response),
         .fetch_timing_info = {},
         .coop_enforcement_result = { .url = url, .origin = url.origin(), .opener_policy = {} },
         .reserved_environment = {},
         .origin = url.origin(),
-        .policy_container = {},
+        .policy_container = Web::HTML::PolicyContainer::create(),
         .opener_policy = {},
         .about_base_url = {},
     };
-    params.response.url_list.append(url);
     return params;
 }
 
@@ -71,8 +74,10 @@ TEST_CASE(response_document_uses_last_response_url_after_redirects)
     request.history_entry.url = initial_url;
     auto loader = WebView::NavigationLoader::create(move(request));
     auto params = navigation_params_for(initial_url);
-    params.response.url_list = { initial_url, final_url };
-    Web::HTML::NavigationPopulationResult population_result {
+    auto response = Web::Fetch::Infrastructure::Response::create();
+    response->set_url_list({ initial_url, final_url });
+    params.response = move(response);
+    WebView::NavigationPopulationResult population_result {
         .navigation_params = move(params),
         .redirected_url = {},
         .classic_history_api_state = {},
@@ -96,7 +101,7 @@ TEST_CASE(response_document_keeps_the_opaque_origin_its_navigation_params_were_c
     auto params = navigation_params_for(url);
     params.origin = origin;
     params.final_sandboxing_flag_set = Web::HTML::SandboxingFlagSet::SandboxedOrigin;
-    Web::HTML::NavigationPopulationResult population_result {
+    WebView::NavigationPopulationResult population_result {
         .navigation_params = move(params),
         .redirected_url = {},
         .classic_history_api_state = {},
@@ -121,14 +126,14 @@ TEST_CASE(document_initialization_carries_the_reused_window_and_request_values)
 
     auto params = navigation_params_for(response_url);
     params.origin = initial_document->origin();
-    params.request = NavigationRequestDescriptor {
-        .current_url = request_url,
-        .referrer = response_url,
-        .redirect_count = 2,
-        .text_directive_user_activation = true,
-        .browsing_context_group_has_multiple_contexts = true,
-        .cache_mode = HTTP::CacheMode::Reload,
-    };
+    auto fetch_request = Web::Fetch::Infrastructure::Request::create();
+    fetch_request->set_url_list({ request_url });
+    fetch_request->set_referrer(response_url);
+    fetch_request->set_redirect_count(2);
+    fetch_request->set_text_directive_user_activation(true);
+    fetch_request->set_browsing_context_group_has_multiple_contexts(true);
+    fetch_request->set_cache_mode(HTTP::CacheMode::Reload);
+    params.request = move(fetch_request);
     auto reserved_id = EnvironmentId::generate();
     params.reserved_environment = NavigationEnvironmentDescriptor { .id = reserved_id, .creation_url = request_url, .top_level_creation_url = {}, .top_level_origin = {}, .is_secure_context = true };
     loader->did_finish_navigation_params_creation({
@@ -165,7 +170,7 @@ TEST_CASE(origin_agent_cluster_uses_the_reserved_environments_secure_context_fla
         auto loader = WebView::NavigationLoader::create(move(request));
 
         auto params = navigation_params_for(url);
-        params.response.headers.append({ "Origin-Agent-Cluster"sv, "?1"sv });
+        params.response->header_list()->append({ "Origin-Agent-Cluster"sv, "?1"sv });
         params.reserved_environment = NavigationEnvironmentDescriptor {
             .id = EnvironmentId::generate(),
             .creation_url = url,
@@ -197,10 +202,12 @@ TEST_CASE(a_pdf_viewer_uses_its_own_origin_and_policy_for_placement)
     auto loader = WebView::NavigationLoader::create(move(request));
 
     auto params = navigation_params_for(url);
-    params.response.headers.append({ "Origin-Agent-Cluster"sv, "?1"sv });
+    params.response->header_list()->append({ "Origin-Agent-Cluster"sv, "?1"sv });
     params.coop_enforcement_result.needs_a_browsing_context_group_switch = true;
     params.opener_policy.value = OpenerPolicyValue::SameOrigin;
-    params.policy_container.embedder_policy.value = EmbedderPolicyValue::RequireCorp;
+    auto policy_container = PolicyContainer::create();
+    policy_container->embedder_policy.value = EmbedderPolicyValue::RequireCorp;
+    params.policy_container = move(policy_container);
     params.final_sandboxing_flag_set = SandboxingFlagSet::SandboxedOrigin | SandboxingFlagSet::SandboxedDownloads;
     loader->did_finish_navigation_params_creation({
                                                       .navigation_params = move(params),
@@ -214,7 +221,7 @@ TEST_CASE(a_pdf_viewer_uses_its_own_origin_and_policy_for_placement)
     auto const* inline_params = loader->document_navigation_params();
     VERIFY(inline_params);
     EXPECT(inline_params->origin.is_opaque());
-    EXPECT_EQ(inline_params->policy_container.embedder_policy.value, EmbedderPolicyValue::UnsafeNone);
+    EXPECT_EQ(inline_params->policy_container->embedder_policy.value, EmbedderPolicyValue::UnsafeNone);
 
     auto population = populate_document(*loader);
     auto const& viewer = *population.document;
@@ -286,8 +293,11 @@ TEST_CASE(a_policy_blocked_response_saves_the_request_referrer_and_keeps_the_his
     auto loader = WebView::NavigationLoader::create(move(request));
 
     auto params = navigation_params_for(url);
-    params.request = NavigationRequestDescriptor { .current_url = url, .referrer = referrer };
-    params.response.headers.append({ "X-Frame-Options"sv, "DENY"sv });
+    auto fetch_request = Web::Fetch::Infrastructure::Request::create();
+    fetch_request->set_url_list({ url });
+    fetch_request->set_referrer(referrer);
+    params.request = move(fetch_request);
+    params.response->header_list()->append({ "X-Frame-Options"sv, "DENY"sv });
     loader->did_finish_navigation_params_creation({
                                                       .navigation_params = move(params),
                                                       .redirected_url = {},
@@ -298,7 +308,7 @@ TEST_CASE(a_policy_blocked_response_saves_the_request_referrer_and_keeps_the_his
 
     loader->check_whether_the_response_creates_its_document(frame, [](auto const&, auto const&, auto const&) { });
     VERIFY(loader->response_creates_navigation_error_document());
-    EXPECT(loader->result().navigation_params.has<NavigationParamsDescriptor>());
+    EXPECT(loader->result().navigation_params.has<WebView::NavigationParams>());
     auto population = populate_document(*loader, frame);
     EXPECT(population.document->content.has<NavigationErrorPage>());
     EXPECT(!population.document->navigation_id.has_value());
@@ -320,8 +330,7 @@ TEST_CASE(a_no_content_response_keeps_the_entry_and_has_no_document)
         request.history_entry.url = url;
         auto loader = WebView::NavigationLoader::create(move(request));
 
-        auto params = navigation_params_for(url);
-        params.response.status = status;
+        auto params = navigation_params_for(url, status);
         loader->did_finish_navigation_params_creation({
                                                           .navigation_params = move(params),
                                                           .redirected_url = {},

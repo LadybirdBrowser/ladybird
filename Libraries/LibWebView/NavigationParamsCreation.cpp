@@ -146,7 +146,7 @@ void NavigationParamsCreation::continue_in_parallel()
     });
 }
 
-static Web::HTML::NavigationPopulationResult null_navigation_population_result()
+static NavigationPopulationResult null_navigation_population_result()
 {
     return {
         .navigation_params = Web::HTML::NavigationParamsNullOrError {},
@@ -233,19 +233,9 @@ void NavigationParamsCreation::create_navigation_params_from_a_srcdoc_resource()
     //         with another encoding.
     auto response_url = URL::about_srcdoc();
     auto document_resource_utf8 = MUST(document_resource.utf16_view().to_utf8());
-    Web::HTML::NavigationResponseDescriptor response {
-        .url_list = { response_url },
-        .status = 200,
-        .status_message = {},
-        .headers = { { "Content-Type"sv, "text/html;charset=utf-8"sv } },
-        .timing_allow_passed = false,
-        .cache_state = {},
-        .redirect_taint = Web::Fetch::Infrastructure::RedirectTaint::SameOrigin,
-        .body = MUST(ByteBuffer::copy(document_resource_utf8.bytes())),
-        .encoded_body_size = 0,
-        .decoded_body_size = 0,
-        .webdriver_bidi_network_response = {},
-    };
+    auto response = Web::Fetch::Infrastructure::Response::create();
+    response->set_url_list({ response_url });
+    response->header_list()->append({ "Content-Type"sv, "text/html;charset=utf-8"sv });
 
     // 3. Let responseOrigin be the result of determining the origin given response's URL, targetSnapshotParams's
     //    sandboxing flags, and entry's document state's origin.
@@ -301,14 +291,15 @@ void NavigationParamsCreation::create_navigation_params_from_a_srcdoc_resource()
     //    navigation timing type: navTimingType
     //    about base URL: entry's document state's about base URL
     //    user involvement: userInvolvement
-    m_result.navigation_params = Web::HTML::NavigationParamsDescriptor {
+    m_result.navigation_params = NavigationParams {
         .request = {},
         .response = move(response),
+        .response_body = MUST(ByteBuffer::copy(document_resource_utf8.bytes())),
         .fetch_timing_info = {},
         .coop_enforcement_result = move(coop_enforcement_result),
         .reserved_environment = {},
         .origin = move(response_origin),
-        .policy_container = policy_container->serialize(),
+        .policy_container = move(policy_container),
         .final_sandboxing_flag_set = target_snapshot_params.sandboxing_flags,
         .iframe_element_referrer_policy = target_snapshot_params.iframe_element_referrer_policy,
         .opener_policy = move(coop),
@@ -646,55 +637,11 @@ void NavigationParamsCreation::process_response(NonnullRefPtr<Web::Fetch::Infras
     continue_after_response();
 }
 
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
-static Web::HTML::NavigationRequestDescriptor document_initialization_values_from_request(Web::Fetch::Infrastructure::Request const& request, Web::Fetch::Infrastructure::Response const& response, URL::Origin const& document_origin)
+static Web::HTML::NavigationResponseBody navigation_response_body(Web::Fetch::Infrastructure::Response const& response, HashMap<Web::Fetch::Engine::TransportId, u64> const& devtools_request_ids)
 {
-    // 15.2. Let redirectCount be 0.
-    u16 redirect_count = 0;
-
-    // 15.3. If navigationParams's response's redirect taint is "same-origin", or all of the following are true:
-    auto may_expose_redirect_count = response.redirect_taint() == Web::Fetch::Infrastructure::RedirectTaint::SameOrigin;
-    if (!may_expose_redirect_count) {
-        // - navigationParams's request's client is null, or navigationParams's request's referrer is not "no-referrer", and
-        auto request_has_eligible_referrer = request.referrer() != Web::Fetch::Infrastructure::RequestReferrer::NoReferrer;
-
-        // - navigation TAO check given navigationParams's response and navigationParams's origin returns success,
-        may_expose_redirect_count = (!request.client().has_value() || request_has_eligible_referrer)
-            && Web::Fetch::Fetching::navigation_tao_check(response, document_origin);
-    }
-
-    // then set redirectCount to navigationParams's request's redirect count.
-    if (may_expose_redirect_count)
-        redirect_count = request.redirect_count();
-
-    return {
-        .current_url = request.current_url(),
-        .referrer = request.referrer(),
-        .redirect_count = redirect_count,
-        .text_directive_user_activation = request.text_directive_user_activation(),
-        .browsing_context_group_has_multiple_contexts = request.browsing_context_group_has_multiple_contexts(),
-        .cache_mode = request.cache_mode(),
-    };
-}
-
-static void hold_body(Web::HTML::NavigationResponseDescriptor& descriptor, ByteBuffer body, Web::Fetch::Infrastructure::Response const& response)
-{
-    descriptor.body = move(body);
-    descriptor.encoded_body_size = response.body_info().encoded_size;
-    descriptor.decoded_body_size = response.body_info().decoded_size;
-}
-
-static Web::HTML::NavigationResponseDescriptor create_navigation_response_descriptor(Web::Fetch::Infrastructure::Response const& response, JsonValue webdriver_bidi_network_response, HashMap<Web::Fetch::Engine::TransportId, u64> const& devtools_request_ids)
-{
-    Vector<HTTP::Header> headers;
-    headers.ensure_capacity(response.header_list()->headers().size());
-    for (auto const& header : *response.header_list())
-        headers.unchecked_append(header);
-
-    Web::HTML::NavigationResponseBody body;
     if (auto const& network_transport = response.network_transport(); network_transport.has_value()) {
         if (auto const& lease = network_transport->handle->transfer_lease(); lease.has_value()) {
-            body = Web::HTML::NavigationResponseBodyHandle {
+            return Web::HTML::NavigationResponseBodyHandle {
                 .request_server_client_id = lease->source_client_id,
                 .request_server_request_id = lease->source_request_id,
                 .request_server_top_level_site = {},
@@ -703,19 +650,7 @@ static Web::HTML::NavigationResponseDescriptor create_navigation_response_descri
         }
     }
 
-    return {
-        .url_list = response.url_list(),
-        .status = response.status(),
-        .status_message = response.status_message(),
-        .headers = move(headers),
-        .timing_allow_passed = response.timing_allow_passed(),
-        .cache_state = response.cache_state(),
-        .redirect_taint = response.redirect_taint(),
-        .body = move(body),
-        .encoded_body_size = 0,
-        .decoded_body_size = 0,
-        .webdriver_bidi_network_response = move(webdriver_bidi_network_response),
-    };
+    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
@@ -817,10 +752,12 @@ void NavigationParamsCreation::finish()
     // FIXME: Value for iframe element referrer policy is missing in the spec. https://github.com/whatwg/html/issues/12567
     //        So, we default to the empty string.
     auto const& reserved_client = *m_request->reserved_client_snapshot();
-    m_result.navigation_params = Web::HTML::NavigationParamsDescriptor {
-        .request = document_initialization_values_from_request(*m_request, *m_response, *m_response_origin),
-        .response = create_navigation_response_descriptor(*m_response, m_fetch->webdriver_bidi_network_response(*m_response), m_devtools_request_ids),
-        .fetch_timing_info = Web::Fetch::Infrastructure::create_navigation_fetch_timing_info_descriptor(m_fetch->timing_info()),
+    m_result.navigation_params = NavigationParams {
+        .request = m_request,
+        .response = NonnullRefPtr { *m_response },
+        .response_body = navigation_response_body(*m_response, m_devtools_request_ids),
+        .webdriver_bidi_network_response = m_fetch->webdriver_bidi_network_response(*m_response),
+        .fetch_timing_info = m_fetch->timing_info(),
         .coop_enforcement_result = *m_coop_enforcement_result,
         .reserved_environment = Web::HTML::NavigationEnvironmentDescriptor {
             .id = *m_reserved_client_id,
@@ -830,7 +767,7 @@ void NavigationParamsCreation::finish()
             .is_secure_context = reserved_client.is_secure_context == Web::Fetch::Infrastructure::ReservedClientContext::IsSecureContext::Yes,
         },
         .origin = *m_response_origin,
-        .policy_container = result_policy_container->serialize(),
+        .policy_container = move(result_policy_container),
         .final_sandboxing_flag_set = m_final_sandbox_flags,
         .iframe_element_referrer_policy = m_population_request.target_snapshot_params.iframe_element_referrer_policy,
         .opener_policy = m_response_coop,
@@ -839,14 +776,14 @@ void NavigationParamsCreation::finish()
 
     // NB: A response with no body in RequestServer holds its body here, which the process creating the document gets
     //     with the navigation params.
-    auto& descriptor = m_result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>();
+    auto& descriptor = m_result.navigation_params.get<NavigationParams>();
     auto const* delivered_body = m_response_body.get_pointer<Web::Fetch::Engine::Delivered<Web::Fetch::Engine::NonNullLocalBodyHandle>>();
-    if (!descriptor.response.body.has<Empty>() || !delivered_body) {
+    if (!descriptor.response_body.has<Empty>() || !delivered_body) {
         complete();
         return;
     }
     if (auto const* bytes = delivered_body->handle().get_pointer<Core::ImmutableBytes>()) {
-        hold_body(descriptor.response, MUST(ByteBuffer::copy(bytes->bytes())), *m_response);
+        descriptor.response_body = MUST(ByteBuffer::copy(bytes->bytes()));
         complete();
         return;
     }
@@ -857,7 +794,7 @@ void NavigationParamsCreation::finish()
         if (!self || self->m_cancelled)
             return;
         if (auto* bytes = result.get_pointer<ByteBuffer>())
-            hold_body(self->m_result.navigation_params.get<Web::HTML::NavigationParamsDescriptor>().response, move(*bytes), *self->m_response);
+            self->m_result.navigation_params.get<NavigationParams>().response_body = move(*bytes);
         else
             self->m_result.navigation_params = Web::HTML::NavigationParamsNullOrError { Utf16String::from_utf8("Unable to read the response body"sv) };
         complete();

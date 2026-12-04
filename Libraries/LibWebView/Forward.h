@@ -85,6 +85,8 @@ class WebUI;
 
 struct DownloadRecord;
 struct BrowserOptions;
+struct NavigationParams;
+struct NavigationPopulationResult;
 struct ChangingNavigable;
 struct CookieStorageKey;
 struct HistoryEntry;

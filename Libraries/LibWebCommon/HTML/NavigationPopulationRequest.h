@@ -74,18 +74,6 @@ struct NavigationResponseCreatesAnHTTPErrorPage { };
 
 using NavigationResponseHandling = Variant<Empty, NavigationResponseLoadsADocument, NavigationResponseHandledAsADownload, NavigationResponseCreatesAnHTTPErrorPage>;
 
-// The navigation params and changes to the pending entry, before selecting what the response creates.
-struct NavigationPopulationResult {
-    NavigationParamsVariantDescriptor navigation_params;
-    Optional<URL::URL> redirected_url;
-    bool redirect_replaced_fragment { false };
-    Optional<StorageSerializationRecord> classic_history_api_state;
-    Optional<SessionHistoryDocumentStateDescriptor> replacement_document_state;
-    bool resource_cleared { false };
-    Optional<HTTP::Cookie::SameSiteStatus> navigation_same_site_status {};
-    NavigationResponseHandling response_handling {};
-};
-
 struct NavigationErrorPage {
     URL::URL failed_url;
     Utf16String message;
@@ -126,9 +114,8 @@ struct NavigationPopulation {
     Optional<NavigationDocument> document;
 };
 
+WEBCOMMON_API Optional<String> remove_the_fragment_directive(URL::URL&);
 WEBCOMMON_API NavigationPopulationRequest create_navigation_population_request(NavigationStartRequest, CrossProcessId document_state_id);
-// Returns whether a redirect replaced the entry's fragment directive.
-WEBCOMMON_API bool apply_navigation_population_result(NavigationPopulationRequest&, NavigationPopulationResult const&);
 
 }
 

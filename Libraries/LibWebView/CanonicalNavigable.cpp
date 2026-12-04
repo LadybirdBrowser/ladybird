@@ -9,6 +9,7 @@
 #include <AK/AnyOf.h>
 #include <AK/Random.h>
 #include <LibCore/StatsLog.h>
+#include <LibFetch/Fetch/Fetching/Checks.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
@@ -365,7 +366,7 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
 
 // https://html.spec.whatwg.org/multipage/browsers.html#obtain-browsing-context-navigation
 // NB: The browsing context is returned with its active document, which nothing else holds for a new one.
-CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalNavigable::obtain_a_browsing_context_to_use_for_a_navigation_response(Web::HTML::NavigationParamsDescriptor const& navigation_params)
+CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalNavigable::obtain_a_browsing_context_to_use_for_a_navigation_response(NavigationParams const& navigation_params)
 {
     // 1. Let browsingContext be navigationParams's navigable's active browsing context.
     CanonicalBrowsingContext::BrowsingContextAndDocument browsing_context { active_browsing_context(), active_document() };
@@ -414,7 +415,7 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalNavigable::obtain_
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
-CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initialize_a_document(Web::HTML::NavigationParamsDescriptor const& navigation_params, Web::HTML::CrossProcessId document_id, ReuseInitialWindow reuse_initial_window, Optional<Web::HTML::EnvironmentId> existing_environment_id)
+CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initialize_a_document(NavigationParams const& navigation_params, Web::HTML::CrossProcessId document_id, ReuseInitialWindow reuse_initial_window, Optional<Web::HTML::EnvironmentId> existing_environment_id)
 {
     // 1. Let browsingContext be the result of obtaining a browsing context to use for a navigation response given navigationParams.
     auto browsing_context_and_document = obtain_a_browsing_context_to_use_for_a_navigation_response(navigation_params);
@@ -422,15 +423,15 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
 
     // 2. Let permissionsPolicy be the result of creating a permissions policy from a response given navigationParams's
     //    navigable's container, navigationParams's origin, and navigationParams's response.
-    auto header_list = HTTP::HeaderList::create(navigation_params.response.headers);
+    auto header_list = navigation_params.response->header_list();
     auto permissions_policy = create_a_permissions_policy_from_a_response(navigation_params.origin, *header_list);
 
     // 3. Let creationURL be navigationParams's response's URL.
-    auto creation_url = navigation_params.response.url();
+    auto creation_url = navigation_params.response->url();
 
     // 4. If navigationParams's request is non-null, then set creationURL to navigationParams's request's current URL.
-    if (navigation_params.request.has_value())
-        creation_url = navigation_params.request->current_url;
+    if (navigation_params.request)
+        creation_url = navigation_params.request->current_url();
     VERIFY(creation_url.has_value());
 
     // 5. Let window be null.
@@ -497,14 +498,28 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     }
 
     auto const& agent = window->agent();
-    auto const* request = navigation_params.request.has_value() ? &*navigation_params.request : nullptr;
-    auto const* referrer = request ? request->referrer.get_pointer<URL::URL>() : nullptr;
+    auto const* request = navigation_params.request.ptr();
+    auto const* referrer = request ? request->referrer().get_pointer<URL::URL>() : nullptr;
     Optional<HTTP::CacheMode> navigation_cache_mode;
     if (request) {
         navigation_cache_mode = HTTP::CacheMode::Default;
-        if (request->cache_mode == HTTP::CacheMode::Reload || request->cache_mode == HTTP::CacheMode::ForceCache)
-            navigation_cache_mode = request->cache_mode;
+        if (request->cache_mode() == HTTP::CacheMode::Reload || request->cache_mode() == HTTP::CacheMode::ForceCache)
+            navigation_cache_mode = request->cache_mode();
     }
+
+    // 21. If fetchTimingInfo is not null:
+    //     1. Let redirectCount be 0.
+    // NB: The document's agent checks fetchTimingInfo, and runs step 3 with redirectCount.
+    u16 redirect_count = 0;
+
+    //     2. If navigationParams's response's redirect taint is "same-origin", or all of the following are true:
+    //        - navigationParams's request's client is null, or navigationParams's request's referrer is not
+    //          "no-referrer", and
+    //        - navigation TAO check given navigationParams's response and navigationParams's origin returns success,
+    //        then set redirectCount to navigationParams's request's redirect count.
+    if (request && (navigation_params.response->redirect_taint() == Web::Fetch::Infrastructure::RedirectTaint::SameOrigin || ((!request->client().has_value() || request->referrer() != Web::Fetch::Infrastructure::RequestReferrer::NoReferrer) && Web::Fetch::Fetching::navigation_tao_check(*navigation_params.response, navigation_params.origin))))
+        redirect_count = request->redirect_count();
+
     Web::HTML::DocumentInitialization initialization {
         .document_id = document_id,
         .creation_url = *creation_url,
@@ -523,9 +538,9 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
         .new_browsing_context_group_id = {},
         .referrer = referrer ? Optional<URL::URL> { *referrer } : Optional<URL::URL> {},
         .navigation_cache_mode = navigation_cache_mode,
-        .text_directive_user_activation = request && request->text_directive_user_activation,
-        .browsing_context_group_has_multiple_contexts = request && request->browsing_context_group_has_multiple_contexts,
-        .redirect_count = request ? request->redirect_count : u16 { 0 },
+        .text_directive_user_activation = request && request->text_directive_user_activation(),
+        .browsing_context_group_has_multiple_contexts = request && request->browsing_context_group_has_multiple_contexts(),
+        .redirect_count = redirect_count,
     };
     if (browsing_context.ptr() != &active_browsing_context())
         initialization.new_browsing_context_group_id = browsing_context->group()->id();
@@ -541,7 +556,7 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     // NB: The Hub holds the policy container's embedder policy. The document's agent initializes the remaining fields.
     auto document = CanonicalDocument::create(initialization.document_id, initialization.creation_url, initialization.origin, browsing_context, window.release_nonnull(), initialization.sandboxing_flags, CanonicalDocument::IsInitialAboutBlank::No);
     document->set_opener_policy(initialization.opener_policy);
-    document->set_embedder_policy(navigation_params.policy_container.embedder_policy);
+    document->set_embedder_policy(navigation_params.policy_container->embedder_policy);
     document->set_permissions_policy(initialization.permissions_policy);
 
     // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
@@ -1151,7 +1166,7 @@ ErrorOr<CanonicalNavigable::PageToPopulateDocument> CanonicalNavigable::obtain_p
 
     NonnullRefPtr document_state = entry.document_state;
     auto document_id = Application::the().allocate_ui_process_cross_process_id();
-    auto const* fetched_params = loader.result().navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+    auto const* fetched_params = loader.result().navigation_params.get_pointer<NavigationParams>();
     bool is_navigation_error = loader.response_creates_navigation_error_document();
     bool is_pdf_viewer = loader.response_uses_the_pdf_viewer();
 
