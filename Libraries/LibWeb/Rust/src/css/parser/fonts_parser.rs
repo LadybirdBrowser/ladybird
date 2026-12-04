@@ -613,12 +613,10 @@ fn parse_unicode_range_text(text: &[u16]) -> Option<StyleValueData> {
         return None;
     }
     let body = &text[2..];
-    let (start, end) = if body.contains(&b'?') {
-        if body.len() > 6 || body.is_empty() {
-            return None;
-        }
-        let first_question = body.iter().position(|byte| *byte == b'?')?;
-        if !body[..first_question].iter().all(u8::is_ascii_hexdigit)
+    let is_hex = |digits: &[u8]| digits.iter().all(u8::is_ascii_hexdigit);
+    let (start, end) = if let Some(first_question) = body.iter().position(|byte| *byte == b'?') {
+        if body.len() > 6
+            || !is_hex(&body[..first_question])
             || !body[first_question..].iter().all(|byte| *byte == b'?')
         {
             return None;
@@ -640,7 +638,7 @@ fn parse_unicode_range_text(text: &[u16]) -> Option<StyleValueData> {
             Some(position) => (&body[..position], &body[position + 1..]),
             None => (body, body),
         };
-        if start.is_empty() || start.len() > 6 || end.is_empty() || end.len() > 6 {
+        if start.is_empty() || start.len() > 6 || end.is_empty() || end.len() > 6 || !is_hex(start) || !is_hex(end) {
             return None;
         }
         (
