@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 127 tests
 
-124 Pass
-3 Fail
+127 Pass
 Pass	<body><template>Hello</template>
 Pass	<template>Hello</template>
 Pass	<template></template><div></div>
@@ -120,14 +119,14 @@ Pass	<html><head></head><template></template><head>
 Pass	<!DOCTYPE HTML><dummy><table><template><table><template><table><script>
 Pass	<template><a><table><a>
 Pass	<template><form><input name="q"></form><div>second</div></template> (innerHTML in template)
-Fail	<template><table><form></table></template>
+Pass	<template><table><form></table></template>
 Pass	<table><form></table> (innerHTML in template)
 Pass	<template><form><form><input></template>: form start tags inside template do not set the form element pointer, so nested forms are kept
-Fail	<form><form> (innerHTML in template)
+Pass	<form><form> (innerHTML in template)
 Pass	<template><form><template></template><form></template>
 Pass	<template><template><form></template><form></template>
 Pass	<form><template><form></template><form>
-Fail	<br>BC<form>D<div>E</form>F</div>G (innerHTML in template)
+Pass	<br>BC<form>D<div>E</form>F</div>G (innerHTML in template)
 Pass	<!DOCTYPE HTML><template><tr><td>cell</td></tr></template>
 Pass	<!DOCTYPE HTML><template> <tr> <td>cell</td> </tr> </template>
 Pass	<!DOCTYPE HTML><template><tr><td>cell</td></tr>a</template>

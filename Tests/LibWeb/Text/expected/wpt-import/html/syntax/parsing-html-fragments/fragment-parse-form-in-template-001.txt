@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	management of form element pointer inside of a <template>
+1 Pass
+Pass	management of form element pointer inside of a <template>
