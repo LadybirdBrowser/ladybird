@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+</style>
+<svg width="480" height="160">
+    <defs>
+        <linearGradient id="rotated" x2="0" y2="1">
+            <stop offset="0" stop-color="blue"/>
+            <stop offset="0.9" stop-color="yellow"/>
+        </linearGradient>
+        <linearGradient id="translated" x1="0.5" x2="1.5">
+            <stop offset="0" stop-color="blue"/>
+            <stop offset="1" stop-color="yellow"/>
+        </linearGradient>
+        <radialGradient id="radial" gradientUnits="userSpaceOnUse" r="0.5" cx="0.5" cy="0.5" gradientTransform="matrix(140 0 0 70 330 10)">
+            <stop offset="0" stop-color="blue"/>
+            <stop offset="1" stop-color="yellow"/>
+        </radialGradient>
+    </defs>
+    <rect x="10" y="10" width="150" height="100" fill="url(#rotated)"/>
+    <rect x="170" y="10" width="150" height="100" fill="url(#translated)"/>
+    <rect x="330" y="10" width="140" height="70" fill="url(#radial)"/>
+    <line x1="10" y1="130" x2="230" y2="130" stroke="green" stroke-width="10"/>
+</svg>
