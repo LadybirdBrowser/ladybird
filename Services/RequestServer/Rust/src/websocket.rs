@@ -249,6 +249,11 @@ impl WebSocket {
         let key = websocket.protocol.borrow_mut().opening_handshake_key().to_owned();
         curl_headers = append(curl_headers, format!("Sec-WebSocket-Key: {key}").as_bytes());
         for header in &headers {
+            // NB: libcurl leaves out each of its own handshake headers that it is given one for, and the client does
+            //     not get to choose them.
+            if libwebsocket_rust::is_handshake_header(&header.name) {
+                continue;
+            }
             // curl will discard headers with empty values unless we pass the header name followed by a semicolon.
             let header_string = if header.value.is_empty() {
                 [header.name.as_slice(), b";"].concat()

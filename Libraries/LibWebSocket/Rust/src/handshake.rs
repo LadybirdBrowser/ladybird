@@ -66,6 +66,20 @@ fn append_header(request: &mut Vec<u8>, name: &[u8], value: &[u8]) {
     request.extend_from_slice(b"\r\n");
 }
 
+/// Whether a header is one of the four that make a request an opening handshake, which the caller does not get to
+/// choose.
+pub fn is_handshake_header(name: &[u8]) -> bool {
+    const HANDSHAKE_HEADERS: [&[u8]; 4] = [
+        b"Upgrade",
+        b"Connection",
+        b"Sec-WebSocket-Version",
+        b"Sec-WebSocket-Key",
+    ];
+    HANDSHAKE_HEADERS
+        .iter()
+        .any(|handshake_header| name.eq_ignore_ascii_case(handshake_header))
+}
+
 /// The HTTP request that asks the server to upgrade the connection.
 pub(crate) fn build_request(connection: &ConnectionInfo, key: &str) -> Vec<u8> {
     let has_header = |name: &[u8]| {
@@ -108,17 +122,7 @@ pub(crate) fn build_request(connection: &ConnectionInfo, key: &str) -> Vec<u8> {
 
     // 12. Additional headers
     for header in &connection.headers {
-        // NB: These four are what makes the request an opening handshake, so the caller does not get to choose them.
-        const HANDSHAKE_HEADERS: [&[u8]; 4] = [
-            b"Upgrade",
-            b"Connection",
-            b"Sec-WebSocket-Version",
-            b"Sec-WebSocket-Key",
-        ];
-        if HANDSHAKE_HEADERS
-            .iter()
-            .any(|name| header.name.eq_ignore_ascii_case(name))
-        {
+        if is_handshake_header(&header.name) {
             continue;
         }
         append_header(&mut request, &header.name, &header.value);
