@@ -13,7 +13,9 @@ use crate::ipc_types::{
     RequestServer_SiteBinding, request_server, request_server_control, request_server_control_client,
 };
 
-fn set_http_proxy(service: &TestService, proxy: Option<(&str, u16)>) {
+/// Sets the proxy of the service, and waits until the service uses it. The service reads what the UI process sends and
+/// what a client sends on a thread apiece, so a request that a client starts next could otherwise get there first.
+async fn set_http_proxy(service: &mut TestService, proxy: Option<(&str, u16)>) {
     service.post(request_server_control::messages::SetProxyConfiguration {
         proxy_configuration: HTTP_ProxyConfiguration {
             http_proxy: proxy.map(|(host, port)| HTTP_Proxy {
@@ -26,6 +28,7 @@ fn set_http_proxy(service: &TestService, proxy: Option<(&str, u16)>) {
             no_proxy: Vec::new(),
         },
     });
+    service.wait_until_messages_are_handled().await;
 }
 
 /// Starts a request, and returns whether the service has the UI process look a name up before it asks for the
@@ -57,7 +60,7 @@ async fn looks_a_name_up_to_connect(
 fn no_proxy_needs_no_lookup_or_pin() {
     run_test(default_options(), async |mut service| {
         let client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
-        set_http_proxy(&service, None);
+        set_http_proxy(&mut service, None).await;
         assert!(!looks_a_name_up_to_connect(&mut service, &client, 1, "http://127.0.0.1:2/").await);
     });
 }
@@ -68,7 +71,7 @@ fn proxy_given_as_an_address_needs_no_lookup_or_pin() {
         let client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
         let mut request_id = 0;
         for host in ["192.0.2.1", "::1", "fe80::1%eth0", "fe80::1%25eth0"] {
-            set_http_proxy(&service, Some((host, 3128)));
+            set_http_proxy(&mut service, Some((host, 3128))).await;
             request_id += 1;
             assert!(
                 !looks_a_name_up_to_connect(&mut service, &client, request_id, "http://origin.example/").await,
@@ -90,7 +93,7 @@ fn proxy_given_by_name_is_pinned_to_the_addresses_found() {
         // NB: Only the answers of the UI process say where the proxy is, so a request that reaches the proxy was pinned
         //     to them.
         let mut fetch_through_proxy = async |request_id: u64, port: u16| {
-            set_http_proxy(&service, Some(("proxy.example", port)));
+            set_http_proxy(&mut service, Some(("proxy.example", port))).await;
             client.post(request_server::messages::StartRequest {
                 cache_mode: HTTP_CacheMode(CacheMode::NoStore),
                 include_credentials: HTTP_Cookie_IncludeCredentials::No,
