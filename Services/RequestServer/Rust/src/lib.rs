@@ -49,6 +49,7 @@ mod entry {
     use libhttp_rust::disk_cache::{DiskCache, Mode as DiskCacheMode};
     use libipc_rust::transport::Transport;
     use std::ffi::CString;
+    use std::path::{Path, PathBuf};
 
     use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
     use crate::resource_substitution::ResourceSubstitutionMap;
@@ -129,6 +130,37 @@ mod entry {
             // SAFETY: The caller promises that the bytes are readable.
             String::from_utf8_lossy(unsafe { ak::slice_from_raw_parts(self.data, self.length) }).into_owned()
         }
+
+        /// The bytes as the path that they name, which need not be UTF-8 where the system does not ask for that.
+        ///
+        /// # Safety
+        /// The bytes must be readable, or the length zero.
+        unsafe fn to_path(&self) -> PathBuf {
+            // SAFETY: The caller promises that the bytes are readable.
+            let bytes = unsafe { ak::slice_from_raw_parts(self.data, self.length) };
+            #[cfg(unix)]
+            {
+                use std::os::unix::ffi::OsStrExt;
+                PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+            }
+            #[cfg(not(unix))]
+            {
+                PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+            }
+        }
+    }
+
+    /// The bytes of a path as the system has them, for the C++ entry point.
+    fn path_bytes(path: &Path) -> Vec<u8> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            path.as_os_str().as_bytes().to_vec()
+        }
+        #[cfg(not(unix))]
+        {
+            path.to_string_lossy().into_owned().into_bytes()
+        }
     }
 
     /// Guesses the MIME type of a file from its name, returning bytes that live as long as the process.
@@ -162,16 +194,16 @@ mod entry {
     fn apply_sandbox(
         options: &FfiOptions,
         substituted_files: &[String],
-        disk_cache_directory: Option<&str>,
+        disk_cache_directory: Option<&[u8]>,
     ) -> Result<(), String> {
         let Some(apply_sandbox) = options.apply_sandbox else {
             return Ok(());
         };
-        let lend = |string: &str| FfiBytes {
-            data: string.as_ptr(),
-            length: string.len(),
+        let lend = |bytes: &[u8]| FfiBytes {
+            data: bytes.as_ptr(),
+            length: bytes.len(),
         };
-        let substituted_files: Vec<FfiBytes> = substituted_files.iter().map(|file| lend(file)).collect();
+        let substituted_files: Vec<FfiBytes> = substituted_files.iter().map(|file| lend(file.as_bytes())).collect();
         let disk_cache_directory = disk_cache_directory.map(lend);
         // SAFETY: The entry point gave a function to call with its context, and reads what it is lent during the call.
         let is_confined = unsafe {
@@ -194,8 +226,11 @@ mod entry {
     /// # Safety
     /// Everything that `ffi_options` lends must be readable.
     unsafe fn run(ffi_options: &FfiOptions) -> Result<(), String> {
+        // NB: libcurl takes the path as the bytes that it was given as.
         // SAFETY: The caller promises that the bytes are readable.
-        let certificate_path = unsafe { ffi_options.certificate_path.to_string() };
+        let certificate_path =
+            unsafe { ak::slice_from_raw_parts(ffi_options.certificate_path.data, ffi_options.certificate_path.length) }
+                .to_vec();
         // SAFETY: The caller promises that the bytes are readable.
         let resource_map_path = unsafe { ffi_options.resource_map_path.to_string() };
         let resource_substitutions = (!resource_map_path.is_empty())
@@ -215,7 +250,7 @@ mod entry {
         let (http_disk_cache_mode, cache_path) = unsafe {
             (
                 ffi_options.http_disk_cache_mode.to_string(),
-                ffi_options.cache_path.to_string(),
+                ffi_options.cache_path.to_path(),
             )
         };
         let disk_cache_mode = match http_disk_cache_mode.as_str() {
@@ -229,18 +264,18 @@ mod entry {
             let deferred_invoke = |function: Box<dyn FnOnce()>| {
                 tokio::task::spawn_local(async move { function() });
             };
-            DiskCache::create(mode, std::path::Path::new(&cache_path), deferred_invoke)
+            DiskCache::create(mode, &cache_path, deferred_invoke)
                 .inspect_err(|error| ak::warnln!("Unable to create disk cache: {error}"))
                 .ok()
                 .flatten()
         });
         let disk_cache_directory = disk_cache
             .as_ref()
-            .map(|disk_cache| disk_cache.cache_directory().to_string_lossy().into_owned());
+            .map(|disk_cache| path_bytes(disk_cache.cache_directory()));
 
         // Alternative services are no longer persisted, so this only holds history.
-        if !cache_path.is_empty() {
-            let _ = std::fs::remove_file(std::path::Path::new(&cache_path).join("alt-svc-cache.txt"));
+        if !cache_path.as_os_str().is_empty() {
+            let _ = std::fs::remove_file(cache_path.join("alt-svc-cache.txt"));
         }
 
         // SAFETY: The caller promises that the bytes are readable.
