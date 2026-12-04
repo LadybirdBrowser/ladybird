@@ -344,8 +344,9 @@ def cpp_ancestor(interface: Interface, context: GenerationContext) -> Optional[I
 def wrapper_host_class_checks_this(interface: Interface, context: GenerationContext) -> bool:
     """Whether the Rust bindings of the members of an interface implemented in C++ that are [ImplementedIn=Rust] check
     their this value against the host class of the interface's wrappers, without calling into C++: only a wrapper of an
-    object of the interface has that host class, as no interface inherits from it, and its object is no global object
-    or node or range, whose members check their this value as they do on every interface of their kind."""
+    object of the interface has that host class or one that derives from it, the host class of the wrappers of an
+    interface that inherits from it, and its object is no global object or node or range, whose members check their
+    this value as they do on every interface of their kind."""
     return (
         not is_implemented_in_rust(interface)
         and rust_implemented_members(interface) is not None
@@ -354,7 +355,6 @@ def wrapper_host_class_checks_this(interface: Interface, context: GenerationCont
         and interface.name != "EventTarget"
         and node_class_name(interface, context) is None
         and range_interface_name(interface, context) is None
-        and not inheriting_interfaces(interface, context)
     )
 
 
