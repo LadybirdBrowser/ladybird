@@ -25,7 +25,9 @@ from Utils.webidl_parser import IDLParameterizedType
 from Utils.webidl_parser import IDLType
 from Utils.webidl_parser import IDLUnionType
 from Utils.webidl_parser import Interface
+from Utils.webidl_parser import Operation
 from Utils.webidl_parser import OperationParameter
+from Utils.webidl_parser import SpecialOperation
 
 # The typed arrays, whose names are the variants of the runtime's TypedArrayKind.
 TYPED_ARRAY_NAMES = {
@@ -218,6 +220,31 @@ def rust_member_definition_entry_point(interface: Interface, member) -> str:
     return f"web_rust_{title_case_to_snake_case(interface.name)}_define_{title_case_to_snake_case(name)}"
 
 
+def named_special_operations(interface: Interface) -> List[SpecialOperation]:
+    """The special operations of an interface that have an identifier, for each of which the interface prototype object
+    has a regular operation too, https://webidl.spec.whatwg.org/#idl-special-operations"""
+    return [
+        special_operation
+        for special_operation in (
+            interface.indexed_property_getter,
+            interface.named_property_getter,
+            interface.named_property_setter,
+            interface.named_property_deleter,
+        )
+        if special_operation is not None and special_operation.name
+    ]
+
+
+def special_operation_as_operation(special_operation: SpecialOperation) -> Operation:
+    """The regular operation of a special operation with an identifier."""
+    return Operation(
+        special_operation.name,
+        special_operation.return_type,
+        special_operation.parameters,
+        special_operation.extended_attributes,
+    )
+
+
 def rust_implemented_members(interface: Optional[Interface]) -> Optional[Interface]:
     """The interface implemented in C++ with only its members that are [ImplementedIn=Rust], without that extended
     attribute, which is what the Rust bindings write bindings for. None if it has no such member."""
@@ -225,6 +252,12 @@ def rust_implemented_members(interface: Optional[Interface]) -> Optional[Interfa
         return None
     attributes = [attribute for attribute in interface.regular_attributes if is_member_implemented_in_rust(attribute)]
     operations = [operation for operation in interface.regular_operations if is_member_implemented_in_rust(operation)]
+    # NB: The Rust bindings write the regular operation of a special operation with an identifier as any other.
+    operations.extend(
+        special_operation_as_operation(special_operation)
+        for special_operation in named_special_operations(interface)
+        if is_member_implemented_in_rust(special_operation)
+    )
     stringifier = interface.stringifier if is_stringifier_implemented_in_rust(interface) else None
     if not attributes and not operations and stringifier is None:
         return None
