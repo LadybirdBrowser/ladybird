@@ -1,0 +1,36 @@
+localDescription: get localDescription 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+currentLocalDescription: get currentLocalDescription 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+pendingLocalDescription: get pendingLocalDescription 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+remoteDescription: get remoteDescription 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+currentRemoteDescription: get currentRemoteDescription 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+pendingRemoteDescription: get pendingRemoteDescription 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+signalingState: get signalingState 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+iceGatheringState: get iceGatheringState 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+iceConnectionState: get iceConnectionState 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+connectionState: get connectionState 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+sctp: get sctp 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+restartIce: restartIce 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+close: close 0
+  wrong this: TypeError Not an object of type RTCPeerConnection
+new: localDescription null, currentLocalDescription null, pendingLocalDescription null, remoteDescription null, currentRemoteDescription null, pendingRemoteDescription null, signalingState stable, iceGatheringState new, iceConnectionState new, connectionState new, sctp null
+with a local offer: localDescription offer true, currentLocalDescription null, pendingLocalDescription offer true, remoteDescription null, currentRemoteDescription null, pendingRemoteDescription null, signalingState have-local-offer, sctp null
+same description object: true true
+description: true
+restartIce: undefined have-local-offer
+restartIce with arguments: undefined have-local-offer
+close: undefined localDescription offer true, currentLocalDescription null, pendingLocalDescription offer true, remoteDescription null, currentRemoteDescription null, pendingRemoteDescription null, signalingState closed, iceConnectionState closed, connectionState closed, sctp null
+close again: undefined closed
+restartIce after close: undefined closed
+events: 
