@@ -87,6 +87,18 @@ unsafe impl<T> Trace for Gc<T> {
     }
 }
 
+// SAFETY: Reaches exactly the Script or the Module, if any.
+unsafe impl Trace for crate::layout::execution_context::ScriptOrModule {
+    #[inline(always)]
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        match self {
+            Self::Empty => {}
+            Self::Script(script) => script.trace(visitor),
+            Self::Module(module) => module.trace(visitor),
+        }
+    }
+}
+
 // SAFETY: A member reaches exactly its cell.
 unsafe impl<T> Trace for Member<T> {
     #[inline(always)]

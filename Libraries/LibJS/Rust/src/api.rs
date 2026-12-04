@@ -23,12 +23,14 @@ pub use crate::gc::defer_gc::DeferGc;
 pub use crate::gc::embedder_cell::{EmbedderCell, EmbedderClass, EmbedderValue};
 pub use crate::gc::foreign::ForeignCellSlot;
 pub use crate::gc::gc_ref_cell::{GcRefCell, GcRefMut, ref_cell_for_trace};
+pub use crate::gc::heap_function::HeapFunction;
 pub use crate::gc::root::{CellRoot, MarkedVec, Root};
 pub use crate::gc::shared_memory::{
     AsSharedMemory, NO_DESCRIPTOR, OwnedSharedMemory, RawDescriptor, borrowed_from_raw_descriptor, into_raw_descriptor,
     owned_from_raw_descriptor, raw_descriptor,
 };
 pub use crate::gc::weak::GcWeak;
+pub use crate::interpreter::execution_context::OwnedExecutionContext;
 pub use crate::interpreter::vm::{TypeErrorRealmScope, Vm};
 pub use crate::layout::cell::{CellHeader, CellKind, Gc};
 pub use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
@@ -73,6 +75,7 @@ pub use crate::runtime::iterator::{
     IteratorHint, IteratorRecord, create_iterator_result_object, get_iterator, get_iterator_from_method_impl,
     iterator_complete, iterator_next, iterator_step_value, iterator_to_list, iterator_value,
 };
+pub use crate::runtime::job_callback::JobCallback;
 pub use crate::runtime::json_object::JSONObject;
 pub use crate::runtime::map::Map;
 pub use crate::runtime::map_iterator::MapIterator;
@@ -104,6 +107,7 @@ pub use crate::runtime::typed_array::{
     typed_array_byte_length, typed_array_length,
 };
 pub use crate::runtime::value::{number_to_ascii_utf16_string, number_to_string, same_value};
+pub use crate::script::Script;
 pub use crate::utf16::{
     Utf16Display, Utf16StringBuilder, Utf16View, to_well_formed, utf16_formatted, utf16_string_external_memory_size,
 };

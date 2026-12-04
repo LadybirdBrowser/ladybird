@@ -87,6 +87,7 @@ pub const VM_ALIGN: usize = 16;
 impl VmHead {
     /// Starts a new execution generation. The counter wraps around, which at worst keeps a WeakRef target that was
     /// last used 2^32 generations earlier alive until the next one.
+    #[inline]
     pub fn finish_execution_generation(&self) {
         self.execution_generation
             .set(self.execution_generation.get().wrapping_add(1));

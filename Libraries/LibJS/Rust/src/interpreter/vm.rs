@@ -1141,6 +1141,13 @@ impl Vm {
         self.interrupt_requested.load(Ordering::Relaxed)
     }
 
+    /// VM::finish_execution_generation(): performs ClearKeptObjects(), which an embedder does at the end of each
+    /// synchronous run of code, https://tc39.es/ecma262/#sec-clear-kept-objects
+    #[inline]
+    pub fn finish_execution_generation(&self) {
+        self.head.finish_execution_generation();
+    }
+
     /// What an interrupted VM throws.
     pub fn interrupt_exception(&self) -> Value {
         Value::from_symbol(
