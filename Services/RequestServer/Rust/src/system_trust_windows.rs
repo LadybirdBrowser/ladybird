@@ -114,8 +114,11 @@ fn read_certificates_of_store(name: &str, certificates: &mut Vec<Vec<u8>>) {
             }
 
             certificates.push(
-                std::slice::from_raw_parts((*certificate).pbCertEncoded, (*certificate).cbCertEncoded as usize)
-                    .to_vec(),
+                ak::slice_from_raw_parts(
+                    (*certificate).pbCertEncoded.cast_const(),
+                    (*certificate).cbCertEncoded as usize,
+                )
+                .to_vec(),
             );
         }
 
