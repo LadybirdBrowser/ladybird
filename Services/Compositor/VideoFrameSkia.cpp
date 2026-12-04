@@ -260,8 +260,18 @@ static void make_room_for_video_surface_image(u64 sender_id)
         images.remove(least_recently_drawn_key.value());
 }
 
+static bool s_video_surface_import_is_allowed = false;
+
+void allow_video_surface_import()
+{
+    s_video_surface_import_is_allowed = true;
+}
+
 static sk_sp<SkImage> image_for_video_surface(Media::VideoFrame const& frame, Media::VideoSurface const& surface, Gfx::SkiaBackendContext& skia_backend_context)
 {
+    if (!s_video_surface_import_is_allowed)
+        return nullptr;
+
     auto sender_id = frame.storage()->sender_id();
     VideoSurfaceImageKey key { sender_id, surface.id() };
 

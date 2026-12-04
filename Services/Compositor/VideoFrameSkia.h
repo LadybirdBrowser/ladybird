@@ -29,6 +29,10 @@ SkYUVColorSpace skia_yuv_color_space(Media::CodingIndependentCodePoints);
 // Views the planes of the YUV data as Skia pixmaps. Samples deeper than 8 bits are copied and stretched to 16 bits.
 SkYUVAPixmaps make_yuva_pixmaps(Gfx::YUVData const&);
 
+// Lets decoders' surfaces be sampled. The Compositor only names the GPU that decoders output to when it can import their
+// surfaces, so one that arrives otherwise is not drawn. Called before any client connects.
+void allow_video_surface_import();
+
 // Views a decoder's surface as a GPU image, sampling its planes where they already are instead of uploading a copy.
 // Returns null for a surface whose layout is not one the platform decoder produces, or on a platform that cannot
 // sample its surfaces yet.
