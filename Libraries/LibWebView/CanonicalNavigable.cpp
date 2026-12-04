@@ -1777,7 +1777,7 @@ void CanonicalNavigable::set_the_ongoing_navigation(OngoingNavigation value)
     top_level_traversable().ongoing_navigation_changed(*this);
 
     if (superseded_navigation && superseded_navigation->ends_when_superseded())
-        end_navigation(*superseded_navigation);
+        cancel_uncommitted_navigation(*superseded_navigation);
 }
 
 void CanonicalNavigable::set_ongoing_navigation(CanonicalNavigation::Start navigation)
@@ -1889,7 +1889,7 @@ void CanonicalNavigable::cancel_navigation_for_client(WebContentClient& client)
             canceled_navigations.append(navigation);
     }
     for (auto const& navigation : canceled_navigations)
-        end_navigation(*navigation);
+        cancel_uncommitted_navigation(*navigation);
 }
 
 // The history operation finalizing a navigation is over.
@@ -1901,16 +1901,25 @@ void CanonicalNavigable::did_finish_finalizing_navigation(Utf16String const& nav
     end_navigation(*navigation);
 }
 
+void CanonicalNavigable::cancel_uncommitted_navigation(CanonicalNavigation& navigation)
+{
+    VERIFY(!navigation.is_finalizing());
+
+    // AD-HOC: A navigation canceled before its document is populated is reported as failed, as navigate's own exits are.
+    auto loader = navigation.loader();
+    auto* webdriver_bidi = WebDriverBiDi::the();
+    if (webdriver_bidi && !(loader && loader->has_reported_navigation_failed()))
+        webdriver_bidi->navigation_failed(*this, { .id = navigation.navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = navigation.url });
+    end_navigation(navigation);
+}
+
 void CanonicalNavigable::did_cancel_navigation(Utf16String navigation_id)
 {
     auto navigation = navigation_with_id(navigation_id);
     auto canceled_uncommitted_navigation = navigation && !navigation->is_finalizing();
     auto is_tracked_load = tracked_load_navigation_id() == navigation_id;
     if (canceled_uncommitted_navigation) {
-        // AD-HOC: A navigation canceled before its document is populated is reported as failed, as navigate's own exits are.
-        if (auto* webdriver_bidi = WebDriverBiDi::the())
-            webdriver_bidi->navigation_failed(*this, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = navigation->url });
-        end_navigation(*navigation);
+        cancel_uncommitted_navigation(*navigation);
     } else if (is_tracked_load) {
         clear_active_document_load();
     }
