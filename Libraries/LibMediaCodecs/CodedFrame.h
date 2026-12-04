@@ -38,6 +38,16 @@ public:
 
     CodedFrame(CodedFrame&&) = default;
 
+    // The copy has no alpha data.
+    CodedFrame with_data(FixedArray<u8> data, Optional<FixedArray<u8>> new_codec_configuration) const
+    {
+        CodedFrame frame { m_codec_id, m_presentation_timestamp, m_decode_timestamp, m_duration, m_flags, move(data), move(new_codec_configuration) };
+        frame.m_leading_discard = m_leading_discard;
+        frame.m_trailing_discard = m_trailing_discard;
+        frame.m_maximum_scene_luminance = m_maximum_scene_luminance;
+        return frame;
+    }
+
     CodedFrame& operator=(CodedFrame const& other)
     {
         if (this != &other)

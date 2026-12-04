@@ -13,6 +13,7 @@
 #    include <AK/FixedArray.h>
 #    include <AK/NumericLimits.h>
 #    include <LibMediaCodecs/CodecID.h>
+#    include <LibMediaCodecs/Codecs/H265.h>
 #    include <LibMediaCodecs/DecodeCompletionQueue.h>
 #    include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
 #    include <LibMediaCodecs/FFmpeg/VideoFramesAwaitingOutput.h>
@@ -145,6 +146,8 @@ private:
 
     // Only the caller's thread uses these.
     VideoFramesAwaitingOutput m_frames_awaiting_output;
+    // Set for an H.265 stream.
+    Optional<Codecs::H265::BaseLayerRestriction> m_base_layer_restriction;
     Optional<DecoderError> m_pixel_format_error;
     // Replacing the codec context starts it from the latest configuration the stream has carried.
     FixedArray<u8> m_codec_configuration;
