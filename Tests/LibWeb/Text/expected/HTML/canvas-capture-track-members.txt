@@ -1,0 +1,16 @@
+canvas: get canvas 0, requestFrame: requestFrame 0
+canvas with a wrong this: TypeError Not an object of type CanvasCaptureMediaStreamTrack
+requestFrame with a wrong this: TypeError Not an object of type CanvasCaptureMediaStreamTrack
+canvas with a wrong this: TypeError Not an object of type CanvasCaptureMediaStreamTrack
+requestFrame with a wrong this: TypeError Not an object of type CanvasCaptureMediaStreamTrack
+canvas with a wrong this: TypeError Not an object of type CanvasCaptureMediaStreamTrack
+requestFrame with a wrong this: TypeError Not an object of type CanvasCaptureMediaStreamTrack
+canvas with a wrong this: TypeError Not an object of type CanvasCaptureMediaStreamTrack
+requestFrame with a wrong this: TypeError Not an object of type CanvasCaptureMediaStreamTrack
+track: true canvas true true
+requestFrame: undefined
+requestFrame with arguments: undefined
+clone: true canvas true
+requestFrame after stop: undefined
+canvas after stop: true
+canvas after removal: true

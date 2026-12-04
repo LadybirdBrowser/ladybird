@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<canvas width="4" height="4"></canvas>
+<script>
+    test(() => {
+        const attempt = (label, steps) => {
+            try {
+                println(`${label}: ${steps()}`);
+            } catch (e) {
+                println(`${label}: ${e.name} ${e.message}`);
+            }
+        };
+        const getter = Object.getOwnPropertyDescriptor(CanvasCaptureMediaStreamTrack.prototype, "canvas").get;
+        const requestFrame = CanvasCaptureMediaStreamTrack.prototype.requestFrame;
+        println(`canvas: ${getter.name} ${getter.length}, requestFrame: ${requestFrame.name} ${requestFrame.length}`);
+
+        const canvas = document.querySelector("canvas");
+        const track = canvas.captureStream(0).getVideoTracks()[0];
+        const other = new RTCPeerConnection().addTransceiver("video").receiver.track;
+        for (const wrongThis of [{}, null, canvas, other]) {
+            attempt("canvas with a wrong this", () => getter.call(wrongThis));
+            attempt("requestFrame with a wrong this", () => requestFrame.call(wrongThis));
+        }
+        println(`track: ${track instanceof CanvasCaptureMediaStreamTrack} canvas ${track.canvas === canvas} ${track.canvas === track.canvas}`);
+        attempt("requestFrame", () => track.requestFrame());
+        attempt("requestFrame with arguments", () => track.requestFrame(1, 2));
+        const clone = track.clone();
+        println(`clone: ${clone instanceof CanvasCaptureMediaStreamTrack} canvas ${clone.canvas === canvas}`);
+        track.stop();
+        attempt("requestFrame after stop", () => track.requestFrame());
+        println(`canvas after stop: ${track.canvas === canvas}`);
+        canvas.remove();
+        println(`canvas after removal: ${clone.canvas === canvas}`);
+    });
+</script>
