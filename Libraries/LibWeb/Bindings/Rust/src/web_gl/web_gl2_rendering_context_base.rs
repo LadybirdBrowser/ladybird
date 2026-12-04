@@ -32,7 +32,8 @@ use super::constants::{
 use super::gl_string::{utf8_bytes, utf16_string_from_gl_string};
 use super::proxy::recorder::bytes_of;
 use super::state::{
-    Binding, RenderingContext, VertexArrayBinding, VertexAttribPointerKind, VertexAttribValueType, WebGL2,
+    Binding, RenderingContext, TextureTargets, VertexArrayBinding, VertexAttribPointerKind, VertexAttribValueType,
+    WebGL2,
 };
 use super::types::Float32List;
 use super::web_gl_buffer::WebGLBuffer;
@@ -269,6 +270,9 @@ impl RenderingContext<WebGL2> {
         width: i32,
         height: i32,
     ) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Texture2D) {
+            return Ok(());
+        }
         self.proxy.tex_storage2d(target, levels, internalformat, width, height);
         Ok(())
     }
@@ -283,6 +287,9 @@ impl RenderingContext<WebGL2> {
         height: i32,
         depth: i32,
     ) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Texture3D) {
+            return Ok(());
+        }
         self.proxy
             .tex_storage3d(target, levels, internalformat, width, height, depth);
         Ok(())
@@ -302,6 +309,9 @@ impl RenderingContext<WebGL2> {
         r#type: u32,
         source: TexImageSource,
     ) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to_upload(target, TextureTargets::Texture3D, &source)? {
+            return Ok(());
+        }
         // https://registry.khronos.org/OpenGL-Refpages/es3.0/html/glTexImage3D.xhtml
         // border: This value must be 0.
         if border != 0 {
@@ -332,6 +342,9 @@ impl RenderingContext<WebGL2> {
         r#type: u32,
         src_data: Option<ArrayBufferView>,
     ) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Texture3D) {
+            return Ok(());
+        }
         let Some(src_data) = src_data else {
             self.proxy.tex_image3d_robust_angle(
                 target,
@@ -393,6 +406,9 @@ impl RenderingContext<WebGL2> {
         src_data: ArrayBufferView,
         src_offset: u64,
     ) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Texture3D) {
+            return Ok(());
+        }
         if !self.unpack_flags_allow_3d_upload_from_array_buffer_view() {
             return Ok(());
         }
@@ -437,6 +453,9 @@ impl RenderingContext<WebGL2> {
         r#type: u32,
         source: TexImageSource,
     ) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to_upload(target, TextureTargets::Texture3D, &source)? {
+            return Ok(());
+        }
         let Some((frame, mut upload)) = self.read_texture_image_source(&source, format, r#type)? else {
             return Ok(());
         };
@@ -463,6 +482,9 @@ impl RenderingContext<WebGL2> {
         src_data: Option<ArrayBufferView>,
         src_offset: u64,
     ) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Texture3D) {
+            return Ok(());
+        }
         let Some(src_data) = src_data else {
             self.proxy.tex_sub_image3d_robust_angle(
                 target, level, xoffset, yoffset, zoffset, width, height, depth, format, r#type, 0, None,
@@ -502,6 +524,9 @@ impl RenderingContext<WebGL2> {
         width: i32,
         height: i32,
     ) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Texture3D) {
+            return Ok(());
+        }
         self.proxy
             .copy_tex_sub_image3d(target, level, xoffset, yoffset, zoffset, x, y, width, height);
         Ok(())
@@ -520,6 +545,9 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length_override: u32,
     ) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Texture3D) {
+            return Ok(());
+        }
         if !self
             .enabled_compressed_texture_formats
             .borrow()
@@ -570,6 +598,9 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length_override: u32,
     ) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Texture3D) {
+            return Ok(());
+        }
         if !self.enabled_compressed_texture_formats.borrow().contains(&format) {
             self.set_error(GL_INVALID_ENUM);
             return Ok(());

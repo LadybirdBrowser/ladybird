@@ -74,6 +74,24 @@
             }
             println(`${type}, error: ${gl.getError()}`);
 
+            // The source's origin is checked before the texture binding.
+            gl.bindTexture(gl.TEXTURE_2D, null);
+            report(`${type}, texImage2D with no texture bound, tainted canvas`, () =>
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, taintedCanvas)
+            );
+            report(`${type}, texSubImage2D with no texture bound, tainted canvas`, () =>
+                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, taintedCanvas)
+            );
+            if (type === "webgl2") {
+                report(`${type}, texImage3D with no texture bound, tainted canvas`, () =>
+                    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, taintedCanvas)
+                );
+                report(`${type}, texSubImage3D with no texture bound, tainted canvas`, () =>
+                    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, taintedCanvas)
+                );
+            }
+            println(`${type}, error with no texture bound: ${gl.getError()}`);
+
             const canvas = newCanvas();
             canvas.getContext("2d").drawImage(glCanvas, 0, 0);
             report(`${type}, WebGL canvas drawn, then read back`, () =>

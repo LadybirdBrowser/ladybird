@@ -1,0 +1,33 @@
+texImage2D: INVALID_OPERATION
+texSubImage2D: INVALID_OPERATION
+copyTexImage2D: INVALID_OPERATION
+copyTexSubImage2D: INVALID_OPERATION
+compressedTexImage2D: INVALID_OPERATION
+compressedTexSubImage2D: INVALID_OPERATION
+texStorage2D: INVALID_OPERATION
+texStorage3D: INVALID_OPERATION
+texImage3D: INVALID_OPERATION
+texSubImage3D: INVALID_OPERATION
+copyTexSubImage3D: INVALID_OPERATION
+compressedTexImage3D: INVALID_OPERATION
+compressedTexSubImage3D: INVALID_OPERATION
+generateMipmap: INVALID_OPERATION
+texParameteri: INVALID_OPERATION
+texParameterf: INVALID_OPERATION
+  returns null
+getTexParameter: INVALID_OPERATION
+Targets:
+texImage2D(TEXTURE_CUBE_MAP), nothing bound: INVALID_ENUM
+texParameteri(TEXTURE_CUBE_MAP_POSITIVE_X), nothing bound: INVALID_ENUM
+texImage3D(TEXTURE_2D), nothing bound: INVALID_ENUM
+texStorage2D(TEXTURE_3D), nothing bound: INVALID_ENUM
+texParameteri(TEXTURE_3D), nothing bound: INVALID_OPERATION
+texImage2D(0x1234), nothing bound: INVALID_ENUM
+texImage2D(TEXTURE_CUBE_MAP_NEGATIVE_Z), cube map bound: NO_ERROR
+texImage2D(TEXTURE_2D), only a cube map bound: INVALID_OPERATION
+texImage2D(TEXTURE_2D), bound to another unit: INVALID_OPERATION
+texImage2D(TEXTURE_2D), bound to the active unit: NO_ERROR
+texImage2D(TEXTURE_2D), bound texture deleted: INVALID_OPERATION
+WebGL 1 texImage2D(TEXTURE_2D), nothing bound: INVALID_OPERATION
+WebGL 1 texParameteri(TEXTURE_2D_ARRAY), nothing bound: INVALID_ENUM
+WebGL 1 generateMipmap(TEXTURE_CUBE_MAP), nothing bound: INVALID_OPERATION
