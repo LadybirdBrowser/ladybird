@@ -433,16 +433,10 @@ void PageClient::populate_navigation(Web::HTML::NavigationPopulation population)
     navigable->continue_navigation_at_population(move(population));
 }
 
-void PageClient::cancel_navigation_params_creation(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
+void PageClient::navigation_ended(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
 {
     if (auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr()))
-        navigable->cancel_navigation_parked_for_population(navigation_id);
-}
-
-void PageClient::finalize_navigation_without_a_document(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
-{
-    if (auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr()))
-        navigable->finalize_navigation_without_a_document(navigation_id);
+        navigable->navigation_ended(navigation_id);
 }
 
 void PageClient::navigation_params_creation_started(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id)
@@ -497,7 +491,7 @@ void PageClient::run_navigation_unload_check(Web::HTML::CrossProcessId navigable
 
     navigable->run_navigation_unload_check(navigation_id, unload_prompt_shown, GC::create_function(navigable->heap(), GC::captures(*this, GC::Ref { *navigable }, navigable_id, navigation_id), [](auto& self, auto& navigable, auto& navigable_id, auto& navigation_id, bool should_continue) {
         if (!should_continue)
-            navigable->cancel_navigation_parked_for_population(navigation_id);
+            navigable->navigation_ended(navigation_id);
         self.client().async_did_complete_navigation_unload_check(self.m_id, navigable_id, navigation_id, should_continue);
     }));
 }

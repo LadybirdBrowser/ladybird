@@ -1856,7 +1856,7 @@ void CanonicalNavigable::end_navigation(CanonicalNavigation& navigation)
 
     // The page that started the navigation holds it until it is told to continue it, or that it creates no document.
     if (auto worker = navigation.worker(); worker && worker->is_open())
-        worker->async_cancel_navigation_params_creation(id(), navigation.navigation_id);
+        worker->async_navigation_ended(id(), navigation.navigation_id);
     if (auto* populating = navigation.state.get_pointer<CanonicalNavigation::Populating>())
         populating->loader->cancel();
 

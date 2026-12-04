@@ -3204,7 +3204,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         || (start_request.has_value() && !initiator_origin.has_value())
         || (start_request.has_value() && start_request->source_snapshot_params.fetch_client.has_value() && !source.has_value())
         || navigation_is_blocked_by_history_traversal) {
-        async_cancel_navigation_params_creation(navigable_id, navigation_id);
+        async_navigation_ended(navigable_id, navigation_id);
         return;
     }
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
@@ -3216,7 +3216,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         return;
     }
     if (start_request.has_value() && url.scheme() == "file"sv && !may_navigate_to_a_local_file(client())) {
-        async_cancel_navigation_params_creation(navigable_id, navigation_id);
+        async_navigation_ended(navigable_id, navigation_id);
         return;
     }
     if (start_request.has_value())
