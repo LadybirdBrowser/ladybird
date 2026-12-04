@@ -12,7 +12,7 @@
 <div id="rows"></div>
 <script>
     test(() => {
-        for (const offset of [-1, 1]) {
+        for (const offset of [-1, 0.8, 1]) {
             rows.innerHTML = "";
             rows.style.textUnderlineOffset = `${offset}px`;
             for (let i = 0; i < 8; ++i) {
