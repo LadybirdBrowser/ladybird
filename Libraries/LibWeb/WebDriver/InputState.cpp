@@ -125,6 +125,15 @@ JsonObject serialize_input_state(InputState const& input_state)
                 object.set("pressed"sv, to_underlying(pointer.pressed));
                 object.set("x"sv, pointer.position.x().raw_value());
                 object.set("y"sv, pointer.position.y().raw_value());
+                JsonArray pressed_click_counts;
+                for (auto count : pointer.pressed_click_counts)
+                    pressed_click_counts.must_append(count);
+                object.set("pressedClickCounts"sv, move(pressed_click_counts));
+                object.set("lastReleaseClickCount"sv, pointer.last_release_click_count);
+                object.set("lastReleasedButton"sv, to_underlying(pointer.last_released_button));
+                object.set("lastReleaseX"sv, pointer.last_release_position.x().raw_value());
+                object.set("lastReleaseY"sv, pointer.last_release_position.y().raw_value());
+                object.set("lastReleaseTime"sv, pointer.last_release_time.nanoseconds());
             },
             [&](WheelInputSource const&) { object.set("type"sv, "wheel"sv); });
         sources.must_append(move(object));
@@ -216,12 +225,32 @@ ErrorOr<void, Error> restore_input_state(HTML::Navigable& top_level_traversable,
                 auto pressed = object.get_u32("pressed"sv);
                 auto x = object.get_i32("x"sv);
                 auto y = object.get_i32("y"sv);
-                if (!subtype.has_value() || !pointer_id.has_value() || !pressed.has_value() || *pressed > 31 || !x.has_value() || !y.has_value())
+                auto pressed_click_counts = object.get_array("pressedClickCounts"sv);
+                auto last_release_click_count = object.get_i32("lastReleaseClickCount"sv);
+                auto last_released_button = object.get_u32("lastReleasedButton"sv);
+                auto last_release_x = object.get_i32("lastReleaseX"sv);
+                auto last_release_y = object.get_i32("lastReleaseY"sv);
+                auto last_release_time = object.get_i64("lastReleaseTime"sv);
+                if (!subtype.has_value() || !pointer_id.has_value() || !pressed.has_value() || *pressed > 31 || !x.has_value() || !y.has_value()
+                    || !pressed_click_counts.has_value() || !last_release_click_count.has_value() || !last_released_button.has_value() || *last_released_button > 31
+                    || !last_release_x.has_value() || !last_release_y.has_value() || !last_release_time.has_value())
                     return invalid_input_state();
                 PointerInputSource source { *restored, *subtype };
+                if (pressed_click_counts->size() != source.pressed_click_counts.size())
+                    return invalid_input_state();
+                for (size_t i = 0; i < source.pressed_click_counts.size(); ++i) {
+                    auto count = pressed_click_counts->at(i).get_i32();
+                    if (!count.has_value())
+                        return invalid_input_state();
+                    source.pressed_click_counts[i] = *count;
+                }
                 source.pointer_id = *pointer_id;
                 source.pressed = static_cast<UIEvents::MouseButton>(*pressed);
                 source.position = { CSSPixels::from_raw(*x), CSSPixels::from_raw(*y) };
+                source.last_release_click_count = *last_release_click_count;
+                source.last_released_button = static_cast<UIEvents::MouseButton>(*last_released_button);
+                source.last_release_position = { CSSPixels::from_raw(*last_release_x), CSSPixels::from_raw(*last_release_y) };
+                source.last_release_time = MonotonicTime {} + AK::Duration::from_nanoseconds(*last_release_time);
                 restored->input_state_map.set(*id, move(source));
             } else {
                 return invalid_input_state();

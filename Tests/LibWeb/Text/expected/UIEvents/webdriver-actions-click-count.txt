@@ -1,0 +1,3 @@
+Two clicks in place: mousedown(detail=1), mouseup(detail=1), click(detail=1), mousedown(detail=2), mouseup(detail=2), click(detail=2), dblclick(detail=2)
+Two clicks at different places: mousedown(detail=1), mouseup(detail=1), click(detail=1), mousedown(detail=1), mouseup(detail=1), click(detail=1)
+Two clicks in place, 600ms apart: mousedown(detail=1), mouseup(detail=1), click(detail=1), mousedown(detail=1), mouseup(detail=1), click(detail=1)

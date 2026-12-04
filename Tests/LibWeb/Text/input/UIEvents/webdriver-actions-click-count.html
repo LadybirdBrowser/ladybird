@@ -1,0 +1,35 @@
+<!doctype html>
+<style>body{margin:0}#target{width:100px;height:100px}</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+function mouseActions(actions) {
+    return internals.performActions(JSON.stringify({ actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions }] }));
+}
+
+asyncTest(async done => {
+    const log = [];
+    for (const type of ["mousedown", "mouseup", "click", "dblclick"])
+        target.addEventListener(type, e => log.push({ type, detail: e.detail, time: performance.now() }));
+    const report = label => { println(`${label}: ${log.map(e => `${e.type}(detail=${e.detail})`).join(", ")}`); log.length = 0; };
+
+    // A slow machine can let more than 500ms pass between the release and the next press, which rightly starts a new
+    // click sequence. Each press waits for the event before it, so the time between the presses bounds that interval.
+    for (let attempt = 0; attempt < 5; ++attempt) {
+        log.length = 0;
+        await mouseActions([{ type: "pointerMove", x: 50 + attempt, y: 50 }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]);
+        const presses = log.filter(e => e.type === "mousedown");
+        if (presses.length === 2 && presses[1].time - presses[0].time < 450)
+            break;
+    }
+    report("Two clicks in place");
+
+    await mouseActions([{ type: "pointerMove", x: 20, y: 20 }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }, { type: "pointerMove", x: 60, y: 60 }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]);
+    report("Two clicks at different places");
+
+    await mouseActions([{ type: "pointerMove", x: 40, y: 40 }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }, { type: "pause", duration: 600 }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]);
+    report("Two clicks in place, 600ms apart");
+
+    done();
+});
+</script>
