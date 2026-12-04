@@ -1358,18 +1358,27 @@ impl Request {
         }
     }
 
-    fn send_transferred_body_file_to_client(&self) -> std::io::Result<()> {
+    /// A descriptor of its own for the body file, for the client to have.
+    fn duplicate_transferred_body_file(&self) -> std::io::Result<std::fs::File> {
+        self.transferred_body_file
+            .as_ref()
+            .expect("the request has a body file to send")
+            .file
+            .try_clone()
+    }
+
+    /// Sends the client `file`, which is a duplicate of the body file.
+    fn send_transferred_body_file_to_client(&self, file: std::fs::File) {
         let body_file = self
             .transferred_body_file
             .as_ref()
             .expect("the request has a body file to send");
         self.client.post(request_client::messages::RequestBodyFileAvailable {
             request_id: self.request_id,
-            fd: file_to_send(body_file.file.try_clone()?),
+            fd: file_to_send(file),
             offset: body_file.offset,
             size: body_file.size,
         });
-        Ok(())
     }
 
     pub fn request_id(&self) -> u64 {
@@ -2207,9 +2216,10 @@ impl Request {
         self.transferred_body_file = Some(body_file);
         self.curl_result_code = Some(CURLE_OK);
 
-        if self.send_transferred_body_file_to_client().is_err() {
+        let Ok(file) = self.duplicate_transferred_body_file() else {
             return self.fail_with(Requests_NetworkError::CacheReadFailed);
-        }
+        };
+        self.send_transferred_body_file_to_client(file);
 
         self.set_cache_entry_reader(None);
         self.transition_to_state(State::Complete);
@@ -3044,6 +3054,14 @@ impl Request {
             Some(pipe) => Some(socket::duplicate(&pipe.reader).map_err(|_| "Failed to duplicate the request pipe")?),
             None => None,
         };
+        let body_file = if self.transferred_body_file.is_some() {
+            Some(
+                self.duplicate_transferred_body_file()
+                    .map_err(|_| "Failed to duplicate the body file")?,
+            )
+        } else {
+            None
+        };
 
         if was_complete {
             self.detach_curl_handle_from_multi();
@@ -3077,9 +3095,8 @@ impl Request {
             self.send_headers_to_client();
         }
 
-        if self.transferred_body_file.is_some() {
-            self.send_transferred_body_file_to_client()
-                .map_err(|_| "Failed to duplicate the body file")?;
+        if let Some(body_file) = body_file {
+            self.send_transferred_body_file_to_client(body_file);
         }
 
         if was_complete {
