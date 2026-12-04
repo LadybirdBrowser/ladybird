@@ -17,7 +17,6 @@
 #include <LibWeb/HTML/MessageEvent.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/Timer.h>
@@ -25,6 +24,10 @@
 #include <LibWeb/WebIDL/DOMException.h>
 
 namespace Web::HTML {
+
+// NB: Invokes an animation frame callback with « now », and reports what it throws in the realm. The Rust bindings
+//     implement it, in Libraries/LibWeb/Bindings/Rust/src/html/window_or_worker_global_scope.rs.
+extern "C" void web_html_invoke_animation_frame_callback(JS::VM&, WebIDL::CallbackType&, double now, JS::Realm&);
 
 GC_DEFINE_ALLOCATOR(DedicatedWorkerGlobalScope);
 
@@ -80,9 +83,7 @@ WebIDL::ExceptionOr<WebIDL::UnsignedLong> DedicatedWorkerGlobalScope::request_an
     // 5. Set callbacks[handle] to callback.
     auto handle = animation_frame_callback_driver().add(GC::create_function(heap(), GC::captures(*this, callback), [](auto& self, auto& callback, double now) {
         // Invoke callback with « now » and "report".
-        auto result = WebIDL::invoke_callback(*callback, {}, { { JS::Value(now) } });
-        if (result.is_error())
-            report_exception(result, self.realm());
+        web_html_invoke_animation_frame_callback(self.vm(), *callback, now, self.realm());
     }));
     schedule_rendering_update();
 

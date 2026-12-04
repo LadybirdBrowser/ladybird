@@ -11,15 +11,17 @@
 //! WindowOrWorkerGlobalScope, https://html.spec.whatwg.org/multipage/webappapis.html#windoworworkerglobalscope
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::{Utf16String, Utf16StringUnits};
-use libjs_rust::api::{Gc, MarkedVec, Object, RawNativeFunctionResult, Trace, Value, Vm};
+use libjs_rust::api::{Gc, MarkedVec, Object, RawNativeFunctionResult, Realm, Trace, Value, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{ByteString, UsvString};
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
-use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi, report_an_exception};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::{CallContext, WebIdlResult};
@@ -455,4 +457,52 @@ pub(crate) fn cancel_animation_frame(this: &DomEventTarget, _: &mut CallContext,
     // SAFETY: The global scope is live.
     unsafe { web_html_global_scope_cancel_animation_frame(global_scope, is_window, handle) }.into_completion()?;
     Ok(())
+}
+
+/// The steps of the microtask that queueMicrotask() queues: invokes the callback with « » and "report".
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-queuemicrotask
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_invoke_microtask_callback(vm: &Vm, callback: &LentCppCell<cpp_class::CallbackType>) {
+    // SAFETY: The callback of queueMicrotask() is a live WebIDL::CallbackType of a callback function.
+    let callback = unsafe { CallbackFunction::from_raw(NonNull::from(callback).as_ptr().cast()) };
+    callback.invoke_and_report(vm, &[]);
+}
+
+/// Step 5 of the timer initialization steps' task, for a handler that is a Function: invokes the handler given the
+/// arguments and "report", and with callback this value set to the this value.
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-initialisation-steps
+///
+/// # Safety
+///
+/// `arguments` must point to `count` live values.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_invoke_timer_handler(
+    vm: &Vm,
+    callback: &LentCppCell<cpp_class::CallbackType>,
+    this_value: Value,
+    arguments: *const Value,
+    count: usize,
+) {
+    // SAFETY: The handler of a timer is a live WebIDL::CallbackType of a callback function.
+    let callback = unsafe { CallbackFunction::from_raw(NonNull::from(callback).as_ptr().cast()) };
+    // SAFETY: Guaranteed by the caller.
+    let arguments = unsafe { ak::slice_from_raw_parts(arguments, count) };
+    callback.invoke_with_this_and_report(vm, this_value, arguments);
+}
+
+/// Invokes an animation frame callback with « now », and reports what it throws in the realm.
+/// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#run-the-animation-frame-callbacks
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_invoke_animation_frame_callback(
+    vm: &Vm,
+    callback: &LentCppCell<cpp_class::CallbackType>,
+    now: f64,
+    realm: Gc<Realm>,
+) {
+    // SAFETY: An animation frame callback is a live WebIDL::CallbackType of a callback function.
+    let callback = unsafe { CallbackFunction::from_raw(NonNull::from(callback).as_ptr().cast()) };
+    // NB: The callback is invoked with "rethrow", and then reported to the console of the realm.
+    if let Err(error) = callback.invoke(vm, None, &[Value::from_f64(now)]) {
+        report_an_exception(realm, error.value());
+    }
 }
