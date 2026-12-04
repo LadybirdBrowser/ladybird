@@ -1,0 +1,149 @@
+Response/text/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [97,61,98,38,99,61,37,50,48,100]
+Request/text/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [97,61,98,38,99,61,37,50,48,100]
+Response/text/blob: promise realm=frame settled-after-microtasks=false fulfilled [object Blob] realm=frame size=10 type="application/x-www-form-urlencoded"
+Request/text/blob: promise realm=frame settled-after-microtasks=false fulfilled [object Blob] realm=frame size=10 type="application/x-www-form-urlencoded"
+Response/text/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [97,61,98,38,99,61,37,50,48,100]
+Request/text/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [97,61,98,38,99,61,37,50,48,100]
+Response/text/formData: promise realm=frame settled-after-microtasks=false fulfilled [object FormData] realm=frame [["a","b"],["c"," d"]]
+Request/text/formData: promise realm=frame settled-after-microtasks=false fulfilled [object FormData] realm=frame [["a","b"],["c"," d"]]
+Response/text/json: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame SyntaxError: Malformed JSON string
+Request/text/json: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame SyntaxError: Malformed JSON string
+Response/text/text: promise realm=frame settled-after-microtasks=false fulfilled string(10):"a=b&c=%20d"
+Request/text/text: promise realm=frame settled-after-microtasks=false fulfilled string(10):"a=b&c=%20d"
+Response/bom/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [239,187,191,104,105]
+Request/bom/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [239,187,191,104,105]
+Response/bom/blob: promise realm=frame settled-after-microtasks=false fulfilled [object Blob] realm=frame size=5 type=""
+Request/bom/blob: promise realm=frame settled-after-microtasks=false fulfilled [object Blob] realm=frame size=5 type=""
+Response/bom/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [239,187,191,104,105]
+Request/bom/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [239,187,191,104,105]
+Response/bom/formData: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame TypeError: Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'
+Request/bom/formData: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame TypeError: Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'
+Response/bom/json: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame SyntaxError: Malformed JSON string
+Request/bom/json: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame SyntaxError: Malformed JSON string
+Response/bom/text: promise realm=frame settled-after-microtasks=false fulfilled string(2):"hi"
+Request/bom/text: promise realm=frame settled-after-microtasks=false fulfilled string(2):"hi"
+Response/invalid utf8/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [97,195,40,240,159,152,98,237,160,128]
+Request/invalid utf8/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [97,195,40,240,159,152,98,237,160,128]
+Response/invalid utf8/blob: promise realm=frame settled-after-microtasks=false fulfilled [object Blob] realm=frame size=10 type=""
+Request/invalid utf8/blob: promise realm=frame settled-after-microtasks=false fulfilled [object Blob] realm=frame size=10 type=""
+Response/invalid utf8/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [97,195,40,240,159,152,98,237,160,128]
+Request/invalid utf8/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [97,195,40,240,159,152,98,237,160,128]
+Response/invalid utf8/formData: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame TypeError: Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'
+Request/invalid utf8/formData: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame TypeError: Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'
+Response/invalid utf8/json: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame SyntaxError: Malformed JSON string
+Request/invalid utf8/json: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame SyntaxError: Malformed JSON string
+Response/invalid utf8/text: promise realm=frame settled-after-microtasks=false fulfilled string(8):"a�(�b���"
+Request/invalid utf8/text: promise realm=frame settled-after-microtasks=false fulfilled string(8):"a�(�b���"
+Response/json/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [123,34,98,34,58,49,44,34,97,34,58,91,50,44,123,34,99,34,58,110,117,108,108,125,93,125]
+Request/json/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [123,34,98,34,58,49,44,34,97,34,58,91,50,44,123,34,99,34,58,110,117,108,108,125,93,125]
+Response/json/blob: promise realm=frame settled-after-microtasks=false fulfilled [object Blob] realm=frame size=26 type="text/plain;charset=UTF-8"
+Request/json/blob: promise realm=frame settled-after-microtasks=false fulfilled [object Blob] realm=frame size=26 type="text/plain;charset=UTF-8"
+Response/json/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [123,34,98,34,58,49,44,34,97,34,58,91,50,44,123,34,99,34,58,110,117,108,108,125,93,125]
+Request/json/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [123,34,98,34,58,49,44,34,97,34,58,91,50,44,123,34,99,34,58,110,117,108,108,125,93,125]
+Response/json/formData: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame TypeError: Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'
+Request/json/formData: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame TypeError: Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'
+Response/json/json: promise realm=frame settled-after-microtasks=false fulfilled [object Object] realm=frame {"b":1,"a":[2,{"c":null}]}
+Request/json/json: promise realm=frame settled-after-microtasks=false fulfilled [object Object] realm=frame {"b":1,"a":[2,{"c":null}]}
+Response/json/text: promise realm=frame settled-after-microtasks=false fulfilled string(26):"{\"b\":1,\"a\":[2,{\"c\":null}]}"
+Request/json/text: promise realm=frame settled-after-microtasks=false fulfilled string(26):"{\"b\":1,\"a\":[2,{\"c\":null}]}"
+Response/bad json/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [123,111,111,112,115]
+Request/bad json/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [123,111,111,112,115]
+Response/bad json/blob: promise realm=frame settled-after-microtasks=false fulfilled [object Blob] realm=frame size=5 type="text/plain;charset=UTF-8"
+Request/bad json/blob: promise realm=frame settled-after-microtasks=false fulfilled [object Blob] realm=frame size=5 type="text/plain;charset=UTF-8"
+Response/bad json/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [123,111,111,112,115]
+Request/bad json/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [123,111,111,112,115]
+Response/bad json/formData: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame TypeError: Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'
+Request/bad json/formData: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame TypeError: Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'
+Response/bad json/json: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame SyntaxError: Malformed JSON string
+Request/bad json/json: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame SyntaxError: Malformed JSON string
+Response/bad json/text: promise realm=frame settled-after-microtasks=false fulfilled string(5):"{oops"
+Request/bad json/text: promise realm=frame settled-after-microtasks=false fulfilled string(5):"{oops"
+Response/empty/arrayBuffer: promise realm=frame settled-after-microtasks=true fulfilled [object ArrayBuffer] realm=frame []
+Request/empty/arrayBuffer: promise realm=frame settled-after-microtasks=true fulfilled [object ArrayBuffer] realm=frame []
+Response/empty/blob: promise realm=frame settled-after-microtasks=true fulfilled [object Blob] realm=frame size=0 type=""
+Request/empty/blob: promise realm=frame settled-after-microtasks=true fulfilled [object Blob] realm=frame size=0 type=""
+Response/empty/bytes: promise realm=frame settled-after-microtasks=true fulfilled [object Uint8Array] realm=frame []
+Request/empty/bytes: promise realm=frame settled-after-microtasks=true fulfilled [object Uint8Array] realm=frame []
+Response/empty/formData: promise realm=frame settled-after-microtasks=true rejected [object Error] realm=frame TypeError: Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'
+Request/empty/formData: promise realm=frame settled-after-microtasks=true rejected [object Error] realm=frame TypeError: Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'
+Response/empty/json: promise realm=frame settled-after-microtasks=true rejected [object Error] realm=frame SyntaxError: Malformed JSON string
+Request/empty/json: promise realm=frame settled-after-microtasks=true rejected [object Error] realm=frame SyntaxError: Malformed JSON string
+Response/empty/text: promise realm=frame settled-after-microtasks=true fulfilled string(0):""
+Request/empty/text: promise realm=frame settled-after-microtasks=true fulfilled string(0):""
+Response/multipart/formData: promise realm=frame settled-after-microtasks=false fulfilled [object FormData] realm=frame [["k","v"],["f","file:n.txt:text/x:3"]]
+Request/multipart/formData: promise realm=frame settled-after-microtasks=false fulfilled [object FormData] realm=frame [["k","v"],["f","file:n.txt:text/x:3"]]
+Response/blob typed/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [98,108,111,98,33]
+Request/blob typed/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [98,108,111,98,33]
+Response/blob typed/blob: promise realm=frame settled-after-microtasks=false fulfilled [object Blob] realm=frame size=5 type="text/plain;charset=utf-8"
+Request/blob typed/blob: promise realm=frame settled-after-microtasks=false fulfilled [object Blob] realm=frame size=5 type="text/plain;charset=utf-8"
+Response/blob typed/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [98,108,111,98,33]
+Request/blob typed/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [98,108,111,98,33]
+Response/blob typed/formData: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame TypeError: Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'
+Request/blob typed/formData: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame TypeError: Mime type must be 'multipart/form-data' or 'application/x-www-form-urlencoded'
+Response/blob typed/json: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame SyntaxError: Malformed JSON string
+Request/blob typed/json: promise realm=frame settled-after-microtasks=false rejected [object Error] realm=frame SyntaxError: Malformed JSON string
+Response/blob typed/text: promise realm=frame settled-after-microtasks=false fulfilled string(5):"blob!"
+Request/blob typed/text: promise realm=frame settled-after-microtasks=false fulfilled string(5):"blob!"
+blob type "text/html; charset=utf-8": promise realm=main settled-after-microtasks=false fulfilled [object Blob] realm=main size=1 type="text/html;charset=utf-8"
+blob type "TEXT/PLAIN;foo=\"bar\"": promise realm=main settled-after-microtasks=false fulfilled [object Blob] realm=main size=1 type="text/plain;foo=bar"
+blob type "bogus": promise realm=main settled-after-microtasks=false fulfilled [object Blob] realm=main size=1 type=""
+blob type "": promise realm=main settled-after-microtasks=false fulfilled [object Blob] realm=main size=1 type=""
+blob type "multipart/form-data; boundary=x": promise realm=main settled-after-microtasks=false fulfilled [object Blob] realm=main size=1 type="multipart/form-data;boundary=x"
+used/arrayBuffer: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+used/blob: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+used/bytes: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+used/formData: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+used/json: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+used/text: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+locked/arrayBuffer: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+locked/blob: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+locked/bytes: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+locked/formData: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+locked/json: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+locked/text: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+released/text: promise realm=main settled-after-microtasks=false fulfilled string(6):"locked"
+cancelled/text: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+erroring/arrayBuffer: promise realm=main settled-after-microtasks=false rejected [object Error] realm=frame RangeError: stream error
+erroring/blob: promise realm=main settled-after-microtasks=false rejected [object Error] realm=frame RangeError: stream error
+erroring/bytes: promise realm=main settled-after-microtasks=false rejected [object Error] realm=frame RangeError: stream error
+erroring/formData: promise realm=main settled-after-microtasks=false rejected [object Error] realm=frame RangeError: stream error
+erroring/json: promise realm=main settled-after-microtasks=false rejected [object Error] realm=frame RangeError: stream error
+erroring/text: promise realm=main settled-after-microtasks=false rejected [object Error] realm=frame RangeError: stream error
+pull-throws/arrayBuffer: promise realm=main settled-after-microtasks=false rejected [object Error] realm=main SyntaxError: pull throws
+pull-throws/blob: promise realm=main settled-after-microtasks=false rejected [object Error] realm=main SyntaxError: pull throws
+pull-throws/bytes: promise realm=main settled-after-microtasks=false rejected [object Error] realm=main SyntaxError: pull throws
+pull-throws/formData: promise realm=main settled-after-microtasks=false rejected [object Error] realm=main SyntaxError: pull throws
+pull-throws/json: promise realm=main settled-after-microtasks=false rejected [object Error] realm=main SyntaxError: pull throws
+pull-throws/text: promise realm=main settled-after-microtasks=false rejected [object Error] realm=main SyntaxError: pull throws
+non-bytes/text: promise realm=main settled-after-microtasks=false rejected [object Error] realm=main TypeError: Chunk data is not Uint8Array
+uint16-chunk/text: promise realm=main settled-after-microtasks=false rejected [object Error] realm=main TypeError: Chunk data is not Uint8Array
+non-bytes/arrayBuffer: promise realm=main settled-after-microtasks=false rejected [object Error] realm=main TypeError: Chunk data is not Uint8Array
+uint16-chunk/arrayBuffer: promise realm=main settled-after-microtasks=false rejected [object Error] realm=main TypeError: Chunk data is not Uint8Array
+split utf8/text: promise realm=main settled-after-microtasks=false fulfilled string(2):"€!"
+order: microtask, null body "", r1 one, r2 3
+Blob/text: promise realm=frame settled-after-microtasks=false fulfilled string(3):"A�("
+Blob/arrayBuffer: promise realm=frame settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=frame [239,187,191,65,195,40]
+Blob/bytes: promise realm=frame settled-after-microtasks=false fulfilled [object Uint8Array] realm=frame [239,187,191,65,195,40]
+Blob empty/text: promise realm=main settled-after-microtasks=false fulfilled string(0):""
+Blob empty/arrayBuffer: promise realm=main settled-after-microtasks=false fulfilled [object ArrayBuffer] realm=main []
+Blob empty/bytes: promise realm=main settled-after-microtasks=false fulfilled [object Uint8Array] realm=main []
+File/text: promise realm=main settled-after-microtasks=false fulfilled string(4):"file"
+Blob slice/text: promise realm=main settled-after-microtasks=false fulfilled string(5):"lo wo"
+bodyUsed after text(): true locked: true
+clone/text: promise realm=main settled-after-microtasks=false fulfilled string(3):"abc"
+wasm compileStreaming ok: promise realm=main settled-after-microtasks=false fulfilled [object WebAssembly.Module] realm=main {}
+wasm instantiateStreaming ok: promise realm=main settled-after-microtasks=false fulfilled string(15):"instance,module"
+wasm compileStreaming upper: promise realm=main settled-after-microtasks=false fulfilled [object WebAssembly.Module] realm=main {}
+wasm instantiateStreaming upper: promise realm=main settled-after-microtasks=false fulfilled string(15):"instance,module"
+wasm compileStreaming no type: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Response does not match the application/wasm MIME type
+wasm instantiateStreaming no type: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Response does not match the application/wasm MIME type
+wasm compileStreaming wrong type: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Response does not match the application/wasm MIME type
+wasm instantiateStreaming wrong type: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Response does not match the application/wasm MIME type
+wasm compileStreaming status: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Response does not represent an ok status
+wasm instantiateStreaming status: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Response does not represent an ok status
+wasm compileStreaming used: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+wasm instantiateStreaming used: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Body is unusable
+wasm compileStreaming not a response: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Not an object of type Response
+wasm instantiateStreaming not a response: promise realm=main settled-after-microtasks=true rejected [object Error] realm=main TypeError: Not an object of type Response
+wasm compileStreaming garbage: promise realm=main settled-after-microtasks=false rejected [object Error] realm=main CompileError: malformed module: unexpected end
+wasm instantiateStreaming garbage: promise realm=main settled-after-microtasks=false rejected [object Error] realm=main CompileError: malformed module: unexpected end
