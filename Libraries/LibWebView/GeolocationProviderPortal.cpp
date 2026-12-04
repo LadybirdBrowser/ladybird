@@ -5,11 +5,10 @@
  */
 
 #include <AK/NumericLimits.h>
-#include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
-#include <LibFileSystem/FileSystem.h>
 #include <LibWebView/DBusEventLoopConnection.h>
+#include <LibWebView/DesktopPortal.h>
 #include <LibWebView/GeolocationProviderPortal.h>
 
 #include <dbus/dbus.h>
@@ -28,7 +27,7 @@ static constexpr u32 response_cancelled_by_user = 1;
 
 bool GeolocationProviderPortal::should_be_used()
 {
-    return FileSystem::exists("/.flatpak-info"sv) || Core::Environment::has("SNAP"sv);
+    return is_in_an_app_sandbox();
 }
 
 void GeolocationProviderPortal::install()
@@ -84,7 +83,7 @@ bool GeolocationProviderPortal::connect()
     auto request_match = ByteString::formatted("type='signal',sender='{}',interface='{}',member='Response'", portal_bus_name, request_interface);
     auto location_match = ByteString::formatted("type='signal',sender='{}',interface='{}',member='LocationUpdated'", portal_bus_name, location_interface);
     auto session_match = ByteString::formatted("type='signal',sender='{}',interface='{}',member='Closed'", portal_bus_name, session_interface);
-    auto owner_match = ByteString::formatted("type='signal',sender='{}',interface='{}',member='NameOwnerChanged',arg0='{}'", DBUS_SERVICE_DBUS, DBUS_INTERFACE_DBUS, portal_bus_name);
+    auto owner_match = portal_owner_match_rule();
     dbus_bus_add_match(m_connection, request_match.characters(), nullptr);
     dbus_bus_add_match(m_connection, location_match.characters(), nullptr);
     dbus_bus_add_match(m_connection, session_match.characters(), nullptr);
@@ -238,8 +237,8 @@ void GeolocationProviderPortal::did_receive_signal(DBusMessage& message)
         fail(position_unavailable("The session bus went away"sv));
         return;
     }
-    if (dbus_message_is_signal(&message, DBUS_INTERFACE_DBUS, "NameOwnerChanged")) {
-        did_change_portal_owner(message);
+    if (auto change = portal_owner_change(message); change.has_value()) {
+        did_change_portal_owner(*change);
         return;
     }
 
@@ -276,26 +275,15 @@ void GeolocationProviderPortal::did_close_session_from_portal()
         restart_session_for_watchers();
 }
 
-void GeolocationProviderPortal::did_change_portal_owner(DBusMessage& message)
+void GeolocationProviderPortal::did_change_portal_owner(PortalOwnerChange const& change)
 {
-    char const* name = nullptr;
-    char const* old_owner = nullptr;
-    char const* new_owner = nullptr;
-    auto const* sender = dbus_message_get_sender(&message);
-    if (!sender || StringView { sender, strlen(sender) } != DBUS_SERVICE_DBUS)
-        return;
-    if (!dbus_message_get_args(&message, nullptr, DBUS_TYPE_STRING, &name, DBUS_TYPE_STRING, &old_owner, DBUS_TYPE_STRING, &new_owner, DBUS_TYPE_INVALID))
-        return;
-    if (StringView { name, strlen(name) } != portal_bus_name)
-        return;
-
-    if (!m_portal_unique_name.is_empty() && m_portal_unique_name == old_owner) {
+    if (!m_portal_unique_name.is_empty() && m_portal_unique_name == change.old_owner) {
         m_session_handle = {};
         m_start_request_handle = {};
         m_portal_unique_name = {};
         fail(position_unavailable("The location portal went away"sv));
     }
-    if (*new_owner)
+    if (!change.new_owner.is_empty())
         restart_session_for_watchers();
 }
 
