@@ -1,0 +1,2 @@
+outer: 20
+inner: 60

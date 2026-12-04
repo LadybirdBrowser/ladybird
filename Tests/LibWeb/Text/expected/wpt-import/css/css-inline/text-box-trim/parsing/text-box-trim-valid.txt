@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	e.style['text-box-trim'] = "none" should set the property value
+Pass	e.style['text-box-trim'] = "trim-start" should set the property value
+Pass	e.style['text-box-trim'] = "trim-end" should set the property value
+Pass	e.style['text-box-trim'] = "trim-both" should set the property value

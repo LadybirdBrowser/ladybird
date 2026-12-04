@@ -77,6 +77,7 @@ tab-size: 8
 text-align: start
 text-align-last: auto
 text-anchor: start
+text-box-edge: auto
 text-decoration-skip-ink: auto
 text-emphasis-position: over
 text-indent: 0px
@@ -381,6 +382,7 @@ shape-outside: none
 stop-color: rgb(0, 0, 0)
 stop-opacity: 1
 table-layout: auto
+text-box-trim: none
 text-decoration-color: rgb(0, 0, 0)
 text-decoration-line: none
 text-decoration-style: solid

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<title>text-box-trim does not propagate through padding</title>
+<link rel="help" href="https://drafts.csswg.org/css-inline-3/#text-box-trim">
+<link rel="help" href="https://www.w3.org/TR/css-inline-3/#invisible-line-boxes">
+<link rel="stylesheet" type="text/css" href="../../../fonts/ahem.css" />
+<link rel="match" href="../../../../../expected/wpt-import/css/css-inline/text-box-trim/text-box-trim-half-leading-block-box-004-ref.html">
+
+<style>
+.div-parent {
+  outline: 1px solid orange;
+  font: 20px/3 Ahem;
+  text-box-trim: trim-both;
+  text-box-edge: text;
+}
+.inner {
+  margin: -10px;
+  padding: 10px;
+}
+</style>
+
+<div class="div-parent">
+  <div class="inner">Testline1<br>Testline2<br>Testline3</div>
+</div>

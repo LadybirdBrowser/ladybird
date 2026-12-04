@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<link rel="stylesheet" href="../../../Ref/input/wpt-import/fonts/ahem.css">
+<style>
+    #outer {
+        font: 20px/40px Ahem;
+        text-box-trim: trim-both;
+    }
+    #inner {
+        display: inline-block;
+        line-height: 60px;
+    }
+</style>
+<div id="outer"><div id="inner">xx</div></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        await document.fonts.ready;
+        for (const id of ["outer", "inner"])
+            println(`${id}: ${document.getElementById(id).getBoundingClientRect().height}`);
+        done();
+    });
+</script>

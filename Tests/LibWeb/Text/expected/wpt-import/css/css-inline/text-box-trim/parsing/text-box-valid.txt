@@ -1,0 +1,43 @@
+Harness status: OK
+
+Found 38 tests
+
+38 Pass
+Pass	e.style['text-box'] = "normal" should set the property value
+Pass	e.style['text-box'] = "none" should set the property value
+Pass	e.style['text-box'] = "none auto" should set the property value
+Pass	e.style['text-box'] = "auto none" should set the property value
+Pass	e.style['text-box'] = "auto" should set the property value
+Pass	e.style['text-box'] = "trim-start" should set the property value
+Pass	e.style['text-box'] = "trim-end" should set the property value
+Pass	e.style['text-box'] = "trim-both" should set the property value
+Pass	e.style['text-box'] = "text" should set the property value
+Pass	e.style['text-box'] = "ideographic" should set the property value
+Pass	e.style['text-box'] = "cap alphabetic" should set the property value
+Pass	e.style['text-box'] = "text alphabetic" should set the property value
+Pass	e.style['text-box'] = "trim-start auto" should set the property value
+Pass	e.style['text-box'] = "trim-both auto" should set the property value
+Pass	e.style['text-box'] = "auto trim-both" should set the property value
+Pass	e.style['text-box'] = "none text" should set the property value
+Pass	e.style['text-box'] = "text text none" should set the property value
+Pass	e.style['text-box'] = "none cap text" should set the property value
+Pass	e.style['text-box'] = "cap alphabetic none" should set the property value
+Pass	e.style['text-box'] = "ideographic none" should set the property value
+Pass	e.style['text-box'] = "trim-both text" should set the property value
+Pass	e.style['text-box'] = "trim-start text" should set the property value
+Pass	e.style['text-box'] = "text text trim-both" should set the property value
+Pass	e.style['text-box'] = "text text trim-end" should set the property value
+Pass	e.style['text-box'] = "cap alphabetic trim-start" should set the property value
+Pass	e.style['text-box'] = "trim-start cap alphabetic" should set the property value
+Pass	e.style['text-box'] = "trim-both cap alphabetic" should set the property value
+Pass	e.style['text-box'] = "trim-start ideographic ideographic" should set the property value
+Pass	e.style['text-box'] = "trim-start ideographic-ink ideographic-ink" should set the property value
+Pass	e.style['text-box'] = "trim-end cap text" should set the property value
+Pass	e.style['text-box'] = "trim-end ex text" should set the property value
+Pass	e.style['text-box'] = "trim-end text alphabetic" should set the property value
+Pass	e.style['text-box'] = "cap text trim-end" should set the property value
+Pass	e.style['text-box'] = "ex text trim-end" should set the property value
+Pass	e.style['text-box'] = "text alphabetic trim-end" should set the property value
+Pass	e.style['text-box'] = "cap text trim-both" should set the property value
+Pass	e.style['text-box'] = "ex text trim-both" should set the property value
+Pass	e.style['text-box'] = "text alphabetic trim-both" should set the property value
