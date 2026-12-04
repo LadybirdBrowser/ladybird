@@ -23,7 +23,7 @@ use crate::debug::REQUESTSERVER_DEBUG;
 use crate::dns::Resolver;
 use crate::ipc_types::{
     HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_NetworkIsolationKey, RequestServer_SiteBinding,
-    request_client,
+    request_client, request_server_control_client,
 };
 use crate::request::{
     FetchParameters, Request, RequestRef, RequestType, build_curl_resolve_list, can_pin_host_in_curl_resolve_list,
@@ -133,6 +133,17 @@ pub struct Client {
     bound_sites: RefCell<HashSet<(Utf16String, Utf16String)>>,
     top_level_sites_without_cross_site_ancestor: RefCell<HashSet<Utf16String>>,
     top_level_sites_with_same_site_requests: RefCell<HashSet<Utf16String>>,
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        // NB: A request that another client adopted keeps the client that started it alive for as long as its transfer
+        //     runs, so the UI process only hears that a client is gone once nothing of the client is at work any more.
+        //     It keeps the RequestServer of a site for as long as that has clients.
+        if let Some(server) = self.server.upgrade() {
+            server.post_to_control(request_server_control_client::messages::ClientDisconnected { client_id: self.id });
+        }
+    }
 }
 
 impl Client {

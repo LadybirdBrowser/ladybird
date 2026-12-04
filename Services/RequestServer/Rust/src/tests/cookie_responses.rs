@@ -210,10 +210,8 @@ async fn designate_request_adopter(
         .await;
 }
 
-/// Disconnects a client, and waits for the service to tell the UI process that it has gone.
-async fn disconnect(service: &mut TestService, client: TestClient) {
-    let client_id = client.id;
-    drop(client);
+/// Waits for the service to tell the UI process that a client has gone.
+async fn wait_until_reported_gone(service: &mut TestService, client_id: i32) {
     service
         .wait_for(|message| match message {
             request_server_control_client::Message::ClientDisconnected(disconnected)
@@ -224,6 +222,13 @@ async fn disconnect(service: &mut TestService, client: TestClient) {
             _ => None,
         })
         .await;
+}
+
+/// Disconnects a client, and waits for the service to tell the UI process that it has gone.
+async fn disconnect(service: &mut TestService, client: TestClient) {
+    let client_id = client.id;
+    drop(client);
+    wait_until_reported_gone(service, client_id).await;
 }
 
 fn look_up_known_hsts_host(client: &TestClient, lookup_id: u64) {
@@ -1054,11 +1059,27 @@ fn disconnected_client_requests_stop_while_a_transferred_request_lives_on() {
         // NB: The service hears of the adoption and of the disconnection on two sockets, so the test sees the one
         //     through before it causes the other.
         target.wait_until_messages_are_handled().await;
-        disconnect(&mut service, source).await;
+        let source_client_id = source.id;
+        drop(source);
 
         websocket_server.wait_until_peer_closed(0).await;
         assert_eq!(transferred_server.closed_connection_count(), 0);
-        target.wait_until_messages_are_handled().await;
+
+        // NB: The transfer still runs in the multi handle of the client that started it. The UI process keeps the
+        //     RequestServer of a site for as long as it has clients, so it only hears that the client is gone once the
+        //     transfer is.
+        let mut is_source_reported_gone = false;
+        service
+            .handle_messages_until(target.wait_until_messages_are_handled(), |_, message| {
+                if let request_server_control_client::Message::ClientDisconnected(disconnected) = message {
+                    is_source_reported_gone |= disconnected.client_id == source_client_id;
+                }
+            })
+            .await;
+        assert!(!is_source_reported_gone);
+
+        stop_request(&mut target, 0).await;
+        wait_until_reported_gone(&mut service, source_client_id).await;
     });
 }
 
