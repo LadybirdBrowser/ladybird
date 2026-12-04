@@ -290,6 +290,42 @@ pub unsafe fn event_boolean(this: &EventCell, which: EventBoolean) -> bool {
     }
 }
 
+/// Why dispatchEvent() threw an "InvalidStateError" DOMException.
+pub enum DispatchEventError {
+    /// The event's dispatch flag is set.
+    BeingDispatched,
+    /// The event's initialized flag is not set.
+    NotInitialized,
+}
+
+/// Steps 1 and 2 of dispatchEvent(), which come before dispatching the event.
+/// https://dom.spec.whatwg.org/#dom-eventtarget-dispatchevent
+///
+/// # Safety
+///
+/// The event must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn prepare_to_dispatch_event_for_bindings(event: &EventCell) -> Result<(), DispatchEventError> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    let event = unsafe { EventRef::from_cell(event, &main_thread) };
+    let core = event.core();
+
+    // 1. If event's dispatch flag is set, or if its initialized flag is not set, then throw an "InvalidStateError"
+    //    DOMException.
+    if core.dispatch() {
+        return Err(DispatchEventError::BeingDispatched);
+    }
+    if !core.initialized() {
+        return Err(DispatchEventError::NotInitialized);
+    }
+
+    // 2. Initialize event's isTrusted attribute to false.
+    core.set_is_trusted(false);
+    Ok(())
+}
+
 /// https://w3c.github.io/uievents/#dom-uievent-detail
 ///
 /// # Safety

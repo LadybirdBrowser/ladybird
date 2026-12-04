@@ -91,7 +91,7 @@ unsafe extern "C" {
     fn web_bindings_event_related_target(event: *mut c_void) -> *mut c_void;
     fn web_bindings_event_set_related_target(event: *mut c_void, related_target: *mut c_void);
     fn web_bindings_event_set_is_trusted(event: *mut c_void, is_trusted: bool);
-    fn web_bindings_dispatch_event(target: *mut c_void, event: *mut c_void) -> bool;
+    pub(crate) fn web_bindings_dispatch_event(target: *mut c_void, event: *mut c_void) -> bool;
     fn web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(
         target: *mut c_void,
         event: *mut c_void,
