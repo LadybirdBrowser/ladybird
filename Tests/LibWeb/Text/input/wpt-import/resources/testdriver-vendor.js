@@ -29,19 +29,36 @@ window.test_driver_internal.delete_all_cookies = function(context) {
     return window.internals.deleteAllCookies();
 };
 
-const pointerStates = new Map();
+// A WebDriver session performs one action sequence at a time, so a sequence sent while another runs waits for it. And
+// like the WPT runner, release what a pointer sequence left pressed before the next sequence.
+let lastActionSequence = null;
+let pendingActionSequences = 0;
+let actionsMayBePressed = false;
 
-window.test_driver_internal.action_sequence = async function(actions, context) {
-    if (actions.some(source => source.type === "pointer" && ["touch", "pen"].includes(source.parameters?.pointerType))) {
-        const converted = actions.map(source => ({ ...source, actions: source.actions.map(action => {
-            if (!(action.origin instanceof Element))
-                return action;
-            const center = elementCenter(action.origin);
-            return { ...action, origin: "viewport", x: Math.round(center.x + (action.x ?? 0)), y: Math.round(center.y + (action.y ?? 0)) };
-        }) }));
-        return window.internals.performActions(JSON.stringify({ actions: converted }));
-    }
+async function releaseActionsIfPressed() {
+    if (!actionsMayBePressed)
+        return;
+    actionsMayBePressed = false;
+    await window.internals.releaseActions();
+}
 
+function queueActionSequence(perform) {
+    const previous = lastActionSequence;
+    ++pendingActionSequences;
+    const sequence = (async () => {
+        try {
+            if (previous)
+                await previous.catch(() => {});
+            return await perform();
+        } finally {
+            --pendingActionSequences;
+        }
+    })();
+    lastActionSequence = sequence;
+    return sequence;
+}
+
+function sendKeyActions(actions) {
     // Modifier key codes from WebDriver spec
     const SHIFT = "\uE008";
     const CTRL = "\uE009";
@@ -57,99 +74,61 @@ window.test_driver_internal.action_sequence = async function(actions, context) {
     let modifiers = 0;
     const target = document.activeElement;
 
-    // The state of each mouse pointer source, which WebDriver keeps across action sequences.
-    const pointerStateFor = source => {
-        const id = source.id ?? "";
-        if (!pointerStates.has(id))
-            pointerStates.set(id, { x: 0, y: 0, lastUp: null, clickCount: 0 });
-        return pointerStates.get(id);
-    };
-
-    const pointerActionPosition = (state, action) => {
-        let x = action.x ?? 0;
-        let y = action.y ?? 0;
-        if (action.origin instanceof Element) {
-            const centerPoint = elementCenter(action.origin);
-            x += centerPoint.x;
-            y += centerPoint.y;
-        } else if (action.origin === "pointer") {
-            x += state.x;
-            y += state.y;
-        }
-        return { x, y };
-    };
-
     const tickCount = Math.max(0, ...actions.map(source => source.actions ? source.actions.length : 0));
     for (let tick = 0; tick < tickCount; tick++) {
         for (const source of actions) {
-            if (!source.actions || tick >= source.actions.length)
+            if (source.type !== "key" || !source.actions || tick >= source.actions.length)
                 continue;
             const action = source.actions[tick];
-
-            if (source.type === "key") {
-                if (action.type === "pause")
-                    continue;
-                const key = action.value;
-                const isKeyDown = action.type === "keyDown";
-
-                // Update modifier state
-                if (key === SHIFT) {
-                    modifiers = isKeyDown ? (modifiers | MOD_SHIFT) : (modifiers & ~MOD_SHIFT);
-                } else if (key === CTRL) {
-                    modifiers = isKeyDown ? (modifiers | MOD_CTRL) : (modifiers & ~MOD_CTRL);
-                } else if (key === ALT) {
-                    modifiers = isKeyDown ? (modifiers | MOD_ALT) : (modifiers & ~MOD_ALT);
-                } else if (key === META) {
-                    modifiers = isKeyDown ? (modifiers | MOD_SUPER) : (modifiers & ~MOD_SUPER);
-                } else if (isKeyDown) {
-                    // For non-modifier keys, only send on keyDown
-                    window.internals.sendText(target, key, modifiers);
-                }
+            if (action.type === "pause")
                 continue;
-            }
+            const key = action.value;
+            const isKeyDown = action.type === "keyDown";
 
-            // Only mouse pointers can be driven through internals.
-            if (source.type !== "pointer" || (source.parameters?.pointerType ?? "mouse") !== "mouse")
-                continue;
-
-            const state = pointerStateFor(source);
-            if (action.type === "pointerMove") {
-                const position = pointerActionPosition(state, action);
-                state.x = position.x;
-                state.y = position.y;
-                window.internals.mouseMove(state.x, state.y, modifiers);
-            } else if (action.type === "pointerDown") {
-                const button = action.button ?? 0;
-                // A press at the place of the last release with the same button continues its click sequence.
-                const continuesClick = state.lastUp && state.lastUp.button === button && state.lastUp.x === state.x && state.lastUp.y === state.y;
-                state.clickCount = continuesClick ? state.clickCount + 1 : 1;
-                window.internals.mouseDown(state.x, state.y, state.clickCount, button, modifiers);
-            } else if (action.type === "pointerUp") {
-                const button = action.button ?? 0;
-                window.internals.mouseUp(state.x, state.y, button, modifiers);
-                state.lastUp = { x: state.x, y: state.y, button };
+            // Update modifier state
+            if (key === SHIFT) {
+                modifiers = isKeyDown ? (modifiers | MOD_SHIFT) : (modifiers & ~MOD_SHIFT);
+            } else if (key === CTRL) {
+                modifiers = isKeyDown ? (modifiers | MOD_CTRL) : (modifiers & ~MOD_CTRL);
+            } else if (key === ALT) {
+                modifiers = isKeyDown ? (modifiers | MOD_ALT) : (modifiers & ~MOD_ALT);
+            } else if (key === META) {
+                modifiers = isKeyDown ? (modifiers | MOD_SUPER) : (modifiers & ~MOD_SUPER);
+            } else if (isKeyDown) {
+                // For non-modifier keys, only send on keyDown
+                window.internals.sendText(target, key, modifiers);
             }
         }
     }
+}
 
-    for (const source of actions) {
-        if (source.type !== "wheel" || !source.actions) {
-            continue;
-        }
-        for (const action of source.actions) {
-            if (action.type !== "scroll") {
-                continue;
-            }
-            let x = action.x;
-            let y = action.y;
-            if (action.origin instanceof Element) {
-                const centerPoint = elementCenter(action.origin);
-                x += centerPoint.x;
-                y += centerPoint.y;
-            }
-            await window.internals.wheel(x, y, action.deltaX, action.deltaY);
-        }
+// Pointer and wheel input goes through the UI process, as it does with WebDriver, so input the page asks for while
+// handling an event (a pointer lock, e.g.) is answered before the next action's events arrive.
+window.test_driver_internal.action_sequence = async function(actions, context) {
+    // A touch or pen source's pauses are its own input, which WebDriver times.
+    const hasPointerInput = source =>
+        (source.type === "pointer" && ["touch", "pen"].includes(source.parameters?.pointerType)) ||
+        ((source.type === "pointer" || source.type === "wheel") && source.actions?.some(action => action.type !== "pause"));
+    if (!actions.some(hasPointerInput)) {
+        if (pendingActionSequences === 0 && !actionsMayBePressed)
+            return sendKeyActions(actions);
+        return queueActionSequence(async () => {
+            await releaseActionsIfPressed();
+            return sendKeyActions(actions);
+        });
     }
+
+    return queueActionSequence(async () => {
+        await releaseActionsIfPressed();
+        actionsMayBePressed = true;
+        // An element origin goes as a web element reference, so that its position is taken when its action runs.
+        const converted = actions.map(source => ({ ...source, actions: source.actions.map(action => {
+            if (!(action.origin instanceof Element))
+                return action;
+            return { ...action, origin: { "element-6066-11e4-a52e-4f735466cecf": window.internals.webElementReference(action.origin) } };
+        }) }));
+        return window.internals.performActions(JSON.stringify({ actions: converted }));
+    });
 };
 
 window.test_driver_internal.set_permission = function(permission_params, context) {
