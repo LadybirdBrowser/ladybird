@@ -38,7 +38,6 @@ WEB_API GC::Ref<Promise> create_resolved_promise(JS::Realm&, JS::Value);
 WEB_API GC::Ref<Promise> create_resolved_promise(JS::Realm&, GC::Ref<Bindings::Wrappable>);
 WEB_API GC::Ref<Promise> create_resolved_promise_for(JS::Object const&, JS::Value);
 WEB_API GC::Ref<Promise> create_resolved_promise_for(DOM::Node const&);
-WEB_API GC::Ref<Promise> create_resolved_promise_for(DOM::Node const&, JS::Value);
 WEB_API GC::Ref<Promise> create_rejected_promise(JS::Realm&, JS::Value);
 WEB_API GC::Ref<Promise> create_rejected_promise(JS::Realm&, GC::Ref<DOMException>);
 WEB_API GC::Ref<Promise> create_rejected_promise(JS::Realm&, SimpleException);

@@ -98,11 +98,6 @@ GC::Ref<Promise> create_resolved_promise_for(DOM::Node const& node)
     return create_resolved_promise(HTML::relevant_realm(node));
 }
 
-GC::Ref<Promise> create_resolved_promise_for(DOM::Node const& node, JS::Value value)
-{
-    return create_resolved_promise(HTML::relevant_realm(node), value);
-}
-
 // https://webidl.spec.whatwg.org/#a-promise-rejected-with
 GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, JS::Value reason)
 {

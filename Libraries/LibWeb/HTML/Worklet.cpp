@@ -107,7 +107,7 @@ GC::Ref<WebIDL::Promise> Worklet::add_module(Utf16String const& module_url, Bind
             // NB: With our single global scope, pendingTasks is 1 here.
             queue_global_task(Task::Source::Networking, realm.global_object(), GC::create_function(realm.heap(), GC::captures(promise, realm), [](auto& promise, auto& realm) {
                 TemporaryExecutionContext execution_context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                WebIDL::resolve_promise(realm, promise, JS::js_undefined());
+                WebIDL::resolve_promise(promise);
             }));
         });
 

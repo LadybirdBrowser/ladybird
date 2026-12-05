@@ -473,7 +473,7 @@ GC::Ref<WebIDL::Promise> HTMLVideoElement::request_picture_in_picture()
     if (is_picture_in_picture_element()) {
         // 1. Return a promise resolved with the Picture-in-Picture window associated with doc's Picture-in-Picture
         //    element.
-        return WebIDL::create_resolved_promise(realm, Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { *m_picture_in_picture_window }));
+        return WebIDL::create_resolved_promise(realm, GC::Ref<Bindings::Wrappable> { *m_picture_in_picture_window });
     }
 
     // 9. Let global be this's relevant global object.
