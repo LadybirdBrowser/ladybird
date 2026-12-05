@@ -1,0 +1,57 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    .box {
+        width: 137px;
+    }
+    .box p {
+        margin: 17px;
+    }
+    .right-float {
+        float: right;
+        width: 55px;
+        height: 55px;
+    }
+    .left-float {
+        float: left;
+    }
+    .positioned {
+        position: absolute;
+        width: 80px;
+        height: 30px;
+    }
+    .clear {
+        clear: both;
+    }
+</style>
+<div id="stage"></div>
+<script>
+    // The margin of the paragraph collapses through the box, so the float in the box is placed while that margin is
+    // still pending. The layout of the box is used again in the second layout, and the float after it is placed again.
+    test(() => {
+        const text = "Lorem ipsum dolor sit amet consectetur";
+        const holder = document.getElementById("stage").appendChild(document.createElement("div"));
+        holder.innerHTML = `<div><div class="box"><p>${text}</p><div class="right-float"></div></div><div class="left-float"><div class="positioned"></div><div>${text}</div></div><div class="clear"></div></div><div class="later">${text}</div>`;
+        const places = root =>
+            ["right-float", "left-float", "clear", "later"]
+                .map(
+                    name =>
+                        `${name} ${root.querySelector("." + name).getBoundingClientRect().top - root.getBoundingClientRect().top}`
+                )
+                .join(", ");
+
+        internals.updateLayoutForTesting();
+        println(`first layout: ${places(holder)}`);
+
+        holder.querySelector(".later").firstChild.data = `${text} ${text} ${text} ${text}`;
+        internals.updateLayoutForTesting();
+        println(`after a later text changes: ${places(holder)}`);
+
+        const copy = document.getElementById("stage").appendChild(holder.cloneNode(true));
+        internals.updateLayoutForTesting();
+        println(`a new copy of the same tree: ${places(copy)}`);
+    });
+</script>
