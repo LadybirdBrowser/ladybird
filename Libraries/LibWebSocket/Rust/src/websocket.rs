@@ -420,6 +420,16 @@ impl WebSocket {
 
     fn read_frames(&mut self) {
         while !self.buffered_data.is_empty() && matches!(self.state, InternalState::Open | InternalState::Closing) {
+            // https://datatracker.ietf.org/doc/html/rfc6455#section-1.4
+            // "After sending a control frame indicating the connection should be closed, a peer does not send any
+            // further data; after receiving a control frame indicating the connection should be closed, a peer
+            // discards any further data received."
+            if self.has_received_close_frame {
+                self.buffered_data.clear();
+                self.buffered_data_offset = 0;
+                break;
+            }
+
             if self.read_frame() != FrameResult::Processed {
                 break;
             }

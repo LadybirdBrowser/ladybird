@@ -331,6 +331,18 @@ fn reserved_frame_bit_fails_connection() {
 }
 
 #[test]
+fn frames_after_a_close_frame_are_discarded() {
+    // A Close frame with code 1000, a text message, and a Close frame with code 1001.
+    let result = receive_chunks(
+        &[&[0x88, 2, 0x03, 0xe8, 0x81, 1, b'A', 0x88, 2, 0x03, 0xe9]],
+        CloseConnection::Yes,
+    );
+    assert!(result.messages.is_empty());
+    assert!(result.closed);
+    assert_eq!(result.close_code, 1000);
+}
+
+#[test]
 fn invalid_close_reason_fails_connection() {
     let result = receive_frame(&[0x88, 3, 0x03, 0xe8, 0xff]);
     assert_eq!(result.error, Some(Error::ServerClosedSocket));

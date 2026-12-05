@@ -262,6 +262,9 @@ pub(crate) fn parse_response(buffered_data: &[u8], connection: &ConnectionInfo, 
             if !connection.protocols.iter().any(|protocol| protocol == value) {
                 return Response::Rejected("Server HTTP Handshake uses a subprotocol that wasn't requested");
             }
+            if subprotocol.is_some() {
+                return Response::Rejected("Server HTTP Handshake selects more than one subprotocol");
+            }
             subprotocol = Some(value.to_vec());
         }
     }
