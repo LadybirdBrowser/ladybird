@@ -78,15 +78,64 @@ fn join(values: &[Vec<u8>]) -> Vec<u8> {
     values.join(&b","[..])
 }
 
+/// Shared memory that is mapped here until this goes away.
+// NB: Only Linux reads and writes the file behind shared memory by offset. Elsewhere it has to be mapped.
+#[cfg(all(unix, not(target_os = "linux")))]
+struct SharedMemoryMapping {
+    address: *mut core::ffi::c_void,
+    size: usize,
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+impl SharedMemoryMapping {
+    /// Maps the first `size` bytes of a file, which must be at least that long.
+    fn map(file: &std::fs::File, size: usize, protection: core::ffi::c_int) -> std::io::Result<Self> {
+        use std::os::fd::AsRawFd;
+
+        // NB: Touching a page past the end of the file through the mapping would kill the process.
+        if file.metadata()?.len() < size as u64 {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        // SAFETY: This maps a file that is open, and lets the system choose where.
+        let address = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                size,
+                protection,
+                libc::MAP_SHARED,
+                file.as_raw_fd(),
+                0,
+            )
+        };
+        if address == libc::MAP_FAILED {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Self { address, size })
+    }
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+impl Drop for SharedMemoryMapping {
+    fn drop(&mut self) {
+        // SAFETY: This owns the mapping, which nothing uses afterwards.
+        unsafe { libc::munmap(self.address, self.size) };
+    }
+}
+
 /// Copies the bytes into new shared memory, in the form that a `Core::AnonymousBuffer` is sent over IPC.
 #[cfg(unix)]
 fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> {
-    use std::os::unix::fs::FileExt;
-
     // NB: The receiver seals the size of the memory where the system supports it, so it is not sealed here.
     let file = std::fs::File::from(libipc_rust::create_anonymous_file()?);
     file.set_len(bytes.len() as u64)?;
-    file.write_all_at(bytes, 0)?;
+    #[cfg(target_os = "linux")]
+    std::os::unix::fs::FileExt::write_all_at(&file, bytes, 0)?;
+    #[cfg(not(target_os = "linux"))]
+    if !bytes.is_empty() {
+        let mapping = SharedMemoryMapping::map(&file, bytes.len(), libc::PROT_READ | libc::PROT_WRITE)?;
+        // SAFETY: The mapping has room for the bytes, and cannot overlap them, as it is new.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapping.address.cast::<u8>(), bytes.len()) };
+    }
     Ok(Core_AnonymousBuffer {
         shared_memory: Some((bytes.len() as u64, File(file.into()))),
     })
@@ -102,11 +151,20 @@ fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> 
 
 /// Copies the first `size` bytes out of shared memory that a client sent.
 pub fn copy_from_shared_memory(file: File, size: usize) -> std::io::Result<Vec<u8>> {
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     {
         let mut data = vec![0; size];
         std::os::unix::fs::FileExt::read_exact_at(&std::fs::File::from(file.0), &mut data, 0)?;
         Ok(data)
+    }
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        if size == 0 {
+            return Ok(Vec::new());
+        }
+        let mapping = SharedMemoryMapping::map(&std::fs::File::from(file.0), size, libc::PROT_READ)?;
+        // SAFETY: The mapping has `size` readable bytes until it goes away, which is after they are copied.
+        Ok(unsafe { ak::slice_from_raw_parts(mapping.address.cast::<u8>().cast_const(), size) }.to_vec())
     }
     #[cfg(windows)]
     libipc_rust::copy_payload_from_section(file.0, size)
