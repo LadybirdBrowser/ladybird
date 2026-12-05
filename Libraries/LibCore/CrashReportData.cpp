@@ -83,6 +83,9 @@ Assertion sanitize_assertion(AK::AssertionFailureKind kind, char const* message)
     case AK::AssertionFailureKind::RustPanic:
         assertion.kind = 3;
         break;
+    case AK::AssertionFailureKind::MainReturnedError:
+        assertion.kind = 5;
+        break;
     }
     auto append = [&](StringView text, bool is_location = false) {
         for (auto ch : text) {
@@ -100,7 +103,8 @@ Assertion sanitize_assertion(AK::AssertionFailureKind kind, char const* message)
     while (text_length < maximum_message_length && message[text_length] != '\0')
         ++text_length;
     StringView text { message, text_length };
-    auto location_separator = text.find_last(" at "sv);
+    // An error names no source location, so any " at " in it is part of the message.
+    auto location_separator = kind == AK::AssertionFailureKind::MainReturnedError ? Optional<size_t> {} : text.find_last(" at "sv);
     if (!location_separator.has_value()) {
         append(text);
     } else {

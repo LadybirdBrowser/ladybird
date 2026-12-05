@@ -133,6 +133,12 @@ void AK::set_assertion_failure_callback(AssertionFailureCallback callback)
     __atomic_store_n(&s_assertion_failure_callback, callback, __ATOMIC_RELEASE);
 }
 
+void AK::report_main_returned_error(char const* message)
+{
+    if (auto callback = __atomic_load_n(&s_assertion_failure_callback, __ATOMIC_ACQUIRE))
+        callback(AK::AssertionFailureKind::MainReturnedError, message);
+}
+
 void AK::set_assertion_backtrace_callback(AssertionBacktraceCallback callback)
 {
     __atomic_store_n(&s_assertion_backtrace_callback, callback, __ATOMIC_RELEASE);
