@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<div id="host"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        println(`named: ${Reflect.defineProperty(host.dataset, "foo", { writable: true })}`);
+        println(`named value: ${JSON.stringify(host.dataset.foo)}`);
+
+        const select = document.createElement("select");
+        select.add(new Option("a"));
+        println(`indexed: ${Reflect.defineProperty(select.options, "0", { writable: true })}`);
+        println(`indexed length: ${select.options.length}`);
+    });
+</script>

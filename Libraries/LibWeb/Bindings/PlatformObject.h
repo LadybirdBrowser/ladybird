@@ -20,14 +20,6 @@
 
 namespace Web::Bindings {
 
-enum class NamedPropertyDeletionResult : u8 {
-    // If the named property deleter has an identifier, but does not return a boolean.
-    // This is done because we don't know the return type of the deleter outside of the IDL generator.
-    NotRelevant,
-    DidNotFail,
-    DidFail,
-};
-
 // The engine flags of every platform object's host class.
 constexpr u32 platform_object_host_class_flags = JS_HOST_CLASS_IS_PLATFORM_OBJECT
     | JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY
@@ -35,17 +27,23 @@ constexpr u32 platform_object_host_class_flags = JS_HOST_CLASS_IS_PLATFORM_OBJEC
 
 // What the internal methods of a legacy platform object need to know about the interfaces it implements, accumulated
 // over its interface's inheritance chain. A wrapper's host class points at it through its user data, which is null
-// for wrappers that are not legacy platform objects.
+// for wrappers that are not legacy platform objects. The internal methods, which the Rust bindings define in
+// Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs, read it with the same layout.
 //
 // The functions perform the special operations of the interfaces on the wrapped implementation object. Each one comes
-// from the nearest interface in the chain that declares the operation, and is null if none does.
+// from the nearest interface in the chain that declares the operation, and is null if none does. Names are
+// AK::Utf16FlyStrings that the caller keeps alive.
 struct LegacyPlatformObjectInfo {
-    using IndexedPropertyGetter = Optional<JS::Value> (*)(JS::HostObject const& wrapper, WrapperWorld&, JS::Realm&, size_t index);
-    using NamedPropertyGetter = JS::Value (*)(JS::HostObject const& wrapper, WrapperWorld&, JS::Realm&, Utf16FlyString const& name);
-    using IndexedPropertySetter = WebIDL::ExceptionOr<void> (*)(JS::HostObject& wrapper, JS::Realm&, u32 index, JS::Value);
-    using NamedPropertySetter = WebIDL::ExceptionOr<void> (*)(JS::HostObject& wrapper, JS::Realm&, Utf16FlyString const& name, JS::Value);
-    using NamedPropertyDeleter = WebIDL::ExceptionOr<NamedPropertyDeletionResult> (*)(JS::HostObject& wrapper, Utf16FlyString const& name);
-    using SupportedPropertyNames = Vector<Utf16FlyString> (*)(JS::HostObject const& wrapper);
+    // Writes the value of the indexed or named property and returns true, if the index is a supported property index or
+    // the name a supported property name.
+    using IndexedPropertyGetter = bool (*)(JSObject* wrapper, u32 index, JSValue* value);
+    using NamedPropertyGetter = bool (*)(JSObject* wrapper, FlatPtr name, JSValue* value);
+    using IndexedPropertySetter = JSCompletion (*)(JSObject* wrapper, u32 index, JSValue value);
+    using NamedPropertySetter = JSCompletion (*)(JSObject* wrapper, FlatPtr name, JSValue value);
+    // Its normal completion is the value false if the steps indicated that the deletion failed.
+    using NamedPropertyDeleter = JSCompletion (*)(JSObject* wrapper, FlatPtr name);
+    // Calls append with each supported property name, whose reference it transfers.
+    using SupportedPropertyNames = void (*)(JSObject* wrapper, void* names, void (*append)(void* names, FlatPtr name));
 
     bool supports_indexed_properties { false };
     bool supports_named_properties { false };
@@ -59,7 +57,6 @@ struct LegacyPlatformObjectInfo {
     bool named_property_setter_has_identifier { false };
     bool named_property_deleter_has_identifier { false };
 
-    // Returns no value for an index that is not a supported property index.
     IndexedPropertyGetter item_value { nullptr };
     NamedPropertyGetter named_item_value { nullptr };
 
@@ -79,6 +76,26 @@ struct LegacyPlatformObjectInfo {
     SupportedPropertyNames supported_property_names { nullptr };
 };
 
+// A name that the internal methods of legacy platform objects lend to a special operation as the raw word of an
+// AK::Utf16FlyString, which it reads for the duration of the call without taking a reference of its own.
+class LentUtf16FlyString {
+    AK_MAKE_NONCOPYABLE(LentUtf16FlyString);
+    AK_MAKE_NONMOVABLE(LentUtf16FlyString);
+
+public:
+    explicit LentUtf16FlyString(FlatPtr raw)
+        : m_string(Utf16FlyString::adopt_raw(raw))
+    {
+    }
+
+    ~LentUtf16FlyString() { (void)move(m_string).into_raw(); }
+
+    Utf16FlyString const& operator*() const { return m_string; }
+
+private:
+    Utf16FlyString m_string;
+};
+
 [[nodiscard]] inline LegacyPlatformObjectInfo const* legacy_platform_object_info_of(JS::HostObject const& wrapper)
 {
     return static_cast<LegacyPlatformObjectInfo const*>(wrapper.host_class().user_data);
@@ -90,19 +107,18 @@ template<typename Implementation>
     return static_cast<Implementation&>(*static_cast<Wrappable*>(wrapper.wrappable().ptr()));
 }
 
-// The internal methods of wrapper host classes. Wrappers of [Global] interfaces and of interfaces without special
-// operations have the ordinary internal methods, but preserve the wrapper once script gives it state of its own: a new
-// own property, another prototype or non-extensibility. A [Global] wrapper's prototype is immutable through its host
-// class flags instead. Legacy platform objects have the internal methods that WebIDL defines for them, and those that
-// support indexed properties also read them for [[Get]] directly. A DOMException wrapper is an ordinary wrapper that
-// also exposes the error data of its implementation object.
-//
-// Outside LibWeb, their addresses are not constant expressions on Windows, where the tables are imported from a DLL.
-extern WEB_API JSHostObjectHooks const platform_object_hooks;
-extern WEB_API JSHostObjectHooks const global_platform_object_hooks;
-extern WEB_API JSHostObjectHooks const legacy_platform_object_hooks;
-extern WEB_API JSHostObjectHooks const indexed_legacy_platform_object_hooks;
-extern JSHostObjectHooks const dom_exception_wrapper_hooks;
+// The internal methods of wrapper host classes, which the Rust bindings define in
+// Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs.
+extern "C" {
+extern JSHostObjectHooks const web_bindings_platform_object_hooks;
+extern JSHostObjectHooks const web_bindings_global_platform_object_hooks;
+extern JSHostObjectHooks const web_bindings_legacy_platform_object_hooks;
+extern JSHostObjectHooks const web_bindings_indexed_legacy_platform_object_hooks;
+extern JSHostObjectHooks const web_bindings_dom_exception_wrapper_hooks;
+}
+
+// The hooks of legacy platform objects, for wrapper host classes outside LibWeb.
+WEB_API JSHostObjectHooks const* legacy_platform_object_hooks();
 
 // https://webidl.spec.whatwg.org/#dfn-platform-object
 // Only host classes give objects the platform object flag, so every platform object is a host object: a wrapper, whose
@@ -122,12 +138,7 @@ extern JSHostObjectHooks const dom_exception_wrapper_hooks;
 }
 
 // https://webidl.spec.whatwg.org/#dfn-named-property-visibility
-// The wrapper must be a legacy platform object or the wrapper of a [Global] interface. A caller that took the name from
-// the object's supported property names passes NameIsSupported::Yes, which skips checking that again.
-enum class NameIsSupported {
-    No,
-    Yes,
-};
-WEB_API JS::ThrowCompletionOr<bool> is_named_property_exposed_on_object(JS::HostObject const& wrapper, JS::PropertyKey const&, NameIsSupported = NameIsSupported::No);
+// The wrapper must be the wrapper of a Window, and the key one that the caller keeps alive.
+extern "C" JSCompletion web_bindings_is_named_property_exposed_on_object(JSObject* wrapper, JSPropertyKey);
 
 }

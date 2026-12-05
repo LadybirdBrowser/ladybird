@@ -175,12 +175,12 @@ def wrapper_host_class_hooks(context: GenerationContext, interface: Interface) -
         return LOCATION_WRAPPER_HOOKS
     interfaces = interface_and_inherited_interfaces(context, interface)
     if any(interface_in_chain.name == "DOMException" for interface_in_chain in interfaces):
-        return "dom_exception_wrapper_hooks"
+        return "web_bindings_dom_exception_wrapper_hooks"
     legacy_platform_object_info_fields_of_wrapper = legacy_platform_object_info_fields(context, interface)
     if legacy_platform_object_info_fields_of_wrapper is None:
-        return "platform_object_hooks"
+        return "web_bindings_platform_object_hooks"
     if "has_global_interface_extended_attribute" in legacy_platform_object_info_fields_of_wrapper:
-        return "global_platform_object_hooks"
+        return "web_bindings_global_platform_object_hooks"
     if "supports_indexed_properties" in legacy_platform_object_info_fields_of_wrapper:
-        return "indexed_legacy_platform_object_hooks"
-    return "legacy_platform_object_hooks"
+        return "web_bindings_indexed_legacy_platform_object_hooks"
+    return "web_bindings_legacy_platform_object_hooks"

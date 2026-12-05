@@ -1,0 +1,4 @@
+named: true
+named value: "undefined"
+indexed: true
+indexed length: 0

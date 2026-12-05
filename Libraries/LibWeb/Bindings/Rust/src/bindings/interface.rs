@@ -753,6 +753,24 @@ pub(crate) unsafe fn entry_point_arguments<'vm>(
     unsafe { (&*vm.cast::<Vm>(), Gc::from_non_null(realm), Gc::from_non_null(object)) }
 }
 
+/// Unwraps the wrapper that the internal methods of a legacy platform object pass the entry points of its special
+/// operations, with the VM whose heap it lives in and its realm.
+///
+/// # Safety
+///
+/// The pointer must be a live wrapper.
+pub(crate) unsafe fn wrapper_entry_point_arguments<'vm>(wrapper: *mut c_void) -> (&'vm Vm, Gc<Realm>, Gc<Object>) {
+    let object = NonNull::new(wrapper.cast::<Object>()).expect("the caller passes a wrapper");
+    // SAFETY: The caller guarantees that the wrapper is live.
+    let (vm, object) = unsafe {
+        (
+            crate::bindings::cpp_cell::vm_of_cell(wrapper.cast_const()),
+            Gc::from_non_null(object),
+        )
+    };
+    (vm, object.shape().realm(), object)
+}
+
 /// Unwraps the VM and the realm that LibWeb's C++ bindings pass an entry point.
 ///
 /// # Safety
