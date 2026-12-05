@@ -1,0 +1,4 @@
+moved: a percentage height in a formatting context of its own, against a basis above an auto height: reused [], c height 300, matches a full rebuild
+moved: quirky margins in a table cell: reused [#p1 #p3 #p4], matches a full rebuild
+checked: a percentage height in a formatting context of its own, against a basis above an auto height: reused [], c height 300, matches a full rebuild
+checked: quirky margins in a table cell: reused [#p1 #p3 #p4], matches a full rebuild

@@ -1,0 +1,3 @@
+every other row removed: 1000 rows, reused 1001, last row top 9990, matches a full rebuild
+a row put after every row: 2000 rows, reused 1001, last row top 19990, matches a full rebuild
+every other row removed again: 1000 rows, reused 1001, last row top 9990, matches a full rebuild
