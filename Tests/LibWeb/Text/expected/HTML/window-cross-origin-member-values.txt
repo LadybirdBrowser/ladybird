@@ -1,0 +1,12 @@
+window: true, self: true, frames: true
+top: true, parent: true, opener: null
+closed: false, length: 1, typeof length: number
+location is this document's: true, href ends with the test: true
+frame window: true, self: true, frames: true
+frame top is this window: true, parent is this window: true, opener: null
+frame closed: false, length: 0
+frame location is of the frame's realm: true, same again: true
+window getter of this realm on the frame's window: true
+location getter of this realm on the frame's window: true
+opener after setting it: set by script
+removed frame: closed false, top null, parent null, length 0
