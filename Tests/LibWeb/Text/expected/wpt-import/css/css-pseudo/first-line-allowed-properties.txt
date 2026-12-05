@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 112 tests
 
-109 Pass
-3 Fail
+112 Pass
 Pass	retrieve style rule
 Pass	backgroundAttachment should be applied to first-line pseudo elements (display:block)
 Pass	backgroundBlendMode should be applied to first-line pseudo elements (display:block)
@@ -33,7 +32,7 @@ Pass	textTransform should be applied to first-line pseudo elements (display:bloc
 Pass	textUnderlinePosition should be applied to first-line pseudo elements (display:block)
 Pass	verticalAlign should be applied to first-line pseudo elements (display:block)
 Pass	wordSpacing should be applied to first-line pseudo elements (display:block)
-Fail	border should not be applied to first-line pseudo elements (display:block)
+Pass	border should not be applied to first-line pseudo elements (display:block)
 Pass	borderImage should not be applied to first-line pseudo elements (display:block)
 Pass	borderRadius should not be applied to first-line pseudo elements (display:block)
 Pass	margin should not be applied to first-line pseudo elements (display:block)
@@ -70,7 +69,7 @@ Pass	textTransform should be applied to first-line pseudo elements (display:inli
 Pass	textUnderlinePosition should be applied to first-line pseudo elements (display:inline)
 Pass	verticalAlign should be applied to first-line pseudo elements (display:inline)
 Pass	wordSpacing should be applied to first-line pseudo elements (display:inline)
-Fail	border should not be applied to first-line pseudo elements (display:inline)
+Pass	border should not be applied to first-line pseudo elements (display:inline)
 Pass	borderImage should not be applied to first-line pseudo elements (display:inline)
 Pass	borderRadius should not be applied to first-line pseudo elements (display:inline)
 Pass	margin should not be applied to first-line pseudo elements (display:inline)
@@ -107,7 +106,7 @@ Pass	textTransform should be applied to first-line pseudo elements (display:flex
 Pass	textUnderlinePosition should be applied to first-line pseudo elements (display:flex)
 Pass	verticalAlign should be applied to first-line pseudo elements (display:flex)
 Pass	wordSpacing should be applied to first-line pseudo elements (display:flex)
-Fail	border should not be applied to first-line pseudo elements (display:flex)
+Pass	border should not be applied to first-line pseudo elements (display:flex)
 Pass	borderImage should not be applied to first-line pseudo elements (display:flex)
 Pass	borderRadius should not be applied to first-line pseudo elements (display:flex)
 Pass	margin should not be applied to first-line pseudo elements (display:flex)

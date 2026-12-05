@@ -59,7 +59,7 @@ hide
   DIV.item on: rgb(1, 2, 3) rgba(0, 0, 0, 0) 0px 0px 400 20px 20px block
   SPAN.b: rgb(1, 2, 3) rgb(0, 100, 0) 0px 0px 400 auto 20px inline
   DIV.item hidden: rgb(1, 2, 3) rgba(0, 0, 0, 0) 0px 1px 400 auto 20px none
-  SPAN.c: rgb(1, 2, 3) rgba(0, 0, 0, 0) 0px 3px 400 auto 20px inline
+  SPAN.c: rgb(1, 2, 3) rgba(0, 0, 0, 0) 0px 0px 400 auto 20px inline
   DIV.item: rgb(1, 2, 3) rgba(0, 0, 0, 0) 0px 0px 400 0px 20px block
   I.: rgb(1, 2, 3) rgba(0, 0, 0, 0) 0px 0px 400 auto 20px inline
   ::before rgb(1, 2, 3) normal
@@ -68,7 +68,7 @@ remove a
   DIV.item on: rgb(0, 0, 0) rgba(0, 0, 0, 0) 0px 0px 400 20px 20px block
   SPAN.b: rgb(0, 0, 0) rgba(0, 0, 0, 0) 0px 0px 400 auto 20px inline
   DIV.item hidden: rgb(0, 0, 0) rgba(0, 0, 0, 0) 0px 1px 400 auto 20px none
-  SPAN.c: rgb(0, 0, 0) rgba(0, 0, 0, 0) 0px 3px 400 auto 20px inline
+  SPAN.c: rgb(0, 0, 0) rgba(0, 0, 0, 0) 0px 0px 400 auto 20px inline
   DIV.item: rgb(0, 0, 0) rgba(0, 0, 0, 0) 0px 0px 400 0px 20px block
   I.: rgb(0, 0, 0) rgba(0, 0, 0, 0) 0px 0px 400 auto 20px inline
   ::before rgb(0, 0, 0) normal
