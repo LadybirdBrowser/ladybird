@@ -1854,6 +1854,7 @@ dependencies = [
  "bytes",
  "cpal",
  "env_logger",
+ "ladybird_build_support",
  "libipc_rust",
  "log",
  "serde",
@@ -1888,6 +1889,7 @@ dependencies = [
  "cbindgen",
  "foldhash 0.2.0",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libgfx_rust",
  "libipc_rust",
  "rustc-demangle",
@@ -3103,6 +3105,7 @@ dependencies = [
  "ak",
  "getrandom 0.4.2",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libc",
  "libcrypto_rust",
  "libdns_rust",
@@ -3202,6 +3205,7 @@ name = "rust_echo_server"
 version = "0.1.0"
 dependencies = [
  "ak",
+ "ladybird_build_support",
  "libipc_rust",
  "rustc-demangle",
 ]

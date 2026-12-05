@@ -56,5 +56,8 @@ curl-debug = []
 requestserver-debug = []
 wire-debug = []
 
+[build-dependencies]
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
+
 [lints]
 workspace = true
