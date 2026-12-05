@@ -104,12 +104,6 @@ extern WEB_API JSHostObjectHooks const legacy_platform_object_hooks;
 extern WEB_API JSHostObjectHooks const indexed_legacy_platform_object_hooks;
 extern JSHostObjectHooks const dom_exception_wrapper_hooks;
 
-// The finalize hook of every wrapper host class calls this to remove the wrapper from its world.
-void finalize_platform_object(JS::HostObject& wrapper);
-// The preserve_identity hook of wrappers: script made the identity of the wrapper outlive the references to it, so the
-// wrapper must not be dropped and recreated anymore.
-void preserve_identity_of_platform_object(JS::HostObject& wrapper);
-
 // https://webidl.spec.whatwg.org/#dfn-platform-object
 // Only host classes give objects the platform object flag, so every platform object is a host object: a wrapper, whose
 // wrappable slot holds its implementation object, or a WindowProxy, whose wrappable slot is null.
@@ -135,10 +129,5 @@ enum class NameIsSupported {
     Yes,
 };
 WEB_API JS::ThrowCompletionOr<bool> is_named_property_exposed_on_object(JS::HostObject const& wrapper, JS::PropertyKey const&, NameIsSupported = NameIsSupported::No);
-
-// Defines the property via OrdinaryDefineOwnProperty and, if that created a new own property,
-// preserves the object's wrapper so the expando stays alive as long as the wrappable does.
-// Wrapper host classes with a custom [[DefineOwnProperty]] must route their ordinary path through this.
-WEB_API JS::ThrowCompletionOr<bool> ordinary_define_own_property_and_preserve_wrapper_if_needed(JS::HostObject& wrapper, JS::PropertyKey const&, JS::PropertyDescriptor&, Optional<JS::PropertyDescriptor>* precomputed_get_own_property);
 
 }

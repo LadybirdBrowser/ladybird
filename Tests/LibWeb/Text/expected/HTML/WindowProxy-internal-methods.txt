@@ -37,9 +37,9 @@ Cross-origin WindowProxy
 [[GetOwnProperty]] @@hasInstance: value=undefined writable=false enumerable=false configurable=true
 [[GetOwnProperty]] @@iterator: SecurityError
 [[GetOwnProperty]] document: SecurityError
-[[GetOwnProperty]] fields of window: get, enumerable, configurable
+[[GetOwnProperty]] fields of window: get, set, enumerable, configurable
 [[GetOwnProperty]] fields of location: get, set, enumerable, configurable
-[[GetOwnProperty]] fields of location.href: set, enumerable, configurable
+[[GetOwnProperty]] fields of location.href: get, set, enumerable, configurable
 [[GetOwnProperty]] returns the same focus: true
 [[GetOwnProperty]] function name: set location
 [[GetOwnProperty]] function length: 1

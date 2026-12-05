@@ -95,57 +95,6 @@
 
 namespace Web::Bindings {
 
-// NB: The Rust bindings implement the members of Window that cross-origin access allows.
-static JS::NativeFunctionPointer cross_origin_function(WindowCrossOriginFunction function)
-{
-    return web_rust_window_cross_origin_function(function);
-}
-
-GC::Ref<JS::NativeFunction> create_window_cross_origin_method(JS::Realm& realm, Utf16FlyString const& property)
-{
-    if (property == u"close"sv)
-        return JS::NativeFunction::create(realm, cross_origin_function(WindowCrossOriginFunction::Close), 0, property);
-    if (property == u"focus"sv)
-        return JS::NativeFunction::create(realm, cross_origin_function(WindowCrossOriginFunction::Focus), 0, property);
-    if (property == u"blur"sv)
-        return JS::NativeFunction::create(realm, cross_origin_function(WindowCrossOriginFunction::Blur), 0, property);
-    if (property == u"postMessage"sv)
-        return JS::NativeFunction::create(realm, cross_origin_function(WindowCrossOriginFunction::PostMessage), 1, property);
-    VERIFY_NOT_REACHED();
-}
-
-GC::Ref<JS::NativeFunction> create_window_cross_origin_getter(JS::Realm& realm, Utf16FlyString const& property)
-{
-    auto getter = [&](WindowCrossOriginFunction function) {
-        return JS::NativeFunction::create(realm, cross_origin_function(function), 0, property, &realm, "get"sv);
-    };
-    if (property == u"window"sv)
-        return getter(WindowCrossOriginFunction::WindowGetter);
-    if (property == u"self"sv)
-        return getter(WindowCrossOriginFunction::SelfGetter);
-    if (property == u"location"sv)
-        return getter(WindowCrossOriginFunction::LocationGetter);
-    if (property == u"closed"sv)
-        return getter(WindowCrossOriginFunction::ClosedGetter);
-    if (property == u"frames"sv)
-        return getter(WindowCrossOriginFunction::FramesGetter);
-    if (property == u"length"sv)
-        return getter(WindowCrossOriginFunction::LengthGetter);
-    if (property == u"top"sv)
-        return getter(WindowCrossOriginFunction::TopGetter);
-    if (property == u"opener"sv)
-        return getter(WindowCrossOriginFunction::OpenerGetter);
-    if (property == u"parent"sv)
-        return getter(WindowCrossOriginFunction::ParentGetter);
-    VERIFY_NOT_REACHED();
-}
-
-GC::Ref<JS::NativeFunction> create_window_cross_origin_setter(JS::Realm& realm, Utf16FlyString const& property)
-{
-    VERIFY(property == u"location"sv);
-    return JS::NativeFunction::create(realm, cross_origin_function(WindowCrossOriginFunction::LocationSetter), 1, property, &realm, "set"sv);
-}
-
 HTML::Window* window_from_global_object(JS::Object& object)
 {
     return Bindings::impl_from<HTML::Window>(&object);

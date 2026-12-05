@@ -28,7 +28,27 @@ static Wrappable* wrappable_of(JS::HostObject const& wrapper)
     return static_cast<Wrappable*>(wrapper.wrappable().ptr());
 }
 
-JS::ThrowCompletionOr<bool> ordinary_define_own_property_and_preserve_wrapper_if_needed(JS::HostObject& object, JS::PropertyKey const& property_name, JS::PropertyDescriptor& property_descriptor, Optional<JS::PropertyDescriptor>* precomputed_get_own_property)
+static void preserve_wrapper_after_adding_an_own_property(JS::HostObject& object)
+{
+    if (!wrapper_realm(object).host_defined())
+        return;
+    if (auto* wrappable = wrappable_of(object)) {
+        preserve_wrapper(*wrappable, object);
+        // Preservation is one-shot and sticky (append-only per wrapper), so once a
+        // non-legacy wrapper has been preserved there is no reason to keep routing its
+        // expando writes through the slow add-own-property path: clearing the flag lets
+        // subsequent adds use the AddOwnProperty inline cache. Legacy platform objects
+        // keep the slow path, since their named-property visibility is impl-data-dependent
+        // rather than shape-dependent and must not be bypassed by the cache.
+        if (!legacy_platform_object_info_of(object))
+            object.clear_requires_slow_add_own_property();
+    }
+}
+
+// Defines the property via OrdinaryDefineOwnProperty and, if that created a new own property,
+// preserves the object's wrapper so the expando stays alive as long as the wrappable does.
+// Wrapper host classes with a custom [[DefineOwnProperty]] must route their ordinary path through this.
+static JS::ThrowCompletionOr<bool> ordinary_define_own_property_and_preserve_wrapper_if_needed(JS::HostObject& object, JS::PropertyKey const& property_name, JS::PropertyDescriptor& property_descriptor, Optional<JS::PropertyDescriptor>* precomputed_get_own_property)
 {
     Optional<JS::PropertyDescriptor> own_property;
     if (!precomputed_get_own_property) {
@@ -38,24 +58,15 @@ JS::ThrowCompletionOr<bool> ordinary_define_own_property_and_preserve_wrapper_if
 
     bool already_had_own_property = precomputed_get_own_property->has_value();
     auto result = TRY(object.ordinary_define_own_property(property_name, property_descriptor, precomputed_get_own_property));
-    if (result && !already_had_own_property && wrapper_realm(object).host_defined()) {
-        if (auto* wrappable = wrappable_of(object)) {
-            preserve_wrapper(*wrappable, object);
-            // Preservation is one-shot and sticky (append-only per wrapper), so once a
-            // non-legacy wrapper has been preserved there is no reason to keep routing its
-            // expando writes through the slow add-own-property path: clearing the flag lets
-            // subsequent adds use the AddOwnProperty inline cache. Legacy platform objects
-            // keep the slow path, since their named-property visibility is impl-data-dependent
-            // rather than shape-dependent and must not be bypassed by the cache.
-            if (!legacy_platform_object_info_of(object))
-                object.clear_requires_slow_add_own_property();
-        }
-    }
+    if (result && !already_had_own_property)
+        preserve_wrapper_after_adding_an_own_property(object);
 
     return result;
 }
 
-void preserve_identity_of_platform_object(JS::HostObject& wrapper)
+// The preserve_identity hook of wrappers: script made the identity of the wrapper outlive the references to it, so the
+// wrapper must not be dropped and recreated anymore.
+static void preserve_identity_of_platform_object(JS::HostObject& wrapper)
 {
     if (!wrapper_realm(wrapper).host_defined())
         return;
@@ -81,7 +92,8 @@ static JS::ThrowCompletionOr<bool> ordinary_prevent_extensions_and_preserve_wrap
     return result;
 }
 
-void finalize_platform_object(JS::HostObject& wrapper)
+// The finalize hook of every wrapper host class calls this to remove the wrapper from its world.
+static void finalize_platform_object(JS::HostObject& wrapper)
 {
     auto* wrappable = wrappable_of(wrapper);
     if (!wrappable)
@@ -90,6 +102,29 @@ void finalize_platform_object(JS::HostObject& wrapper)
     auto& realm = wrapper_realm(wrapper);
     if (realm.host_defined())
         host_defined_wrapper_world(realm).clear_wrapper(*wrappable, wrapper);
+}
+
+// What the hooks of a platform object do, for the internal methods of Location objects, which the Rust bindings
+// define in Libraries/LibWeb/Bindings/Rust/src/html/location_internal_methods.rs.
+extern "C" {
+void web_bindings_preserve_identity_of_platform_object(JSObject*);
+void web_bindings_finalize_platform_object(JSObject*);
+void web_bindings_preserve_wrapper_after_adding_an_own_property(JSObject*);
+}
+
+void web_bindings_preserve_identity_of_platform_object(JSObject* wrapper)
+{
+    preserve_identity_of_platform_object(static_cast<JS::HostObject&>(*JS::HostABI::object_from_abi(wrapper)));
+}
+
+void web_bindings_finalize_platform_object(JSObject* wrapper)
+{
+    finalize_platform_object(static_cast<JS::HostObject&>(*JS::HostABI::object_from_abi(wrapper)));
+}
+
+void web_bindings_preserve_wrapper_after_adding_an_own_property(JSObject* wrapper)
+{
+    preserve_wrapper_after_adding_an_own_property(static_cast<JS::HostObject&>(*JS::HostABI::object_from_abi(wrapper)));
 }
 
 static Utf16FlyString property_key_to_utf16_fly_string(JS::PropertyKey const& property_key)
