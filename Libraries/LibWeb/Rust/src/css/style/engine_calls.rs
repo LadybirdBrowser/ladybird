@@ -841,6 +841,9 @@ impl EngineMemo {
         let unpublished = std::mem::take(&mut *self.unpublished.borrow_mut());
         let mut projection = self.projection.borrow_mut();
         for (node, block) in unpublished.inline_declarations {
+            if !projection.is_live(node) {
+                continue;
+            }
             let data = block.map(|block| block.data()).filter(|data| !data.is_empty());
             projection.write_inline_declarations(node, data);
         }

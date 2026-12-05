@@ -655,6 +655,11 @@ static bool property_needs_layout_for_resolved_value(DOM::AbstractElement abstra
     case PropertyID::InsetInlineEnd: {
         if (style.position() == Positioning::Static)
             return false;
+        if (first_is_one_of(style.position(), Positioning::Absolute, Positioning::Fixed)) {
+            auto fallbacks = style.computed_style_value(PropertyID::PositionTryFallbacks);
+            if (!fallbacks || !fallbacks->is_keyword() || fallbacks->to_keyword() != Keyword::None)
+                return true;
+        }
         auto value = style.computed_style_value(property_id);
         return !value || !style_value_is_absolute_length(*value);
     }
@@ -667,15 +672,17 @@ static bool property_needs_layout_for_resolved_value(DOM::AbstractElement abstra
     case PropertyID::MarginBlockEnd:
     case PropertyID::MarginInlineStart:
     case PropertyID::MarginInlineEnd: {
-        auto value = style.computed_style_value(property_id);
-        Optional<double> raw_px;
-        if (value && style_value_is_absolute_length(*value, &raw_px)) {
-            if (*raw_px == 0)
-                return false;
-            if (style.display().is_block_outside())
-                return false;
+        if (!style.display().is_block_outside())
+            return true;
+        if (first_is_one_of(style.position(), Positioning::Absolute, Positioning::Fixed))
+            return true;
+        if (auto parent = abstract_element.element_to_inherit_style_from(); parent.has_value()) {
+            auto parent_style = parent->computed_style();
+            if (!parent_style || parent_style->display().is_flex_inside() || parent_style->display().is_grid_inside())
+                return true;
         }
-        return true;
+        auto value = style.computed_style_value(property_id);
+        return !value || !style_value_is_absolute_length(*value);
     }
 
     case PropertyID::PaddingTop:
@@ -811,6 +818,11 @@ static Optional<Layout::NodeWithStyle*> prepare_computed_style_and_layout_for_pr
         // recomputation above. Refresh its CSSOM-only style against the settled container size.
         ensure_pseudo_element_style_for_cssom(read, abstract_element);
     }
+
+    // When this property does not depend on layout, do not return a potentially stale layout node:
+    // the boxless resolved-value path reads directly from the element's settled ComputedValues.
+    if (!needs_layout)
+        return nullptr;
 
     if (layout_node) {
         if (auto computed_style = abstract_element.computed_style(); computed_style && element_generates_no_box(abstract_element, *computed_style))
@@ -1055,8 +1067,11 @@ Optional<Utf16String> CSSStyleProperties::serialized_computed_value_from_stored_
 
     // letter-spacing: a used value of zero resolves to `normal`; leave that to the value path.
     // https://drafts.csswg.org/css-text-4/#letter-spacing-property
-    if (property_id == PropertyID::LetterSpacing && (!layout_node || layout_node->letter_spacing() == 0))
-        return {};
+    if (property_id == PropertyID::LetterSpacing) {
+        auto const* inherited_text = static_cast<ComputedValues::InheritedTextValues const*>(style->style_group_payload(StyleGroupIndex::InheritedTextValues));
+        if (!inherited_text || inherited_text->letter_spacing_value() == 0)
+            return {};
+    }
 
     // grid-template-columns/rows: with a laid-out grid box, the resolved value reflects the used
     // track sizes rather than the computed track definitions.

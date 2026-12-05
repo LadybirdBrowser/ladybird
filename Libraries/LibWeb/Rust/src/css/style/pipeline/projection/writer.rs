@@ -305,6 +305,10 @@ impl ProjectionWriter {
         self.rows.get(node.element_slot())
     }
 
+    pub(in crate::css::style) fn is_live(&self, node: StyleNodeID) -> bool {
+        self.row(node).is_some_and(|row| row.live())
+    }
+
     fn note_written(&mut self, node: StyleNodeID, slot: usize) {
         self.written.insert(node, slot);
     }

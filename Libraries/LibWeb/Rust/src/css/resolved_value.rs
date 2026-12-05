@@ -1181,8 +1181,9 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
     let color_input = ColorResolutionInput::for_style_groups(Some(ui), Some(text));
     let property = physical_property(property, query.writing_mode, query.direction);
     // SAFETY: The caller passes a context its callback accepts, and the call hands over one strong reference.
-    let computed_for =
-        |prop: u16| unsafe { StyleValueArc::from_raw((query.computed_value)(query.computed_value_context, prop)) };
+    let computed_for = |property_id: u16| unsafe {
+        StyleValueArc::from_raw((query.computed_value)(query.computed_value_context, property_id))
+    };
     let computed = || computed_for(property);
     let used_color = |color: u32| resolve_color_style_value(&computed(), Rgba::from_packed(color), Some(&color_input));
 

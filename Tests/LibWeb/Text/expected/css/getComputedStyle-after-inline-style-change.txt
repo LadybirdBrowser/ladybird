@@ -9,3 +9,5 @@ after ancestor inline style: color=rgb(40, 50, 60) before=rgb(40, 50, 60) custom
 after ancestor computedStyleMap: color=rgb(40, 50, 60) custom=updated-val
 after ::before rule added: color=rgb(70, 80, 90) content="hi"
 after [style] selector match: color=rgb(99, 88, 77)
+post-layout edits: padLeft=24px ls=normal flexMargin=25px inlineMargin=0px absMargin=25px
+computedStyleMap under newly display:none ancestor: color=rgb(12, 34, 56)

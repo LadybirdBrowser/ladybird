@@ -13,11 +13,19 @@
         letter-spacing: 0px;
         line-height: 20px;
     }
+    #flex-box { display: flex; }
+    #flex-item { margin-top: 8px; }
+    #inline-item { margin-left: 10px; }
+    #abs-item { position: absolute; margin-top: 8px; }
 </style>
 <div id="parent">
     <div id="target">target</div>
 </div>
 <div id="unrelated">unrelated</div>
+<div id="flex-box"><div id="flex-item">flex</div></div>
+<span id="inline-item">inline</span>
+<div id="abs-item">abs</div>
+<div id="hide-parent"><div id="hide-child" style="color: rgb(1, 2, 3);">hidden</div></div>
 <script>
     test(() => {
         const parent = document.getElementById("parent");
@@ -67,5 +75,27 @@
         document.head.appendChild(attrStyleEl);
         parent.style.setProperty("opacity", "0.9");
         println(`after [style] selector match: color=${cs.color}`);
+
+        // 6. Post-layout edits to padding, letter-spacing (non-zero -> 0), and margins on flex/inline/abspos boxes.
+        const flexItem = document.getElementById("flex-item");
+        const inlineItem = document.getElementById("inline-item");
+        const absItem = document.getElementById("abs-item");
+        document.body.offsetWidth;
+        target.style.setProperty("padding-left", "12px");
+        document.body.offsetWidth;
+        target.style.setProperty("padding-left", "24px");
+        target.style.setProperty("letter-spacing", "0px");
+        flexItem.style.setProperty("margin-top", "25px");
+        inlineItem.style.setProperty("margin-left", "0px");
+        absItem.style.setProperty("margin-top", "25px");
+        println(`post-layout edits: padLeft=${cs.paddingLeft} ls=${cs.letterSpacing} flexMargin=${getComputedStyle(flexItem).marginTop} inlineMargin=${getComputedStyle(inlineItem).marginLeft} absMargin=${getComputedStyle(absItem).marginTop}`);
+
+        // 7. computedStyleMap() must see fresh styles after an ancestor becomes display:none.
+        const hideParent = document.getElementById("hide-parent");
+        const hideChild = document.getElementById("hide-child");
+        document.body.offsetWidth;
+        hideParent.style.display = "none";
+        hideChild.style.color = "rgb(12, 34, 56)";
+        println(`computedStyleMap under newly display:none ancestor: color=${hideChild.computedStyleMap().get("color")}`);
     });
 </script>

@@ -134,17 +134,24 @@ static StyleValueVector subdivide_property_value(StyleValue const& value, Proper
 
 static void update_style_for_computed_style_map(DOM::AbstractElement const& element)
 {
-    auto const& installed_style = element.pseudo_element().has_value()
-        ? element.element().installed_style()
-        : element.installed_style();
-    bool const style_is_in_display_none_subtree = installed_style
-        && (has_flag(installed_style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree)
-            || (!element.document().layout_is_up_to_date()
-                && element.element().has_inclusive_ancestor_with_display_none_ignoring_animations()));
-    if (!installed_style || style_is_in_display_none_subtree)
+    auto needs_display_none_style_update = [&] {
+        auto const& current_style = element.pseudo_element().has_value()
+            ? element.element().installed_style()
+            : element.installed_style();
+        if (!current_style)
+            return true;
+        if (has_flag(current_style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
+            return true;
+        return !element.document().layout_is_up_to_date()
+            && element.element().has_inclusive_ancestor_with_display_none_ignoring_animations();
+    };
+    if (needs_display_none_style_update()) {
         element.document().update_style_for_element(element);
-    else
+    } else {
         element.document().update_style_for_element(element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
+        if (needs_display_none_style_update())
+            element.document().update_style_for_element(element);
+    }
 }
 
 static RefPtr<StyleValue const> get_style_value(Source& source, PropertyNameAndID const& property)
