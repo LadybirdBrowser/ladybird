@@ -1,0 +1,10 @@
+before dispatch: target null, currentTarget null, composedPath length 0
+window listener: this window, target window, currentTarget window, srcElement window
+composedPath: window
+after dispatch: target window, currentTarget null, composedPath length 0
+bubbled to window: target BODY, composedPath: BODY, HTML, document, window
+frame window, listener of this realm: this the frame's window, target the frame's window, currentTarget the frame's window
+composedPath: the frame's window
+frame AbortSignal: this is the signal true, target is the signal true, composedPath is [signal] true
+detached window after dispatch: target [object Window], is the window true, currentTarget null
+done

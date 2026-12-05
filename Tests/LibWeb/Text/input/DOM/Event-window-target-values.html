@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<iframe id="detached"></iframe>
+<script>
+    function describe(value, frameWindow) {
+        if (value === null)
+            return "null";
+        if (value === window)
+            return "window";
+        if (value === frameWindow)
+            return "the frame's window";
+        if (value === document)
+            return "document";
+        if (value instanceof Node)
+            return value.nodeName;
+        return Object.prototype.toString.call(value);
+    }
+
+    test(() => {
+        const event = new Event("test");
+        println(`before dispatch: target ${describe(event.target)}, currentTarget ${describe(event.currentTarget)}, composedPath length ${event.composedPath().length}`);
+
+        window.addEventListener("test", function (e) {
+            println(`window listener: this ${describe(this)}, target ${describe(e.target)}, currentTarget ${describe(e.currentTarget)}, srcElement ${describe(e.srcElement)}`);
+            println(`composedPath: ${e.composedPath().map(target => describe(target)).join(", ")}`);
+        }, { once: true });
+        window.dispatchEvent(event);
+        println(`after dispatch: target ${describe(event.target)}, currentTarget ${describe(event.currentTarget)}, composedPath length ${event.composedPath().length}`);
+
+        const body = document.body;
+        window.addEventListener("bubbling", e => {
+            println(`bubbled to window: target ${describe(e.target)}, composedPath: ${e.composedPath().map(target => describe(target)).join(", ")}`);
+        }, { once: true });
+        body.dispatchEvent(new Event("bubbling", { bubbles: true }));
+
+        const frameWindow = document.getElementById("frame").contentWindow;
+        frameWindow.addEventListener("test", function (e) {
+            println(`frame window, listener of this realm: this ${describe(this, frameWindow)}, target ${describe(e.target, frameWindow)}, currentTarget ${describe(e.currentTarget, frameWindow)}`);
+            println(`composedPath: ${e.composedPath().map(target => describe(target, frameWindow)).join(", ")}`);
+        }, { once: true });
+        frameWindow.dispatchEvent(new frameWindow.Event("test"));
+
+        const signal = new frameWindow.AbortController().signal;
+        signal.addEventListener("abort", function (e) {
+            println(`frame AbortSignal: this is the signal ${this === signal}, target is the signal ${e.target === signal}, composedPath is [signal] ${e.composedPath().length === 1 && e.composedPath()[0] === signal}`);
+        });
+        signal.dispatchEvent(new Event("abort"));
+
+        const detached = document.getElementById("detached");
+        const detachedWindow = detached.contentWindow;
+        detached.remove();
+        const detachedEvent = new Event("test");
+        detachedWindow.dispatchEvent(detachedEvent);
+        println(`detached window after dispatch: target ${describe(detachedEvent.target)}, is the window ${detachedEvent.target === detachedWindow}, currentTarget ${describe(detachedEvent.currentTarget)}`);
+        println("done");
+    });
+</script>
