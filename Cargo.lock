@@ -90,6 +90,7 @@ name = "ak"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "ladybird_build_support",
  "libc",
 ]
 
@@ -1839,6 +1840,10 @@ name = "ladybird_allocator"
 version = "0.1.0"
 
 [[package]]
+name = "ladybird_build_support"
+version = "0.1.0"
+
+[[package]]
 name = "ladybird_webrtc"
 version = "0.1.0"
 dependencies = [
@@ -2073,6 +2078,7 @@ dependencies = [
  "iced-x86",
  "indexmap",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libc",
  "libcompress_rust",
  "libgc_api",
@@ -2175,6 +2181,7 @@ dependencies = [
  "flapc",
  "getrandom 0.4.2",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libc",
  "libwasm_jit",
  "libwasm_module",
