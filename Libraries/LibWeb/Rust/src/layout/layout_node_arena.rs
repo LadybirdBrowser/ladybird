@@ -5768,6 +5768,12 @@ impl LayoutNodeArena {
         data.set_flags(data.flags.get() | NodeFlag::HasCommittedFragmentLink as u32);
     }
 
+    /// Moves the committed link of `id` to `offset`, keeping its fragment, its placement and its geometry epoch.
+    pub(crate) fn move_committed_fragment_link(&mut self, id: NodeSlotId, offset: super::FfiCssPixelPoint) {
+        self.paintable_rows
+            .move_committed_fragment_link(id.slot_index(), id.generation(), offset);
+    }
+
     /// Whether `id` committed `link` already, placed the same way, in a layout its geometry is still current for.
     pub(crate) fn holds_current_committed_fragment_link(
         &self,

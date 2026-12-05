@@ -334,6 +334,9 @@ impl<'tree> Commit<'_, 'tree> {
         if self.is_unchanged(node, link, containing_block_fragment, holder) {
             return;
         }
+        if self.commits_move_only(node, link, containing_block_fragment, holder) {
+            return;
+        }
         let fragments: fragment_tree::SlotFragments<'tree> = smallvec::smallvec![fragment_tree::SlotFragment {
             link,
             containing_block_fragment,
@@ -373,6 +376,60 @@ impl<'tree> Commit<'_, 'tree> {
             && arena.committed_side_data(node).box_fragments().is_empty()
             && containing_block_fragment
                 .is_none_or(|fragment| arena.committed_side_data(node).containing_block_fragment == fragment)
+    }
+
+    /// Commits `link` by moving the committed link of its box, where that is all the link changes: it places the
+    /// fragment the box committed, in geometry still current, the same way but at another offset, outside any line.
+    /// The box must own no visual context node its geometry decides, have no descendant that may own one, and hold no
+    /// scroll state. Nothing the box or its subtree paints, orders or clips changes then but where, which the scopes
+    /// that hold the box find by its placement, so the paint side hears of the move once for the parent of many boxes
+    /// that moved, and the box writes nothing but its offset.
+    fn commits_move_only(
+        &mut self,
+        node: Node,
+        link: &FragmentLink,
+        containing_block_fragment: Option<u32>,
+        holder: &Holder,
+    ) -> bool {
+        let arena = self.arena();
+        let data = arena.data(node);
+        let kind = data.kind.get();
+        let only_moves = node_facts::kind_is_box(kind)
+            && kind != NodeKind::NavigableContainerViewport
+            && !link.placement.containing_block.is_invalid()
+            && link.placement.containing_line_box_index().is_none()
+            && !(holder.line_root_changes.any()
+                && node_facts::node_is_fragmented_inline(data, node_facts::node_style_view(data)))
+            && arena.paintable_row_is_populated(node)
+            && arena.committed_side_data(node).box_fragments().is_empty()
+            && containing_block_fragment
+                .is_none_or(|fragment| arena.committed_side_data(node).containing_block_fragment == fragment)
+            && arena
+                .with_current_committed_fragment_link(node, |committed| {
+                    std::sync::Arc::ptr_eq(&committed.fragment, &link.fragment) && committed.placement == link.placement
+                })
+                .unwrap_or(false)
+            && crate::painting::paint_read::GeometryRead::paintable_data(&arena.paintable_rows(), node)
+                .containing_block
+                == link.placement.containing_block
+            && arena.paintable_visual_context_record(node).is_none_or(|record| {
+                !record.owns_geometry_dependent_nodes && !record.subtree_may_own_geometry_dependent_nodes
+            })
+            && !crate::painting::scrollable_overflow::box_holds_scroll_state(arena, node);
+        if !only_moves {
+            return false;
+        }
+        // NB: A box without a visual context record has one built by the next update of the tree, which learns that
+        //     it moved as it does from the full commit of a box.
+        let has_no_visual_context_record =
+            arena.paintable_visual_context_record(node).is_none() && arena.paint_state().visual_context.tree.is_some();
+        let arena = self.arena_mut();
+        arena.move_committed_fragment_link(node, link.offset);
+        arena.note_paint_move_of_row(node);
+        if has_no_visual_context_record {
+            arena.note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::MovedWithDescendants);
+        }
+        true
     }
 
     fn meet_broken_box(
