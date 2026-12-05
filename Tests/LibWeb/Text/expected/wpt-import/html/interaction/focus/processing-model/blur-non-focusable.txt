@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	blur() on a focused textarea made non-focusable: hidden ancestor
+Pass	blur() on a focused textarea made non-focusable: hidden ancestor with layout flush
+Pass	blur() on a focused textarea made non-focusable: disabled
