@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const cyclic = { name: "cyclic" };
+        cyclic.self = cyclic;
+        const state = { number: 1, map: new Map([["key", "value"]]), date: new Date(0), cyclic };
+        history.pushState(state, "", "#first");
+        println(`state after pushState is a copy: ${history.state !== state}`);
+        history.pushState(null, "", "#second");
+        println(`state after the second pushState: ${history.state}`);
+
+        window.addEventListener("popstate", event => {
+            const restored = history.state;
+            println(`popstate state is history.state: ${event.state === restored}`);
+            println(`number ${restored.number}, map ${restored.map.get("key")}, date ${restored.date.getTime()}`);
+            println(`cycle kept: ${restored.cyclic.self === restored.cyclic}`);
+            println(`restored objects are of this realm: ${restored.map instanceof Map && restored.date instanceof Date}`);
+            history.replaceState(null, "", location.pathname);
+            done();
+        }, { once: true });
+        history.back();
+    });
+</script>

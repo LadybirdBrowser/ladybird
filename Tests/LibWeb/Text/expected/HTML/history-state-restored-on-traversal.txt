@@ -1,0 +1,6 @@
+state after pushState is a copy: true
+state after the second pushState: null
+popstate state is history.state: true
+number 1, map value, date 0
+cycle kept: true
+restored objects are of this realm: true
