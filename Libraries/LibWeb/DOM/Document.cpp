@@ -11435,11 +11435,6 @@ bool Document::tree_references_element_from_aria(Node const& root, Element const
 
 namespace Web::Bindings {
 
-JS::Value document(JS::Realm& realm, GC::Ref<DOM::Document> document)
-{
-    return wrap(host_defined_wrapper_world(realm), realm, document);
-}
-
 GC::Ref<CSS::StyleSheetList> style_sheets(DOM::Document& document)
 {
     return document.style_sheets();

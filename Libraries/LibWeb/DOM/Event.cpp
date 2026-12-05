@@ -201,11 +201,6 @@ Vector<GC::Root<EventTarget>> Event::composed_path() const
 
 namespace Web::Bindings {
 
-JS::Value event(JS::Realm& realm, GC::Ref<DOM::Event> event)
-{
-    return wrap(host_defined_wrapper_world(realm), realm, event);
-}
-
 GC::Ptr<JS::Object> current_target_wrapper(JS::Realm& realm, DOM::Event const& event)
 {
     auto current_target = event.current_target();
