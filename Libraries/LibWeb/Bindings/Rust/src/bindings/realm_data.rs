@@ -40,6 +40,11 @@ impl WrapperWorld {
     pub(crate) fn is_main_world(self) -> bool {
         self.is_main_world
     }
+
+    /// The Web::Bindings::WrapperWorld, as LibWeb's C++ exports take it.
+    pub(crate) fn as_ptr(self) -> *mut c_void {
+        self.world.as_ptr()
+    }
 }
 
 #[derive(Default, Trace)]
