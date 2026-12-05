@@ -269,7 +269,10 @@ impl CacheIndex {
                         cache_key,
                         vary_key,
                         SUM(MAX(data_size, 0) + OCTET_LENGTH(request_headers) + OCTET_LENGTH(response_headers))
-                            OVER (ORDER BY last_access_time DESC)
+                            OVER (
+                                ORDER BY last_access_time DESC, cache_key, vary_key
+                                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                            )
                             AS cumulative_estimated_size
                     FROM CacheIndex
                 )
