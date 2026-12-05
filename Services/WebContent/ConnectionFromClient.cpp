@@ -2248,112 +2248,6 @@ void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64
     }
 }
 
-void ConnectionFromClient::perform_accessibility_text_action(Web::PageId page_id, i64 node_id, String action,
-    i32 offset_start, i32 offset_end, String text)
-{
-    (void)text;
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    auto* node = Web::DOM::Node::from_unique_id(Web::UniqueNodeID(node_id));
-    if (!node)
-        return;
-
-    if (action == "set_caret_offset"sv || action == "set_selection"sv) {
-        // Both of these actions work via DOM Selection. offset_start/offset_end are Unicode-character offsets into the
-        // node's text — or else into the node's first text child, if the node's an element.
-        auto selection = node->document().get_selection();
-        if (!selection)
-            return;
-        Web::DOM::Node* text_target = node;
-        if (!text_target->is_text()) {
-            for (auto* child = text_target->first_child(); child; child = child->next_sibling()) {
-                if (child->is_text()) {
-                    text_target = child;
-                    break;
-                }
-            }
-        }
-        // For DOM Selection, convert character offsets to UTF-16 code-unit offsets. The offsets come from the AT
-        // client, so clamp them: code_unit_offset_of() VERIFY-aborts on a code-point offset past the end, and a
-        // negative i32 becomes a huge size_t.
-        auto convert_to_code_units = [text_target](i32 character_offset) -> u32 {
-            if (!text_target->is_text())
-                return static_cast<u32>(max(0, character_offset));
-            auto view = static_cast<Web::DOM::Text const&>(*text_target).data().utf16_view();
-            auto clamped = clamp(character_offset, 0, static_cast<i32>(view.length_in_code_points()));
-            return static_cast<u32>(view.code_unit_offset_of(static_cast<size_t>(clamped)));
-        };
-        auto start_code_unit = convert_to_code_units(offset_start);
-        auto end_code_unit = convert_to_code_units(action == "set_caret_offset"sv ? offset_start : offset_end);
-        (void)selection->set_base_and_extent(*text_target, start_code_unit, *text_target, end_code_unit);
-    } else if (action == "scroll_substring_to"sv) {
-        // Range-aware scrolling isn't exposed on DOM::Element — so as a fallback, scroll the node into view.
-        if (auto* element = as_if<Web::DOM::Element>(*node))
-            element->scroll_into_view(Web::HTML::ScrollIntoViewOptions {}, nullptr);
-    } else if (action == "set_selected"sv) {
-        // offset_start carries the desired selection state (1 = select, 0 = deselect). Only the native <option>
-        // element has selection state the browser owns and may change here. For an ARIA widget (role=option, tab,
-        // menuitem, etc.) selection lives in author-controlled aria-selected; forcing it from here would overwrite the
-        // author's markup and desync it from the author's own model, so those are left to the page.
-        if (auto* option = as_if<Web::HTML::HTMLOptionElement>(*node))
-            Web::HTML::option_set_selected(*option, offset_start != 0);
-    } else if (action == "insert_text"sv || action == "delete_text"sv) {
-        // Text editing on form fields. offset_start/end are character offsets into the element's current value. The
-        // edit runs through the handlers keyboard input uses — handle_insert() and handle_delete() — so it honors a
-        // readonly or disabled field (is_mutable()), lands on the undo history, and fires the input event a page
-        // listens for. Gecko applies an AT's edit the same way: HyperTextAccessible::InsertText() and DeleteText()
-        // set the selection, then hand the edit to the editor.
-        Web::HTML::FormAssociatedTextControlElement* text_control = nullptr;
-        if (auto* input = as_if<Web::HTML::HTMLInputElement>(*node))
-            text_control = input;
-        else if (auto* textarea = as_if<Web::HTML::HTMLTextAreaElement>(*node))
-            text_control = textarea;
-        if (text_control) {
-            auto value = text_control->relevant_value();
-            auto view = value.utf16_view();
-            // Clamp and order the AT-supplied offsets: an out-of-range code-point offset VERIFY-aborts in
-            // code_unit_offset_of(), and the selection wants its start first.
-            auto code_points = static_cast<i32>(view.length_in_code_points());
-            auto start = clamp(offset_start, 0, code_points);
-            auto end = clamp(offset_end >= 0 ? offset_end : offset_start, 0, code_points);
-            if (end < start)
-                swap(start, end);
-            auto start_code_unit = static_cast<Web::WebIDL::UnsignedLong>(view.code_unit_offset_of(static_cast<size_t>(start)));
-            auto end_code_unit = static_cast<Web::WebIDL::UnsignedLong>(view.code_unit_offset_of(static_cast<size_t>(end)));
-            if (action == "insert_text"sv) {
-                auto insertion = Utf16String::from_utf8(text);
-                text_control->set_the_selection_range(start_code_unit, end_code_unit);
-                text_control->handle_insert(Web::UIEvents::InputTypes::insertText, insertion.utf16_view());
-            } else if (end > start) {
-                // handle_delete() widens a collapsed selection by one grapheme, like the Delete key does; an empty
-                // range from the AT deletes nothing.
-                text_control->set_the_selection_range(start_code_unit, end_code_unit);
-                text_control->handle_delete(Web::UIEvents::InputTypes::deleteContentForward);
-            }
-        }
-    }
-
-    page->schedule_accessibility_tree_update(PageClient::AccessibilityUpdateDelay::Minimum);
-}
-
-void ConnectionFromClient::get_hovered_node_id(Web::PageId page_id)
-{
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    Web::UniqueNodeID node_id = 0;
-
-    if (auto document = page->page().local_traversable()->active_document()) {
-        if (auto* hovered_node = document->hovered_node())
-            node_id = hovered_node->unique_id();
-    }
-
-    async_did_get_hovered_node_id(page_id, node_id);
-}
-
 void ConnectionFromClient::get_node_id_at_position(Web::PageId page_id, u64 request_id, Web::DevicePixelPoint position)
 {
     auto page = this->page(page_id);
@@ -2785,20 +2679,6 @@ void ConnectionFromClient::create_child_element(Web::PageId page_id, Web::Unique
     dom_node->append_child(element).release_value_but_fixme_should_propagate_errors();
 
     async_did_finish_editing_dom_node(page_id, element->unique_id());
-}
-
-void ConnectionFromClient::create_child_text_node(Web::PageId page_id, Web::UniqueNodeID node_id)
-{
-    auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
-    if (!dom_node) {
-        async_did_finish_editing_dom_node(page_id, {});
-        return;
-    }
-
-    auto text_node = Web::DOM::Text::create(dom_node->document(), "text"_utf16);
-    dom_node->append_child(text_node).release_value_but_fixme_should_propagate_errors();
-
-    async_did_finish_editing_dom_node(page_id, text_node->unique_id());
 }
 
 void ConnectionFromClient::insert_dom_node_before(Web::PageId page_id, Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id)

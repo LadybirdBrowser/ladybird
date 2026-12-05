@@ -2576,17 +2576,6 @@ void ViewImplementation::perform_accessibility_action(i64 node_id, String action
     page().async_perform_accessibility_action(node_id, move(action), value);
 }
 
-void ViewImplementation::perform_accessibility_text_action(i64 node_id, String action, i32 offset_start,
-    i32 offset_end, String text)
-{
-    page().async_perform_accessibility_text_action(node_id, move(action), offset_start, offset_end, move(text));
-}
-
-void ViewImplementation::get_hovered_node_id()
-{
-    page().async_get_hovered_node_id();
-}
-
 void ViewImplementation::start_node_picker(DevTools::DevToolsDelegate::OnNodePickerEvent on_node_picker_event)
 {
     m_node_picker_active = true;
@@ -3408,11 +3397,6 @@ void ViewImplementation::replace_dom_node_attribute(Web::UniqueNodeID node_id, U
 void ViewImplementation::create_child_element(Web::UniqueNodeID node_id)
 {
     page().async_create_child_element(node_id);
-}
-
-void ViewImplementation::create_child_text_node(Web::UniqueNodeID node_id)
-{
-    page().async_create_child_text_node(node_id);
 }
 
 void ViewImplementation::insert_dom_node_before(Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id)

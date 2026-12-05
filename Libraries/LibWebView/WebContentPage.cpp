@@ -1237,14 +1237,6 @@ void WebContentPage::did_accessibility_focus_change(i64 focused_node_id)
     }
 }
 
-void WebContentPage::did_get_hovered_node_id(Web::UniqueNodeID node_id)
-{
-    if (displays_tab()) {
-        if (view().on_received_hovered_node_id)
-            view().on_received_hovered_node_id(node_id);
-    }
-}
-
 void WebContentPage::did_get_node_id_at_position(u64 request_id, Web::UniqueNodeID node_id)
 {
     if (displays_tab()) {
