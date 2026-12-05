@@ -31,6 +31,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::StringField;
+use crate::dom::strings::units_equal_ascii;
 use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
 use crate::html::constraint_validation::VALIDITY_TOO_LONG;
 use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
@@ -273,6 +274,27 @@ fn value_attribute(main_thread: &MainThread<'_>, input: NodeRef) -> ak::Utf16Str
         .map_or_else(empty_string, StringField::to_utf16_string)
 }
 
+/// The value of the value content attribute of `input` in no namespace, or the empty string where it has none, as
+/// value_attribute() finds it, and whether it has a checked content attribute, as has_attribute() finds it.
+fn value_and_checked_attributes(main_thread: &MainThread<'_>, input: NodeRef) -> (ak::Utf16String, bool) {
+    // OPTIMIZATION: Both are found in one walk over the attributes, each as the first attribute that matches.
+    let mut value = None;
+    let mut has_checked_attribute = false;
+    for attribute in as_element(main_thread, input).attributes() {
+        let name = attribute.name();
+        if value.is_none() && name.namespace().is_none() && units_equal_ascii(name.local_name().units(), "value") {
+            value = Some(attribute.value());
+        }
+        if !has_checked_attribute && units_equal_ascii(name.as_string().units(), "checked") {
+            has_checked_attribute = true;
+        }
+    }
+    (
+        value.map_or_else(empty_string, StringField::to_utf16_string),
+        has_checked_attribute,
+    )
+}
+
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
 pub(crate) fn value(main_thread: &mut MainThread<'_>, input: NodeRef) -> ak::Utf16String {
     let facts = facts(type_state(input));
@@ -468,7 +490,13 @@ fn reset_checkedness(main_thread: &mut MainThread<'_>, input: NodeRef) {
     // set the checkedness of the element to true if the element has a checked content attribute and false if it does
     // not,
     let checked = has_attribute(as_element(main_thread, input), "checked");
-    radio_button_group::set_checkedness(main_thread, input, checked);
+    set_checkedness_to_attribute(main_thread, input, checked);
+}
+
+/// Sets the checkedness of `input` to `has_checked_attribute`, which says whether it has a checked content attribute,
+/// and its dirty checkedness flag back to false.
+fn set_checkedness_to_attribute(main_thread: &mut MainThread<'_>, input: NodeRef, has_checked_attribute: bool) {
+    radio_button_group::set_checkedness(main_thread, input, has_checked_attribute);
     text_control_core(&input).set(INPUT_DIRTY_CHECKEDNESS, false);
 }
 
@@ -483,13 +511,16 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) 
     core.set(TEXT_CONTROL_DIRTY_VALUE, false);
     set_value_was_last_changed_by_user_edit(main_thread, input, false);
 
+    // NB: Nothing changes the attributes between the steps that read them, so they are read together.
+    let (attribute_value, has_checked_attribute) = value_and_checked_attributes(main_thread, input);
+
     // set the value of the element to the value of the value content attribute, if there is one, or the empty string
     // otherwise,
-    let old_value = core.replace_value(value_attribute(main_thread, input));
+    let old_value = core.replace_value(attribute_value);
 
     // set the checkedness of the element to true if the element has a checked content attribute and false if it does
     // not,
-    reset_checkedness(main_thread, input);
+    set_checkedness_to_attribute(main_thread, input, has_checked_attribute);
 
     // empty the list of selected files,
     hooks::input_step(main_thread, input, InputStep::EmptySelectedFiles, false);
