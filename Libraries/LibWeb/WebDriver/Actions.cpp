@@ -1549,10 +1549,7 @@ public:
             queue_next_tick->function()();
             return;
         }
-        WebIDL::wait_for_all(
-            realm, scroll_promises,
-            GC::create_function(GC::Heap::the(), GC::captures(queue_next_tick), [](auto& queue_next_tick, Vector<JS::Value> const&) { queue_next_tick->function()(); }),
-            GC::create_function(GC::Heap::the(), GC::captures(queue_next_tick), [](auto& queue_next_tick, JS::Value) { queue_next_tick->function()(); }));
+        WebIDL::wait_for_all(realm, scroll_promises, queue_next_tick, queue_next_tick);
     }
 
 private:
