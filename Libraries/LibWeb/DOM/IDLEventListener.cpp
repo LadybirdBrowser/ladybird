@@ -31,7 +31,7 @@ IDLEventListener::IDLEventListener(GC::Ref<WebIDL::CallbackType> callback)
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.
     static_assert(offsetof(IDLEventListener, m_callback) >= sizeof(GC::Cell));
-    static_assert(offsetof(WebIDL::CallbackType, callback) >= sizeof(JS::Cell));
+    static_assert(offsetof(WebIDL::CallbackType, callback) >= sizeof(GC::Cell));
 }
 
 void IDLEventListener::visit_edges(GC::Cell::Visitor& visitor)
