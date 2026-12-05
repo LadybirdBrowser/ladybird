@@ -56,15 +56,15 @@ struct RequestABI {
 extern "C" {
 
 // Defined in Bindings/Rust/src/xhr/exports.rs.
-void* web_rust_xhr_create(JSVM*, void* realm);
-void web_rust_xhr_process_request_body_chunk_length(JSVM*, void* xhr, Fetch::Infrastructure::Request*, u64 request_body_length, u64 bytes_length);
-void web_rust_xhr_process_request_end_of_body(JSVM*, void* xhr, Fetch::Infrastructure::Request*, u64 request_body_length);
-void web_rust_xhr_process_response(JSVM*, void* xhr, Fetch::Infrastructure::Request*, Fetch::Infrastructure::ResponseView*);
-void web_rust_xhr_process_body_chunk(JSVM*, void* xhr, Fetch::Infrastructure::Request*, u64 length, ReadonlyBytes);
-void web_rust_xhr_process_end_of_body(JSVM*, void* xhr, Fetch::Infrastructure::Request*);
-void web_rust_xhr_process_body_error(JSVM*, void* xhr, Fetch::Infrastructure::Request*);
-void web_rust_xhr_process_response_consume_body(JSVM*, void* xhr, void* sync_send, Fetch::Infrastructure::ResponseView*, u8 kind, ReadonlyBytes);
-void web_rust_xhr_fetch_stopped(JSVM*, void* xhr, Fetch::Infrastructure::FetchController*);
+void* web_rust_xhr_create(void* realm);
+void web_rust_xhr_process_request_body_chunk_length(void* xhr, Fetch::Infrastructure::Request*, u64 request_body_length, u64 bytes_length);
+void web_rust_xhr_process_request_end_of_body(void* xhr, Fetch::Infrastructure::Request*, u64 request_body_length);
+void web_rust_xhr_process_response(void* xhr, Fetch::Infrastructure::Request*, Fetch::Infrastructure::ResponseView*);
+void web_rust_xhr_process_body_chunk(void* xhr, Fetch::Infrastructure::Request*, u64 length, ReadonlyBytes);
+void web_rust_xhr_process_end_of_body(void* xhr, Fetch::Infrastructure::Request*);
+void web_rust_xhr_process_body_error(void* xhr, Fetch::Infrastructure::Request*);
+void web_rust_xhr_process_response_consume_body(void* xhr, void* sync_send, Fetch::Infrastructure::ResponseView*, u8 kind, ReadonlyBytes);
+void web_rust_xhr_fetch_stopped(void* xhr, Fetch::Infrastructure::FetchController*);
 bool web_rust_xhr_sync_send_is_over(void* sync_send);
 
 // Called by Bindings/Rust/src/xhr/xml_http_request.rs.
@@ -80,11 +80,6 @@ void web_xhr_pause_until_sync_send_is_over(void* sync_send);
 DOM::Document* web_xhr_create_document_response(JSObject* global_object, Fetch::Infrastructure::ResponseView*, ReadonlyBytes received_bytes, FlatPtr final_mime, bool final_mime_is_html, ReadonlyBytes final_encoding, bool has_final_encoding);
 }
 
-static JSVM* vm_abi()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
-}
-
 static DOM::Document& document_from_wrapper(JSObject* document)
 {
     return as<DOM::Document>(*Bindings::wrappable_impl_from(JS::HostABI::object_from_abi(document)));
@@ -92,7 +87,7 @@ static DOM::Document& document_from_wrapper(JSObject* document)
 
 GC::Ref<XMLHttpRequest> XMLHttpRequest::create(JS::Realm& realm)
 {
-    return *static_cast<XMLHttpRequest*>(web_rust_xhr_create(JS::HostABI::vm_to_abi(realm.vm()), &realm));
+    return *static_cast<XMLHttpRequest*>(web_rust_xhr_create(&realm));
 }
 
 bool web_xhr_is_method(ReadonlyBytes method)
@@ -203,19 +198,19 @@ Fetch::Infrastructure::FetchController* web_xhr_fetch(void* realm, Fetch::Infras
         // 7. Let processRequestBodyChunkLength, given a bytesLength, be these steps:
         // NOTE: `this` is kept alive by FetchAlgorithms using GC::HeapFunction.
         auto process_request_body_chunk_length = GC::create_function<void(u64)>(GC::Heap::the(), GC::captures(xhr_cell, fetched_request, request_body_length), [](auto& xhr, auto& request, auto& request_body_length, u64 bytes_length) {
-            web_rust_xhr_process_request_body_chunk_length(vm_abi(), xhr.ptr(), request.ptr(), request_body_length, bytes_length);
+            web_rust_xhr_process_request_body_chunk_length(xhr.ptr(), request.ptr(), request_body_length, bytes_length);
         });
 
         // 8. Let processRequestEndOfBody be these steps:
         // NOTE: `this` is kept alive by FetchAlgorithms using GC::HeapFunction.
         auto process_request_end_of_body = GC::create_function<void()>(GC::Heap::the(), GC::captures(xhr_cell, fetched_request, request_body_length), [](auto& xhr, auto& request, auto& request_body_length) {
-            web_rust_xhr_process_request_end_of_body(vm_abi(), xhr.ptr(), request.ptr(), request_body_length);
+            web_rust_xhr_process_request_end_of_body(xhr.ptr(), request.ptr(), request_body_length);
         });
 
         // 9. Let processResponse, given a response, be these steps:
         // NOTE: `this` is kept alive by FetchAlgorithms using GC::HeapFunction.
         auto process_response = GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, fetched_request), [](auto& xhr, auto& request, GC::Ref<Fetch::Infrastructure::ResponseView> response) {
-            web_rust_xhr_process_response(vm_abi(), xhr.ptr(), request.ptr(), response.ptr());
+            web_rust_xhr_process_response(xhr.ptr(), request.ptr(), response.ptr());
         });
 
         // 10. Set this’s fetch controller to the result of fetching req with processRequestBodyChunkLength set to processRequestBodyChunkLength, processRequestEndOfBody set to processRequestEndOfBody, and processResponse set to processResponse.
@@ -228,7 +223,7 @@ Fetch::Infrastructure::FetchController* web_xhr_fetch(void* realm, Fetch::Infras
         // AD-HOC: Stopping the fetch, as aborting the document does, discards it without a response. Hand this an
         //         aborted network error instead, so that it fires abort as for a canceled fetch.
         fetch_controller->set_stop_steps(GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, fetch_controller), [](auto& xhr, auto& fetch_controller) {
-            web_rust_xhr_fetch_stopped(vm_abi(), xhr.ptr(), fetch_controller.ptr());
+            web_rust_xhr_fetch_stopped(xhr.ptr(), fetch_controller.ptr());
         }));
 
         return fetch_controller.ptr();
@@ -248,7 +243,7 @@ Fetch::Infrastructure::FetchController* web_xhr_fetch(void* realm, Fetch::Infras
                 kind = 2;
                 bytes = byte_sequence.bytes();
             });
-        web_rust_xhr_process_response_consume_body(vm_abi(), xhr.ptr(), sync_send.ptr(), response.ptr(), kind, bytes);
+        web_rust_xhr_process_response_consume_body(xhr.ptr(), sync_send.ptr(), response.ptr(), kind, bytes);
     });
 
     // 3. Set this’s fetch controller to the result of fetching req with processResponseConsumeBody set to processResponseConsumeBody and useParallelQueue set to true.
@@ -265,13 +260,13 @@ void web_xhr_incrementally_read_body(void* realm, Fetch::Infrastructure::Respons
     NonnullRefPtr fetched_request { *request };
 
     auto process_body_chunk = GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, fetched_request, length), [](auto& xhr, auto& request, auto& length, ByteBuffer bytes) {
-        web_rust_xhr_process_body_chunk(vm_abi(), xhr.ptr(), request.ptr(), length, bytes);
+        web_rust_xhr_process_body_chunk(xhr.ptr(), request.ptr(), length, bytes);
     });
     auto process_end_of_body = GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, fetched_request), [](auto& xhr, auto& request) {
-        web_rust_xhr_process_end_of_body(vm_abi(), xhr.ptr(), request.ptr());
+        web_rust_xhr_process_end_of_body(xhr.ptr(), request.ptr());
     });
     auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, fetched_request), [](auto& xhr, auto& request, JS::Value) {
-        web_rust_xhr_process_body_error(vm_abi(), xhr.ptr(), request.ptr());
+        web_rust_xhr_process_body_error(xhr.ptr(), request.ptr());
     });
 
     // 13. Incrementally read this’s response’s body, given processBodyChunk, processEndOfBody, processBodyError, and this’s relevant global object.

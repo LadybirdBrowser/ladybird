@@ -15,8 +15,6 @@
 #include <LibFetch/MixedContent/AbstractOperations.h>
 #include <LibFetch/UpgradeInsecureRequests/AbstractOperations.h>
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibRequests/RequestClient.h>
 #include <LibRequests/WebSocket.h>
 #include <LibURL/Origin.h>
@@ -87,12 +85,12 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/web_sockets/web_socket.rs.
 MayConnect web_web_socket_may_connect(void* web_socket);
-void web_web_socket_on_open(JSVM*, void* web_socket);
-void web_web_socket_on_message(JSVM*, void* web_socket, ReadonlyBytes message, bool is_text);
-void web_web_socket_on_message_bytes_transmitted(JSVM*, void* web_socket, u64 byte_count);
-void web_web_socket_on_closing_handshake_started(JSVM*, void* web_socket);
-void web_web_socket_on_error(JSVM*, void* web_socket);
-void web_web_socket_on_close(JSVM*, void* web_socket, u16 code, size_t reason, bool was_clean);
+void web_web_socket_on_open(void* web_socket);
+void web_web_socket_on_message(void* web_socket, ReadonlyBytes message, bool is_text);
+void web_web_socket_on_message_bytes_transmitted(void* web_socket, u64 byte_count);
+void web_web_socket_on_closing_handshake_started(void* web_socket);
+void web_web_socket_on_error(void* web_socket);
+void web_web_socket_on_close(void* web_socket, u16 code, size_t reason, bool was_clean);
 
 // Called by Bindings/Rust/src/web_sockets/web_socket.rs.
 void* web_web_socket_create_connection(void* web_socket);
@@ -101,11 +99,6 @@ bool web_web_socket_has_connection(void* connection);
 size_t web_web_socket_subprotocol_in_use(void* connection);
 void web_web_socket_close(void* connection, u16 code, ReadonlyBytes reason);
 void web_web_socket_send(void* connection, ReadonlyBytes bytes, bool is_text);
-}
-
-static JSVM* vm_abi()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
 }
 
 static WebSocketConnection& connection_from_abi(void* connection)
@@ -290,23 +283,23 @@ ErrorOr<void> WebSocketConnection::connect(NonnullRefPtr<Fetch::Infrastructure::
     m_websocket = request_client->websocket_connect(connection_url, move(network_isolation_key), origin_string, protocol_byte_strings, {}, *request->header_list(), originating_page_id, { .status = request->same_site_status(), .is_safe_method = true });
 
     m_websocket->on_open = GC::weak_callback(*this, [](auto& self) {
-        web_web_socket_on_open(vm_abi(), self.m_web_socket.ptr());
+        web_web_socket_on_open(self.m_web_socket.ptr());
     });
     m_websocket->on_message = GC::weak_callback(*this, [](auto& self, auto message) {
-        web_web_socket_on_message(vm_abi(), self.m_web_socket.ptr(), message.data, message.is_text);
+        web_web_socket_on_message(self.m_web_socket.ptr(), message.data, message.is_text);
     });
     m_websocket->on_message_bytes_transmitted = GC::weak_callback(*this, [](auto& self, u64 byte_count) {
-        web_web_socket_on_message_bytes_transmitted(vm_abi(), self.m_web_socket.ptr(), byte_count);
+        web_web_socket_on_message_bytes_transmitted(self.m_web_socket.ptr(), byte_count);
     });
     m_websocket->on_close = GC::weak_callback(*this, [](auto& self, auto code, auto reason, bool was_clean) {
-        web_web_socket_on_close(vm_abi(), self.m_web_socket.ptr(), code, Utf16String::from_utf8(StringView { reason.bytes() }).into_raw(), was_clean);
+        web_web_socket_on_close(self.m_web_socket.ptr(), code, Utf16String::from_utf8(StringView { reason.bytes() }).into_raw(), was_clean);
     });
     m_websocket->on_error = GC::weak_callback(*this, [](auto& self, auto) {
-        web_web_socket_on_error(vm_abi(), self.m_web_socket.ptr());
+        web_web_socket_on_error(self.m_web_socket.ptr());
     });
     m_websocket->on_ready_state_change = GC::weak_callback(*this, [](auto& self) {
         if (self.m_websocket->ready_state() == Requests::WebSocket::ReadyState::Closing)
-            web_web_socket_on_closing_handshake_started(vm_abi(), self.m_web_socket.ptr());
+            web_web_socket_on_closing_handshake_started(self.m_web_socket.ptr());
     });
 
     return {};
@@ -314,8 +307,8 @@ ErrorOr<void> WebSocketConnection::connect(NonnullRefPtr<Fetch::Infrastructure::
 
 void WebSocketConnection::fail_to_connect()
 {
-    web_web_socket_on_error(vm_abi(), m_web_socket.ptr());
-    web_web_socket_on_close(vm_abi(), m_web_socket.ptr(), to_underlying(::WebSocket::CloseStatusCode::AbnormalClosure), Utf16String {}.into_raw(), false);
+    web_web_socket_on_error(m_web_socket.ptr());
+    web_web_socket_on_close(m_web_socket.ptr(), to_underlying(::WebSocket::CloseStatusCode::AbnormalClosure), Utf16String {}.into_raw(), false);
 }
 
 }

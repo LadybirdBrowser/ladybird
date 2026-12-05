@@ -6,7 +6,6 @@
  */
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Response.h>
@@ -20,7 +19,7 @@ using Infrastructure::ResponseView;
 
 extern "C" {
 // Defined in Bindings/Rust/src/fetch/response.rs.
-Response* web_rust_fetch_response_create(JSVM*, ResponseView*, u8 guard);
+Response* web_rust_fetch_response_create(ResponseView*, u8 guard);
 ResponseView* web_rust_fetch_response_response(Response const*);
 
 // Declared in Bindings/Rust/src/fetch/infrastructure/http/response_view.rs.
@@ -36,7 +35,7 @@ ResponseView* web_fetch_response_clone(void* realm, ResponseView*);
 
 GC::Ref<Response> Response::create(GC::Ref<ResponseView> response, Headers::Guard guard)
 {
-    return *web_rust_fetch_response_create(JS::HostABI::vm_to_abi(JS::VM::the()), response.ptr(), to_underlying(guard));
+    return *web_rust_fetch_response_create(response.ptr(), to_underlying(guard));
 }
 
 GC::Ref<ResponseView> Response::response() const

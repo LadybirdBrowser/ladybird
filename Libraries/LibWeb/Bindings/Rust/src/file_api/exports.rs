@@ -38,9 +38,10 @@ pub(crate) fn any_blob_from_abi(cell: &InterfaceCell) -> AnyBlob {
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, `bytes` bytes that C++ hands over, and `type` a raw string that C++ owns a reference to.
+/// `bytes` must be bytes that C++ hands over, and `type` a raw string that C++ owns a reference to.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_blob_create(vm: &Vm, bytes: ForeignBytesAbi, r#type: Utf16String) -> *mut c_void {
+pub unsafe extern "C" fn web_blob_create(bytes: ForeignBytesAbi, r#type: Utf16String) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller hands over the bytes and the string.
     let blob = unsafe { Blob::with_foreign_bytes(bytes, r#type) };
     cell_into_abi(allocate(vm, |_| blob))
@@ -87,7 +88,6 @@ pub extern "C" fn web_blob_type(cell: &InterfaceCell) -> usize {
     reason = "the arguments are the parameters of slice blob, which can each be null"
 )]
 pub extern "C" fn web_blob_slice(
-    vm: &Vm,
     cell: &InterfaceCell,
     has_start: bool,
     start: i64,
@@ -95,6 +95,7 @@ pub extern "C" fn web_blob_slice(
     end: i64,
     content_type: Option<Utf16String>,
 ) -> *mut c_void {
+    let vm = cell.vm();
     let blob = blob_from_abi(cell);
     let sliced_blob = blob.slice_blob(
         has_start.then_some(start),
@@ -114,13 +115,13 @@ pub extern "C" fn web_blob_is_file(cell: &InterfaceCell) -> bool {
 /// type, which are raw AK::Utf16Strings that C++ hands over, and the last modified date if `has_last_modified`.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_file_create(
-    vm: &Vm,
     bytes: ak::Span<'_, u8>,
     file_name: Utf16String,
     r#type: Utf16String,
     has_last_modified: bool,
     last_modified: i64,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let options = FilePropertyBag {
         parent: BlobPropertyBag {
             endings: EndingType::Transparent,
@@ -145,7 +146,8 @@ pub extern "C" fn web_file_last_modified(cell: &InterfaceCell) -> i64 {
 
 /// A new FileList with no files.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_file_list_create(vm: &Vm) -> *mut c_void {
+pub extern "C" fn web_file_list_create() -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |defer_gc| FileList::new(defer_gc, &[])))
 }
 

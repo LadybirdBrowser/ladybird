@@ -81,9 +81,10 @@ impl EntryAbi {
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, and `entries` entries that C++ hands over, whose files it keeps alive for the call.
+/// and `entries` entries that C++ hands over, whose files it keeps alive for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_form_data_create(vm: &Vm, entries: ak::Span<'_, EntryAbi>) -> *mut c_void {
+pub unsafe extern "C" fn web_form_data_create(entries: ak::Span<'_, EntryAbi>) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |defer_gc| {
         let entry_list = entries
             .as_slice()
@@ -112,19 +113,21 @@ pub extern "C" fn web_form_data_entry(cell: &InterfaceCell, index: usize) -> Ent
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_xhr_create(vm: &Vm, realm: Gc<Realm>) -> *mut c_void {
+pub extern "C" fn web_rust_xhr_create(realm: Gc<Realm>) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     cell_into_abi(XMLHttpRequest::create(vm, realm))
 }
 
 /// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_xhr_process_request_body_chunk_length(
-    vm: &Vm,
     xhr: &InterfaceCell,
     request: *mut c_void,
     request_body_length: u64,
     bytes_length: u64,
 ) {
+    let vm = xhr.vm();
     let xhr = xhr.object::<XMLHttpRequest>();
     if xhr.is_fetching(request) {
         xhr.process_request_body_chunk_length(vm, request_body_length, bytes_length);
@@ -134,11 +137,11 @@ pub extern "C" fn web_rust_xhr_process_request_body_chunk_length(
 /// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_xhr_process_request_end_of_body(
-    vm: &Vm,
     xhr: &InterfaceCell,
     request: *mut c_void,
     request_body_length: u64,
 ) {
+    let vm = xhr.vm();
     let xhr = xhr.object::<XMLHttpRequest>();
     if xhr.is_fetching(request) {
         xhr.process_request_end_of_body(vm, request_body_length);
@@ -148,11 +151,11 @@ pub extern "C" fn web_rust_xhr_process_request_end_of_body(
 /// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_xhr_process_response(
-    vm: &Vm,
     xhr: &InterfaceCell,
     request: *mut c_void,
     response: &LentCppCell<cpp_class::ResponseView>,
 ) {
+    let vm = xhr.vm();
     let (xhr, response) = (xhr.object::<XMLHttpRequest>(), CppResponseView::from_lent(response));
     if xhr.is_fetching(request) {
         XMLHttpRequest::process_response(xhr, vm, request, response);
@@ -162,12 +165,12 @@ pub extern "C" fn web_rust_xhr_process_response(
 /// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_xhr_process_body_chunk(
-    vm: &Vm,
     xhr: &InterfaceCell,
     request: *mut c_void,
     length: u64,
     bytes: ak::Span<'_, u8>,
 ) {
+    let vm = xhr.vm();
     let xhr = xhr.object::<XMLHttpRequest>();
     if xhr.is_fetching(request) {
         xhr.process_body_chunk(vm, length, bytes.as_slice());
@@ -176,7 +179,8 @@ pub extern "C" fn web_rust_xhr_process_body_chunk(
 
 /// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_xhr_process_end_of_body(vm: &Vm, xhr: &InterfaceCell, request: *mut c_void) {
+pub extern "C" fn web_rust_xhr_process_end_of_body(xhr: &InterfaceCell, request: *mut c_void) {
+    let vm = xhr.vm();
     let xhr = xhr.object::<XMLHttpRequest>();
     if xhr.is_fetching(request) {
         xhr.process_end_of_body(vm);
@@ -185,7 +189,8 @@ pub extern "C" fn web_rust_xhr_process_end_of_body(vm: &Vm, xhr: &InterfaceCell,
 
 /// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_xhr_process_body_error(vm: &Vm, xhr: &InterfaceCell, request: *mut c_void) {
+pub extern "C" fn web_rust_xhr_process_body_error(xhr: &InterfaceCell, request: *mut c_void) {
+    let vm = xhr.vm();
     let xhr = xhr.object::<XMLHttpRequest>();
     if xhr.is_fetching(request) {
         xhr.process_body_error(vm);
@@ -199,7 +204,6 @@ pub extern "C" fn web_rust_xhr_process_body_error(vm: &Vm, xhr: &InterfaceCell, 
 /// `sync_send` must be the live flags of the send() of the XMLHttpRequest.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_xhr_process_response_consume_body(
-    _vm: &Vm,
     xhr: &InterfaceCell,
     sync_send: *mut c_void,
     response: &LentCppCell<cpp_class::ResponseView>,
@@ -219,10 +223,10 @@ pub unsafe extern "C" fn web_rust_xhr_process_response_consume_body(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_xhr_fetch_stopped(
-    vm: &Vm,
     xhr: &InterfaceCell,
     fetch_controller: &LentCppCell<cpp_class::FetchController>,
 ) {
+    let vm = xhr.vm();
     let (xhr, fetch_controller) = (
         xhr.object::<XMLHttpRequest>(),
         CppFetchController::from_lent(fetch_controller),

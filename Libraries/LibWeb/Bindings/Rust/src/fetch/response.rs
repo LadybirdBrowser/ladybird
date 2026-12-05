@@ -392,7 +392,8 @@ impl Response {
 ///
 /// `response` must be a live response.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_fetch_response_create(vm: &Vm, response: *mut c_void, guard: u8) -> *mut c_void {
+pub unsafe extern "C" fn web_rust_fetch_response_create(response: *mut c_void, guard: u8) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live response.
     let response = unsafe { CppResponseView::from_raw(response) };
     cell_into_abi(Response::create(vm, response, Guard::from_abi(guard)))
