@@ -308,14 +308,24 @@ impl MessagesFromWebContent<'_> {
                 scroll_offsets: &scroll_offsets,
                 ..ReplayFrame::unscrolled(time_ns)
             };
+            let mut start = painter.start;
             let selection = match &inside_context {
                 Some((inside_context, clips_left_to_composite)) => {
-                    painter.set_matrix(&inside_context.canvas_matrix());
+                    start.matrix = inside_context.canvas_matrix();
+                    painter.set_matrix(&start.matrix);
                     inside_context.replay_selection(clips_left_to_composite)
                 }
                 None => ReplaySelection::default(),
             };
-            replay_display_list(&tree, &storage, properties.root_group_color, &frame, selection, painter);
+            replay_display_list(
+                &tree,
+                &storage,
+                properties.root_group_color,
+                &frame,
+                selection,
+                start,
+                painter,
+            );
         });
         Ok(success)
     }
