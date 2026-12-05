@@ -2699,7 +2699,8 @@ public:
     static void run_removing_steps(Node* node, Node::IsSubtreeRoot is_subtree_root, Node* parent, Node* parent_root, bool was_tracked_by_style_engine, bool is_parent_connected)
     {
         auto* element = as_if<Element>(*node);
-        if (element && was_tracked_by_style_engine)
+        // OPTIMIZATION: An element whose animations were never created has none to cancel.
+        if (element && was_tracked_by_style_engine && element->element_animations_if_created())
             element->cancel_css_animations_and_transitions();
         node->removed_from(is_subtree_root, parent, *parent_root);
         // NB: For the root of the removed subtree, isParentConnected is read after its removing steps.
