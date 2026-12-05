@@ -227,8 +227,8 @@ public:
 
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 
-    GC::Ptr<Element> placeholder_element() { return m_placeholder_element; }
-    GC::Ptr<Element const> placeholder_element() const { return m_placeholder_element; }
+    GC::Ptr<Element> placeholder_element() { return m_text_input_parts ? m_text_input_parts->placeholder_element : nullptr; }
+    GC::Ptr<Element const> placeholder_element() const { return m_text_input_parts ? m_text_input_parts->placeholder_element : nullptr; }
 
     virtual bool has_activation_behavior() const override;
     virtual void activation_behavior(DOM::Event const&) override;
@@ -255,7 +255,7 @@ public:
     // ^FormAssociatedTextControlElement
     virtual HTMLElement& text_control_to_html_element() override { return *this; }
     virtual void did_edit_text_node(Utf16FlyString const& input_type, Optional<Utf16String> const& data, Utf16View previous_value) override;
-    virtual GC::Ptr<DOM::Element> text_control_scroll_container() override { return m_inner_text_element; }
+    virtual GC::Ptr<DOM::Element> text_control_scroll_container() override { return m_text_input_parts ? m_text_input_parts->inner_text_element : nullptr; }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
     bool suffering_from_being_missing() const;
@@ -340,8 +340,18 @@ private:
     // NB: libweb_rust finds this as the first member of the element, see Rust/src/html/radio_button_group.rs.
     DOM::RustFFI::RadioButtonGroupMembership m_radio_button_group_membership {};
 
-    GC::Ptr<DOM::Element> m_placeholder_element;
-    GC::Ptr<DOM::Text> m_placeholder_text_node;
+    // OPTIMIZATION: The parts of the shadow tree of a text input live outside the element, which allocates them the
+    //               first time it makes that shadow tree and keeps them until it dies, so that every input is a smaller
+    //               cell.
+    struct TextInputParts {
+        AK_ALLOC_WITH_KMALLOC;
+
+        GC::Ptr<DOM::Element> inner_text_element;
+        GC::Ptr<DOM::Element> placeholder_element;
+        GC::Ptr<DOM::Text> placeholder_text_node;
+    };
+    TextInputParts& ensure_text_input_parts();
+    OwnPtr<TextInputParts> m_text_input_parts;
 
     void update_button_input_shadow_tree();
 
@@ -407,8 +417,6 @@ private:
     };
     TypeSpecificState& ensure_type_specific_state();
     OwnPtr<TypeSpecificState> m_type_specific_state;
-
-    GC::Ptr<DOM::Element> m_inner_text_element;
 
     void update_color_well_element();
 

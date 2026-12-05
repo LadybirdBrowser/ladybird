@@ -76,7 +76,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) <= 440);
+static_assert(sizeof(HTMLInputElement) <= 424);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -149,7 +149,11 @@ void HTMLInputElement::set_user_validity(bool flag)
 void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_inner_text_element);
+    if (auto const* text_input_parts = m_text_input_parts.ptr()) {
+        visitor.visit(text_input_parts->inner_text_element);
+        visitor.visit(text_input_parts->placeholder_element);
+        visitor.visit(text_input_parts->placeholder_text_node);
+    }
     FormAssociatedTextControlElement::visit_edges(visitor);
     if (auto const* state = m_type_specific_state.ptr()) {
         visitor.visit(state->date_time_fields_container);
@@ -170,10 +174,15 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
         visitor.visit(state->up_button_element);
         visitor.visit(state->down_button_element);
     }
-    visitor.visit(m_placeholder_element);
-    visitor.visit(m_placeholder_text_node);
     visitor.visit(m_radio_button_group_membership.legacy_pre_activation_behavior_checked_element_in_group);
     visitor.visit(m_radio_button_group_membership.scope);
+}
+
+HTMLInputElement::TextInputParts& HTMLInputElement::ensure_text_input_parts()
+{
+    if (!m_text_input_parts)
+        m_text_input_parts = make<TextInputParts>();
+    return *m_text_input_parts;
 }
 
 HTMLInputElement::TypeSpecificState& HTMLInputElement::ensure_type_specific_state()
@@ -958,12 +967,13 @@ void HTMLInputElement::update_text_input_decorations()
             state->search_clear_button->set_inline_style(nullptr);
     }
 
-    if (!m_placeholder_element)
+    auto* text_input_parts = m_text_input_parts.ptr();
+    if (!text_input_parts || !text_input_parts->placeholder_element)
         return;
     if (this->placeholder_value().has_value())
-        set_own_inline_style(*m_placeholder_element, placeholder_style_when_visible());
+        set_own_inline_style(*text_input_parts->placeholder_element, placeholder_style_when_visible());
     else
-        set_own_inline_style(*m_placeholder_element, hidden_text_input_decoration_style());
+        set_own_inline_style(*text_input_parts->placeholder_element, hidden_text_input_decoration_style());
 }
 
 Utf16String HTMLInputElement::button_label() const
@@ -1191,6 +1201,7 @@ void HTMLInputElement::create_text_input_shadow_tree()
     auto shadow_root = DOM::ShadowRoot::create(document(), *this, Web::DOM::ShadowRootMode::Closed);
     shadow_root->set_user_agent_internal(true);
     set_shadow_root(shadow_root);
+    auto& text_input_parts = ensure_text_input_parts();
 
     auto element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
     {
@@ -1236,7 +1247,7 @@ void HTMLInputElement::create_text_input_shadow_tree()
     }
     if (has_date_picker()) {
         // NB: Date and time inputs are edited one field at a time, so they have no editable text.
-        m_inner_text_element = nullptr;
+        text_input_parts.inner_text_element = nullptr;
         m_text_node = nullptr;
         auto& state = ensure_type_specific_state();
         state.date_time_fields_container = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
@@ -1247,7 +1258,7 @@ void HTMLInputElement::create_text_input_shadow_tree()
 
     // https://drafts.csswg.org/css-ui-4/#input-rules
     if (!has_date_picker()) {
-        m_inner_text_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
+        text_input_parts.inner_text_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
         {
             static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
             if (!style) {
@@ -1261,23 +1272,23 @@ void HTMLInputElement::create_text_input_shadow_tree()
                 white-space: pre;
             )~~~"sv);
             }
-            set_own_inline_style(*m_inner_text_element, *style);
+            set_own_inline_style(*text_input_parts.inner_text_element, *style);
         }
-        MUST(text_container->append_child(*m_inner_text_element));
+        MUST(text_container->append_child(*text_input_parts.inner_text_element));
 
         m_text_node = DOM::Text::create(document(), m_text_control_core.value);
         if (type_state() == TypeAttributeState::Password)
             m_text_node->set_is_password_input({}, true);
         handle_maxlength_attribute();
-        MUST(m_inner_text_element->append_child(*m_text_node));
+        MUST(text_input_parts.inner_text_element->append_child(*m_text_node));
     }
 
-    m_placeholder_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    MUST(text_container->append_child(*m_placeholder_element));
-    m_placeholder_element->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::Placeholder);
+    text_input_parts.placeholder_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
+    MUST(text_container->append_child(*text_input_parts.placeholder_element));
+    text_input_parts.placeholder_element->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::Placeholder);
 
-    m_placeholder_text_node = DOM::Text::create(document(), placeholder());
-    MUST(m_placeholder_element->append_child(*m_placeholder_text_node));
+    text_input_parts.placeholder_text_node = DOM::Text::create(document(), placeholder());
+    MUST(text_input_parts.placeholder_element->append_child(*text_input_parts.placeholder_text_node));
 
     if (type_state() == TypeAttributeState::Search) {
         auto& state = ensure_type_specific_state();
@@ -1772,8 +1783,8 @@ void HTMLInputElement::did_receive_focus()
         return;
     m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
-    if (m_placeholder_text_node)
-        m_placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    if (auto* text_input_parts = m_text_input_parts.ptr(); text_input_parts && text_input_parts->placeholder_text_node)
+        text_input_parts->placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
     if (has_selectable_text()) {
         if (document().last_focus_trigger() == FocusTrigger::Key)
@@ -1795,8 +1806,8 @@ void HTMLInputElement::did_lose_focus()
     if (m_text_node)
         m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
-    if (m_placeholder_text_node)
-        m_placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    if (auto* text_input_parts = m_text_input_parts.ptr(); text_input_parts && text_input_parts->placeholder_text_node)
+        text_input_parts->placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
     // NB: Removal discards pending changes, as does switching to a type to which change does not apply.
     if (!is_connected() || !change_event_applies()) {
@@ -1868,8 +1879,8 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
             }
         }
     } else if (name == HTML::AttributeNames::placeholder) {
-        if (m_placeholder_text_node) {
-            m_placeholder_text_node->set_data(placeholder());
+        if (auto* text_input_parts = m_text_input_parts.ptr(); text_input_parts && text_input_parts->placeholder_text_node) {
+            text_input_parts->placeholder_text_node->set_data(placeholder());
             update_text_input_decorations();
         }
     } else if (name == HTML::AttributeNames::src) {
