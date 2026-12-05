@@ -1,0 +1,25 @@
+history: [object History], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+navigation: [object Navigation], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+locationbar: [object BarProp], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+menubar: [object BarProp], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+personalbar: [object BarProp], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+scrollbars: [object BarProp], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+statusbar: [object BarProp], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+toolbar: [object BarProp], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+navigator: [object Navigator], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+cookieStore: [object CookieStore], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+screen: [object Screen], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+visualViewport: [object VisualViewport], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+external: [object External], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+speechSynthesis: [object SpeechSynthesis], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+localStorage: [object Storage], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+sessionStorage: [object Storage], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+crypto: [object Crypto], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+performance: [object Performance], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+indexedDB: [object IDBFactory], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+caches: [object CacheStorage], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+trustedTypes: [object TrustedTypePolicyFactory], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+document: [object HTMLDocument], same object again true, is the frame's true, of the frame's realm true, not this realm's true
+frameElement: null, frame's frameElement is the iframe true
+event of a window that is not handling one: undefined
+event during dispatch is the event: true
