@@ -137,17 +137,4 @@ private:
     JSModuleRequest* m_module_request { nullptr };
 };
 
-// A copy of a module request of the runtime, with its attributes sorted by key.
-inline ModuleRequest module_request_from_abi(JSModuleRequest const& module_request)
-{
-    auto attribute_count = js_module_request_attribute_count(&module_request);
-    Vector<ImportAttribute> attributes;
-    attributes.ensure_capacity(attribute_count);
-    for (size_t index = 0; index < attribute_count; ++index) {
-        auto attribute = js_module_request_attribute(&module_request, index);
-        attributes.unchecked_append({ Utf16String::from_utf16(utf16_view_from_abi(attribute.key)), Utf16String::from_utf16(utf16_view_from_abi(attribute.value)) });
-    }
-    return ModuleRequest { Utf16FlyString::from_utf16(utf16_view_from_abi(js_module_request_specifier(&module_request))), move(attributes) };
-}
-
 }

@@ -75,14 +75,7 @@ public:
     ThrowCompletionOr<void> link(VM& vm);
     ThrowCompletionOr<GC::Ref<PromiseCapability>> evaluate(VM& vm);
 
-    // The runtime resolves an export with a resolve set of its own, so a host passes none.
-    ResolvedBinding resolve_export(VM& vm, Utf16FlyString const& export_name);
-
     PromiseCapability& load_requested_modules(GC::Ptr<GC::Cell> host_defined);
-
-protected:
-    // Only for host modules, whose initialize_environment hook creates their environment.
-    void set_environment(GC::Ref<ModuleEnvironment> environment);
 };
 
 }

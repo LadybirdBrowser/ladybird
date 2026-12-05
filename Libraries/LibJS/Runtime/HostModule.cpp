@@ -59,13 +59,4 @@ JSHostClass const* host_class_of(Module const& module)
     return js_host_module_host_class(module_to_abi(module));
 }
 
-bool is_host_instance_of(Module const& module, JSHostClass const& host_class)
-{
-    for (auto const* candidate = host_class_of(module); candidate; candidate = candidate->parent) {
-        if (candidate == &host_class)
-            return true;
-    }
-    return false;
-}
-
 }

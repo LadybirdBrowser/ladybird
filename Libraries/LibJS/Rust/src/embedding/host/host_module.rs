@@ -25,7 +25,6 @@ use libgc_api::Trace;
 use crate::embedding::abi_types::{
     JSRealm, JSUtf16View, cell_from_abi, cell_into_abi, completion_from_abi, optional_cell_from_abi, vm_from_abi,
 };
-use crate::embedding::environment::JSEnvironment;
 use crate::embedding::hooks::{JSModuleRequest, module_request_from_abi};
 use crate::embedding::host::class_table::host_class_from_abi;
 use crate::embedding::host::registry::runtime_class_and_allocator_of_host_class;
@@ -44,7 +43,6 @@ use crate::layout::realm::Realm;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::cyclic_module::{CYCLIC_MODULE_METHODS, CyclicModule};
 use crate::runtime::module::{Module, ModuleMethods, ResolvedBinding, ResolvedBindingType};
-use crate::runtime::module_environment::ModuleEnvironment;
 use crate::runtime::module_request::ModuleRequest;
 use crate::runtime::promise_capability::PromiseCapability;
 
@@ -267,15 +265,6 @@ pub fn host_class_of(module: &Module) -> Option<&'static JSHostClass> {
     module.downcast_ref::<HostModule>().map(HostModule::host_class)
 }
 
-/// # Safety
-///
-/// `module` must be a live host module.
-unsafe fn host_module_from_abi<'a>(module: *mut JSModule) -> &'a HostModule {
-    // SAFETY: The caller passes a live module, which stays alive while the embedder holds it.
-    let module = unsafe { &*cell_from_abi::<JSModule>(module).as_ptr() };
-    as_host_module(module)
-}
-
 /// HostModule::create(): a host module of `host_class`, a JS_HOST_CLASS_MODULE class with all four hooks, in `realm`,
 /// named `filename`, which module loading resolves its imports against. It copies the `requested_module_count`
 /// module requests of `requested_modules`, its [[RequestedModules]]. `host_defined` is its [[HostDefined]] and
@@ -342,21 +331,4 @@ pub unsafe extern "C" fn js_host_module_host_data(module: *mut JSModule) -> *mut
     module
         .downcast_ref::<HostModule>()
         .map_or(core::ptr::null_mut(), |module| module.host_data().as_ptr())
-}
-
-/// Sets the host module's [[Environment]] to `environment`, a module environment, as its initialize_environment hook
-/// does. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_host_module_set_environment(module: *mut JSModule, environment: *mut JSEnvironment) {
-    // SAFETY: See the module documentation.
-    let (module, environment) = unsafe {
-        (
-            host_module_from_abi(module),
-            cell_from_abi::<JSEnvironment>(environment),
-        )
-    };
-    let environment = environment
-        .downcast::<ModuleEnvironment>()
-        .expect("the environment of a module is a module environment");
-    module.set_environment(environment);
 }
