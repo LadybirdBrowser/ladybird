@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+asyncTest(async done => {
+    target.style.cssText = "width: 10px; transition: opacity 100s";
+    getComputedStyle(target).width;
+    target.style.opacity = "0.5";
+    const fade = target.getAnimations().find(animation => animation.transitionProperty === "opacity");
+    await fade.ready;
+    fade.effect.setKeyframes({ display: ["block", "block"] });
+    target.style.display = "none";
+    target.style.transition = "width 100s";
+    target.style.width = "20px";
+    const width = target.getAnimations().some(animation => animation.transitionProperty === "width");
+    println(`${getComputedStyle(target).display}, width transition: ${width}`);
+    done();
+});
+</script>

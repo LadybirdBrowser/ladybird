@@ -1,0 +1,2 @@
+hiding: block, transitions: display
+hidden: none, transitions: none

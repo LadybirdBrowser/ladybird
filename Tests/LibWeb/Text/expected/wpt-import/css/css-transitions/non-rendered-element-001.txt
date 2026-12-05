@@ -2,9 +2,8 @@ Harness status: OK
 
 Found 4 tests
 
-3 Pass
-1 Fail
+4 Pass
 Pass	Transitions do not run on an element not being rendered
 Pass	Transitions do not run for an element newly rendered
-Fail	Transitions do not run for an element newly made not rendered
+Pass	Transitions do not run for an element newly made not rendered
 Pass	Transitions are canceled when an element is no longer rendered

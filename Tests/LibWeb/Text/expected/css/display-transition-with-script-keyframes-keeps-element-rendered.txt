@@ -1,0 +1,4 @@
+seeked before: block
+seeked after: block, opacity transition: true
+finished before: block
+finished after: block, opacity transition: true

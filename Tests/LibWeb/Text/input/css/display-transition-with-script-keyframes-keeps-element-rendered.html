@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="seeked"></div>
+<div id="finished"></div>
+<script>
+asyncTest(async done => {
+    for (const target of [seeked, finished]) {
+        target.style.transition = "display 100s steps(2, start) allow-discrete, opacity 100s linear";
+        getComputedStyle(target).display;
+        target.style.display = "none";
+        const exit = target.getAnimations().find(animation => animation.transitionProperty === "display");
+        await exit.ready;
+        exit.effect.setKeyframes({ display: ["block", "block"] });
+        if (target === seeked) {
+            exit.currentTime = 75000;
+        } else {
+            exit.effect.updateTiming({ fill: "forwards" });
+            exit.finish();
+        }
+        println(`${target.id} before: ${getComputedStyle(target).display}`);
+        target.style.opacity = "0.5";
+        const opacity = target.getAnimations().some(animation => animation.transitionProperty === "opacity");
+        println(`${target.id} after: ${getComputedStyle(target).display}, opacity transition: ${opacity}`);
+    }
+    done();
+});
+</script>
