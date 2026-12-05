@@ -1,0 +1,34 @@
+Harness status: OK
+
+Found 29 tests
+
+29 Pass
+Pass	Prepare a service worker.
+Pass	Prepare a normal iframe.
+Pass	Prepare an iframe sandboxed by <iframe sandbox="allow-scripts">.
+Pass	Prepare an iframe sandboxed by <iframe sandbox="allow-scripts allow-same-origin">.
+Pass	Prepare an iframe sandboxed by CSP HTTP header with allow-scripts.
+Pass	Prepare an iframe sandboxed by CSP HTTP header with allow-scripts and allow-same-origin.
+Pass	Fetch request from a normal iframe
+Pass	Fetch request from a worker in a normal iframe
+Pass	Request for an iframe in the normal iframe
+Pass	Request for an sandboxed iframe with allow-scripts flag in the normal iframe
+Pass	Request for an sandboxed iframe with allow-scripts and allow-same-origin flag in the normal iframe
+Pass	Fetch request from iframe sandboxed by an attribute with allow-scripts flag
+Pass	Fetch request from a worker in iframe sandboxed by an attribute with allow-scripts flag
+Pass	Request for an iframe in the iframe sandboxed by an attribute with allow-scripts flag
+Pass	Request for an sandboxed iframe with allow-scripts flag in the iframe sandboxed by an attribute with allow-scripts flag
+Pass	Request for an sandboxed iframe with allow-scripts and allow-same-origin flag in the iframe sandboxed by an attribute with allow-scripts flag
+Pass	Fetch request from iframe sandboxed by an attribute with allow-scripts and allow-same-origin flag
+Pass	Fetch request from a worker in iframe sandboxed by an attribute with allow-scripts and allow-same-origin flag
+Pass	Request for an iframe in the iframe sandboxed by an attribute with allow-scripts and allow-same-origin flag
+Pass	Request for an sandboxed iframe with allow-scripts flag in the iframe sandboxed by attribute with allow-scripts and allow-same-origin flag
+Pass	Request for an sandboxed iframe with allow-scripts and allow-same-origin flag in the iframe sandboxed by attribute with allow-scripts and allow-same-origin flag
+Pass	Fetch request from iframe sandboxed by CSP HTTP header with allow-scripts flag
+Pass	Request for an iframe in the iframe sandboxed by CSP HTTP header with allow-scripts flag
+Pass	Request for an sandboxed iframe with allow-scripts flag in the iframe sandboxed by CSP HTTP header with allow-scripts flag
+Pass	Request for an sandboxed iframe with allow-scripts and allow-same-origin flag in the iframe sandboxed by CSP HTTP header with allow-scripts flag
+Pass	Fetch request from iframe sandboxed by CSP HTTP header with allow-scripts and allow-same-origin flag
+Pass	Request for an iframe in the iframe sandboxed by CSP HTTP header with allow-scripts and allow-same-origin flag
+Pass	Request for an sandboxed iframe with allow-scripts flag in the iframe sandboxed by CSP HTTP header with allow-scripts and allow-same-origin flag
+Pass	Request for an sandboxed iframe with allow-scripts and allow-same-origin flag in the iframe sandboxed by CSP HTTP header with allow-scripts and allow-same-origin flag

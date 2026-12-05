@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	Same-origin blob URL iframe should inherit service worker controller.
+Pass	Same-origin blob URL iframe should intercept fetch().
+Pass	Same-origin blob URL worker should inherit service worker controller.
+Pass	Same-origin blob URL worker should intercept fetch().
+Pass	Same-origin blob URL sharedworker should inherit service worker controller.
+Pass	Same-origin blob URL sharedworker should intercept fetch().
+Pass	Data URL iframe should not intercept fetch().
+Pass	Data URL worker should not inherit service worker controller.
+Pass	Data URL worker should not intercept fetch().

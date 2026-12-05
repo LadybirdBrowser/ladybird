@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Test Clients.matchAll() with a blob URL worker client.
+Pass	Test Clients.matchAll() with an uncontrolled blob URL worker client.

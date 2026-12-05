@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	nested sandboxed srcdoc frame should not inherit controller
+Pass	nested same origin sandboxed srcdoc frame should inherit controller
+Pass	should be able to serve resource from controller for srcdoc frame
+Pass	getRegistration should work in srcdoc iframe
+Pass	controller.postMessage should work in srcdoc iframe

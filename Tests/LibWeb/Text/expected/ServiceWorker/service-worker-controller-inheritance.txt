@@ -1,0 +1,3 @@
+The frame is controlled: true
+An about:blank frame in it is controlled: true
+unregister(): true
