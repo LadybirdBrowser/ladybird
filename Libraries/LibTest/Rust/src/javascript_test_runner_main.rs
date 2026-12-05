@@ -113,11 +113,13 @@ const POSITIONAL_ARGUMENTS: &[PositionalArgument] = &[
     PositionalArgument {
         name: "path",
         help_string: "Tests root directory",
+        required: false,
         variadic: false,
     },
     PositionalArgument {
         name: "common-path",
         help_string: "Path to tests-common.js",
+        required: false,
         variadic: false,
     },
 ];

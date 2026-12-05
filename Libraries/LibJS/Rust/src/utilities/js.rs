@@ -186,6 +186,7 @@ const ARGS_PARSER: ArgsParser<'static, OptionTarget> = ArgsParser {
     positional_arguments: &[PositionalArgument {
         name: "scripts",
         help_string: "Path to script files",
+        required: false,
         variadic: true,
     }],
 };
