@@ -1237,10 +1237,17 @@ static ErrorOr<void, WebDriver::Error> dispatch_pointer_down_action(ActionObject
     event.type = Web::MouseEvent::Type::MouseDown;
     event.position = position;
     event.screen_position = position;
+    static constexpr auto double_click_interval = AK::Duration::from_milliseconds(500);
+    auto continues_click_sequence = source.last_release_click_count > 0 && source.last_released_button == button
+        && source.last_release_position == source.position && MonotonicTime::now_coarse() - source.last_release_time <= double_click_interval;
+    auto click_count = continues_click_sequence ? source.last_release_click_count + 1 : 1;
+    if (auto button_code = UIEvents::mouse_button_to_button_code(button); button_code >= 0)
+        source.pressed_click_counts[button_code] = click_count;
+
     event.button = button;
     event.buttons = buttons;
     event.modifiers = global_key_state.modifiers();
-    event.click_count = 1;
+    event.click_count = click_count;
     event.pointer_data = pointer_input_data(action_object, source, true);
     dispatch_mouse_event(move(event));
 
@@ -1276,6 +1283,9 @@ static ErrorOr<void, WebDriver::Error> dispatch_pointer_up_action(ActionObject::
     //    and metaKey equal to the corresponding items in global key state. Type specific properties for the pointer
     //    that are not exposed through the webdriver API must be set to the default value specified for hardware that
     //    doesn't support that property.
+    auto button_code = UIEvents::mouse_button_to_button_code(button);
+    auto click_count = button_code >= 0 ? source.pressed_click_counts[button_code] : 0;
+
     Web::MouseEvent event;
     event.type = Web::MouseEvent::Type::MouseUp;
     event.position = position;
@@ -1283,8 +1293,14 @@ static ErrorOr<void, WebDriver::Error> dispatch_pointer_up_action(ActionObject::
     event.button = button;
     event.buttons = buttons;
     event.modifiers = global_key_state.modifiers();
+    event.click_count = click_count;
     event.pointer_data = pointer_input_data(action_object, source, buttons != UIEvents::MouseButton::None);
     dispatch_mouse_event(move(event));
+
+    source.last_release_click_count = click_count;
+    source.last_released_button = button;
+    source.last_release_position = source.position;
+    source.last_release_time = MonotonicTime::now_coarse();
 
     // 8. Return success with data null.
     return {};
