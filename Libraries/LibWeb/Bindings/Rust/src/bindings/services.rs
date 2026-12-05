@@ -110,12 +110,9 @@ unsafe extern "C" {
         exception: *mut libweb_rust::dom::bindings::HookException,
     ) -> libjs_rust::api::RawNativeFunctionResult;
 
-    /// The object that scripts of the realm see for the WindowProxy whose exotic object this is: that of the
-    /// WindowProxy of its browsing context for the wrapper world of the realm, or the object itself if it has none.
-    pub(crate) fn web_bindings_window_proxy_object_in_realm(object: *mut c_void, realm: *mut c_void) -> *mut c_void;
-
-    /// The object that scripts of the realm see for the WindowProxy, a pointer to a HTML::WindowProxy, as
-    /// web_bindings_window_proxy_object_in_realm() finds it, or null if the WindowProxy is null.
+    /// The object that scripts of the realm see for the WindowProxy, a pointer to a HTML::WindowProxy, or null if the
+    /// WindowProxy is null: that of the WindowProxy of its browsing context for the wrapper world of the realm, or
+    /// its own object if it has none.
     pub(crate) fn web_bindings_window_proxy_in_realm(window_proxy: *mut c_void, realm: *mut c_void) -> *mut c_void;
 
     /// Runs the extract an origin operation of the object, https://html.spec.whatwg.org/multipage/browsers.html#extract-an-origin,

@@ -30,7 +30,7 @@ mod members {
     use libweb_rust::dom::bindings::{self as dom_bindings, EventBoolean};
 
     use super::UIEventInit;
-    use crate::bindings::conversions::CppInterface;
+    use crate::bindings::conversions::{CppInterface, window_proxy_cell};
     use crate::bindings::dom_event::DomEvent;
     use crate::bindings::interface::ConstructedCppCell;
     use crate::bindings::{CallContext, WebIdlResult};
@@ -116,7 +116,7 @@ mod members {
                 type_arg.raw_identity(),
                 bubbles_arg,
                 cancelable_arg,
-                view_arg.map_or(core::ptr::null_mut(), |view| view.wrapper().as_ptr().cast()),
+                view_arg.map_or(core::ptr::null_mut(), window_proxy_cell),
                 detail_arg,
             );
         }
@@ -142,9 +142,7 @@ mod members {
                 event_init_dict.parent.bubbles,
                 event_init_dict.parent.cancelable,
                 event_init_dict.parent.composed,
-                event_init_dict
-                    .view
-                    .map_or(core::ptr::null_mut(), |view| view.wrapper().as_ptr().cast()),
+                event_init_dict.view.map_or(core::ptr::null_mut(), window_proxy_cell),
                 event_init_dict.detail,
             )
         };
