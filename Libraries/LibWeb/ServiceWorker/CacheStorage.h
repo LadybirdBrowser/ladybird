@@ -11,6 +11,7 @@
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/CacheStorage.h>
 #include <LibWeb/Bindings/RustInterface.h>
+#include <LibWebCommon/ServiceWorker/CacheStorageTypes.h>
 
 namespace Web::ServiceWorker {
 
@@ -22,5 +23,10 @@ class CacheStorage final : public Bindings::RustInterfaceCell {
 public:
     [[nodiscard]] static GC::Ref<CacheStorage> create();
 };
+
+WEB_API void cache_storage_operation_finished(u64 request_id, CacheStorageResult);
+
+// For an agent that goes away, whose pending operations would keep roots beyond the end of its heap.
+WEB_API void forget_pending_cache_storage_operations_of_this_agent();
 
 }

@@ -4555,6 +4555,28 @@ void WebContentPage::did_post_message_to_service_worker(Web::ServiceWorker::Serv
     client().session().service_worker_registry->post_message_to_service_worker(client_environment, move(source), service_worker_id, move(message));
 }
 
+void WebContentPage::did_request_cache_storage_operation(Web::HTML::EnvironmentId environment_id, u64 request_id, Web::ServiceWorker::CacheStorageRequest request)
+{
+    auto settings = hosted_environment(environment_id);
+    if (!settings.has_value()) {
+        // The environment's process waits for a result, as when a document in a frame that was removed asks.
+        client().async_cache_storage_operation_finished(request_id, Web::ServiceWorker::CacheStorageError::InvalidStateError);
+        return;
+    }
+    ServiceWorkerClientEnvironment client_environment {
+        .connection = ServiceWorkerClientConnection { client() },
+        .settings = *settings,
+        .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(environment_id).value_or(true),
+    };
+    client().session().service_worker_registry->cache_storage_operation(client_environment, request_id, request);
+}
+
+void WebContentPage::did_release_cache_objects(Web::HTML::EnvironmentId environment_id, Vector<u64> cache_ids)
+{
+    if (hosted_environment(environment_id).has_value())
+        client().session().service_worker_registry->cache_objects_were_released(environment_id, cache_ids);
+}
+
 void WebContentPage::did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 request_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
 {
     auto settings = hosted_environment(environment_id);

@@ -179,6 +179,15 @@ pub(crate) enum ServiceWorkerRequestKind {
     ClientsMatchAll,
     ClientsClaim,
     ClientNavigate,
+    CacheMatchAll,
+    CacheKeys,
+    CachePut,
+    CacheDelete,
+    CacheStorageHas,
+    CacheStorageOpen,
+    CacheStorageDelete,
+    CacheStorageKeys,
+    CacheStorageMatch,
 }
 
 // SAFETY: A kind of request holds no cells.
@@ -190,6 +199,12 @@ unsafe impl Trace for ServiceWorkerRequestKind {
 pub(crate) struct PendingRequest {
     pub(crate) promise: WebIdlPromise,
     kind: ServiceWorkerRequestKind,
+}
+
+impl PendingRequest {
+    pub(crate) fn kind(&self) -> ServiceWorkerRequestKind {
+        self.kind
+    }
 }
 
 static PENDING_REQUEST_CLASS: EmbedderClass<PendingRequest> = EmbedderClass::new("ServiceWorkerPendingRequest");
@@ -252,6 +267,22 @@ pub(crate) fn take_pending_request(
         let index = requests
             .iter()
             .position(|(id, request)| *id == request_id && request.get().is_some_and(|request| request.kind == kind))?;
+        requests.remove(index).1.get()
+    })?;
+    let root = CellRoot::new(request);
+    release_request(vm, request);
+    Some((request, root))
+}
+
+pub(crate) fn take_pending_request_of_kinds(
+    vm: &Vm,
+    request_id: u64,
+    kinds: &[ServiceWorkerRequestKind],
+) -> Option<(PendingRequestRef, PendingRequestRoot)> {
+    let request = PENDING_REQUESTS.with_borrow_mut(|requests| {
+        let index = requests.iter().position(|(id, request)| {
+            *id == request_id && request.get().is_some_and(|request| kinds.contains(&request.kind))
+        })?;
         requests.remove(index).1.get()
     })?;
     let root = CellRoot::new(request);

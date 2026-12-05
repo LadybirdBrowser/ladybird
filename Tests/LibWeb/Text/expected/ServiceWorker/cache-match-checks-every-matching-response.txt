@@ -1,0 +1,4 @@
+Cache.match() of the first entry alone: a response
+Cache.matchAll() of both entries: rejected with TypeError
+Cache.match() of both entries: rejected with TypeError
+CacheStorage.match() of both entries: rejected with TypeError

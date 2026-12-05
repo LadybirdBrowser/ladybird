@@ -275,6 +275,17 @@ void PageHost::page_did_post_message_to_service_worker_client(String client_id, 
     m_client.async_did_post_message_to_service_worker_client(client_id, move(message));
 }
 
+void PageHost::page_did_release_cache_objects(Web::HTML::EnvironmentId const& environment_id, Vector<u64> const& cache_ids)
+{
+    m_client.async_did_release_cache_objects(environment_id, cache_ids);
+}
+
+Web::HubWillReply PageHost::page_did_request_cache_storage_operation(Web::HTML::EnvironmentId const& environment_id, u64 request_id, Web::ServiceWorker::CacheStorageRequest const& request)
+{
+    m_client.async_did_request_cache_storage_operation(environment_id, request_id, request);
+    return Web::HubWillReply::Yes;
+}
+
 void PageHost::page_did_request_navigation_preload(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id, Web::ServiceWorker::ServiceWorkerRegistrationId registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
 {
     m_client.async_did_request_navigation_preload(environment_id, request_id, registration_id, operation, header_value);

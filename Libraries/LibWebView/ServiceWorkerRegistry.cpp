@@ -163,6 +163,7 @@ void ServiceWorkerRegistry::environment_was_discarded(Web::HTML::EnvironmentId c
         registry->m_ready_requests.remove_all_matching([&](ReadyRequest const& ready_request) {
             return ready_request.environment_id == environment_id;
         });
+        registry->m_cache_storage.client_was_discarded(environment_id);
 
         Vector<u64> clients_requests_to_check;
         registry->m_clients_queries.remove_all_matching([&](auto& query) {
@@ -2572,6 +2573,32 @@ void ServiceWorkerRegistry::connect_fetch_channel(ServiceWorkerClientConnection 
     reply(false, move(channel.value().second));
 }
 
+void ServiceWorkerRegistry::cache_objects_were_released(Web::HTML::EnvironmentId const& client, ReadonlySpan<Web::ServiceWorker::CacheId> caches)
+{
+    m_cache_storage.client_released_cache_objects(client, caches);
+}
+
+// https://w3c.github.io/ServiceWorker/#cachestorage-interface
+void ServiceWorkerRegistry::cache_storage_operation(ServiceWorkerClientEnvironment const& client, u64 request_id, Web::ServiceWorker::CacheStorageRequest const& request)
+{
+    auto reply = [&](Web::ServiceWorker::CacheStorageResult const& result) {
+        client.connection.visit_open_connection([&](auto& connection) { connection.async_cache_storage_operation_finished(request_id, result); });
+    };
+
+    // https://w3c.github.io/ServiceWorker/#relevant-name-to-cache-map
+    // The relevant name to cache map for a CacheStorage object is the name to cache map associated with the result of
+    // running obtain a local storage bottle map with the object's relevant settings object and "caches".
+    // AD-HOC: The caches are keyed by the partition of the client, as its registrations are.
+    // NB: The client's process runs the other steps of the method, and settles its promise with the result.
+    // AD-HOC: A client for which obtaining a storage key fails is denied access with a "SecurityError" DOMException.
+    auto partition = partition_of(client.settings, client.has_cross_site_ancestor);
+    if (!partition.has_value()) {
+        reply(Web::ServiceWorker::CacheStorageError::SecurityError);
+        return;
+    }
+    reply(m_cache_storage.perform(*partition, client.settings.id(), request));
+}
+
 bool ServiceWorkerRegistry::is_active_service_worker_of_hosted_client(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, ServiceWorkerId worker_id) const
 {
     auto client = m_controlled_clients.find_if([&](ControlledClient const& client) { return client.id == client_id; });
@@ -3652,6 +3679,7 @@ void ServiceWorkerRegistry::clear_registrations_for_testing(URL::Origin const& t
     }
 
     clear_registrations_matching([&](Registration const& registration) { return is_of_test(registration.key.partition); });
+    m_cache_storage.remove_caches_of_partitions_matching([&](Partition const& partition) { return is_of_test(partition); });
 }
 
 void ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Registration const&)> const& matches)
@@ -3686,6 +3714,7 @@ void ServiceWorkerRegistry::clear_site_data_since(UnixDateTime since)
     // A registration that changed is written, with the time of the change, once what changed it is done.
     store_changed_registrations();
     clear_registrations_matching([&](Registration const& registration) { return registration.last_write >= since; });
+    m_cache_storage.remove_caches_written_since(since);
 }
 
 void ServiceWorkerRegistry::schedule_storing(Registration& registration)

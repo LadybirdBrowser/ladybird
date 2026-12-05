@@ -1,0 +1,117 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+// NB: The IPC compiler cannot check that each struct here lists every field of its C++ type. A field left out
+//     here does not cross IPC.
+
+#include <LibWebCommon/ServiceWorker/CacheStorageTypes.h>
+
+[ExistingCpp]
+enum Web::ServiceWorker::CacheBatchOperationType : u8 {
+    Delete,
+    Put,
+}
+
+[ExistingCpp]
+enum Web::ServiceWorker::CacheStorageNameOperation : u8 {
+    Has,
+    Open,
+    Delete,
+    Keys,
+}
+
+[ExistingCpp]
+enum Web::ServiceWorker::CacheQueryKind : u8 {
+    MatchAll,
+    Keys,
+    FirstMatch,
+}
+
+[ExistingCpp]
+enum Web::ServiceWorker::CacheStorageError : u8 {
+    TypeError,
+    InvalidStateError,
+    SecurityError,
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CachedRequest {
+    ByteString method;
+    Vector<URL::URL> url_list;
+    Vector<HTTP::Header> header_list;
+    ByteBuffer description;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CachedResponse {
+    Vector<HTTP::Header> filtered_header_list;
+    ByteBuffer description;
+    Optional<ByteBuffer> body;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CacheQueryParameters {
+    bool ignore_search;
+    bool ignore_method;
+    bool ignore_vary;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CachedRequestResponse {
+    Web::ServiceWorker::CachedRequest request;
+    Web::ServiceWorker::CachedResponse response;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CacheBatchOperationDescriptor {
+    Web::ServiceWorker::CacheBatchOperationType type;
+    Web::ServiceWorker::CachedRequest request;
+    Optional<Web::ServiceWorker::CachedResponse> response;
+    Web::ServiceWorker::CacheQueryParameters options;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CacheStorageNameRequest {
+    Web::ServiceWorker::CacheStorageNameOperation operation;
+    Utf16String cache_name;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CacheStorageMatchRequest {
+    Web::ServiceWorker::CachedRequest request;
+    Web::ServiceWorker::CacheQueryParameters options;
+    Optional<Utf16String> cache_name;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CacheQueryRequest {
+    u64 cache;
+    Web::ServiceWorker::CacheQueryKind kind;
+    Optional<Web::ServiceWorker::CachedRequest> request;
+    Web::ServiceWorker::CacheQueryParameters options;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CacheBatchRequest {
+    u64 cache;
+    Vector<Web::ServiceWorker::CacheBatchOperationDescriptor> operations;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CacheStorageRequest {
+    Variant<Web::ServiceWorker::CacheStorageNameRequest, Web::ServiceWorker::CacheStorageMatchRequest, Web::ServiceWorker::CacheQueryRequest, Web::ServiceWorker::CacheBatchRequest> operation;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CacheStorageItems {
+    Vector<Web::ServiceWorker::CachedRequestResponse> items;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CacheStorageNames {
+    Vector<Utf16String> names;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::CacheStorageOpenedCache {
+    u64 cache;
+}

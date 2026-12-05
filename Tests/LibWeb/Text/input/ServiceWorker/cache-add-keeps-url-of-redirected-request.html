@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const target = await server.createEcho("GET", "/cache-redirect/target.txt", {
+            status: 200,
+            headers: { "Content-Type": "text/plain" },
+            body: "The target of the redirect",
+        });
+        const redirecting = await server.createEcho("GET", "/cache-redirect/redirecting.txt", {
+            status: 302,
+            headers: { Location: target },
+        });
+
+        const cache = await caches.open("cache-add-keeps-url-of-redirected-request");
+        await cache.add(redirecting);
+        const keys = await cache.keys();
+        println(`keys() has the URL that was added: ${keys.length === 1 && keys[0].url === redirecting}`);
+        const response = await cache.match(keys[0]);
+        println(`match() with the key: ${response ? await response.text() : response}`);
+        println(`The response was redirected: ${response?.redirected}`);
+        println(`delete() with the key: ${await cache.delete(keys[0])}`);
+
+        await caches.delete("cache-add-keeps-url-of-redirected-request");
+    });
+</script>

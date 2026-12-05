@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const scope = uniqueID();
+        const resource = new URL(await server.createEcho("GET", `/${scope}/resource.txt`, {
+            status: 200,
+            headers: { "Content-Type": "text/plain" },
+            body: "A resource of another origin, without a Cross-Origin-Resource-Policy header",
+        }));
+        const key = new URL(`/${scope}/entry`, resource).href;
+        resource.hostname = "127.0.0.1";
+
+        // The second of the two entries is an opaque response that a document with an embedder policy may not read.
+        const cacheName = `match-checks-${scope}`;
+        const cache = await caches.open(cacheName);
+        await cache.put(`${key}?first`, new Response("A response of this origin"));
+        await cache.put(`${key}?second`, await fetch(resource, { mode: "no-cors" }));
+
+        const frameURL = await server.createEcho("GET", `/${scope}/frame.html`, {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Cross-Origin-Embedder-Policy": "require-corp" },
+            body: `<!DOCTYPE html><script>
+                (async () => {
+                    const outcome = promise => promise.then(
+                        result => Array.isArray(result) ? result.length + " responses" : (result ? "a response" : "undefined"),
+                        error => "rejected with " + error.name);
+                    const cache = await caches.open("${cacheName}");
+                    const ignoringSearch = { ignoreSearch: true };
+                    parent.postMessage([
+                        "Cache.match() of the first entry alone: " + await outcome(cache.match("${key}?first")),
+                        "Cache.matchAll() of both entries: " + await outcome(cache.matchAll("${key}", ignoringSearch)),
+                        "Cache.match() of both entries: " + await outcome(cache.match("${key}", ignoringSearch)),
+                        "CacheStorage.match() of both entries: " + await outcome(caches.match("${key}", { ...ignoringSearch, cacheName: "${cacheName}" })),
+                    ], "*");
+                })();
+            <\/script>`,
+        });
+        const lines = new Promise(resolve => window.addEventListener("message", event => resolve(event.data), { once: true }));
+        const frame = document.createElement("iframe");
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        for (const line of await lines)
+            println(line);
+
+        frame.remove();
+        await caches.delete(cacheName);
+    });
+</script>

@@ -430,6 +430,27 @@ void WebWorkerClient::did_respond_to_service_worker_heartbeat(u64 heartbeat_id)
         registry->service_worker_did_respond_to_heartbeat(m_agent_id, heartbeat_id);
 }
 
+void WebWorkerClient::did_release_cache_objects(Web::HTML::EnvironmentId environment_id, Vector<u64> cache_ids)
+{
+    auto session = m_session.strong_ref();
+    if (session && hosted_environment(environment_id).has_value())
+        session->service_worker_registry->cache_objects_were_released(environment_id, cache_ids);
+}
+
+void WebWorkerClient::did_request_cache_storage_operation(Web::HTML::EnvironmentId environment_id, u64 request_id, Web::ServiceWorker::CacheStorageRequest request)
+{
+    auto session = m_session.strong_ref();
+    auto settings = hosted_environment(environment_id);
+    if (!session || !settings.has_value())
+        return;
+    ServiceWorkerClientEnvironment client_environment {
+        .connection = ServiceWorkerClientConnection { *this },
+        .settings = *settings,
+        .has_cross_site_ancestor = static_cast<CanonicalWorkerEnvironmentSettingsObject const&>(*settings).has_cross_site_ancestor(),
+    };
+    session->service_worker_registry->cache_storage_operation(client_environment, request_id, request);
+}
+
 void WebWorkerClient::did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 request_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
 {
     auto session = m_session.strong_ref();
