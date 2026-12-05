@@ -351,6 +351,58 @@ fn append_an_attribute_named(
     handle_attribute_changes(main_thread, element, name, None, Some(new_value.raw_identity()));
 }
 
+/// Appends an attribute named `name`, which the caller holds a reference to, whose value is `value`, to `element`, an
+/// element that the fragment parser just made and has not inserted yet.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-append
+///
+/// NB: The element is new, has no parent, is not connected and has no style node, is not custom, as the fragment
+///     parser makes no custom element and takes no is attribute, and has no Attr nodes, and no script can run until
+///     the parser inserts the nodes it made. So handling the change does what handle_attribute_changes() does, with
+///     these steps left out, as they can do nothing for such an element:
+///     - Moving the element between the entries of its tree's map of elements by ID, which only a connected element
+///       is in, and telling the style engine of the change, which only hears of a connected or styled element.
+///     - Moving the versions of the attributes that the collections read. Those are versions of the node document, but
+///       no collection can be rooted at the new element, so one that could hold it is rooted at a node whose subtree
+///       the element only joins after the change, and then also finds that the children of a node changed: the element
+///       tree version of the document, the generation of the root's children or the node tree version move as the
+///       element joins them.
+///     - Moving the DOM tree version of the element's tree, but for its first attribute. The element is the root of
+///       its tree, which no one can have looked at yet, so the stamps between are never seen. The version moves once,
+///       as for an element whose version is 0 the first move is the only one that can also move the document's version
+///       of its tree positions, so the document ends as it would have.
+///     The editing history, the mutation record, the custom element reaction and the attribute change steps of the
+///     element, in C++ and in Rust, still run as they do for every element, as do the steps of slots and slottables.
+///     Those of the element's id and classes then set its ID and its classes alone.
+fn append_an_attribute_to_new_element(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: NonNull<QualifiedNameImpl>,
+    value: ak::Utf16String,
+) {
+    debug_assert!(element.parent().is_none() && !element.is_connected());
+    debug_assert!(element.core().style_node_id().is_none());
+
+    // NB: The value is held for the steps, which can take the attribute out of the list.
+    let new_value = value.clone();
+
+    // 1. Append attribute to element's attribute list.
+    // NB: The list takes a reference to the name of its own.
+    // SAFETY: The caller holds a reference to the name's parts.
+    append_to_attribute_list(element, hold_qualified_name(unsafe { name.as_ref() }), value);
+
+    // 2. Set attribute's element to element.
+    // 3. Set attribute's node document to element's node document.
+    // 4. Handle attribute changes for attribute with element, null, and attribute's value.
+    handle_attribute_changes_of(
+        main_thread,
+        element,
+        name,
+        None,
+        Some(new_value.raw_identity()),
+        ChangedElement::NewFromParser,
+    );
+}
+
 /// Appends an attribute named `name` whose value is `value`, whose references pass to the list, to `element`'s attribute
 /// list, and adds its local name to the subtree name filters.
 pub(super) fn append_to_attribute_list(element: NodeRef, name: NonNull<QualifiedNameImpl>, value: ak::Utf16String) {
@@ -404,6 +456,30 @@ pub(super) fn handle_attribute_changes(
     old_value: Option<usize>,
     new_value: Option<usize>,
 ) {
+    handle_attribute_changes_of(main_thread, element, name, old_value, new_value, ChangedElement::Any);
+}
+
+/// The element whose attribute changes, which tells handle_attribute_changes_of() which of its steps can do anything.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChangedElement {
+    /// Any element.
+    Any,
+    /// An element that the fragment parser just made and appends an attribute to, see
+    /// append_an_attribute_to_new_element().
+    NewFromParser,
+}
+
+/// https://dom.spec.whatwg.org/#handle-attribute-changes
+/// The caller holds a reference to the parts of the name, and to the values.
+#[inline(always)]
+fn handle_attribute_changes_of(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: NonNull<QualifiedNameImpl>,
+    old_value: Option<usize>,
+    new_value: Option<usize>,
+    changed_element: ChangedElement,
+) {
     let value_changed = match (old_value, new_value) {
         // SAFETY: The caller holds a reference to the values.
         (Some(old_value), Some(new_value)) => !unsafe { raw_strings_equal(old_value, new_value) },
@@ -453,7 +529,8 @@ pub(super) fn handle_attribute_changes(
 
     // NB: The style engine hears of a change to an attribute of an element that is connected or that it styles, which
     //     the attribute change steps tell it of where they run.
-    let style_engine_hears = element.is_connected() || element.core().style_node_id().is_some();
+    let style_engine_hears =
+        changed_element == ChangedElement::Any && (element.is_connected() || element.core().style_node_id().is_some());
 
     // 3. Run the attribute change steps with element, attribute's local name, oldValue, newValue, and attribute's
     //    namespace.
@@ -463,7 +540,7 @@ pub(super) fn handle_attribute_changes(
     //     whose steps for the id only tell the other systems keyed by the ID.
     if value_changed && matches!(ascii_local_name_without_namespace, Some(b"id")) {
         let old_id = set_id(element, new_value);
-        if element.is_connected() {
+        if changed_element == ChangedElement::Any && element.is_connected() {
             id_map::element_id_changing(main_thread, element, old_value, new_value);
         }
         // NB: Setting the ID an element already has, as an empty value does where it had none, moves nothing.
@@ -562,11 +639,22 @@ pub(super) fn handle_attribute_changes(
         } else if name_steps & LOCAL_NAME_IS_NAME != 0 && slots::is_slot(element) {
             slots::run_name_attribute_change_steps(main_thread, element, IsSlotName::Yes, old_value, new_value);
         }
-        let attribute_types = name_steps & LOCAL_NAME_COLLECTION_ATTRIBUTE_TYPES;
-        if attribute_types != 0 {
-            collection_attributes_changed(main_thread, element, attribute_types);
+        match changed_element {
+            ChangedElement::Any => {
+                let attribute_types = name_steps & LOCAL_NAME_COLLECTION_ATTRIBUTE_TYPES;
+                if attribute_types != 0 {
+                    collection_attributes_changed(main_thread, element, attribute_types);
+                }
+                bump_dom_tree_version_for_attribute_change(main_thread, element);
+            }
+            // NB: See append_an_attribute_to_new_element() for why no collection needs to hear of the change, and why
+            //     the tree version moves for the first attribute only.
+            ChangedElement::NewFromParser => {
+                if dom_tree_version(element) == 0 {
+                    bump_dom_tree_version_for_attribute_change(main_thread, element);
+                }
+            }
         }
-        bump_dom_tree_version_for_attribute_change(main_thread, element);
     }
 }
 
@@ -1233,6 +1321,32 @@ pub unsafe extern "C" fn rust_dom_append_an_attribute(
     let name = hold_qualified_name(unsafe { name.as_ref() });
     append_an_attribute_named(&mut main_thread, element, name, value);
     release_qualified_name(&mut main_thread, name);
+}
+
+/// "Append an attribute" for an attribute named `name`, whose value is the string `value` gives a reference to, which
+/// passes to the call, and `element`, which the fragment parser just made and has not inserted yet, for the parser.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-append
+///
+/// # Safety
+///
+/// The element must be live, new, without a parent, not connected, without a style node and not custom, `name` the
+/// parts of a live qualified name, which the caller holds a reference to for the call, `value` a reference to a string,
+/// and the call must be made on the main thread, where no script can run until the parser inserts the element.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_append_an_attribute_to_new_element(
+    element: &NodeCell,
+    name: NonNull<QualifiedNameImpl>,
+    value: usize,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    // SAFETY: The caller passes its reference to the value.
+    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
+    // NB: Unlike rust_dom_append_an_attribute(), this takes no reference to the name for the steps, as no script runs
+    //     that could drop the caller's.
+    append_an_attribute_to_new_element(&mut main_thread, element, name, value);
 }
 
 /// Makes room in `element`'s attribute list for `capacity` attributes, for the C++ that creates elements with as many.
