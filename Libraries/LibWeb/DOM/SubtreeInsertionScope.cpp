@@ -11,8 +11,9 @@
 
 namespace Web::DOM {
 
-SubtreeInsertionScope::SubtreeInsertionScope(Node& parent)
+SubtreeInsertionScope::SubtreeInsertionScope(Node& parent, Node& node)
     : m_parent(parent)
+    , m_node(node)
     , m_document(parent.document())
     , m_enclosing_scope(m_document->subtree_insertion_scope())
 {

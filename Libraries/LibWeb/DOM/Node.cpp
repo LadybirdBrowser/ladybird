@@ -1430,8 +1430,20 @@ void Node::inserted()
 {
     // NB: libweb_rust sets the connected flag of a whole subtree before its insertion steps run, see
     //     Rust/src/dom/insert.rs.
-    if (is_connected())
-        document().page().keyboard_scroll_dom_tree_changed(*this);
+    // OPTIMIZATION: The DOM's insertions into a connected parent run the insertion steps of the subtree they connect in
+    //               a SubtreeInsertionScope that names its root, and the page hears of the change from the root alone.
+    //               What the page checks for a node below the root, it has checked for the root already:
+    //               - Its scroll target is below the node only if it is below the root.
+    //               - The node is not in the event path it took, which holds only nodes that were connected then, and
+    //                 the shadow-including ancestors of each. The node has left the document since, and so has an
+    //                 ancestor of it that was in the path, which the page heard of as it happened.
+    //               - Its event target follows from the focused area and the body, and the page hears of any change
+    //                 to either from the steps that make it.
+    if (is_connected()) {
+        auto const* subtree_insertion_scope = document().subtree_insertion_scope();
+        if (!subtree_insertion_scope || &subtree_insertion_scope->node() == this)
+            document().page().keyboard_scroll_dom_tree_changed(*this);
+    }
     // OPTIMIZATION: A node that is not in an editable subtree stays out of one where its parent is not in one either,
     //               unless it is an HTML element whose contenteditable state can make it editable on its own. So the
     //               flag only needs computing where one of these says it can change.
@@ -2495,7 +2507,7 @@ public:
 
         CSS::record_subtree_connecting(*node);
 
-        SubtreeInsertionScope subtree_insertion_scope { *parent };
+        SubtreeInsertionScope subtree_insertion_scope { *parent, *node };
 
         // 7. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree order:
         RustFFI::rust_dom_run_insertion_steps(node, any_node_has_post_connection_steps);

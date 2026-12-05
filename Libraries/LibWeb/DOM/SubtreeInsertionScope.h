@@ -20,14 +20,17 @@ class SubtreeInsertionScope {
     AK_MAKE_NONMOVABLE(SubtreeInsertionScope);
 
 public:
-    explicit SubtreeInsertionScope(Node& parent);
+    SubtreeInsertionScope(Node& parent, Node& node);
     ~SubtreeInsertionScope();
 
     Node& parent() const { return m_parent; }
+    // The root of the subtree that has joined the parent's children.
+    Node& node() const { return m_node; }
     ReadonlySpan<GC::Ref<Element>> inclusive_fieldset_ancestors_of_parent();
 
 private:
     GC::Ref<Node> m_parent;
+    GC::Ref<Node> m_node;
     GC::Ref<Document> m_document;
     SubtreeInsertionScope* m_enclosing_scope { nullptr };
     Optional<GC::RootVector<GC::Ref<Element>>> m_inclusive_fieldset_ancestors_of_parent;
