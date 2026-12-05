@@ -41,8 +41,6 @@ void ladybird_release_idle_thread_memory();
 void ladybird_did_start_short_lived_thread();
 void ladybird_did_end_short_lived_thread();
 
-// Allocations in HeapPartition::JSObjectStorage, where JS objects keep their property values. ak_kfree frees them.
-void* ladybird_js_object_storage_alloc(size_t size);
 FlatPtr ladybird_utf16_string_create_uninitialized(size_t, bool has_latin1_storage);
 FlatPtr ladybird_utf16_fly_string_from_utf8(u8 const*, size_t);
 FlatPtr ladybird_utf16_fly_string_from_utf16(u16 const*, size_t);
