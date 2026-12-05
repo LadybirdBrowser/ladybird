@@ -1,0 +1,2 @@
+child opacity: 0.1
+child transitions: 1

@@ -119,6 +119,7 @@ struct CompilationContext {
     conditions_hold: bool,
     in_a_layer: bool,
     gated_by_container_query: bool,
+    in_starting_style: bool,
 }
 
 impl Default for CompilationContext {
@@ -132,6 +133,7 @@ impl Default for CompilationContext {
             conditions_hold: true,
             in_a_layer: false,
             gated_by_container_query: false,
+            in_starting_style: false,
         }
     }
 }
@@ -189,6 +191,9 @@ impl CompilationContext {
             context.gated_by_container_query = true;
         } else if rule.rule_type() == NativeRuleType::Import {
             context.containers.clear();
+        }
+        if rule.rule_type() == NativeRuleType::StartingStyle {
+            context.in_starting_style = true;
         }
         context
     }

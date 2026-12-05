@@ -1,0 +1,2 @@
+animated: 0.2
+transitioned: 0.4

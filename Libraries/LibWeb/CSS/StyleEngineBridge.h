@@ -78,6 +78,7 @@ void style_engine_set_element_replaced_content_input(DocumentHost const*, StyleN
 void style_engine_set_element_heading_level(DocumentHost const*, StyleNodeID node, u8 level);
 void style_engine_record_transition_baseline(DocumentHost const*, StyleNodeID node, u8 pseudo_kind, void const* style_record);
 void style_engine_release_transition_baselines(DocumentHost const*);
+void style_engine_release_starting_style(DocumentHost const*, StyleNodeID node);
 void style_engine_begin_style_record_view_epoch(DocumentHost const*);
 void style_engine_end_style_record_view_epoch(DocumentHost const*);
 void style_engine_set_tree_scope_uses_document_sheets(DocumentHost const*, TreeScopeID tree_scope);
@@ -223,6 +224,7 @@ public:
     // Answers a record demand of an element: the record the engine derived from the document as it is now, or zero
     // where the read is C++'s.
     [[nodiscard]] StyleEngineFFI::FfiRecordDemandAnswer answer_record_demand(Layout::BegunRead const& read, StyleNodeID, RecordDemand);
+    [[nodiscard]] bool has_starting_style_rules();
     // Whether the environment `identity` names is one the engine resolved.
     [[nodiscard]] bool is_engine_custom_property_environment(Layout::BegunRead const& read, u64 identity) const { return identity && StyleEngineFFI::style_engine_custom_property_environment_is_engine_made(host(), &read, identity); }
 
@@ -472,6 +474,8 @@ private:
     u64 m_style_sheet_resource_contexts_version { 0 };
     Optional<u64> m_function_rules_checked_generation;
     bool m_document_has_function_rules { false };
+    Optional<u64> m_starting_style_rules_checked_generation;
+    bool m_document_has_starting_style_rules { false };
 
     NonnullRefPtr<Layout::RenderDocument> m_render_document;
     u64 m_published_font_environment_generation { 0 };

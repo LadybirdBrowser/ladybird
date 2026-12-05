@@ -680,22 +680,40 @@ impl RetainedState {
     /// Whether a row moving `node` from the record the host holds, `old`, to the installed `new`
     /// one owes the host the transition step: the record beneath any composition moves, the host
     /// holds a style to start transitions from, and the record it moves from declares transitions
-    /// or the move changes their declarations.
+    /// or the move changes their declarations. Where the document has `@starting-style` rules, an
+    /// element the host holds no style for, or none it renders, owes the step too where `new`
+    /// declares transitions and is rendered, or has animations that may render it, as it starts
+    /// them from its starting style.
+    /// https://drafts.csswg.org/css-transitions-2/#starting-style
     fn row_owes_a_transition_step(
         &self,
         node: StyleNodeID,
         old: computed::FinalStyleRecordID,
         new: computed::FinalStyleRecordID,
     ) -> bool {
-        if old == computed::FinalStyleRecordID::NONE {
-            return false;
+        let underlying = match old {
+            computed::FinalStyleRecordID::NONE => None,
+            old => self.computed_group_sets.underlying_style_record(old),
+        };
+        let is_rendered = |record: computed::FinalStyleRecordID| !self.record_is_in_display_none_subtree(record.raw());
+
+        // NB: The host decides whether animations render the element only once it samples them over the record.
+        let may_be_rendered = |record: computed::FinalStyleRecordID| {
+            is_rendered(record)
+                || self.projection.adjustment_facts(node) & bridge::element_adjustment_fact::HAS_ANIMATIONS != 0
+        };
+
+        // NB: The host holds no style for an element revealed below an ancestor, even where the engine kept its record.
+        if self.document_style_computation_inputs.has_starting_style_rules
+            && !underlying.is_some_and(|underlying| self.held_style_records.contains(node) && is_rendered(underlying))
+            && may_be_rendered(new)
+            && self.record_declares_transitions(new)
+        {
+            return true;
         }
-        let Some(underlying) = self.computed_group_sets.underlying_style_record(old) else {
+        let Some(underlying) = underlying.filter(|&underlying| underlying != new) else {
             return false;
         };
-        if underlying == new {
-            return false;
-        }
         let moves_transition_declarations = self.transition_declarations_moved(underlying.raw(), new.raw());
         self.decide_transition_step(node, underlying, moves_transition_declarations)
     }

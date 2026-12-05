@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+.target {
+    display: block;
+    opacity: 1;
+    transition: opacity 100s steps(2, start);
+}
+@starting-style {
+    .target {
+        display: none;
+        opacity: 0;
+    }
+}
+</style>
+<script>
+asyncTest(async done => {
+    await animationFrame();
+    const target = document.createElement("div");
+    target.className = "target";
+    const animation = target.animate([{ offset: 1, display: "none" }], 100000);
+    animation.pause();
+    animation.currentTime = 50000;
+    document.body.append(target);
+    const style = getComputedStyle(target);
+    println(`display: ${style.display}, opacity: ${style.opacity}`);
+    done();
+});
+</script>

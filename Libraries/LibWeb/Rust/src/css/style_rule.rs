@@ -145,6 +145,7 @@ mod tests {
             source.identity(),
             std::sync::Arc::default(),
             Box::default(),
+            false,
         );
         // NB: The engine reads the declarations through the rule, which holds the block published to it.
         publish_native_rule_declarations(&mut engine, rule.cascade_declarations(), id);

@@ -360,9 +360,6 @@ impl<'a> RuleRef<'a> {
             self.evaluate_media(environment)
         } else if self.rule_type() == NativeRuleType::Import {
             self.media_matches()
-        } else if self.rule_type() == NativeRuleType::StartingStyle {
-            // FIXME: Apply the rules inside @starting-style to starting styles.
-            false
         } else {
             true
         }

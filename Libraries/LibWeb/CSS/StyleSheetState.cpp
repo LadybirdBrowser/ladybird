@@ -603,6 +603,15 @@ bool StyleSheetState::evaluate_media_queries(DOM::Document const& document, Pars
     }
     MediaEnvironmentSnapshot environment { document };
     result = Parser::ValueParserFFI::rust_style_sheet_evaluate_media_queries(m_native_sheet.handle(), environment.ffi_environment(), (*state)->state, mutable_document.style_computer().style_engine().host());
+
+    // NB: The rules keep the media matches of the document that evaluated them last, which the rule cache is taken
+    //     from. A constructed sheet moves to another document with a shadow root that adopted it, where its first
+    //     evaluation has no earlier one to report a change against.
+    if (constructed() && m_rule_cache_media_document.ptr().ptr() != &document) {
+        m_rule_cache_media_document = mutable_document;
+        m_rule_cache = nullptr;
+    }
+
     if (result.sheet_changed)
         record_conditions_for_owners();
     if (result.any_changed) {
