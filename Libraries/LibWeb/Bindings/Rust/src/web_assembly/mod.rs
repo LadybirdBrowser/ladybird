@@ -34,7 +34,7 @@ pub(crate) mod tag;
 pub(crate) mod web_assembly;
 
 mod builtins;
-mod errors;
+pub(crate) mod errors;
 mod exported_function;
 mod gc_object;
 mod promise_integration;
@@ -60,6 +60,7 @@ use smallvec::SmallVec;
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::interface::{Interface, Ref, Wrapped, implementation_if_wrapper};
+use crate::content_security_policy::blocking_algorithms::ensure_csp_does_not_block_wasm_byte_compilation;
 use crate::web_assembly::errors::{WebAssemblyError, throw_webassembly_error};
 use crate::web_assembly::exception::Exception;
 use crate::web_assembly::memory::{Memory, refresh_the_memory_buffer};
@@ -445,7 +446,7 @@ pub(crate) fn compile_a_webassembly_module(
     realm: Gc<Realm>,
     bytes: &[u8],
 ) -> ThrowCompletionOr<CompiledModule> {
-    host_ensure_can_compile_wasm_bytes(realm)?;
+    host_ensure_can_compile_wasm_bytes(vm, realm)?;
 
     match libwasm_engine::compile(bytes) {
         Ok(module) => Ok(Arc::new(module)),
@@ -458,22 +459,12 @@ pub(crate) fn compile_a_webassembly_module(
     }
 }
 
-unsafe extern "C" {
-    /// EnsureCSPDoesNotBlockWasmByteCompilation(realm), which completes with nothing, or throws a CompileError.
-    fn web_bindings_ensure_csp_does_not_block_wasm_byte_compilation(
-        realm: *mut c_void,
-    ) -> libjs_rust::api::RawNativeFunctionResult;
-}
-
 // https://webassembly.github.io/content-security-policy/js-api/#abstract-opdef-hostensurecancompilewasmbytes
-pub(crate) fn host_ensure_can_compile_wasm_bytes(realm: Gc<Realm>) -> ThrowCompletionOr<()> {
+pub(crate) fn host_ensure_can_compile_wasm_bytes(vm: &Vm, realm: Gc<Realm>) -> ThrowCompletionOr<()> {
     // 2. Perform EnsureCSPDoesNotBlockWasmByteCompilation(realm)
     // This algorithm does not return a value, but raises a CompileError exception if the operation cannot complete
     // successfully.
-    // SAFETY: The realm is live.
-    unsafe { web_bindings_ensure_csp_does_not_block_wasm_byte_compilation(realm.as_ptr().cast()) }
-        .into_completion()
-        .map(|_| ())
+    ensure_csp_does_not_block_wasm_byte_compilation(vm, realm)
 }
 
 /// How instantiating a module or calling a function of the store failed, as the exception it throws,

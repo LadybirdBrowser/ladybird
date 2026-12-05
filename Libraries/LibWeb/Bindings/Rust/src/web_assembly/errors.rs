@@ -11,8 +11,6 @@
 //! Object Structure, https://tc39.es/ecma262/#sec-nativeerror-object-structure, whose prototypes and constructors
 //! every realm has its own of.
 
-use core::ffi::c_void;
-
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
     Attribute, Error, Gc, HostFunction, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JSCompletion,
@@ -20,7 +18,6 @@ use libjs_rust::api::{
     ThrowCompletionOr, Value, Vm, completion_into_abi, get_function_realm, object_from_abi, vm_from_abi,
 };
 
-use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::realm_data::realm_data;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -240,19 +237,4 @@ fn native_error(vm: &Vm, new_target: Gc<Object>, error: WebAssemblyError) -> Thr
 
     // 5. Return O.
     Ok(object.upcast())
-}
-
-/// A CompileError with the message in the realm, for C++ code that throws one: the CSP check of
-/// HostEnsureCanCompileWasmBytes.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_web_assembly_create_compile_error(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    message: LentUtf16String<'_>,
-) -> *mut c_void {
-    let message = message.to_utf16_string();
-    let (prototype, _) = prototype_and_constructor(vm, realm, WebAssemblyError::Compile);
-    let error = Error::create_with_prototype(vm, realm, prototype);
-    error.set_message(vm, message);
-    error.as_ptr().cast()
 }

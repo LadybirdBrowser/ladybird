@@ -9,7 +9,7 @@
 #include <AK/Utf16View.h>
 #include <LibFetch/ContentSecurityPolicy/FetchIntegration.h>
 #include <LibFetch/ContentSecurityPolicy/RequestViolation.h>
-#include <LibJS/Runtime/VM.h>
+#include <LibJS/Forward.h>
 #include <LibURL/Forward.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
@@ -27,8 +27,18 @@ WEB_API void report_a_navigation_response_violation(JS::Realm&, SerializedPolicy
 Directives::Directive::Result should_navigation_request_of_type_be_blocked_by_content_security_policy(NonnullRefPtr<Fetch::Infrastructure::Request> navigation_request, Directives::Directive::NavigationType navigation_type, Page&);
 
 Directives::Directive::Result should_elements_inline_type_behavior_be_blocked_by_content_security_policy(GC::Ref<DOM::Element> element, Directives::Directive::InlineType type, Utf16View source);
-JS::ThrowCompletionOr<void> ensure_csp_does_not_block_string_compilation(JS::Realm& realm, ReadonlySpan<Utf16String> parameter_strings, Utf16View body_string, Utf16View code_string, JS::CompilationType compilation_type, ReadonlySpan<JS::Value> parameter_args, JS::Value body_arg);
-JS::ThrowCompletionOr<void> ensure_csp_does_not_block_wasm_byte_compilation(JS::Realm&);
+enum class StringCompilationResult : u8 {
+    Allowed,
+    Blocked,
+    TrustedTypesRequired,
+};
+
+// NB: Libraries/LibWeb/Bindings/Rust/src/content_security_policy/blocking_algorithms.rs calls these, and runs the
+//     steps that check Trusted Types and throw. The source string is lent for the call.
+extern "C" {
+StringCompilationResult web_content_security_policy_ensure_does_not_block_string_compilation(JS::Realm&, FlatPtr source_string, bool check_trusted_types);
+bool web_content_security_policy_ensure_does_not_block_wasm_byte_compilation(JS::Realm&);
+}
 
 [[nodiscard]] Directives::Directive::Result is_base_allowed_for_document(URL::URL const& base, GC::Ref<DOM::Document const> document);
 

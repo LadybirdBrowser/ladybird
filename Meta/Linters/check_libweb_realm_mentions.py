@@ -108,9 +108,9 @@ ALLOWED_REALM_MENTIONS = {
     "UIEvents": (1, 2, "the constructor export for the Rust bindings of UIEvent creates it in the realm of the call"),
     "WebAssembly": (
         2,
-        7,
-        "the C++ glue of the Rust WebAssembly JS API creates errors and module records in a given realm, and reads "
-        "the agent cluster of one",
+        4,
+        "the C++ glue of the Rust WebAssembly JS API creates module records in a given realm, and reads the agent "
+        "cluster of one",
     ),
     "WebAudio": (
         4,

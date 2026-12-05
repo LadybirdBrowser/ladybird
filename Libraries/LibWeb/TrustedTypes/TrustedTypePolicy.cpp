@@ -45,32 +45,6 @@ u8 web_rust_trusted_types_get_trusted_types_compliant_attribute_value(JSVM*, Fla
 bool web_rust_trusted_types_process_value_with_a_default_policy(JSVM*, u8 trusted_type_name, JSObject* global, u8 input_kind, void* input_cell, FlatPtr input_string, FlatPtr sink, void** result, JSValue* exception);
 }
 
-static TrustedScript* trusted_script_from_value(JS::Value value)
-{
-    if (!value.is_object())
-        return nullptr;
-    return Bindings::impl_from<TrustedScript>(&value.as_object());
-}
-
-bool trusted_script_value_matches(JS::Value value, StringView expected)
-{
-    auto* trusted_script = trusted_script_from_value(value);
-    return trusted_script && trusted_script->to_string() == expected;
-}
-
-bool trusted_script_values_match(ReadonlySpan<JS::Value> values, ReadonlySpan<String> expected)
-{
-    if (values.size() != expected.size())
-        return false;
-
-    for (size_t i = 0; i < values.size(); ++i) {
-        if (!trusted_script_value_matches(values[i], expected[i]))
-            return false;
-    }
-
-    return true;
-}
-
 template<typename Options>
 WebIDL::ExceptionOr<CompliantParserOptions<Options>> get_trusted_type_compliant_parser_options(JS::Object& global, CompliantParserOptions<Options> const& input, ThrowIfCallbackMissing throw_if_missing, InjectionSink sink, OptionsFromAuthor options_from_author)
 {

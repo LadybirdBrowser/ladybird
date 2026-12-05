@@ -6,4 +6,5 @@
 
 //! Content Security Policy, https://w3c.github.io/webappsec-csp/
 
+pub(crate) mod blocking_algorithms;
 pub(crate) mod security_policy_violation_event;
