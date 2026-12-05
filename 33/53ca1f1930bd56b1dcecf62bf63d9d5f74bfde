@@ -1,0 +1,15 @@
+When a drag's pointer is over the empty part of an absolutely
+positioned user-select: none box, Ladybird now leaves the selection as
+it is. Chrome 158.0.8127.89 and Firefox 151.0 do the same, when run
+with Playwright drags over such an overlay (after the text in the tree,
+before it, and holding text elsewhere): Each keeps the focus from the
+last point over text. In Gecko, nsIFrame::HandleDrag() returns before
+nsFrameSelection::HandleDrag() whenever the frame under the pointer
+isn't selectable (ShouldHandleSelectionMovementEvents()). In Blink,
+SelectionController::UpdateSelectionForMouseDrag() returns without a
+change when the hit gives no position ("not on a node"). WebKit 26.5
+ends the selection at the overlay's boundary, as the spec says, and
+as Ladybird did, so pdf.js moves its endOfContent div next to the
+selection's end in WebKit. Over an in-flow user-select: none block,
+and over user-select: none text, the engines don't agree: Chrome and
+Ladybird end at the boundary there, and Firefox keeps the focus.
