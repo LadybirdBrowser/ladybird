@@ -27,7 +27,6 @@ public:
     static ErrorOr<SiteCompatibilityRule> create(Vector<String> sites, Vector<UserAgentTransformation> transformations, Vector<String> exposed_interfaces = {});
 
     Vector<URL::Site> const& sites() const { return m_sites; }
-    Vector<UserAgentTransformation> const& user_agent_transformations() const { return m_user_agent_transformations; }
     Vector<String> const& hide_selectors() const { return m_hide_selectors; }
     Vector<String> const& exposed_interfaces() const { return m_exposed_interfaces; }
 

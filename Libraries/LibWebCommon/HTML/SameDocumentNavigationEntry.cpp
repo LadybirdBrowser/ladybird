@@ -8,18 +8,6 @@
 #include <LibIPC/Encoder.h>
 #include <LibWebCommon/HTML/SameDocumentNavigationEntry.h>
 
-namespace Web::HTML {
-
-SessionHistoryEntryIdentity session_history_entry_identity(SameDocumentNavigationEntry const& entry)
-{
-    return {
-        .document_state_id = entry.document_state_id,
-        .navigation_api_id = entry.navigation_api_id,
-    };
-}
-
-}
-
 template<>
 ErrorOr<void> IPC::encode(Encoder& encoder, Web::HTML::SameDocumentNavigationEntry const& entry)
 {

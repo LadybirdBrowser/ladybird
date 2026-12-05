@@ -27,8 +27,6 @@ struct SameDocumentNavigationEntry {
     Optional<String> directive_state_value;
 };
 
-WEBCOMMON_API SessionHistoryEntryIdentity session_history_entry_identity(SameDocumentNavigationEntry const&);
-
 }
 
 namespace IPC {
