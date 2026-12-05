@@ -798,6 +798,7 @@ Optional<ARIA::Role> HTMLImageElement::default_role() const
 // https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
 void HTMLImageElement::update_the_image_data(bool restart_animations, bool maybe_omit_events)
 {
+    // NB: Step 2 waits for a fully active document, but dimension hints follow DOM changes right away.
     update_dimension_attribute_source(*this);
 
     // NB: This selects a source for the viewport as it is, so only another viewport is a change in the environment.

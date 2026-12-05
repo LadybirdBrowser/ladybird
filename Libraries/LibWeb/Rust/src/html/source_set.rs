@@ -56,7 +56,7 @@ struct ImageSource {
 type ImageSources = SmallVec<[ImageSource; 4]>;
 
 /// https://html.spec.whatwg.org/multipage/images.html#source-set
-struct SourceSet {
+pub(crate) struct SourceSet {
     /// The string that the URLs of the image sources other than the default source are parts of.
     srcset: ak::Utf16String,
     default_source: ak::Utf16String,
@@ -547,7 +547,7 @@ fn empty_string() -> ak::Utf16String {
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
-fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> SourceSet {
+pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> SourceSet {
     // When asked to update the source set for a given img or link element el, user agents must do the following:
     let is_img = element.class_id() == NodeClassId::HTMLImageElement;
     assert!(is_img || element.class_id() == NodeClassId::HTMLLinkElement);
@@ -556,14 +556,17 @@ fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
     // NB: The source set is what this returns.
 
     // 2. Let elements be « el ».
-    // 3. If el is an img element whose parent node is a picture element, then replace the contents of elements with
-    //    el's parent node's child elements, retaining relative order.
+    // 3. Let img be el if el is an img element, otherwise null.
+    let img = is_img.then_some(element);
+
+    // 4. If img is not null:
+    //    1. Set img's dimension attribute source to img.
+    //    NB: This happens where the loop below returns, so that the dimension attribute source changes at most once.
+    //    2. If img's parent node is a picture element, then replace the contents of elements with img's parent node's
+    //       child elements, retaining relative order.
     let picture = element
         .parent()
         .filter(|parent| is_img && parent.class_id() == NodeClassId::HTMLPictureElement);
-
-    // 4. Let img be el if el is an img element, otherwise null.
-    let img = is_img.then_some(element);
 
     // 5. For each child in elements:
     let mut child = picture.map_or(Some(element), |picture| picture.first_child());
@@ -589,6 +592,10 @@ fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
             // 9. Otherwise, if el is a link element that has an href attribute, then set default source to that
             //    attribute's value.
             let default_source = attribute_value(main_thread, element, if is_img { "src" } else { "href" });
+
+            if let Some(img) = img {
+                set_dimension_attribute_source(main_thread, img, None);
+            }
 
             // 10. Set el's source set to the result of creating a source set given default source, srcset, sizes, and
             //     img.
@@ -647,18 +654,11 @@ fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
             continue;
         }
 
-        // 9. If child has width or height attributes, set el's dimension attribute source to child. Otherwise, set
-        //    el's dimension attribute source to el.
+        // 9. If child has width or height attributes, set el's dimension attribute source to child.
         let dimension_attribute_source = (has_attribute(main_thread, current, "width")
             || has_attribute(main_thread, current, "height"))
         .then_some(current);
-        hooks::image_step(
-            main_thread,
-            element,
-            ImageStep::SetDimensionAttributeSource,
-            0,
-            dimension_attribute_source,
-        );
+        set_dimension_attribute_source(main_thread, element, dimension_attribute_source);
 
         // 10. Normalize the source densities of source set.
         normalize_the_source_densities(&mut sources, source_size);
@@ -672,6 +672,12 @@ fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
         };
     }
     SourceSet::empty()
+}
+
+/// Sets the dimension attribute source of `img`, an img element, to `source`, a source element, or to `img` itself
+/// where `source` is null.
+fn set_dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef, source: Option<NodeRef>) {
+    hooks::image_step(main_thread, img, ImageStep::SetDimensionAttributeSource, 0, source);
 }
 
 fn media_matches_the_environment(main_thread: &mut MainThread<'_>, node: NodeRef, media: &ak::Utf16String) -> bool {
@@ -731,7 +737,6 @@ fn dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef) ->
         }
 
         // 5.9. If child has width or height attributes, set el's dimension attribute source to child.
-        //      Otherwise, set el's dimension attribute source to el.
         return (has_attribute(main_thread, current, "width") || has_attribute(main_thread, current, "height"))
             .then_some(current);
     }
