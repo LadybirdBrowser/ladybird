@@ -44,12 +44,10 @@ public:
     Optional<Bindings::RTCRtpTransceiverDirection> fired_direction() const { return m_fired_direction; }
     void set_fired_direction(Optional<Bindings::RTCRtpTransceiverDirection> d) { m_fired_direction = d; }
 
-    bool is_receptive() const { return m_receptive; }
     void set_receptive(bool v) { m_receptive = v; }
 
     WebIDL::ExceptionOr<void> stop_method();
     WebIDL::ExceptionOr<void> set_codec_preferences(Vector<Bindings::RTCRtpCodec>);
-    Vector<Bindings::RTCRtpCodec> const& preferred_codecs() const { return m_preferred_codecs; }
 
     void stop_sending_and_receiving(bool disappear = false);
     void stop(bool disappear = false);

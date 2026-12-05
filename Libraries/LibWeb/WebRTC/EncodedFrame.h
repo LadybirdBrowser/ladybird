@@ -30,7 +30,6 @@ struct EncodedFrame {
         // Which of the sender's tracks a frame on its way out was encoded from, so that a frame the transform hands
         // back after the track was replaced is not sent as the new track's. Zero for a frame that was received.
         u64 sender_pipeline { 0 };
-        bool is_outgoing() const { return sender_pipeline != 0; }
         // The source a received frame came from, so that one the transform hands back after the receiver was given
         // another source is not taken for the new source's, whose frames are counted from their own start.
         u64 receiver_id { 0 };

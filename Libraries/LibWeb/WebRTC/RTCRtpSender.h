@@ -28,7 +28,6 @@ public:
     GC::Ptr<MediaCapture::MediaStreamTrack> track() const { return m_track; }
     void set_track(GC::Ptr<MediaCapture::MediaStreamTrack> track);
 
-    Vector<Utf16String> const& associated_media_stream_ids() const { return m_associated_media_stream_ids; }
     void set_associated_media_stream_ids(Vector<Utf16String> ids) { m_associated_media_stream_ids = move(ids); }
 
     RTCRtpSenderTransform transform() const;
