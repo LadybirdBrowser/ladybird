@@ -1588,13 +1588,18 @@ public:
     {
         if constexpr (sizeof(CodeUnit) == 1) {
             if (code_units.size() > AK::Detail::MAX_SHORT_STRING_BYTE_COUNT) {
-                for (auto const& string : m_strings) {
-                    auto view = string.utf16_view();
+                // OPTIMIZATION: The length of each string is kept beside it, so that only a string of the same length
+                //               is looked at and compared.
+                for (size_t index = 0; index < m_strings.size(); ++index) {
+                    if (m_lengths[index] != code_units.size())
+                        continue;
+                    auto view = m_strings[index].utf16_view();
                     if (view.has_latin1_storage() && view.latin1_span() == code_units)
-                        return string;
+                        return m_strings[index];
                 }
                 auto string = make_string();
                 m_strings[m_next_index] = string;
+                m_lengths[m_next_index] = code_units.size();
                 m_next_index = (m_next_index + 1) % m_strings.size();
                 return string;
             }
@@ -1604,6 +1609,8 @@ public:
 
 private:
     Array<Utf16String, 8> m_strings;
+    // NB: A slot that holds no string yet has length 0, which no string looked up here has.
+    Array<size_t, 8> m_lengths {};
     size_t m_next_index { 0 };
 };
 
