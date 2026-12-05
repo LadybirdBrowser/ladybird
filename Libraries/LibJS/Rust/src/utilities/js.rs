@@ -19,6 +19,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::OpenOptionsExt;
 
 use ak::{Utf16FlyString, Utf16String};
+use libcore_rust::args_parser::{ArgsParser, PositionalArgument, option, option_with_value};
 use libgc_api::Trace;
 
 use crate::ast::ProgramType;
@@ -61,8 +62,6 @@ use crate::utilities::line_editor::{self, JSLineEditor};
 
 #[derive(Default)]
 struct Options {
-    show_help: bool,
-    show_version: bool,
     parse_only: bool,
     dump_ast: bool,
     dump_bytecode: bool,
@@ -84,8 +83,6 @@ struct Options {
 
 #[derive(Clone, Copy)]
 enum OptionTarget {
-    ShowHelp,
-    ShowVersion,
     ParseOnly,
     DumpAst,
     DumpBytecode,
@@ -104,294 +101,122 @@ enum OptionTarget {
     ExposeJitTesting,
 }
 
-/// An option as Core::ArgsParser describes it. Options with a value name take a value.
-struct OptionDescription {
-    help_string: &'static str,
-    long_name: &'static str,
-    short_name: Option<u8>,
-    value_name: Option<&'static str>,
-    shown_in_synopsis: bool,
-    target: OptionTarget,
-}
-
-const fn option(
-    help_string: &'static str,
-    long_name: &'static str,
-    short_name: Option<u8>,
-    target: OptionTarget,
-) -> OptionDescription {
-    OptionDescription {
-        help_string,
-        long_name,
-        short_name,
-        value_name: None,
-        shown_in_synopsis: true,
-        target,
-    }
-}
-
-/// The options of js in the order its help lists them, after the two every Core::ArgsParser has.
-const OPTIONS: &[OptionDescription] = &[
-    OptionDescription {
-        shown_in_synopsis: false,
-        ..option("Display help message and exit", "help", None, OptionTarget::ShowHelp)
-    },
-    OptionDescription {
-        shown_in_synopsis: false,
-        ..option("Print version", "version", None, OptionTarget::ShowVersion)
-    },
-    option("Parse only", "parse-only", Some(b'p'), OptionTarget::ParseOnly),
-    option("Dump the AST", "dump-ast", Some(b'A'), OptionTarget::DumpAst),
-    option(
-        "Dump the bytecode",
-        "dump-bytecode",
-        Some(b'd'),
-        OptionTarget::DumpBytecode,
-    ),
-    option("Treat as module", "as-module", Some(b'm'), OptionTarget::AsModule),
-    option(
-        "Print last result",
-        "print-last-result",
-        Some(b'l'),
-        OptionTarget::PrintLastResult,
-    ),
-    option(
-        "Disable ANSI colors",
-        "disable-ansi-colors",
-        Some(b'i'),
-        OptionTarget::StripAnsi,
-    ),
-    option(
-        "Disable source location hints",
-        "disable-source-location-hints",
-        Some(b'h'),
-        OptionTarget::DisableSourceLocationHints,
-    ),
-    option(
-        "GC on every allocation",
-        "gc-on-every-allocation",
-        Some(b'g'),
-        OptionTarget::GcOnEveryAllocation,
-    ),
-    option(
-        "Display strings without quotes or escape sequences",
-        "raw-strings",
-        Some(b'r'),
-        OptionTarget::RawStrings,
-    ),
-    option(
-        "Disable live syntax highlighting",
-        "no-syntax-highlight",
-        Some(b's'),
-        OptionTarget::DisableSyntaxHighlight,
-    ),
-    option(
-        "Disable debug output",
-        "disable-debug-output",
-        None,
-        OptionTarget::DisableDebugPrinting,
-    ),
-    option("Run with the JavaScript debugger", "debug", None, OptionTarget::Debug),
-    OptionDescription {
-        value_name: Some("none|unhandled|all"),
-        ..option(
+const ARGS_PARSER: ArgsParser<OptionTarget> = ArgsParser {
+    general_help: Some("This is a JavaScript interpreter."),
+    options: &[
+        option("Parse only", "parse-only", Some(b'p'), OptionTarget::ParseOnly),
+        option("Dump the AST", "dump-ast", Some(b'A'), OptionTarget::DumpAst),
+        option(
+            "Dump the bytecode",
+            "dump-bytecode",
+            Some(b'd'),
+            OptionTarget::DumpBytecode,
+        ),
+        option("Treat as module", "as-module", Some(b'm'), OptionTarget::AsModule),
+        option(
+            "Print last result",
+            "print-last-result",
+            Some(b'l'),
+            OptionTarget::PrintLastResult,
+        ),
+        option(
+            "Disable ANSI colors",
+            "disable-ansi-colors",
+            Some(b'i'),
+            OptionTarget::StripAnsi,
+        ),
+        option(
+            "Disable source location hints",
+            "disable-source-location-hints",
+            Some(b'h'),
+            OptionTarget::DisableSourceLocationHints,
+        ),
+        option(
+            "GC on every allocation",
+            "gc-on-every-allocation",
+            Some(b'g'),
+            OptionTarget::GcOnEveryAllocation,
+        ),
+        option(
+            "Display strings without quotes or escape sequences",
+            "raw-strings",
+            Some(b'r'),
+            OptionTarget::RawStrings,
+        ),
+        option(
+            "Disable live syntax highlighting",
+            "no-syntax-highlight",
+            Some(b's'),
+            OptionTarget::DisableSyntaxHighlight,
+        ),
+        option(
+            "Disable debug output",
+            "disable-debug-output",
+            None,
+            OptionTarget::DisableDebugPrinting,
+        ),
+        option("Run with the JavaScript debugger", "debug", None, OptionTarget::Debug),
+        option_with_value(
             "Pause on JavaScript exceptions while debugging",
             "pause-on-exceptions",
             None,
+            Some("none|unhandled|all"),
             OptionTarget::PauseOnExceptions,
-        )
-    },
-    OptionDescription {
-        value_name: Some("script"),
-        ..option(
+        ),
+        option_with_value(
             "Evaluate argument as a script",
             "evaluate",
             Some(b'c'),
+            Some("script"),
             OptionTarget::EvaluateScript,
-        )
-    },
-    option(
-        "Use test262 global ($262)",
-        "use-test262-global",
-        None,
-        OptionTarget::UseTest262Global,
-    ),
-    option(
-        "Define the jit object that compiles functions on demand",
-        "expose-jit-testing",
-        None,
-        OptionTarget::ExposeJitTesting,
-    ),
-];
+        ),
+        option(
+            "Use test262 global ($262)",
+            "use-test262-global",
+            None,
+            OptionTarget::UseTest262Global,
+        ),
+        option(
+            "Define the jit object that compiles functions on demand",
+            "expose-jit-testing",
+            None,
+            OptionTarget::ExposeJitTesting,
+        ),
+    ],
+    positional_arguments: &[PositionalArgument {
+        name: "scripts",
+        help_string: "Path to script files",
+        variadic: true,
+    }],
+};
 
-const GENERAL_HELP: &str = "This is a JavaScript interpreter.";
-const POSITIONAL_ARGUMENT_NAME: &str = "scripts";
-const POSITIONAL_ARGUMENT_HELP: &str = "Path to script files";
-
-impl OptionDescription {
-    fn name_for_display(&self) -> String {
-        format!("--{}", self.long_name)
-    }
-
-    fn accept_value(&self, options: &mut Options, value: Option<&str>) {
-        match self.target {
-            OptionTarget::ShowHelp => options.show_help = true,
-            OptionTarget::ShowVersion => options.show_version = true,
-            OptionTarget::ParseOnly => options.parse_only = true,
-            OptionTarget::DumpAst => options.dump_ast = true,
-            OptionTarget::DumpBytecode => options.dump_bytecode = true,
-            OptionTarget::AsModule => options.as_module = true,
-            OptionTarget::PrintLastResult => options.print_last_result = true,
-            OptionTarget::StripAnsi => options.strip_ansi = true,
-            OptionTarget::DisableSourceLocationHints => options.disable_source_location_hints = true,
-            OptionTarget::GcOnEveryAllocation => options.gc_on_every_allocation = true,
-            OptionTarget::RawStrings => options.raw_strings = true,
-            OptionTarget::DisableSyntaxHighlight => options.disable_syntax_highlight = true,
-            OptionTarget::DisableDebugPrinting => options.disable_debug_printing = true,
-            OptionTarget::Debug => options.debug = true,
-            OptionTarget::PauseOnExceptions => options.pause_on_exceptions = value.map(str::to_owned),
-            OptionTarget::EvaluateScript => options.evaluate_script = value.unwrap_or_default().to_string(),
-            OptionTarget::UseTest262Global => options.use_test262_global = true,
-            OptionTarget::ExposeJitTesting => options.expose_jit_testing = true,
+impl Options {
+    fn accept_value(&mut self, target: OptionTarget, value: &str) -> bool {
+        match target {
+            OptionTarget::ParseOnly => self.parse_only = true,
+            OptionTarget::DumpAst => self.dump_ast = true,
+            OptionTarget::DumpBytecode => self.dump_bytecode = true,
+            OptionTarget::AsModule => self.as_module = true,
+            OptionTarget::PrintLastResult => self.print_last_result = true,
+            OptionTarget::StripAnsi => self.strip_ansi = true,
+            OptionTarget::DisableSourceLocationHints => self.disable_source_location_hints = true,
+            OptionTarget::GcOnEveryAllocation => self.gc_on_every_allocation = true,
+            OptionTarget::RawStrings => self.raw_strings = true,
+            OptionTarget::DisableSyntaxHighlight => self.disable_syntax_highlight = true,
+            OptionTarget::DisableDebugPrinting => self.disable_debug_printing = true,
+            OptionTarget::Debug => self.debug = true,
+            OptionTarget::PauseOnExceptions => self.pause_on_exceptions = Some(value.to_string()),
+            OptionTarget::EvaluateScript => self.evaluate_script = value.to_string(),
+            OptionTarget::UseTest262Global => self.use_test262_global = true,
+            OptionTarget::ExposeJitTesting => self.expose_jit_testing = true,
         }
+        true
     }
 }
 
-/// ArgsParser::print_usage_terminal().
-fn print_usage(file: &mut dyn Write, argv0: &str) -> io::Result<()> {
-    write!(file, "Usage:\n\t\x1b[1m{argv0}\x1b[0m")?;
-    for option in OPTIONS.iter().filter(|option| option.shown_in_synopsis) {
-        match option.value_name {
-            Some(value_name) => write!(file, " [{} {value_name}]", option.name_for_display())?,
-            None => write!(file, " [{}]", option.name_for_display())?,
-        }
-    }
-    writeln!(file, " [{POSITIONAL_ARGUMENT_NAME}...]")?;
-
-    writeln!(file, "\nDescription:")?;
-    writeln!(file, "{GENERAL_HELP}")?;
-
-    writeln!(file, "\nOptions:")?;
-    for option in OPTIONS {
-        write!(file, "\t")?;
-        if let Some(short_name) = option.short_name {
-            write!(file, "\x1b[1m-{}\x1b[0m", char::from(short_name))?;
-            if let Some(value_name) = option.value_name {
-                write!(file, " {value_name}")?;
-            }
-            write!(file, ", ")?;
-        }
-        write!(file, "\x1b[1m--{}\x1b[0m", option.long_name)?;
-        if let Some(value_name) = option.value_name {
-            write!(file, " {value_name}")?;
-        }
-        writeln!(file, "\t{}", option.help_string)?;
-    }
-
-    writeln!(file, "\nArguments:")?;
-    writeln!(
-        file,
-        "\t\x1b[1m{POSITIONAL_ARGUMENT_NAME}\x1b[0m\t{POSITIONAL_ARGUMENT_HELP}"
-    )
-}
-
-/// Core::ArgsParser::parse() on js's options, with AK::OptionParser's getopt rules: options and scripts may come in
-/// any order, short options may be grouped, values follow their option or are attached to it, and `--` ends the
-/// options. Returns the exit code instead when it fails, or when it shows the help or the version.
 fn parse_arguments(arguments: &[String], output: &mut dyn Write) -> Result<Options, c_int> {
-    let argv0 = arguments.first().map_or("<exe>", String::as_str);
-    let fail = || -> c_int {
-        let _ = print_usage(&mut io::stderr(), argv0);
-        1
-    };
-
     let mut options = Options::default();
-    let mut index = 1;
-    while index < arguments.len() {
-        let argument = arguments[index].as_str();
-        index += 1;
-        if argument == "--" {
-            options.script_paths.extend(arguments[index..].iter().cloned());
-            break;
-        }
-        // Anything that doesn't start with a "-" is not an option.
-        // As a special case, a single "-" is not an option either.
-        if !argument.starts_with('-') || argument == "-" {
-            options.script_paths.push(argument.to_string());
-            continue;
-        }
-
-        if let Some(long_argument) = argument.strip_prefix("--") {
-            let found = OPTIONS.iter().find_map(|option| {
-                let rest = long_argument.strip_prefix(option.long_name)?;
-                if rest.is_empty() {
-                    return Some((option, None));
-                }
-                rest.strip_prefix('=').map(|value| (option, Some(value)))
-            });
-            let Some((option, value)) = found else {
-                eprintln!("Unrecognized option \x1b[1m{argument}\x1b[22m");
-                return Err(fail());
-            };
-            let value = match (option.value_name, value) {
-                (None, Some(_)) => {
-                    eprintln!(
-                        "Option \x1b[1m--{}\x1b[22m doesn't accept an argument",
-                        option.long_name
-                    );
-                    return Err(fail());
-                }
-                (None, None) => None,
-                (Some(_), Some(value)) => Some(value),
-                (Some(_), None) => {
-                    let Some(value) = arguments.get(index) else {
-                        eprintln!("Missing value for option \x1b[1m--{}\x1b[22m", option.long_name);
-                        return Err(fail());
-                    };
-                    index += 1;
-                    Some(value.as_str())
-                }
-            };
-            option.accept_value(&mut options, value);
-            continue;
-        }
-
-        let short_options = &argument.as_bytes()[1..];
-        for (position, &short_name) in short_options.iter().enumerate() {
-            let Some(option) = OPTIONS.iter().find(|option| option.short_name == Some(short_name)) else {
-                eprintln!(
-                    "Unrecognized option \x1b[1m-{}\x1b[22m",
-                    String::from_utf8_lossy(&[short_name])
-                );
-                return Err(fail());
-            };
-            if option.value_name.is_none() {
-                option.accept_value(&mut options, None);
-                continue;
-            }
-            // The rest of the argument is the value, the "-ovalue" syntax, or else the next argument is.
-            let attached_value = &argument[position + 2..];
-            if !attached_value.is_empty() {
-                option.accept_value(&mut options, Some(attached_value));
-            } else if let Some(value) = arguments.get(index) {
-                index += 1;
-                option.accept_value(&mut options, Some(value));
-            } else {
-                eprintln!("Missing value for option \x1b[1m-{}\x1b[22m", char::from(short_name));
-                return Err(fail());
-            }
-            break;
-        }
-    }
-
-    if options.show_version {
-        let _ = writeln!(output, "Version 1.0");
-        return Err(0);
-    }
-    if options.show_help {
-        let _ = print_usage(output, argv0);
-        return Err(0);
-    }
+    options.script_paths = ARGS_PARSER.parse(arguments, output, |target, value| options.accept_value(target, value))?;
     if let Some(value) = &options.pause_on_exceptions
         && parse_pause_on_exceptions(value.as_bytes()).is_none()
     {
