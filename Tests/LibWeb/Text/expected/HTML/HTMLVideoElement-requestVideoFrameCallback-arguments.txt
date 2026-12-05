@@ -1,0 +1,7 @@
+calls: 2, canceled callback ran: false
+first: this undefined, arguments 2, typeof now number
+same now and metadata for every callback: true
+metadata keys: presentationTime, expectedDisplayTime, width, height, mediaTime, presentedFrames
+metadata prototype is this realm's Object.prototype: true
+width 64, height 36, mediaTime 0, presentedFrames is an integer true
+width is a writable, enumerable, configurable data property: true
