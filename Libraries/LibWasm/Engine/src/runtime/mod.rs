@@ -255,6 +255,7 @@ pub trait HostFunction {
     fn call(&self, store: &mut Store, arguments: &[Value]) -> Result<HostOutcome, Trap>;
 
     /// Visit the cells the function refers to, which its function keeps alive.
+    #[cfg(feature = "libgc")]
     fn visit_edges(&self, _visitor: &heap::Visitor) {}
 
     /// The embedder's data of a function made through the C interface.
@@ -411,18 +412,11 @@ pub struct Store {
     context: Box<ExecutionContext>,
     /// Where entities, GC objects, exceptions, runtime types, and memories live.
     pub heap: heap::Heap,
-    /// The cell through which the heap traces the runtime types, which the store keeps for as long as it lives.
-    pub(crate) root_cell: *mut u8,
-    /// The root that keeps `root_cell` alive.
-    root: Option<*mut core::ffi::c_void>,
-    /// The runtime type of each type identity, in the cells the heap keeps them in.
-    rtt_pointers: Vec<*const crate::abi::Rtt>,
+    roots: gc::StoreRoot,
     canonicalizer: TypeCanonicalizer,
     /// The type of each store-wide type identity, with its type indices replaced by identities, so that types of
     /// different modules can be compared.
     types: Vec<crate::types::SubType>,
-    /// A trap a runtime function reported, which the interpreter only knows as TRAP_RUNTIME.
-    pending_trap: Option<Trap>,
     /// The module `module_type_identities_of()` was last asked about, and its identities. An embedder asks about
     /// one module many times in a row while it links its imports.
     last_module_identities: Option<(std::sync::Weak<Module>, Rc<[u32]>)>,
@@ -449,12 +443,6 @@ impl Default for Store {
 
 impl Drop for Store {
     fn drop(&mut self) {
-        if !self.root_cell.is_null() {
-            gc::detach_store_root(self.root_cell);
-        }
-        if let (Some(root), Some(heap)) = (self.root.take(), self.heap.gc()) {
-            heap.unroot(root);
-        }
         self.heap.drop_standalone_entities();
     }
 }
@@ -462,12 +450,21 @@ impl Drop for Store {
 impl Store {
     /// A store whose GC objects and memories are plain allocations that are never freed.
     pub fn new() -> Self {
-        Self::with_heap(None)
+        Self::create(heap::Heap::Standalone(Default::default()))
     }
 
-    /// A store whose entities and GC objects live in the heap of `interface`, and whose memories live in its
-    /// primitive storage. The store must stay where it is once `attach_to_heap()` gives it a root cell.
-    pub fn with_heap(interface: Option<heap::GcInterface>) -> Self {
+    /// Creates a store in the embedder's LibGC heap and roots the state it traces.
+    ///
+    /// # Safety
+    ///
+    /// `heap` must be a live heap of the current thread and outlive the store.
+    #[cfg(feature = "libgc")]
+    pub unsafe fn with_heap(heap: *mut libgc_api::capi::GCHeap) -> Self {
+        let heap = core::ptr::NonNull::new(heap).expect("a store requires a live heap");
+        Self::create(heap::Heap::Gc(heap::GcHeap::new(heap)))
+    }
+
+    fn create(heap: heap::Heap) -> Self {
         interpreter::check_cpu_features();
         interpreter::install_fault_handler();
         Self {
@@ -483,12 +480,9 @@ impl Store {
             }),
             canonicalizer: TypeCanonicalizer::new(),
             types: Vec::new(),
-            pending_trap: None,
             last_module_identities: None,
-            heap: heap::Heap::new(interface),
-            root_cell: std::ptr::null_mut(),
-            root: None,
-            rtt_pointers: Vec::new(),
+            roots: gc::StoreRoot::new(&heap),
+            heap,
             memory_grow_callback: None,
             can_block: true,
             agent_waiter: None,
@@ -502,15 +496,6 @@ impl Store {
     /// it is for as long as the store lives.
     pub fn stack_limit_word(&self) -> *const AtomicU64 {
         &raw const self.context.stack_limit
-    }
-
-    /// Have the heap keep the runtime types for as long as the store lives. The store must not move after this.
-    pub fn attach_to_heap(&mut self) {
-        let Some(heap) = self.heap.gc() else {
-            return;
-        };
-        self.root_cell = gc::allocate_store_root(&self.heap, self);
-        self.root = Some(heap.root(self.root_cell));
     }
 
     // NB: The accessors below trust that the entity lives, which its embedder, or the instance it belongs to,
@@ -579,9 +564,9 @@ impl Store {
         // Types of a group refer to each other, so they all have to be there before their runtime types are made.
         for identity in first..self.types.len() as u32 {
             let rtt = gc::allocate_rtt(self, identity);
-            self.rtt_pointers.push(rtt);
+            self.roots.rtt_pointers.push(rtt);
         }
-        self.context.rtts = self.rtt_pointers.as_ptr();
+        self.context.rtts = self.roots.rtt_pointers.as_ptr();
     }
 
     /// Give the types of `module` store-wide identities, and return the identity of each.
@@ -714,19 +699,22 @@ impl Store {
     /// nothing counts the reservations towards a collection. So a page that makes memories in a loop runs out of address
     /// space with most of them dead. Returns whether it collected.
     fn release_reservations_of_dead_memories(&self) -> bool {
-        let Some(gc) = self.heap.gc() else {
-            return false;
-        };
-        if self.heap.is_gc_deferred() {
-            return false;
+        #[cfg(feature = "libgc")]
+        if let Some(gc) = self.heap.gc()
+            && !gc.is_gc_deferred()
+        {
+            // NB: A collection leaves the sweep of what it found dead to later. The next one finishes that sweep first,
+            //     which releases the reservations.
+            for _ in 0..2 {
+                libgc_api::capi::gc_heap_collect_garbage(
+                    gc.heap(),
+                    libgc_api::capi::GC_COLLECTION_TYPE_COLLECT_GARBAGE,
+                    false,
+                );
+            }
+            return true;
         }
-        // NB: A collection leaves the sweep of what it found dead to later. The next one finishes that sweep first,
-        //     which releases the reservations.
-        for _ in 0..2 {
-            // SAFETY: The heap is live, and allocating memory is a point where garbage may be collected.
-            unsafe { (gc.interface.gc_heap_collect_garbage)(gc.interface.heap, 0, false) };
-        }
-        true
+        false
     }
 
     /// Add a table of `ty.limits.min` elements set to `initial`. Returns None if it would be too large.
@@ -1321,7 +1309,7 @@ impl Store {
         // NB: A trap may have skipped calls into compiled code that held large images.
         jit::release_large_images(large_images);
         if record.trap != crate::abi::TRAP_NONE {
-            return Err(Trap::from_code(record.trap, self.pending_trap.take()));
+            return Err(Trap::from_code(record.trap, self.roots.pending_trap.take()));
         }
         Ok(())
     }

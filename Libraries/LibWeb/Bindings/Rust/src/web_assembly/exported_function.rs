@@ -29,9 +29,7 @@ use crate::web_assembly::exception::Exception;
 use crate::web_assembly::values::{
     EXTERNREF, matches_v128_or_exnref, results_to_js_value, to_js_value, to_webassembly_value,
 };
-use crate::web_assembly::{
-    Agent, EntityRef, WasmValues, gc_visitor_visit_cell, host_object, set_host_object, throw_of_trap,
-};
+use crate::web_assembly::{Agent, EntityRef, WasmValues, host_object, set_host_object, throw_of_trap};
 
 /// The internal slots of an Exported Function: its [[FunctionAddress]], and the type of its function.
 struct ExportedFunction {
@@ -253,8 +251,8 @@ impl HostFunction for HostFunctionSteps {
     }
 
     fn visit_edges(&self, visitor: &StoreVisitor) {
-        // SAFETY: The visitor is live while it visits, and the function is a cell of its heap.
-        unsafe { gc_visitor_visit_cell(visitor.raw(), self.function.as_ptr().cast()) };
+        // SAFETY: The function is a live cell of the heap.
+        unsafe { visitor.visit_foreign_cell(self.function.as_non_null().cast()) };
     }
 
     fn user_data(&self) -> *mut c_void {

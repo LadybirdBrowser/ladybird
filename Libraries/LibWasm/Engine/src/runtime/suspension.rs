@@ -13,13 +13,18 @@
 //! the lowest address a frame may reach, and the large call images. Whatever moves the store's code to another stack
 //! makes that state the other stack's.
 
+#[cfg(feature = "libgc")]
 use super::heap::Visitor;
 use super::{CANNOT_SUSPEND, FunctionAddress, FunctionKind, STACK_RESERVE, Store, Trap, Value, interpreter, jit};
 use crate::abi::EntryRecord;
 use crate::rust_panic::abort_on_panic;
-use ak::secondary_stack::{Stack, call_closure_on_stack, stack_pointer_left_by_call_on_stack, switch_stacks};
+#[cfg(any(feature = "libgc", test))]
+use ak::secondary_stack::stack_pointer_left_by_call_on_stack;
+use ak::secondary_stack::{Stack, call_closure_on_stack, switch_stacks};
 use core::ffi::c_void;
 use core::ptr::NonNull;
+#[cfg(feature = "libgc")]
+use libgc_api::capi::GCHeap;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
@@ -67,6 +72,7 @@ impl SuspendedCallSlot {
     ///
     /// The LibGC heap of the call's store must be live, and this called on the thread that owns it, from the visit of
     /// a cell of that heap, with the visitor that visit was given.
+    #[cfg(feature = "libgc")]
     pub unsafe fn trace(&self, visitor: &Visitor) {
         let Some(call) = self.call() else {
             return;
@@ -76,7 +82,7 @@ impl SuspendedCallSlot {
         unsafe {
             assert!(!(*call).heap.is_null(), "only the cells of a LibGC heap are visited");
             let (words, count) = Call::words_of_suspended_stack(call);
-            visitor.visit_conservatively((*call).heap, words, count);
+            visitor.visit_conservatively(&*(*call).heap, words, count);
         }
     }
 
@@ -179,7 +185,8 @@ struct Call {
     thread_stack_pointer: usize,
     store: *mut Store,
     /// The LibGC heap of the store, or null if it has none. The cells that the call's stack refers to are in it.
-    heap: *const c_void,
+    #[cfg(feature = "libgc")]
+    heap: *const GCHeap,
     /// The next call in the store's list of running calls, while the call is in that list.
     next_running: *mut Call,
     /// Whether the call waits for what it called on the thread's stack to return.
@@ -273,6 +280,7 @@ impl Call {
 
     /// The words of the call's stack from `stack_pointer` up to its top: the ones in use, where the stack was left
     /// at that stack pointer.
+    #[cfg(any(feature = "libgc", test))]
     unsafe fn stack_words_from(call: *const Call, stack_pointer: usize) -> (*const usize, usize) {
         // SAFETY: The caller keeps the contract.
         let stack = unsafe { Self::stack_of(call) };
@@ -291,6 +299,7 @@ impl Call {
     /// # Safety
     ///
     /// The call must be suspended.
+    #[cfg(any(feature = "libgc", test))]
     unsafe fn words_of_suspended_stack(call: *const Call) -> (*const usize, usize) {
         // SAFETY: The switch that suspended the call stored the stack pointer it left its stack at.
         unsafe { Self::stack_words_from(call, (*call).stack_pointer) }
@@ -298,6 +307,7 @@ impl Call {
 
     /// The words in use of the stack of a running call, which waits for what it called on the thread's stack to
     /// return.
+    #[cfg(any(feature = "libgc", test))]
     unsafe fn words_of_waiting_stack(call: *const Call) -> (*const usize, usize) {
         // SAFETY: While the call waits, the stack pointer that it left its stack at is where on_thread_stack() had
         //         it kept.
@@ -321,14 +331,37 @@ impl Drop for Call {
     }
 }
 
+/// Calls waiting for the thread's stack, starting with the most recently started or resumed call.
+#[derive(Default)]
+pub(super) struct RunningCalls(*mut Call);
+
+impl RunningCalls {
+    #[cfg(feature = "libgc")]
+    pub(super) fn trace(&self, visitor: &Visitor, heap: &GCHeap) {
+        // SAFETY: Collection runs on the thread's stack, so each call is waiting and its stack is live.
+        self.for_each_stack(|words, count| unsafe { visitor.visit_conservatively(heap, words, count) });
+    }
+
+    /// Calls `visit` with the words in use of the stack of each running call. This runs on the thread's stack, as a
+    /// collection does, so each of those calls waits for what it called there to return.
+    #[cfg(any(feature = "libgc", test))]
+    fn for_each_stack(&self, mut visit: impl FnMut(*const usize, usize)) {
+        let mut call = self.0;
+        while !call.is_null() {
+            // SAFETY: A call is live while it is in the list.
+            let (words, count) = unsafe { Call::words_of_waiting_stack(call) };
+            visit(words, count);
+            // SAFETY: As above.
+            call = unsafe { (*call).next_running };
+        }
+    }
+}
+
 /// What a store knows of its suspendable calls.
 pub(super) struct State {
     pool: Rc<RefCell<StackPool>>,
     /// The call whose stack the store's code is on, or null on the thread's stack.
     current: *mut Call,
-    /// The running calls, which are those that the thread's stack waits for in run(), as a list from the one that
-    /// started or resumed last. Null where there is none.
-    running: *mut Call,
     /// Whether the host function being called may suspend the call that called it.
     caller_is_suspendable: bool,
 }
@@ -338,7 +371,6 @@ impl Default for State {
         Self {
             pool: Rc::default(),
             current: std::ptr::null_mut(),
-            running: std::ptr::null_mut(),
             caller_is_suspendable: false,
         }
     }
@@ -381,7 +413,8 @@ impl Store {
             stack_pointer: 0,
             thread_stack_pointer: 0,
             store: self,
-            heap: self.libgc_heap(),
+            #[cfg(feature = "libgc")]
+            heap: self.heap.gc().map_or(std::ptr::null(), |gc| gc.raw.as_ptr()),
             next_running: std::ptr::null_mut(),
             waits_for_thread_stack: false,
             function: address,
@@ -448,38 +481,6 @@ impl Store {
         unsafe { Call::stack_limit(call) }
     }
 
-    /// The LibGC heap of the store, or null if it has none.
-    fn libgc_heap(&self) -> *const c_void {
-        let heap = self.heap.gc();
-        heap.map_or(std::ptr::null(), |heap| heap.interface.heap.cast_const())
-    }
-
-    /// Visits the cells that the stacks of the running calls may refer to, which a collection then keeps, and leaves
-    /// where they are. What holds the slot of a suspended call visits those of its stack, with
-    /// `SuspendedCallSlot::trace()`.
-    pub(super) fn trace_running_calls(&self, visitor: &Visitor) {
-        let heap = self.libgc_heap();
-        assert!(!heap.is_null(), "only the cells of a LibGC heap are visited");
-        // SAFETY: The store's root is visited on the thread that owns the heap, and the stacks live as long as their
-        //         calls, which wait.
-        self.for_each_stack_of_a_running_call(|words, count| unsafe {
-            visitor.visit_conservatively(heap, words, count);
-        });
-    }
-
-    /// Calls `visit` with the words in use of the stack of each running call. This runs on the thread's stack, as a
-    /// collection does, so each of those calls waits for what it called there to return.
-    fn for_each_stack_of_a_running_call(&self, mut visit: impl FnMut(*const usize, usize)) {
-        let mut call = self.suspension.running;
-        while !call.is_null() {
-            // SAFETY: A call is live while it is in the list.
-            let (words, count) = unsafe { Call::words_of_waiting_stack(call) };
-            visit(words, count);
-            // SAFETY: As above.
-            call = unsafe { (*call).next_running };
-        }
-    }
-
     /// Runs the call of `owner` on its stack until it ends or a host function suspends it, which leaves it in `slot`.
     fn run(&mut self, owner: CallOwner, slot: &SuspendedCallSlot) -> Progress {
         let call = owner.as_ptr();
@@ -492,15 +493,15 @@ impl Store {
             // allows for that only once the store's address, taken from the reference the closure holds, has gone
             // where it cannot follow.
             self.context.store = (self as *mut Store).cast();
-            (*call).next_running = std::mem::replace(&mut self.suspension.running, call);
+            (*call).next_running = std::mem::replace(&mut self.roots.running_calls.0, call);
             self.go_to_stack_of(call);
             switch_stacks(&raw mut (*call).thread_stack_pointer, &raw const (*call).stack_pointer);
             self.leave_stack_of(call);
             assert!(
-                std::ptr::eq(self.suspension.running, call),
+                std::ptr::eq(self.roots.running_calls.0, call),
                 "the call that stops running is the one that started running last"
             );
-            self.suspension.running = (*call).next_running;
+            self.roots.running_calls.0 = (*call).next_running;
             (*call).outcome.take()
         });
 
@@ -1852,7 +1853,7 @@ mod tests {
         // How many calls ran each time this looked, and which of the two values their stacks held.
         let look = |store: &Store| {
             let (mut calls, mut kept, mut other_kept) = (0, false, false);
-            store.for_each_stack_of_a_running_call(|words, count| {
+            store.roots.running_calls.for_each_stack(|words, count| {
                 calls += 1;
                 kept |= has_word(words, count, KEPT);
                 other_kept |= has_word(words, count, OTHER_KEPT);
