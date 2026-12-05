@@ -7,6 +7,7 @@
 //! Local files that stand in for the responses of some URLs.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use libhttp_rust::status::is_valid_status_code;
 use liburl_rust::url::ExcludeFragment;
@@ -32,7 +33,7 @@ fn normalize_url(url: &Url) -> String {
 }
 
 impl ResourceSubstitutionMap {
-    pub fn load_from_file(path: &str) -> Result<Self, String> {
+    pub fn load_from_file(path: &Path) -> Result<Self, String> {
         let content = std::fs::read(path).map_err(|error| error.to_string())?;
         Self::parse(&content)
     }

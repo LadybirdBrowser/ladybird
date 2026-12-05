@@ -251,12 +251,15 @@ mod entry {
         // SAFETY: The caller promises that the bytes are readable.
         let certificate_path = unsafe { ffi_options.certificate_path.as_slice() }.to_vec();
         // SAFETY: The caller promises that the bytes are readable.
-        let resource_map_path = unsafe { ffi_options.resource_map_path.to_string() };
-        let resource_substitutions = (!resource_map_path.is_empty())
+        let resource_map_path = unsafe { ffi_options.resource_map_path.to_path() };
+        let resource_substitutions = (!resource_map_path.as_os_str().is_empty())
             .then(|| ResourceSubstitutionMap::load_from_file(&resource_map_path))
             .and_then(|map| {
                 map.inspect_err(|error| {
-                    ak::warnln!("Unable to load resource substitution map from '{resource_map_path}': {error}");
+                    ak::warnln!(
+                        "Unable to load resource substitution map from '{}': {error}",
+                        resource_map_path.display()
+                    );
                 })
                 .ok()
             });

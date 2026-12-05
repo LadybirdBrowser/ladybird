@@ -205,10 +205,11 @@ impl Multi {
         let running_handles = &raw mut running_handles;
         // SAFETY: The multi handle is alive, and `running_handles` is a place to write to.
         let call = || unsafe { curl_multi_socket_action(self.handle, socket, event_bitmask, running_handles) };
-        match &self.callback_state.event_loop_watch {
+        let result = match &self.callback_state.event_loop_watch {
             Some(event_loop_watch) => event_loop_watch.time_curl_call(label, call),
             None => call(),
         };
+        assert_eq!(result, CURLM_OK, "libcurl acts on a socket");
         self.after_libcurl_ran();
     }
 

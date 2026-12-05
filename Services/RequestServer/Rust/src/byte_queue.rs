@@ -71,7 +71,7 @@ impl ByteQueue {
         self.read_offset = 0;
         // OPTIMIZATION: The last chunk is kept for the next write, so that a queue that is drained as fast as it is
         //               filled does not allocate every time.
-        if self.chunks.len() == 1 {
+        if self.chunks.len() == 1 && self.chunks[0].capacity() <= CHUNK_SIZE {
             self.chunks[0].clear();
         } else {
             self.chunks.pop_front();

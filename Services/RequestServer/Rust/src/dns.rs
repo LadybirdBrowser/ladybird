@@ -782,9 +782,16 @@ impl Resolver {
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         // NB: tokio reports this for a socket it has not yet seen become writable, which includes
                         //     every new socket. The datagram goes out once it has.
-                        let (socket, bytes) = (socket.clone(), bytes.to_vec());
+                        let (this, socket, bytes) = (self.this.clone(), socket.clone(), bytes.to_vec());
                         tokio::task::spawn_local(async move {
-                            let _ = socket.send(&bytes).await;
+                            if let Err(error) = socket.send(&bytes).await
+                                && let Some(this) = this.upgrade()
+                                && this.connections.borrow().contains_key(&connection)
+                            {
+                                this.notify(|resolver, now| {
+                                    resolver.on_connect_failed(connection, error.to_string(), now);
+                                });
+                            }
                         });
                     }
                     Err(error) => self.fail_connection_later(connection, error.to_string()),

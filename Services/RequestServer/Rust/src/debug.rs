@@ -14,5 +14,5 @@ pub const REQUESTSERVER_DEBUG: bool = cfg!(feature = "requestserver-debug");
 /// Documentation/RequestServerWireLogging.md.
 pub const REQUESTSERVER_WIRE_DEBUG: bool = cfg!(feature = "wire-debug");
 
-/// `CURL_DEBUG`: has libcurl log verbosely for every transfer.
+/// `CURL_DEBUG`: has libcurl log verbosely for the transfer of every request.
 pub const CURL_DEBUG: bool = cfg!(feature = "curl-debug");
