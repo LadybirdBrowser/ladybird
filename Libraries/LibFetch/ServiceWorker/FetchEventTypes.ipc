@@ -1,0 +1,149 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+// NB: The IPC compiler cannot check that each struct here lists every field of its C++ type. A field left out
+//     here does not cross IPC.
+
+#include <LibFetch/ServiceWorker/FetchEventTypes.h>
+
+// Each enum here is refused over IPC when a peer sends a value it does not declare. A message that sends one of them
+// must include FetchEventTypes.h for the value to be checked.
+
+[ExistingCpp]
+enum Web::Fetch::Infrastructure::RequestDestination : u8 {
+    Audio,
+    AudioWorklet,
+    Document,
+    Embed,
+    Font,
+    Frame,
+    IFrame,
+    Image,
+    JSON,
+    Manifest,
+    Object,
+    PaintWorklet,
+    Report,
+    Script,
+    ServiceWorker,
+    SharedWorker,
+    Style,
+    Text,
+    Track,
+    Video,
+    WebIdentity,
+    Worker,
+    XSLT,
+}
+
+[ExistingCpp]
+enum Web::Fetch::Infrastructure::Request::Mode : u8 {
+    SameOrigin,
+    CORS,
+    NoCORS,
+    Navigate,
+    WebSocket,
+}
+
+[ExistingCpp]
+enum Web::Fetch::Infrastructure::Request::CredentialsMode : u8 {
+    Omit,
+    SameOrigin,
+    Include,
+}
+
+[ExistingCpp]
+enum Web::Fetch::Infrastructure::Request::RedirectMode : u8 {
+    Follow,
+    Error,
+    Manual,
+}
+
+[ExistingCpp]
+enum HTTP::CacheMode : u8 {
+    Default,
+    NoStore,
+    Reload,
+    NoCache,
+    ForceCache,
+    OnlyIfCached,
+}
+
+[ExistingCpp]
+enum Web::Fetch::Infrastructure::RequestReferrer : u8 {
+    NoReferrer,
+    Client,
+}
+
+[ExistingCpp]
+enum Web::ReferrerPolicy::ReferrerPolicy : u8 {
+    EmptyString,
+    NoReferrer,
+    NoReferrerWhenDowngrade,
+    SameOrigin,
+    Origin,
+    StrictOrigin,
+    OriginWhenCrossOrigin,
+    StrictOriginWhenCrossOrigin,
+    UnsafeURL,
+}
+
+[ExistingCpp]
+enum Web::Fetch::Infrastructure::Response::Type : u8 {
+    Basic,
+    CORS,
+    Default,
+    Error,
+    Opaque,
+    OpaqueRedirect,
+}
+
+[ExistingCpp]
+enum Web::Fetch::Infrastructure::RedirectTaint : u8 {
+    SameOrigin,
+    SameSite,
+    CrossSite,
+}
+
+[ExistingCpp]
+enum Web::ServiceWorker::FetchEventOutcome : u8 {
+    Fallback,
+    NetworkError,
+    Response,
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::FetchEventRequest {
+    ByteString method;
+    Vector<URL::URL> url_list;
+    Optional<URL::Origin> origin;
+    Vector<HTTP::Header> header_list;
+    Optional<ByteBuffer> body;
+    Optional<Web::Fetch::Infrastructure::RequestDestination> destination;
+    Web::Fetch::Infrastructure::Request::Mode mode;
+    Web::Fetch::Infrastructure::Request::CredentialsMode credentials_mode;
+    HTTP::CacheMode cache_mode;
+    Web::Fetch::Infrastructure::Request::RedirectMode redirect_mode;
+    Web::Fetch::Infrastructure::RequestReferrerType referrer;
+    Web::ReferrerPolicy::ReferrerPolicy referrer_policy;
+    String integrity_metadata;
+    bool keepalive;
+    bool reload_navigation;
+    bool history_navigation;
+    String client_id;
+    String resulting_client_id;
+    String replaces_client_id;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::FetchEventResponse {
+    Web::Fetch::Infrastructure::Response::Type type;
+    u16 status;
+    ByteString status_message;
+    Vector<HTTP::Header> header_list;
+    Vector<URL::URL> url_list;
+    Vector<ByteString> cors_exposed_header_name_list;
+    bool range_requested;
+    bool request_includes_credentials;
+    bool timing_allow_passed;
+    Web::Fetch::Infrastructure::RedirectTaint redirect_taint;
+}

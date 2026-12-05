@@ -5,8 +5,10 @@
  */
 
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
+#include <LibFetch/ServiceWorker/ResponseBodyReader.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/Fetch/Fetching/BodyStreamPullSource.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
@@ -90,6 +92,14 @@ static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_r
             return Error::from_string_literal("Unable to adopt transferred navigation response body");
         }
         return Fetch::Infrastructure::ResponseView::create(response, body_view);
+    }
+
+    if (auto* stream = descriptor.body.get_pointer<NavigationResponseBodyStream>()) {
+        auto reader = TRY(ServiceWorker::ResponseBodyReader::create(stream->channel, nullptr, move(stream->bytes_read)));
+        reader->set_response(response);
+        auto channel = reader->channel();
+        response->set_body(Fetch::Infrastructure::ResponseBody { Fetch::Infrastructure::ResponseBody::ReadThroughStream {}, {} });
+        return Fetch::Infrastructure::ResponseView::create(response, Fetch::Fetching::create_body_from_channel(settings_object.realm(), nullptr, move(channel)));
     }
 
     if (descriptor.body.has<ByteBuffer>()) {

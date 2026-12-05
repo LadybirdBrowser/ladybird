@@ -17,6 +17,7 @@
 #include <LibCore/Platform/ThreadQoS.h>
 #include <LibCore/ThreadEventQueue.h>
 #include <LibFetch/Fetch/Engine/WholeBodyTransport.h>
+#include <LibFetch/ServiceWorker/ResponseBodyReader.h>
 #include <LibGC/CellAllocator.h>
 #include <LibGC/DeferGC.h>
 #include <LibGC/Heap.h>
@@ -237,6 +238,7 @@ void shut_down_agent()
         if (ResourceLoader::is_initialized())
             ResourceLoader::the().stop_all_requests();
         Fetch::Engine::WholeBodyTransport::stop_all_on_this_thread();
+        ServiceWorker::ResponseBodyReader::tear_down_all_on_this_thread();
         if (!event_queue.has_pending_events())
             break;
         event_queue.process();
@@ -244,7 +246,7 @@ void shut_down_agent()
     Platform::EventLoopPlugin::set_discard_deferred_invocations_on_this_thread(false);
 
     // What waits for an answer from the Hub could only go once the replies that came meanwhile were handled.
-    ServiceWorker::forget_pending_matches_of_this_agent();
+    ServiceWorker::forget_handle_fetch_state_of_this_agent();
 
     web_rust_shut_down_agent();
     ResourceLoader::shut_down();

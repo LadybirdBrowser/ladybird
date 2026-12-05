@@ -190,7 +190,7 @@ static bool is_download_in_progress(FileDownloader const& file_downloader, u64 d
     return download.has_value() && download->status == FileDownloader::DownloadStatus::InProgress;
 }
 
-using DownloadBody = Variant<ReadonlyBytes, NavigationLoader::ResponseBodyForDownload>;
+using DownloadBody = Variant<ReadonlyBytes, NavigationLoader::ResponseBodyForDownload, NonnullRefPtr<ServiceWorkerNavigationBody>>;
 
 // https://html.spec.whatwg.org/multipage/links.html#handle-as-a-download
 // Returns whether a download adopted the response body that RequestServer holds.
@@ -233,6 +233,36 @@ static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_
             return false;
         }
         report_download_finished(bytes->size(), nullptr, {});
+        return false;
+    }
+    if (auto const* service_worker_body = body.get_pointer<NonnullRefPtr<ServiceWorkerNavigationBody>>()) {
+        auto download_id = file_downloader.start_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list));
+        if (!is_download_in_progress(file_downloader, download_id)) {
+            report_download_finished(0, nullptr, "Download failed"sv);
+            return false;
+        }
+        struct DownloadedSize : public RefCounted<DownloadedSize> {
+            u64 value { 0 };
+        };
+        auto downloaded_size = make_ref_counted<DownloadedSize>();
+        auto on_bytes = [download_id, downloaded_size](ReadonlyBytes bytes) {
+            downloaded_size->value += bytes.size();
+            Application::the().file_downloader().append_download_data(download_id, bytes);
+        };
+        // NB: The body is read for as long as its steps hold it.
+        auto on_end = [service_worker_body = *service_worker_body, download_id, downloaded_size, report_download_finished = move(report_download_finished)](bool succeeded) mutable {
+            auto& file_downloader = Application::the().file_downloader();
+            if (succeeded)
+                file_downloader.finish_download(download_id);
+            else
+                file_downloader.fail_download(download_id, "The service worker's response body errored"_string);
+            auto download = file_downloader.download(download_id);
+            if (!succeeded || !download.has_value() || download->status != FileDownloader::DownloadStatus::Completed)
+                report_download_finished(0, nullptr, "Download failed"sv);
+            else
+                report_download_finished(downloaded_size->value, nullptr, {});
+        };
+        (*service_worker_body)->read_to_end(move(on_bytes), move(on_end));
         return false;
     }
     auto const& lease = body.get<NavigationLoader::ResponseBodyForDownload>();
@@ -3735,7 +3765,7 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
     static u64 s_next_pending_download_id = 0;
     auto pending_download_id = s_next_pending_download_id++;
     auto webdriver_bidi_context = source->page->traversable().find(*source->client_context->navigable_id).map([](auto const& navigable) { return WebDriverBiDi::navigable_id(navigable); });
-    auto fetch_controller = WebView::fetch(session, request, create_network_loader(may_read_local_file), FetchController::ResponseBody::LeftInRequestServer,
+    auto fetch_controller = WebView::fetch(session, request, create_network_loader(may_read_local_file), FetchController::ResponseBody::LeftInRequestServer, FetchController::ManualRedirects::NotProcessed,
         {
             .process_response = [weak_session = session.make_weak_ptr(), pending_download_id, request, proposed_filename = move(proposed_filename), interface_origin = source->client_context->origin, webdriver_bidi_context = move(webdriver_bidi_context)](NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Web::Fetch::Engine::LocalBodyPresentation body) {
                 auto session = weak_session.strong_ref();
@@ -3826,7 +3856,7 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
     auto const& navigation_params = loader.result().navigation_params.get<NavigationParams>();
     auto const& response = *navigation_params.response;
     // NB: Handling a response with a null body as a download downloads nothing.
-    if (navigation_params.response_body.has<Empty>())
+    if (navigation_params.response_body.has<Empty>() && !navigation_params.service_worker_response_body)
         return;
     auto header_list = response.header_list();
 
@@ -3863,6 +3893,11 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
         handle_as_a_download(client().is_private(), response_url, *header_list, bytes->bytes(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(report_download_finished));
         return;
     }
+    if (auto body = navigation_params.service_worker_response_body) {
+        handle_as_a_download(client().is_private(), response_url, *header_list, body.release_nonnull(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(report_download_finished));
+        return;
+    }
+
     auto body = loader.response_body_for_a_download();
     if (!body.has_value()) {
         report_download_finished(0, nullptr, "Navigation response is no longer available for download"sv);
@@ -4533,6 +4568,22 @@ void WebContentPage::did_request_navigation_preload(Web::HTML::EnvironmentId env
         .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(environment_id).value_or(true),
     };
     client().session().service_worker_registry->navigation_preload(client_environment, request_id, registration_id, operation, move(header_value));
+}
+
+void WebContentPage::did_request_service_worker_fetch_channel(u64 request_id, Web::HTML::EnvironmentId client_id, u64 service_worker_id)
+{
+    client().session().service_worker_registry->connect_fetch_channel(ServiceWorkerClientConnection { client() }, request_id, client_id, service_worker_id);
+}
+
+// https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
+// 4. Set window's relevant settings object's execution ready flag.
+void WebContentPage::did_set_execution_ready_flag(Web::HTML::EnvironmentId environment_id)
+{
+    auto document = document_with_hosted_environment(environment_id);
+    if (!document.has_value())
+        return;
+    document->relevant_global_object().relevant_settings_object().set_execution_ready_flag(true);
+    ServiceWorkerRegistry::environment_became_execution_ready(environment_id);
 }
 
 void WebContentPage::did_dispatch_dom_content_loaded_for_service_worker_jobs(Web::HTML::EnvironmentId environment_id)

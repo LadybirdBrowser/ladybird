@@ -63,6 +63,7 @@ void FetchController::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_task_destination);
     visitor.visit(m_page);
     visitor.visit(m_stop_steps);
+    visitor.visit(m_handle_fetch_cancel_steps);
 }
 
 void FetchController::finalize()
@@ -272,6 +273,9 @@ void FetchController::stop_request()
     end_rendering_pending_operation(this);
     VERIFY(!m_control_block->is_ongoing());
     m_awaited_end_of_body.clear();
+
+    if (auto cancel_steps = exchange(m_handle_fetch_cancel_steps, nullptr))
+        cancel_steps->function()(m_serialized_abort_reason);
 
     if (!m_started_fetch.has_value())
         return;

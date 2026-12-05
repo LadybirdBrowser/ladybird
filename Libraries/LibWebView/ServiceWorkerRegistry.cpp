@@ -9,6 +9,7 @@
 #include <LibCore/Process.h>
 #include <LibCore/Timer.h>
 #include <LibHTTP/Header.h>
+#include <LibIPC/TransportHandle.h>
 #include <LibURL/Site.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebView/Application.h>
@@ -172,6 +173,7 @@ void ServiceWorkerRegistry::environment_was_discarded(Web::HTML::EnvironmentId c
             registry->finish_clients_request_if_described(clients_request_id);
 
         registry->handle_service_worker_client_unload(environment_id);
+        registry->finish_clients_gets_waiting_for(environment_id);
 
         // The environment's records are only now going away, so the clients that remain are counted after.
         Core::deferred_invoke([weak_registry = registry->make_weak_ptr()] {
@@ -245,6 +247,7 @@ void ServiceWorkerRegistry::for_each_hosted_client(Function<IterationDecision(Ho
                     .has_cross_site_ancestor = has_cross_site_ancestor,
                     .is_window = true,
                     .agent_type = {},
+                    .outside_settings_id = {},
                 });
                 return decision;
             });
@@ -264,6 +267,7 @@ void ServiceWorkerRegistry::for_each_hosted_client(Function<IterationDecision(Ho
             .has_cross_site_ancestor = settings.has_cross_site_ancestor(),
             .is_window = false,
             .agent_type = agent_type,
+            .outside_settings_id = settings.outside_settings_id(),
         });
     });
 }
@@ -293,37 +297,174 @@ void ServiceWorkerRegistry::notify_controller_change(Web::HTML::EnvironmentId co
     connection->visit_open_connection([&](auto& process) { process.async_service_worker_controller_changed(client, controller); });
 }
 
-Optional<ServiceWorkerDescriptor> ServiceWorkerRegistry::match_reserved_client_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const& reserved_client, URL::URL const& url)
+Optional<ServiceWorkerRegistry::Partition> ServiceWorkerRegistry::partition_of_reserved_client_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const& reserved_client)
+{
+    auto origin = reserved_client.environment.creation_url.origin();
+    auto storage_key = Web::StorageAPI::obtain_a_storage_key(origin);
+    if (!storage_key.has_value())
+        return {};
+
+    Optional<URL::Origin> top_level_origin = origin;
+    bool has_cross_site_ancestor = false;
+    auto const& environment = reserved_client.kind.get<Web::Fetch::Infrastructure::ReservedClientContext::Environment>();
+    if (environment.target_browsing_context == Web::Fetch::Infrastructure::ReservedClientContext::TargetBrowsingContext::Nested) {
+        top_level_origin = reserved_client.environment.top_level_origin;
+        auto const& parent = environment.parent;
+        has_cross_site_ancestor = !parent.has_value()
+            || parent->active_document_has_cross_site_ancestor == Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes
+            || !parent->active_document_origin.has_value()
+            || !parent->active_document_origin->is_same_site(origin);
+    }
+    return Partition {
+        .storage_key = storage_key.release_value(),
+        .top_level_site = top_level_origin.has_value() ? URL::Site::serialize_for_partitioning(*top_level_origin) : Optional<Utf16String> {},
+        .has_cross_site_ancestor = has_cross_site_ancestor,
+    };
+}
+
+// https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::handle_fetch_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const& reserved_client, Web::Fetch::Infrastructure::Request const& request, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete)
 {
     // 9.5. Let storage key be the result of running obtain a storage key given reservedClient.
-    // NB: The partition is that of the reserved client that "create navigation params by fetching" creates for the
-    //     navigable: its top-level origin is the parent's, and it has a cross-site ancestor if the parent's active
-    //     document has one or is of another site.
-    Optional<Partition> partition;
-    auto origin = reserved_client.environment.creation_url.origin();
-    if (auto storage_key = Web::StorageAPI::obtain_a_storage_key(origin); storage_key.has_value()) {
-        Optional<URL::Origin> top_level_origin = origin;
-        bool has_cross_site_ancestor = false;
-        auto const& environment = reserved_client.kind.get<Web::Fetch::Infrastructure::ReservedClientContext::Environment>();
-        if (environment.target_browsing_context == Web::Fetch::Infrastructure::ReservedClientContext::TargetBrowsingContext::Nested) {
-            top_level_origin = reserved_client.environment.top_level_origin;
-            auto const& parent = environment.parent;
-            has_cross_site_ancestor = !parent.has_value()
-                || parent->active_document_has_cross_site_ancestor == Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes
-                || !parent->active_document_origin.has_value()
-                || !parent->active_document_origin->is_same_site(origin);
-        }
-        partition = Partition {
-            .storage_key = storage_key.release_value(),
-            .top_level_site = top_level_origin.has_value() ? URL::Site::serialize_for_partitioning(*top_level_origin) : Optional<Utf16String> {},
-            .has_cross_site_ancestor = has_cross_site_ancestor,
-        };
+    // 9.6. Set registration to the result of running Match Service Worker Registration given storage key and request's
+    //      url.
+    // 9.7. If registration is null or registration's active worker is null, return null.
+    // 9.8. If request's destination is not "report", set reservedClient's active service worker to registration's
+    //      active worker.
+    // AD-HOC: This is the request's current URL, so that a registration can match the URL a redirect leads to.
+    auto match = match_reserved_client(partition_of_reserved_client_of_navigation(reserved_client), reserved_client.id, request.current_url());
+    if (!match.has_value()) {
+        on_complete(Web::ServiceWorker::FetchEventFallback {});
+        return {};
+    }
+    auto& active_worker = **m_service_workers.get(match->active_worker.id);
+
+    // 11. Let activeWorker be registration's active worker.
+    // FIXME: 12. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
+    //            - request is a non-subresource request.
+    //            - request is a subresource request and registration is stale.
+    // FIXME: 13. If activeWorker's list of router rules is not empty:
+    // 14. Let responseForAutoPreload be null.
+    // FIXME: 15. If request is a navigation request, request's method is `GET`, registration's active worker's set of
+    //            event types to handle contains fetch, and registration's active worker's all fetch listeners are empty
+    //            flag is not set then:
+    // 16. Else, resolve preloadResponse with undefined.
+    // NB: The worker's process creates the fetch event's preloadResponse, which is resolved with undefined.
+
+    // 17. Let fetchResult be the result of Create Fetch Event and Dispatch with request, registration,
+    //     useHighResPerformanceTimers, timingInfo, workerRealm, reservedClient, preloadResponse, and
+    //     responseForAutoPreload.
+    // FIXME: 18. If timingInfo's worker final router source is not an empty string:
+    // 19. Return fetchResult.
+
+    // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+    // 11. If the result of running the Should Skip Event algorithm with "fetch" and activeWorker is true, then:
+    if (should_skip_event("fetch"sv, active_worker.set_of_event_types_to_handle)) {
+        // FIXME: 1. If shouldSoftUpdate is true, then in parallel run the Soft Update algorithm with registration.
+        // 2. Return null.
+        on_complete(Web::ServiceWorker::FetchEventFallback {});
+        return {};
     }
 
-    auto match = match_reserved_client(partition, reserved_client.id, url);
-    if (!match.has_value())
+    // FIXME: 12. If activeWorker's all fetch listeners are empty flag is set:
+    // FIXME: 13. If useHighResPerformanceTimers is true, then set useHighResPerformanceTimers to activeWorker's global
+    //            object's cross-origin isolated capability.
+    // FIXME: 14. Let timingInfo's start time be the coarsened shared current time given useHighResPerformanceTimers.
+    // 15. If activeWorker's state is "activating", wait for activeWorker's state to become "activated".
+    // NB: The worker's process holds the fetch event until the worker is "activated".
+    // 16. If the result of running the Run Service Worker algorithm with activeWorker is failure, then set
+    //     handleFetchFailed to true.
+    // 21. If respondWithEntered is false, then:
+    //     4. Return null.
+    auto channel = run_service_worker(active_worker) ? fetch_channel_of_hub(active_worker) : nullptr;
+    if (!channel) {
+        on_complete(Web::ServiceWorker::FetchEventFallback {});
         return {};
-    return move(match->active_worker);
+    }
+
+    // 17.4.8. If client is not null, initialize e's clientId attribute to client's id.
+    // AD-HOC: A navigation request's fetch event has an empty clientId, even when the navigation has an initiating
+    //         client.
+    // 17.4.9. If request is a non-subresource request, request's destination is not "report", and reservedClient is not
+    //         null, initialize e's resultingClientId attribute to reservedClient's id.
+    // FIXME: A navigation that reuses the window of an initial about:blank document discards reservedClient, whose id
+    //        then names no client.
+    //        https://github.com/w3c/ServiceWorker/issues/1245
+    auto descriptor = Web::ServiceWorker::describe_request(request);
+    descriptor.resulting_client_id = reserved_client.id.to_string();
+
+    // 17.4. Queue a task task to run the following substeps:
+    // NB: The worker's process queues the task, and runs the steps that follow it.
+    auto navigation_fetch_event_id = ++m_next_navigation_fetch_event_id;
+    m_navigation_fetch_events.set(navigation_fetch_event_id, NavigationFetchEvent { .service_worker = active_worker.id, .fetch_id = 0, .reserved_client = reserved_client.id, .on_complete = move(on_complete) });
+    auto fetch_id = channel->dispatch_fetch_event(
+        move(descriptor),
+        [weak_this = make_weak_ptr(), navigation_fetch_event_id](Web::ServiceWorker::FetchEventResult result) {
+            auto* registry = weak_this.ptr();
+            if (!registry)
+                return;
+            if (auto fetch_event = registry->m_navigation_fetch_events.take(navigation_fetch_event_id); fetch_event.has_value())
+                fetch_event->on_complete(move(result));
+        },
+        [weak_this = make_weak_ptr(), navigation_fetch_event_id](Web::ServiceWorker::FetchEventRequest) {
+            // NB: The channel closes as the worker is terminated, so the steps run once that is done.
+            Core::deferred_invoke([weak_this, navigation_fetch_event_id] {
+                if (auto* registry = weak_this.ptr())
+                    registry->service_worker_stopped_before_navigation_fetch_event_settled(navigation_fetch_event_id);
+            });
+        });
+    m_navigation_fetch_events.get(navigation_fetch_event_id)->fetch_id = fetch_id;
+    return navigation_fetch_event_id;
+}
+
+// https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+void ServiceWorkerRegistry::service_worker_stopped_before_navigation_fetch_event_settled(NavigationFetchEventId navigation_fetch_event_id)
+{
+    auto fetch_event = m_navigation_fetch_events.take(navigation_fetch_event_id);
+    if (!fetch_event.has_value())
+        return;
+
+    // 22.2. Return networkError.
+    // AD-HOC: A navigation whose service worker stopped with the fetch event unsettled is fetched as if there were no
+    //         service worker, as in other engines. Its reserved client stops using the registration.
+    handle_service_worker_client_unload(fetch_event->reserved_client);
+    fetch_event->on_complete(Web::ServiceWorker::FetchEventFallback {});
+}
+
+// https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+void ServiceWorkerRegistry::cancel_fetch_event_of_navigation(NavigationFetchEventId navigation_fetch_event_id)
+{
+    auto fetch_event = m_navigation_fetch_events.take(navigation_fetch_event_id);
+    if (!fetch_event.has_value())
+        return;
+
+    // 17.4.20. If fetchController state is "terminated" or "aborted", then:
+    // NB: The worker's process signals abort on abortController once it is told.
+    auto worker = m_service_workers.get(fetch_event->service_worker);
+    if (worker.has_value() && (*worker)->fetch_channel_of_hub)
+        (*worker)->fetch_channel_of_hub->cancel_fetch(fetch_event->fetch_id, {});
+}
+
+RefPtr<Web::ServiceWorker::FetchEventChannel> ServiceWorkerRegistry::fetch_channel_of_hub(ServiceWorkerRecord& worker)
+{
+    if (worker.fetch_channel_of_hub && worker.fetch_channel_of_hub->is_open())
+        return worker.fetch_channel_of_hub;
+    if (!worker.process || !worker.process->is_open())
+        return nullptr;
+
+    auto pair = IPC::TransportHandle::create_pair();
+    if (pair.is_error()) {
+        dbgln("Unable to create a service worker fetch channel: {}", pair.error());
+        return nullptr;
+    }
+    auto channel = Web::ServiceWorker::FetchEventChannel::create(pair.value().second);
+    if (channel.is_error()) {
+        dbgln("Unable to take up a service worker fetch channel: {}", channel.error());
+        return nullptr;
+    }
+    worker.process->async_connect_service_worker_fetch_channel(move(pair.value().first), {}, {});
+    worker.fetch_channel_of_hub = channel.release_value();
+    return worker.fetch_channel_of_hub;
 }
 
 Optional<ServiceWorkerControllerMatch> ServiceWorkerRegistry::match_reserved_client_of_worker(ServiceWorkerClientEnvironment const& client, URL::URL const& url)
@@ -377,8 +518,44 @@ Optional<ServiceWorkerControllerMatch> ServiceWorkerRegistry::match_reserved_cli
     return ServiceWorkerControllerMatch {
         .active_worker = *descriptor_of(active_worker.id),
         .registration = snapshot_of(*registration),
-        .handles_fetch_events = active_worker.set_of_event_types_to_handle.contains_slow("fetch"sv),
     };
+}
+
+// https://w3c.github.io/ServiceWorker/#clients-get
+void ServiceWorkerRegistry::environment_became_execution_ready(Web::HTML::EnvironmentId const& environment_id)
+{
+    for (auto* registry : live_registries()) {
+        auto client_id = environment_id.to_string();
+        Vector<WaitingClientsGet> waiting_gets;
+        registry->m_clients_gets_waiting_for_execution_ready.remove_all_matching([&](WaitingClientsGet const& waiting_get) {
+            if (waiting_get.client_id != client_id)
+                return false;
+            waiting_gets.append(waiting_get);
+            return true;
+        });
+
+        // 2.1.3. If client's execution ready flag is set, queue a task on promise's relevant settings object's
+        //        responsible event loop, using the DOM manipulation task source, to run the following steps:
+        for (auto const& waiting_get : waiting_gets)
+            registry->service_worker_did_request_clients(waiting_get.agent_id, waiting_get.request_id, waiting_get.client_id, true, true, Web::Bindings::ClientType::All);
+    }
+}
+
+// https://w3c.github.io/ServiceWorker/#clients-get
+void ServiceWorkerRegistry::finish_clients_gets_waiting_for(Web::HTML::EnvironmentId const& environment_id)
+{
+    auto client_id = environment_id.to_string();
+    Vector<WaitingClientsGet> waiting_gets;
+    m_clients_gets_waiting_for_execution_ready.remove_all_matching([&](WaitingClientsGet const& waiting_get) {
+        if (waiting_get.client_id != client_id)
+            return false;
+        waiting_gets.append(waiting_get);
+        return true;
+    });
+    for (auto const& waiting_get : waiting_gets) {
+        if (auto* worker = service_worker_of_agent(waiting_get.agent_id); worker && worker->process)
+            worker->process->async_service_worker_clients_matched(waiting_get.request_id, {});
+    }
 }
 
 Optional<ServiceWorkerDescriptor> ServiceWorkerRegistry::active_service_worker_of_client(Web::HTML::EnvironmentId const& client_id)
@@ -403,8 +580,12 @@ Optional<ServiceWorkerDescriptor> ServiceWorkerRegistry::reserved_client_became_
         //       above.
         // NB: A navigation that reuses the initial about:blank document's window keeps that window's id, so the window
         //     stops using what it used before.
-        if (reserved_client_id != window_id)
+        if (reserved_client_id != window_id) {
             registry->handle_service_worker_client_unload(window_id);
+
+            // NB: The reserved client's id goes away with it, so nothing can wait for a client of that id any longer.
+            registry->finish_clients_gets_waiting_for(reserved_client_id);
+        }
 
         for (auto& client : registry->m_controlled_clients) {
             if (client.id != reserved_client_id)
@@ -926,6 +1107,7 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
             .activate_event_waits_for_run = false,
             .heartbeat_timer = {},
             .unanswered_heartbeat = {},
+            .fetch_channel_of_hub = {},
         });
     });
     record_script(worker, ServiceWorkerScriptResource {
@@ -1001,6 +1183,7 @@ bool ServiceWorkerRegistry::run_service_worker(ServiceWorkerRecord& worker)
         .has_cross_site_ancestor = has_cross_site_ancestor,
         .top_level_origin = worker.top_level_origin,
         .script_resources = script_resources.release_value(),
+        .extendable_event_timeout_ms = static_cast<u64>(lifecycle_event_deadline().to_milliseconds()),
     });
 
     // 10. Wait for serviceWorker to be running, or for startFailed to be true.
@@ -1687,6 +1870,13 @@ void ServiceWorkerRegistry::terminate_service_worker_for_testing(ServiceWorkerId
 
 bool ServiceWorkerRegistry::has_client_in_partition(Partition const& partition) const
 {
+    // The reserved client of a navigation that the Hub fetches has no environment settings object yet, but is a
+    // client of the worker whose registration it uses.
+    for (auto const& client : m_controlled_clients) {
+        if (auto worker = m_service_workers.get(client.active_service_worker); worker.has_value() && (*worker)->partition == partition)
+            return true;
+    }
+
     bool has_client = false;
     WebContentClient::for_each_client([&](WebContentClient& client) {
         if (&client.session() != &m_session)
@@ -1825,6 +2015,66 @@ void ServiceWorkerRegistry::navigation_preload(ServiceWorkerClientEnvironment co
     });
 }
 
+// https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+void ServiceWorkerRegistry::connect_fetch_channel(ServiceWorkerClientConnection const& requester, ServiceWorkerRequestId request_id, Web::HTML::EnvironmentId const& client_id, ServiceWorkerId worker_id)
+{
+    auto reply = [&](bool should_skip_fetch_events, Optional<IPC::TransportHandle> handle) {
+        requester.visit_open_connection([&](auto& client) { client.async_service_worker_fetch_channel_ready(request_id, should_skip_fetch_events, move(handle)); });
+    };
+
+    // NB: A client's controller may have changed since its process asked.
+    auto client = m_controlled_clients.find_if([&](ControlledClient const& client) { return client.id == client_id; });
+    if (client == m_controlled_clients.end() || client->active_service_worker != worker_id) {
+        reply(false, {});
+        return;
+    }
+    bool requester_hosts_client = false;
+    for_each_hosted_client([&](HostedClient const& hosted_client) {
+        requester_hosts_client = hosted_client.settings.id() == client_id && hosted_client.connection.identity() == requester.identity();
+        return requester_hosts_client ? IterationDecision::Break : IterationDecision::Continue;
+    });
+    auto worker = m_service_workers.get(worker_id);
+    if (!requester_hosts_client || !worker.has_value()) {
+        reply(false, {});
+        return;
+    }
+
+    // 11. If the result of running the Should Skip Event algorithm with "fetch" and activeWorker is true, then:
+    //     2. Return null.
+    // NB: The client's process returns null for the fetch events of this service worker from here on.
+    if (should_skip_event("fetch"sv, (*worker)->set_of_event_types_to_handle)) {
+        reply(true, {});
+        return;
+    }
+
+    // 16. If the result of running the Run Service Worker algorithm with activeWorker is failure, then set
+    //     handleFetchFailed to true.
+    if (!run_service_worker(**worker)) {
+        reply(false, {});
+        return;
+    }
+
+    auto channel = IPC::TransportHandle::create_pair();
+    if (channel.is_error()) {
+        dbgln("Unable to create a service worker fetch channel: {}", channel.error());
+        reply(false, {});
+        return;
+    }
+
+    // 17.4.8. If client is not null, initialize e's clientId attribute to client's id.
+    // NB: The client of the request for a worker's script is the environment settings object that started the worker.
+    //     The requests that the worker makes once it runs have the worker as their client.
+    Optional<Web::HTML::EnvironmentId> script_request_client_id;
+    for_each_hosted_client([&](HostedClient const& hosted_client) {
+        if (hosted_client.settings.id() != client_id)
+            return IterationDecision::Continue;
+        script_request_client_id = hosted_client.outside_settings_id;
+        return IterationDecision::Break;
+    });
+    (*worker)->process->async_connect_service_worker_fetch_channel(move(channel.value().first), client_id, move(script_request_client_id));
+    reply(false, move(channel.value().second));
+}
+
 // https://w3c.github.io/ServiceWorker/#clients-claim
 void ServiceWorkerRegistry::service_worker_did_request_claim(Web::HTML::WorkerAgentId agent_id, ServiceWorkerRequestId request_id)
 {
@@ -1852,7 +2102,9 @@ void ServiceWorkerRegistry::service_worker_did_request_claim(Web::HTML::WorkerAg
             return IterationDecision::Continue;
 
         // 1. If client's execution ready flag is unset or client's discarded flag is set, continue.
-        // NB: A client has a canonical record once it is execution ready, and until it is discarded.
+        // NB: A client that is discarded is not hosted.
+        if (!client.settings.execution_ready_flag())
+            return IterationDecision::Continue;
 
         // 2. If client is not a secure context, continue.
         // FIXME: Check whether the client is a secure context, rather than whether its origin is potentially
@@ -1909,6 +2161,31 @@ void ServiceWorkerRegistry::service_worker_did_request_clients(Web::HTML::Worker
     if (!worker)
         return;
     using Web::Bindings::ClientType;
+
+    // https://w3c.github.io/ServiceWorker/#clients-get
+    // 2.1.2. Wait for either client's execution ready flag to be set or for client's discarded flag to be set.
+    // NB: The request runs again once the flag of the client that it names is set, and matches no client once the
+    //     client is discarded. A reserved client that uses a registration of the worker's partition is such a client
+    //     before a window's environment settings object takes it over.
+    if (is_get) {
+        auto names_a_client_that_is_not_execution_ready = any_of(m_controlled_clients, [&](ControlledClient const& client) {
+            if (client.id.to_string() != client_id || !ReservedClientLifetime::is_reserved(client.id))
+                return false;
+            auto controller = m_service_workers.get(client.active_service_worker);
+            return controller.has_value() && (*controller)->partition == worker->partition;
+        });
+        for_each_hosted_client([&](HostedClient const& client) {
+            if (client.settings.id().to_string() != client_id)
+                return IterationDecision::Continue;
+            if (!client.settings.execution_ready_flag() && partition_of(client.settings, client.has_cross_site_ancestor) == worker->partition)
+                names_a_client_that_is_not_execution_ready = true;
+            return IterationDecision::Break;
+        });
+        if (names_a_client_that_is_not_execution_ready) {
+            m_clients_gets_waiting_for_execution_ready.append({ .agent_id = agent_id, .request_id = request_id, .client_id = client_id });
+            return;
+        }
+    }
 
     ClientsRequest request {
         .id = ++m_next_clients_request_id,
@@ -2095,6 +2372,7 @@ void ServiceWorkerRegistry::service_worker_process_did_exit(Web::HTML::WorkerAge
 
 void ServiceWorkerRegistry::service_worker_stopped(ServiceWorkerRecord& worker)
 {
+    m_clients_gets_waiting_for_execution_ready.remove_all_matching([&](WaitingClientsGet const& waiting_get) { return waiting_get.agent_id == worker.agent_id; });
     worker.agent_id = {};
     worker.process = nullptr;
     worker.unanswered_heartbeat = {};
@@ -2110,6 +2388,13 @@ void ServiceWorkerRegistry::service_worker_stopped(ServiceWorkerRecord& worker)
             request.timeout->stop();
         return true;
     });
+
+    // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+    // 17.4. If task is discarded, set handleFetchFailed to true.
+    // NB: service_worker_stopped_before_navigation_fetch_event_settled() runs for each fetch event that the Hub
+    //     sent the worker.
+    if (auto channel = move(worker.fetch_channel_of_hub))
+        channel->close();
 
     // https://w3c.github.io/ServiceWorker/#terminate-service-worker
     // 1.3. Remove all the items from serviceWorker's set of extended events.
@@ -2859,6 +3144,7 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
                                                  .activate_event_waits_for_run = false,
                                                  .heartbeat_timer = {},
                                                  .unanswered_heartbeat = {},
+                                                 .fetch_channel_of_hub = {},
                                              }));
             return worker_id;
         };

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/throws-when-run-again/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `self.addEventListener("message", event => event.source.postMessage("The worker got the message"));
+            self.addEventListener("fetch", event => {
+                if (new URL(event.request.url).searchParams.has("from-worker"))
+                    event.respondWith(new Response("The worker responded"));
+            });
+            if (self.registration.active)
+                throw new Error("The script throws when it is run again");`,
+        });
+        const frameURL = await server.createEcho("GET", "/throws-when-run-again/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html><body>A page</body>",
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        internals.terminateServiceWorker(worker);
+        const reply = await new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+            worker.postMessage("hello");
+        });
+        println(`A message to the worker after it stopped: ${reply}`);
+
+        internals.terminateServiceWorker(worker);
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = `${frameURL}?from-worker`;
+        document.body.appendChild(frame);
+        await loaded;
+        println(`A navigation after the worker stopped again: ${frame.contentDocument.body.textContent}`);
+
+        frame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

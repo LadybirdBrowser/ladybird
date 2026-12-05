@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/NeverDestroyed.h>
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
 #include <LibHTTP/Header.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
@@ -312,8 +313,32 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
     return request;
 }
 
+static Vector<Web::HTML::EnvironmentId>& reserved_clients()
+{
+    static NeverDestroyed<Vector<Web::HTML::EnvironmentId>> reserved_clients;
+    return *reserved_clients;
+}
+
+ReservedClientLifetime::ReservedClientLifetime(Web::HTML::EnvironmentId id)
+    : m_id(move(id))
+{
+    reserved_clients().append(m_id);
+}
+
+bool ReservedClientLifetime::is_reserved(Web::HTML::EnvironmentId const& id)
+{
+    return reserved_clients().contains_slow(id);
+}
+
+void ReservedClientLifetime::did_become_window() const
+{
+    m_became_window = true;
+    reserved_clients().remove_first_matching([&](auto const& id) { return id == m_id; });
+}
+
 ReservedClientLifetime::~ReservedClientLifetime()
 {
+    reserved_clients().remove_first_matching([&](auto const& id) { return id == m_id; });
     if (!m_became_window)
         ServiceWorkerRegistry::environment_was_discarded(m_id);
 }

@@ -1,0 +1,9 @@
+The worker fetches the event's request
+The frame shows: The target of the redirect
+The frame's document is the redirect's target: true
+The responses that the worker fetched (type, status, redirected, has Location): opaqueredirect 0 false false, basic 200 false false
+The worker fetches a request of its own
+The frame shows: The target of the redirect
+The frame's document is the redirect's target: true
+The responses that the worker fetched (type, status, redirected, has Location): opaqueredirect 0 false false, basic 200 false false
+unregister(): true

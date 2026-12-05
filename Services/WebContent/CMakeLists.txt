@@ -15,6 +15,8 @@ set(SOURCES
     Worker/ConnectionFromClient.cpp
     Worker/DedicatedWorkerThreadLink.cpp
     Worker/PageHost.cpp
+    Worker/ServiceWorkerFetchConnection.cpp
+    Worker/ServiceWorkerResponseBodySource.cpp
     Worker/ServiceWorkerHost.cpp
     Worker/WebWorkerCompositorHost.cpp
     Worker/WorkerHost.cpp

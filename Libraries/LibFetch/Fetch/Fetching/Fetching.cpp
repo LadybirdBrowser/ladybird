@@ -1266,7 +1266,7 @@ NonnullRefPtr<PendingResponse> http_fetch(Infrastructure::FetchParams const& fet
         //    controller and fetchParams’s cross-origin isolated capability.
         // NB: The agent that started the fetch runs handle fetch, and resolves the wait with what it returns.
         auto returned_pending_response = PendingResponse::create(fetch_params);
-        engine_record->wait_for_handle_fetch(move(request_for_service_worker), [fetch_params = NonnullRefPtr { fetch_params }, make_cors_preflight, request, service_worker_start_time, returned_pending_response](RefPtr<Infrastructure::Response> response) {
+        engine_record->wait_for_handle_fetch(fetch_params, move(request_for_service_worker), [fetch_params = NonnullRefPtr { fetch_params }, make_cors_preflight, request, service_worker_start_time, returned_pending_response](RefPtr<Infrastructure::Response> response) {
             RefPtr<Infrastructure::Response> internal_response;
 
             // 5. If fetchResponse is a response:
@@ -1462,7 +1462,9 @@ static NonnullRefPtr<PendingResponse> http_fetch_after_handle_fetch(Infrastructu
                 //    to run HTTP-redirect fetch given fetchParams and response.
                 // NB: The agent sets the steps when main fetch hands the redirect over, with the response the
                 //     fetch's engine record keeps for the handover.
-                if (request->mode() == Infrastructure::Request::Mode::Navigate) {
+                // AD-HOC: Only the fetch of a navigation itself processes the next manual redirect. A service worker's
+                //         `fetch(event.request)` and a navigation preload get an opaque-redirect filtered response.
+                if (request->mode() == Infrastructure::Request::Mode::Navigate && fetch_params->caller_processes_manual_redirects()) {
                     // AD-HOC: The WebDriver BiDi response completed steps run here for a navigation's redirect, before
                     //         main fetch hands it over, as only a navigation's final response reports them later.
                     report_response_completed(fetch_params, *internal_response);

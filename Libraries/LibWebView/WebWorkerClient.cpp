@@ -87,10 +87,22 @@ void WebWorkerClient::did_close_shared_worker()
     WorkerAgentManager::the().shared_worker_did_close(m_agent_id);
 }
 
-void WebWorkerClient::did_finish_loading_worker_script(bool worker_is_secure_context)
+void WebWorkerClient::did_finish_loading_worker_script(bool worker_is_secure_context, Optional<URL::URL> creation_url)
 {
     m_script_blob_url = {};
     WorkerAgentManager::the().worker_did_finish_loading_script(m_agent_id, worker_is_secure_context);
+
+    // https://html.spec.whatwg.org/multipage/workers.html#run-a-worker
+    // 2. Set inside settings's creation URL to response's URL.
+    // NB: A worker's script is of the origin of the URL that was requested, wherever a redirect leads.
+    if (m_inside_settings) {
+        if (auto requested_url = m_inside_settings->creation_url(); creation_url.has_value() && requested_url.has_value() && creation_url->origin().is_same_origin(requested_url->origin()))
+            m_inside_settings->set_creation_url(creation_url.release_value());
+
+        // 9. Set inside settings's execution ready flag.
+        m_inside_settings->set_execution_ready_flag(true);
+        ServiceWorkerRegistry::environment_became_execution_ready(m_inside_settings->id());
+    }
 }
 
 void WebWorkerClient::did_fail_loading_worker_script()
@@ -437,6 +449,14 @@ void WebWorkerClient::did_request_service_worker_match(u64 request_id, Web::HTML
         .has_cross_site_ancestor = static_cast<CanonicalWorkerEnvironmentSettingsObject const&>(*settings).has_cross_site_ancestor(),
     };
     async_service_worker_match_finished(request_id, session->service_worker_registry->match_reserved_client_of_worker(client_environment, url));
+}
+
+void WebWorkerClient::did_request_service_worker_fetch_channel(u64 request_id, Web::HTML::EnvironmentId client_id, u64 service_worker_id)
+{
+    auto session = m_session.strong_ref();
+    if (!session)
+        return;
+    session->service_worker_registry->connect_fetch_channel(ServiceWorkerClientConnection { *this }, request_id, client_id, service_worker_id);
 }
 
 void WebWorkerClient::did_request_service_worker_claim(u64 request_id)

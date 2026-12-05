@@ -136,7 +136,7 @@ Variant<Web::HTML::NavigationResponseHandling, NavigationLoader::ResponseBodyByt
 
     if (auto const* body = navigation_params->response_body.get_pointer<ByteBuffer>())
         resource_header = body->bytes();
-    else if (navigation_params->response_body.has<Empty>())
+    else if (navigation_params->response_body.has<Empty>() && !navigation_params->service_worker_response_body)
         resource_header = ReadonlyBytes {};
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#loading-a-document
@@ -410,6 +410,21 @@ void NavigationLoader::load_document()
         return;
     }
 
+    if (auto body = result().navigation_params.get<NavigationParams>().service_worker_response_body) {
+        body->read_prefix(bytes_to_read->byte_count, [weak_this = make_weak_ptr()](Optional<ReadonlyBytes> prefix) {
+            auto self = weak_this.strong_ref();
+            if (!self || !self->m_population_completion_steps)
+                return;
+            if (!prefix.has_value() || !self->navigation_response_is_current()) {
+                self->end_population_before_deciding_response_handling();
+                return;
+            }
+            auto handling = self->document_loading_result(*prefix).get<Web::HTML::NavigationResponseHandling>();
+            self->did_decide_response_handling(move(handling));
+        });
+        return;
+    }
+
     if (!m_response_body_request || !m_response_body_request_server || !m_response_body_transfer_lease.has_value()) {
         complete_population(nullptr);
         return;
@@ -459,6 +474,7 @@ void NavigationLoader::did_decide_response_handling(Web::HTML::NavigationRespons
                 population_page.handle_navigation_response_as_a_download(*this);
             release_response_body();
             m_result->navigation_params.get<NavigationParams>().response_body = Empty {};
+            m_result->navigation_params.get<NavigationParams>().service_worker_response_body = nullptr;
             complete_population(population_page);
         },
         [&](Web::HTML::NavigationResponseCreatesAnHTTPErrorPage) {
@@ -470,6 +486,7 @@ void NavigationLoader::did_decide_response_handling(Web::HTML::NavigationRespons
             };
             finish_response_without_body(empty_body_timing);
             params.response_body = Empty {};
+            params.service_worker_response_body = nullptr;
             if (!m_population_completion_steps || !m_navigable)
                 return;
             populate_document(move(error_page), IsNavigationFailure::No);
@@ -658,6 +675,7 @@ Optional<Web::HTML::NavigationErrorPage> NavigationLoader::check_whether_the_res
     report_webdriver_bidi_response_end(error.bytes_as_string_view());
     release_response_body();
     navigation_params->response_body = Empty {};
+    navigation_params->service_worker_response_body = nullptr;
     return Web::HTML::NavigationErrorPage { .failed_url = response_url, .message = blocked_with.release_value() };
 }
 
@@ -824,7 +842,14 @@ void NavigationLoader::did_designate_response_body_adopter(bool designated)
 static Web::HTML::NavigationResponseDescriptor take_response_for_document(NavigationParams& params)
 {
     auto const& response = *params.response;
-    auto holds_body = params.response_body.has<ByteBuffer>();
+
+    // A body that failed since the response was sniffed is an empty one.
+    Web::HTML::NavigationDocumentResponseBody response_body;
+    if (auto body = move(params.service_worker_response_body))
+        response_body = body->take_for_document().value_or(ByteBuffer {});
+    else
+        response_body = move(params.response_body).downcast<Web::HTML::NavigationDocumentResponseBody>();
+    auto holds_body = response_body.has<ByteBuffer>();
     return {
         .url_list = response.url_list(),
         .status = response.status(),
@@ -833,7 +858,7 @@ static Web::HTML::NavigationResponseDescriptor take_response_for_document(Naviga
         .timing_allow_passed = response.timing_allow_passed(),
         .cache_state = response.cache_state(),
         .redirect_taint = response.redirect_taint(),
-        .body = move(params.response_body),
+        .body = move(response_body),
         .encoded_body_size = holds_body ? response.body_info().encoded_size : 0,
         .decoded_body_size = holds_body ? response.body_info().decoded_size : 0,
         .webdriver_bidi_network_response = move(params.webdriver_bidi_network_response),

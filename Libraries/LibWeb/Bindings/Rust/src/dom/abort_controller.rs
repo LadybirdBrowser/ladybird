@@ -5,11 +5,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libjs_rust::api::{Trace, Value, Vm};
+use core::ffi::c_void;
 
-use crate::bindings::interface::{Ref, Wrappable, allocate};
+use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
+
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
+use crate::fetch::fetch_method::deserialize_a_serialized_abort_reason;
 
 #[derive(Trace)]
 pub(crate) struct AbortController {
@@ -54,4 +57,38 @@ impl AbortController {
         // To signal abort on an AbortController controller with an optional reason, signal abort on controller’s signal with reason if it is given.
         self.signal.signal_abort(cx.vm(), reason, cx.realm());
     }
+}
+
+/// Creates an AbortController.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_abort_controller_create() -> *mut c_void {
+    let vm = Vm::of_this_thread();
+    cell_into_abi(AbortController::create(vm))
+}
+
+/// Returns the controller’s signal.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_abort_controller_signal(controller: &InterfaceCell) -> *mut c_void {
+    cell_into_abi(controller.object::<AbortController>().signal)
+}
+
+/// Signals abort on the controller with the result of deserialize a serialized abort reason given the serialized
+/// abort reason, an HTML::IPCSerializationRecord or null, and the realm. The caller runs it in an execution context of
+/// the realm.
+///
+/// # Safety
+///
+/// `realm` must be live, and `abort_reason` must be null or a record that stays live and unchanged for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_abort_controller_abort_with_serialized_reason(
+    realm: Gc<Realm>,
+    controller: &InterfaceCell,
+    abort_reason: *const c_void,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    // SAFETY: Guaranteed by the caller.
+    let reason = unsafe { deserialize_a_serialized_abort_reason(vm, realm, abort_reason) };
+    let controller = controller.object::<AbortController>();
+    controller.signal_abort(&CallContext::new(vm, realm), Some(reason));
 }

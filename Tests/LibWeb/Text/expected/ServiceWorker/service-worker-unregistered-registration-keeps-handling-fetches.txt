@@ -1,0 +1,3 @@
+unregister() while the frame uses the registration: true
+The worker handled a fetch after it stopped: true
+The worker's state once the frame is gone: redundant

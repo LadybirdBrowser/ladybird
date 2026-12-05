@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const target = await server.createEcho("GET", "/fetched-again/target.html", { status: 200, headers: { "Content-Type": "text/plain" }, body: "The target" });
+        const posted = await server.createEcho("POST", "/fetched-again/posted.html", {
+            status: 200,
+            headers: { "Content-Type": "text/plain" },
+            body: "$HEADERS",
+            reflect_headers_in_body: true,
+        });
+        const script = await server.createEcho("GET", "/fetched-again/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `self.addEventListener("fetch", event => {
+                const how = new URL(event.request.url).searchParams.get("how");
+                if (how === "redirect")
+                    event.respondWith(Response.redirect("${target}"));
+                else if (how === "fetch")
+                    event.respondWith(fetch(event.request));
+                else if (how === "fetch-clone")
+                    event.respondWith(fetch(event.request.clone()));
+                else if (how === "fetch-new-request")
+                    event.respondWith(fetch(new Request(event.request)));
+            });`,
+        });
+        const page = await server.createEcho("GET", "/fetched-again/page.html", { status: 200, headers: { "Content-Type": "text/html" }, body: "<!DOCTYPE html><p>The page</p>" });
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const load = async (url, withWindow) => {
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            frame.src = url;
+            document.body.appendChild(frame);
+            await loaded;
+            const result = withWindow ? await withWindow(frame.contentWindow) : frame.contentDocument.body.textContent;
+            frame.remove();
+            return result;
+        };
+        const contentLength = async response => {
+            const headers = JSON.parse(await response.text());
+            const name = Object.keys(headers).find(name => name.toLowerCase() === "content-length");
+            return name ? headers[name] : "none";
+        };
+        const post = { method: "POST", body: "hello", headers: { "Content-Type": "text/plain" } };
+
+        println(`A navigation that the worker responds to with Response.redirect(): ${await load(page + "?how=redirect")}`);
+        println(`A navigation that the worker fetches: ${await load(page + "?how=fetch")}`);
+        await load(page, async frameWindow => {
+            for (const how of ["fetch", "fetch-clone", "fetch-new-request"])
+                println(`Content-Length of a POST request that the worker fetches (${how}): ${await contentLength(await frameWindow.fetch(posted + "?how=" + how, post))}`);
+        });
+
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

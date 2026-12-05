@@ -1,0 +1,6 @@
+A navigation that the worker responds to with Response.redirect(): The target
+A navigation that the worker fetches: The page
+Content-Length of a POST request that the worker fetches (fetch): 5
+Content-Length of a POST request that the worker fetches (fetch-clone): 5
+Content-Length of a POST request that the worker fetches (fetch-new-request): 5
+unregister(): true

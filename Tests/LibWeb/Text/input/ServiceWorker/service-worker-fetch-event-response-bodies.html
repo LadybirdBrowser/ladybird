@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/locked-body/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `let ownRead = "not settled";
+            self.addEventListener("fetch", event => {
+                const url = new URL(event.request.url);
+                if (url.pathname.endsWith("/read-after-responding")) {
+                    const response = new Response("the body");
+                    event.respondWith(response);
+                    queueMicrotask(() => response.text().then(text => ownRead = "fulfilled: " + text, error => ownRead = "rejected: " + error.name));
+                } else if (url.pathname.endsWith("/large")) {
+                    const bytes = new Uint8Array(3 * 1024 * 1024 + 7);
+                    for (let i = 0; i < bytes.length; ++i)
+                        bytes[i] = i % 251;
+                    event.respondWith(new Response(bytes));
+                } else if (url.pathname.endsWith("/chunks")) {
+                    const count = Number(url.searchParams.get("count"));
+                    event.respondWith(new Response(new ReadableStream({
+                        start(controller) {
+                            for (let i = 0; i < count; ++i)
+                                controller.enqueue(new Uint8Array(1));
+                            controller.close();
+                        },
+                    })));
+                }
+            });
+            self.addEventListener("message", event => event.source.postMessage(ownRead));`,
+        });
+        const frameURL = await server.createEcho("GET", "/locked-body/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>frame",
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        await loaded;
+        const byteLengthOf = path => frame.contentWindow.fetch(path)
+            .then(response => response.arrayBuffer())
+            .then(buffer => `${buffer.byteLength} bytes`, error => `rejected: ${error.name}`);
+
+        println(`A response that the worker reads after it responded with it: ${await byteLengthOf("/locked-body/read-after-responding")}`);
+        const ownRead = await new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+            worker.postMessage("report");
+        });
+        println(`The worker's own read of that response: ${ownRead}`);
+        println(`A stream of 20000 queued chunks of one byte: ${await byteLengthOf("/locked-body/chunks?count=20000")}`);
+        const large = new Uint8Array(await (await frame.contentWindow.fetch("/locked-body/large")).arrayBuffer());
+        println(`A body of 3 MiB and 7 bytes: ${large.length} bytes, intact: ${large.every((byte, i) => byte === i % 251)}`);
+
+        frame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

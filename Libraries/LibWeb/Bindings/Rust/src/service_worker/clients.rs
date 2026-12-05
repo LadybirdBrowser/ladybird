@@ -124,8 +124,7 @@ impl Clients {
         //          2. Abort these steps.
         //    2. Queue a task on promise's relevant settings object's responsible event loop, using the DOM
         //       manipulation task source, to resolve promise with undefined.
-        // NB: The Hub finds the client, which service_worker_clients_matched() resolves the promise with.
-        // FIXME: Wait for a client whose execution ready flag is unset.
+        // NB: The Hub runs the substeps, and service_worker_clients_matched() resolves the promise.
         let id = String::from_utf16_lossy(&id.to_utf16());
         let options = ClientQueryOptions {
             include_uncontrolled: true,

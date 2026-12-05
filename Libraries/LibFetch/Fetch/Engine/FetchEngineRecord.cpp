@@ -115,7 +115,7 @@ FetchEngineRecord::NetworkInterceptionAnswerResult FetchEngineRecord::resolve_ne
     return NetworkInterceptionAnswerResult::Settled;
 }
 
-void FetchEngineRecord::wait_for_handle_fetch(NonnullRefPtr<Infrastructure::Request> request, Function<void(RefPtr<Infrastructure::Response>)> resume)
+void FetchEngineRecord::wait_for_handle_fetch(Infrastructure::FetchParams const& fetch_params, NonnullRefPtr<Infrastructure::Request> request, Function<void(RefPtr<Infrastructure::Response>)> resume)
 {
     ASSERT(is_on_owner_thread());
     VERIFY(!m_stopped);
@@ -124,7 +124,7 @@ void FetchEngineRecord::wait_for_handle_fetch(NonnullRefPtr<Infrastructure::Requ
     if (auto* records = m_records.ptr())
         records->did_offer_continuation({}, continuation_id);
     m_handle_fetch_wait = HandleFetchWait { continuation_id, move(resume) };
-    m_event_sink->handle_event(Event::HandleFetch { .continuation_id = continuation_id, .request = move(request) });
+    m_event_sink->handle_event(Event::HandleFetch { .continuation_id = continuation_id, .request = move(request), .fetch_params = fetch_params });
 }
 
 void FetchEngineRecord::resolve_handle_fetch(ContinuationId continuation_id, RefPtr<Infrastructure::Response> response)

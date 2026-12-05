@@ -1,0 +1,5 @@
+// What the process of a service worker tells the reader of a response body.
+endpoint ServiceWorkerResponseBodySink {
+    did_read_bytes(ByteBuffer bytes) =|
+    did_end(bool succeeded) =|
+}

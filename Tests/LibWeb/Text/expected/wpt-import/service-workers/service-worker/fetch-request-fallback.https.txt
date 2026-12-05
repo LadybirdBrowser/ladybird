@@ -1,0 +1,22 @@
+Harness status: OK
+
+Found 17 tests
+
+17 Pass
+Pass	initialize global state
+Pass	The SW must intercept the request for a main resource.
+Pass	The SW must intercept the request of same origin XHR.
+Pass	The SW must intercept the request of CORS-unsupported other origin XHR.
+Pass	The SW must intercept the request of CORS-supported other origin XHR.
+Pass	The SW must intercept only the first request of redirected XHR.
+Pass	The SW must intercept only the first request for XHR which is redirected to CORS-unsupported other origin.
+Pass	The SW must intercept only the first request for XHR which is redirected to CORS-supported other origin.
+Pass	The SW must intercept the request for image.
+Pass	The SW must intercept the request for other origin image.
+Pass	The SW must intercept the request for CORS-unsupported other origin image.
+Pass	The SW must intercept the request for CORS-supported other origin image.
+Pass	The SW must intercept only the first request for redirected image resource.
+Pass	The SW must intercept only the first request for image resource which is redirected to other origin.
+Pass	The SW must intercept only the first request for image resource which is redirected to CORS-unsupported other origin.
+Pass	The SW must intercept only the first request for image resource which is redirected to CORS-supported other origin.
+Pass	restore global state

@@ -18,6 +18,8 @@
 #include <AK/Weakable.h>
 #include <LibCore/Forward.h>
 #include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibFetch/ServiceWorker/FetchEventChannel.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/ContentSecurityPolicy/RemoteViolationDirective.h>
@@ -78,13 +80,16 @@ public:
 
     static void environment_was_discarded(Web::HTML::EnvironmentId const&);
 
-    // Handle Fetch's steps 9.5 to 9.8, for the reserved client of a navigation that the Hub fetches, and for
-    // that of a worker's script fetch, which is the worker's own environment. The reserved client then uses the
-    // registration's active worker, until its environment is discarded.
-    Optional<Web::ServiceWorker::ServiceWorkerDescriptor> match_reserved_client_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const&, URL::URL const& url);
+    using NavigationFetchEventId = u64;
+    Optional<NavigationFetchEventId> handle_fetch_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const&, Web::Fetch::Infrastructure::Request const&, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete);
+
+    // The navigation's fetch was stopped before its fetch event settled, so on_complete never runs.
+    void cancel_fetch_event_of_navigation(NavigationFetchEventId);
+
     Optional<Web::ServiceWorker::ServiceWorkerControllerMatch> match_reserved_client_of_worker(ServiceWorkerClientEnvironment const&, URL::URL const& url);
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> reserved_client_became_window(Web::HTML::EnvironmentId const& reserved_client_id, Web::HTML::EnvironmentId const& window_id);
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker_of_client(Web::HTML::EnvironmentId const&);
+    static void environment_became_execution_ready(Web::HTML::EnvironmentId const&);
     void schedule_job(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerJobRequest);
     void get_registration(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, URL::URL client_url);
     void get_registrations(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId);
@@ -102,6 +107,7 @@ public:
 
     void navigation_preload(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation, ByteString header_value);
     void service_worker_did_request_claim(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId);
+    void connect_fetch_channel(ServiceWorkerClientConnection const& requester, Web::ServiceWorker::ServiceWorkerRequestId, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId);
     void service_worker_did_request_clients(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType);
     void client_did_provide_service_worker_client_snapshots(u64 query_id, ServiceWorkerClientConnection const& provider, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot>);
 
@@ -187,7 +193,16 @@ private:
 
         RefPtr<Core::Timer> heartbeat_timer;
         Optional<u64> unanswered_heartbeat;
+        RefPtr<Web::ServiceWorker::FetchEventChannel> fetch_channel_of_hub;
     };
+
+    struct NavigationFetchEvent {
+        Web::ServiceWorker::ServiceWorkerId service_worker { 0 };
+        Web::ServiceWorker::FetchEventId fetch_id { 0 };
+        Web::HTML::EnvironmentId reserved_client;
+        Function<void(Web::ServiceWorker::FetchEventResult)> on_complete;
+    };
+    void service_worker_stopped_before_navigation_fetch_event_settled(NavigationFetchEventId);
 
     // https://w3c.github.io/ServiceWorker/#dfn-service-worker-client
     struct ControlledClient {
@@ -237,6 +252,12 @@ private:
         bool is_get { false };
         Vector<MatchedClient> clients;
         RefPtr<Core::Timer> timeout;
+    };
+
+    struct WaitingClientsGet {
+        Web::HTML::WorkerAgentId agent_id { 0 };
+        Web::ServiceWorker::ServiceWorkerRequestId request_id { 0 };
+        String client_id;
     };
 
     // The clients that one process was asked to describe for a ClientsRequest.
@@ -296,9 +317,12 @@ private:
     };
 
     Optional<Web::ServiceWorker::ServiceWorkerControllerMatch> match_reserved_client(Optional<Partition> const&, Web::HTML::EnvironmentId const& reserved_client, URL::URL const& url);
+    static Optional<Partition> partition_of_reserved_client_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const&);
+    RefPtr<Web::ServiceWorker::FetchEventChannel> fetch_channel_of_hub(ServiceWorkerRecord&);
     bool is_using(ControlledClient const&, Registration const&) const;
     bool any_service_worker_client_is_using(Registration const&) const;
     void handle_service_worker_client_unload(Web::HTML::EnvironmentId const&);
+    void finish_clients_gets_waiting_for(Web::HTML::EnvironmentId const&);
     void notify_controller_change(Web::HTML::EnvironmentId const&, Web::ServiceWorker::ServiceWorkerDescriptor const&);
 
     struct HostedClient {
@@ -307,6 +331,7 @@ private:
         bool has_cross_site_ancestor { false };
         bool is_window { false };
         Optional<Web::HTML::AgentType> agent_type;
+        Optional<Web::HTML::EnvironmentId> outside_settings_id;
     };
     void for_each_hosted_client(Function<IterationDecision(HostedClient const&)> const&) const;
     Optional<ServiceWorkerClientConnection> connection_of_client(Web::HTML::EnvironmentId const&) const;
@@ -406,6 +431,9 @@ private:
     Vector<ReadyRequest> m_ready_requests;
 
     Vector<ControlledClient> m_controlled_clients;
+    Vector<WaitingClientsGet> m_clients_gets_waiting_for_execution_ready;
+    HashMap<NavigationFetchEventId, NavigationFetchEvent> m_navigation_fetch_events;
+    NavigationFetchEventId m_next_navigation_fetch_event_id { 0 };
 
     Web::ServiceWorker::ServiceWorkerRegistrationId m_next_registration_id { 0 };
     Web::ServiceWorker::ServiceWorkerId m_next_service_worker_id { 0 };

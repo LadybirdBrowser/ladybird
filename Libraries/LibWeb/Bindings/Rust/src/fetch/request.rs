@@ -14,7 +14,7 @@ use libhttp_rust::http::{is_forbidden_method, is_method, normalize_method};
 use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::{ByteString, UsvString};
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::{WebIdlPromise, create_promise, reject_promise_with_exception};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
@@ -192,6 +192,17 @@ impl Wrappable for Request {}
 impl Request {
     // https://fetch.spec.whatwg.org/#request-create
     pub(crate) fn create(vm: &Vm, request: CppRequest, guard: Guard, signal: Ref<AbortSignal>) -> Ref<Self> {
+        Self::create_with_body(vm, request, guard, signal, None)
+    }
+
+    // https://fetch.spec.whatwg.org/#request-create
+    pub(crate) fn create_with_body(
+        vm: &Vm,
+        request: CppRequest,
+        guard: Guard,
+        signal: Ref<AbortSignal>,
+        body: Option<CppBody>,
+    ) -> Ref<Self> {
         // 1. Let requestObject be a new Request object with realm.
         // 2. Set requestObject’s request to request.
         // 3. Set requestObject’s headers to a new Headers object with realm, whose headers list is request’s headers
@@ -201,7 +212,7 @@ impl Request {
         let headers = Headers::create(vm, request.header_list(), guard);
         allocate(vm, |_| Self {
             request,
-            body: None,
+            body,
             headers,
             signal,
         })
@@ -767,6 +778,37 @@ pub(crate) fn fetch_steps(vm: &Vm, realm: Gc<Realm>, input: &RequestInfo, init: 
 
     fetch_method::fetch(vm, realm, promise, request_object);
     promise
+}
+
+/// A new Request object for the request, with the body unless it is null.
+///
+/// # Safety
+///
+/// `request` must be a reference to a request that the caller hands over, `signal` a live AbortSignal object, and
+/// `body` a live body or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_fetch_request_create(
+    vm: &Vm,
+    request: *mut c_void,
+    guard: u8,
+    signal: *mut c_void,
+    body: *mut c_void,
+) -> *mut c_void {
+    // SAFETY: The caller hands over a reference to the request, and passes a live signal and a live body or null.
+    let (request, signal, body) = unsafe {
+        (
+            CppRequest::adopt(request),
+            cell_from_abi::<AbortSignal>(signal),
+            (!body.is_null()).then(|| CppBody::from_raw(body)),
+        )
+    };
+    cell_into_abi(Request::create_with_body(
+        vm,
+        request,
+        Guard::from_abi(guard),
+        signal,
+        body,
+    ))
 }
 
 /// The request of the Request object, which C++ takes a reference to.

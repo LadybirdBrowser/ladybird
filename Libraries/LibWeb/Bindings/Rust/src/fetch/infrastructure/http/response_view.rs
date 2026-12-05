@@ -31,6 +31,7 @@ unsafe extern "C" {
     fn web_fetch_response_type(response: *mut c_void) -> u8;
     fn web_fetch_response_redirected(response: *mut c_void) -> bool;
     fn web_fetch_response_body(response: *mut c_void) -> *mut c_void;
+    fn web_fetch_response_unsafe_body(response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_clone(settings_object: *mut c_void, response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_is_network_error(response: *mut c_void) -> bool;
     fn web_fetch_response_aborted(response: *mut c_void) -> bool;
@@ -170,6 +171,15 @@ impl CppResponseView {
     pub(crate) fn body(&self) -> Option<CppBody> {
         // SAFETY: The response is live, and LibWeb returns null or its live body.
         let body = unsafe { web_fetch_response_body(self.as_ptr()) };
+        // SAFETY: A body that LibWeb returns is live.
+        (!body.is_null()).then(|| unsafe { CppBody::from_raw(body) })
+    }
+
+    /// The body of the response's unsafe response,
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#unsafe-response
+    pub(crate) fn unsafe_body(&self) -> Option<CppBody> {
+        // SAFETY: The response is live, and LibWeb returns null or its live body.
+        let body = unsafe { web_fetch_response_unsafe_body(self.as_ptr()) };
         // SAFETY: A body that LibWeb returns is live.
         (!body.is_null()).then(|| unsafe { CppBody::from_raw(body) })
     }

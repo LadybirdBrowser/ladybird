@@ -1,0 +1,4 @@
+fetch() aborted without a reason rejects with: DOMException AbortError
+fetch() aborted with a reason rejects with: object {"why":"stop"}
+Abort reasons of the requests of the fetch events: DOMException AbortError; object {"why":"stop"}
+unregister(): true

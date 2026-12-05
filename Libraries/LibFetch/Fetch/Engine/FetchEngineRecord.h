@@ -87,7 +87,7 @@ public:
     [[nodiscard]] NetworkInterceptionAnswerResult resolve_network_interception(ContinuationId, NetworkDecision);
 
     // A stop, abort or termination of the fetch resumes with a network error.
-    void wait_for_handle_fetch(NonnullRefPtr<Infrastructure::Request>, Function<void(RefPtr<Infrastructure::Response>)> resume);
+    void wait_for_handle_fetch(Infrastructure::FetchParams const&, NonnullRefPtr<Infrastructure::Request>, Function<void(RefPtr<Infrastructure::Response>)> resume);
     void resolve_handle_fetch(ContinuationId, RefPtr<Infrastructure::Response>);
 
     [[nodiscard]] CorsPreflightId start_cors_preflight();

@@ -1,0 +1,65 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/ByteBuffer.h>
+#include <AK/NonnullRefPtr.h>
+#include <AK/RefPtr.h>
+#include <LibFetch/Export.h>
+#include <LibFetch/Fetch/Engine/FetchBodyDeliveryGate.h>
+#include <LibFetch/Fetch/Engine/FetchByteChannel.h>
+#include <LibFetch/Fetch/Fetching/NetworkBodyPump.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibFetch/ServiceWorker/UndeliveredBytes.h>
+#include <LibIPC/TransportHandle.h>
+
+namespace Web::ServiceWorker {
+
+// Reads the body of a response that a service worker gave a fetch event, which the service worker's process delivers
+// through a channel of its own. Every method runs on the loop the reader was created on.
+class FETCH_API ResponseBodyReader final : public Fetch::Engine::FetchBodyDeliveryGate::Transport {
+public:
+    // The reader keeps itself alive until the body ends, fails or is cancelled. The fetch params are those of the fetch
+    // that the response is for, if a fetch engine of this process runs it.
+    static ErrorOr<NonnullRefPtr<ResponseBodyReader>> create(IPC::TransportHandle const&, RefPtr<Fetch::Infrastructure::FetchParams const>, ByteBuffer bytes_read_before = {});
+
+    virtual ~ResponseBodyReader() override;
+
+    static void tear_down_all_on_this_thread();
+
+    [[nodiscard]] NonnullRefPtr<Fetch::Engine::FetchByteChannel> const& channel() const { return m_pump->channel(); }
+
+    // The response whose body sizes the reader records once the body completes.
+    void set_response(NonnullRefPtr<Fetch::Infrastructure::Response>);
+
+    virtual void resume_body_delivery_up_to(u64 byte_count) override;
+    virtual void pause_body_delivery() override;
+    virtual void stop() override;
+    virtual void misbehaved(StringView reason) override;
+
+private:
+    class Connection;
+
+    ResponseBodyReader(NonnullRefPtr<Fetch::Fetching::NetworkBodyPump>, ByteBuffer bytes_read_before);
+
+    void tear_down();
+    void did_read_bytes(ByteBuffer);
+    void did_end(bool succeeded);
+    void deliver();
+    void close();
+
+    NonnullRefPtr<Fetch::Fetching::NetworkBodyPump> m_pump;
+    RefPtr<Connection> m_connection;
+
+    UndeliveredBytes m_undelivered_bytes;
+    u64 m_allowance { 0 };
+    u64 m_byte_count_from_source { 0 };
+    Optional<bool> m_ended;
+    bool m_finished { false };
+};
+
+}

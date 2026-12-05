@@ -1,0 +1,3 @@
+A message to the worker after it stopped: The worker got the message
+A navigation after the worker stopped again: The worker responded
+unregister(): true

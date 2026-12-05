@@ -5,3 +5,5 @@ The replacement waits while the navigation uses its registration: true
 The document is controlled by the worker of its own scope: true
 The replacement is the active worker once the navigation left its scope: true
 unregister(): true, true
+A navigation redirected into the scope shows: Intercepted target.html manual
+unregister(): true

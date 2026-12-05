@@ -1,0 +1,5 @@
+// What the reader of a response body tells the process of the service worker. A reader that closes the channel cancels
+// the body, if it was not told how the body ended.
+endpoint ServiceWorkerResponseBodySource {
+    allow_delivery_up_to(u64 total_byte_count) =|
+}

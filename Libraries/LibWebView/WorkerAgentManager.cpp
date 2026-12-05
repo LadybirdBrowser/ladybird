@@ -306,6 +306,8 @@ void WorkerAgentManager::start_worker(WebWorkerClient& client, Web::HTML::Worker
     //     settings it is created for, too.
     auto inside_settings = make<CanonicalWorkerEnvironmentSettingsObject>(move(origin), outside_settings.top_level_origin(), has_cross_site_ancestor, Web::HTML::EnvironmentId::generate());
     inside_settings->set_creation_url(request.url);
+    inside_settings->set_outside_settings_id(outside_settings.id());
+    inside_settings->set_execution_ready_flag(false);
     auto environment_id = inside_settings->id();
     auto inside_origin = inside_settings->origin();
 

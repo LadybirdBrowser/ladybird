@@ -107,6 +107,8 @@ public:
 
         // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#embed-task-source
         Embed,
+        // https://w3c.github.io/ServiceWorker/#dfn-handle-fetch-task-source
+        HandleFetch,
 
         // !!! IMPORTANT: Keep this field last!
         // This serves as the base value of all unique task sources.
