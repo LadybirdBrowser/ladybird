@@ -465,8 +465,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
 
     let previous_url = state_string(state.previous_url);
 
-    // 10. Let selected source and selected pixel density be the URL and pixel density that results from selecting an
-    //     image source, respectively.
+    // 10. Let selected be the result of selecting an image source given element.
     let selected = select_an_image_source(main_thread, image.img);
 
     // AD-HOC: Record the selected source for elements that use srcset or picture. The spec only sets
@@ -480,7 +479,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         image.core.set_last_selected_source(Some(selected_source));
     }
 
-    // 11. If selected source is null, then:
+    // 11. If selected is null:
     let Some((selected_source, pixel_density)) = selected else {
         // 1. Set the current request's state to broken, abort the image request for the current request and the
         //    pending request, and set the pending request to null.
@@ -509,9 +508,11 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         return;
     };
 
-    // 12. Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to
+    // 12. Set selected source to selected[0] and selected pixel density to selected[1].
+
+    // 13. Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to
     //     element's node document.
-    // 13. If urlString is failure, then:
+    // 14. If urlString is failure:
     let Some(url_string) = image.encoding_parse_and_serialize_url(main_thread, &selected_source) else {
         // 1. Abort the image request for the current request and the pending request.
         image.step(main_thread, ImageRequestStep::AbortCurrentAndPendingRequests);
@@ -560,7 +561,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         return;
     }
 
-    // 14. If the pending request is not null and urlString is the same as the pending request's current URL, then
+    // 15. If the pending request is not null and urlString is the same as the pending request's current URL, then
     //     return.
     if let Some(pending_request) = image.pending_request(main_thread)
         && url_string == image.current_url(main_thread, pending_request)
@@ -571,7 +572,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         }
     }
 
-    // 15. If urlString is the same as the current request's current URL and the current request's state is partially
+    // 16. If urlString is the same as the current request's current URL and the current request's state is partially
     //     available:
     let current_request = image.current_request(main_thread);
     if url_string == image.current_url(main_thread, current_request)
@@ -594,13 +595,13 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         return;
     }
 
-    // 16. If the pending request is not null, then abort the image request for the pending request.
+    // 17. If the pending request is not null, then abort the image request for the pending request.
     image.step(main_thread, ImageRequestStep::AbortPendingRequest);
 
     // AD-HOC: At this point we start deviating from the spec in order to allow sharing ImageRequest between multiple
     //         image elements (as well as CSS background-images, etc.)
 
-    // 17. Set image request to a new image request whose current URL is urlString.
+    // 18. Set image request to a new image request whose current URL is urlString.
     let image_request = ImageRequestHandle::from_raw(image.string_step(
         main_thread,
         ImageRequestStep::CreateImageRequest,
@@ -610,7 +611,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     ) as *mut _)
     .expect("an image request was created");
 
-    // 18. If the current request's state is unavailable or broken, then set the current request to image request.
+    // 19. If the current request's state is unavailable or broken, then set the current request to image request.
     //     Otherwise, set the pending request to image request.
     let current_state = image.state(main_thread, current_request);
     if current_state == IMAGE_REQUEST_STATE_UNAVAILABLE || current_state == IMAGE_REQUEST_STATE_BROKEN {
@@ -623,7 +624,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     //     continuing to expose fallback text from a previous broken request.
     image.step(main_thread, ImageRequestStep::RemoveAltTextShadowTree);
 
-    // 24. Let delay load event be true if the img's lazy loading attribute is in the Eager state, or if scripting is
+    // 25. Let delay load event be true if the img's lazy loading attribute is in the Eager state, or if scripting is
     //     disabled for the img, and false otherwise.
     let delay_load_event = loading_attribute_is_eager(main_thread, image.img);
 
@@ -661,18 +662,18 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         return;
     }
 
-    // 19. Let request be the result of creating a potential-CORS request given urlString, "image", and the current
+    // 20. Let request be the result of creating a potential-CORS request given urlString, "image", and the current
     //     state of element's crossorigin content attribute.
-    // 20. Set request's client to element's node document's relevant settings object.
-    // 21. If element uses srcset or picture, set request's initiator to "imageset".
-    // 22. Set request's referrer policy to the current state of element's referrerpolicy attribute.
-    // 23. Set request's priority to the current state of element's fetchpriority attribute.
+    // 21. Set request's client to element's node document's relevant settings object.
+    // 22. If element uses srcset or picture, set request's initiator to "imageset".
+    // 23. Set request's referrer policy to the current state of element's referrerpolicy attribute.
+    // 24. Set request's priority to the current state of element's fetchpriority attribute.
     // NB: C++ creates the request as it fetches the image, or as it defers fetching it.
     if uses_srcset_or_picture(main_thread, image.img) {
         fetch_state.flags |= IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET;
     }
 
-    // 25. If the will lazy load element steps given the img return true, then:
+    // 26. If the will lazy load element steps given the img return true, then:
     // INTEROP: Like Blink and WebKit, only defer until the image first resumes lazy loading. Subsequent source changes
     //          must not wait for another intersection observation.
     if !image.core.has(IMAGE_HAS_RESUMED_LAZY_LOADING)
@@ -692,7 +693,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     image.queue(main_thread, ImageContinuation::FetchTheImage, &fetch_state);
 }
 
-/// The lazy load resumption steps that step 25 of "update the image data" sets, after C++ stopped intersection-observing
+/// The lazy load resumption steps that step 26 of "update the image data" sets, after C++ stopped intersection-observing
 /// the img element in the document that registered it. Answers whether they resume fetching the image, which C++ then
 /// does before it settles the decode() calls that waited for them.
 fn lazy_load_resumption(image: Image<'_>, state: &ImageContinuationState) -> bool {
@@ -750,7 +751,7 @@ fn no_selected_source_task(main_thread: &mut MainThread<'_>, image: Image<'_>, s
     }
 }
 
-/// The steps of the task that step 13.4 of "update the image data" queues.
+/// The steps of the task that step 14.4 of "update the image data" queues.
 fn invalid_selected_source_task(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) {
     // AD-HOC: Bail out if the document became inactive (e.g. iframe removed or navigated) between when this task was
     //         queued and when it runs.
@@ -934,14 +935,14 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
         return;
     }
 
-    // 3. ⌛ Let selected source and selected pixel density be the URL and pixel density that results from selecting an
-    //       image source, respectively.
-    // 4. ⌛ If selected source is null, then return.
+    // 3. ⌛ Let selected be the result of selecting an image source given the img element.
+    // 4. ⌛ If selected is null, then return.
+    // 5. ⌛ Let selected source be selected[0] and selected pixel density be selected[1].
     let Some((selected_source, pixel_density)) = select_an_image_source(main_thread, image.img) else {
         return;
     };
 
-    // 5. ⌛ If selected source and selected pixel density are the same as the element's last selected source and
+    // 6. ⌛ If selected source and selected pixel density are the same as the element's last selected source and
     //       current pixel density, then return.
     if image.core.last_selected_source_is(&selected_source)
         && hooks::image_request_step(
@@ -957,21 +958,21 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
         return;
     }
 
-    // 6. ⌛ Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to the
+    // 7. ⌛ Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to the
     //       element's node document.
-    // 7. ⌛ If urlString is failure, then return.
+    // 8. ⌛ If urlString is failure, then return.
     let Some(url_string) = image.encoding_parse_and_serialize_url(main_thread, &selected_source) else {
         return;
     };
 
-    // 8. ⌛ Let corsAttributeState be the state of the element's crossorigin content attribute.
-    // 9. ⌛ Let origin be the img element's node document's origin.
-    // 10. ⌛ Let client be the img element's node document's relevant settings object.
-    // 11. ⌛ Let key be a tuple consisting of urlString, corsAttributeState, and, if corsAttributeState is not No CORS,
+    // 9. ⌛ Let corsAttributeState be the state of the element's crossorigin content attribute.
+    // 10. ⌛ Let origin be the img element's node document's origin.
+    // 11. ⌛ Let client be the img element's node document's relevant settings object.
+    // 12. ⌛ Let key be a tuple consisting of urlString, corsAttributeState, and, if corsAttributeState is not No CORS,
     //        origin.
     let cors_attribute_state = image.core.cors_setting.get();
 
-    // 12. ⌛ Let image request be a new image request whose current URL is urlString
+    // 13. ⌛ Let image request be a new image request whose current URL is urlString
     let image_request = ImageRequestHandle::from_raw(image.string_step(
         main_thread,
         ImageRequestStep::CreateImageRequestForEnvironment,
@@ -981,10 +982,10 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     ) as *mut _)
     .expect("an image request was created");
 
-    // 13. ⌛ Set the element's pending request to image request.
+    // 14. ⌛ Set the element's pending request to image request.
     image.request_step(main_thread, ImageRequestStep::SetPendingRequest, Some(image_request));
 
-    // FIXME: 14. End the synchronous section, continuing the remaining steps in parallel.
+    // FIXME: 15. End the synchronous section, continuing the remaining steps in parallel.
 
     let mut state = continuation_state(0, IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET);
     state.image_request = image_request.as_raw();

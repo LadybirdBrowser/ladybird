@@ -1197,7 +1197,11 @@ double HTMLImageElement::rust_image_step(DOM::Node* node, DOM::RustFFI::ImageSte
         as<HTMLImageElement>(*node).set_dimension_attribute_source(as_if<DOM::Element>(other));
         return 0;
     case DOM::RustFFI::ImageStep::DevicePixelRatio:
-        if (auto window = node->document().window())
+        // https://html.spec.whatwg.org/multipage/images.html#select-an-image-source-from-a-source-set
+        // 5. Let devicePixelRatio be 1.0.
+        // 6. If document is fully active, then set devicePixelRatio to the result of determining the device pixel ratio
+        //    for document.
+        if (auto window = node->document().window(); window && node->document().is_fully_active())
             return window->device_pixel_ratio();
         return 1.0;
     }
