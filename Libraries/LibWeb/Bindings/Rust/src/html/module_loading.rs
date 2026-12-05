@@ -13,14 +13,19 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, ImportedModulePayload, ImportedModuleReferrer, Module,
-    ModuleRequest, Object, OwnedExecutionContext, ScriptOrModule, Throw, ThrowCompletionOr, Trace, Value, Vm,
-    finish_loading_imported_module,
+    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ForeignCellSlot, Gc, ImportedModulePayload,
+    ImportedModuleReferrer, Module, ModuleRequest, Object, OwnedExecutionContext, ScriptOrModule, Throw,
+    ThrowCompletionOr, Trace, Value, Vm, finish_loading_imported_module,
 };
 
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, current_settings_object};
 use crate::bindings::interface::with_temporary_execution_context;
+use crate::bindings::promise::{ReactionSteps, react_to_promise};
+use crate::bindings::{CallContext, WebIdlResult};
+use crate::html::environments::{
+    clean_up_after_running_a_callback, prepare_to_run_a_callback, realm_execution_context,
+};
 
 unsafe extern "C" {
     /// Whether the global object of the settings object implements WorkletGlobalScope or ServiceWorkerGlobalScope.
@@ -67,6 +72,15 @@ unsafe extern "C" {
         parse_error: *mut u64,
         record: *mut *mut c_void,
     );
+
+    /// Sets the error to rethrow of the HTML::Script.
+    fn web_html_script_set_error_to_rethrow(script: *mut c_void, error: u64);
+
+    /// The [[ErrorToRethrow]] of the HTML::FetchContext.
+    fn web_html_fetch_context_error_to_rethrow(fetch_context: *mut c_void) -> u64;
+
+    /// Runs the steps, an HTML::OnFetchScriptComplete, given the HTML::Script, or null.
+    fn web_html_run_on_fetch_script_complete(on_complete: *mut c_void, script: *mut c_void);
 }
 
 /// What web_html_validate_module_request() finds of a module request.
@@ -396,4 +410,160 @@ pub extern "C" fn web_html_finish_loading_imported_module(load: NonNull<c_void>,
     // SAFETY: LibWeb passes the cell that host_load_imported_module() made, which the fetch kept alive.
     let load = unsafe { Gc::from_non_null(load.cast::<EmbedderCell<ImportedModuleLoad>>()) };
     on_single_fetch_complete(vm, &load, NonNull::new(module_script));
+}
+
+/// What the reactions to the promise of loading the descendants of a module script are given.
+#[derive(Trace)]
+struct ModuleScriptGraphLoad {
+    module_script: CppCell,
+    record: Gc<Module>,
+    state: CppCell,
+    on_complete: CppCell,
+}
+
+static MODULE_SCRIPT_GRAPH_LOAD_CLASS: EmbedderClass<ModuleScriptGraphLoad> =
+    EmbedderClass::new("HTMLModuleScriptGraphLoad");
+
+impl EmbedderValue for ModuleScriptGraphLoad {
+    const CLASS: &'static EmbedderClass<Self> = &MODULE_SCRIPT_GRAPH_LOAD_CLASS;
+}
+
+fn set_error_to_rethrow(module_script: &CppCell, error: Value) {
+    // SAFETY: The module script is live, and keeps the error alive from now on.
+    unsafe { web_html_script_set_error_to_rethrow(module_script.as_ptr(), error.to_raw()) };
+}
+
+fn run_on_complete(on_complete: &CppCell, module_script: Option<&CppCell>) {
+    // SAFETY: The steps and the module script are live.
+    unsafe {
+        web_html_run_on_fetch_script_complete(
+            on_complete.as_ptr(),
+            module_script.map_or(core::ptr::null_mut(), CppCell::as_ptr),
+        );
+    }
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-the-descendants-of-and-link-a-module-script
+fn on_loading_fulfilled(
+    cx: &CallContext,
+    load: Gc<EmbedderCell<ModuleScriptGraphLoad>>,
+    _: Value,
+) -> WebIdlResult<Value> {
+    // 6. Upon fulfillment of loadingPromise, run the following steps:
+    //     1. Perform record.Link().
+    //        If this throws an exception, set result's error to rethrow to that exception.
+    if let Err(error) = load.record.link(cx.vm()) {
+        set_error_to_rethrow(&load.module_script, error.value());
+    }
+
+    //     2. Run onComplete given moduleScript.
+    run_on_complete(&load.on_complete, Some(&load.module_script));
+
+    Ok(Value::UNDEFINED)
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-the-descendants-of-and-link-a-module-script
+fn on_loading_rejected(
+    _: &CallContext,
+    load: Gc<EmbedderCell<ModuleScriptGraphLoad>>,
+    _: Value,
+) -> WebIdlResult<Value> {
+    // 7. Upon rejection of loadingPromise, run the following steps:
+    // SAFETY: The state is live, and keeps its error to rethrow alive.
+    let error_to_rethrow = unsafe { Value::from_raw(web_html_fetch_context_error_to_rethrow(load.state.as_ptr())) };
+
+    //     1. If state.[[ErrorToRethrow]] is not null, set moduleScript's error to rethrow to state.[[ErrorToRethrow]]
+    //        and run onComplete given moduleScript.
+    if !error_to_rethrow.is_null() {
+        set_error_to_rethrow(&load.module_script, error_to_rethrow);
+        run_on_complete(&load.on_complete, Some(&load.module_script));
+    }
+    //     2. Otherwise, run onComplete given null.
+    else {
+        run_on_complete(&load.on_complete, None);
+    }
+
+    Ok(Value::UNDEFINED)
+}
+
+/// Fetches the descendants of and links the HTML::ModuleScript that C++ lends, given the HTML::FetchContext that is
+/// the state of steps 3 and 4, the settings object that the steps run as a callback of, and the steps to run on
+/// completion: https://html.spec.whatwg.org/multipage/webappapis.html#fetch-the-descendants-of-and-link-a-module-script
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_fetch_descendants_of_and_link_a_module_script(
+    module_script: NonNull<c_void>,
+    state: NonNull<c_void>,
+    callback_settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    on_complete: NonNull<c_void>,
+) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: C++ lends a live module script, state and steps.
+    let (module_script, state, on_complete) = unsafe {
+        (
+            CppCell::from_raw(module_script.as_ptr()),
+            CppCell::from_raw(state.as_ptr()),
+            CppCell::from_raw(on_complete.as_ptr()),
+        )
+    };
+
+    // 1. Let record be moduleScript's record.
+    let mut parse_error = 0;
+    let mut record = core::ptr::null_mut();
+    // SAFETY: The module script is live, and the out parameters outlive the call.
+    unsafe {
+        web_html_module_script_parse_error_and_record(module_script.as_ptr(), &raw mut parse_error, &raw mut record);
+    };
+
+    // 2. If record is null, then:
+    let Some(record) = NonNull::new(record.cast::<Module>()) else {
+        // 1. Set moduleScript's error to rethrow to moduleScript's parse error.
+        // SAFETY: LibWeb writes the parse error of the script, which the script keeps alive.
+        set_error_to_rethrow(&module_script, unsafe { Value::from_raw(parse_error) });
+
+        // 2. Run onComplete given moduleScript.
+        run_on_complete(&on_complete, Some(&module_script));
+
+        // 3. Return.
+        return;
+    };
+    // SAFETY: LibWeb writes the live record of the script, which the script keeps alive.
+    let record = unsafe { Gc::from_non_null(record) };
+
+    // 3. Let state be Record { [[ErrorToRethrow]]: null, [[Destination]]: destination, [[PerformFetch]]: null,
+    //    [[FetchClient]]: fetchClient }.
+    // 4. If performFetch was given, set state.[[PerformFetch]] to performFetch.
+    // NB: LibWeb's C++ code made the state.
+
+    // FIXME: These should most likely be steps in the spec.
+    // NB: For reasons beyond my understanding, we cannot use a temporary execution context here. Performing a
+    //     microtask checkpoint on the callback settings' responsible event loop prevents this from functioning
+    //     properly. The end of the HTML parser would be run before an HTMLScriptElement's prepare the script element
+    //     had a chance to set up the callback to mark it as ready properly, resulting in the event loop hanging
+    //     forever awaiting for the script to be ready for parser execution.
+    let callback_settings = CppEnvironmentSettingsObject::from_lent(callback_settings);
+    vm.push_execution_context(realm_execution_context(&callback_settings));
+    prepare_to_run_a_callback(vm, &callback_settings);
+
+    // 5. Let loadingPromise be record.LoadRequestedModules(state).
+    let host_defined = ForeignCellSlot::empty();
+    // SAFETY: The state is live, and the slot keeps it alive.
+    unsafe { host_defined.set(NonNull::new(state.as_ptr())) };
+    let loading_promise = record.load_requested_modules(vm, host_defined);
+
+    let load = MODULE_SCRIPT_GRAPH_LOAD_CLASS.allocate(vm, |_| ModuleScriptGraphLoad {
+        module_script,
+        record,
+        state,
+        on_complete,
+    });
+    react_to_promise(
+        vm,
+        loading_promise,
+        load,
+        Some(on_loading_fulfilled as ReactionSteps<_>),
+        Some(on_loading_rejected as ReactionSteps<_>),
+    );
+
+    clean_up_after_running_a_callback(vm, &callback_settings);
+    vm.pop_execution_context();
 }

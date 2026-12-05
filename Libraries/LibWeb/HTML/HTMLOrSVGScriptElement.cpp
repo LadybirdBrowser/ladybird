@@ -430,7 +430,7 @@ void HTMLOrSVGScriptElement::fetch_inline_module_script()
     });
 
     // 3. Fetch an inline module script graph, given source text, base URL, settings object, options, and with the following steps given result:
-    HTML::fetch_inline_module_script_graph(HTML::relevant_realm(element), element.document().url().to_byte_string(), m_script_text.utf16_view(), element.document().base_url(), element.document().relevant_settings_object(), options, m_source_line_number, steps);
+    HTML::fetch_inline_module_script_graph(element.document().url().to_byte_string(), m_script_text.utf16_view(), element.document().base_url(), element.document().relevant_settings_object(), options, m_source_line_number, steps);
 }
 
 void HTMLOrSVGScriptElement::set_script_text_from_parser()
