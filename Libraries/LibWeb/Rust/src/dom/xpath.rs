@@ -34,7 +34,7 @@ use super::attr::ensure_attribute_node_at;
 use super::attributes::HTML_NAMESPACE;
 use super::attributes::synchronize_attribute;
 use super::hooks;
-use super::id_map::for_each_element_with_id;
+use super::id_map::get_an_element_by_id;
 use super::node::NodeCell;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::NodeType;
@@ -927,22 +927,22 @@ fn for_each_attribute_node(main_thread: &mut MainThread<'_>, element: NodeRef, m
     }
 }
 
-// Unlike getElementById(), id() selects every element that has the id.
-fn for_each_element_with_id_in(root: NodeRef, id: Utf16StringUnits<'_>, mut callback: impl FnMut(NodeRef)) {
-    if root.node_type() == NodeType::DOCUMENT_NODE {
-        for_each_element_with_id(root, id, callback);
-        return;
-    }
-    let mut current = Some(root);
-    while let Some(node) = current {
-        if node
-            .element_core()
-            .and_then(|core| core.id())
-            .is_some_and(|element_id| units_equal(element_id.units(), id))
-        {
-            callback(node);
+// Appends the element that getElementById() gives in `root` for each white space separated word of `ids`.
+fn push_elements_with_ids(root: NodeRef, ids: Utf16StringUnits<'_>, elements: &mut Vec<NodeRef>) {
+    let length = units_length(ids);
+    let mut start = 0;
+    while start < length {
+        if is_xml_whitespace(code_unit_at(ids, start)) {
+            start += 1;
+            continue;
         }
-        current = node.next_in_subtree(root);
+        let end = (start..length)
+            .find(|&index| is_xml_whitespace(code_unit_at(ids, index)))
+            .unwrap_or(length);
+        if let Some(element) = get_an_element_by_id(root, units_slice(ids, start, end)) {
+            elements.push(element);
+        }
+        start = end;
     }
 }
 
@@ -1547,11 +1547,6 @@ impl Evaluator<'_, '_> {
     fn function_id(&mut self, argument: &Value, context: &Context) -> Value {
         // The ids are the white space separated words of the argument, or of each node's string-value if it is a
         // node-set.
-        let lists: Vec<ak::Utf16String> = match argument {
-            Value::NodeSet(set) => set.nodes.iter().map(|&node| self.string_value(node)).collect(),
-            _ => vec![self.string_of(argument)],
-        };
-
         let mut result = NodeSet::new();
         result.is_in_document_order = false;
         let mut root = root_of(context.node);
@@ -1559,26 +1554,17 @@ impl Evaluator<'_, '_> {
             root = context.node.document();
             self.searched_document = true;
         }
-        let mut seen = HashSet::new();
-        for ids in lists {
-            let normalized = normalize_space(ids.as_units());
-            let units = normalized.as_units();
-            let length = units_length(units);
-            let mut start = 0;
-            while start < length {
-                let end = (start..length)
-                    .find(|&index| code_unit_at(units, index) == u16::from(b' '))
-                    .unwrap_or(length);
-                if end > start {
-                    for_each_element_with_id_in(root, units_slice(units, start, end), |element| {
-                        if seen.insert(key(element)) {
-                            result.nodes.push(element);
-                        }
-                    });
-                }
-                start = end + 1;
+        if let Value::NodeSet(set) = argument {
+            for &node in &set.nodes {
+                let ids = self.string_value(node);
+                push_elements_with_ids(root, ids.as_units(), &mut result.nodes);
             }
+        } else {
+            let ids = self.string_of(argument);
+            push_elements_with_ids(root, ids.as_units(), &mut result.nodes);
         }
+        result.nodes.sort_unstable_by_key(|&node| key(node));
+        result.nodes.dedup();
         Value::NodeSet(result)
     }
 

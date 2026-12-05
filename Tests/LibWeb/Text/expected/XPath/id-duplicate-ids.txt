@@ -1,0 +1,5 @@
+id("dup"): first
+id("dup dup"): first
+id(id("words")): first, words
+id("dup") in a shadow tree: first in shadow tree
+id("dup") in a detached shadow tree: first in detached shadow tree
