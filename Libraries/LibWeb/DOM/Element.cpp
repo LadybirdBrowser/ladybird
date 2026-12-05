@@ -3443,8 +3443,7 @@ void Element::request_fullscreen(GC::Ptr<WebIDL::Promise> promise, FullscreenReq
     // 3. If pendingDoc is not fully active, then reject promise with a TypeError exception and return promise.
     if (!pending_doc->is_fully_active()) {
         if (promise) {
-            auto& realm = WebIDL::promise_realm(*promise);
-            WebIDL::reject_promise(*promise, JS::TypeError::create(realm, "Document not fully active."_utf16));
+            WebIDL::reject_promise(*promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Document not fully active."_utf16 });
         }
         return;
     }
@@ -3830,12 +3829,8 @@ void scroll_a_target_into_view(Layout::BegunRead const& read, ScrollIntoViewTarg
     if (promise) {
         auto& realm = WebIDL::promise_realm(*promise);
         auto all_promises = WebIDL::get_promise_for_wait_for_all(realm, ancestor_promises.span());
-        auto completion_promise = WebIDL::react_to_promise(*all_promises,
-            GC::create_function(GC::Heap::the(), [](JS::Value) -> WebIDL::ExceptionOr<JS::Value> {
-                return JS::js_undefined();
-            }),
-            nullptr);
-        WebIDL::resolve_promise(*promise, completion_promise->promise());
+        auto completion_promise = WebIDL::upon_fulfillment(*all_promises, nullptr);
+        WebIDL::resolve_promise(*promise, *completion_promise);
     }
 }
 
@@ -4900,7 +4895,7 @@ void Element::scroll(HTML::ScrollToOptions options, GC::Ptr<WebIDL::Promise> pro
     if (auto navigable = document.navigable()) {
         auto scroll_promise = navigable->perform_a_scroll_of_an_element(*this, scroll_offset, options.behavior, relative_displacement);
         if (promise)
-            WebIDL::resolve_promise(*promise, scroll_promise->promise());
+            WebIDL::resolve_promise(*promise, *scroll_promise);
         (void)scroll_promise;
     } else if (promise) {
         WebIDL::resolve_promise(*promise);
