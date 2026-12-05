@@ -9,12 +9,12 @@
 #include <AK/Utf16FlyString.h>
 #include <LibGC/Ptr.h>
 #include <LibJS/Forward.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::HTML {
 
-// The Event of a new trusted PopStateEvent in the realm, for the implementation to fire.
-GC::Ref<DOM::Event> create_pop_state_event(JS::Realm&, Utf16FlyString const& type, JS::Value state);
+// The Event of a new trusted PopStateEvent in the realm, with the state attribute initialized to the history object's
+// state, for the implementation to fire.
+GC::Ref<DOM::Event> create_pop_state_event(JS::Realm&, Utf16FlyString const& type, History const&);
 
 }

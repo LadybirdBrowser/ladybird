@@ -2312,7 +2312,7 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
     // 12. If historyHandling is "push", then:
     if (history_handling == HistoryHandlingBehavior::Push) {
         // 1. Set history's state to null.
-        history->set_state(JS::js_null());
+        history->set_state_to_null();
 
         // 2. Increment scriptHistoryIndex.
         script_history_index++;

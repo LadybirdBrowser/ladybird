@@ -137,6 +137,14 @@ pub unsafe extern "C" fn web_rust_structured_deserialize(
     completion(&cx, structured_deserialize_internal(&cx, &serialized, &memory, false))
 }
 
+/// StructuredDeserialize of the bytes of a storage record in the realm of the call context, which throws a
+/// "DataCloneError" DOMException for bytes after its value. The caller runs it in an execution context of the realm.
+pub(crate) fn structured_deserialize_storage_bytes(cx: &CallContext, data: &[u8]) -> WebIdlResult<Value> {
+    let serialized = StructuredSerializeReader::new_storage(cx.realm(), data)?;
+    let memory = DeserializationMemory::new(cx.vm());
+    structured_deserialize_internal(cx, &serialized, &memory, true)
+}
+
 /// StructuredDeserialize of the bytes of the storage record in the realm, which throws a "DataCloneError" DOMException
 /// for bytes after its value.
 #[unsafe(no_mangle)]
@@ -147,11 +155,7 @@ pub extern "C" fn web_rust_structured_deserialize_for_storage(
     // SAFETY: The caller passes a live realm.
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(target_realm.as_ptr().cast()) };
     let cx = CallContext::new(vm, target_realm);
-    let result = StructuredSerializeReader::new_storage(target_realm, data.as_slice()).and_then(|serialized| {
-        let memory = DeserializationMemory::new(vm);
-        structured_deserialize_internal(&cx, &serialized, &memory, true)
-    });
-    completion(&cx, result)
+    completion(&cx, structured_deserialize_storage_bytes(&cx, data.as_slice()))
 }
 
 /// StructuredSerializeWithTransfer in the realm, whose record the caller owns.

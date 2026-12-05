@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/PopStateEvent.h>
 
@@ -13,12 +11,12 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/pop_state_event.rs.
-DOM::Event* web_rust_pop_state_event_create(void* realm, FlatPtr type, JSValue state);
+DOM::Event* web_rust_pop_state_event_create(void* realm, FlatPtr type, History const* history);
 }
 
-GC::Ref<DOM::Event> create_pop_state_event(JS::Realm& realm, Utf16FlyString const& type, JS::Value state)
+GC::Ref<DOM::Event> create_pop_state_event(JS::Realm& realm, Utf16FlyString const& type, History const& history)
 {
-    return *web_rust_pop_state_event_create(&realm, type.raw_identity(), JS::HostABI::value_to_abi(state));
+    return *web_rust_pop_state_event_create(&realm, type.raw_identity(), &history);
 }
 
 }
