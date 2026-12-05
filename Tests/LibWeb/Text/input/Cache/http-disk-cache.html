@@ -694,6 +694,31 @@
             expectHttpStatus(url, response, 200);
         })();
 
+        // Expired responses with a valid revalidation attribute are revalidated, even without a must-revalidate cache
+        // directive.
+        await (async () => {
+            url = await createRequest("/cache-test/expired-and-revalidated-without-must-revalidate", {
+                headers: {
+                    Age: "2",
+                    "Cache-Control": "max-age=5",
+                    "Last-Modified": new Date().toUTCString(),
+                },
+            });
+
+            response = await cacheFetch(url);
+            expectCacheStatus(url, response, "written-to-cache");
+            expectHttpStatus(url, response, 200);
+
+            response = await cacheFetch(url, {
+                headers: {
+                    [TEST_CACHE_REQUEST_TIME_OFFSET]: "5",
+                    [TEST_CACHE_RESPOND_WITH_NOT_MODIFIED]: "1",
+                },
+            });
+            expectCacheStatus(url, response, "read-from-cache");
+            expectHttpStatus(url, response, 200);
+        })();
+
         // A conditional request from the client receives the network response code instead of the cached response code
         // for stale fresh responses.
         await (async () => {
