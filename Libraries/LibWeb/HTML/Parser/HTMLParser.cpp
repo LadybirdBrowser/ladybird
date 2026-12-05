@@ -146,11 +146,18 @@ static Utf16String utf16_string_from_span(ReadonlySpan<char16_t> utf16, IsKnownT
 
 static constexpr size_t newline_then_spaces_table_size = 64;
 
-static Utf16String const& newline_then_spaces_string(size_t length)
+using NewlineThenSpacesStrings = Array<Optional<Utf16String>, newline_then_spaces_table_size>;
+
+static NewlineThenSpacesStrings& newline_then_spaces_strings()
+{
+    static thread_local NeverDestroyed<NewlineThenSpacesStrings> strings;
+    return *strings;
+}
+
+static Utf16String const& newline_then_spaces_string(NewlineThenSpacesStrings& strings, size_t length)
 {
     VERIFY(length > 1 && length < newline_then_spaces_table_size);
-    static thread_local NeverDestroyed<Array<Optional<Utf16String>, newline_then_spaces_table_size>> newline_then_spaces_strings;
-    auto& string = (*newline_then_spaces_strings)[length];
+    auto& string = strings[length];
     if (!string.has_value()) {
         Array<char, newline_then_spaces_table_size> characters;
         characters[0] = '\n';
@@ -162,12 +169,13 @@ static Utf16String const& newline_then_spaces_string(size_t length)
 
 // OPTIMIZATION: Markup indents tags with a newline followed by spaces, so many Text nodes hold such a run. Like Blink,
 //               share one string for each length of these runs instead of allocating one for every Text node.
+// NB: A caller that makes many Text nodes passes the strings, which are costly to find as they are thread-local.
 template<typename CharT, typename... IsKnownToBeASCIIOrNothing>
-static Utf16String text_node_data_from_span(ReadonlySpan<CharT> text, IsKnownToBeASCIIOrNothing... is_known_to_be_ascii)
+static Utf16String text_node_data_from_span(NewlineThenSpacesStrings& strings, ReadonlySpan<CharT> text, IsKnownToBeASCIIOrNothing... is_known_to_be_ascii)
 {
     if (text.size() > 1 && text.size() < newline_then_spaces_table_size && text[0] == '\n'
         && all_of(text.slice(1), [](CharT ch) { return ch == ' '; }))
-        return newline_then_spaces_string(text.size());
+        return newline_then_spaces_string(strings, text.size());
     return utf16_string_from_span(text, is_known_to_be_ascii...);
 }
 
@@ -1585,6 +1593,7 @@ public:
                 parents.last()->parser_append_child_without_insertion_steps(node);
         };
 
+        auto& whitespace_strings = newline_then_spaces_strings();
         ReadonlySpan<RustFfiHtmlFragmentOperation> operations { m_scan.operations, m_scan.operation_count };
         ReadonlySpan<RustFfiHtmlFragmentAttribute> attributes { m_scan.attributes, m_scan.attribute_count };
         for (auto const& operation : operations) {
@@ -1616,7 +1625,7 @@ public:
             case RustFfiHtmlFragmentOperationKind::AppendText: {
                 auto is_ascii = operation.is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No;
                 auto data = with_code_units(operation.start, operation.length, [&](auto code_units) {
-                    return text_node_data_from_span(code_units, is_ascii);
+                    return text_node_data_from_span(whitespace_strings, code_units, is_ascii);
                 });
                 append(DOM::Text::create(document, move(data)));
                 break;
@@ -2348,7 +2357,7 @@ static void insert_text_for_rust_parser(size_t parent, size_t offset, ReadonlySp
     if (parent_node.is_document())
         return;
 
-    auto data = text_node_data_from_span(text, is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No);
+    auto data = text_node_data_from_span(newline_then_spaces_strings(), text, is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No);
     if (auto* previous_text = as_if<DOM::Text>(insertion_location.previous_child())) {
         HTMLOrSVGScriptElement::ParserChildrenChangeScope script_children_change { parent_node };
         (void)previous_text->append_data(data);
