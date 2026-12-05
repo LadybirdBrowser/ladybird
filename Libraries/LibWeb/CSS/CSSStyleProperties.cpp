@@ -344,6 +344,10 @@ Utf16String CSSStyleProperties::get_property_value(Utf16FlyString const& propert
 // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-getpropertypriority
 Utf16String CSSStyleProperties::get_property_priority(Utf16FlyString const& property_name) const
 {
+    // Computed style declarations never have the !important flag set.
+    if (is_computed())
+        return {};
+
     auto property = PropertyNameAndID::from_name(property_name);
     if (!property.has_value())
         return {};
