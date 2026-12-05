@@ -42,7 +42,6 @@ public:
     RefPtr<Typeface> get_typeface_by_local_name(String const&);
     Optional<Utf16FlyString> resolve_generic_family(StringView family_name, u16 weight, u8 slope);
     void for_each_typeface_with_family_name(Utf16FlyString const& family_name, Function<void(Typeface const&)>);
-    [[nodiscard]] bool has_system_font_provider() const { return m_system_font_provider; }
 
     static ErrorOr<Vector<String>> font_directories();
 
