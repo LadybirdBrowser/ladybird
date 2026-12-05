@@ -4,13 +4,28 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
-use libjs_rust::api::{ErrorKind, Gc, JSONObject, Must, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value, Vm};
+use libjs_rust::api::{ErrorKind, Gc, JSONObject, Must, Realm, Throw, ThrowCompletionOr, Value, Vm};
 
-unsafe extern "C" {
-    fn web_bindings_throw_copy_of_error_in_current_realm(vm: *const c_void, error: u64) -> RawNativeFunctionResult;
+use crate::bindings::CallContext;
+use crate::html::structured_serialize::transfer_record::TransferRecord;
+use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
+
+/// A copy of the error in the current realm, made by serializing and deserializing it, thrown.
+fn throw_copy_of_error_in_current_realm(vm: &Vm, error: Value) -> Throw {
+    let realm = vm.current_realm().expect("the caller runs in a realm");
+    let cx = CallContext::new(vm, realm);
+    // NB: An empty transfer list makes these StructuredSerialize and StructuredDeserialize.
+    let serialized = match structured_serialize_with_transfer(&cx, error, &[]) {
+        Ok(serialized) => serialized,
+        Err(exception) => return exception.throw(&cx),
+    };
+    let deserialized = structured_deserialize_with_transfer(&cx, serialized).map(|record| record.deserialized);
+    TransferRecord::discard(serialized);
+    match deserialized {
+        Ok(copy) => Throw::new(copy),
+        Err(exception) => exception.throw(&cx),
+    }
 }
 
 pub(crate) fn run_in_a_new_global_object<T>(
@@ -23,14 +38,7 @@ pub(crate) fn run_in_a_new_global_object<T>(
     assert_eq!(vm.pop_execution_context(), execution_context.as_non_null());
 
     // Recreate any thrown error in the caller's realm before it reaches script.
-    result.map_err(|error| {
-        // SAFETY: The VM and error are live.
-        unsafe {
-            web_bindings_throw_copy_of_error_in_current_realm(core::ptr::from_ref(vm).cast(), error.value().to_raw())
-        }
-        .into_completion()
-        .expect_err("throwing a copy of the error returns a throw completion")
-    })
+    result.map_err(|error| throw_copy_of_error_in_current_realm(vm, error.value()))
 }
 
 pub(crate) fn serialize_to_json_in_a_new_global_object(
