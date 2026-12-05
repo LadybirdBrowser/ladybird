@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        function bytes(count, start = 1) {
+            return new Uint8Array(Array.from({ length: count }, (_, index) => start + index));
+        }
+
+        function sources() {
+            const detached = bytes(4).buffer;
+            structuredClone(detached, { transfer: [detached] });
+            const detachedView = new Uint8Array(bytes(4).buffer, 1, 2);
+            structuredClone(detachedView.buffer, { transfer: [detachedView.buffer] });
+
+            const resizable = new ArrayBuffer(4, { maxByteLength: 16 });
+            new Uint8Array(resizable).set([1, 2, 3, 4]);
+            const growing = new ArrayBuffer(4, { maxByteLength: 16 });
+            const lengthTracking = new Uint8Array(growing, 1);
+            growing.resize(8);
+            new Uint8Array(growing).set(bytes(8));
+            const shrinking = new ArrayBuffer(8, { maxByteLength: 16 });
+            new Uint8Array(shrinking).set(bytes(8));
+            const outOfBounds = new Uint8Array(shrinking, 4, 2);
+            const outOfBoundsDataView = new DataView(shrinking, 6);
+            shrinking.resize(5);
+
+            return [
+                ["ArrayBuffer", bytes(8).buffer],
+                ["empty ArrayBuffer", new ArrayBuffer(0)],
+                ["Uint8Array", bytes(4)],
+                ["Uint8Array with an offset", new Uint8Array(bytes(8).buffer, 3, 2)],
+                ["Uint8Array subarray", bytes(8).subarray(5)],
+                ["Uint16Array with an offset", new Uint16Array(bytes(8).buffer, 2, 2)],
+                ["Float64Array", new Float64Array([1.5])],
+                ["DataView", new DataView(bytes(8).buffer, 1, 3)],
+                ["DataView to the end", new DataView(bytes(8).buffer, 6)],
+                ["detached ArrayBuffer", detached],
+                ["view of a detached ArrayBuffer", detachedView],
+                ["resizable ArrayBuffer", resizable],
+                ["length-tracking view", lengthTracking],
+                ["out-of-bounds view", outOfBounds],
+                ["out-of-bounds DataView", outOfBoundsDataView],
+            ];
+        }
+
+        async function read(body) {
+            return [...new Uint8Array(await body.arrayBuffer())].join(",") || "(empty)";
+        }
+
+        async function readFrom(createBody) {
+            try {
+                return await read(createBody());
+            } catch (error) {
+                return `${error.name}: ${error.message}`;
+            }
+        }
+
+        for (const [label, source] of sources())
+            println(`Response of ${label}: ${await readFrom(() => new Response(source))}`);
+        for (const [label, source] of sources())
+            println(`Request of ${label}: ${await readFrom(() => new Request("http://localhost/", { method: "POST", body: source }))}`);
+
+        const view = bytes(3);
+        const response = new Response(view);
+        const request = new Request("http://localhost/", { method: "POST", body: view.buffer });
+        view.fill(9);
+        println(`bytes changed after extraction: ${await read(response)} and ${await read(request)}`);
+
+        for (const [label, source] of sources()) {
+            let font;
+            try {
+                font = new FontFace("test", source);
+            } catch (error) {
+                println(`FontFace of ${label}: ${error.name}: ${error.message}`);
+                continue;
+            }
+            const status = font.status;
+            try {
+                await font.loaded;
+                println(`FontFace of ${label}: ${status}, loaded`);
+            } catch (error) {
+                println(`FontFace of ${label}: ${status}, ${error.name}`);
+            }
+        }
+        const fontBytes = bytes(3);
+        const font = new FontFace("test", fontBytes);
+        fontBytes.fill(9);
+        println(`FontFace status after changing its bytes: ${font.status}`);
+    });
+</script>
