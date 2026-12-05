@@ -391,7 +391,8 @@ fn on_single_fetch_complete(vm: &Vm, load: &ImportedModuleLoad, module_script: O
 /// Runs onSingleFetchComplete of HostLoadImportedModule given the HTML::Script, a module script, or null, for the
 /// fetch that web_html_fetch_imported_module() started with the cell.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_html_finish_loading_imported_module(vm: &Vm, load: NonNull<c_void>, module_script: *mut c_void) {
+pub extern "C" fn web_html_finish_loading_imported_module(load: NonNull<c_void>, module_script: *mut c_void) {
+    let vm = Vm::of_this_thread();
     // SAFETY: LibWeb passes the cell that host_load_imported_module() made, which the fetch kept alive.
     let load = unsafe { Gc::from_non_null(load.cast::<EmbedderCell<ImportedModuleLoad>>()) };
     on_single_fetch_complete(vm, &load, NonNull::new(module_script));

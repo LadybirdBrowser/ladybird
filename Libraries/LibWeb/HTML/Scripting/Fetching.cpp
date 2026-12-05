@@ -325,7 +325,7 @@ bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSetti
 void web_html_module_script_parse_error_and_record(Script&, JSValue* parse_error, void** record);
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/module_loading.rs.
-void web_html_finish_loading_imported_module(JS::VM&, GC::Cell& load, Script* module_script);
+void web_html_finish_loading_imported_module(GC::Cell& load, Script* module_script);
 }
 
 // Whether the global object of the settings object implements WorkletGlobalScope or ServiceWorkerGlobalScope.
@@ -457,7 +457,7 @@ bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSetti
 
     // NB: The Rust bindings run onSingleFetchComplete given moduleScript.
     auto on_single_fetch_complete = create_on_fetch_script_complete(settings_object.heap(), GC::captures(GC::Ref { load }), [](auto& load, GC::Ptr<Script> const& module_script) {
-        web_html_finish_loading_imported_module(JS::VM::the(), *load, module_script.ptr());
+        web_html_finish_loading_imported_module(*load, module_script.ptr());
     });
 
     // 16. Fetch a single imported module script given url, fetchClient, destination, fetchOptions, settingsObject, fetchReferrer,

@@ -160,11 +160,11 @@ fn run_a_classic_script(
 /// `rethrow_errors` is true, with the lexical environment override, an environment or null.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_run_a_classic_script(
-    vm: &Vm,
     script: NonNull<c_void>,
     rethrow_errors: bool,
     lexical_environment_override: *mut c_void,
 ) -> JSCompletion {
+    let vm = Vm::of_this_thread();
     let lexical_environment_override =
         NonNull::new(lexical_environment_override.cast::<Environment>()).map(|environment| {
             // SAFETY: C++ passes null or a live environment.
@@ -305,6 +305,7 @@ fn report_rejection_for_script(
 /// run_a_module_script(), for C++: runs the HTML::ModuleScript, reporting the exception that its evaluation promise is
 /// rejected with unless `prevent_error_reporting` is true.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_html_run_a_module_script(vm: &Vm, script: NonNull<c_void>, prevent_error_reporting: bool) {
+pub extern "C" fn web_html_run_a_module_script(script: NonNull<c_void>, prevent_error_reporting: bool) {
+    let vm = Vm::of_this_thread();
     run_a_module_script(vm, script, prevent_error_reporting);
 }

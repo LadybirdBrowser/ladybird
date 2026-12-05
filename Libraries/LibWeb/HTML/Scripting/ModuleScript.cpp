@@ -21,7 +21,7 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs.
-void web_html_run_a_module_script(JS::VM&, ModuleScript&, bool prevent_error_reporting);
+void web_html_run_a_module_script(ModuleScript&, bool prevent_error_reporting);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs.
 bool web_html_module_script_for_running(ModuleScript&, EnvironmentSettingsObject** settings_object, JSValue* error_to_rethrow, void** record);
@@ -277,7 +277,7 @@ WebIDL::ExceptionOr<GC::Ptr<ModuleScript>> ModuleScript::create_a_webassembly_mo
 // NB: The Rust bindings run the script, in Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs.
 void ModuleScript::run(PreventErrorReporting prevent_error_reporting)
 {
-    web_html_run_a_module_script(vm(), *this, prevent_error_reporting == PreventErrorReporting::Yes);
+    web_html_run_a_module_script(*this, prevent_error_reporting == PreventErrorReporting::Yes);
 }
 
 // Step 2 of https://html.spec.whatwg.org/multipage/webappapis.html#run-a-module-script, which checks if we can run

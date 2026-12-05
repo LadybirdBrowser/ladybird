@@ -555,10 +555,10 @@ fn host_call_job_callback(
 /// C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_initialize_agent(
-    vm: &Vm,
     event_loop: &LentCppCell<cpp_class::EventLoop>,
     checkpoint_state: NonNull<MicrotaskCheckpointState>,
 ) {
+    let vm = event_loop.vm();
     set_up_agent_data(
         vm,
         EventLoopOfAgent {
@@ -586,10 +586,10 @@ pub extern "C" fn web_html_initialize_agent(
 /// C++. https://html.spec.whatwg.org/multipage/webappapis.html#queue-a-microtask
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_queue_a_microtask(
-    vm: &Vm,
     steps: &LentCppCell<cpp_class::Cell>,
     decoded_svg_document: Option<&LentCppCell<cpp_class::Document>>,
 ) {
+    let vm = Vm::of_this_thread();
     queue_a_microtask(
         vm,
         Microtask::CppSteps(CppStepsMicrotask {
@@ -601,6 +601,7 @@ pub extern "C" fn web_html_queue_a_microtask(
 
 /// perform_a_microtask_checkpoint(), for C++.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_html_perform_a_microtask_checkpoint(vm: &Vm) {
+pub extern "C" fn web_html_perform_a_microtask_checkpoint() {
+    let vm = Vm::of_this_thread();
     perform_a_microtask_checkpoint(vm);
 }
