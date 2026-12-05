@@ -65,6 +65,16 @@ TEST_CASE(av1_frames_are_shared)
     expect_every_frame_exported("D3D12VA"sv, "./av1_in_webm.webm"sv, Media::CodecID::AV1, create_d3d12va_decoder, 8, DXGI_FORMAT_NV12);
 }
 
+TEST_CASE(vp9_frames_of_odd_size_are_shared)
+{
+    expect_every_frame_exported("D3D12VA"sv, "./vp9_odd_size.webm"sv, Media::CodecID::VP9, create_d3d12va_decoder, 8, DXGI_FORMAT_NV12);
+}
+
+TEST_CASE(av1_frames_of_odd_size_are_shared)
+{
+    expect_every_frame_exported("D3D12VA"sv, "./av1_odd_size.webm"sv, Media::CodecID::AV1, create_d3d12va_decoder, 8, DXGI_FORMAT_NV12);
+}
+
 TEST_CASE(h264_frames_are_shared)
 {
     expect_every_frame_exported("Media Foundation"sv, "./avc.mp4"sv, Media::CodecID::H264, create_media_foundation_decoder, 8, DXGI_FORMAT_NV12);

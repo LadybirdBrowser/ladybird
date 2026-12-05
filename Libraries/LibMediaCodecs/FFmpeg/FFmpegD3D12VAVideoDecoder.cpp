@@ -82,6 +82,9 @@ private:
         // A pool of a set size is one texture array, and a single frame of an array cannot be sampled. An unsized pool
         // allocates a separate texture for each frame.
         frames_context.initial_pool_size = 0;
+        // FFmpeg sizes the textures as the picture, but an NV12 or P010 texture must have an even width and height.
+        frames_context.width = static_cast<int>(align_up_to(frames_context.width, 2));
+        frames_context.height = static_cast<int>(align_up_to(frames_context.height, 2));
         // Only a texture in a shared heap has a handle that another process can open it through.
         auto& d3d12_frames_context = *static_cast<AVD3D12VAFramesContext*>(frames_context.hwctx);
         d3d12_frames_context.heap_flags |= D3D12_HEAP_FLAG_SHARED;
