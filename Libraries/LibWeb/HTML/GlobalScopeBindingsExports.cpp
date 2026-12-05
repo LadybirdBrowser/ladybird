@@ -192,7 +192,7 @@ static ObjectToWrap object_to_wrap(GC::Ptr<T> object)
 }
 
 // NB: The Rust bindings invoke the callbacks of requestIdleCallback() and requestAnimationFrame() of a Window, in
-//     Libraries/LibWeb/Bindings/Rust/src/html/window.rs.
+//     Libraries/LibWeb/Bindings/Rust/src/html/window.rs and window_or_worker_global_scope.rs.
 extern "C" {
 // Invokes the idle request callback with the wrapper of the deadline in the realm of the callback function, and reports
 // what it throws to the console of the relevant realm of the window.
