@@ -7,11 +7,7 @@
 #pragma once
 
 #include <AK/Forward.h>
-#include <AK/HashMap.h>
-#include <AK/Utf16FlyString.h>
 #include <LibGC/Ptr.h>
-#include <LibGC/Root.h>
-#include <LibGC/RootVector.h>
 #include <LibJS/Forward.h>
 #include <LibJS/Heap/Cell.h>
 #include <LibJS/Runtime/HostObject.h>
@@ -64,30 +60,14 @@ public:
     GC::Ptr<BrowsingContext> associated_browsing_context() const;
     GC::Ptr<Navigable> navigable() const;
 
-private:
-    friend struct WindowProxyHostObjectTraits;
+    // W's wrapper in the realm of this WindowProxy, whose [[CrossOriginPropertyDescriptorMap]] holds the cross-origin
+    // property descriptors that this WindowProxy hands out.
+    JS::HostObject& cross_origin_window_wrapper() const;
 
+private:
     explicit WindowProxy(GC::Ref<JS::HostObject>);
 
-    JS::ThrowCompletionOr<JS::Object*> internal_get_prototype_of() const;
-    JS::ThrowCompletionOr<bool> internal_set_prototype_of(JS::Object* prototype);
-    JS::ThrowCompletionOr<bool> internal_is_extensible() const;
-    JS::ThrowCompletionOr<bool> internal_prevent_extensions();
-    JS::ThrowCompletionOr<Optional<JS::PropertyDescriptor>> internal_get_own_property(JS::PropertyKey const&) const;
-    JS::ThrowCompletionOr<bool> internal_define_own_property(JS::PropertyKey const&, JS::PropertyDescriptor&);
-    JS::ThrowCompletionOr<JS::Value> internal_get(JS::PropertyKey const&, JS::Value receiver, JS::CacheableGetPropertyMetadata*, JS::Object::PropertyLookupPhase) const;
-    JS::ThrowCompletionOr<bool> internal_set(JS::PropertyKey const&, JS::Value value, JS::Value receiver);
-    JS::ThrowCompletionOr<bool> internal_delete(JS::PropertyKey const&);
-    JS::ThrowCompletionOr<GC::RootVector<JS::Value>> internal_own_property_keys() const;
-
-    JS::HostObject& cross_origin_window_wrapper() const;
     bool is_of_main_world() const;
-
-    bool is_platform_object_same_origin() const;
-    Vector<GC::Root<Navigable>> document_tree_child_navigables() const;
-    GC::OrderedRootHashMap<Utf16FlyString, GC::Ref<Navigable>> document_tree_child_navigable_target_name_property_set() const;
-    Optional<JS::PropertyDescriptor> cross_origin_get_own_property_helper(JS::PropertyKey const&) const;
-    GC::RootVector<JS::Value> cross_origin_own_property_keys() const;
 
     virtual void visit_edges(JS::Cell::Visitor&) override;
 

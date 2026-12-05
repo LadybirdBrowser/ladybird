@@ -216,6 +216,8 @@ pub(crate) mod import_meta;
 #[cfg(not(test))]
 pub(crate) mod location;
 #[cfg(not(test))]
+pub(crate) mod location_internal_methods;
+#[cfg(not(test))]
 pub(crate) mod media_error;
 #[cfg(not(test))]
 pub(crate) mod media_track;
@@ -343,6 +345,8 @@ pub(crate) mod visibility_state_entry;
 pub(crate) mod window;
 #[cfg(not(test))]
 pub(crate) mod window_or_worker_global_scope;
+#[cfg(not(test))]
+pub(crate) mod window_proxy;
 #[cfg(not(test))]
 pub(crate) mod worker;
 #[cfg(not(test))]

@@ -300,7 +300,6 @@ set(SOURCES
     HTML/CommandEvent.cpp
     HTML/CORSSettingAttribute.cpp
     HTML/CrossOrigin/AbstractOperations.cpp
-    HTML/CrossOrigin/Reporting.cpp
     HTML/CustomElements/CustomElementDefinition.cpp
     HTML/CustomElements/CustomElementAlgorithms.cpp
     HTML/CustomElements/CustomElementName.cpp

@@ -827,12 +827,14 @@ TEST_CASE(window_cross_origin_descriptor_cache_lives_on_wrapper)
     auto key = Web::HTML::CrossOriginKey {
         .current_settings_object = Web::HTML::principal_realm_settings_object(extension_realm.realm()),
         .relevant_settings_object = 2,
-        .property_key = JS::PropertyKey { "closed"_utf16_fly_string },
+        .property = 4,
     };
 
     EXPECT(!wrapper->host_data());
-    JS::PropertyDescriptor descriptor;
-    descriptor.value = JS::Value(false);
+    auto descriptor = Web::HTML::CrossOriginDescriptor {
+        Web::HTML::CrossOriginDescriptorValue { JS::Value(false).encoded() },
+        Web::HTML::CrossOriginDescriptorValue { JS::js_undefined().encoded() },
+    };
     Web::HTML::cross_origin_property_descriptor_map(*wrapper).set(key, descriptor);
 
     EXPECT(wrapper->host_data());
@@ -856,11 +858,13 @@ TEST_CASE(cross_origin_descriptor_cache_does_not_root_realm_after_wrapper_dies)
         auto key = Web::HTML::CrossOriginKey {
             .current_settings_object = Web::HTML::principal_realm_settings_object(realm.realm()),
             .relevant_settings_object = 2,
-            .property_key = JS::PropertyKey { "closed"_utf16_fly_string },
+            .property = 4,
         };
 
-        JS::PropertyDescriptor descriptor;
-        descriptor.get = accessor;
+        auto descriptor = Web::HTML::CrossOriginDescriptor {
+            Web::HTML::CrossOriginDescriptorValue { JS::Value(accessor.ptr()).encoded() },
+            Web::HTML::CrossOriginDescriptorValue { JS::js_undefined().encoded() },
+        };
         Web::HTML::cross_origin_property_descriptor_map(*wrapper).set(key, descriptor);
         weak_realm = GC::Weak<JS::Realm> { realm.realm() };
     }

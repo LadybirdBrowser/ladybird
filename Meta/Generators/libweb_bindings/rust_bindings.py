@@ -3690,27 +3690,26 @@ def stringifier_extended_attributes(interface: Interface) -> dict:
 
 
 def write_rust_cross_origin_functions(out: TextIO, interface: Interface, members) -> None:
-    """The entry point through which LibWeb's C++ creates the functions of the cross-origin properties of a Window or a
-    Location, by their Web::Bindings::WindowCrossOriginFunction or LocationCrossOriginFunction:
-    https://html.spec.whatwg.org/multipage/nav-history-apis.html#crossoriginproperties-(-o-)"""
+    """The functions of the cross-origin properties of a Window or a Location, by their identifier and kind, from
+    which the cross-origin abstract operations create the functions of the descriptors they return:
+    https://html.spec.whatwg.org/multipage/nav-history-apis.html#crossorigingetownpropertyhelper-(-o,-p-)"""
     attributes = {attribute.attribute.name: attribute for attribute in members.attributes}
     operation_sets = {operation_set.name: operation_set for operation_set in members.operation_sets}
     arms = []
-    for number, (name, kind) in enumerate(cross_origin_functions(interface.name)):
+    for name, kind in cross_origin_functions(interface.name):
         if kind == "method":
             function = operation_sets[name].function
         elif kind == "getter":
             function = attributes[name].getter_function
         else:
             function = attributes[name].setter_function
-        arms.append(f"            {number} => raw_native!({function}),\n")
+        arms.append(f'            ("{name}", SecurityCheckType::{kind.capitalize()}) => raw_native!({function}),\n')
     out.write(
         f"""
-    /// The native function of a cross-origin property of a {interface.name}, by its {interface.name}CrossOriginFunction.
-    #[unsafe(no_mangle)]
-    pub extern "C" fn web_rust_{interface.name.lower()}_cross_origin_function(function: u8) -> RawNativeFunctionPointer {{
-        match function {{
-{"".join(arms)}            _ => unreachable!("C++ passes a {interface.name}CrossOriginFunction"),
+    /// The native function of a cross-origin property of a {interface.name}, by its identifier and kind.
+    pub(crate) fn cross_origin_function(identifier: &str, kind: SecurityCheckType) -> RawNativeFunctionPointer {{
+        match (identifier, kind) {{
+{"".join(arms)}            _ => unreachable!("{{identifier}} is no cross-origin property of a {interface.name}"),
         }}
     }}
 """

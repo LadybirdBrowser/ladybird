@@ -169,7 +169,7 @@ def write_create_wrapper_function(out: TextIO, context: GenerationContext, inter
             continue
         out.write(f"    {interface_in_chain.prototype_class}::define_unforgeable_attributes(realm, *wrapper);\n")
     if interface.name == "Location":
-        out.write("    initialize_location_object(realm, *wrapper);\n")
+        out.write("    web_html_initialize_location_object(JS::HostABI::object_to_abi(wrapper.ptr()));\n")
     out.write(
         """    return wrapper;
 }

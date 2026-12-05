@@ -50,8 +50,7 @@ CROSS_ORIGIN_LOCATION_PROPERTIES: dict[str, Optional[tuple[bool, bool]]] = {
 
 def cross_origin_functions(interface_name: str) -> list[tuple[str, str]]:
     """The functions of the cross-origin properties of a Window or a Location, as the identifier of each with "getter",
-    "setter" or "method", which the Rust bindings implement and LibWeb's C++ names by their numbers in this list, its
-    WindowCrossOriginFunction or LocationCrossOriginFunction."""
+    "setter" or "method", which the Rust bindings implement."""
     properties = CROSS_ORIGIN_WINDOW_PROPERTIES if interface_name == "Window" else CROSS_ORIGIN_LOCATION_PROPERTIES
     functions = []
     for identifier, entry in properties.items():
@@ -63,30 +62,6 @@ def cross_origin_functions(interface_name: str) -> list[tuple[str, str]]:
         if entry[1]:
             functions.append((identifier, "setter"))
     return functions
-
-
-def cross_origin_function_enumerator(identifier: str, kind: str) -> str:
-    """The enumerator that names a function of a cross-origin property."""
-    name = identifier[0].upper() + identifier[1:]
-    return name if kind == "method" else f"{name}{kind.capitalize()}"
-
-
-def write_cross_origin_function_declarations(out, interface_name: str) -> None:
-    """The functions of the cross-origin properties of a Window or a Location, which the Rust bindings implement, as
-    LibWeb's C++ names them."""
-    enumerators = "".join(
-        f"    {cross_origin_function_enumerator(identifier, kind)},\n"
-        for identifier, kind in cross_origin_functions(interface_name)
-    )
-    out.write(
-        f"""enum class {interface_name}CrossOriginFunction : u8 {{
-{enumerators}}};
-
-// NB: The runtime calls a raw native function of either language the same way, see native_function_to_abi().
-extern "C" JS::NativeFunctionPointer web_rust_{interface_name.lower()}_cross_origin_function({interface_name}CrossOriginFunction);
-
-"""
-    )
 
 
 def on_the_window(call: str) -> str:

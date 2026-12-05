@@ -15,11 +15,8 @@ from Generators.libweb_bindings.named_and_indexed_properties import interface_su
 from Generators.libweb_bindings.named_and_indexed_properties import write_legacy_platform_object_function_declarations
 from Generators.libweb_bindings.named_and_indexed_properties import write_named_properties_object_declaration
 from Generators.libweb_bindings.rust_types import without_rust_bindings
-from Generators.libweb_bindings.security_checks import write_cross_origin_function_declarations
 from Generators.libweb_bindings.wrappers import LOCATION_WRAPPER_HOOKS
 from Generators.libweb_bindings.wrappers import create_wrapper_function_name
-from Generators.libweb_bindings.wrappers import cross_origin_property_function_declarations
-from Generators.libweb_bindings.wrappers import interface_has_cross_origin_properties
 from Generators.libweb_bindings.wrappers import interface_needs_wrapper
 from Generators.libweb_bindings.wrappers import wrapper_host_class_name
 from Utils.webidl_parser import Interface
@@ -54,19 +51,14 @@ def write_declaration(
                 includes.add_binding(parent_interface.implemented_name)
         out.write(f"extern WEB_API JSHostClass const {wrapper_host_class_name(interface)};\n")
         if interface_is_location_object(interface):
-            out.write(f"extern JSHostObjectHooks const {LOCATION_WRAPPER_HOOKS};\n")
+            out.write(f'extern "C" JSHostObjectHooks const {LOCATION_WRAPPER_HOOKS};\n')
         out.write(
             f"""
 GC::Ref<JS::HostObject> {create_wrapper_function_name(interface)}(JS::Realm&, GC::Ref<{impl_type}>);
 """
         )
-        if interface_has_cross_origin_properties(interface):
-            out.write("\n")
-            write_cross_origin_function_declarations(out, interface.name)
-            for declaration in cross_origin_property_function_declarations(interface):
-                out.write(f"{declaration};\n")
         if interface_is_location_object(interface):
-            out.write("void initialize_location_object(JS::Realm&, JS::HostObject& location_wrapper);\n")
+            out.write('extern "C" void web_html_initialize_location_object(JSObject* location_wrapper);\n')
         out.write("\n")
 
         write_legacy_platform_object_function_declarations(out, interface)
