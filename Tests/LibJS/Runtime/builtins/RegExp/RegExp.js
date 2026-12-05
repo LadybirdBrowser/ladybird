@@ -178,6 +178,18 @@ test("adjacent bounded repeated simple loops fail without exhausting backtrackin
     expect(new RegExp(regex.source, "g").exec("aaaaay")).toBeNull();
 });
 
+test("overlapping v-mode class alternatives fail without exhausting backtracking", () => {
+    const subject = "x".repeat(40);
+
+    expect((subject + "a").match(/^([[^a][^b]])*$/v)).toEqual([subject + "a", "a"]);
+    expect((subject + "z").match(/([[^a][^b]])*[c]*z/v)).toEqual([subject + "z", "x"]);
+    expect(subject.match(/([[^a-b][^a-b]])*(?<=\n)/gv)).toBeNull();
+    expect(("1".repeat(40) + "!").match(/^[\q{1|2}\d]*$/v)).toBeNull();
+    expect("xyz".match(/(?<=^[[^a][^b]]+)z/v)).toEqual(["z"]);
+    expect("abcabcd".match(/[\q{abc|ab|a}]+d/v)).toEqual(["abcabcd"]);
+    expect("aBcD".match(/^[\q{ab|AB}[c-d]]+$/iv)).toEqual(["aBcD"]);
+});
+
 test("negated unicode property lookbehind keeps backward direction", () => {
     expect("a2".match(/(?<=[^\p{Emoji}])2/v)).toEqual(["2"]);
     expect("{2".match(/(?<=[^\p{Emoji}])2/v)).toEqual(["2"]);
