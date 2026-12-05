@@ -179,6 +179,7 @@ public:
     bool m_needs_counter_style_cache_update : 1 { true };
     bool m_is_doing_counter_style_cache_update : 1 { false };
     bool m_sheets_define_counter_styles : 1 { false };
+    bool m_has_built_counter_style_cache : 1 { false };
     bool m_has_published_named_layer_order : 1 { false };
     // Whether the style engine holds this scope's layer order and keyframes as the rule cache resolved them.
     bool m_has_published_rule_cache : 1 { false };

@@ -1,0 +1,10 @@
+<!doctype html>
+<style id="outer">@counter-style letters { system: cyclic; symbols: "A"; suffix: " "; }</style>
+<div id="host"></div>
+<script>
+    const shadowRoot = host.attachShadow({ mode: "open" });
+    shadowRoot.innerHTML = `<div style="display: list-item; list-style: letters inside">item</div>`;
+    document.body.offsetWidth;
+    // The shadow tree defines no counter style, so its list follows the outer definition when that changes.
+    outer.textContent = `@counter-style letters { system: cyclic; symbols: "B"; suffix: " "; }`;
+</script>
