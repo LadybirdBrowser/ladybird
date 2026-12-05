@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The main of a JavaScript test program, as JavaScriptTestRunnerMain.cpp is in C++. Its options, output and JSON follow
-//! LibTest's JavaScriptTestRunner.
+//! The main of a JavaScript test program.
 
 use core::ffi::{c_char, c_int};
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -49,7 +48,7 @@ enum OptionTarget {
     ProgramFlag,
 }
 
-/// The options in the order JavaScriptTestRunnerMain.cpp registers them, with the program flag of the host last.
+/// The options of every test program, with the program flag of the host last.
 fn options(host: &JavaScriptTestHost) -> Vec<OptionDescription<OptionTarget>> {
     let mut options = vec![
         option(
@@ -164,7 +163,7 @@ fn parse_arguments(host: &JavaScriptTestHost, arguments: &[String], output: &mut
 /// AK's set_debug_enabled(), which DISABLE_DBG_OUTPUT turns off.
 static DEBUG_ENABLED: AtomicBool = AtomicBool::new(true);
 
-/// g_program_name, the name the SIGABRT handler reports, as a NUL-terminated string.
+/// The name the SIGABRT handler reports, as a NUL-terminated string.
 static PROGRAM_NAME: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
 
 extern "C" fn handle_sigabrt(_: c_int) {

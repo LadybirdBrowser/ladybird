@@ -1,0 +1,21 @@
+[package]
+name = "fuzz_wasm_parser"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib"]
+
+[features]
+allocator = ["dep:ladybird_allocator"]
+
+# After changing dependencies, regenerate the Flatpak sources:
+#   python3 Meta/CMake/flatpak/generate-cargo-sources.py
+[dependencies]
+ak = { path = "../../../AK/Rust" }
+ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = true }
+libwasm_module = { path = "../../../Libraries/LibWasm/Module" }
+rustc-demangle = "0.1"
+
+[lints]
+workspace = true

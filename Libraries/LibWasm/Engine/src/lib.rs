@@ -19,8 +19,6 @@ mod rust_demangle;
 #[path = "../../../RustPanic.rs"]
 mod rust_panic;
 
-#[cfg(feature = "capi")]
-pub mod capi;
 pub mod runtime;
 pub mod wasi;
 
