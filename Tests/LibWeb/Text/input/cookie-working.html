@@ -82,9 +82,10 @@
         document.cookie = "__Host-cookie1=value";
         document.cookie = "__Host-cookie2=value; secure";
         document.cookie = "__Host-cookie3=value; secure; path=/foo";
+        document.cookie = "__Host-cookie4=value; secure; path=/";
         printCookies("Host cookie prefix");
 
-        document.cookie = "__Host-cookie2=; secure; max-age=-9999";
+        document.cookie = "__Host-cookie4=; secure; path=/; max-age=-9999";
     };
 
     const largeValueTest = () => {
