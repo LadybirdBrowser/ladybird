@@ -75,6 +75,7 @@ pub use crate::runtime::environment::InitializeBindingHint;
 pub use crate::runtime::error::{Error, ErrorKind};
 pub use crate::runtime::error_data::CompactTraceback;
 pub use crate::runtime::error_types::ErrorType;
+pub use crate::runtime::finalization_registry::FinalizationRegistry;
 pub use crate::runtime::function_constructor::compile_dynamic_function;
 pub use crate::runtime::intrinsics::Intrinsics;
 pub use crate::runtime::iterator::{
