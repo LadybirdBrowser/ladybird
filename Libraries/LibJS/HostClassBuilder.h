@@ -51,10 +51,6 @@ static_assert(alignof(JSPropertyKey) == alignof(PropertyKey));
 static_assert(offsetof(JSPropertyKey, bits) == 0);
 static_assert(to_underlying(Object::PropertyLookupPhase::OwnProperty) == JS_PROPERTY_LOOKUP_PHASE_OWN_PROPERTY);
 static_assert(to_underlying(Object::PropertyLookupPhase::PrototypeChain) == JS_PROPERTY_LOOKUP_PHASE_PROTOTYPE_CHAIN);
-static_assert(static_cast<int>(ResolvedBinding::BindingName) == JS_RESOLVED_BINDING_BINDING_NAME);
-static_assert(static_cast<int>(ResolvedBinding::Namespace) == JS_RESOLVED_BINDING_NAMESPACE);
-static_assert(static_cast<int>(ResolvedBinding::Ambiguous) == JS_RESOLVED_BINDING_AMBIGUOUS);
-static_assert(static_cast<int>(ResolvedBinding::Null) == JS_RESOLVED_BINDING_NULL);
 
 inline JSValue value_to_abi(Value value)
 {
@@ -204,55 +200,7 @@ inline Module* module_from_abi(JSModule* module)
     return reinterpret_cast<Module*>(module);
 }
 
-inline JSPromiseCapability* promise_capability_to_abi(GC::Ptr<PromiseCapability> capability)
-{
-    return reinterpret_cast<JSPromiseCapability*>(capability.ptr());
-}
-
-inline GC::Ptr<PromiseCapability> promise_capability_from_abi(JSPromiseCapability* capability)
-{
-    return reinterpret_cast<PromiseCapability*>(capability);
-}
-
-inline u8 resolved_binding_type_to_abi(ResolvedBinding::Type type)
-{
-    return static_cast<u8>(type);
-}
-
-inline ResolvedBinding::Type resolved_binding_type_from_abi(u8 type)
-{
-    VERIFY(type <= JS_RESOLVED_BINDING_NULL);
-    return static_cast<ResolvedBinding::Type>(type);
-}
-
-inline Utf16FlyString string_from_abi(u16 const* code_units, size_t length_in_code_units)
-{
-    return Utf16FlyString::from_utf16(Utf16View { reinterpret_cast<char16_t const*>(code_units), length_in_code_units });
-}
-
 // Strings cross the ABI as 16-bit code units, which a Latin-1 string only has once widened.
-template<typename Callback>
-void with_string_as_abi(Utf16FlyString const& string, Callback callback)
-{
-    auto view = string.view();
-    if (!view.has_latin1_storage()) {
-        auto code_units = view.utf16_span();
-        callback(reinterpret_cast<u16 const*>(code_units.data()), code_units.size());
-        return;
-    }
-    Vector<u16, 64> widened_code_units;
-    widened_code_units.ensure_capacity(view.length_in_code_units());
-    for (auto latin1_character : view.latin1_span())
-        widened_code_units.unchecked_append(latin1_character);
-    callback(widened_code_units.data(), widened_code_units.size());
-}
-
-inline void append_string_to_abi_sink(JSStringSink& sink, Utf16FlyString const& string)
-{
-    with_string_as_abi(string, [&](u16 const* code_units, size_t length_in_code_units) {
-        sink.append(sink.context, code_units, length_in_code_units);
-    });
-}
 
 inline JSCompletion normal_completion_to_abi(u64 payload)
 {
