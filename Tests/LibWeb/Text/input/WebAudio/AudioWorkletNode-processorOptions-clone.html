@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    const context = new AudioContext({ sampleRate: 44100 });
+    const url = URL.createObjectURL(new Blob([`
+        function describe(value) {
+            if (value === null || typeof value !== "object")
+                return typeof value + ":" + String(value);
+            const realm = value instanceof Object ? "worklet" : "other";
+            if (value instanceof Map)
+                return "Map(" + [...value].map(([k, v]) => describe(k) + "=>" + describe(v)).join(",") + ") " + realm;
+            if (value instanceof Date)
+                return "Date(" + value.getTime() + ") " + realm;
+            if (value instanceof ArrayBuffer)
+                return "ArrayBuffer(" + [...new Uint8Array(value)].join(",") + ") " + realm;
+            if (value instanceof Uint8Array)
+                return "Uint8Array(" + [...value].join(",") + ") " + realm;
+            if (value instanceof Error)
+                return value.constructor.name + "(" + value.message + ") " + realm;
+            if (Array.isArray(value))
+                return "[" + value.map(describe).join(",") + "] " + realm;
+            return "{" + Object.keys(value).filter(key => key !== "self").map(key => key + ":" + describe(value[key])).join(",") + "} " + realm;
+        }
+        class OptionsProcessor extends AudioWorkletProcessor {
+            constructor(options) {
+                super();
+                const processorOptions = options.processorOptions;
+                this.port.postMessage(processorOptions === undefined ? "undefined" : describe(processorOptions)
+                    + " same object twice: " + (processorOptions.self === processorOptions));
+            }
+            process() { return false; }
+        }
+        registerProcessor("options", OptionsProcessor);
+    `], { type: "text/javascript" }));
+    await context.audioWorklet.addModule(url);
+
+    async function construct(label, processorOptions) {
+        try {
+            const node = new AudioWorkletNode(context, "options", processorOptions === undefined ? {} : { processorOptions });
+            const description = await new Promise(resolve => {
+                node.port.onmessage = event => resolve(event.data);
+                node.onprocessorerror = () => resolve("processor error");
+            });
+            println(`${label}: ${description}`);
+        } catch (error) {
+            const realm = error instanceof Object ? "main" : "other";
+            println(`${label}: ${error.name}: ${error.message} (${realm} realm)`);
+        }
+    }
+
+    await construct("no processorOptions", undefined);
+
+    const log = [];
+    const options = {
+        get first() { log.push("first"); return 1; },
+        get second() { log.push("second"); return "two"; },
+        nested: { list: [true, null, undefined], date: new Date(5) },
+        map: new Map([["key", 1]]),
+        buffer: new Uint8Array([1, 2, 3]).buffer,
+        view: new Uint8Array([4, 5]),
+        error: new RangeError("range"),
+    };
+    options.self = options;
+    await construct("processorOptions", options);
+    println(`getters ran in order: ${log.join(", ")}`);
+
+    await construct("a function", { f() {} });
+    await construct("a symbol", { s: Symbol("s") });
+    const thrown = new Error("from a getter");
+    try {
+        new AudioWorkletNode(context, "options", { processorOptions: { get value() { throw thrown; } } });
+        println("a throwing getter: no exception");
+    } catch (error) {
+        println(`a throwing getter: rethrown ${error === thrown}`);
+    }
+    await construct("a shared buffer", { buffer: new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer });
+    await construct("a MessagePort", { port: new MessageChannel().port1 });
+
+    await context.close();
+});
+</script>
