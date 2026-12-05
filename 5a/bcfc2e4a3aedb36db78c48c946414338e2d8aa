@@ -1,0 +1,6 @@
+While Ladybird paints a frame whose layout flew beside script, it now
+resolves SVG paint servers and filters only if no SVG paint resource
+changed since the layout flew, and otherwise paints the resources
+resolved before. The other engines don’t paint a layout that flew beside
+script, so they have no such window: Blink brings style and layout up
+to date before it paints.
