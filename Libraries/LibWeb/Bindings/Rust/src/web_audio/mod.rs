@@ -16,6 +16,7 @@ pub(crate) mod audio_param;
 pub(crate) mod audio_param_map;
 pub(crate) mod audio_processing_event;
 pub(crate) mod audio_scheduled_source_node;
+pub(crate) mod audio_worklet_global_scope;
 pub(crate) mod audio_worklet_node;
 pub(crate) mod audio_worklet_processor;
 pub(crate) mod base_audio_context;

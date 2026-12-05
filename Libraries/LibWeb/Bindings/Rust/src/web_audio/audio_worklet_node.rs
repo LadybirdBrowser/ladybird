@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, FunctionObject, GcWeak, MarkedVec, Object,
-    PropertyKey, TypedArrayBase, TypedArrayKind, Value, Vm, call, construct, create_typed_array,
+    Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, GcWeak, MarkedVec, Object, PropertyKey,
+    TypedArrayBase, TypedArrayKind, Value, Vm, call, construct, create_typed_array,
 };
 use libjs_rust::api::{Gc, Realm, Trace};
 use libweb_rust::web_audio::rendering::audio_worklet_pipe::{
@@ -33,6 +33,7 @@ use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_param_map::AudioParamMap;
 use super::audio_worklet_processor::AudioWorkletProcessor;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
+use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate};
@@ -509,14 +510,15 @@ impl AudioWorkletNode {
             unsafe { Gc::from_non_null(NonNull::new(web_audio_worklet_scope_realm(scope.as_ptr()).cast()).unwrap()) };
         with_temporary_execution_context_and_callbacks(worklet_realm, || {
             // 6. Let processorCtor be the result of looking up processorName on the AudioWorkletGlobalScope’s node name to processor constructor map.
-            let processor_ctor: Gc<FunctionObject> = unsafe {
-                Gc::from_non_null(
-                    NonNull::new(
-                        web_audio_worklet_processor_constructor(scope.as_ptr(), self.name.raw_identity()).cast(),
-                    )
-                    .unwrap(),
-                )
+            // NB: registerProcessor() checked that the processor constructor is a constructor.
+            // SAFETY: The definition keeps the callback function value alive.
+            let processor_ctor = unsafe {
+                CallbackFunction::from_raw(web_audio_worklet_processor_constructor(
+                    scope.as_ptr(),
+                    self.name.raw_identity(),
+                ))
             };
+            let processor_ctor = Value::from_object(processor_ctor.callback_object()).as_function();
 
             // 7. Store nodeReference and deserializedPort to node reference and transferred port of this AudioWorkletGlobalScope’s pending processor construction data respectively.
             unsafe {

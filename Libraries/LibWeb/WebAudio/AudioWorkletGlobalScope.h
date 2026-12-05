@@ -38,7 +38,7 @@ public:
 
     // https://webaudio.github.io/web-audio-api/#node-name-to-processor-constructor-map
     struct ProcessorDefinition {
-        GC::Ref<JS::FunctionObject> constructor;
+        GC::Ref<WebIDL::CallbackType> constructor;
         Vector<AudioParamDescriptor> parameter_descriptors;
     };
     ProcessorDefinition const* find_definition(Utf16String const& name) const;

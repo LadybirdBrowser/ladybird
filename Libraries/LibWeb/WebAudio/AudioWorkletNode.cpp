@@ -24,7 +24,7 @@ using DescriptorCallback = void (*)(void*, FlatPtr, float, float, float, RustFFI
 extern "C" bool web_audio_worklet_find_definition(AudioWorklet*, FlatPtr, void*, DescriptorCallback);
 extern "C" AudioWorkletGlobalScope* web_audio_worklet_global_scope(AudioWorklet*);
 extern "C" JS::Realm* web_audio_worklet_scope_realm(AudioWorkletGlobalScope*);
-extern "C" JS::FunctionObject* web_audio_worklet_processor_constructor(AudioWorkletGlobalScope*, FlatPtr);
+extern "C" WebIDL::CallbackType* web_audio_worklet_processor_constructor(AudioWorkletGlobalScope*, FlatPtr);
 extern "C" void web_audio_worklet_set_pending_data(AudioWorkletGlobalScope*, AudioWorkletNode*, HTML::MessagePort*);
 extern "C" void web_audio_worklet_clear_pending_data(AudioWorkletGlobalScope*);
 extern "C" void web_audio_worklet_set_current_frame(AudioWorkletGlobalScope*, u64);
@@ -43,7 +43,7 @@ bool web_audio_worklet_find_definition(AudioWorklet* worklet, FlatPtr name, void
 }
 AudioWorkletGlobalScope* web_audio_worklet_global_scope(AudioWorklet* worklet) { return worklet->audio_worklet_global_scope().ptr(); }
 JS::Realm* web_audio_worklet_scope_realm(AudioWorkletGlobalScope* scope) { return &scope->realm(); }
-JS::FunctionObject* web_audio_worklet_processor_constructor(AudioWorkletGlobalScope* scope, FlatPtr name)
+WebIDL::CallbackType* web_audio_worklet_processor_constructor(AudioWorkletGlobalScope* scope, FlatPtr name)
 {
     auto const* definition = scope->find_definition(Utf16String::from_raw(name));
     VERIFY(definition);
