@@ -76,6 +76,12 @@ void invalidate_style_after_validity_change(DOM::Element& element)
         if (auto form = html_element->form())
             visit(*form);
     }
+
+    // OPTIMIZATION: The ancestors of an element that is not connected are not connected either, and so none of them
+    //               can record a state.
+    if (!element.is_connected())
+        return;
+
     auto* subtree_insertion_scope = element.document().subtree_insertion_scope();
     for (auto ancestor = element.parent_element(); ancestor; ancestor = ancestor->parent_element()) {
         if (subtree_insertion_scope && ancestor.ptr() == &subtree_insertion_scope->parent()) {
