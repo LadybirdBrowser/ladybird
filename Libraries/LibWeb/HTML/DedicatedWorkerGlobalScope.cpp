@@ -181,14 +181,6 @@ void DedicatedWorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
 }
 
 // https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-postmessage
-WebIDL::ExceptionOr<void> DedicatedWorkerGlobalScope::post_message(JS::Realm& realm, JS::Value message, GC::RootVector<GC::Ref<JS::Object>> const& transfer)
-{
-    // The postMessage(message, transfer) and postMessage(message, options) methods on DedicatedWorkerGlobalScope objects act as if,
-    // when invoked, it immediately invoked the respective postMessage(message, transfer) and postMessage(message, options)
-    // on the port, with the same arguments, and returned the same return value.
-    return m_internal_port->post_message(realm, message, transfer);
-}
-
 void DedicatedWorkerGlobalScope::set_onmessage(WebIDL::CallbackType* callback)
 {
     set_event_handler_attribute(EventNames::message, callback);

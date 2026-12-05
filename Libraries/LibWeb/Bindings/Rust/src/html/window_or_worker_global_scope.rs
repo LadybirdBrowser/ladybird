@@ -14,7 +14,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16String, Utf16StringUnits};
-use libjs_rust::api::{Gc, JSObject, MarkedVec, Object, RawNativeFunctionResult, Trace, Value, Vm, object_from_abi};
+use libjs_rust::api::{Gc, JSObject, MarkedVec, Object, Trace, Value, Vm, object_from_abi};
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
 use crate::bindings::callback::CallbackFunction;
@@ -164,11 +164,13 @@ enum TimerHandlerKind {
 
 unsafe extern "C" {
     fn web_html_global_scope_object(
+        exception: *mut HookException,
         global_scope: *mut c_void,
         is_window: bool,
         realm: *mut c_void,
         which: GlobalScopeObject,
-    ) -> RawNativeFunctionResult;
+        result: *mut Value,
+    ) -> bool;
     fn web_html_global_scope_string(global_scope: *mut c_void, is_window: bool, which: GlobalScopeString) -> usize;
     fn web_html_global_scope_boolean(global_scope: *mut c_void, is_window: bool, which: GlobalScopeBoolean) -> bool;
     fn web_html_global_scope_request_animation_frame(
@@ -237,9 +239,23 @@ pub(crate) fn global_scope_object(
     which: GlobalScopeObject,
 ) -> WebIdlResult<Value> {
     let (global_scope, is_window) = window_or_worker(this);
-    // SAFETY: The global scope and the realm are live.
-    let result = unsafe { web_html_global_scope_object(global_scope, is_window, cx.realm().as_ptr().cast(), which) };
-    Ok(result.into_completion()?)
+    let mut exception = HookException::new();
+    let mut object = Value::UNDEFINED;
+    // SAFETY: The slot holds no exception, and the global scope and the realm are live.
+    let completed = unsafe {
+        web_html_global_scope_object(
+            &raw mut exception,
+            global_scope,
+            is_window,
+            cx.realm().as_ptr().cast(),
+            which,
+            &raw mut object,
+        )
+    };
+    if !completed {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
+    Ok(object)
 }
 
 /// The string of the global scope.

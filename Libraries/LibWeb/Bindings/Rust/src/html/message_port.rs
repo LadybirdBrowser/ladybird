@@ -303,12 +303,22 @@ impl MessagePort {
         message: Value,
         transfer: MarkedVec<'_, Gc<Object>>,
     ) -> WebIdlResult<()> {
+        Self::post_message_steps(*this, cx, message, &transfer.values())
+    }
+
+    // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messageport-postmessage
+    pub(crate) fn post_message_steps(
+        this: Ref<Self>,
+        cx: &CallContext,
+        message: Value,
+        transfer: &[Gc<Object>],
+    ) -> WebIdlResult<()> {
         // 1. Let targetPort be the port with which this is entangled, if any; otherwise let it be null.
         let target_port = this.remote_port.get();
 
         // 2. Let options be «[ "transfer" → transfer ]».
         // 3. Run the message port post message steps providing this, targetPort, message and options.
-        Self::message_port_post_message_steps(*this, cx, target_port, message, &transfer.values())
+        Self::message_port_post_message_steps(this, cx, target_port, message, transfer)
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messageport-postmessage-options

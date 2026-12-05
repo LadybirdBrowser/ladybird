@@ -62,8 +62,8 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "CookieStore": (2, 3, "the C++ facade creates the Rust CookieStore in a given realm"),
     "DOM": (
-        10,
-        31,
+        9,
+        25,
         "The AbortSignal and AbortController facades and node helpers use callback/materialization realms; "
         "the C++ glue of the Rust CustomEvent creates it in a given realm; "
         "the constructor exports for the Rust bindings of Document and Event create them in the realm of the call; "
@@ -81,8 +81,8 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "FileAPI": (2, 5, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (
-        65,
-        159,
+        63,
+        149,
         "HTML algorithms still contain structured serialization, including canvas, navigation transfer/reconstruction, worker/worklet, and event realm use; window postMessage glue supplies principal realms and routes remote messages; "
         "the C++ glue of the Rust structured serialization creates platform objects and SharedArrayBuffers in a given realm; "
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "

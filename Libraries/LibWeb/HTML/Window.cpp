@@ -1219,25 +1219,6 @@ JS::Value Window::opener() const
     return &opener_window_proxy->object();
 }
 
-WebIDL::ExceptionOr<void> Window::set_opener(JS::Value value)
-{
-    // 1. If the given value is null and this's browsing context is non-null, then set this's browsing context's opener browsing context to null.
-    auto browsing_context = this->browsing_context();
-    if (value.is_null() && browsing_context) {
-        browsing_context->set_opener_browsing_context(nullptr);
-        if (auto navigable = this->navigable(); navigable && navigable->active_browsing_context() == browsing_context)
-            navigable->report_opener_browsing_context();
-    }
-
-    // 2. If the given value is non-null, then perform ? DefinePropertyOrThrow(this, "opener", { [[Value]]: the given value, [[Writable]]: true, [[Enumerable]]: true, [[Configurable]]: true }).
-    if (!value.is_null()) {
-        JS::PropertyDescriptor descriptor { .value = value, .writable = true, .enumerable = true, .configurable = true };
-        TRY(relevant_global_object(*this).define_property_or_throw(vm().names.opener, descriptor));
-    }
-
-    return {};
-}
-
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-parent
 GC::Ptr<WindowProxy const> Window::parent() const
 {

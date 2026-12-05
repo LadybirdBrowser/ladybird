@@ -27,7 +27,8 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Interface, Ref, create_dictionary_object, wrap};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::services::{
-    web_bindings_cell_of_wrapper, web_bindings_object_implements_interface, web_bindings_window_proxy_object_in_realm,
+    web_bindings_cell_of_wrapper, web_bindings_object_implements_interface, web_bindings_window_proxy_in_realm,
+    web_bindings_window_proxy_object_in_realm,
 };
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::window_proxy::web_html_window_proxy_hooks;
@@ -1506,6 +1507,22 @@ pub(crate) fn to_window_proxy(vm: &Vm, value: Value) -> ThrowCompletionOr<CppInt
     }
     // 2. Throw a TypeError.
     vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"WindowProxy"])
+}
+
+/// The WindowProxy that LibWeb returned, a pointer to a HTML::WindowProxy, as the object that scripts of the realm of
+/// the call context see for it, if it is not null.
+///
+/// # Safety
+///
+/// `window_proxy` must be null or a live HTML::WindowProxy.
+pub(crate) unsafe fn window_proxy_in_realm(
+    cx: &CallContext,
+    window_proxy: *mut core::ffi::c_void,
+) -> Option<CppInterface> {
+    // SAFETY: Guaranteed by the caller, and the realm is live.
+    let object = unsafe { web_bindings_window_proxy_in_realm(window_proxy, cx.realm().as_ptr().cast()) };
+    // SAFETY: LibWeb returns null or the live object of a WindowProxy.
+    NonNull::new(object.cast::<Object>()).map(|object| CppInterface(unsafe { Gc::from_non_null(object) }))
 }
 
 /// A WindowProxy converted to a JS value, as the object that scripts of the realm see for it.
