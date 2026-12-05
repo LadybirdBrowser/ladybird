@@ -57,6 +57,29 @@ pub(crate) struct TextDecorationSet {
     pub skip_ink: u8,
 }
 
+impl TextDecorationSet {
+    pub(crate) fn lines_under_text(&self) -> Option<Self> {
+        self.with_lines_where(|line| line == text_decoration_line::UNDERLINE || line == text_decoration_line::OVERLINE)
+    }
+
+    pub(crate) fn lines_over_text(&self) -> Option<Self> {
+        self.with_lines_where(|line| line != text_decoration_line::UNDERLINE && line != text_decoration_line::OVERLINE)
+    }
+
+    fn with_lines_where(&self, keep: impl Fn(u8) -> bool) -> Option<Self> {
+        let mut set = *self;
+        set.lines = [text_decoration_line::NONE; 8];
+        set.line_count = 0;
+        for &line in &self.lines[..self.line_count as usize] {
+            if keep(line) {
+                set.lines[set.line_count as usize] = line;
+                set.line_count += 1;
+            }
+        }
+        (set.line_count > 0).then_some(set)
+    }
+}
+
 fn text_decoration_lines(style: crate::css::computed_value_views::ComputedValuesView<'_>) -> &[u8] {
     let list = &style.text_reset().text_decoration_lines;
     if list.pointer.is_null() {
@@ -453,82 +476,49 @@ fn compute_skip_ink_segments<O: Observer>(
     segments
 }
 
-fn build_triangle_wave_path(from: IntPoint, to: IntPoint, amplitude: f32) -> Path {
+// The wave alternates half-waves above and below the line, each made of two quadratic curves that meet at its peak, a
+// quarter of the wavelength away from the line. Every control point lies level with a peak, so the curves stay within
+// the wave's reach, and midway along its quarter, so x moves evenly with the curve's parameter and a quarter cut short
+// at the end is the curve split at that fraction.
+fn build_wave_path(from: IntPoint, to: IntPoint, amplitude: f32) -> Path {
     let mut path = Path::new();
-    if from.y != to.y {
+    if from.y != to.y || amplitude <= 0.0 {
         return path;
     }
-    path.move_to(FloatPoint {
-        x: from.x as f32,
-        y: from.y as f32,
-    });
-
-    let wavelength = amplitude * 2.0;
-    let half_wavelength = amplitude;
+    let y = from.y as f32;
     let quarter_wavelength = amplitude / 2.0;
+    let peak_height = amplitude / 2.0;
+    path.move_to(FloatPoint { x: from.x as f32, y });
 
-    let mut position_x = from.x as f32;
-    let position_y = from.y as f32;
-    let mut remaining = (to.x as f32 - position_x).abs();
-    while remaining > wavelength {
-        // Draw a whole wave
-        path.line_to(FloatPoint {
-            x: position_x + quarter_wavelength,
-            y: position_y - quarter_wavelength,
-        });
-        path.line_to(FloatPoint {
-            x: position_x + quarter_wavelength + half_wavelength,
-            y: position_y + quarter_wavelength,
-        });
-        path.line_to(FloatPoint {
-            x: position_x + wavelength,
-            y: position_y,
-        });
-        position_x += wavelength;
-        remaining = (to.x as f32 - position_x).abs();
-    }
-
-    // Up
-    if remaining > quarter_wavelength {
-        path.line_to(FloatPoint {
-            x: position_x + quarter_wavelength,
-            y: position_y - quarter_wavelength,
-        });
-        position_x += quarter_wavelength;
-        remaining = (to.x as f32 - position_x).abs();
-    } else if remaining >= 1.0 {
-        let fraction = remaining / quarter_wavelength;
-        path.line_to(FloatPoint {
-            x: position_x + (fraction * quarter_wavelength),
-            y: position_y - (fraction * quarter_wavelength),
-        });
-        remaining = 0.0;
-    }
-
-    // Down
-    if remaining > half_wavelength {
-        path.line_to(FloatPoint {
-            x: position_x + half_wavelength,
-            y: position_y + quarter_wavelength,
-        });
-        position_x += half_wavelength;
-        remaining = (to.x as f32 - position_x).abs();
-    } else if remaining >= 1.0 {
-        let fraction = remaining / half_wavelength;
-        path.line_to(FloatPoint {
-            x: position_x + (fraction * half_wavelength),
-            y: position_y - quarter_wavelength + (fraction * half_wavelength),
-        });
-        remaining = 0.0;
-    }
-
-    // Back to middle
-    if remaining >= 1.0 {
-        let fraction = remaining / quarter_wavelength;
-        path.line_to(FloatPoint {
-            x: position_x + (fraction * quarter_wavelength),
-            y: position_y + ((1.0 - fraction) * quarter_wavelength),
-        });
+    // NB: Each quarter's start is worked out from its index in f64: Far along the line, an f32 cursor that adds a
+    //     quarter wavelength at a time would stop moving.
+    let end_x = f64::from(to.x);
+    for index in 0u64.. {
+        let start_x = f64::from(from.x) + index as f64 * f64::from(quarter_wavelength);
+        if end_x - start_x < 0.5 {
+            break;
+        }
+        let x = start_x as f32;
+        let fraction = ((end_x - start_x) as f32 / quarter_wavelength).min(1.0);
+        // The wave rises first: Quarters 0 and 1 make the half-wave above the line, 2 and 3 the one below it.
+        let peak_y = if index % 4 < 2 {
+            y - peak_height
+        } else {
+            y + peak_height
+        };
+        let (start_y, end_y) = if index % 2 == 0 { (y, peak_y) } else { (peak_y, y) };
+        let control_y = peak_y;
+        let control = FloatPoint {
+            x: x + quarter_wavelength / 2.0 * fraction,
+            y: start_y + (control_y - start_y) * fraction,
+        };
+        let end = FloatPoint {
+            x: x + quarter_wavelength * fraction,
+            y: (1.0 - fraction) * (1.0 - fraction) * start_y
+                + 2.0 * fraction * (1.0 - fraction) * control_y
+                + fraction * fraction * end_y,
+        };
+        path.quadratic_bezier_curve_to(control, end);
     }
     path
 }
@@ -1156,7 +1146,7 @@ pub(crate) fn paint_decoration_lines<O: Observer>(
                         x: segment.end_x,
                         y: wave_y,
                     };
-                    let path = shift_path(frame.map_path(build_triangle_wave_path(from, to, amplitude as f32)));
+                    let path = shift_path(frame.map_path(build_wave_path(from, to, amplitude as f32)));
                     recorder.recorder.stroke_path(StrokePathParams {
                         force_dark_role,
                         cap_style: CapStyle::Round,

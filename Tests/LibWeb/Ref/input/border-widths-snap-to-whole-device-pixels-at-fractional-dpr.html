@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/border-widths-snap-to-whole-device-pixels-at-fractional-dpr-ref.html">
+<style>
+    body { margin: 0; }
+    div { position: absolute; width: 20px; height: 20px; box-sizing: border-box; }
+    div > div { background: black; }
+</style>
+<div style="left: 8px; top: 8px; border-top: 1px solid black"></div>
+<div style="left: 36px; top: 8px; border-top: 2px solid black"></div>
+<div style="left: 64px; top: 8px; border-top: 3px solid black"></div>
+<div style="left: 92px; top: 8px; border-top: 4px solid black"></div>
+<div style="left: 8px; top: 36px; border-right: 1px solid black"></div>
+<div style="left: 36px; top: 36px; border-right: 2px solid black"></div>
+<div style="left: 64px; top: 36px; border-right: 3px solid black"></div>
+<div style="left: 92px; top: 36px; border-right: 4px solid black"></div>
+<div style="left: 8px; top: 64px; border-bottom: 1px solid black"></div>
+<div style="left: 36px; top: 64px; border-bottom: 2px solid black"></div>
+<div style="left: 64px; top: 64px; border-bottom: 3px solid black"></div>
+<div style="left: 92px; top: 64px; border-bottom: 4px solid black"></div>
+<div style="left: 8px; top: 92px; border-left: 1px solid black"></div>
+<div style="left: 36px; top: 92px; border-left: 2px solid black"></div>
+<div style="left: 64px; top: 92px; border-left: 3px solid black"></div>
+<div style="left: 92px; top: 92px; border-left: 4px solid black"></div>
+<script>
+    if (window.internals)
+        internals.setDevicePixelRatio(1.25);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>
