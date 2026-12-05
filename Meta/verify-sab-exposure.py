@@ -194,7 +194,6 @@ ARRAYBUFFER_MEMBERS = {
     "try_resize": "META",
     "try_ensure_capacity": "META",
     "detach_key": "META",
-    "set_detach_key": "META",
     "detach_buffer": "META",
     "register_cached_typed_array_view": "META",
     "is_detached": "META",

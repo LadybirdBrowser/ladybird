@@ -24,7 +24,7 @@ use crate::layout::value::Value;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::iterator::{
     IteratorHint, IteratorRecordImpl, create_iterator_result_object, get_iterator_from_method_impl, get_iterator_impl,
-    iterator_complete, iterator_next, iterator_step_value, iterator_to_list, iterator_value,
+    iterator_next, iterator_step_value, iterator_to_list, iterator_value,
 };
 
 /// The kind of iterator GetIterator gets, in the order of LibJS's JS::IteratorHint.
@@ -57,14 +57,6 @@ unsafe fn step_completion_into_abi(step: ThrowCompletionOr<Option<Value>>, value
         unsafe { value.write(stepped_value.0) };
         true
     }))
-}
-
-/// IteratorComplete ( iteratorResult ), whose payload is the bool of its "done". Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_iterator_complete(vm: *mut JSVM, iterator_result: *mut JSObject) -> JSCompletion {
-    // SAFETY: See the module documentation.
-    let (vm, iterator_result) = unsafe { (vm_from_abi(vm), cell_from_abi::<JSObject>(iterator_result)) };
-    completion_into_abi(iterator_complete(vm, iterator_result))
 }
 
 /// IteratorValue ( iteratorResult ), whose payload is its "value". Main thread only.

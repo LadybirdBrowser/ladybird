@@ -29,7 +29,6 @@ public:
 
     // [[OuterEnv]]
     Environment* outer_environment();
-    Environment const* outer_environment() const;
 
     // Function and module Environment Records are declarative Environment Records, too.
     enum class EngineEnvironmentKind : u8 {

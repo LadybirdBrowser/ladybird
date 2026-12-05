@@ -40,8 +40,6 @@ public:
     // The code units stay valid as long as the string does.
     [[nodiscard]] Utf16View utf16_string_view() const;
 
-    size_t length_in_utf16_code_units() const;
-
     [[nodiscard]] bool operator==(PrimitiveString const&) const;
 
 private:

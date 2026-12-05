@@ -54,7 +54,6 @@ JS_API ThrowCompletionOr<GC::Ref<IteratorRecord>> get_iterator_from_method(VM&, 
 JS_API ThrowCompletionOr<IteratorRecordImpl> get_iterator_impl(VM&, Value, IteratorHint);
 JS_API ThrowCompletionOr<GC::Ref<IteratorRecord>> get_iterator(VM&, Value, IteratorHint);
 JS_API ThrowCompletionOr<GC::Ref<Object>> iterator_next(VM&, IteratorRecordImpl&, Optional<Value> = {});
-JS_API ThrowCompletionOr<bool> iterator_complete(VM&, Object& iterator_result);
 JS_API ThrowCompletionOr<Value> iterator_value(VM&, Object& iterator_result);
 JS_API ThrowCompletionOr<Optional<Value>> iterator_step_value(VM&, IteratorRecordImpl&);
 JS_API GC::Ref<Object> create_iterator_result_object(Realm&, Value, bool done);

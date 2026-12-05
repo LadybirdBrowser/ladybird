@@ -421,7 +421,6 @@ public:
     ThrowCompletionOr<double> to_double(VM&) const;
     ThrowCompletionOr<i32> to_i32(VM&) const;
     ThrowCompletionOr<u32> to_u32(VM&) const;
-    ThrowCompletionOr<u8> to_u8(VM&) const;
     ThrowCompletionOr<size_t> to_length(VM&) const;
     bool to_boolean() const;
 
@@ -495,7 +494,6 @@ inline constexpr Value js_special_empty_value()
 }
 
 JS_API bool same_value(Value lhs, Value rhs);
-JS_API bool same_value_zero(Value lhs, Value rhs);
 
 enum class NumberToStringMode {
     WithExponent,

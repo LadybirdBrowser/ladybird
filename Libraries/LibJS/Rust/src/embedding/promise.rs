@@ -90,14 +90,6 @@ pub unsafe extern "C" fn js_promise_is_handled(promise: *mut JSObject) -> bool {
     unsafe { promise_from_abi(promise) }.is_handled()
 }
 
-/// Sets [[PromiseIsHandled]] to true, without telling the promise_rejection_tracker hook, which the embedder does
-/// itself where it needs to. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_promise_set_is_handled(promise: *mut JSObject) {
-    // SAFETY: See the module documentation.
-    unsafe { promise_from_abi(promise) }.set_is_handled();
-}
-
 /// PerformPromiseThen ( promise, onFulfilled, onRejected [ , resultCapability ] ). A reaction that is not a function
 /// passes the value or reason on, and a null capability stands for none. Returns the capability's promise, or
 /// undefined without one. Main thread only.

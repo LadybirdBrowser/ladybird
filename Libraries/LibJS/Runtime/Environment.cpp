@@ -48,11 +48,6 @@ Environment* Environment::outer_environment()
     return cell_from_abi<Environment>(js_environment_outer(environment_to_abi(*this)));
 }
 
-Environment const* Environment::outer_environment() const
-{
-    return cell_from_abi<Environment>(js_environment_outer(environment_to_abi(*this)));
-}
-
 Environment::EngineEnvironmentKind Environment::engine_environment_kind() const
 {
     return static_cast<EngineEnvironmentKind>(js_environment_kind(environment_to_abi(*this)));

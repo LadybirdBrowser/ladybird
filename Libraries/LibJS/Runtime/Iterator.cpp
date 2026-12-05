@@ -98,12 +98,6 @@ ThrowCompletionOr<GC::Ref<Object>> iterator_next(VM& vm, IteratorRecordImpl& ite
     return completion_from_abi<GC::Ref<Object>>(result);
 }
 
-// 7.4.7 IteratorComplete ( iteratorResult ), https://tc39.es/ecma262/#sec-iteratorcomplete
-ThrowCompletionOr<bool> iterator_complete(VM& vm, Object& iterator_result)
-{
-    return completion_from_abi<bool>(js_iterator_complete(vm_to_abi(vm), object_to_abi(iterator_result)));
-}
-
 // 7.4.8 IteratorValue ( iteratorResult ), https://tc39.es/ecma262/#sec-iteratorvalue
 ThrowCompletionOr<Value> iterator_value(VM& vm, Object& iterator_result)
 {

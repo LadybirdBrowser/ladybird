@@ -24,7 +24,6 @@ public:
 
     JSHostClass const& host_class() const;
     GC::Ptr<GC::Cell> host_data() const;
-    void set_host_data(GC::Ptr<GC::Cell> host_data);
 
     // The class of every host function is derived from the runtime's host function class, whose id it keeps.
     static bool is_engine_class_of(Object const& object) { return object.engine_class_id() == JS_LAYOUT_CLASS_ID_HOST_FUNCTION; }

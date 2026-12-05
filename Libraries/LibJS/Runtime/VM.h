@@ -351,9 +351,6 @@ public:
     Value argument(size_t index) const { return running_execution_context().argument(index); }
     Value this_value() const { return running_execution_context().this_value.value(); }
 
-    // Ends the synchronous run of code during which the targets of the WeakRefs it dereferenced stay alive.
-    void finish_execution_generation();
-
     // 9.4.2 ResolveBinding ( name [ , env ] ), https://tc39.es/ecma262/#sec-resolvebinding
     // Returns the base of the Reference Record, or null if the reference is unresolvable.
     ThrowCompletionOr<GC::Ptr<Environment>> resolve_binding(Utf16FlyString const&, Strict, GC::Ptr<Environment> = nullptr);

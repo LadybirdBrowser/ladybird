@@ -38,9 +38,4 @@ GC::Ptr<GC::Cell> HostFunction::host_data() const
     return host_data_of(*this);
 }
 
-void HostFunction::set_host_data(GC::Ptr<GC::Cell> host_data)
-{
-    js_host_object_set_host_data(object_to_abi(*this), host_data.ptr());
-}
-
 }

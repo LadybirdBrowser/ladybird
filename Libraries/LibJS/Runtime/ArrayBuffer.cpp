@@ -196,11 +196,6 @@ Value ArrayBuffer::detach_key() const
     return value_from_abi(js_array_buffer_detach_key(array_buffer_to_abi(*this)));
 }
 
-void ArrayBuffer::set_detach_key(Value detach_key)
-{
-    js_array_buffer_set_detach_key(array_buffer_to_abi(*this), value_to_abi(detach_key));
-}
-
 bool ArrayBuffer::is_detached() const
 {
     return js_array_buffer_is_detached(array_buffer_to_abi(*this));
