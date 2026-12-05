@@ -76,7 +76,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) <= 704);
+static_assert(sizeof(HTMLInputElement) <= 616);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -151,9 +151,11 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_inner_text_element);
     FormAssociatedTextControlElement::visit_edges(visitor);
-    visitor.visit(m_date_time_fields_container);
-    for (auto const& field : m_date_time_fields)
-        visitor.visit(field.element);
+    if (auto const* state = m_type_specific_state.ptr()) {
+        visitor.visit(state->date_time_fields_container);
+        for (auto const& field : state->date_time_fields)
+            visitor.visit(field.element);
+    }
     visitor.visit(m_image_button_alt_text_node);
     visitor.visit(m_placeholder_element);
     visitor.visit(m_search_clear_button);
@@ -172,6 +174,13 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_slider_thumb);
     visitor.visit(m_slider_ticks_element);
     visitor.visit(m_resource_request);
+}
+
+HTMLInputElement::TypeSpecificState& HTMLInputElement::ensure_type_specific_state()
+{
+    if (!m_type_specific_state)
+        m_type_specific_state = make<TypeSpecificState>();
+    return *m_type_specific_state;
 }
 
 void HTMLInputElement::adopted_from(DOM::Document& old_document)
@@ -718,7 +727,7 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
     case DOM::RustFFI::InputStep::ValueParsesAsAURL:
         return DOMURL::parse(m_text_control_core.value.utf16_view()).has_value();
     case DOM::RustFFI::InputStep::HasDateTimeFields:
-        return !m_date_time_fields.is_empty();
+        return !date_time_fields().is_empty();
     case DOM::RustFFI::InputStep::DateTimeFieldsDescribeBadInput:
         return date_time_fields_describe_bad_input();
     case DOM::RustFFI::InputStep::RelevantValueParsesAsACSSColor:
@@ -771,10 +780,10 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
                 set_the_selection_range(value.length_in_code_units(), value.length_in_code_units(), SelectionDirection::None, SelectionSource::ValueChange);
 
             update_shadow_tree();
-        } else if (!m_date_time_fields.is_empty()) {
+        } else if (!date_time_fields().is_empty()) {
             // NB: Setting the value replaces what the user typed into the date and time fields, even when the value
             //     stays the same, as it does for fields that do not yet make a value.
-            m_date_time_fields_value = {};
+            m_type_specific_state->date_time_fields_value = {};
             CSS::Invalidation::invalidate_style_after_validity_change(*this);
             update_shadow_tree();
         }
@@ -791,7 +800,8 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
             relevant_value_was_changed();
 
         // NB: Resetting the value also forgets what the user typed into the date and time fields.
-        m_date_time_fields_value = {};
+        if (auto* state = m_type_specific_state.ptr())
+            state->date_time_fields_value = {};
         update_shadow_tree();
         return false;
     case DOM::RustFFI::InputStep::UserInteractionDidChangeValue:
@@ -1210,15 +1220,18 @@ void HTMLInputElement::create_text_input_shadow_tree()
         MUST(element->append_child(*text_container));
     }
 
-    m_date_time_fields_container = nullptr;
-    m_date_time_fields.clear();
+    if (auto* state = m_type_specific_state.ptr()) {
+        state->date_time_fields_container = nullptr;
+        state->date_time_fields.clear();
+    }
     if (has_date_picker()) {
         // NB: Date and time inputs are edited one field at a time, so they have no editable text.
         m_inner_text_element = nullptr;
         m_text_node = nullptr;
-        m_date_time_fields_container = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-        m_date_time_fields_container->set_attribute_value(HTML::AttributeNames::style, "flex: 1; min-width: 0; height: 1lh; overflow: hidden; white-space: pre;"_utf16);
-        MUST(text_container->append_child(*m_date_time_fields_container));
+        auto& state = ensure_type_specific_state();
+        state.date_time_fields_container = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
+        state.date_time_fields_container->set_attribute_value(HTML::AttributeNames::style, "flex: 1; min-width: 0; height: 1lh; overflow: hidden; white-space: pre;"_utf16);
+        MUST(text_container->append_child(*state.date_time_fields_container));
         create_date_time_fields();
     }
 
@@ -1726,11 +1739,11 @@ void HTMLInputElement::did_receive_focus()
 {
     web_authentication_field_received_focus(document().last_focus_trigger());
 
-    if (!m_date_time_fields.is_empty()) {
+    if (!date_time_fields().is_empty()) {
         // NB: Focus starts at the first field, unless a click picked the field it lands on.
         if (document().last_focus_trigger() != FocusTrigger::Click)
-            m_active_date_time_field = 0;
-        m_date_time_field_typed_digits = 0;
+            m_type_specific_state->active_date_time_field = 0;
+        m_type_specific_state->date_time_field_typed_digits = 0;
         update_date_time_field_elements();
     }
 
@@ -1753,8 +1766,8 @@ void HTMLInputElement::did_lose_focus()
 {
     reveal_cursor_if_pending();
 
-    if (!m_date_time_fields.is_empty()) {
-        m_date_time_field_typed_digits = 0;
+    if (!date_time_fields().is_empty()) {
+        m_type_specific_state->date_time_field_typed_digits = 0;
         update_date_time_field_elements();
     }
 
@@ -2016,8 +2029,10 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     auto should_materialize_shadow_tree = shadow_root() || has_style();
     set_shadow_root(nullptr);
     m_image_button_alt_text_node = nullptr;
-    m_date_time_fields_container = nullptr;
-    m_date_time_fields.clear();
+    if (auto* state = m_type_specific_state.ptr()) {
+        state->date_time_fields_container = nullptr;
+        state->date_time_fields.clear();
+    }
     if (should_materialize_shadow_tree)
         create_shadow_tree_if_needed();
 
