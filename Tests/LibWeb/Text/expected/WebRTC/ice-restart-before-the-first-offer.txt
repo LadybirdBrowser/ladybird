@@ -1,0 +1,3 @@
+first offer with iceRestart: offer, with ICE credentials: true
+first offer after restartIce(): offer, with ICE credentials: true
+second offer with iceRestart has new ICE credentials: true

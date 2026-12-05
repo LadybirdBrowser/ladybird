@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+
+        async function secureCookiesOn(hostname) {
+            const url = new URL(
+                await httpServer.createEcho("GET", `/secure-cookies-on-loopback-http-${uniqueID()}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html", "Set-Cookie": "fromheader=1; Secure" },
+                    body: `<!DOCTYPE html><script>document.cookie = "fromscript=1; Secure"; opener.postMessage(document.cookie, "*");<\/script>`,
+                })
+            );
+            url.hostname = hostname;
+
+            const cookies = new Promise(resolve => {
+                window.addEventListener("message", event => resolve(event.data), { once: true });
+            });
+            const popup = window.open(url.href);
+            const result = await cookies;
+            popup.close();
+            return `"${result.split("; ").sort().join("; ")}"`;
+        }
+
+        println(`Secure cookies on a .localhost host: ${await secureCookiesOn(uniqueLocalhostHostname("secure-cookies"))}`);
+        println(`Secure cookies on 127.0.0.1: ${await secureCookiesOn("127.0.0.1")}`);
+        println(`Secure cookies on a .test host: ${await secureCookiesOn(uniqueTestHostname("secure-cookies"))}`);
+    });
+</script>

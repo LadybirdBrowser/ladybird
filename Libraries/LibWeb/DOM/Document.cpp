@@ -546,6 +546,12 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
             new_window.cross_origin_isolation_mode,
             initialization.environment_id);
     }
+    // AD-HOC: The spec leaves the reused window's environment settings object with the creation URL of the initial
+    //         about:blank document, so CookieStore and the Clients API would see about:blank in place of the URL of
+    //         the document that replaced it. See https://github.com/whatwg/html/issues/2456
+    else {
+        HTML::relevant_settings_object(*window).creation_url = creation_url;
+    }
 
     as<HTML::WindowEnvironmentSettingsObject>(HTML::relevant_settings_object(*window)).set_agent_cluster_is_origin_keyed(initialization.agent_cluster_is_origin_keyed);
 

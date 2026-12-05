@@ -7,7 +7,9 @@ endif()
 ladybird_test_suite(RequestServer)
 
 target_sources(TestRequestServer PRIVATE
+    TestCertificateBundle.cpp
     TestResourceMapSandbox.cpp
+    ${LADYBIRD_SOURCE_DIR}/Services/RequestServer/CertificateBundleLinux.cpp
     ${LADYBIRD_SOURCE_DIR}/Services/RequestServer/SandboxLinux.cpp
 )
 target_link_libraries(TestRequestServer PRIVATE LibSandbox CURL::libcurl OpenSSL::Crypto OpenSSL::SSL)

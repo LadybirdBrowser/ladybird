@@ -18,6 +18,7 @@
 #include <LibCore/Process.h>
 #include <LibCore/System.h>
 #include <LibMain/Main.h>
+#include <RequestServer/CertificateBundle.h>
 #include <RequestServer/Sandbox.h>
 
 #include <curl/curl.h>
@@ -188,6 +189,14 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         warnln("Could not adopt the foreground application task role: {}", result.error());
     if (auto result = Core::Platform::set_current_thread_qos(Core::Platform::ThreadQoS::UserInitiated); result.is_error())
         warnln("Could not set main thread QoS: {}", result.error());
+
+#if defined(AK_OS_LINUX)
+    // The sandbox grants access to the bundle, so it's found before the sandbox is applied.
+    if (certificates.is_empty()) {
+        if (auto bundle = RequestServer::find_system_certificate_bundle(); bundle.has_value())
+            certificates.append(bundle.release_value());
+    }
+#endif
 
     SandboxContext sandbox_context { mach_server_name, certificates, disable_sandbox };
 

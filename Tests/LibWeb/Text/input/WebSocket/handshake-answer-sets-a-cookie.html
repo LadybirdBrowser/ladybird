@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The cookie that the answer to the first handshake sets is for the endpoint's path only, so it reaches the
+    // second handshake but no other test.
+    promiseTest(async () => {
+        function connect() {
+            return new Promise(resolve => {
+                const ws = new WebSocket(`ws://${location.host}/websocket-set-cookie`);
+                ws.onmessage = event => {
+                    ws.close();
+                    resolve(event.data);
+                };
+                ws.onerror = () => resolve("error");
+            });
+        }
+
+        println(`First handshake's cookie: "${await connect()}"`);
+        println(`Second handshake's cookie: "${await connect()}"`);
+    });
+</script>
