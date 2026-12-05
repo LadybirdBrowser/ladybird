@@ -165,18 +165,36 @@ static WindowOrWorkerGlobalScopeMixin& as_window_or_worker_global_scope(DOM::Eve
     return as_worker_global_scope(target);
 }
 
+// NB: An object that the Rust bindings wrap: the cell of a Bindings::GCAllocatedWrappable, or that of an object of an
+//     interface implemented in Rust, which they wrap as an object of the interface it names. A null cell is null,
+//     or for the event of a Window, undefined.
+struct ObjectToWrap {
+    void* cell { nullptr };
+    bool is_rust_interface_object { false };
+    u16 interface_name { 0 };
+};
+
+template<typename T>
+static ObjectToWrap object_to_wrap(GC::Ref<T> object)
+{
+    if constexpr (Bindings::RustInterfaceHandle<T>)
+        return { static_cast<Bindings::RustInterfaceCell*>(object.ptr()), true, to_underlying(T::s_interface_name) };
+    else
+        return { static_cast<GC::Cell*>(object.ptr()), false, 0 };
+}
+
+template<typename T>
+static ObjectToWrap object_to_wrap(GC::Ptr<T> object)
+{
+    if (!object)
+        return {};
+    return object_to_wrap(GC::Ref { *object });
+}
+
 template<typename T>
 static JS::Value wrapped(JS::Realm& realm, GC::Ref<T> object)
 {
     return wrap(Bindings::host_defined_wrapper_world(realm), realm, object).ptr();
-}
-
-template<typename T>
-static JS::Value wrapped(JS::Realm& realm, GC::Ptr<T> object)
-{
-    if (!object)
-        return JS::js_null();
-    return wrapped(realm, GC::Ref { *object });
 }
 
 static JS::Value window_proxy_value(JS::Realm& realm, GC::Ptr<WindowProxy const> window_proxy)
@@ -191,7 +209,7 @@ static JS::Value window_proxy_value(JS::Realm& realm, GC::Ptr<WindowProxy const>
 extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
 void web_html_window_move_or_resize(DOM::EventTarget*, WindowMoveOrResize, i32, i32);
-bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, JS::Realm*, GlobalScopeObject, JSValue* result);
+bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, GlobalScopeObject, ObjectToWrap* result);
 CSS::FontFaceSet* web_html_worker_global_scope_fonts(DOM::EventTarget*);
 CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget*);
 FlatPtr web_html_global_scope_string(DOM::EventTarget*, bool is_window, GlobalScopeString);
@@ -269,80 +287,80 @@ void web_html_window_move_or_resize(DOM::EventTarget* target, WindowMoveOrResize
     VERIFY_NOT_REACHED();
 }
 
-bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, bool is_window, JS::Realm* realm, GlobalScopeObject which, JSValue* result)
+bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, bool is_window, GlobalScopeObject which, ObjectToWrap* result)
 {
-    auto value = [&]() -> WebIDL::ExceptionOr<JS::Value> {
+    auto value = [&]() -> WebIDL::ExceptionOr<ObjectToWrap> {
         switch (which) {
         case GlobalScopeObject::History:
-            return wrapped(*realm, as_window(target).history());
+            return object_to_wrap(as_window(target).history());
         case GlobalScopeObject::Navigation:
-            return wrapped(*realm, as_window(target).navigation());
+            return object_to_wrap(as_window(target).navigation());
         case GlobalScopeObject::Locationbar:
-            return wrapped(*realm, as_window(target).locationbar());
+            return object_to_wrap(as_window(target).locationbar());
         case GlobalScopeObject::Menubar:
-            return wrapped(*realm, as_window(target).menubar());
+            return object_to_wrap(as_window(target).menubar());
         case GlobalScopeObject::Personalbar:
-            return wrapped(*realm, as_window(target).personalbar());
+            return object_to_wrap(as_window(target).personalbar());
         case GlobalScopeObject::Scrollbars:
-            return wrapped(*realm, as_window(target).scrollbars());
+            return object_to_wrap(as_window(target).scrollbars());
         case GlobalScopeObject::Statusbar:
-            return wrapped(*realm, as_window(target).statusbar());
+            return object_to_wrap(as_window(target).statusbar());
         case GlobalScopeObject::Toolbar:
-            return wrapped(*realm, as_window(target).toolbar());
+            return object_to_wrap(as_window(target).toolbar());
         case GlobalScopeObject::FrameElement:
-            return wrapped(*realm, GC::Ptr { const_cast<DOM::Element*>(as_window(target).frame_element().ptr()) });
+            return object_to_wrap(GC::Ptr { const_cast<DOM::Element*>(as_window(target).frame_element().ptr()) });
         case GlobalScopeObject::Navigator:
-            return wrapped(*realm, as_window(target).navigator());
+            return object_to_wrap(as_window(target).navigator());
         case GlobalScopeObject::CookieStore:
-            return wrapped(*realm, as_window(target).cookie_store());
+            return object_to_wrap(as_window(target).cookie_store());
         case GlobalScopeObject::Screen:
-            return wrapped(*realm, as_window(target).screen());
+            return object_to_wrap(as_window(target).screen());
         case GlobalScopeObject::VisualViewport:
-            return wrapped(*realm, as_window(target).visual_viewport());
+            return object_to_wrap(as_window(target).visual_viewport());
         case GlobalScopeObject::Event: {
             auto event = as_window(target).event();
             if (!event.has<GC::Ref<DOM::Event>>())
-                return JS::js_undefined();
-            return wrapped(*realm, event.get<GC::Ref<DOM::Event>>());
+                return ObjectToWrap {};
+            return object_to_wrap(event.get<GC::Ref<DOM::Event>>());
         }
         case GlobalScopeObject::External:
-            return wrapped(*realm, as_window(target).external());
+            return object_to_wrap(as_window(target).external());
         case GlobalScopeObject::SpeechSynthesis:
-            return wrapped(*realm, as_window(target).speech_synthesis());
+            return object_to_wrap(as_window(target).speech_synthesis());
         case GlobalScopeObject::LocalStorage:
-            return wrapped(*realm, TRY(as_window(target).local_storage()));
+            return object_to_wrap(TRY(as_window(target).local_storage()));
         case GlobalScopeObject::SessionStorage:
-            return wrapped(*realm, TRY(as_window(target).session_storage()));
+            return object_to_wrap(TRY(as_window(target).session_storage()));
         case GlobalScopeObject::WorkerLocation:
-            return wrapped(*realm, as_worker_global_scope(target).location());
+            return object_to_wrap(as_worker_global_scope(target).location());
         case GlobalScopeObject::WorkerNavigator:
-            return wrapped(*realm, as_worker_global_scope(target).navigator());
+            return object_to_wrap(as_worker_global_scope(target).navigator());
         case GlobalScopeObject::ServiceWorkerCookieStore:
-            return wrapped(*realm, static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).cookie_store());
+            return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).cookie_store());
         case GlobalScopeObject::Document:
-            return wrapped(*realm, GC::Ref { const_cast<DOM::Document&>(*as_window(target).document()) });
+            return object_to_wrap(GC::Ref { const_cast<DOM::Document&>(*as_window(target).document()) });
         default:
             break;
         }
         auto& global_scope = as_window_or_worker_global_scope(target, is_window);
         switch (which) {
         case GlobalScopeObject::Crypto:
-            return wrapped(*realm, global_scope.crypto());
+            return object_to_wrap(global_scope.crypto());
         case GlobalScopeObject::Performance:
-            return wrapped(*realm, global_scope.performance());
+            return object_to_wrap(global_scope.performance());
         case GlobalScopeObject::IndexedDB:
-            return wrapped(*realm, global_scope.indexed_db());
+            return object_to_wrap(global_scope.indexed_db());
         case GlobalScopeObject::Caches:
-            return wrapped(*realm, global_scope.caches());
+            return object_to_wrap(global_scope.caches());
         case GlobalScopeObject::TrustedTypes:
-            return wrapped(*realm, global_scope.trusted_types());
+            return object_to_wrap(global_scope.trusted_types());
         default:
             VERIFY_NOT_REACHED();
         }
     }();
     if (!DOM::completed_normally(*exception, value))
         return false;
-    *result = JS::HostABI::value_to_abi(value.release_value());
+    *result = value.release_value();
     return true;
 }
 

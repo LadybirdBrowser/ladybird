@@ -20,7 +20,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{ByteString, UsvString};
 use crate::bindings::dom_event_target::DomEventTarget;
-use crate::bindings::dom_node::hook_exception;
+use crate::bindings::dom_node::{hook_exception, wrap_wrappable};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{pending_steps, run_pending_steps};
@@ -167,10 +167,12 @@ unsafe extern "C" {
         exception: *mut HookException,
         global_scope: *mut c_void,
         is_window: bool,
-        realm: *mut c_void,
         which: GlobalScopeObject,
-        result: *mut Value,
+        result: *mut ObjectToWrap,
     ) -> bool;
+    /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, see the
+    /// generated bindings.
+    fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
     fn web_html_global_scope_string(global_scope: *mut c_void, is_window: bool, which: GlobalScopeString) -> usize;
     fn web_html_global_scope_boolean(global_scope: *mut c_void, is_window: bool, which: GlobalScopeBoolean) -> bool;
     fn web_html_global_scope_request_animation_frame(
@@ -232,6 +234,16 @@ fn window_or_worker(this: &DomEventTarget) -> (*mut c_void, bool) {
     })
 }
 
+/// An object of a global scope that web_html_global_scope_object() returns for the bindings to wrap: the cell of a
+/// Bindings::GCAllocatedWrappable, or that of an object of an interface implemented in Rust, which is wrapped as an
+/// object of the interface it names.
+#[repr(C)]
+struct ObjectToWrap {
+    cell: *mut c_void,
+    is_rust_interface_object: bool,
+    interface_name: u16,
+}
+
 /// The object of the global scope, wrapped in the realm of the call context.
 pub(crate) fn global_scope_object(
     this: &DomEventTarget,
@@ -240,22 +252,34 @@ pub(crate) fn global_scope_object(
 ) -> WebIdlResult<Value> {
     let (global_scope, is_window) = window_or_worker(this);
     let mut exception = HookException::new();
-    let mut object = Value::UNDEFINED;
-    // SAFETY: The slot holds no exception, and the global scope and the realm are live.
-    let completed = unsafe {
-        web_html_global_scope_object(
-            &raw mut exception,
-            global_scope,
-            is_window,
-            cx.realm().as_ptr().cast(),
-            which,
-            &raw mut object,
-        )
+    let mut object = ObjectToWrap {
+        cell: core::ptr::null_mut(),
+        is_rust_interface_object: false,
+        interface_name: 0,
     };
+    // SAFETY: The slot holds no exception, and the global scope is live.
+    let completed =
+        unsafe { web_html_global_scope_object(&raw mut exception, global_scope, is_window, which, &raw mut object) };
     if !completed {
         return Err(hook_exception(cx.vm(), &mut exception));
     }
-    Ok(object)
+    let Some(cell) = NonNull::new(object.cell) else {
+        // NB: The event of a Window that is not handling one is undefined, and any other object that is missing null.
+        return Ok(if matches!(which, GlobalScopeObject::Event) {
+            Value::UNDEFINED
+        } else {
+            Value::NULL
+        });
+    };
+    if !object.is_rust_interface_object {
+        // SAFETY: LibWeb returns the cell of a live Bindings::GCAllocatedWrappable.
+        return Ok(Value::from_object(unsafe { wrap_wrappable(cx, cell) }));
+    }
+    // SAFETY: The realm is live, and LibWeb returns the live cell of an object of the interface.
+    let wrapper = unsafe { web_rust_bindings_wrap(cx.realm().as_ptr().cast(), object.interface_name, cell.as_ptr()) };
+    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
+    // SAFETY: The bindings return a live wrapper.
+    Ok(Value::from_object(unsafe { Gc::from_non_null(wrapper) }))
 }
 
 /// The string of the global scope.
