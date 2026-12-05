@@ -6,7 +6,6 @@
 
 #include <AK/Utf16String.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibWeb/Bindings/RustSerialization.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/StylePropertyMap.h>
 #include <LibWeb/CSS/StylePropertyMapReadOnly.h>
@@ -104,18 +103,6 @@ static decltype(auto) visit_html_or_svg_or_mathml_element(Element& element, Call
     return callback(as<MathML::MathMLElement>(element));
 }
 
-static JSCompletion completion_of(JS::VM& vm, WebIDL::ExceptionOr<JS::Value> result)
-{
-    return Bindings::completion_to_abi(*vm.current_realm(), move(result));
-}
-
-static JSCompletion void_completion_of(JS::VM& vm, WebIDL::ExceptionOr<void> result)
-{
-    if (result.is_exception())
-        return completion_of(vm, result.release_error());
-    return completion_of(vm, JS::js_undefined());
-}
-
 extern "C" {
 
 // Called by Bindings/Rust/src/css/css.rs and Bindings/Rust/src/html/html_element.rs.
@@ -124,15 +111,15 @@ void web_dom_element_set_scroll_position(Element*, bool is_left, double);
 Element* web_html_element_layout_parent(HTML::HTMLElement*, bool is_scroll_parent);
 FlatPtr web_html_element_get_the_text(HTML::HTMLElement*);
 void* web_dom_element_object(Element*, ElementObject);
-JSCompletion web_dom_element_matches(Element*, FlatPtr selectors, bool* result);
-JSCompletion web_dom_element_closest(Element*, FlatPtr selectors, Element** result);
-JSCompletion web_dom_element_insert_adjacent(Element*, FlatPtr where, Element* element, FlatPtr data, Element** result);
+bool web_dom_element_matches(RustFFI::HookException*, Element*, FlatPtr selectors, bool* result);
+bool web_dom_element_closest(RustFFI::HookException*, Element*, FlatPtr selectors, Element** result);
+bool web_dom_element_insert_adjacent(RustFFI::HookException*, Element*, FlatPtr where, Element* element, FlatPtr data, Element** result);
 bool web_dom_element_check_visibility(Element*, u8 flags);
 void web_dom_element_scroll(Element*, ElementScroll, u8 behavior, bool has_left, double left, bool has_top, double top, WebIDL::Promise*);
 void web_dom_element_scroll_to_coordinates(Element*, ElementScroll, double x, double y, WebIDL::Promise*);
 void web_dom_element_scroll_into_view(Element*, u8 behavior, u8 block, u8 inline_, u8 container, WebIDL::Promise*);
-JSCompletion web_dom_element_attach_shadow(Element*, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result);
-JSCompletion web_dom_element_pointer_capture(Element*, PointerCapture, i32 pointer_id, bool* result);
+bool web_dom_element_attach_shadow(RustFFI::HookException*, Element*, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result);
+bool web_dom_element_pointer_capture(RustFFI::HookException*, Element*, PointerCapture, i32 pointer_id, bool* result);
 void web_dom_element_request_fullscreen(Element*, WebIDL::Promise*);
 void* web_html_or_svg_element_object(Element*, HTMLOrSVGObject);
 FlatPtr web_html_or_svg_element_nonce(Element*);
@@ -140,7 +127,7 @@ void web_html_or_svg_element_set_nonce(Element*, FlatPtr);
 i32 web_dom_element_tab_index(Element*);
 void web_dom_element_set_tab_index(Element*, i32);
 void web_html_or_svg_element_focus(Element*, FocusSteps, bool prevent_scroll, bool has_focus_visible, bool focus_visible);
-JSCompletion web_html_element_attach_internals(HTML::HTMLElement*, HTML::ElementInternals** result);
+bool web_html_element_attach_internals(RustFFI::HookException*, HTML::HTMLElement*, HTML::ElementInternals** result);
 
 double web_dom_element_metric(Element* element, ElementMetric metric)
 {
@@ -216,37 +203,39 @@ void* web_dom_element_object(Element* element, ElementObject which)
     VERIFY_NOT_REACHED();
 }
 
-JSCompletion web_dom_element_matches(Element* element, FlatPtr selectors, bool* result)
+bool web_dom_element_matches(RustFFI::HookException* exception, Element* element, FlatPtr selectors, bool* result)
 {
     *result = false;
     auto matches = element->matches(Utf16String::from_raw(selectors));
-    if (matches.is_exception())
-        return completion_of(element->vm(), matches.release_error());
+    if (!completed_normally(*exception, matches))
+        return false;
     *result = matches.release_value();
-    return completion_of(element->vm(), JS::js_undefined());
+    return true;
 }
 
-JSCompletion web_dom_element_closest(Element* element, FlatPtr selectors, Element** result)
+bool web_dom_element_closest(RustFFI::HookException* exception, Element* element, FlatPtr selectors, Element** result)
 {
     *result = nullptr;
     auto closest = element->closest(Utf16String::from_raw(selectors));
-    if (closest.is_exception())
-        return completion_of(element->vm(), closest.release_error());
+    if (!completed_normally(*exception, closest))
+        return false;
     *result = const_cast<Element*>(closest.release_value());
-    return completion_of(element->vm(), JS::js_undefined());
+    return true;
 }
 
-JSCompletion web_dom_element_insert_adjacent(Element* element, FlatPtr raw_where, Element* new_element, FlatPtr data, Element** result)
+bool web_dom_element_insert_adjacent(RustFFI::HookException* exception, Element* element, FlatPtr raw_where, Element* new_element, FlatPtr data, Element** result)
 {
     *result = nullptr;
     auto where = Utf16String::from_raw(raw_where);
-    if (!new_element)
-        return void_completion_of(element->vm(), element->insert_adjacent_text(where, Utf16String::from_raw(data)));
+    if (!new_element) {
+        auto inserted_text = element->insert_adjacent_text(where, Utf16String::from_raw(data));
+        return completed_normally(*exception, inserted_text);
+    }
     auto inserted = element->insert_adjacent_element(where, *new_element);
-    if (inserted.is_exception())
-        return completion_of(element->vm(), inserted.release_error());
+    if (!completed_normally(*exception, inserted))
+        return false;
     *result = inserted.release_value().ptr();
-    return completion_of(element->vm(), JS::js_undefined());
+    return true;
 }
 
 bool web_dom_element_check_visibility(Element* element, u8 flags)
@@ -291,7 +280,7 @@ void web_dom_element_scroll_into_view(Element* element, u8 behavior, u8 block, u
     element->scroll_into_view(options, promise);
 }
 
-JSCompletion web_dom_element_attach_shadow(Element* element, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result)
+bool web_dom_element_attach_shadow(RustFFI::HookException* exception, Element* element, u8 mode, bool delegates_focus, u8 slot_assignment, bool clonable, bool serializable, bool has_registry, HTML::CustomElementRegistry* registry, ShadowRoot** result)
 {
     *result = nullptr;
     Element::ShadowRootOptions init {
@@ -305,23 +294,27 @@ JSCompletion web_dom_element_attach_shadow(Element* element, u8 mode, bool deleg
     if (has_registry)
         init.custom_element_registry = GC::Ptr<HTML::CustomElementRegistry> { registry };
     auto shadow_root = element->attach_shadow(init);
-    if (shadow_root.is_exception())
-        return completion_of(element->vm(), shadow_root.release_error());
+    if (!completed_normally(*exception, shadow_root))
+        return false;
     *result = shadow_root.release_value().ptr();
-    return completion_of(element->vm(), JS::js_undefined());
+    return true;
 }
 
-JSCompletion web_dom_element_pointer_capture(Element* element, PointerCapture which, i32 pointer_id, bool* result)
+bool web_dom_element_pointer_capture(RustFFI::HookException* exception, Element* element, PointerCapture which, i32 pointer_id, bool* result)
 {
     *result = false;
     switch (which) {
-    case PointerCapture::Set:
-        return void_completion_of(element->vm(), element->set_pointer_capture(pointer_id));
-    case PointerCapture::Release:
-        return void_completion_of(element->vm(), element->release_pointer_capture(pointer_id));
+    case PointerCapture::Set: {
+        auto set = element->set_pointer_capture(pointer_id);
+        return completed_normally(*exception, set);
+    }
+    case PointerCapture::Release: {
+        auto released = element->release_pointer_capture(pointer_id);
+        return completed_normally(*exception, released);
+    }
     case PointerCapture::Has:
         *result = element->has_pointer_capture(pointer_id);
-        return completion_of(element->vm(), JS::js_undefined());
+        return true;
     }
     VERIFY_NOT_REACHED();
 }
@@ -385,14 +378,14 @@ void web_html_or_svg_element_focus(Element* element, FocusSteps steps, bool prev
     });
 }
 
-JSCompletion web_html_element_attach_internals(HTML::HTMLElement* element, HTML::ElementInternals** result)
+bool web_html_element_attach_internals(RustFFI::HookException* exception, HTML::HTMLElement* element, HTML::ElementInternals** result)
 {
     *result = nullptr;
     auto internals = element->attach_internals();
-    if (internals.is_exception())
-        return completion_of(element->vm(), internals.release_error());
+    if (!completed_normally(*exception, internals))
+        return false;
     *result = internals.release_value().ptr();
-    return completion_of(element->vm(), JS::js_undefined());
+    return true;
 }
 }
 

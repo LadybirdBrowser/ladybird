@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Gc, MarkedVec, Object, RawNativeFunctionResult, Trace};
+use libjs_rust::api::{Gc, MarkedVec, Object, Trace};
 
 use super::document_or_shadow_root::{NodeCollection, node_collection};
 pub(crate) use super::document_or_shadow_root::{
@@ -715,19 +715,26 @@ enum ElementScroll {
 
 unsafe extern "C" {
     fn web_dom_element_object(element: *mut c_void, which: ElementObject) -> *mut c_void;
-    fn web_dom_element_matches(element: *mut c_void, selectors: usize, result: *mut bool) -> RawNativeFunctionResult;
+    fn web_dom_element_matches(
+        exception: *mut HookException,
+        element: *mut c_void,
+        selectors: usize,
+        result: *mut bool,
+    ) -> bool;
     fn web_dom_element_closest(
+        exception: *mut HookException,
         element: *mut c_void,
         selectors: usize,
         result: *mut *mut c_void,
-    ) -> RawNativeFunctionResult;
+    ) -> bool;
     fn web_dom_element_insert_adjacent(
+        exception: *mut HookException,
         element: *mut c_void,
         r#where: usize,
         new_element: *mut c_void,
         data: usize,
         result: *mut *mut c_void,
-    ) -> RawNativeFunctionResult;
+    ) -> bool;
     fn web_dom_element_check_visibility(element: *mut c_void, flags: u8) -> bool;
     fn web_dom_element_scroll(
         element: *mut c_void,
@@ -755,6 +762,7 @@ unsafe extern "C" {
         promise: *mut c_void,
     );
     fn web_dom_element_attach_shadow(
+        exception: *mut HookException,
         element: *mut c_void,
         mode: u8,
         delegates_focus: bool,
@@ -764,13 +772,14 @@ unsafe extern "C" {
         has_registry: bool,
         registry: *mut c_void,
         result: *mut *mut c_void,
-    ) -> RawNativeFunctionResult;
+    ) -> bool;
     fn web_dom_element_pointer_capture(
+        exception: *mut HookException,
         element: *mut c_void,
         which: PointerCapture,
         pointer_id: i32,
         result: *mut bool,
-    ) -> RawNativeFunctionResult;
+    ) -> bool;
     fn web_dom_element_request_fullscreen(element: *mut c_void, promise: *mut c_void);
 }
 
@@ -806,12 +815,14 @@ pub(crate) fn get_client_rects(this: &DomNode, _: &mut CallContext) -> WebIdlRes
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-attachshadow
-pub(crate) fn attach_shadow(this: &DomNode, _: &mut CallContext, init: ShadowRootInit) -> WebIdlResult<DomNode> {
+pub(crate) fn attach_shadow(this: &DomNode, cx: &mut CallContext, init: ShadowRootInit) -> WebIdlResult<DomNode> {
     let registry = init.custom_element_registry;
+    let mut exception = HookException::new();
     let mut shadow_root = core::ptr::null_mut();
-    // SAFETY: The node is a live element, and the registry is lent for the call.
-    unsafe {
+    // SAFETY: The slot holds no exception, the node is a live element, and the registry is lent for the call.
+    let completed = unsafe {
         web_dom_element_attach_shadow(
+            &raw mut exception,
             this.as_ptr(),
             init.mode as u8,
             init.delegates_focus,
@@ -822,26 +833,50 @@ pub(crate) fn attach_shadow(this: &DomNode, _: &mut CallContext, init: ShadowRoo
             registry.flatten().map_or(core::ptr::null_mut(), cell_into_abi),
             &raw mut shadow_root,
         )
+    };
+    if !completed {
+        return Err(hook_exception(cx.vm(), &mut exception));
     }
-    .into_completion()?;
     // SAFETY: LibWeb wrote a live shadow root where the call completed normally.
     Ok(unsafe { DomNode::from_ptr(shadow_root) }.expect("attachShadow() returns a shadow root"))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-closest
-pub(crate) fn closest(this: &DomNode, _: &mut CallContext, selectors: Utf16String) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn closest(this: &DomNode, cx: &mut CallContext, selectors: Utf16String) -> WebIdlResult<Option<DomNode>> {
+    let mut exception = HookException::new();
     let mut element = core::ptr::null_mut();
-    // SAFETY: The node is a live element, and the selectors are lent for the call.
-    unsafe { web_dom_element_closest(this.as_ptr(), selectors.raw_identity(), &raw mut element) }.into_completion()?;
+    // SAFETY: The slot holds no exception, the node is a live element, and the selectors are lent for the call.
+    let completed = unsafe {
+        web_dom_element_closest(
+            &raw mut exception,
+            this.as_ptr(),
+            selectors.raw_identity(),
+            &raw mut element,
+        )
+    };
+    if !completed {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
     // SAFETY: LibWeb wrote null or a live element where the call completed normally.
     Ok(unsafe { DomNode::from_ptr(element) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-matches
-pub(crate) fn matches(this: &DomNode, _: &mut CallContext, selectors: Utf16String) -> WebIdlResult<bool> {
+pub(crate) fn matches(this: &DomNode, cx: &mut CallContext, selectors: Utf16String) -> WebIdlResult<bool> {
+    let mut exception = HookException::new();
     let mut result = false;
-    // SAFETY: The node is a live element, and the selectors are lent for the call.
-    unsafe { web_dom_element_matches(this.as_ptr(), selectors.raw_identity(), &raw mut result) }.into_completion()?;
+    // SAFETY: The slot holds no exception, the node is a live element, and the selectors are lent for the call.
+    let completed = unsafe {
+        web_dom_element_matches(
+            &raw mut exception,
+            this.as_ptr(),
+            selectors.raw_identity(),
+            &raw mut result,
+        )
+    };
+    if !completed {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
     Ok(result)
 }
 
@@ -881,22 +916,27 @@ pub(crate) fn get_elements_by_class_name(
 
 fn insert_adjacent(
     this: &DomNode,
+    cx: &CallContext,
     r#where: &Utf16String,
     element: Option<DomNode>,
     data: Option<&Utf16String>,
 ) -> WebIdlResult<Option<DomNode>> {
+    let mut exception = HookException::new();
     let mut result = core::ptr::null_mut();
-    // SAFETY: The nodes are live, and the strings are lent for the call.
-    unsafe {
+    // SAFETY: The slot holds no exception, the nodes are live, and the strings are lent for the call.
+    let completed = unsafe {
         web_dom_element_insert_adjacent(
+            &raw mut exception,
             this.as_ptr(),
             r#where.raw_identity(),
             element.map_or(core::ptr::null_mut(), |element| element.as_ptr()),
             data.map_or(0, Utf16String::raw_identity),
             &raw mut result,
         )
+    };
+    if !completed {
+        return Err(hook_exception(cx.vm(), &mut exception));
     }
-    .into_completion()?;
     // SAFETY: LibWeb wrote null or a live element where the call completed normally.
     Ok(unsafe { DomNode::from_ptr(result) })
 }
@@ -904,21 +944,21 @@ fn insert_adjacent(
 /// https://dom.spec.whatwg.org/#dom-element-insertadjacentelement
 pub(crate) fn insert_adjacent_element(
     this: &DomNode,
-    _: &mut CallContext,
+    cx: &mut CallContext,
     r#where: Utf16String,
     element: DomNode,
 ) -> WebIdlResult<Option<DomNode>> {
-    insert_adjacent(this, &r#where, Some(element), None)
+    insert_adjacent(this, cx, &r#where, Some(element), None)
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-insertadjacenttext
 pub(crate) fn insert_adjacent_text(
     this: &DomNode,
-    _: &mut CallContext,
+    cx: &mut CallContext,
     r#where: Utf16String,
     data: Utf16String,
 ) -> WebIdlResult<()> {
-    insert_adjacent(this, &r#where, None, Some(&data))?;
+    insert_adjacent(this, cx, &r#where, None, Some(&data))?;
     Ok(())
 }
 
@@ -1043,28 +1083,34 @@ pub(crate) fn scroll_by_coordinates(
     Ok(())
 }
 
-fn pointer_capture(this: &DomNode, which: PointerCapture, pointer_id: i32) -> WebIdlResult<bool> {
+fn pointer_capture(this: &DomNode, cx: &CallContext, which: PointerCapture, pointer_id: i32) -> WebIdlResult<bool> {
+    let mut exception = HookException::new();
     let mut result = false;
-    // SAFETY: The node is a live element.
-    unsafe { web_dom_element_pointer_capture(this.as_ptr(), which, pointer_id, &raw mut result) }.into_completion()?;
+    // SAFETY: The slot holds no exception, and the node is a live element.
+    let completed = unsafe {
+        web_dom_element_pointer_capture(&raw mut exception, this.as_ptr(), which, pointer_id, &raw mut result)
+    };
+    if !completed {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
     Ok(result)
 }
 
 /// https://w3c.github.io/pointerevents/#dom-element-setpointercapture
-pub(crate) fn set_pointer_capture(this: &DomNode, _: &mut CallContext, pointer_id: i32) -> WebIdlResult<()> {
-    pointer_capture(this, PointerCapture::Set, pointer_id)?;
+pub(crate) fn set_pointer_capture(this: &DomNode, cx: &mut CallContext, pointer_id: i32) -> WebIdlResult<()> {
+    pointer_capture(this, cx, PointerCapture::Set, pointer_id)?;
     Ok(())
 }
 
 /// https://w3c.github.io/pointerevents/#dom-element-releasepointercapture
-pub(crate) fn release_pointer_capture(this: &DomNode, _: &mut CallContext, pointer_id: i32) -> WebIdlResult<()> {
-    pointer_capture(this, PointerCapture::Release, pointer_id)?;
+pub(crate) fn release_pointer_capture(this: &DomNode, cx: &mut CallContext, pointer_id: i32) -> WebIdlResult<()> {
+    pointer_capture(this, cx, PointerCapture::Release, pointer_id)?;
     Ok(())
 }
 
 /// https://w3c.github.io/pointerevents/#dom-element-haspointercapture
-pub(crate) fn has_pointer_capture(this: &DomNode, _: &mut CallContext, pointer_id: i32) -> WebIdlResult<bool> {
-    pointer_capture(this, PointerCapture::Has, pointer_id)
+pub(crate) fn has_pointer_capture(this: &DomNode, cx: &mut CallContext, pointer_id: i32) -> WebIdlResult<bool> {
+    pointer_capture(this, cx, PointerCapture::Has, pointer_id)
 }
 
 /// https://w3c.github.io/pointerlock/#dom-element-requestpointerlock

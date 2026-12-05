@@ -10,16 +10,15 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::RawNativeFunctionResult;
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, HTMLElementBooleanMember, HTMLElementStringMember, Hidden, HiddenValue,
+    self as dom_bindings, HTMLElementBooleanMember, HTMLElementStringMember, Hidden, HiddenValue, HookException,
     InvalidContentEditableValue, OuterTextException, PopoverException,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::{DomNode, check_validity, dom_exception, wrapped_cpp_object};
+use crate::bindings::dom_node::{DomNode, check_validity, dom_exception, hook_exception, wrapped_cpp_object};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::element::{ElementMetric, element_long_metric};
 pub(crate) use crate::html::html_or_svg_or_math_ml_element::{
@@ -372,14 +371,21 @@ pub(crate) fn set_outer_text(this: &DomNode, _: &mut CallContext, value: Utf16St
 }
 
 unsafe extern "C" {
-    fn web_html_element_attach_internals(element: *mut c_void, result: *mut *mut c_void) -> RawNativeFunctionResult;
+    fn web_html_element_attach_internals(
+        exception: *mut HookException,
+        element: *mut c_void,
+        result: *mut *mut c_void,
+    ) -> bool;
 }
 
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-attachinternals
 pub(crate) fn attach_internals(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    let mut exception = HookException::new();
     let mut internals = core::ptr::null_mut();
-    // SAFETY: The node is a live HTML element.
-    unsafe { web_html_element_attach_internals(this.as_ptr(), &raw mut internals) }.into_completion()?;
+    // SAFETY: The slot holds no exception, and the node is a live HTML element.
+    if !unsafe { web_html_element_attach_internals(&raw mut exception, this.as_ptr(), &raw mut internals) } {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
     // SAFETY: LibWeb wrote a live ElementInternals where the call completed normally.
     Ok(unsafe { wrapped_cpp_object(cx, internals) }.expect("attachInternals() returns an ElementInternals"))
 }
