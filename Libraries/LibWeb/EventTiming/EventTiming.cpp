@@ -7,8 +7,6 @@
 #include <AK/HashTable.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Utf16StringBuilder.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
@@ -25,12 +23,12 @@ namespace Web::EventTiming {
 
 extern "C" {
 // Defined in Bindings/Rust/src/event_timing/event_timing.rs.
-u64 web_rust_event_timing_compute_interaction_id(JSVM*, HTML::Window*, DOM::Event const*);
-PerformanceEventTiming* web_rust_event_timing_initialize_event_timing(JSVM*, DOM::Event const*, double processing_start, u64 interaction_id);
-void web_rust_event_timing_finalize_event_timing(JSVM*, PerformanceEventTiming*, DOM::Event const*, HTML::Window*, DOM::Node*, FlatPtr target_selector, double processing_end);
-bool web_rust_event_timing_has_pending_event_timing_entries(JSVM*, HTML::Window*);
-void web_rust_event_timing_dispatch_pending_event_timing_entries(JSVM*, HTML::Window*);
-bool web_rust_event_timing_has_dispatched_input_event(JSVM*, HTML::Window*);
+u64 web_rust_event_timing_compute_interaction_id(HTML::Window*, DOM::Event const*);
+PerformanceEventTiming* web_rust_event_timing_initialize_event_timing(DOM::Event const*, double processing_start, u64 interaction_id);
+void web_rust_event_timing_finalize_event_timing(PerformanceEventTiming*, DOM::Event const*, HTML::Window*, DOM::Node*, FlatPtr target_selector, double processing_end);
+bool web_rust_event_timing_has_pending_event_timing_entries(HTML::Window*);
+void web_rust_event_timing_dispatch_pending_event_timing_entries(HTML::Window*);
+bool web_rust_event_timing_has_dispatched_input_event(HTML::Window*);
 
 // Called by Bindings/Rust/src/event_timing.
 void web_event_timing_for_each_event_type_considered_for_event_timing(void* context, void (*callback)(void* context, FlatPtr event_type));
@@ -146,7 +144,7 @@ bool is_considered_for_event_timing(DOM::Event const& event)
 // https://w3c.github.io/event-timing/#compute-interactionid
 WebIDL::UnsignedLongLong compute_interaction_id(DOM::Event const& event, HTML::Window& window)
 {
-    return web_rust_event_timing_compute_interaction_id(JS::HostABI::vm_to_abi(JS::VM::the()), &window, &event);
+    return web_rust_event_timing_compute_interaction_id(&window, &event);
 }
 
 // https://w3c.github.io/event-timing/#initialize-event-timing
@@ -156,7 +154,7 @@ GC::Ptr<PerformanceEventTiming> initialize_event_timing(DOM::Event const& event,
     if (!is_considered_for_event_timing(event))
         return nullptr;
 
-    return web_rust_event_timing_initialize_event_timing(JS::HostABI::vm_to_abi(JS::VM::the()), &event, processing_start, interaction_id);
+    return web_rust_event_timing_initialize_event_timing(&event, processing_start, interaction_id);
 }
 
 // https://w3c.github.io/event-timing/#generate-a-css-selector
@@ -206,9 +204,7 @@ void finalize_event_timing(GC::Ptr<PerformanceEventTiming> timing_entry, DOM::Ev
     if (!relevant_global)
         return;
 
-    web_rust_event_timing_finalize_event_timing(
-        JS::HostABI::vm_to_abi(JS::VM::the()),
-        timing_entry.ptr(),
+    web_rust_event_timing_finalize_event_timing(timing_entry.ptr(),
         &event,
         relevant_global,
         as_if<DOM::Node>(target),
@@ -221,7 +217,7 @@ bool has_pending_event_timing_entries(DOM::Document const& document)
     auto window = document.window();
     if (!window)
         return false;
-    return web_rust_event_timing_has_pending_event_timing_entries(JS::HostABI::vm_to_abi(JS::VM::the()), window.ptr());
+    return web_rust_event_timing_has_pending_event_timing_entries(window.ptr());
 }
 
 // https://w3c.github.io/event-timing/#dispatch-pending-event-timing-entries
@@ -229,12 +225,12 @@ void dispatch_pending_event_timing_entries(DOM::Document& document)
 {
     // 1. Let window be doc's relevant global object.
     auto& window = HTML::relevant_window(document);
-    web_rust_event_timing_dispatch_pending_event_timing_entries(JS::HostABI::vm_to_abi(JS::VM::the()), &window);
+    web_rust_event_timing_dispatch_pending_event_timing_entries(&window);
 }
 
 bool has_dispatched_input_event(HTML::Window& window)
 {
-    return web_rust_event_timing_has_dispatched_input_event(JS::HostABI::vm_to_abi(JS::VM::the()), &window);
+    return web_rust_event_timing_has_dispatched_input_event(&window);
 }
 
 }

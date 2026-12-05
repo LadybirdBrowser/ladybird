@@ -133,7 +133,6 @@ impl LargestContentfulPaint {
 /// https://w3c.github.io/largest-contentful-paint/#create-a-largestcontentfulpaint-entry
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_largest_contentful_paint_create(
-    vm: &Vm,
     rendering_update_end_time: f64,
     has_presentation_time: bool,
     presentation_time: f64,
@@ -143,6 +142,7 @@ pub extern "C" fn web_rust_largest_contentful_paint_create(
     load_time: f64,
     element: &LentCppCell<cpp_class::Element>,
 ) -> *mut c_void {
+    let vm = element.vm();
     let element = CppCell::from_lent(element);
     let paint_timing_info =
         PaintTimingInfo::from_abi(rendering_update_end_time, has_presentation_time, presentation_time);

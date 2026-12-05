@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Text.h>
@@ -23,14 +21,12 @@ namespace Web::LargestContentfulPaint {
 
 extern "C" {
 // Defined in Bindings/Rust/src/largest_contentful_paint/largest_contentful_paint.rs.
-LargestContentfulPaint* web_rust_largest_contentful_paint_create(JSVM*, double rendering_update_end_time, bool has_presentation_time, double presentation_time, u32 size, FlatPtr url, FlatPtr id, double load_time, DOM::Element*);
+LargestContentfulPaint* web_rust_largest_contentful_paint_create(double rendering_update_end_time, bool has_presentation_time, double presentation_time, u32 size, FlatPtr url, FlatPtr id, double load_time, DOM::Element*);
 }
 
 GC::Ref<LargestContentfulPaint> LargestContentfulPaint::create(PaintTiming::PaintTimingInfo paint_timing_info, WebIDL::UnsignedLong size, Utf16String url, Utf16String id, HighResolutionTime::DOMHighResTimeStamp load_time, GC::Ref<DOM::Element> element)
 {
-    return *web_rust_largest_contentful_paint_create(
-        JS::HostABI::vm_to_abi(JS::VM::the()),
-        paint_timing_info.rendering_update_end_time,
+    return *web_rust_largest_contentful_paint_create(paint_timing_info.rendering_update_end_time,
         paint_timing_info.implementation_defined_presentation_time.has_value(),
         paint_timing_info.implementation_defined_presentation_time.value_or(0),
         size,
