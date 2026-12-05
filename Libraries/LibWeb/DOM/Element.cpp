@@ -2427,7 +2427,8 @@ void Element::inserted()
         // the first such element to connect is what brings them into the document's user-agent
         // origin. Asking here rather than at style time keeps a page without either from ever
         // building their rules.
-        if (namespace_uri() == Namespace::MathML || namespace_uri() == Namespace::SVG)
+        // OPTIMIZATION: An HTMLElement is always in the HTML namespace, which its class tells without its name.
+        if (!is_html_element() && (namespace_uri() == Namespace::MathML || namespace_uri() == Namespace::SVG))
             document().set_needs_mathml_and_svg_user_agent_style_sheets();
         if (has_auto_directionality())
             document().set_has_element_with_auto_directionality();
