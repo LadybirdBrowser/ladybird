@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/message-to-itself/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `const received = [];
+            self.serviceWorker.postMessage("posted before the listener was added");
+            self.addEventListener("message", event => {
+                if (event.data === "report")
+                    event.source.postMessage(received);
+                else
+                    received.push(event.data + ", from " + event.source.constructor.name);
+            });`,
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const received = await new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+            worker.postMessage("report");
+        });
+        println(`The messages that the worker got: ${received.join("; ")}`);
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

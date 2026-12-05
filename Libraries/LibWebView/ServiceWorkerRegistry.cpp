@@ -6,6 +6,7 @@
 
 #include <AK/QuickSort.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Process.h>
 #include <LibCore/Timer.h>
 #include <LibURL/Site.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
@@ -24,11 +25,32 @@ using namespace Web::ServiceWorker;
 static constexpr auto new_service_worker_start_deadline = AK::Duration::from_seconds(5 * 60);
 static constexpr auto lifecycle_event_deadline_grace_period = AK::Duration::from_seconds(10);
 
+static constexpr auto installed_service_worker_start_deadline = AK::Duration::from_seconds(60);
+
+static bool is_test_mode()
+{
+    return Application::web_content_options().is_test_mode == IsTestMode::Yes;
+}
+
 static AK::Duration lifecycle_event_deadline()
 {
-    if (Application::web_content_options().is_test_mode == IsTestMode::Yes)
+    if (is_test_mode())
         return AK::Duration::from_seconds(3);
     return AK::Duration::from_seconds(5 * 60);
+}
+
+static AK::Duration termination_delay()
+{
+    if (is_test_mode())
+        return AK::Duration::from_milliseconds(100);
+    return AK::Duration::from_seconds(10);
+}
+
+static AK::Duration heartbeat_interval()
+{
+    if (is_test_mode())
+        return AK::Duration::from_seconds(1);
+    return AK::Duration::from_seconds(60);
 }
 
 static Vector<ServiceWorkerRegistry*>& live_registries()
@@ -126,6 +148,17 @@ void ServiceWorkerRegistry::environment_was_discarded(Web::HTML::EnvironmentId c
         registry->client_did_dispatch_dom_content_loaded(environment_id);
         registry->m_ready_requests.remove_all_matching([&](ReadyRequest const& ready_request) {
             return ready_request.environment_id == environment_id;
+        });
+
+        // 1. Run the following steps atomically.
+        // 2. Let registration be the service worker registration used by client.
+        // 3. If registration is null, abort these steps.
+        // NB: No service worker client uses a registration yet, as none is controlled.
+
+        // The environment's records are only now going away, so the clients that remain are counted after.
+        Core::deferred_invoke([weak_registry = registry->make_weak_ptr()] {
+            if (auto* registry = weak_registry.ptr())
+                registry->stop_workers_of_partitions_without_clients();
         });
     }
 }
@@ -630,6 +663,10 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
             .deadline_timer = {},
             .registering_client = job.client->settings,
             .script_resources = {},
+            .messages_waiting_for_run = {},
+            .activate_event_waits_for_run = false,
+            .heartbeat_timer = {},
+            .unanswered_heartbeat = {},
         });
     });
     record_script(worker, ServiceWorkerScriptResource {
@@ -690,7 +727,9 @@ bool ServiceWorkerRegistry::run_service_worker(ServiceWorkerRecord& worker)
     }
     worker.agent_id = agent.value().id;
     worker.process = agent.value().client;
-    worker.awaited_step = AwaitedStep::Start;
+
+    auto is_first_run = worker.state == ServiceWorkerState::Parsed;
+    worker.awaited_step = is_first_run ? AwaitedStep::Start : AwaitedStep::Restart;
     worker.process->async_start_service_worker(ServiceWorkerStartRequest {
         .worker = ServiceWorkerDescriptor { .id = worker.id, .script_url = worker.script_url, .state = worker.state },
         .worker_type = worker.type,
@@ -705,7 +744,8 @@ bool ServiceWorkerRegistry::run_service_worker(ServiceWorkerRecord& worker)
     // 10. Wait for serviceWorker to be running, or for startFailed to be true.
     // NB: The worker's process reports whether the worker runs, to service_worker_did_run().
     auto worker_id = worker.id;
-    worker.deadline_timer = Core::Timer::create_single_shot(new_service_worker_start_deadline, [weak_this = make_weak_ptr(), worker_id] {
+    auto start_deadline = is_first_run ? new_service_worker_start_deadline : installed_service_worker_start_deadline;
+    worker.deadline_timer = Core::Timer::create_single_shot(start_deadline, [weak_this = make_weak_ptr(), worker_id] {
         auto* registry = weak_this.ptr();
         if (!registry)
             return;
@@ -713,6 +753,7 @@ bool ServiceWorkerRegistry::run_service_worker(ServiceWorkerRecord& worker)
             registry->terminate_service_worker(**worker);
     });
     worker.deadline_timer->start();
+    start_heartbeat(worker);
     return true;
 }
 
@@ -791,6 +832,25 @@ void ServiceWorkerRegistry::service_worker_did_import_script(Web::HTML::WorkerAg
 void ServiceWorkerRegistry::service_worker_did_run(Web::HTML::WorkerAgentId agent_id, Web::ServiceWorker::RunServiceWorkerResult result, Vector<String> event_types_to_handle)
 {
     auto* worker = service_worker_of_agent(agent_id);
+    if (worker && worker->awaited_step == AwaitedStep::Restart) {
+        worker->deadline_timer->stop();
+
+        // https://w3c.github.io/ServiceWorker/#run-service-worker-algorithm
+        // 11. If startFailed is true, then return failure.
+        if (result == Web::ServiceWorker::RunServiceWorkerResult::Failure) {
+            terminate_service_worker(*worker);
+            return;
+        }
+
+        // 12. Return serviceWorker's start status.
+        worker->awaited_step = AwaitedStep::None;
+        if (exchange(worker->activate_event_waits_for_run, false))
+            dispatch_lifecycle_event(*worker, ServiceWorkerLifecycleEvent::Activate);
+        for (auto& waiting_message : exchange(worker->messages_waiting_for_run, {}))
+            worker->process->async_dispatch_service_worker_message_event(move(waiting_message.source), waiting_message.origin, move(waiting_message.message), lifecycle_event_deadline().to_milliseconds());
+        stop_workers_of_partitions_without_clients();
+        return;
+    }
     if (!worker || worker->awaited_step != AwaitedStep::Start)
         return;
     worker->deadline_timer->stop();
@@ -811,6 +871,12 @@ void ServiceWorkerRegistry::service_worker_did_run(Web::HTML::WorkerAgentId agen
     // https://w3c.github.io/ServiceWorker/#run-service-worker-algorithm
     // 9.8.1.1. Append eventType to workerGlobalScope's associated service worker's set of event types to handle.
     worker->set_of_event_types_to_handle = move(event_types_to_handle);
+
+    auto messages_waiting_for_run = exchange(worker->messages_waiting_for_run, {});
+    if (!should_skip_event("message"sv, worker->set_of_event_types_to_handle)) {
+        for (auto& waiting_message : messages_waiting_for_run)
+            worker->process->async_dispatch_service_worker_message_event(move(waiting_message.source), waiting_message.origin, move(waiting_message.message), lifecycle_event_deadline().to_milliseconds());
+    }
 
     // 17. Else, invoke Install algorithm with job, worker, and registration as its arguments.
     install(*worker);
@@ -1047,8 +1113,14 @@ void ServiceWorkerRegistry::activate(Registration& registration)
 
     // 9. Let activeWorker be registration's active worker.
     // 10. If the result of running the Should Skip Event algorithm with activeWorker and "activate" is false, then:
-    if (!should_skip_event("activate"sv, active_worker.set_of_event_types_to_handle) && active_worker.process) {
-        // 1. If the result of running the Run Service Worker algorithm with activeWorker is not failure, then:
+    //     1. If the result of running the Run Service Worker algorithm with activeWorker is not failure, then:
+    if (!should_skip_event("activate"sv, active_worker.set_of_event_types_to_handle) && run_service_worker(active_worker)) {
+        // NB: A worker that was not running gets the event once it runs.
+        if (active_worker.awaited_step == AwaitedStep::Restart) {
+            active_worker.activate_event_waits_for_run = true;
+            return;
+        }
+
         // 1. Queue a task task on activeWorker's event loop using the DOM manipulation task source to run the following
         //    steps:
         // 2. Wait for task to have executed or been discarded.
@@ -1069,6 +1141,7 @@ void ServiceWorkerRegistry::finish_activate(ServiceWorkerRecord& worker)
 
     // 11. Run the Update Worker State algorithm passing registration's active worker and "activated" as the arguments.
     update_worker_state(worker, ServiceWorkerState::Activated);
+    stop_workers_of_partitions_without_clients();
 }
 
 void ServiceWorkerRegistry::dispatch_lifecycle_event(ServiceWorkerRecord& worker, ServiceWorkerLifecycleEvent event)
@@ -1133,12 +1206,17 @@ void ServiceWorkerRegistry::service_worker_did_change_pending_events(Web::HTML::
     worker->has_pending_events = has_pending_events;
     if (has_pending_events)
         return;
+    stop_workers_of_partitions_without_clients();
+    pending_events_of_service_worker_ended(worker->registration_id);
+}
 
-    // https://w3c.github.io/ServiceWorker/#extendableevent-add-lifetime-promise
+// https://w3c.github.io/ServiceWorker/#extendableevent-add-lifetime-promise
+void ServiceWorkerRegistry::pending_events_of_service_worker_ended(ServiceWorkerRegistrationId registration_id)
+{
     // 5.2. If event's pending promises count is 0, then:
     // 1. Let registration be the current global object's associated service worker's containing service worker
     //    registration.
-    auto* registration = registration_by_id(worker->registration_id);
+    auto* registration = registration_by_id(registration_id);
     if (!registration)
         return;
 
@@ -1198,18 +1276,26 @@ void ServiceWorkerRegistry::dispatch_message_event(Partition const& sender_parti
 
     // 5. If the result of running the Should Skip Event algorithm with "message" and serviceWorker is true, then
     //    return.
+    // NB: The set of event types to handle is empty until the service worker's script was evaluated for the first
+    //     time. A message that the script posts to its own service worker waits for that.
+    if (service_worker.awaited_step == AwaitedStep::Start) {
+        service_worker.messages_waiting_for_run.append({ move(source), origin, move(message) });
+        return;
+    }
     if (should_skip_event("message"sv, service_worker.set_of_event_types_to_handle))
         return;
 
     // 6. Run these substeps in parallel:
     //    1. If the result of running the Run Service Worker algorithm with serviceWorker is failure, then return.
-    // FIXME: Run a worker that is not running from its stored scripts.
-    if (!service_worker.process || !service_worker.process->is_open())
+    if (!run_service_worker(service_worker))
         return;
+    if (service_worker.awaited_step == AwaitedStep::Restart) {
+        service_worker.messages_waiting_for_run.append({ move(source), origin, move(message) });
+        return;
+    }
 
     //    2. Queue a task on the DOM manipulation task source to run the following steps:
     // NB: The worker's process queues the task, and ends the event at its deadline.
-    // FIXME: Terminate a worker whose process does not end an extended message event soon after the deadline.
     service_worker.process->async_dispatch_service_worker_message_event(move(source), origin, move(message), lifecycle_event_deadline().to_milliseconds());
 }
 
@@ -1267,6 +1353,144 @@ void ServiceWorkerRegistry::service_worker_did_post_message_to_client(Web::HTML:
     });
 }
 
+void ServiceWorkerRegistry::start_heartbeat(ServiceWorkerRecord& worker)
+{
+    auto worker_id = worker.id;
+    worker.heartbeat_timer = Core::Timer::create_repeating(heartbeat_interval(), [weak_this = make_weak_ptr(), worker_id] {
+        auto* registry = weak_this.ptr();
+        if (!registry)
+            return;
+        if (auto worker = registry->m_service_workers.get(worker_id); worker.has_value())
+            registry->send_heartbeat(**worker);
+    });
+    worker.heartbeat_timer->start();
+}
+
+void ServiceWorkerRegistry::send_heartbeat(ServiceWorkerRecord& worker)
+{
+    // A worker that has yet to report that it runs has the deadline of its start.
+    if (!worker.process || first_is_one_of(worker.awaited_step, AwaitedStep::Start, AwaitedStep::Restart))
+        return;
+
+    // The event loop of a worker that did not respond to the last heartbeat is stuck.
+    if (worker.unanswered_heartbeat.has_value()) {
+        dbgln("Service worker {} did not respond to a heartbeat, stopping it", worker.script_url);
+        terminate_service_worker(worker);
+        return;
+    }
+    worker.unanswered_heartbeat = ++m_next_heartbeat_id;
+    worker.process->async_service_worker_heartbeat(*worker.unanswered_heartbeat);
+}
+
+void ServiceWorkerRegistry::service_worker_did_respond_to_heartbeat(Web::HTML::WorkerAgentId agent_id, u64 heartbeat_id)
+{
+    auto* worker = service_worker_of_agent(agent_id);
+    if (worker && worker->unanswered_heartbeat == heartbeat_id)
+        worker->unanswered_heartbeat = {};
+}
+
+void ServiceWorkerRegistry::terminate_service_worker_for_testing(ServiceWorkerId service_worker_id, bool kill_process)
+{
+    auto worker = m_service_workers.get(service_worker_id);
+    if (!worker.has_value() || !(*worker)->process)
+        return;
+    if (!kill_process) {
+        terminate_service_worker(**worker);
+        return;
+    }
+    // The worker stops as it does when its process crashes, once its connection closes.
+    auto& process = *(*worker)->process;
+    if (!WorkerAgentManager::the().runs_alone_in_its_host(process)) {
+        dbgln("Not killing the process of a service worker that shares it");
+        return;
+    }
+    if (auto result = Application::process_manager().terminate_child(process.host()->child_id(), Core::Process::TerminationMode::Forceful); result.is_error())
+        dbgln("Unable to kill a service worker process: {}", result.error());
+}
+
+bool ServiceWorkerRegistry::has_client_in_partition(Partition const& partition) const
+{
+    bool has_client = false;
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (&client.session() != &m_session)
+            return IterationDecision::Continue;
+        client.for_each_page([&](WebContentPage& page) {
+            page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings, bool has_cross_site_ancestor) {
+                has_client = partition_of(settings, has_cross_site_ancestor) == partition;
+                return has_client ? IterationDecision::Break : IterationDecision::Continue;
+            });
+            return has_client ? IterationDecision::Break : IterationDecision::Continue;
+        });
+        return has_client ? IterationDecision::Break : IterationDecision::Continue;
+    });
+    if (has_client)
+        return true;
+    WorkerAgentManager::the().for_each_agent_environment([&](WebWorkerClient&, CanonicalWorkerEnvironmentSettingsObject const& settings, BrowsingSession const* session, Web::HTML::AgentType agent_type) {
+        if (agent_type != Web::HTML::AgentType::ServiceWorker && session == &m_session && partition_of(settings, settings.has_cross_site_ancestor()) == partition)
+            has_client = true;
+    });
+    return has_client;
+}
+
+// A running worker keeps running while a client in its partition exists, and stops a while after the last one goes
+// away. A worker that has pending events keeps running until they end.
+void ServiceWorkerRegistry::stop_workers_of_partitions_without_clients()
+{
+    Vector<Partition> partitions_with_running_workers;
+    for (auto const& [id, worker] : m_service_workers) {
+        if (worker->process && !partitions_with_running_workers.contains_slow(worker->partition))
+            partitions_with_running_workers.append(worker->partition);
+    }
+
+    for (auto const& partition : partitions_with_running_workers) {
+        auto termination = m_partition_terminations.find_if([&](auto const& termination) { return termination.partition == partition; });
+        if (has_client_in_partition(partition)) {
+            if (termination != m_partition_terminations.end())
+                m_partition_terminations.remove(termination.index());
+            continue;
+        }
+        if (termination != m_partition_terminations.end())
+            continue;
+        auto timer = Core::Timer::create_single_shot(termination_delay(), [weak_this = make_weak_ptr(), partition] {
+            if (auto* registry = weak_this.ptr())
+                registry->stop_idle_workers_of_partition(partition);
+        });
+        timer->start();
+        m_partition_terminations.append({ partition, move(timer) });
+    }
+}
+
+void ServiceWorkerRegistry::stop_idle_workers_of_partition(Partition const& partition)
+{
+    m_partition_terminations.remove_all_matching([&](auto& termination) {
+        if (termination.partition != partition)
+            return false;
+        Core::deferred_invoke([timer = termination.timer] { });
+        return true;
+    });
+    if (has_client_in_partition(partition))
+        return;
+
+    Vector<ServiceWorkerId> idle_workers;
+    bool has_busy_worker = false;
+    for (auto const& [id, worker] : m_service_workers) {
+        if (worker->partition != partition || !worker->process)
+            continue;
+        if (worker->awaited_step == AwaitedStep::None && !worker->has_pending_events)
+            idle_workers.append(id);
+        else
+            has_busy_worker = true;
+    }
+    for (auto id : idle_workers) {
+        if (auto worker = m_service_workers.get(id); worker.has_value())
+            terminate_service_worker(**worker);
+    }
+
+    // A worker that was busy stops once it is idle, which the next timer checks.
+    if (has_busy_worker)
+        stop_workers_of_partitions_without_clients();
+}
+
 // https://w3c.github.io/ServiceWorker/#terminate-service-worker
 void ServiceWorkerRegistry::terminate_service_worker(ServiceWorkerRecord& worker)
 {
@@ -1287,10 +1511,19 @@ void ServiceWorkerRegistry::service_worker_stopped(ServiceWorkerRecord& worker)
 {
     worker.agent_id = {};
     worker.process = nullptr;
-    if (worker.deadline_timer) {
-        worker.deadline_timer->stop();
-        // NB: The deadline timer may be what stops the worker, so it outlives its own handler.
-        Core::deferred_invoke([timer = move(worker.deadline_timer)] { });
+    worker.unanswered_heartbeat = {};
+    worker.messages_waiting_for_run.clear();
+
+    // https://w3c.github.io/ServiceWorker/#terminate-service-worker
+    // 1.3. Remove all the items from serviceWorker's set of extended events.
+    auto had_pending_events = exchange(worker.has_pending_events, false);
+    auto registration_id = worker.registration_id;
+
+    for (auto* timer : { &worker.deadline_timer, &worker.heartbeat_timer }) {
+        if (!*timer)
+            continue;
+        (*timer)->stop();
+        Core::deferred_invoke([timer = move(*timer)] { });
     }
 
     switch (worker.awaited_step) {
@@ -1299,6 +1532,13 @@ void ServiceWorkerRegistry::service_worker_stopped(ServiceWorkerRecord& worker)
     case AwaitedStep::Start:
         fail_update(worker, ServiceWorkerJobError::TypeError);
         break;
+    case AwaitedStep::Restart:
+        worker.awaited_step = AwaitedStep::None;
+
+        // NB: A worker that fails to run for its activate event is activated all the same.
+        if (exchange(worker.activate_event_waits_for_run, false))
+            finish_activate(worker);
+        break;
     case AwaitedStep::InstallEvent:
         finish_install(worker, true);
         break;
@@ -1306,6 +1546,10 @@ void ServiceWorkerRegistry::service_worker_stopped(ServiceWorkerRecord& worker)
         finish_activate(worker);
         break;
     }
+
+    // NB: The steps above can remove the worker.
+    if (had_pending_events)
+        pending_events_of_service_worker_ended(registration_id);
 }
 
 void ServiceWorkerRegistry::forget_service_worker_if_unused(ServiceWorkerId worker_id)

@@ -1,0 +1,2 @@
+The worker ran again in a new global: true
+State in the page: activated

@@ -100,6 +100,8 @@ public:
     // A process goes on without pages for as long as it runs a shared worker, as the worker's owners can be anywhere.
     bool hosts_shared_worker(WebContentClient const&) const;
     bool hosts_service_worker(WebContentClient const&) const;
+    // Whether the worker's process runs nothing but the worker, so that it can stand in for the worker.
+    bool runs_alone_in_its_host(WebWorkerClient const&) const;
 
     size_t client_count() const { return m_agents.size(); }
 

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `self.addEventListener("message", event => {
+                if (event.data === "hold")
+                    event.waitUntil(new Promise(() => { }));
+                event.source.postMessage(event.data);
+            });`,
+        });
+
+        const stopWith = async (description, stop) => {
+            const registration = await navigator.serviceWorker.register(script);
+            const worker = registration.installing;
+            await waitForCondition(() => worker.state === "activated");
+            const send = message => new Promise(resolve => {
+                navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+                worker.postMessage(message);
+            });
+
+            await send("hold");
+            await registration.unregister();
+            await send("ping");
+            println(`Worker before ${description}: ${worker.state}`);
+
+            stop(worker);
+            await waitForCondition(() => worker.state === "redundant");
+            println(`Worker after ${description}: ${worker.state}`);
+        };
+
+        await stopWith("it is terminated", worker => internals.terminateServiceWorker(worker));
+        await stopWith("its process is killed", worker => internals.killServiceWorkerProcess(worker));
+
+        const installingScript = await server.createEcho("GET", "/installing/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `self.addEventListener("install", event => event.waitUntil(new Promise(() => {})));`,
+        });
+        const installing = await navigator.serviceWorker.register(installingScript);
+        const installingWorker = installing.installing;
+        const redundant = new Promise(resolve => installingWorker.addEventListener("statechange", () => installingWorker.state === "redundant" && resolve()));
+        internals.killServiceWorkerProcess(installingWorker);
+        await redundant;
+        println(`Worker whose process is killed during install: ${installingWorker.state}`);
+        println(`Its registration afterwards: ${await navigator.serviceWorker.getRegistration(installing.scope)}`);
+    });
+</script>

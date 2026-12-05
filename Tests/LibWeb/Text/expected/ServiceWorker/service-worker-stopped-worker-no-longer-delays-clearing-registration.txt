@@ -1,0 +1,6 @@
+Worker before it is terminated: activated
+Worker after it is terminated: redundant
+Worker before its process is killed: activated
+Worker after its process is killed: redundant
+Worker whose process is killed during install: redundant
+Its registration afterwards: undefined

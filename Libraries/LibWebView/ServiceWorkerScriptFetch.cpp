@@ -30,8 +30,8 @@ NonnullRefPtr<ServiceWorkerScriptFetch> ServiceWorkerScriptFetch::start(Browsing
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-script
     // 1. Let request be a new request whose URL is url, client is fetchClient, destination is destination, initiator
-    //    type is "other", mode is "same-origin", credentials mode is "same-origin", parser metadata is "not
-    //    parser-inserted", and whose use-URL-credentials flag is set.
+    //    type is "other", mode is "same-origin", credentials mode is "same-origin", parser metadata is
+    //    "not-parser-inserted", and whose use-URL-credentials flag is set.
     auto fetch_client = Web::HTML::RemoteEnvironmentSettings::create(client.settings);
     auto request = Request::create();
     request->set_url(job.script_url);
