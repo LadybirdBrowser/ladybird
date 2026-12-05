@@ -27,7 +27,6 @@
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/HTMLMediaElement.h>
-#include <LibWeb/Bindings/RustSerialization.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
 #include <LibWeb/Compositor/CompositorHost.h>
@@ -3187,7 +3186,7 @@ u8 web_html_media_element_can_play_type(HTMLMediaElement*, FlatPtr type);
 double web_html_media_element_timeline_offset(HTMLMediaElement*);
 void web_html_media_element_play(HTMLMediaElement*, WebIDL::Promise*);
 MediaProviderKind web_html_media_element_src_object(HTMLMediaElement*, void** provider);
-JSCompletion web_html_media_element_set_src_object(HTMLMediaElement*, MediaProviderKind, void* provider);
+bool web_html_media_element_set_src_object(DOM::RustFFI::HookException*, HTMLMediaElement*, MediaProviderKind, void* provider);
 void* web_html_media_element_text_tracks(HTMLMediaElement*);
 }
 
@@ -3239,7 +3238,7 @@ MediaProviderKind web_html_media_element_src_object(HTMLMediaElement* element, v
         });
 }
 
-JSCompletion web_html_media_element_set_src_object(HTMLMediaElement* element, MediaProviderKind kind, void* provider)
+bool web_html_media_element_set_src_object(DOM::RustFFI::HookException* exception, HTMLMediaElement* element, MediaProviderKind kind, void* provider)
 {
     auto* cell = static_cast<Bindings::RustInterfaceCell*>(provider);
     MediaProvider media_provider;
@@ -3256,11 +3255,8 @@ JSCompletion web_html_media_element_set_src_object(HTMLMediaElement* element, Me
         media_provider = GC::Ref { static_cast<FileAPI::Blob&>(*cell) };
         break;
     }
-    auto& vm = JS::VM::the();
     auto result = element->set_src_object(move(media_provider));
-    if (result.is_exception())
-        return Bindings::completion_to_abi(*vm.current_realm(), result.release_error());
-    return Bindings::completion_to_abi(*vm.current_realm(), JS::js_undefined());
+    return DOM::completed_normally(*exception, result);
 }
 
 void* web_html_media_element_text_tracks(HTMLMediaElement* element)

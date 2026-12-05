@@ -9,9 +9,10 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::RawNativeFunctionResult;
+use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::conversions::CppInterface;
+use crate::bindings::dom_node::hook_exception;
 use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 
@@ -53,10 +54,11 @@ enum FontFacePromise {
 unsafe extern "C" {
     fn web_css_font_face_descriptor(font_face_wrapper: *mut c_void, descriptor: FontFaceDescriptor) -> usize;
     fn web_css_font_face_set_descriptor(
+        exception: *mut HookException,
         font_face_wrapper: *mut c_void,
         descriptor: FontFaceDescriptor,
         value: usize,
-    ) -> RawNativeFunctionResult;
+    ) -> bool;
     fn web_css_font_face_status(font_face_wrapper: *mut c_void) -> u8;
     fn web_css_font_face_promise(font_face_wrapper: *mut c_void, promise: FontFacePromise) -> *mut c_void;
 }
@@ -70,10 +72,20 @@ fn descriptor(this: &CppInterface, descriptor: FontFaceDescriptor) -> WebIdlResu
     Ok(unsafe { Utf16String::from_raw_owned(web_css_font_face_descriptor(wrapper_of(this), descriptor)) })
 }
 
-fn set_descriptor(this: &CppInterface, descriptor: FontFaceDescriptor, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The wrapper is a live FontFace wrapper, and the string is lent for the call.
-    unsafe { web_css_font_face_set_descriptor(wrapper_of(this), descriptor, value.raw_identity()) }
-        .into_completion()?;
+fn set_descriptor(
+    this: &CppInterface,
+    cx: &CallContext,
+    descriptor: FontFaceDescriptor,
+    value: Utf16String,
+) -> WebIdlResult<()> {
+    let mut exception = HookException::new();
+    // SAFETY: The slot holds no exception, the wrapper is a live FontFace wrapper, and the string is lent for the call.
+    let completed = unsafe {
+        web_css_font_face_set_descriptor(&raw mut exception, wrapper_of(this), descriptor, value.raw_identity())
+    };
+    if !completed {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
     Ok(())
 }
 
@@ -88,8 +100,8 @@ pub(crate) fn family(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<U
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-family
-pub(crate) fn set_family(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_descriptor(this, FontFaceDescriptor::Family, value)
+pub(crate) fn set_family(this: &CppInterface, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_descriptor(this, cx, FontFaceDescriptor::Family, value)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-style
@@ -98,8 +110,8 @@ pub(crate) fn style(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<Ut
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-style
-pub(crate) fn set_style(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_descriptor(this, FontFaceDescriptor::Style, value)
+pub(crate) fn set_style(this: &CppInterface, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_descriptor(this, cx, FontFaceDescriptor::Style, value)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-weight
@@ -108,8 +120,8 @@ pub(crate) fn weight(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<U
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-weight
-pub(crate) fn set_weight(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_descriptor(this, FontFaceDescriptor::Weight, value)
+pub(crate) fn set_weight(this: &CppInterface, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_descriptor(this, cx, FontFaceDescriptor::Weight, value)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-stretch
@@ -118,8 +130,8 @@ pub(crate) fn stretch(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-stretch
-pub(crate) fn set_stretch(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_descriptor(this, FontFaceDescriptor::Stretch, value)
+pub(crate) fn set_stretch(this: &CppInterface, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_descriptor(this, cx, FontFaceDescriptor::Stretch, value)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-unicoderange
@@ -128,8 +140,8 @@ pub(crate) fn unicode_range(this: &CppInterface, _: &mut CallContext) -> WebIdlR
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-unicoderange
-pub(crate) fn set_unicode_range(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_descriptor(this, FontFaceDescriptor::UnicodeRange, value)
+pub(crate) fn set_unicode_range(this: &CppInterface, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_descriptor(this, cx, FontFaceDescriptor::UnicodeRange, value)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-featuresettings
@@ -138,8 +150,8 @@ pub(crate) fn feature_settings(this: &CppInterface, _: &mut CallContext) -> WebI
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-featuresettings
-pub(crate) fn set_feature_settings(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_descriptor(this, FontFaceDescriptor::FeatureSettings, value)
+pub(crate) fn set_feature_settings(this: &CppInterface, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_descriptor(this, cx, FontFaceDescriptor::FeatureSettings, value)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-variationsettings
@@ -148,8 +160,12 @@ pub(crate) fn variation_settings(this: &CppInterface, _: &mut CallContext) -> We
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-variationsettings
-pub(crate) fn set_variation_settings(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_descriptor(this, FontFaceDescriptor::VariationSettings, value)
+pub(crate) fn set_variation_settings(
+    this: &CppInterface,
+    cx: &mut CallContext,
+    value: Utf16String,
+) -> WebIdlResult<()> {
+    set_descriptor(this, cx, FontFaceDescriptor::VariationSettings, value)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-display
@@ -158,8 +174,8 @@ pub(crate) fn display(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-display
-pub(crate) fn set_display(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_descriptor(this, FontFaceDescriptor::Display, value)
+pub(crate) fn set_display(this: &CppInterface, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_descriptor(this, cx, FontFaceDescriptor::Display, value)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-ascentoverride
@@ -168,8 +184,8 @@ pub(crate) fn ascent_override(this: &CppInterface, _: &mut CallContext) -> WebId
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-ascentoverride
-pub(crate) fn set_ascent_override(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_descriptor(this, FontFaceDescriptor::AscentOverride, value)
+pub(crate) fn set_ascent_override(this: &CppInterface, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_descriptor(this, cx, FontFaceDescriptor::AscentOverride, value)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-descentoverride
@@ -178,8 +194,8 @@ pub(crate) fn descent_override(this: &CppInterface, _: &mut CallContext) -> WebI
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-descentoverride
-pub(crate) fn set_descent_override(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_descriptor(this, FontFaceDescriptor::DescentOverride, value)
+pub(crate) fn set_descent_override(this: &CppInterface, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_descriptor(this, cx, FontFaceDescriptor::DescentOverride, value)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-linegapoverride
@@ -188,8 +204,8 @@ pub(crate) fn line_gap_override(this: &CppInterface, _: &mut CallContext) -> Web
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-linegapoverride
-pub(crate) fn set_line_gap_override(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_descriptor(this, FontFaceDescriptor::LineGapOverride, value)
+pub(crate) fn set_line_gap_override(this: &CppInterface, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_descriptor(this, cx, FontFaceDescriptor::LineGapOverride, value)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-sizeadjust
@@ -198,8 +214,8 @@ pub(crate) fn size_adjust(this: &CppInterface, _: &mut CallContext) -> WebIdlRes
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-sizeadjust
-pub(crate) fn set_size_adjust(this: &CppInterface, _: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
-    set_descriptor(this, FontFaceDescriptor::SizeAdjust, value)
+pub(crate) fn set_size_adjust(this: &CppInterface, cx: &mut CallContext, value: Utf16String) -> WebIdlResult<()> {
+    set_descriptor(this, cx, FontFaceDescriptor::SizeAdjust, value)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-status

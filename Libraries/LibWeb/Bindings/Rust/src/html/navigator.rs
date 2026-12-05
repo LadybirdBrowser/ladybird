@@ -16,11 +16,12 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, RawNativeFunctionResult, Realm, Trace, Value};
+use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Value};
 use liburl_rust::origin::Origin;
+use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::conversions::{CppInterface, UsvString};
-use crate::bindings::dom_node::{dom_exception, wrapped_cpp_object};
+use crate::bindings::dom_node::{dom_exception, hook_exception, wrapped_cpp_object};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Interface, Ref, cell_from_abi, with_temporary_execution_context_and_callbacks, wrap};
@@ -87,11 +88,12 @@ unsafe extern "C" {
     fn web_html_navigator_boolean(navigator_wrapper: *mut c_void, which: NavigatorBoolean) -> bool;
     fn web_html_navigator_set_battery_promise(navigator_wrapper: *mut c_void, promise: *mut c_void);
     fn web_html_navigator_send_beacon(
+        exception: *mut HookException,
         navigator_wrapper: *mut c_void,
         url: usize,
         data: *const BodyInitAbi<'_>,
         result: *mut bool,
-    ) -> RawNativeFunctionResult;
+    ) -> bool;
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#navigator
@@ -482,21 +484,26 @@ pub(crate) fn get_gamepads<'vm>(
 /// https://w3c.github.io/beacon/#sendbeacon-method
 pub(crate) fn send_beacon(
     this: &CppInterface,
-    _: &mut CallContext,
+    cx: &mut CallContext,
     url: UsvString,
     data: Option<BodyInit>,
 ) -> WebIdlResult<bool> {
     let data = data.as_ref().map(body_init_to_abi);
+    let mut exception = HookException::new();
     let mut result = false;
-    // SAFETY: The wrapper is a live Navigator wrapper, and the URL and the data are lent for the call.
-    let completion = unsafe {
+    // SAFETY: The slot holds no exception, the wrapper is a live Navigator wrapper, and the URL and the data are lent
+    //         for the call.
+    let completed = unsafe {
         web_html_navigator_send_beacon(
+            &raw mut exception,
             this.wrapper().as_ptr().cast(),
             url.as_utf16_string().raw_identity(),
             data.as_ref().map_or(core::ptr::null(), |data| data),
             &raw mut result,
         )
     };
-    completion.into_completion()?;
+    if !completed {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
     Ok(result)
 }

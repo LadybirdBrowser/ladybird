@@ -24,7 +24,6 @@
 #include <LibJS/Runtime/RegExpObject.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/Bindings/RustSerialization.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
@@ -2732,7 +2731,7 @@ FlatPtr web_html_input_element_type(HTMLInputElement*);
 void web_html_input_element_set_type(HTMLInputElement*, FlatPtr value);
 Bindings::RustInterfaceCell* web_html_input_element_files(HTMLInputElement*);
 void web_html_input_element_set_files(HTMLInputElement*, Bindings::RustInterfaceCell* files);
-JSCompletion web_html_input_element_show_picker(HTMLInputElement*);
+bool web_html_input_element_show_picker(DOM::RustFFI::HookException*, HTMLInputElement*);
 }
 
 bool web_html_input_element_boolean(HTMLInputElement* element, InputElementBoolean which)
@@ -2804,13 +2803,10 @@ void web_html_input_element_set_files(HTMLInputElement* element, Bindings::RustI
     element->set_files(static_cast<FileAPI::FileList*>(files));
 }
 
-JSCompletion web_html_input_element_show_picker(HTMLInputElement* element)
+bool web_html_input_element_show_picker(DOM::RustFFI::HookException* exception, HTMLInputElement* element)
 {
-    auto& vm = JS::VM::the();
     auto result = element->show_picker();
-    if (result.is_exception())
-        return Bindings::completion_to_abi(*vm.current_realm(), result.release_error());
-    return Bindings::completion_to_abi(*vm.current_realm(), JS::js_undefined());
+    return DOM::completed_normally(*exception, result);
 }
 
 }

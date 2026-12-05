@@ -21,7 +21,6 @@
 #include <LibJS/Runtime/Realm.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/FontFace.h>
-#include <LibWeb/Bindings/RustSerialization.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSFontFaceRule.h>
@@ -1025,7 +1024,7 @@ enum class FontFacePromise : u8 {
 
 extern "C" {
 FlatPtr web_css_font_face_descriptor(JSObject* font_face_wrapper, FontFaceDescriptor);
-JSCompletion web_css_font_face_set_descriptor(JSObject* font_face_wrapper, FontFaceDescriptor, FlatPtr value);
+bool web_css_font_face_set_descriptor(DOM::RustFFI::HookException*, JSObject* font_face_wrapper, FontFaceDescriptor, FlatPtr value);
 u8 web_css_font_face_status(JSObject* font_face_wrapper);
 WebIDL::Promise* web_css_font_face_promise(JSObject* font_face_wrapper, FontFacePromise);
 }
@@ -1071,14 +1070,11 @@ FlatPtr web_css_font_face_descriptor(JSObject* font_face_wrapper, FontFaceDescri
     return Utf16String { state_of(font_face_wrapper).descriptor_text(descriptor_id(descriptor)) }.into_raw();
 }
 
-JSCompletion web_css_font_face_set_descriptor(JSObject* font_face_wrapper, FontFaceDescriptor descriptor, FlatPtr value)
+bool web_css_font_face_set_descriptor(DOM::RustFFI::HookException* exception, JSObject* font_face_wrapper, FontFaceDescriptor descriptor, FlatPtr value)
 {
     auto string = Utf16String::from_raw(value);
-    auto& vm = JS::VM::the();
     auto result = state_of(font_face_wrapper).set_descriptor(descriptor_id(descriptor), string);
-    if (result.is_exception())
-        return Bindings::completion_to_abi(*vm.current_realm(), result.release_error());
-    return Bindings::completion_to_abi(*vm.current_realm(), JS::js_undefined());
+    return DOM::completed_normally(*exception, result);
 }
 
 u8 web_css_font_face_status(JSObject* font_face_wrapper)

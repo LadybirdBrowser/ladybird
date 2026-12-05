@@ -9,11 +9,13 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Date, Gc, Object, RawNativeFunctionResult};
-use libweb_rust::dom::bindings::{self as dom_bindings, MediaException, MediaFlag, MediaNumber, MediaSteps};
+use libjs_rust::api::{Date, Gc, Object};
+use libweb_rust::dom::bindings::{
+    self as dom_bindings, HookException, MediaException, MediaFlag, MediaNumber, MediaSteps,
+};
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::dom_node::DomNode;
+use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
@@ -55,10 +57,11 @@ unsafe extern "C" {
     fn web_html_media_element_play(element: *mut c_void, promise: *mut c_void);
     fn web_html_media_element_src_object(element: *mut c_void, provider: *mut *mut c_void) -> MediaProviderKind;
     fn web_html_media_element_set_src_object(
+        exception: *mut HookException,
         element: *mut c_void,
         kind: MediaProviderKind,
         provider: *mut c_void,
-    ) -> RawNativeFunctionResult;
+    ) -> bool;
     fn web_html_media_element_text_tracks(element: *mut c_void) -> *mut c_void;
 }
 
@@ -107,15 +110,19 @@ pub(crate) fn src_object(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Op
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
-pub(crate) fn set_src_object(this: &DomNode, _: &mut CallContext, value: Option<MediaProvider>) -> WebIdlResult<()> {
+pub(crate) fn set_src_object(this: &DomNode, cx: &mut CallContext, value: Option<MediaProvider>) -> WebIdlResult<()> {
     let (kind, provider) = match value {
         None => (MediaProviderKind::None, core::ptr::null_mut()),
         Some(MediaProvider::MediaStream(stream)) => (MediaProviderKind::MediaStream, cell_into_abi(stream)),
         Some(MediaProvider::MediaSource(source)) => (MediaProviderKind::MediaSource, source.cell_into_abi()),
         Some(MediaProvider::Blob(blob)) => (MediaProviderKind::Blob, blob.cell_into_abi()),
     };
-    // SAFETY: The node is a live media element, and the provider is null or the live cell of an object of its kind.
-    unsafe { web_html_media_element_set_src_object(this.as_ptr(), kind, provider) }.into_completion()?;
+    let mut exception = HookException::new();
+    // SAFETY: The slot holds no exception, the node is a live media element, and the provider is null or the live cell
+    //         of an object of its kind.
+    if !unsafe { web_html_media_element_set_src_object(&raw mut exception, this.as_ptr(), kind, provider) } {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
     Ok(())
 }
 
