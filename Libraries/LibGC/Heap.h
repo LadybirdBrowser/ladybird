@@ -16,6 +16,7 @@
 #include <AK/RefPtr.h>
 #include <AK/StackInfo.h>
 #include <AK/String.h>
+#include <AK/ThreadID.h>
 #include <AK/Types.h>
 #include <AK/Vector.h>
 #include <LibCore/Forward.h>
@@ -32,7 +33,6 @@
 #include <LibGC/RootVector.h>
 #include <LibGC/WeakBlock.h>
 #include <LibGC/WeakContainer.h>
-#include <pthread.h>
 
 namespace GC {
 
@@ -156,7 +156,7 @@ public:
     // A heap belongs to the thread that created it: the collector only scans that thread's stack, and nothing in the heap
     // is synchronized. That thread has to destroy it as well. Collections and destruction verify this, allocation and
     // rooting are debug assertions.
-    bool is_on_owner_thread() const { return pthread_equal(m_owner_thread, pthread_self()); }
+    bool is_on_owner_thread() const { return m_owner_thread == AK::ThreadID::current(); }
 
     // Whether no allocator has a run of a block's cells out, see is_allocated().
     bool has_given_back_local_free_lists() const;
@@ -427,7 +427,7 @@ private:
     };
     OwnPtr<Stats> m_stats;
 
-    pthread_t m_owner_thread { pthread_self() };
+    AK::ThreadID m_owner_thread { AK::ThreadID::current() };
 
     size_t m_gc_bytes_threshold { 0 };
     size_t m_allocated_bytes_since_last_gc { 0 };

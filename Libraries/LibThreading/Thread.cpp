@@ -35,7 +35,7 @@ ErrorOr<void> Thread::set_priority(int priority)
 
 ByteString Thread::thread_name() const { return m_thread_name; }
 
-pthread_t Thread::tid() const { return m_tid; }
+AK::ThreadID Thread::tid() const { return m_thread_id; }
 
 ThreadState Thread::state() const { return m_state; }
 
@@ -85,6 +85,7 @@ ErrorOr<void> Thread::try_start()
         &attr,
         [](void* arg) -> void* {
             auto self = adopt_ref(*static_cast<Thread*>(arg));
+            self->m_thread_id = AK::ThreadID::current();
 
             {
                 // pthread_setname_np expects a 16-byte or shorter null-terminated C string.
