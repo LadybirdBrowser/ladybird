@@ -18,15 +18,15 @@ namespace Web::WebIDL {
 
 // NB: The Rust bindings perform the promise operations, in Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
 extern "C" {
-Promise* web_webidl_create_promise(JS::VM&, JS::Realm&);
-Promise* web_webidl_create_resolved_promise(JS::VM&, JS::Realm&, JSValue value);
-Promise* web_webidl_create_rejected_promise(JS::VM&, JS::Realm&, JSValue reason);
-void web_webidl_resolve_promise(JS::VM&, Promise const&, JSValue value);
-void web_webidl_reject_promise(JS::VM&, Promise const&, JSValue reason);
-void web_webidl_mark_promise_as_handled(JS::VM&, Promise const&);
-Promise* web_webidl_get_promise_for_wait_for_all(JS::VM&, JS::Realm&, Promise* const* promises, size_t promise_count);
-void web_webidl_wait_for_all(JS::VM&, JS::Realm&, Promise* const* promises, size_t promise_count, GC::Function<void()>* success_steps, GC::Function<void()>* failure_steps);
-Promise* web_webidl_react_to_promise(JS::VM&, Promise const&, ReactionSteps* on_fulfilled, ReactionSteps* on_rejected);
+Promise* web_webidl_create_promise(JS::Realm&);
+Promise* web_webidl_create_resolved_promise(JS::Realm&, JSValue value);
+Promise* web_webidl_create_rejected_promise(JS::Realm&, JSValue reason);
+void web_webidl_resolve_promise(Promise const&, JSValue value);
+void web_webidl_reject_promise(Promise const&, JSValue reason);
+void web_webidl_mark_promise_as_handled(Promise const&);
+Promise* web_webidl_get_promise_for_wait_for_all(JS::Realm&, Promise* const* promises, size_t promise_count);
+void web_webidl_wait_for_all(JS::Realm&, Promise* const* promises, size_t promise_count, GC::Function<void()>* success_steps, GC::Function<void()>* failure_steps);
+Promise* web_webidl_react_to_promise(Promise const&, ReactionSteps* on_fulfilled, ReactionSteps* on_rejected);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
 bool web_webidl_run_reaction_steps(ReactionSteps&, JS::Realm&, JSValue value, JSValue* result);
@@ -38,7 +38,7 @@ void web_webidl_run_wait_for_all_steps(GC::Function<void()>& steps);
 // https://webidl.spec.whatwg.org/#a-new-promise
 GC::Ref<Promise> create_promise(JS::Realm& realm)
 {
-    return *web_webidl_create_promise(JS::VM::the(), realm);
+    return *web_webidl_create_promise(realm);
 }
 
 GC::Ref<Promise> create_promise_for(HTML::EnvironmentSettingsObject& settings_object)
@@ -64,7 +64,7 @@ GC::Ref<Promise> create_promise_for(HTML::Window const& window)
 // https://webidl.spec.whatwg.org/#a-promise-resolved-with
 GC::Ref<Promise> create_resolved_promise(JS::Realm& realm, JS::Value value)
 {
-    return *web_webidl_create_resolved_promise(JS::VM::the(), realm, JS::HostABI::value_to_abi(value));
+    return *web_webidl_create_resolved_promise(realm, JS::HostABI::value_to_abi(value));
 }
 
 GC::Ref<Promise> create_resolved_promise_for(JS::Object const& object, JS::Value value)
@@ -85,7 +85,7 @@ GC::Ref<Promise> create_resolved_promise_for(HTML::Window const& window, JS::Val
 // https://webidl.spec.whatwg.org/#a-promise-rejected-with
 GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, JS::Value reason)
 {
-    return *web_webidl_create_rejected_promise(JS::VM::the(), realm, JS::HostABI::value_to_abi(reason));
+    return *web_webidl_create_rejected_promise(realm, JS::HostABI::value_to_abi(reason));
 }
 
 GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, GC::Ref<DOMException> exception)
@@ -121,7 +121,7 @@ JS::Realm& promise_realm(Promise const& promise)
 // https://webidl.spec.whatwg.org/#resolve
 void resolve_promise(JS::Realm&, Promise const& promise, JS::Value value)
 {
-    web_webidl_resolve_promise(JS::VM::the(), promise, JS::HostABI::value_to_abi(value));
+    web_webidl_resolve_promise(promise, JS::HostABI::value_to_abi(value));
 }
 
 void resolve_promise(Promise const& promise, JS::Value value)
@@ -132,7 +132,7 @@ void resolve_promise(Promise const& promise, JS::Value value)
 // https://webidl.spec.whatwg.org/#reject
 void reject_promise(JS::Realm&, Promise const& promise, JS::Value reason)
 {
-    web_webidl_reject_promise(JS::VM::the(), promise, JS::HostABI::value_to_abi(reason));
+    web_webidl_reject_promise(promise, JS::HostABI::value_to_abi(reason));
 }
 
 void reject_promise(JS::Realm& realm, Promise const& promise, GC::Ref<DOMException> exception)
@@ -154,7 +154,7 @@ void reject_promise(Promise const& promise, GC::Ref<DOMException> exception)
 // https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled
 GC::Ref<Promise> react_to_promise(Promise const& promise, GC::Ptr<ReactionSteps> on_fulfilled_callback, GC::Ptr<ReactionSteps> on_rejected_callback)
 {
-    return *web_webidl_react_to_promise(JS::VM::the(), promise, on_fulfilled_callback.ptr(), on_rejected_callback.ptr());
+    return *web_webidl_react_to_promise(promise, on_fulfilled_callback.ptr(), on_rejected_callback.ptr());
 }
 
 // Performs the reaction steps given the value, for the Rust bindings, which writes the result or the value that the
@@ -194,14 +194,14 @@ GC::Ref<Promise> upon_rejection(Promise const& promise, GC::Ref<ReactionSteps> s
 // https://webidl.spec.whatwg.org/#mark-a-promise-as-handled
 void mark_promise_as_handled(Promise const& promise)
 {
-    web_webidl_mark_promise_as_handled(JS::VM::the(), promise);
+    web_webidl_mark_promise_as_handled(promise);
 }
 
 // https://webidl.spec.whatwg.org/#wait-for-all
 void wait_for_all(JS::Realm& realm, ReadonlySpan<GC::Ref<Promise>> promises, GC::Ref<GC::Function<void()>> success_steps, GC::Ref<GC::Function<void()>> failure_steps)
 {
     static_assert(sizeof(GC::Ref<Promise>) == sizeof(Promise*));
-    web_webidl_wait_for_all(JS::VM::the(), realm, reinterpret_cast<Promise* const*>(promises.data()), promises.size(), success_steps.ptr(), failure_steps.ptr());
+    web_webidl_wait_for_all(realm, reinterpret_cast<Promise* const*>(promises.data()), promises.size(), success_steps.ptr(), failure_steps.ptr());
 }
 
 void web_webidl_run_wait_for_all_steps(GC::Function<void()>& steps)
@@ -213,7 +213,7 @@ void web_webidl_run_wait_for_all_steps(GC::Function<void()>& steps)
 GC::Ref<Promise> get_promise_for_wait_for_all(JS::Realm& realm, ReadonlySpan<GC::Ref<Promise>> promises)
 {
     static_assert(sizeof(GC::Ref<Promise>) == sizeof(Promise*));
-    return *web_webidl_get_promise_for_wait_for_all(JS::VM::the(), realm, reinterpret_cast<Promise* const*>(promises.data()), promises.size());
+    return *web_webidl_get_promise_for_wait_for_all(realm, reinterpret_cast<Promise* const*>(promises.data()), promises.size());
 }
 
 GC::Ref<Promise> create_rejected_promise_from_exception(JS::Realm& realm, Exception exception)

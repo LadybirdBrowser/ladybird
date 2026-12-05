@@ -42,14 +42,16 @@ fn promise_into_abi(promise: WebIdlPromise) -> *mut c_void {
 
 /// create_promise(), for C++: https://webidl.spec.whatwg.org/#a-new-promise
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_create_promise(vm: &Vm, realm: NonNull<c_void>) -> *mut c_void {
+pub extern "C" fn web_webidl_create_promise(realm: NonNull<c_void>) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live realm.
     promise_into_abi(create_promise(vm, unsafe { realm_from_abi(realm) }))
 }
 
 /// create_resolved_promise(), for C++: https://webidl.spec.whatwg.org/#a-promise-resolved-with
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_create_resolved_promise(vm: &Vm, realm: NonNull<c_void>, value: u64) -> *mut c_void {
+pub extern "C" fn web_webidl_create_resolved_promise(realm: NonNull<c_void>, value: u64) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live realm and a live value.
     let (realm, value) = unsafe { (realm_from_abi(realm), Value::from_raw(value)) };
     promise_into_abi(create_resolved_promise(vm, realm, value))
@@ -57,7 +59,8 @@ pub extern "C" fn web_webidl_create_resolved_promise(vm: &Vm, realm: NonNull<c_v
 
 /// create_rejected_promise(), for C++: https://webidl.spec.whatwg.org/#a-promise-rejected-with
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_create_rejected_promise(vm: &Vm, realm: NonNull<c_void>, reason: u64) -> *mut c_void {
+pub extern "C" fn web_webidl_create_rejected_promise(realm: NonNull<c_void>, reason: u64) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live realm and a live reason.
     let (realm, reason) = unsafe { (realm_from_abi(realm), Value::from_raw(reason)) };
     promise_into_abi(create_rejected_promise(vm, realm, reason))
@@ -65,7 +68,8 @@ pub extern "C" fn web_webidl_create_rejected_promise(vm: &Vm, realm: NonNull<c_v
 
 /// resolve_promise(), for C++: https://webidl.spec.whatwg.org/#resolve
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_resolve_promise(vm: &Vm, promise: *mut c_void, value: u64) {
+pub extern "C" fn web_webidl_resolve_promise(promise: *mut c_void, value: u64) {
+    let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live promise and a live value.
     let (promise, value) = unsafe { (promise_from_abi(promise), Value::from_raw(value)) };
     resolve_promise(vm, promise, value);
@@ -73,7 +77,8 @@ pub extern "C" fn web_webidl_resolve_promise(vm: &Vm, promise: *mut c_void, valu
 
 /// reject_promise(), for C++: https://webidl.spec.whatwg.org/#reject
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_reject_promise(vm: &Vm, promise: *mut c_void, reason: u64) {
+pub extern "C" fn web_webidl_reject_promise(promise: *mut c_void, reason: u64) {
+    let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live promise and a live reason.
     let (promise, reason) = unsafe { (promise_from_abi(promise), Value::from_raw(reason)) };
     reject_promise(vm, promise, reason);
@@ -81,7 +86,8 @@ pub extern "C" fn web_webidl_reject_promise(vm: &Vm, promise: *mut c_void, reaso
 
 /// mark_promise_as_handled(), for C++: https://webidl.spec.whatwg.org/#mark-a-promise-as-handled
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_mark_promise_as_handled(vm: &Vm, promise: *mut c_void) {
+pub extern "C" fn web_webidl_mark_promise_as_handled(promise: *mut c_void) {
+    let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live promise.
     mark_promise_as_handled(vm, unsafe { promise_from_abi(promise) });
 }
@@ -89,11 +95,11 @@ pub extern "C" fn web_webidl_mark_promise_as_handled(vm: &Vm, promise: *mut c_vo
 /// get_promise_for_wait_for_all(), for C++: https://webidl.spec.whatwg.org/#waiting-for-all-promise
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webidl_get_promise_for_wait_for_all(
-    vm: &Vm,
     realm: NonNull<c_void>,
     promises: *const *mut c_void,
     promise_count: usize,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: C++ lends the live promises for the call.
     let promises = unsafe { ak::slice_from_raw_parts(promises, promise_count) };
     let marked_promises = MarkedVec::with_capacity(vm, promises.len());
@@ -110,13 +116,13 @@ pub extern "C" fn web_webidl_get_promise_for_wait_for_all(
 /// GC::Function<void()> cells.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webidl_wait_for_all(
-    vm: &Vm,
     realm: NonNull<c_void>,
     promises: *const *mut c_void,
     promise_count: usize,
     success_steps: *mut c_void,
     failure_steps: *mut c_void,
 ) {
+    let vm = Vm::of_this_thread();
     // SAFETY: C++ lends the live promises for the call.
     let promises = unsafe { ak::slice_from_raw_parts(promises, promise_count) };
     let marked_promises = MarkedVec::with_capacity(vm, promises.len());
@@ -188,11 +194,11 @@ fn run_on_rejected(cx: &CallContext, steps: Gc<EmbedderCell<CppReactionSteps>>, 
 /// rejected (either null if there are none): https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webidl_react_to_promise(
-    vm: &Vm,
     promise: *mut c_void,
     on_fulfilled: *mut c_void,
     on_rejected: *mut c_void,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live promise.
     let promise = unsafe { promise_from_abi(promise) };
     let steps = CPP_REACTION_STEPS_CLASS.allocate(vm, |_| CppReactionSteps {

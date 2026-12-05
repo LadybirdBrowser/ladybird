@@ -81,7 +81,7 @@ WebIDL::ExceptionOr<WebIDL::UnsignedLong> DedicatedWorkerGlobalScope::request_an
     auto handle = animation_frame_callback_driver().add(GC::create_function(heap(), GC::captures(*this, callback), [](auto& self, auto& callback, double now) {
         // Invoke callback with « now » and "report".
         JS::Value arguments[] { JS::Value(now) };
-        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(self.vm(), *callback, arguments, 1, self.realm());
+        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(*callback, arguments, 1, self.realm());
     }));
     schedule_rendering_update();
 

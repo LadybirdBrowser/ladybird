@@ -180,12 +180,13 @@ fn serialize_an_infra_value_to_a_json_string(vm: &Vm, realm: Gc<Realm>, nodes: &
 /// execution context of the realm is on the stack.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_infra_serialize_an_infra_value_to_json_bytes(
-    vm: &Vm,
     realm: Gc<Realm>,
     nodes: Span<'_, InfraJSONNode<'_>>,
     context: *mut c_void,
     copy: unsafe extern "C" fn(*mut c_void, Span<'_, u8>),
 ) {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     with_temporary_execution_context(realm, || {
         // 1. Let string be the result of serializing an Infra value to a JSON string, given value.
         let string = serialize_an_infra_value_to_a_json_string(vm, realm, nodes.as_slice());

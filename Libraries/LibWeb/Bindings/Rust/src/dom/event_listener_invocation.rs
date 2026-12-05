@@ -42,10 +42,10 @@ fn current_target_wrapper(cx: &CallContext, event: NonNull<c_void>) -> Option<Gc
 /// https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_invoke_event_listener(
-    vm: &Vm,
     callback: &LentCppCell<cpp_class::CallbackType>,
     event: &LentCppCell<cpp_class::Event>,
 ) -> bool {
+    let vm = Vm::of_this_thread();
     let callback = CallbackInterface::from_lent(callback);
     let event = NonNull::from(event).cast::<c_void>();
     let callback_realm = callback.associated_realm();

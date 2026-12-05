@@ -919,7 +919,7 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
                     auto& realm = relevant_realm(self);
                     return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { self.this_impl() });
                 }();
-                WebIDL::web_webidl_invoke_callback_and_report(callback->vm(), *callback, this_value, arguments.data(), arguments.size());
+                WebIDL::web_webidl_invoke_callback_and_report(*callback, this_value, arguments.data(), arguments.size());
             },
             // 6. Otherwise:
             [&](Utf16String const& source) {
