@@ -1294,6 +1294,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fuzz_wasm_parser"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "ladybird_allocator",
+ "libwasm_module",
+ "rustc-demangle",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2201,7 +2211,6 @@ name = "libwasm_engine"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
  "cc",
  "flapc",
  "getrandom 0.4.2",

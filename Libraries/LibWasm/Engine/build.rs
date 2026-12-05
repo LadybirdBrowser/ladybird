@@ -5,11 +5,11 @@
  */
 
 //! Compiles the interpreter, Libraries/LibWasm/Interpreter/interpreter.flap, against the layout constants of
-//! ../Module/src/abi.rs, and assembles it into the crate. Also generates the C++ header of the C ABI in src/capi.rs.
+//! ../Module/src/abi.rs, and assembles it into the crate.
 
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[path = "../Module/src/abi.rs"]
 mod abi;
@@ -30,20 +30,6 @@ fn main() {
     println!("cargo:rerun-if-changed={}", interpreter_source.display());
     println!("cargo::rustc-check-cfg=cfg(wasm_interpreter)");
     println!("cargo::rustc-check-cfg=cfg(wasm_suspendable_calls)");
-    println!("cargo:rerun-if-changed=cbindgen.toml");
-    println!("cargo:rerun-if-changed=src/capi.rs");
-    println!("cargo:rerun-if-changed=src/runtime/heap.rs");
-
-    // The bindings only cover the C ABI, so they are generated from that file alone.
-    ladybird_build_support::generate_ffi_header_strict(
-        cbindgen::Config::from_file(manifest_directory.join("cbindgen.toml")).expect("read cbindgen.toml"),
-        &[
-            manifest_directory.join("src/capi.rs"),
-            manifest_directory.join("src/runtime/heap.rs"),
-        ],
-        &output_directory,
-        Path::new("RustFFI.h"),
-    );
 
     let architecture = env::var("CARGO_CFG_TARGET_ARCH").expect("CARGO_CFG_TARGET_ARCH");
     let os = env::var("CARGO_CFG_TARGET_OS").expect("CARGO_CFG_TARGET_OS");

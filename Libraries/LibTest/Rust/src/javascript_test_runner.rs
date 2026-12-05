@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! LibTest's JavaScriptTestRunner.h: the globals the tests run with, and the run of one test file, which runs
-//! test-common.js and the file in a new realm and collects the results the harness recorded.
+//! The globals the tests run with, and the run of one test file.
 
 use core::cell::{Cell, RefCell};
 

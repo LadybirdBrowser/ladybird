@@ -42,8 +42,7 @@ use libtest_rust::javascript_test_host::{RunFileContext, RunFileHookResult};
 use libtest_rust::javascript_test_runner::{JSFileResult, call_after_moving_collection, parse_module, parse_script};
 use libtest_rust::test_runner::{Case, Suite, TestResult, get_time_in_ms, relative_path};
 
-/// The global functions the runtime tests call besides the harness, in the order they are registered in. Like the
-/// functions TESTJS_GLOBAL_FUNCTION defines, each has a length of 1.
+/// The global functions the runtime tests call besides the harness, in the order they are registered in.
 pub const EXPOSED_GLOBAL_FUNCTIONS: &[(&str, RawNativeFunctionPointer)] = &[
     ("canParseSource", raw_native!(can_parse_source)),
     ("haveSameShape", raw_native!(have_same_shape)),
@@ -463,7 +462,7 @@ enum Expectation {
     ExplicitPass,
 }
 
-/// TESTJS_RUN_FILE_FUNCTION: with --test262-parser-tests, a file only has to parse, or fail to parse, as the
+/// With --test262-parser-tests, a file only has to parse, or fail to parse, as the
 /// directory it is in says. Builds without the JIT skip the tests of the JIT in jit directories, which use the jit
 /// object.
 pub fn run_file(

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What a JavaScript test program gives the runner of its test files, as LibTest's JavaScriptTestHost.h is in C++.
+//! What a JavaScript test program gives the runner of its test files.
 
 use libjs_rust::interpreter::vm::Vm;
 use libjs_rust::layout::cell::Gc;
@@ -14,17 +14,17 @@ use libjs_rust::runtime::realm::Realm;
 use crate::javascript_test_runner::JSFileResult;
 
 pub struct JavaScriptTestHost {
-    /// TEST_ROOT: the tests to run without a test root argument, relative to LADYBIRD_SOURCE_DIR.
+    /// The tests to run without a test root argument, relative to LADYBIRD_SOURCE_DIR.
     pub test_root_fragment: &'static str,
-    /// TESTJS_GLOBAL_FUNCTION: the global functions the tests call besides the harness.
+    /// The global functions the tests call besides the harness, each with a length of 1.
     pub global_functions: &'static [(&'static str, RawNativeFunctionPointer)],
-    /// TESTJS_PROGRAM_FLAG.
+    /// An option of the program's own, which the run of each file sees.
     pub program_flag: Option<ProgramFlag>,
-    /// TESTJS_MAIN_HOOK, which runs once the VM exists.
+    /// Runs once the VM exists.
     pub main_hook: Option<fn(&Vm)>,
     /// Runs before the VM goes away.
     pub main_exit_hook: Option<fn()>,
-    /// TESTJS_RUN_FILE_FUNCTION.
+    /// Runs each file in place of the runner, or hands it back to the runner.
     pub run_file: Option<RunFile>,
 }
 
