@@ -102,9 +102,6 @@ struct WEB_API ActionObject {
     PointerMoveFields& pointer_move_fields() { return fields.get<PointerMoveFields>(); }
     PointerMoveFields const& pointer_move_fields() const { return fields.get<PointerMoveFields>(); }
 
-    PointerCancelFields& pointer_cancel_fields() { return fields.get<PointerCancelFields>(); }
-    PointerCancelFields const& pointer_cancel_fields() const { return fields.get<PointerCancelFields>(); }
-
     ScrollFields& scroll_fields() { return fields.get<ScrollFields>(); }
     ScrollFields const& scroll_fields() const { return fields.get<ScrollFields>(); }
 
