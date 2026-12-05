@@ -992,6 +992,8 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
 
     // FIXME: 15. End the synchronous section, continuing the remaining steps in parallel.
 
+    // 16. Let finishUpdate be the following steps:
+    // NB: environment_image_task() is finishUpdate.
     let mut state = continuation_state(0, IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET);
     state.image_request = image_request.as_raw();
     state.set_document(Some(image.img.document()));
@@ -999,8 +1001,8 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     state.selected_source = raw(&selected_source);
     state.cors_setting = cors_attribute_state;
 
-    // 15. If the list of available images contains an entry for key, then set image request's image data to that of
-    //     the entry. Continue to the next step.
+    // 17. If the list of available images contains an entry for key:
+    //     1. Set image request's image data to that of the entry.
     if image.string_step(
         main_thread,
         ImageRequestStep::TakeImageDataFromListOfAvailableImages,
@@ -1009,24 +1011,24 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
         f64::from(cors_attribute_state),
     ) != 0
     {
+        // 2. Queue an element task on the DOM manipulation task source given the img element and finishUpdate.
         image.queue(main_thread, ImageContinuation::EnvironmentImageTask, &state);
         return;
     }
 
-    // Otherwise:
-    // 1. Let request be the result of creating a potential-CORS request given urlString, "image", and
-    //    corsAttributeState.
-    // 2. Set request's client to client, set request's initiator to "imageset", and set request's synchronous flag.
-    // 3. Set request's initiator type to "img".
-    // 4. Set request's referrer policy to the current state of the element's referrerpolicy attribute.
-    // FIXME: 5. Set request's priority to the current state of the element's fetchpriority attribute.
-    // 6. Let response be the result of fetching request.
-    // 7. If response's unsafe response is a network error or if the image format is unsupported (as determined by
-    //    applying the image sniffing rules, again as mentioned earlier), or if the user agent is able to determine that
-    //    image request's image is corrupted in some fatal way such that the image dimensions cannot be obtained, or if
-    //    the resource type is multipart/x-mixed-replace, then set the pending request to null and abort these steps.
-    // 8. Otherwise, response's unsafe response is image request's image data. It can be either CORS-same-origin or
-    //    CORS-cross-origin; this affects the image's interaction with other APIs (e.g., when used on a canvas).
+    // 18. Otherwise:
+    //     1. Let request be the result of creating a potential-CORS request given urlString, "image", and
+    //        corsAttributeState.
+    //     2. Set request's client to client and set request's initiator to "imageset".
+    //     3. Set request's initiator type to "img".
+    //     4. Set request's referrer policy to the current state of the element's referrerpolicy attribute.
+    //     FIXME: 5. Set request's priority to the current state of the element's fetchpriority attribute.
+    //     6. Fetch request, with processResponse set to the following steps given response response:
+    //        1. If response's unsafe response is a network error or if the image format is unsupported (as determined
+    //           by applying the image sniffing rules, again as mentioned earlier), or if the user agent is able to
+    //           determine that image request's image is corrupted in some fatal way such that the image dimensions
+    //           cannot be obtained, or if the resource type is multipart/x-mixed-replace, then set the pending request
+    //           to null and return.
     // NB: C++ creates the request, adds the callbacks for these steps and fetches the image. Its callback for a fetch
     //     that succeeds continues with EnvironmentFetchSucceeded in a task of its own.
     image.queue(main_thread, ImageContinuation::FetchTheImageForEnvironment, &state);
@@ -1035,8 +1037,9 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
 /// The task in which "react to changes in the environment" continues once its fetch succeeded.
 /// https://html.spec.whatwg.org/multipage/images.html#img-environment-changes
 fn environment_fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) {
-    // 8. Otherwise, response's unsafe response is image request's image data. It can be either CORS-same-origin or
-    //    CORS-cross-origin; this affects the image's interaction with other APIs (e.g., when used on a canvas).
+    // 18.6.2. Otherwise, response's unsafe response is image request's image data. It can be either CORS-same-origin
+    //         or CORS-cross-origin; this affects the image's interaction with other APIs (e.g., when used on a
+    //         canvas).
     let image_request = state
         .image_request()
         .expect("an environment change has its image request");
@@ -1046,11 +1049,11 @@ fn environment_fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_
         Some(image_request),
     );
 
-    // 16. Queue an element task on the DOM manipulation task source given the img element and the following steps:
+    // 18.6.3. Queue an element task on the DOM manipulation task source given the img element and finishUpdate.
     image.queue(main_thread, ImageContinuation::EnvironmentImageTask, state);
 }
 
-/// Step 16 of "react to changes in the environment".
+/// The finishUpdate steps of "react to changes in the environment".
 /// https://html.spec.whatwg.org/multipage/images.html#img-environment-changes
 fn environment_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) {
     // 1. FIXME: If the img element has experienced relevant mutations since this algorithm started, then set the
