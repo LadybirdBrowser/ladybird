@@ -528,9 +528,8 @@ fn form_owner_is_in_another_tree(element: NodeRef) -> bool {
 }
 
 /// The insertion steps for form-associated elements.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms:nodes-are-inserted
+/// https://html.spec.whatwg.org/multipage/infrastructure.html#html-insertion-steps
 fn insertion_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    // 1. If the form-associated element's parser inserted flag is set, then return.
     if let Some(association) = association(element)
         && association.has_flag(FORM_ASSOCIATION_PARSER_INSERTED)
     {
@@ -548,7 +547,8 @@ fn insertion_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
         return;
     }
 
-    // 2. Reset the form owner of the form-associated element.
+    // If the form-associated element's parser inserted flag is not set, then reset the form owner of the
+    // form-associated element.
     reset_form_owner(main_thread, element);
 }
 
