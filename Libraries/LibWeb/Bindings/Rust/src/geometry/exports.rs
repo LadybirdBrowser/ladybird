@@ -54,12 +54,6 @@ pub extern "C" fn web_dom_rect_create(x: f64, y: f64, width: f64, height: f64) -
     cell_into_abi(allocate(vm, |_| DOMRect::new(x, y, width, height)))
 }
 
-/// Sets the x coordinate, y coordinate, width dimension and height dimension of the rectangle.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_rect_set(rect: &InterfaceCell, x: f64, y: f64, width: f64, height: f64) {
-    rect.implementation::<DOMRect>().set(x, y, width, height);
-}
-
 /// A new DOMRectList of new DOMRects, whose x, y, width and height are the groups of four values of `rects`.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_rect_list_create(rects: ak::Span<'_, [f64; 4]>) -> *mut c_void {

@@ -22,9 +22,6 @@ class WEB_API DOMRect final : public Bindings::RustInterfaceCell {
 public:
     static GC::Ref<DOMRect> create(double x = 0, double y = 0, double width = 0, double height = 0);
     static GC::Ref<DOMRect> create(Gfx::FloatRect const&);
-
-    // Sets the x coordinate, y coordinate, width dimension and height dimension to those of the rectangle.
-    void set(Gfx::DoubleRect const&);
 };
 
 }

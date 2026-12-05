@@ -12,7 +12,6 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/geometry/exports.rs.
 void* web_dom_rect_create(double x, double y, double width, double height);
-void web_dom_rect_set(void* rect, double x, double y, double width, double height);
 }
 
 GC::Ref<DOMRect> DOMRect::create(double x, double y, double width, double height)
@@ -23,11 +22,6 @@ GC::Ref<DOMRect> DOMRect::create(double x, double y, double width, double height
 GC::Ref<DOMRect> DOMRect::create(Gfx::FloatRect const& rect)
 {
     return create(rect.x(), rect.y(), rect.width(), rect.height());
-}
-
-void DOMRect::set(Gfx::DoubleRect const& rect)
-{
-    web_dom_rect_set(this, rect.x(), rect.y(), rect.width(), rect.height());
 }
 
 }
