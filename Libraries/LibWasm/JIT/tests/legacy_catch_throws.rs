@@ -10,7 +10,7 @@
 
 #![cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", not(windows))))]
 
-use libwasm_engine::runtime::{ExternValue, Store, Value};
+use libwasm_engine::runtime::{ExternValue, MarkedValues, Store, Value};
 use std::sync::Arc;
 
 #[test]
@@ -25,5 +25,8 @@ fn first_legacy_handler_throws_a_later_tested_tag() {
     let Some(ExternValue::Function(main)) = store.instance(instance).export("main") else {
         panic!("no main export");
     };
-    assert_eq!(store.invoke(main, &[]), Ok(vec![Value::I32(42)]));
+    assert_eq!(
+        store.invoke(main, &[]),
+        Ok(MarkedValues::without_references(&[Value::I32(42)]))
+    );
 }

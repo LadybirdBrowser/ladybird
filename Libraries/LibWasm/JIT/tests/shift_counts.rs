@@ -95,11 +95,11 @@ fn large_constant_shift_counts_run_the_same_compiled() {
                     let index = harness::function_index(&jit, function, jit_instance).unwrap();
                     for input in INPUTS {
                         let arguments = [Value::I64(input)];
-                        let expected = interpreted.invoke(reference, &arguments).unwrap();
+                        let expected = interpreted.invoke(reference, &arguments).unwrap().into_vec();
                         let actual = if let Some((compiled, binding)) = compiled.as_ref().zip(binding.as_mut()) {
                             binding.call(&mut jit, compiled, index, &arguments)
                         } else {
-                            Outcome::Values(jit.invoke(function, &arguments).unwrap())
+                            Outcome::Values(jit.invoke(function, &arguments).unwrap().into_vec())
                         };
                         assert_eq!(
                             actual,

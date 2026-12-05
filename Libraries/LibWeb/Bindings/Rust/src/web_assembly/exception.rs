@@ -8,15 +8,13 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{CompactTraceback, Error, Gc, MarkedVec, Realm, Trace, Value, Vm};
-use libwasm_engine::runtime::TagInstance;
+use libwasm_engine::runtime::{MarkedValues, TagInstance};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::{CallContext, Exception as WebIdlException, WebIdlResult};
 use crate::web_assembly::tag::Tag;
 use crate::web_assembly::values::{to_js_value, to_webassembly_value};
-use crate::web_assembly::{
-    Agent, CellReference, EntityRef, WasmValues, host_object, implementation_of_value, set_host_object,
-};
+use crate::web_assembly::{Agent, CellReference, EntityRef, host_object, implementation_of_value, set_host_object};
 
 /// https://webassembly.github.io/spec/js-api/#dictdef-exceptionoptions
 pub(crate) struct ExceptionOptions {
@@ -72,10 +70,7 @@ impl Exception {
         }
 
         // 6. Let wasmPayload be « ».
-        // NB: The converted values may refer to new cells, which the cell of the values keeps alive until they are in
-        //     the exception.
-        let wasm_payload = WasmValues::allocate(vm);
-        let payload_traces = WasmValues::traces_of(vm, &types);
+        let mut wasm_payload = MarkedValues::new(agent.store());
 
         // 7. For each value and resultType of payload and types, paired linearly,
         for (index, &result_type) in types.iter().enumerate() {
@@ -88,17 +83,14 @@ impl Exception {
                 payload.get(index).expect("the payload has a value per type"),
                 result_type,
             )?;
-            wasm_payload.push(value, payload_traces[index]);
+            wasm_payload.push(value, agent.store().trace_of(result_type));
         }
 
         // 8. Let (store, exceptionAddr) be exn_alloc(store, exceptionTag.[[Address]], wasmPayload).
         // 9. Set the surrounding agent's associated store to store.
         let exception = agent
             .store()
-            .allocate_exception_with_values(exception_tag.address(), &wasm_payload.values());
-        // NB: Using the Gc after the allocation keeps the payload where the conservative scan finds it until it is in
-        //     the exception.
-        core::hint::black_box(wasm_payload);
+            .allocate_exception_with_values(exception_tag.address(), &wasm_payload);
 
         // 10. Initialize this from exceptionAddr.
         // 11. If options["traceStack"] is true,

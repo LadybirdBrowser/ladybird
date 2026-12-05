@@ -49,14 +49,13 @@ use std::sync::Arc;
 
 use libgc_api::ForeignCellRoot;
 use libjs_rust::api::{
-    CellRoot, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcWeak, Realm, Throw,
-    ThrowCompletionOr, Trace, Value, Visitor, Vm,
+    CellRoot, EmbedderCell, ErrorKind, ErrorType, Gc, GcWeak, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor,
+    Vm,
 };
 use libwasm_engine::Module as CoreModule;
 use libwasm_engine::runtime::entity::{Entity, Handle};
-use libwasm_engine::runtime::{InstantiationError, Store, TagAddress, Trap, Value as WasmValue};
-use libwasm_engine::types::{FuncType, ValType};
-use smallvec::SmallVec;
+use libwasm_engine::runtime::{InstantiationError, Store, TagAddress, Trap};
+use libwasm_engine::types::FuncType;
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::interface::{Interface, Ref, Wrapped, implementation_if_wrapper};
@@ -108,84 +107,6 @@ unsafe impl Trace for CellReference {
         let cell = NonNull::new(self.0 as *mut c_void).expect("a reference is the address of a cell");
         // SAFETY: The reference is the address of a live cell of the heap.
         unsafe { visitor.visit_foreign_cell(cell) };
-    }
-}
-
-/// How many values a WasmValues holds in its cell before it moves them to memory of their own.
-const INLINE_WASM_VALUES: usize = 4;
-
-/// How the collector follows each of some values, as the store's trace_of() says.
-pub(crate) type WasmValueTraces = SmallVec<[u8; INLINE_WASM_VALUES]>;
-
-/// Values of the store, which may be references that keep cells alive where they are traced. Each is traced as the type
-/// it was made for says, which a function reference needs, as it points into its function's cell. They live in a cell of
-/// their own, which a Gc in a local keeps alive. As allocating the cell can collect garbage, it is allocated empty,
-/// before there are values for it to keep alive.
-/// NB: Calls between JavaScript and WebAssembly that pass references make such cells, and the collector counts only the
-///     bytes of cells towards the next collection. Keeping the few values of a call in the cell makes the collector see
-///     what the call allocated, which it would not if they were in memory of their own.
-pub(crate) struct WasmValues {
-    values: RefCell<SmallVec<[WasmValue; INLINE_WASM_VALUES]>>,
-    traces: RefCell<WasmValueTraces>,
-}
-
-static WASM_VALUES_CLASS: EmbedderClass<WasmValues> = EmbedderClass::new("WasmValues");
-
-impl EmbedderValue for WasmValues {
-    const CLASS: &'static EmbedderClass<Self> = &WASM_VALUES_CLASS;
-}
-
-impl WasmValues {
-    pub(crate) fn allocate(vm: &Vm) -> Gc<EmbedderCell<WasmValues>> {
-        WASM_VALUES_CLASS.allocate(vm, |_| WasmValues {
-            values: RefCell::default(),
-            traces: RefCell::default(),
-        })
-    }
-
-    /// How the collector follows values of `types`, for push().
-    pub(crate) fn traces_of(vm: &Vm, types: &[ValType]) -> WasmValueTraces {
-        let store = Agent::the(vm).store();
-        types.iter().map(|&ty| store.trace_of(ty)).collect()
-    }
-
-    /// Appends a value, which the collector follows as `trace` says.
-    pub(crate) fn push(&self, value: WasmValue, trace: u8) {
-        self.values.borrow_mut().push(value);
-        self.traces.borrow_mut().push(trace);
-    }
-
-    /// Replaces the values with ones of the types `types`.
-    pub(crate) fn set(&self, vm: &Vm, values: Vec<WasmValue>, types: &[ValType]) {
-        *self.traces.borrow_mut() = Self::traces_of(vm, types);
-        *self.values.borrow_mut() = SmallVec::from_vec(values);
-    }
-
-    pub(crate) fn values(&self) -> core::cell::Ref<'_, [WasmValue]> {
-        core::cell::Ref::map(self.values.borrow(), |values| values.as_slice())
-    }
-
-    pub(crate) fn take(&self) -> Vec<WasmValue> {
-        self.traces.take();
-        self.values.take().into_vec()
-    }
-}
-
-// SAFETY: Every reference among the values is traced as the type it was made for says.
-unsafe impl Trace for WasmValues {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        let Some(raw) = visitor.as_raw() else {
-            return;
-        };
-        // SAFETY: The collector supplied this visitor for the duration of this trace.
-        let wasm_visitor = unsafe { libwasm_engine::runtime::heap::Visitor::new(raw.as_ptr()) };
-        let (values, traces) = (self.values.borrow(), self.traces.borrow());
-        debug_assert_eq!(values.len(), traces.len());
-        for (value, &trace) in values.iter().zip(traces.iter()) {
-            if let WasmValue::Ref(bits) = *value {
-                wasm_visitor.visit_value(bits, trace);
-            }
-        }
     }
 }
 

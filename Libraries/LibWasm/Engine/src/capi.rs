@@ -14,7 +14,7 @@
 use crate::module::{ImportDescription, Module};
 use crate::runtime::entity::{Entity, Handle};
 use crate::runtime::heap::{TRACE_NONE, Visitor};
-use crate::runtime::{ExternValue, HostFunction, HostOutcome, InstantiationError, Store, Trap, Value};
+use crate::runtime::{ExternValue, HostFunction, HostOutcome, InstantiationError, MarkedValues, Store, Trap, Value};
 use crate::types::{AddressType, FuncType, GlobalType, HeapType, Limits, MemoryType, RefType, TableType, ValType};
 use core::ffi::c_void;
 use std::rc::Rc;
@@ -649,9 +649,13 @@ impl HostFunction for HostFunctionData {
             message
         };
         match status {
-            WasmStatus::Ok => Ok(HostOutcome::Return(
-                results.into_iter().map(WasmValue::to_value).collect(),
-            )),
+            WasmStatus::Ok => {
+                let mut values = MarkedValues::new(store);
+                for result in results {
+                    values.push(result.to_value(), result.trace);
+                }
+                Ok(HostOutcome::Return(values))
+            }
             WasmStatus::Exception => Err(Trap::UncaughtException(exception)),
             _ => Err(Trap::Host(message)),
         }
@@ -942,7 +946,7 @@ pub unsafe extern "C" fn wasm_store_invoke(
     match store.invoke(entity(function), &arguments) {
         Ok(values) => {
             let types = &store.function(entity(function)).ty.results;
-            for (index, (value, &ty)) in values.into_iter().zip(types).take(result_count).enumerate() {
+            for (index, (&value, &ty)) in values.iter().zip(types).take(result_count).enumerate() {
                 unsafe { *results.add(index) = WasmValue::of(value, store.trace_of(ty)) };
             }
             WasmStatus::Ok

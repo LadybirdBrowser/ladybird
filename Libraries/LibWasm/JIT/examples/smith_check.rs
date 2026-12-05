@@ -19,7 +19,7 @@
 mod harness;
 
 use harness::{CompiledModule, Outcome, TestBinding, function_index};
-use libwasm_engine::runtime::{ExternValue, Store, Trap, Value};
+use libwasm_engine::runtime::{ExternValue, MarkedValues, Store, Trap, Value};
 use libwasm_engine::types::ValType;
 use libwasm_jit::Options;
 use std::io::Write;
@@ -129,9 +129,9 @@ impl Random {
     }
 }
 
-fn outcome(result: Result<Vec<Value>, Trap>) -> Outcome {
+fn outcome(result: Result<MarkedValues, Trap>) -> Outcome {
     match result {
-        Ok(values) => Outcome::Values(values),
+        Ok(values) => Outcome::Values(values.into_vec()),
         Err(trap) => Outcome::Trap(trap.code()),
     }
 }
