@@ -14,6 +14,7 @@
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ChromeLayout.h>
+#include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/StringUtils.h>
@@ -205,6 +206,7 @@ void Application::create_application_actions(PageOptions const& options)
 {
     m_bookmarks_menu = &m_bookmarks->create_menu(*m_application_menu_owner);
     m_history_menu = new QMenu("Hi&story", m_application_menu_owner);
+    ChromeStyle::set_fixed_menu_width(*m_history_menu);
     m_inspect_menu = new QMenu("&Inspect", m_application_menu_owner);
     m_debug_menu = new QMenu("Debu&g", m_application_menu_owner);
     m_help_menu = new QMenu("&Help", m_application_menu_owner);

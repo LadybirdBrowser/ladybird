@@ -14,6 +14,7 @@
 
 class QAbstractButton;
 class QFont;
+class QMenu;
 class QPainter;
 class QPointF;
 class QPalette;
@@ -121,6 +122,7 @@ QString primary_button_style_sheet();
 
 // Installs the application style, which keeps the platform's look but follows the design's timing.
 void install_application_style();
+void set_fixed_menu_width(QMenu&, int width = 400);
 QString page_card_style_sheet();
 QString screenshot_selection_style_sheet(QPalette const&);
 QString screenshot_viewer_style_sheet();
