@@ -23,6 +23,7 @@ members = [
     "Libraries/LibJS/Rust/macros",
     "Libraries/LibRegex/Compiler/Rust",
     "Libraries/LibRegex/Rust",
+    "Libraries/LibTest/Rust",
     "Libraries/LibTextCodec/Rust",
     "Libraries/LibUnicode/Rust",
     "Libraries/LibURL/Rust",
@@ -43,6 +44,7 @@ members = [
     "Services/RequestServer/Rust",
     "Services/WebRTCClient",
     "Tests/LibGC/RustAPI",
+    "Tests/LibJS/Rust",
     "Tests/LibIPC/RustEchoServer",
 ]
 exclude = [

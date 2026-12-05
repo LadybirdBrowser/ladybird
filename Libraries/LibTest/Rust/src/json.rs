@@ -10,7 +10,7 @@
 
 use indexmap::IndexMap;
 
-use crate::runtime::value::number_to_string;
+use libjs_rust::runtime::value::number_to_string;
 
 pub enum JsonValue {
     Null,

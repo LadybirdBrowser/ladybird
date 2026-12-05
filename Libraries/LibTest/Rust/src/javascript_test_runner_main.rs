@@ -4,29 +4,22 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! test-js-runtime, the runner of the LibJS runtime tests in Tests/LibJS. Its options, output and JSON follow LibTest's
-//! JavaScriptTestRunner, and this is its main, as JavaScriptTestRunnerMain.cpp is there.
-
-mod javascript_test_runner;
-mod json;
-mod live_display;
-mod test_js_functions;
-mod test_runner;
+//! The main of a JavaScript test program, as JavaScriptTestRunnerMain.cpp is in C++. Its options, output and JSON follow
+//! LibTest's JavaScriptTestRunner.
 
 use core::ffi::{c_char, c_int};
 use core::sync::atomic::{AtomicBool, Ordering};
 use std::ffi::CStr;
 use std::io::Write;
 
-use ak::Utf16String;
-use libcore_rust::args_parser::{ArgsParser, PositionalArgument, option, option_with_value};
+use libcore_rust::args_parser::{ArgsParser, OptionDescription, PositionalArgument, option, option_with_value};
+use libjs_rust::interpreter::run::set_dump_bytecode;
+use libjs_rust::interpreter::vm::Vm;
 
-use self::test_runner::{TestRunner, TestRunnerOptions, cleanup, write_counts_for_siginfo};
-use crate::interpreter::run::set_dump_bytecode;
-use crate::interpreter::vm::Vm;
-use crate::utilities::js::system_error_string;
+use libjs_rust::utilities::js::system_error_string;
 
-const TEST_ROOT_FRAGMENT: &str = "Tests/LibJS/Runtime";
+use crate::javascript_test_host::JavaScriptTestHost;
+use crate::test_runner::{COUNTS, TestRunner, TestRunnerOptions, cleanup, write_counts_for_siginfo};
 
 #[derive(Default)]
 struct Options {
@@ -38,7 +31,7 @@ struct Options {
     collect_on_every_allocation: bool,
     dump_bytecode: bool,
     test_globs: Vec<String>,
-    test262_parser_tests: bool,
+    program_flag: bool,
     specified_test_root: String,
     common_path: String,
 }
@@ -53,13 +46,12 @@ enum OptionTarget {
     CollectOften,
     DumpBytecode,
     Filter,
-    Test262ParserTests,
+    ProgramFlag,
 }
 
-/// The options in the order JavaScriptTestRunnerMain.cpp registers them, with --test262-parser-tests last.
-const ARGS_PARSER: ArgsParser<'static, OptionTarget> = ArgsParser {
-    general_help: None,
-    options: &[
+/// The options in the order JavaScriptTestRunnerMain.cpp registers them, with the program flag of the host last.
+fn options(host: &JavaScriptTestHost) -> Vec<OptionDescription<OptionTarget>> {
+    let mut options = vec![
         option(
             "Show duration of each test",
             "show-time",
@@ -105,26 +97,30 @@ const ARGS_PARSER: ArgsParser<'static, OptionTarget> = ArgsParser {
             Some("glob"),
             OptionTarget::Filter,
         ),
-        option(
-            "Run test262 parser tests",
-            "test262-parser-tests",
+    ];
+    if let Some(flag) = &host.program_flag {
+        options.push(option(
+            flag.help_string,
+            flag.long_name,
             None,
-            OptionTarget::Test262ParserTests,
-        ),
-    ],
-    positional_arguments: &[
-        PositionalArgument {
-            name: "path",
-            help_string: "Tests root directory",
-            variadic: false,
-        },
-        PositionalArgument {
-            name: "common-path",
-            help_string: "Path to tests-common.js",
-            variadic: false,
-        },
-    ],
-};
+            OptionTarget::ProgramFlag,
+        ));
+    }
+    options
+}
+
+const POSITIONAL_ARGUMENTS: &[PositionalArgument] = &[
+    PositionalArgument {
+        name: "path",
+        help_string: "Tests root directory",
+        variadic: false,
+    },
+    PositionalArgument {
+        name: "common-path",
+        help_string: "Path to tests-common.js",
+        variadic: false,
+    },
+];
 
 impl Options {
     /// Option::accept_value(), which fails for a value the option does not take.
@@ -142,16 +138,21 @@ impl Options {
             OptionTarget::CollectOften => self.collect_on_every_allocation = true,
             OptionTarget::DumpBytecode => self.dump_bytecode = true,
             OptionTarget::Filter => self.test_globs.push(value.to_string()),
-            OptionTarget::Test262ParserTests => self.test262_parser_tests = true,
+            OptionTarget::ProgramFlag => self.program_flag = true,
         }
         true
     }
 }
 
-fn parse_arguments(arguments: &[String], output: &mut dyn Write) -> Result<Options, c_int> {
+fn parse_arguments(host: &JavaScriptTestHost, arguments: &[String], output: &mut dyn Write) -> Result<Options, c_int> {
+    let descriptions = options(host);
+    let parser = ArgsParser {
+        general_help: None,
+        options: &descriptions,
+        positional_arguments: POSITIONAL_ARGUMENTS,
+    };
     let mut options = Options::default();
-    let positional_values =
-        ARGS_PARSER.parse(arguments, output, |target, value| options.accept_value(target, value))?;
+    let positional_values = parser.parse(arguments, output, |target, value| options.accept_value(target, value))?;
     let mut positional_values = positional_values.into_iter();
     options.specified_test_root = positional_values.next().unwrap_or_default();
     options.common_path = positional_values.next().unwrap_or_default();
@@ -279,17 +280,7 @@ fn real_path(path: &str) -> Result<String, String> {
         .map_err(|error| system_error_string("realpath", &error))
 }
 
-fn host_get_supported_import_attributes(_: &Vm) -> Vec<Utf16String> {
-    vec![
-        Utf16String::from_utf8("type"),
-        Utf16String::from_utf8("key"),  // Used in modules/import-with-attributes.mjs test
-        Utf16String::from_utf8("key1"), // Used in modules/basic-modules.js
-        Utf16String::from_utf8("key2"), // Used in modules/import-with-attributes.mjs test
-        Utf16String::from_utf8("default"), // Used in modules/import-with-attributes.mjs test
-    ]
-}
-
-fn ladybird_main(arguments: &[String]) -> c_int {
+fn ladybird_main(host: &'static JavaScriptTestHost, arguments: &[String]) -> c_int {
     let invocation_cwd = std::env::current_dir()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -305,7 +296,7 @@ fn ladybird_main(arguments: &[String]) -> c_int {
 
     install_siginfo_handler();
 
-    let mut options = match parse_arguments(arguments, &mut crate::standard_output::StandardOutputWriter) {
+    let mut options = match parse_arguments(host, arguments, &mut libjs_rust::standard_output::StandardOutputWriter) {
         Ok(options) => options,
         Err(exit_code) => return exit_code,
     };
@@ -335,7 +326,7 @@ fn ladybird_main(arguments: &[String]) -> c_int {
         };
         let ladybird_source_dir = ladybird_source_dir.to_string_lossy().into_owned();
         common_path = join_path(&ladybird_source_dir, "Tests/LibJS/Runtime/test-common.js");
-        join_path(&ladybird_source_dir, TEST_ROOT_FRAGMENT)
+        join_path(&ladybird_source_dir, host.test_root_fragment)
     } else {
         options.specified_test_root.clone()
     };
@@ -378,13 +369,12 @@ fn ladybird_main(arguments: &[String]) -> c_int {
     set_dump_bytecode(options.dump_bytecode);
 
     let vm = Vm::create();
-    vm.set_dynamic_imports_allowed(true);
-
-    // Configure the test VM to support additional import attributes
-    // This allows tests to use import attributes beyond just "type"
-    vm.set_host_get_supported_import_attributes(host_get_supported_import_attributes);
+    if let Some(main_hook) = host.main_hook {
+        main_hook(&vm);
+    }
 
     let mut test_runner = TestRunner::new(TestRunnerOptions {
+        host,
         test_root,
         common_path,
         print_times: options.print_times,
@@ -393,24 +383,31 @@ fn ladybird_main(arguments: &[String]) -> c_int {
         detailed_json: options.per_file,
         print_each_test: options.print_each_test,
         collect_on_every_allocation: options.collect_on_every_allocation,
-        run_test262_parser_tests: options.test262_parser_tests,
+        program_flag: options.program_flag,
         invocation_cwd,
         program_name,
     });
     test_runner.run(&vm, &test_globs);
 
+    if let Some(main_exit_hook) = host.main_exit_hook {
+        main_exit_hook();
+    }
+
     drop(vm);
 
-    i32::from(test_runner::COUNTS.tests_failed.get() > 0)
+    i32::from(COUNTS.tests_failed.get() > 0)
 }
 
-/// The entry point the C++ main of test-js-runtime calls.
+/// Runs the tests of `host` with the arguments of main().
 ///
 /// # Safety
 ///
 /// `argv` must point to `argc` valid C strings, as main() receives them.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn libjs_rust_test_js_main(argc: c_int, argv: *const *const c_char) -> c_int {
+pub unsafe fn javascript_test_runner_main(
+    host: &'static JavaScriptTestHost,
+    argc: c_int,
+    argv: *const *const c_char,
+) -> c_int {
     let arguments: Vec<String> = (0..usize::try_from(argc).unwrap_or(0))
         // SAFETY: The caller passes argc valid strings.
         .map(|index| {
@@ -419,8 +416,8 @@ pub unsafe extern "C" fn libjs_rust_test_js_main(argc: c_int, argv: *const *cons
                 .into_owned()
         })
         .collect();
-    let result = ladybird_main(&arguments);
+    let result = ladybird_main(host, &arguments);
     // Like exit(), which flushes C stdio.
-    crate::standard_output::flush();
+    libjs_rust::standard_output::flush();
     result
 }

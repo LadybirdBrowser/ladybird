@@ -11,7 +11,6 @@ pub mod line_editor;
 // test262-runner is not built on Windows: it relies on pipes, alarm() and rlimits.
 #[cfg(unix)]
 pub mod test262_runner;
-pub mod test_js;
 
 use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::interpreter::vm::Vm;

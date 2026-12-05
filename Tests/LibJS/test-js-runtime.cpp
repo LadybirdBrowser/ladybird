@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/ToolEntryPoints.h>
 #include <LibMain/Main.h>
+
+extern "C" int test_js_runtime_main(int argc, char** argv);
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
-    return JS::test_js_runtime_main(arguments.argc, arguments.argv);
+    return test_js_runtime_main(arguments.argc, arguments.argv);
 }

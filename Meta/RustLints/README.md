@@ -58,8 +58,8 @@ Meta/RustLints/run.sh
 ```
 
 builds the driver on the nightly pinned in `rust-toolchain.toml` (it links that nightly's compiler, so it needs the
-`rustc-dev` component) and runs `cargo check` on `libjs_rust`, `libweb_bindings_rust` and `libweb_rust` with the driver
-as `RUSTC_WORKSPACE_WRAPPER`. Dependencies outside the workspace are compiled by the nightly's plain rustc. Set
+`rustc-dev` component) and runs `cargo check` on the JS runtime, web bindings, web runtime and command-line embedders
+with the driver as `RUSTC_WORKSPACE_WRAPPER`. Dependencies outside the workspace are compiled by the nightly's plain rustc. Set
 `LADYBIRD_RUST_LINTS_WARN=1` to report hits as warnings, so crates that depend on one with hits are still checked, and
 `LIBWEB_RUST_BINDINGS` to the `RustBindings.rs` of a build to check the generated bindings too.
 

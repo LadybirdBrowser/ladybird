@@ -160,7 +160,6 @@ define_class_ids! {
     ScriptObject,
     ReplObject,
     ReplConsoleClient,
-    TestRunnerGlobalObject,
     HeapFunction,
     JobQueues,
     JobCallback,

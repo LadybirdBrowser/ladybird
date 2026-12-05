@@ -7,41 +7,40 @@
 //! The global functions the runtime tests call besides the harness, and the hook that runs the test262 parser tests
 //! instead of the runtime tests.
 
-use core::cell::RefCell;
 use core::ops::ControlFlow;
 use std::ffi::{CStr, CString};
 
 use ak::Utf16FlyString;
 
-use super::javascript_test_runner::{JSFileResult, parse_module, parse_script};
-use super::test_runner::{Case, Suite, TestResult, get_time_in_ms, relative_path};
-use crate::bytecode::flushing::{ALL_FLUSH_LAYERS, FlushLayer};
-use crate::bytecode::property_access::Strict;
-use crate::gc::class::{Extends, ExternalMemorySize, GcCell};
-use crate::gc::root::CellRoot;
-use crate::interpreter::vm::Vm;
-use crate::layout::cell::Gc;
-use crate::layout::object::Object;
-use crate::layout::realm::Realm;
-use crate::layout::value::Value;
-use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::abstract_operations::{call, can_be_held_weakly};
-use crate::runtime::array_buffer::{ArrayBuffer, Order, detach_array_buffer};
-use crate::runtime::completion::ThrowCompletionOr;
-use crate::runtime::date::clear_system_time_zone_cache;
-use crate::runtime::ecmascript_function_object::EcmascriptFunctionObject;
-use crate::runtime::error::ErrorKind;
-use crate::runtime::error_types::ErrorType;
-use crate::runtime::finalization_registry::FinalizationRegistry;
-use crate::runtime::native_function::raw_native;
-use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::symbol::Symbol;
-use crate::runtime::typed_array::{Uint8Array, typed_array_from};
-use crate::runtime::weak_map::WeakMap;
-use crate::runtime::weak_set::WeakSet;
-use crate::script::Script;
-use crate::unicode::time_zone as unicode_time_zone;
-use crate::utf16::Utf16View;
+use libjs_rust::bytecode::flushing::{ALL_FLUSH_LAYERS, FlushLayer};
+use libjs_rust::bytecode::property_access::Strict;
+use libjs_rust::gc::class::{Extends, ExternalMemorySize, GcCell};
+use libjs_rust::interpreter::vm::Vm;
+use libjs_rust::layout::cell::Gc;
+use libjs_rust::layout::object::Object;
+use libjs_rust::layout::realm::Realm;
+use libjs_rust::layout::value::Value;
+use libjs_rust::layout_forward::RawNativeFunctionPointer;
+use libjs_rust::raw_native;
+use libjs_rust::runtime::abstract_operations::{call, can_be_held_weakly};
+use libjs_rust::runtime::array_buffer::{ArrayBuffer, Order, detach_array_buffer};
+use libjs_rust::runtime::completion::ThrowCompletionOr;
+use libjs_rust::runtime::date::clear_system_time_zone_cache;
+use libjs_rust::runtime::ecmascript_function_object::EcmascriptFunctionObject;
+use libjs_rust::runtime::error::ErrorKind;
+use libjs_rust::runtime::error_types::ErrorType;
+use libjs_rust::runtime::finalization_registry::FinalizationRegistry;
+use libjs_rust::runtime::primitive_string::PrimitiveString;
+use libjs_rust::runtime::symbol::Symbol;
+use libjs_rust::runtime::typed_array::{Uint8Array, typed_array_from};
+use libjs_rust::runtime::weak_map::WeakMap;
+use libjs_rust::runtime::weak_set::WeakSet;
+use libjs_rust::script::Script;
+use libjs_rust::unicode::time_zone as unicode_time_zone;
+use libjs_rust::utf16::Utf16View;
+use libtest_rust::javascript_test_host::{RunFileContext, RunFileHookResult};
+use libtest_rust::javascript_test_runner::{JSFileResult, call_after_moving_collection, parse_module, parse_script};
+use libtest_rust::test_runner::{Case, Suite, TestResult, get_time_in_ms, relative_path};
 
 /// The global functions the runtime tests call besides the harness, in the order they are registered in. Like the
 /// functions TESTJS_GLOBAL_FUNCTION defines, each has a length of 1.
@@ -87,11 +86,6 @@ pub const EXPOSED_GLOBAL_FUNCTIONS: &[(&str, RawNativeFunctionPointer)] = &[
     ("identityHashOf", raw_native!(identity_hash_of)),
 ];
 
-thread_local! {
-    /// The functions runAfterMovingCollection() was called with, which the runner calls after a test file ran.
-    static CALLBACKS_AFTER_MOVING_COLLECTION: RefCell<Vec<CellRoot<Object>>> = const { RefCell::new(Vec::new()) };
-}
-
 /// Calls `callback` once the test file has run, after a collection that moves every cell it can, so that tests can
 /// see what they made after it moved.
 fn run_after_moving_collection(vm: &Vm) -> ThrowCompletionOr<Value> {
@@ -99,13 +93,8 @@ fn run_after_moving_collection(vm: &Vm) -> ThrowCompletionOr<Value> {
     if !callback.is_function() {
         return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAFunction, &[&callback]);
     }
-    CALLBACKS_AFTER_MOVING_COLLECTION.with_borrow_mut(|callbacks| callbacks.push(CellRoot::new(callback.as_object())));
+    call_after_moving_collection(callback.as_object());
     Ok(Value::UNDEFINED)
-}
-
-/// The functions runAfterMovingCollection() was called with since the last call.
-pub fn take_callbacks_after_moving_collection() -> Vec<CellRoot<Object>> {
-    CALLBACKS_AFTER_MOVING_COLLECTION.take()
 }
 
 /// The address of the cell `value` holds, which changes when the cell moves.
@@ -124,7 +113,7 @@ fn identity_hash_of(vm: &Vm) -> ThrowCompletionOr<Value> {
         return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObject, &[&value]);
     }
     // SAFETY: The value holds a live cell.
-    let hash = unsafe { crate::layout_forward::cell_identity_hash(value.as_cell().as_ptr().cast()) };
+    let hash = unsafe { libjs_rust::layout_forward::cell_identity_hash(value.as_cell().as_ptr().cast()) };
     Ok(Value::from_f64(f64::from(hash)))
 }
 
@@ -184,7 +173,7 @@ fn flush_code(vm: &Vm) -> ThrowCompletionOr<Value> {
         ALL_FLUSH_LAYERS
     };
     // NB: A compile job holds its executable, which would keep the code from being flushed.
-    crate::jit::tier_up::wait_for_compile_jobs(vm);
+    libjs_rust::jit::tier_up::wait_for_compile_jobs(vm);
     vm.code_flushing.flush_at_next_collection(layers);
     vm.heap().collect_garbage();
     // NB: JIT code holds its executable until it is flushed after the first collection, so the second one can flush
@@ -199,7 +188,9 @@ fn flush_code(vm: &Vm) -> ThrowCompletionOr<Value> {
 /// Compresses every source text that is large enough for that, whatever its age, and returns how many there are.
 #[allow(clippy::unnecessary_wraps, reason = "native functions return a completion")]
 fn park_source_texts(_vm: &Vm) -> ThrowCompletionOr<Value> {
-    Ok(Value::from_f64(crate::source_text::park_all_source_texts_now() as f64))
+    Ok(Value::from_f64(
+        libjs_rust::source_text::park_all_source_texts_now() as f64
+    ))
 }
 
 /// Whether the code of a function was flushed, and not compiled again yet.
@@ -464,12 +455,6 @@ fn create_default_typed_array(vm: &Vm) -> ThrowCompletionOr<Value> {
     Ok(Value::from_object(typed_array.create_default(vm, realm, length)?))
 }
 
-/// What the run file hook tells the runner to do with a file it does not run itself.
-pub enum RunFileHookResult {
-    RunAsNormal,
-    SkipFile,
-}
-
 #[derive(Clone, Copy)]
 enum Expectation {
     Early,
@@ -483,12 +468,12 @@ enum Expectation {
 /// object.
 pub fn run_file(
     vm: &Vm,
-    test262_parser_tests: bool,
-    test_root: &str,
+    context: &RunFileContext<'_>,
     test_file: &str,
     realm: Gc<Realm>,
 ) -> Result<JSFileResult, RunFileHookResult> {
-    if !crate::jit::BUILT && test_file.contains("/jit/") {
+    let test262_parser_tests = context.program_flag;
+    if !libjs_rust::jit::BUILT && test_file.contains("/jit/") {
         return Err(RunFileHookResult::SkipFile);
     }
     if !test262_parser_tests {
@@ -539,7 +524,7 @@ pub fn run_file(
     } else {
         TestResult::Fail
     };
-    let test_path = relative_path(test_file, test_root).expect("the test file is below the test root");
+    let test_path = relative_path(test_file, context.test_root).expect("the test file is below the test root");
     let duration_ms = get_time_in_ms() - start_time;
     Ok(JSFileResult {
         name: test_path.clone(),

@@ -22,4 +22,5 @@ cp "${driver}" "${CARGO_TARGET_DIR}/drivers/${driver_hash}/"
 cd "${root}"
 RUSTC_WORKSPACE_WRAPPER="${CARGO_TARGET_DIR}/drivers/${driver_hash}/ladybird-rust-lints" \
     cargo +"${toolchain}" check --release \
-    -p libjs_rust -p libweb_bindings_rust -p libweb_rust "$@"
+    -p libjs_rust -p libweb_bindings_rust -p libweb_rust \
+    -p libtest_rust -p test_js_runtime "$@"

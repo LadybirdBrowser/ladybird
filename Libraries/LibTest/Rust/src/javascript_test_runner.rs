@@ -4,49 +4,44 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! LibTest's JavaScriptTestRunner.h: the global object the tests run with, and the run of one test file, which runs
+//! LibTest's JavaScriptTestRunner.h: the globals the tests run with, and the run of one test file, which runs
 //! test-common.js and the file in a new realm and collects the results the harness recorded.
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 
 use ak::{Utf16FlyString, Utf16String};
-use libgc_api::Trace;
+use libjs_rust::gc::heap::Heap;
+use libjs_rust::gc::root::{CellRoot, Root};
+use libjs_rust::hash_table::HashTable;
+use libjs_rust::interpreter::vm::Vm;
+use libjs_rust::layout::cell::Gc;
+use libjs_rust::layout::object::Object;
+use libjs_rust::layout::value::Value;
+use libjs_rust::parser_error::ParserError;
+use libjs_rust::raw_native;
+use libjs_rust::runtime::abstract_operations::call;
+use libjs_rust::runtime::array::Array;
+use libjs_rust::runtime::completion::{Must, ThrowCompletionOr};
+use libjs_rust::runtime::error::Error;
+use libjs_rust::runtime::error_data::CompactTraceback;
+use libjs_rust::runtime::json_object::JSONObject;
+use libjs_rust::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
+use libjs_rust::runtime::property_key::PropertyKey;
+use libjs_rust::runtime::realm::Realm;
+use libjs_rust::runtime::source_text_module::SourceTextModule;
+use libjs_rust::script::Script;
+use libjs_rust::source_code::SourceCode;
+use libjs_rust::standard_output::{out, outln};
+use libjs_rust::utf16::{Utf16View, utf16_from_wtf8};
 
-use super::json::{JsonParser, JsonValue};
-use super::test_js_functions::{
-    EXPOSED_GLOBAL_FUNCTIONS, RunFileHookResult, run_file, take_callbacks_after_moving_collection,
-};
-use super::test_runner::{
+use libjs_rust::utilities::js::system_error_string;
+
+use crate::javascript_test_host::{RunFileContext, RunFileHookResult};
+use crate::json::{JsonParser, JsonValue};
+use crate::test_runner::{
     COUNTS, Case, Modifier, Suite, TOP_LEVEL_TEST_NAME, TestResult, TestRunner, cleanup_and_exit, format_file_time,
     get_time_in_ms, iterate_directory_recursively, print_modifiers, set_currently_running_test,
 };
-use crate::gc::class::{GcCell, define_cell};
-use crate::gc::heap::Heap;
-use crate::gc::root::Root;
-use crate::hash_table::HashTable;
-use crate::interpreter::vm::Vm;
-use crate::layout::cell::Gc;
-use crate::layout::object::Object;
-use crate::layout::value::Value;
-use crate::parser_error::ParserError;
-use crate::runtime::abstract_operations::call;
-use crate::runtime::array::Array;
-use crate::runtime::completion::{Must, ThrowCompletionOr};
-use crate::runtime::error::Error;
-use crate::runtime::error_data::CompactTraceback;
-use crate::runtime::global_object::GlobalObject;
-use crate::runtime::json_object::JSONObject;
-use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
-use crate::runtime::realm::Realm;
-use crate::runtime::source_text_module::SourceTextModule;
-use crate::script::Script;
-use crate::source_code::SourceCode;
-use crate::standard_output::{out, outln};
-use crate::utf16::{Utf16View, utf16_from_wtf8};
-use crate::utilities::js::system_error_string;
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::from(Utf16FlyString::from_utf8(name))
@@ -56,106 +51,89 @@ fn wtf8_of(string: &Utf16String) -> Vec<u8> {
     Utf16View::of_string(string).to_wtf8()
 }
 
-/// The global object the runtime tests run with.
-#[repr(C)]
-#[derive(Trace)]
-pub struct TestRunnerGlobalObject {
-    base: GlobalObject,
-    /// Whether on_test_reported is set, which it is to print_test_timings() when the runner shows the time of each
-    /// test.
-    prints_test_timings: Cell<bool>,
+thread_local! {
+    /// Whether __reportTest__ prints the time of each test.
+    static PRINTS_TEST_TIMINGS: Cell<bool> = const { Cell::new(false) };
+
+    /// The functions the runner calls after the current test file ran.
+    static CALLBACKS_AFTER_MOVING_COLLECTION: RefCell<Vec<CellRoot<Object>>> = const { RefCell::new(Vec::new()) };
 }
 
-define_object_class!(TestRunnerGlobalObject, extends: [GlobalObject, Object], methods: {
-    initialize: TestRunnerGlobalObject::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+/// Has the runner call `callback` once the current test file has run, after a collection that moves every cell it can.
+pub fn call_after_moving_collection(callback: Gc<Object>) {
+    CALLBACKS_AFTER_MOVING_COLLECTION.with_borrow_mut(|callbacks| callbacks.push(CellRoot::new(callback)));
+}
 
-impl TestRunnerGlobalObject {
-    /// realm->create<TestRunnerGlobalObject>(), which already runs initialize() once before InitializeHostDefinedRealm
-    /// runs it again after SetDefaultGlobalBindings, so the properties it defines come before the default bindings.
-    pub fn create(vm: &Vm, realm: Gc<Realm>, prints_test_timings: bool) -> Gc<TestRunnerGlobalObject> {
-        realm.create_object(vm, |_| TestRunnerGlobalObject {
-            base: GlobalObject::new(vm, Self::CLASS, realm),
-            prints_test_timings: Cell::new(prints_test_timings),
-        })
-    }
+fn take_callbacks_after_moving_collection() -> Vec<CellRoot<Object>> {
+    CALLBACKS_AFTER_MOVING_COLLECTION.take()
+}
 
-    fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let base_initialize = GlobalObject::CLASS
-            .object_methods
-            .expect("GlobalObject is an object class")
-            .initialize;
-        base_initialize(object, vm, realm);
+/// The properties the runner's global object has besides the default global bindings.
+fn define_test_runner_globals(vm: &Vm, realm: Gc<Realm>, runner: &TestRunner) {
+    let object = realm.global_object();
+    object.define_direct_property(
+        vm,
+        &key("global"),
+        Value::from_object(object),
+        PropertyAttributes::new(Attribute::ENUMERABLE),
+    );
+    object.define_native_function(
+        vm,
+        realm,
+        &key("__reportTest__"),
+        raw_native!(report_test),
+        2,
+        DEFAULT_ATTRIBUTES,
+        None,
+    );
 
+    libjs_rust::jit::testing::define_jit_testing_object(vm, realm, &object);
+    // NB: Tests that the harness runs several times to get them compiled (see test-common.js) learn how often.
+    if let Some(count) = std::env::var("LIBJS_TEST_REPEAT")
+        .ok()
+        .and_then(|count| count.parse::<i32>().ok())
+    {
         object.define_direct_property(
             vm,
-            &key("global"),
-            Value::from_object(object.as_gc()),
-            PropertyAttributes::new(Attribute::ENUMERABLE),
+            &key("__testRepeatCount__"),
+            Value::from_i32(count),
+            DEFAULT_ATTRIBUTES,
         );
+    }
+
+    // NB: The functions are defined in the order of the buckets of a HashTable of their names.
+    let global_functions = runner.host.global_functions;
+    let mut names = HashTable::default();
+    for (name, _) in global_functions {
+        names.set(Utf16FlyString::from_utf8(name));
+    }
+    for name in names.iter() {
+        let (_, function) = global_functions
+            .iter()
+            .find(|(function_name, _)| Utf16FlyString::from_utf8(function_name) == *name)
+            .expect("every name is the name of a function");
         object.define_native_function(
             vm,
             realm,
-            &key("__reportTest__"),
-            raw_native!(TestRunnerGlobalObject::report_test),
-            2,
+            &PropertyKey::from(name.clone()),
+            *function,
+            1,
             DEFAULT_ATTRIBUTES,
             None,
         );
+    }
+}
 
-        crate::jit::testing::define_jit_testing_object(vm, realm, object);
-        // NB: Tests that the harness runs several times to get them compiled (see test-common.js) learn how often.
-        if let Some(count) = std::env::var("LIBJS_TEST_REPEAT")
-            .ok()
-            .and_then(|count| count.parse::<i32>().ok())
-        {
-            object.define_direct_property(
-                vm,
-                &key("__testRepeatCount__"),
-                Value::from_i32(count),
-                DEFAULT_ATTRIBUTES,
-            );
-        }
-
-        // NB: The functions are defined in the order of the buckets of a HashTable of their names.
-        let mut names = HashTable::default();
-        for (name, _) in EXPOSED_GLOBAL_FUNCTIONS {
-            names.set(Utf16FlyString::from_utf8(name));
-        }
-        for name in names.iter() {
-            let (_, function) = EXPOSED_GLOBAL_FUNCTIONS
-                .iter()
-                .find(|(function_name, _)| Utf16FlyString::from_utf8(function_name) == *name)
-                .expect("every name is the name of a function");
-            object.define_native_function(
-                vm,
-                realm,
-                &PropertyKey::from(name.clone()),
-                *function,
-                1,
-                DEFAULT_ATTRIBUTES,
-                None,
-            );
-        }
+fn report_test(vm: &Vm) -> ThrowCompletionOr<Value> {
+    if !PRINTS_TEST_TIMINGS.get() {
+        return Ok(Value::UNDEFINED);
     }
 
-    fn report_test(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("__reportTest__ runs in a realm");
-        let this = realm
-            .global_object()
-            .downcast::<TestRunnerGlobalObject>()
-            .expect("the tests run with a TestRunnerGlobalObject");
-        if !this.prints_test_timings.get() {
-            return Ok(Value::UNDEFINED);
-        }
-
-        let test_name_value = vm.argument(0);
-        let test_name = wtf8_of(&test_name_value.to_utf16_string(vm)?);
-        let state_value = vm.argument(1);
-        print_test_timings(&test_name, state_value);
-        Ok(Value::UNDEFINED)
-    }
+    let test_name_value = vm.argument(0);
+    let test_name = wtf8_of(&test_name_value.to_utf16_string(vm)?);
+    let state_value = vm.argument(1);
+    print_test_timings(&test_name, state_value);
+    Ok(Value::UNDEFINED)
 }
 
 /// A file that failed to parse: the first error, and the line it points at.
@@ -319,21 +297,29 @@ impl TestRunner {
 
         let start_time = get_time_in_ms();
 
-        let prints_test_timings = self.needs_timings();
-        let create_global_object = |realm: Gc<Realm>| -> Gc<Object> {
-            TestRunnerGlobalObject::create(vm, realm, prints_test_timings).upcast()
-        };
-        let root_execution_context = Realm::initialize_host_defined_realm(vm, Some(&create_global_object), None).must();
+        PRINTS_TEST_TIMINGS.set(self.needs_timings());
+        let root_execution_context = Realm::initialize_host_defined_realm(vm, None, None).must();
         let realm = root_execution_context
             .realm()
             .expect("InitializeHostDefinedRealm sets the realm of its context");
+        define_test_runner_globals(vm, realm, self);
         let global_execution_context = root_execution_context.as_non_null();
         vm.pop_execution_context();
 
         vm.heap()
             .set_should_collect_on_every_allocation(self.collect_on_every_allocation);
 
-        match run_file(vm, self.run_test262_parser_tests, &self.test_root, test_path, realm) {
+        let run_file_result = match self.host.run_file {
+            Some(run_file) => {
+                let context = RunFileContext {
+                    test_root: &self.test_root,
+                    program_flag: self.program_flag,
+                };
+                run_file(vm, &context, test_path, realm)
+            }
+            None => Err(RunFileHookResult::RunAsNormal),
+        };
+        match run_file_result {
             Err(RunFileHookResult::SkipFile) => {
                 return JSFileResult {
                     most_severe_test_result: TestResult::Skip,

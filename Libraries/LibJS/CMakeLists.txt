@@ -161,3 +161,31 @@ else()
     add_library(LibJSStandalone INTERFACE)
     target_link_libraries(LibJSStandalone INTERFACE LibJS)
 endif()
+
+set_property(GLOBAL PROPERTY LIBJS_RUST_FEATURES ${LIBJS_RUST_FEATURES})
+
+# Imports a program crate that bundles the runtime; the program links <CRATE_NAME>_libraries.
+function(import_js_runtime_program_crate)
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "MANIFEST_PATH;CRATE_NAME" "")
+    get_property(features GLOBAL PROPERTY LIBJS_RUST_FEATURES)
+    import_rust_crate(
+        MANIFEST_PATH ${ARG_MANIFEST_PATH}
+        CRATE_NAME ${ARG_CRATE_NAME}
+        NO_DEFAULT_FEATURES
+        FEATURES ${features}
+    )
+    target_link_libraries(${ARG_CRATE_NAME} INTERFACE LibGC LibUnicode)
+
+    add_library(${ARG_CRATE_NAME}_libraries INTERFACE)
+    target_link_libraries(${ARG_CRATE_NAME}_libraries INTERFACE
+        $<TARGET_OBJECTS:LibJSObjects>
+        LibJSHeaders ${ARG_CRATE_NAME} AK LibCore LibGC LibSyntax LibTextCodec
+    )
+    if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
+        target_link_options(${ARG_CRATE_NAME}_libraries INTERFACE
+            "LINKER:--exclude-libs,$<TARGET_FILE_NAME:${ARG_CRATE_NAME}>"
+        )
+    elseif ((LINUX OR BSD) AND NOT BUILD_SHARED_LIBS)
+        target_link_options(${ARG_CRATE_NAME}_libraries INTERFACE LINKER:--allow-multiple-definition)
+    endif()
+endfunction()

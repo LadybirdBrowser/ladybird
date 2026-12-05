@@ -2148,6 +2148,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "libtest_rust"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "indexmap",
+ "libc",
+ "libcore_rust",
+ "libjs_rust",
+]
+
+[[package]]
 name = "libtextcodec_rust"
 version = "0.1.0"
 dependencies = [
@@ -3643,6 +3654,17 @@ dependencies = [
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "test_js_runtime"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "libc",
+ "libjs_rust",
+ "libtest_rust",
+ "rustc-demangle",
 ]
 
 [[package]]

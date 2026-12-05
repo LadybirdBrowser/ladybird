@@ -1175,7 +1175,7 @@ fn write_error_string(error: &io::Error) -> String {
 }
 
 /// How AK formats the Error of a failed system call: "<syscall>: <strerror> (errno=<code>)".
-pub(crate) fn system_error_string(syscall: &str, error: &io::Error) -> String {
+pub fn system_error_string(syscall: &str, error: &io::Error) -> String {
     match error.raw_os_error() {
         Some(code) => {
             let message = io::Error::from_raw_os_error(code).to_string();

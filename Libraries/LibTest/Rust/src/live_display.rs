@@ -15,7 +15,7 @@ use std::io::{IsTerminal, Write};
 #[cfg(unix)]
 use std::os::fd::{FromRawFd, RawFd};
 
-use crate::standard_output;
+use libjs_rust::standard_output;
 
 pub fn stdout_is_tty() -> bool {
     std::io::stdout().is_terminal()

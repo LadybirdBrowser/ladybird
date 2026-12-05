@@ -13,9 +13,12 @@ use std::ffi::CString;
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::json::{JsonObject, JsonValue, format_double, format_double_with_precision};
-use super::live_display::{Color, Counter, LabelColor, LiveDisplay, RenderTarget, stdout_is_tty};
-use crate::standard_output::{out, outln};
+use libjs_rust::interpreter::vm::Vm;
+use libjs_rust::standard_output::{out, outln};
+
+use crate::javascript_test_host::JavaScriptTestHost;
+use crate::json::{JsonObject, JsonValue, format_double, format_double_with_precision};
+use crate::live_display::{Color, Counter, LabelColor, LiveDisplay, RenderTarget, stdout_is_tty};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TestResult {
@@ -135,7 +138,7 @@ pub fn cleanup() {
 
 pub fn cleanup_and_exit() -> ! {
     cleanup();
-    crate::standard_output::flush();
+    libjs_rust::standard_output::flush();
     std::process::exit(1);
 }
 
@@ -334,6 +337,7 @@ pub fn print_modifiers(modifiers: &[Modifier]) {
 
 /// The JavaScript test runner, Test::JS::TestRunner with the ::Test::TestRunner it extends.
 pub struct TestRunner {
+    pub host: &'static JavaScriptTestHost,
     pub test_root: String,
     pub common_path: String,
     pub print_times: bool,
@@ -342,7 +346,7 @@ pub struct TestRunner {
     pub detailed_json: bool,
     pub print_each_test: bool,
     pub collect_on_every_allocation: bool,
-    pub run_test262_parser_tests: bool,
+    pub program_flag: bool,
 
     pub total_elapsed_time_in_ms: f64,
     pub suites: Option<Vec<Suite>>,
@@ -354,6 +358,7 @@ pub struct TestRunner {
 }
 
 pub struct TestRunnerOptions {
+    pub host: &'static JavaScriptTestHost,
     pub test_root: String,
     pub common_path: String,
     pub print_times: bool,
@@ -362,7 +367,7 @@ pub struct TestRunnerOptions {
     pub detailed_json: bool,
     pub print_each_test: bool,
     pub collect_on_every_allocation: bool,
-    pub run_test262_parser_tests: bool,
+    pub program_flag: bool,
     pub invocation_cwd: String,
     pub program_name: String,
 }
@@ -373,6 +378,7 @@ impl TestRunner {
     pub fn new(options: TestRunnerOptions) -> Self {
         PRINTING_PROGRESS.store(options.print_progress, Ordering::Relaxed);
         Self {
+            host: options.host,
             test_root: options.test_root,
             common_path: options.common_path,
             print_times: options.print_times,
@@ -381,7 +387,7 @@ impl TestRunner {
             detailed_json: options.detailed_json,
             print_each_test: options.print_each_test,
             collect_on_every_allocation: options.collect_on_every_allocation,
-            run_test262_parser_tests: options.run_test262_parser_tests,
+            program_flag: options.program_flag,
             total_elapsed_time_in_ms: 0.0,
             suites: None,
             live_display: LiveDisplay::default(),
@@ -474,7 +480,7 @@ impl TestRunner {
         });
     }
 
-    pub fn run(&mut self, vm: &crate::interpreter::vm::Vm, test_globs: &[String]) {
+    pub fn run(&mut self, vm: &Vm, test_globs: &[String]) {
         let test_paths = self.get_test_paths();
         let matches_any_glob = |path: &str| {
             test_globs
