@@ -743,7 +743,7 @@ pub struct Vm {
     weak_containers: RefCell<Vec<WeakContainer>>,
     /// The finalization registries whose targets died in the collection in progress, which are handed to
     /// HostEnqueueFinalizationRegistryCleanupJob once it is over.
-    finalization_registries_with_dead_cells: GcRefCell<Vec<Gc<FinalizationRegistry>>>,
+    finalization_registries_with_dead_cells: GcRefCell<VecDeque<Gc<FinalizationRegistry>>>,
     host_resize_array_buffer: Cell<HostResizeArrayBuffer>,
     host_grow_shared_array_buffer: Cell<HostGrowSharedArrayBuffer>,
     host_load_imported_module: Cell<HostLoadImportedModule>,
@@ -925,7 +925,7 @@ impl Vm {
             run_executable_depth: Cell::new(0),
             running_promise_jobs: Cell::new(false),
             weak_containers: RefCell::new(Vec::new()),
-            finalization_registries_with_dead_cells: GcRefCell::new(Vec::new()),
+            finalization_registries_with_dead_cells: GcRefCell::new(VecDeque::new()),
             host_resize_array_buffer: Cell::new(default_host_resize_array_buffer),
             host_grow_shared_array_buffer: Cell::new(default_host_grow_shared_array_buffer),
             host_load_imported_module: Cell::new(Vm::load_imported_module),
@@ -1568,18 +1568,18 @@ impl Vm {
                     .enqueue_post_gc_task(enqueue_cleanup_jobs_of_finalization_registries_with_dead_cells, context);
             };
         }
-        finalization_registries.push(finalization_registry);
+        finalization_registries.push_back(finalization_registry);
     }
 
     fn enqueue_cleanup_jobs_of_finalization_registries_with_dead_cells(&self) {
         // NB: Each registry stays in the rooted list until it is handed to the host, which may allocate.
         loop {
-            let finalization_registry = {
-                let mut finalization_registries = self.finalization_registries_with_dead_cells.borrow_mut(self);
-                if finalization_registries.is_empty() {
-                    break;
-                }
-                finalization_registries.remove(0)
+            let Some(finalization_registry) = self
+                .finalization_registries_with_dead_cells
+                .borrow_mut(self)
+                .pop_front()
+            else {
+                break;
             };
             (self.host_enqueue_finalization_registry_cleanup_job.get())(self, finalization_registry);
         }
