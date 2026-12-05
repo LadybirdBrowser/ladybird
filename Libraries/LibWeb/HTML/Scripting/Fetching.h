@@ -46,15 +46,15 @@ class FetchContext : public GC::Cell {
     GC_DECLARE_ALLOCATOR(FetchContext);
 
 public:
-    JS::Value error_to_rethrow;                              // [[ErrorToRethrow]]
+    // NB: The Rust bindings keep the [[ErrorToRethrow]] of the state, in
+    //     Libraries/LibWeb/Bindings/Rust/src/html/module_loading.rs.
     Fetch::Infrastructure::Request::Destination destination; // [[Destination]]
     PerformTheFetchHook perform_fetch;                       // [[PerformFetch]]
     FetchClient fetch_client;                                // [[FetchClient]]
 
 private:
-    FetchContext(JS::Value error_to_rethrow, Fetch::Infrastructure::Request::Destination destination, PerformTheFetchHook perform_fetch, FetchClient const& fetch_client)
-        : error_to_rethrow(error_to_rethrow)
-        , destination(destination)
+    FetchContext(Fetch::Infrastructure::Request::Destination destination, PerformTheFetchHook perform_fetch, FetchClient const& fetch_client)
+        : destination(destination)
         , perform_fetch(perform_fetch)
         , fetch_client(fetch_client)
     {
@@ -63,7 +63,6 @@ private:
     void visit_edges(Visitor& visitor) override
     {
         Base::visit_edges(visitor);
-        visitor.visit(error_to_rethrow);
         visitor.visit(perform_fetch);
         visitor.visit(fetch_client);
     }
