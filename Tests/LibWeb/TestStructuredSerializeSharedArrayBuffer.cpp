@@ -60,14 +60,12 @@ static GC::Ref<JS::ArrayBuffer> make_array_buffer_in_shared_store(JS::Realm& rea
 
 static Web::HTML::IPCSerializationRecord serialize_same_agent(JS::Value value)
 {
-    auto& vm = Web::Bindings::main_thread_vm();
-    return MUST(Web::HTML::structured_serialize(vm, value, Web::HTML::AllowSharedArrayBuffers::SameAgentAlways));
+    return MUST(Web::HTML::structured_serialize(value, Web::HTML::AllowSharedArrayBuffers::SameAgentAlways));
 }
 
 static JS::Value deserialize(Web::HTML::IPCSerializationRecord const& record, JS::Realm& realm)
 {
-    auto& vm = Web::Bindings::main_thread_vm();
-    return MUST(Web::HTML::structured_deserialize(vm, record, realm));
+    return MUST(Web::HTML::structured_deserialize(record, realm));
 }
 
 static JS::ArrayBuffer& as_array_buffer(JS::Value value)
@@ -226,20 +224,18 @@ TEST_CASE(zero_length_shared_array_buffer_round_trips)
 
 TEST_CASE(cross_origin_isolation_gate_still_applies_by_default)
 {
-    auto& vm = Web::Bindings::main_thread_vm();
     auto source = make_shared_array_buffer(source_realm(), "gated"sv.bytes());
 
     // The default serialization mode keeps the cross-origin isolated capability check, and
     // the capability is never granted today, so web-visible SharedArrayBuffer clones throw.
-    auto result = Web::HTML::structured_serialize(vm, JS::Value { source.ptr() });
+    auto result = Web::HTML::structured_serialize(JS::Value { source.ptr() });
     EXPECT(result.is_error());
 }
 
 TEST_CASE(storage_serialization_rejects_shared_array_buffers)
 {
-    auto& vm = Web::Bindings::main_thread_vm();
     auto source = make_shared_array_buffer(source_realm(), "not for storage"sv.bytes());
 
-    auto result = Web::HTML::structured_serialize_for_storage(vm, JS::Value { source.ptr() });
+    auto result = Web::HTML::structured_serialize_for_storage(JS::Value { source.ptr() });
     EXPECT(result.is_error());
 }
