@@ -1,0 +1,14 @@
+not-a-constructor: TypeError: processorCtor is not a constructor
+prototype-not-object: TypeError: processorCtor.prototype is not an object
+descriptors-not-iterable: TypeError: 5 is not iterable
+descriptor-not-object: TypeError: 7 is not an object
+descriptor-without-name: TypeError: Required property name is missing or undefined
+descriptor-bad-rate: TypeError: Invalid value 'x-rate' for enumeration type 'AutomationRate'
+descriptor-infinite: TypeError: Expected maxValue to be a finite floating-point number
+duplicate-names: NotSupportedError: Duplicate parameter descriptor name 'p'
+throwing-getter: Error: name getter threw
+good: OK
+good: NotSupportedError: A processor named 'good' is already registered
+empty: OK
+a: k-rate 0.5 0 1
+b: a-rate -2.5 -3.4028234663852886e+38 3.4028234663852886e+38
