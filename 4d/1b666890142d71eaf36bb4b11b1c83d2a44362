@@ -1,0 +1,25 @@
+Ladybird now moves a marquee’s contents with a frame in every rendering
+update, at the marquee scroll distance per marquee scroll interval,
+measuring the marquee as each run starts. Firefox does much the same:
+Its marquee widget (toolkit/content/widgets/marquee.js) runs one linear
+Web Animation of translate per traversal, measured when it starts.
+Blink’s HTMLMarqueeElement also animates the mover of its shadow tree
+with a Web Animation, measuring in ContinueAnimation() at each
+traversal. WebKit’s RenderMarquee instead steps the contents on a
+timer, as the spec describes.
+
+Run in Chrome 158.0.8127.108, Firefox 151.0, and WebKit 26.5 with a
+200px marquee and 50px of content, Ladybird matches Chrome and Firefox:
+scroll runs the contents from 200 out to -50 and starts over, slide
+stops them at 0, alternate bounces them between 150 and 0, direction
+right starts them at -50, and the default speed is about 71px a second.
+All three put slide’s end flush and scroll’s off the edge, the opposite
+of the spec’s rendering section. WebKit moved the contents at another
+speed, and its alternate didn’t move at all.
+
+The engines differ in two places. For scrolldelay="20" without
+truespeed, Firefox uses 60ms and Chrome 85ms; Ladybird uses 60ms, as the
+spec says. Setting marquee.loop to 0 throws an IndexSizeError in Chrome
+and WebKit, and is ignored in Firefox; Ladybird ignores it, as the spec
+says. A scrollamount of 0 doesn’t move the contents in any of them, and
+neither does a marquee stopped before its first frame.
