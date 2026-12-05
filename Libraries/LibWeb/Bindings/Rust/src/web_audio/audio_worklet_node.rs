@@ -16,8 +16,7 @@ use std::sync::Arc;
 use ak::Utf16String;
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, FunctionObject, GcWeak, MarkedVec, Object,
-    PropertyKey, RawNativeFunctionResult, TypedArrayBase, TypedArrayKind, Value, Vm, call, construct,
-    create_typed_array,
+    PropertyKey, TypedArrayBase, TypedArrayKind, Value, Vm, call, construct, create_typed_array,
 };
 use libjs_rust::api::{Gc, Realm, Trace};
 use libweb_rust::web_audio::rendering::audio_worklet_pipe::{
@@ -38,11 +37,14 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate};
 use crate::bindings::interface::{
-    cell_into_abi, implementation_if_wrapper, with_temporary_execution_context_and_callbacks, wrap,
+    cell_into_abi, implementation_if_wrapper, with_temporary_execution_context,
+    with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::message_port::MessagePort;
+use crate::html::structured_serialize::transfer_record::TransferRecord;
+use crate::html::structured_serialize::{structured_deserialize_with_transfer, structured_serialize_with_transfer};
 
 // https://webaudio.github.io/web-audio-api/#AudioWorkletNode
 #[derive(Trace)]
@@ -130,12 +132,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_audio_worklet_global_scope(worklet: *mut c_void) -> *mut c_void;
     fn web_audio_worklet_scope_realm(scope: *mut c_void) -> *mut c_void;
-    fn web_audio_worklet_clone_options(
-        vm: *mut c_void,
-        realm: *mut c_void,
-        error_realm: *mut c_void,
-        options: *mut c_void,
-    ) -> RawNativeFunctionResult;
     fn web_audio_worklet_processor_constructor(scope: *mut c_void, name: usize) -> *mut c_void;
     fn web_audio_worklet_set_pending_data(
         scope: *mut c_void,
@@ -309,15 +305,17 @@ impl AudioWorkletNode {
         // 6-7. (Deserialization happens into the worklet realm when building the processor's options object.)
         let mut cloned_processor_options = None;
         if let Some(processor_options) = options.processor_options {
-            let value = unsafe {
-                web_audio_worklet_clone_options(
-                    (vm as *const Vm).cast_mut().cast(),
-                    worklet_realm.as_ptr().cast(),
-                    cx.realm().as_ptr().cast(),
-                    processor_options.as_ptr().cast(),
-                )
-            }
-            .into_completion()?;
+            // NB: An empty transfer list makes these StructuredSerialize and StructuredDeserialize. Deserializing
+            //     runs in the worklet's realm, in which it throws.
+            let serialized = structured_serialize_with_transfer(cx, Value::from_object(processor_options), &[])?;
+            let deserialized = with_temporary_execution_context(worklet_realm, || {
+                let worklet_cx = CallContext::new(vm, worklet_realm);
+                structured_deserialize_with_transfer(&worklet_cx, serialized)
+                    .map(|record| record.deserialized)
+                    .map_err(|exception| Exception::Thrown(exception.throw(&worklet_cx)))
+            });
+            TransferRecord::discard(serialized);
+            let value = deserialized?;
             assert!(value.is_object());
             cloned_processor_options = Some(value.as_object());
         }

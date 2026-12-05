@@ -114,7 +114,7 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "WebAudio": (
         4,
-        15,
+        11,
         "the Worklet, event loop, and media services still wrap C++ values in the caller's realm; "
         "the port passes that realm explicitly across the Rust boundary",
     ),
