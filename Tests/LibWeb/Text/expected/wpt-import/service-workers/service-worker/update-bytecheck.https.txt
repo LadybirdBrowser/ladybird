@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	Test(main: default, imported: default)
+Pass	Test(main: default, imported: time)
+Pass	Test(main: time, imported: default)
+Pass	Test(main: time, imported: time)
+Pass	Test module script(main: default, imported: default)
+Pass	Test module script(main: default, imported: time)
+Pass	Test module script(main: time, imported: default)
+Pass	Test module script(main: time, imported: time)

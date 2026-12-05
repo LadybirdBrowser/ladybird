@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const defineScript = (path, body) => server.createEcho("GET", path, { status: 200, headers: { "Content-Type": "text/javascript" }, body, replace: true });
+        const imported = await defineScript("/imported.mjs", "export const version = 1;");
+        const script = await defineScript("/worker.mjs", `import { version } from "${imported}";
+            let importScriptsError = "none";
+            try {
+                importScripts("${imported}");
+            } catch (error) {
+                importScriptsError = error.name;
+            }
+            self.addEventListener("message", event => event.source.postMessage({ version, importScriptsError }));`);
+
+        const registration = await navigator.serviceWorker.register(script, { type: "module" });
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+        const ask = () => new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+            worker.postMessage("version?");
+        });
+        const reply = await ask();
+        println(`The worker sees the imported module's version ${reply.version}; importScripts() throws: ${reply.importScriptsError}`);
+
+        await defineScript("/imported.mjs", "export const version = 2;");
+        internals.terminateServiceWorker(worker);
+        println(`After the module changed on the server and the worker ran again, it sees version ${(await ask()).version}`);
+        println(`unregister(): ${await registration.unregister()}`);
+
+        {
+            const defineModule = (path, body, type = "text/javascript") => server.createEcho("GET", path, {
+                status: 200,
+                headers: { "Content-Type": type },
+                body,
+            });
+            const data = await defineModule("/module-imports/data.json", `{ "value": 42 }`, "application/json");
+            await defineModule("/module-imports/final/child.mjs", `export const child = "child";`);
+            const final = await defineModule("/module-imports/final/helper.mjs", `export { child } from "./child.mjs";
+                export const name = new URL(import.meta.url).pathname.split("/").slice(-2).join("/");`);
+            const alias = await server.createEcho("GET", "/module-imports/alias.mjs", {
+                status: 302,
+                headers: { Location: final },
+            });
+            const script = await defineModule("/module-imports/worker.mjs", `import data from "${data}" with { type: "json" };
+                import { name, child } from "${alias}";
+                self.addEventListener("message", event => event.source.postMessage([data.value, name, child].join(", ")));`);
+
+            const registration = await navigator.serviceWorker.register(script, { type: "module" });
+            const worker = registration.installing;
+            await waitForCondition(() => worker.state === "activated");
+            const report = () => new Promise(resolve => {
+                navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+                worker.postMessage("report");
+            });
+            println(`The worker's imports on its first run: ${await report()}`);
+            internals.terminateServiceWorker(worker);
+            println(`The worker's imports after it ran again: ${await report()}`);
+
+            println(`unregister(): ${await registration.unregister()}`);
+        }
+    });
+</script>

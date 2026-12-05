@@ -43,6 +43,22 @@ NonnullRefPtr<ServiceWorkerScriptFetch> ServiceWorkerScriptFetch::start(Browsing
     request->set_parser_metadata(Request::ParserMetadata::NotParserInserted);
     request->set_use_url_credentials(true);
 
+    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+    // 8. Let request be a new request whose URL is url, mode is "cors", referrer is referrer, and client is
+    //    fetchClient.
+    // 9. Set request's destination to the result of running the fetch destination from module type steps given
+    //    destination and moduleType.
+    // 10. If destination is "worker", "sharedworker", or "serviceworker", and isTopLevel is true, then set request's
+    //     mode to "same-origin".
+    // 11. Set request's initiator type to "script".
+    // 12. Set up the module script request given request and options.
+    // NB: A module worker's script is fetched as a single module script, with the "same-origin" credentials mode that
+    //     Update gives. Its request differs from that of a classic worker's script in these two fields.
+    if (job.worker_type == Web::HTML::WorkerType::Module) {
+        request->set_initiator_type(Request::InitiatorType::Script);
+        request->set_use_url_credentials(false);
+    }
+
     // 2. If performFetch was given, run performFetch with request, true, and with processResponseConsumeBody as defined
     //    below.
 
@@ -95,7 +111,20 @@ NonnullRefPtr<ServiceWorkerScriptFetch> ServiceWorkerScriptFetch::start_for_impo
     //           - registration's update via cache mode is "none".
     //           - job's force bypass cache flag is set.
     //           - registration is stale.
-    if (job.update_via_cache == Web::ServiceWorker::ServiceWorkerUpdateViaCache::None || job.force_bypass_cache || job.registration_is_stale)
+    auto bypasses_cache_for_update_via_cache_mode = job.update_via_cache == Web::ServiceWorker::ServiceWorkerUpdateViaCache::None;
+
+    // AD-HOC: A module script that a module worker's script imports is checked with a request like the one that it
+    //         was fetched with. That is the request of a single module script that is not the top-level one, with
+    //         the cache mode of the perform the fetch hook.
+    if (job.worker_type == Web::HTML::WorkerType::Module) {
+        request->set_destination(Request::Destination::ServiceWorker);
+        request->set_mode(Request::Mode::CORS);
+        request->set_credentials_mode(Request::CredentialsMode::SameOrigin);
+        request->set_initiator_type(Request::InitiatorType::Script);
+        request->set_use_url_credentials(false);
+        bypasses_cache_for_update_via_cache_mode = job.update_via_cache != Web::ServiceWorker::ServiceWorkerUpdateViaCache::All;
+    }
+    if (bypasses_cache_for_update_via_cache_mode || job.force_bypass_cache || job.registration_is_stale)
         request->set_cache_mode(HTTP::CacheMode::NoCache);
 
     // AD-HOC: The service worker whose registration is checked does not handle the request, so that the check sees

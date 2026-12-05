@@ -72,12 +72,14 @@ static Vector<ServiceWorkerScriptResource> script_resources()
     Vector<ServiceWorkerScriptResource> resources;
     resources.append({
         .url = url("https://example.com/worker.js"sv),
+        .response_url = {},
         .status = 200,
         .header_list = { { "Content-Type"sv, "text/javascript"sv }, { "X-Empty"sv, ""sv }, { "X-Bytes"sv, ByteString { "\xff\x00\xfe"sv } } },
         .body = MUST(ByteBuffer::copy("importScripts('imported.js');"sv.bytes())),
     });
     resources.append({
         .url = url("https://example.com/imported.js"sv),
+        .response_url = url("https://example.com/redirected/imported.js"sv),
         .status = 203,
         .header_list = {},
         .body = {},
@@ -90,6 +92,7 @@ static void expect_same_script_resources(Vector<ServiceWorkerScriptResource> con
     EXPECT_EQ(actual.size(), expected.size());
     for (size_t i = 0; i < min(actual.size(), expected.size()); ++i) {
         EXPECT_EQ(actual[i].url, expected[i].url);
+        EXPECT_EQ(actual[i].response_url, expected[i].response_url);
         EXPECT_EQ(actual[i].status, expected[i].status);
         EXPECT_EQ(actual[i].body.bytes(), expected[i].body.bytes());
         EXPECT_EQ(actual[i].header_list.size(), expected[i].header_list.size());
@@ -237,7 +240,7 @@ TEST_CASE(a_script_whose_header_list_is_cut_short_cannot_be_read)
     auto database = create_database();
     auto store = TRY_OR_FAIL(ServiceWorkerStore::create(*database));
 
-    auto statement = TRY_OR_FAIL(database->prepare_statement("INSERT INTO ServiceWorkerScriptResources VALUES (1, 0, 'https://example.com/worker.js', 200, X'0500000041', 1, 0);"sv));
+    auto statement = TRY_OR_FAIL(database->prepare_statement("INSERT INTO ServiceWorkerScriptResources VALUES (1, 0, 'https://example.com/worker.js', 200, X'0500000041', 1, 0, '');"sv));
     database->execute_statement(statement, {});
 
     EXPECT(store->load_script_resources(1).is_error());

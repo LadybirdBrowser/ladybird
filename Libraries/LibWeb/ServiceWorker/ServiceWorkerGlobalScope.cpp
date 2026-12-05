@@ -5,10 +5,14 @@
  */
 
 #include <LibGC/Heap.h>
+#include <LibURL/Parser.h>
 #include <LibWeb/CookieStore/CookieStore.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/Fetching.h>
+#include <LibWeb/HTML/Scripting/ModuleMap.h>
+#include <LibWeb/HTML/Scripting/ModuleScript.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/ServiceWorker/Clients.h>
@@ -40,6 +44,8 @@ void ServiceWorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_clients);
     for (auto const& [url, resource] : m_script_resource_map)
         visitor.visit(resource.response);
+    if (m_module_script_resource.has_value())
+        visitor.visit(m_module_script_resource->response);
     visitor.visit(m_skip_waiting_promises);
 }
 
@@ -155,8 +161,13 @@ void ServiceWorkerGlobalScope::set_imported_script_resources(Vector<ServiceWorke
 
 ServiceWorkerScriptResource script_resource_from_response(URL::URL url, Fetch::Infrastructure::ResponseView const& response, ReadonlyBytes body)
 {
+    // A module script's base URL is its response's URL, which a redirect makes another than the script's.
+    Optional<URL::URL> response_url;
+    if (auto url_of_response = response.record()->url(); url_of_response.has_value() && *url_of_response != url)
+        response_url = *url_of_response;
     return ServiceWorkerScriptResource {
         .url = move(url),
+        .response_url = move(response_url),
         .status = response.status(),
         .header_list = response.header_list()->headers(),
         .body = MUST(ByteBuffer::copy(body)),
@@ -166,14 +177,14 @@ ServiceWorkerScriptResource script_resource_from_response(URL::URL url, Fetch::I
 GC::Ref<Fetch::Infrastructure::ResponseView> response_from_script_resource(ServiceWorkerScriptResource const& resource)
 {
     auto response = Fetch::Infrastructure::Response::create();
-    response->set_url_list({ resource.url });
+    response->set_url_list({ resource.response_url.value_or(resource.url) });
     response->set_status(resource.status);
     response->set_header_list(HTTP::HeaderList::create(resource.header_list));
     return Fetch::Infrastructure::ResponseView::create(response, nullptr);
 }
 
 // https://w3c.github.io/ServiceWorker/#dfn-bad-import-script-response
-static bool is_a_bad_import_script_response(Fetch::Infrastructure::ResponseView const& response)
+static bool is_a_bad_import_script_response(Fetch::Infrastructure::ResponseView const& response, bool is_imported_by_a_module_script)
 {
     // A bad import script response is a response for which any of the following conditions are met:
     // - response's type is "error"
@@ -181,8 +192,39 @@ static bool is_a_bad_import_script_response(Fetch::Infrastructure::ResponseView 
     // - The result of extracting a MIME type from response's header list is not a JavaScript MIME type
     if (response.type() == Fetch::Infrastructure::Response::Type::Error || !Fetch::Infrastructure::is_ok_status(response.status()))
         return true;
+
+    // AD-HOC: A module script can import a module that is not JavaScript. The steps that fetch a module script check
+    //         the MIME type against the type of the module.
+    if (is_imported_by_a_module_script)
+        return false;
     auto mime_type = Fetch::Infrastructure::extract_mime_type(response.header_list());
     return !mime_type.has_value() || !mime_type->is_javascript();
+}
+
+extern "C" {
+// Called by Bindings/Rust/src/service_worker/is_async_module.rs.
+HTML::ModuleScript* web_service_worker_module_map_module_script(HTML::Script&, FlatPtr url, FlatPtr module_type);
+
+// Defined in Bindings/Rust/src/service_worker/is_async_module.rs.
+bool web_rust_service_worker_is_async_module(HTML::ModuleScript&);
+}
+
+// The module script that the module map of the script's settings object holds for the URL, serialized, and the module
+// type, which the caller lends, or null if the map holds none.
+HTML::ModuleScript* web_service_worker_module_map_module_script(HTML::Script& script, FlatPtr url, FlatPtr module_type)
+{
+    auto url_string = Utf16String::from_raw(url);
+    auto parsed_url = URL::Parser::basic_parse(url_string.utf16_view());
+    VERIFY(parsed_url.has_value());
+    auto entry = script.settings_object().module_map().get(*parsed_url, Utf16String::from_raw(module_type));
+    auto const* module_script = entry.has_value() ? entry->get_pointer<GC::Ref<HTML::ModuleScript>>() : nullptr;
+    return module_script ? module_script->ptr() : nullptr;
+}
+
+// https://w3c.github.io/ServiceWorker/#is-async-module
+bool ServiceWorkerGlobalScope::is_async_module(HTML::ModuleScript& script) const
+{
+    return web_rust_service_worker_is_async_module(script);
 }
 
 // https://w3c.github.io/ServiceWorker/#importscripts
@@ -192,13 +234,39 @@ HTML::PerformTheFetchHook ServiceWorkerGlobalScope::import_scripts_perform_the_f
     // scripts into worker global scope, given this ServiceWorkerGlobalScope object and urls, and with the following
     // perform the fetch hook steps, given the request request:
     return GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& self, NonnullRefPtr<Fetch::Infrastructure::Request> request, HTML::TopLevelModule, HTML::ProcessCustomFetchResponse process_custom_fetch_response) -> WebIDL::ExceptionOr<void> {
-        self->fetch_imported_script(move(request), process_custom_fetch_response);
+        self->fetch_imported_script(move(request), process_custom_fetch_response, ImportedScriptKind::Classic);
+        return {};
+    });
+}
+
+// https://w3c.github.io/ServiceWorker/#update-algorithm
+HTML::PerformTheFetchHook ServiceWorkerGlobalScope::module_scripts_perform_the_fetch_hook(GC::Ref<Fetch::Infrastructure::ResponseView> script_response, Core::ImmutableBytes script_body)
+{
+    m_module_script_resource = ScriptResource { .response = script_response, .body = move(script_body) };
+
+    // 7. Switching on job's worker type, run these substeps with the following options:
+    //    -> "module"
+    //       Fetch a module worker script graph given job's serialized script url, job's client, "serviceworker",
+    //       "same-origin", and the to-be-created environment settings object for this service worker.
+    //    To perform the fetch hook given request, run the following steps:
+    // NB: The Hub fetched the worker's script, with the steps of the hook for it. The module scripts that the
+    //     script imports are fetched here.
+    // AD-HOC: Their requests have no `Service-Worker` header, matching other engines.
+    //         https://github.com/w3c/ServiceWorker/issues/1574
+    return GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& self, NonnullRefPtr<Fetch::Infrastructure::Request> request, HTML::TopLevelModule top_level, HTML::ProcessCustomFetchResponse process_custom_fetch_response) -> WebIDL::ExceptionOr<void> {
+        if (top_level == HTML::TopLevelModule::Yes) {
+            process_custom_fetch_response->function()(self->m_module_script_resource->response, self->m_module_script_resource->body);
+            return {};
+        }
+        self->fetch_imported_script(move(request), process_custom_fetch_response, ImportedScriptKind::Module);
         return {};
     });
 }
 
 // https://w3c.github.io/ServiceWorker/#importscripts
-void ServiceWorkerGlobalScope::fetch_imported_script(NonnullRefPtr<Fetch::Infrastructure::Request> request, HTML::ProcessCustomFetchResponse process_custom_fetch_response)
+// AD-HOC: The module scripts that a module worker's script imports go through these steps too, so that they are in
+//         the worker's script resource map.
+void ServiceWorkerGlobalScope::fetch_imported_script(NonnullRefPtr<Fetch::Infrastructure::Request> request, HTML::ProcessCustomFetchResponse process_custom_fetch_response, ImportedScriptKind kind)
 {
     auto stored_response = [&](ScriptResource const& resource) {
         process_custom_fetch_response->function()(resource.response, resource.body);
@@ -241,12 +309,21 @@ void ServiceWorkerGlobalScope::fetch_imported_script(NonnullRefPtr<Fetch::Infras
     //    - registration's update via cache mode is "none".
     //    - The current global object's force bypass cache for import scripts flag is set.
     //    - registration is stale.
-    if (m_registration.update_via_cache == ServiceWorkerUpdateViaCache::None || m_force_bypass_cache_for_import_scripts || m_registration_is_stale)
+    // https://w3c.github.io/ServiceWorker/#update-algorithm
+    // 7.2. Set request's cache mode to "no-cache" if any of the following are true:
+    //      - registration's update via cache mode is not "all".
+    //      - job's force bypass cache flag is set.
+    //      - newestWorker is not null and registration is stale.
+    // NB: The second set of conditions is that of the hook that a module script is fetched with.
+    auto bypasses_cache_for_update_via_cache_mode = kind == ImportedScriptKind::Classic
+        ? m_registration.update_via_cache == ServiceWorkerUpdateViaCache::None
+        : m_registration.update_via_cache != ServiceWorkerUpdateViaCache::All;
+    if (bypasses_cache_for_update_via_cache_mode || m_force_bypass_cache_for_import_scripts || m_registration_is_stale)
         request->set_cache_mode(HTTP::CacheMode::NoCache);
 
     // 9. Let response be the result of fetching request.
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::ConsumeForCallback };
-    fetch_algorithms_input.process_response_consume_body = GC::create_function(heap(), GC::captures(GC::Ref { *this }, url, process_custom_fetch_response), [](auto& self, auto const& url, auto& process_custom_fetch_response_function, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes body_bytes) {
+    fetch_algorithms_input.process_response_consume_body = GC::create_function(heap(), GC::captures(GC::Ref { *this }, url, process_custom_fetch_response, kind), [](auto& self, auto const& url, auto& process_custom_fetch_response_function, auto kind, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes body_bytes) {
         // 10. If response's cache state is not "local", set registration's last update check time to the current time.
         // NB: The Hub holds the registration. A registration that was checked this moment is not stale.
         if (response->cache_state() != Fetch::Infrastructure::Response::CacheState::Local) {
@@ -255,7 +332,7 @@ void ServiceWorkerGlobalScope::fetch_imported_script(NonnullRefPtr<Fetch::Infras
         }
 
         // 11. If response's unsafe response is a bad import script response, then return a network error.
-        if (is_a_bad_import_script_response(*response->unsafe_response()) || !body_bytes.has<Core::ImmutableBytes>()) {
+        if (is_a_bad_import_script_response(*response->unsafe_response(), kind == ImportedScriptKind::Module) || !body_bytes.has<Core::ImmutableBytes>()) {
             process_custom_fetch_response_function->function()(Fetch::Infrastructure::ResponseView::network_error("The imported script is a bad import script response"_string), Empty {});
             return;
         }

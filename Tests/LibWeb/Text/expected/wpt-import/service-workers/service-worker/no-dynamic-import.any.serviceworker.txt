@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Module URL
+Pass	Another module URL
+Pass	Module data: URL

@@ -48,6 +48,8 @@ public:
     void set_imported_script_resources(Vector<ServiceWorkerScriptResource>);
 
     virtual HTML::PerformTheFetchHook import_scripts_perform_the_fetch_hook() override;
+    HTML::PerformTheFetchHook module_scripts_perform_the_fetch_hook(GC::Ref<Fetch::Infrastructure::ResponseView> script_response, Core::ImmutableBytes script_body);
+    bool is_async_module(HTML::ModuleScript&) const;
 
 protected:
     explicit ServiceWorkerGlobalScope(GC::Ref<Web::Page>);
@@ -68,10 +70,17 @@ private:
         Core::ImmutableBytes body;
     };
 
-    void fetch_imported_script(NonnullRefPtr<Fetch::Infrastructure::Request>, HTML::ProcessCustomFetchResponse);
+    enum class ImportedScriptKind : u8 {
+        Classic,
+        Module,
+    };
+    void fetch_imported_script(NonnullRefPtr<Fetch::Infrastructure::Request>, HTML::ProcessCustomFetchResponse, ImportedScriptKind);
 
     // https://w3c.github.io/ServiceWorker/#dfn-script-resource-map
     OrderedHashMap<URL::URL, ScriptResource> m_script_resource_map;
+
+    // https://w3c.github.io/ServiceWorker/#dfn-script-resource
+    Optional<ScriptResource> m_module_script_resource;
 
     // https://w3c.github.io/ServiceWorker/#dfn-set-of-used-scripts
     Vector<URL::URL> m_set_of_used_scripts;

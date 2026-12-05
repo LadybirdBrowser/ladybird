@@ -61,6 +61,7 @@ private:
     void set_up_service_worker_global_scope(GC::Ref<Web::Page>);
     void run_service_worker_from_its_script_resources(GC::Ref<Web::Page>);
     bool finish_setting_up_service_worker_global_scope(GC::Ref<Web::Fetch::Infrastructure::ResponseView>);
+    void run_module_service_worker(GC::Ref<Web::Page>, GC::Ref<Web::Fetch::Infrastructure::ResponseView>, Core::ImmutableBytes);
     void run_service_worker(GC::Ref<Web::Page>, GC::Ref<Web::HTML::Script>, GC::Ref<Web::Fetch::Infrastructure::ResponseView>);
     void lifecycle_event_finished(bool failed);
     void pending_events_changed(bool has_pending_events);
@@ -119,6 +120,7 @@ private:
     Vector<NonnullOwnPtr<NavigationPreload>> m_navigation_preloads;
     u64 m_next_fetch_dispatch_id { 0 };
     bool m_is_running { false };
+    bool m_global_scope_is_set_up { false };
     bool m_has_active_extended_events { false };
     bool m_reported_pending_events { false };
 

@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	Update the registration with a different script type (classic => module).
+Pass	Update the registration with a different script type (module => classic).
+Pass	Update the registration with a different script type (classic => module) and with a same main script.
+Pass	Update the registration with a different script type (module => classic) and with a same main script.
+Pass	Does not update the registration with the same script type and the same main script.
+Pass	Update the registration with a different script type (classic => module) and with a same main script. Expect evaluation failed.
+Pass	Update the registration with a different script type (module => classic) and with a same main script. Expect evaluation failed.

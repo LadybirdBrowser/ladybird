@@ -28,7 +28,7 @@ unsafe extern "C" {
     /// Resolves a module specifier given the HTML::Script and the specifier, an AK::Utf16String that the caller lends.
     /// Writes the serialization of the URL, or the message of the TypeError to throw if it returns false, as an
     /// AK::Utf16String that the caller owns.
-    fn web_html_resolve_module_specifier(script: *mut c_void, specifier: usize, result: *mut usize) -> bool;
+    pub(crate) fn web_html_resolve_module_specifier(script: *mut c_void, specifier: usize, result: *mut usize) -> bool;
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#hostgetimportmetaproperties
