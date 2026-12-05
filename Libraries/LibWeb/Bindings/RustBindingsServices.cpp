@@ -199,7 +199,6 @@ void web_bindings_environment_settings_object_encoding_parse_url(HTML::Environme
 void web_bindings_with_temporary_execution_context(void* realm, bool callbacks_enabled, void* context, void (*steps)(void*));
 bool web_bindings_object_implements_interface(JSObject* object, u16 interface_name);
 GC::Cell* web_bindings_cell_of_wrapper(JSObject* wrapper);
-bool web_bindings_object_is_window_proxy(JSObject* object);
 JSObject* web_bindings_window_proxy_object_in_realm(JSObject* object, void* realm);
 JSObject* web_bindings_create_dom_exception(void* realm, ReadonlyBytes name, FlatPtr message);
 void* web_bindings_wrap_wrappable(void* realm, void* cell);
@@ -666,11 +665,6 @@ bool web_bindings_object_implements_interface(JSObject* object, u16 interface_na
 GC::Cell* web_bindings_cell_of_wrapper(JSObject* wrapper)
 {
     return wrappable_impl_from(JS::HostABI::object_from_abi(wrapper));
-}
-
-bool web_bindings_object_is_window_proxy(JSObject* object)
-{
-    return HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(object));
 }
 
 JSObject* web_bindings_window_proxy_object_in_realm(JSObject* object, void* realm)

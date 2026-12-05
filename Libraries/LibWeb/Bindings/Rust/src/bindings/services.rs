@@ -110,9 +110,6 @@ unsafe extern "C" {
         exception: *mut libweb_rust::dom::bindings::HookException,
     ) -> libjs_rust::api::RawNativeFunctionResult;
 
-    /// Whether the object is the exotic object of a WindowProxy.
-    pub(crate) fn web_bindings_object_is_window_proxy(object: *mut c_void) -> bool;
-
     /// The object that scripts of the realm see for the WindowProxy whose exotic object this is: that of the
     /// WindowProxy of its browsing context for the wrapper world of the realm, or the object itself if it has none.
     pub(crate) fn web_bindings_window_proxy_object_in_realm(object: *mut c_void, realm: *mut c_void) -> *mut c_void;

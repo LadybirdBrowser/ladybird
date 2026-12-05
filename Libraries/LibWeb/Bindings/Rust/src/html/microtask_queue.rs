@@ -29,6 +29,7 @@ use crate::html::environments::{
     prepare_to_run_a_callback, prepare_to_run_script, realm_execution_context, set_up_agent_data,
 };
 use crate::html::finalization_registry_cleanup::host_enqueue_finalization_registry_cleanup_job;
+use crate::html::host_hooks::{host_ensure_can_add_private_element, host_get_code_for_eval};
 use crate::html::import_meta::{host_get_import_meta_properties, host_get_supported_import_attributes};
 use crate::html::module_loading::host_load_imported_module;
 use crate::html::promise_rejection_tracking::host_promise_rejection_tracker;
@@ -571,6 +572,8 @@ pub extern "C" fn web_html_initialize_agent(
     vm.set_host_get_supported_import_attributes(host_get_supported_import_attributes);
     vm.set_host_enqueue_finalization_registry_cleanup_job(host_enqueue_finalization_registry_cleanup_job);
     vm.set_host_load_imported_module(host_load_imported_module);
+    vm.set_host_ensure_can_add_private_element(host_ensure_can_add_private_element);
+    vm.set_host_get_code_for_eval(host_get_code_for_eval);
 }
 
 /// Queues a microtask whose steps are the GC::Function<void()>, with the document if it is a decoded SVG document, for
