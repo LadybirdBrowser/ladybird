@@ -94,6 +94,15 @@ String default_path(URL::URL const& url)
 }
 
 // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.8.3
+// A connection to the local machine counts as secure, as it does for a secure context, so that a site under development
+// can use Secure cookies without a certificate.
+bool denotes_secure_connection(URL::URL const& url)
+{
+    if (url.scheme().is_one_of("https"sv, "wss"sv))
+        return true;
+    return url.host().has_value() && url.host()->is_loopback_or_localhost();
+}
+
 bool cookie_matches_url(Cookie const& cookie, URL::URL const& url, String const& retrieval_host_canonical, Source source, SameSiteContext same_site_context)
 {
     // * Either:
@@ -115,7 +124,7 @@ bool cookie_matches_url(Cookie const& cookie, URL::URL const& url, String const&
 
     // * If the cookie's secure-only-flag is true, then the retrieval's URI must denote a "secure" connection (as
     //   defined by the user agent).
-    if (cookie.secure && url.scheme() != "https"sv && url.scheme() != "wss"sv)
+    if (cookie.secure && !denotes_secure_connection(url))
         return false;
 
     // * If the cookie's http-only-flag is true, then exclude the cookie if the retrieval's type is "non-HTTP".

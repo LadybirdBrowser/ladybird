@@ -85,6 +85,7 @@ SameSite same_site_from_string(StringView same_site_mode);
 Optional<String> canonicalize_domain(URL::URL const& url);
 bool domain_matches(StringView string, StringView domain_string);
 bool path_matches(StringView request_path, StringView cookie_path);
+bool denotes_secure_connection(URL::URL const&);
 String default_path(URL::URL const&);
 
 bool cookie_matches_url(Cookie const&, URL::URL const&, String const& retrieval_host_canonical, Source, SameSiteContext);
