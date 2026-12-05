@@ -23,13 +23,12 @@ use crate::embedding::hooks::{
 use crate::embedding::realm::JSJobCallback;
 use crate::interpreter::vm::{
     Vm, VmOptions, default_host_enqueue_finalization_registry_cleanup_job, default_host_enqueue_promise_job,
-    default_host_grow_shared_array_buffer, default_host_promise_job_queue_is_empty, default_host_resize_array_buffer,
+    default_host_promise_job_queue_is_empty,
 };
 use crate::layout::host_class::{JSCompletion, JSObject, JSVM, JSValue};
 use crate::layout::value::Value;
 use crate::layout::vm::{VM_ALIGN, VM_SIZE};
 use crate::runtime::agent::AgentRecord;
-use crate::runtime::array_buffer::ArrayBuffer;
 use crate::runtime::error_data::StackFrameSyntax;
 use crate::runtime::finalization_registry::FinalizationRegistry;
 use crate::runtime::function_prototype::NativeFunctionSourceSyntax;
@@ -360,56 +359,6 @@ pub unsafe extern "C" fn js_vm_default_host_load_imported_module(
         )
     };
     Vm::load_imported_module(vm, referrer, module_request, NonNull::new(host_defined), payload);
-}
-
-/// The runtime's own HostResizeArrayBuffer ( buffer, newByteLength ), which a resize_array_buffer hook falls back to
-/// for the buffers it does not handle itself: sets the byte length of the storage the buffer owns, or of the buffer
-/// whose storage it aliases, to `new_byte_length`, zero-filling new bytes, and completes normally with
-/// JS_HANDLED_BY_HOST_HANDLED, or throws a RangeError, with the buffer unchanged, if there is not enough memory. Only
-/// the VM's thread may call this.
-///
-/// # Safety
-///
-/// `vm` must be a live VM and `buffer` one of its ArrayBuffers that is not fixed-length, as
-/// ArrayBuffer.prototype.resize checks before it calls the hook, over storage that it owns or that an ArrayBuffer owns.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_vm_default_host_resize_array_buffer(
-    vm: *mut JSVM,
-    buffer: *mut JSObject,
-    new_byte_length: usize,
-) -> JSCompletion {
-    // SAFETY: The caller passes a live VM and object.
-    let (vm, buffer) = unsafe { (vm_from_abi(vm), cell_from_abi(buffer)) };
-    let buffer = buffer
-        .downcast::<ArrayBuffer>()
-        .expect("the embedder passes an ArrayBuffer");
-    // NB: Typed arrays cache where the bytes of a fixed-length buffer are and how many there are.
-    assert!(
-        !buffer.is_fixed_length(),
-        "the embedder resizes a buffer that is not fixed-length"
-    );
-    completion_into_abi(default_host_resize_array_buffer(vm, &buffer, new_byte_length))
-}
-
-/// The runtime's own HostGrowSharedArrayBuffer ( buffer, newByteLength ), which a grow_shared_array_buffer hook can
-/// fall back to: completes normally with JS_HANDLED_BY_HOST_UNHANDLED, so that the engine grows the buffer itself.
-/// Only the VM's thread may call this.
-///
-/// # Safety
-///
-/// `vm` must be a live VM and `buffer` one of its SharedArrayBuffers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_vm_default_host_grow_shared_array_buffer(
-    vm: *mut JSVM,
-    buffer: *mut JSObject,
-    new_byte_length: usize,
-) -> JSCompletion {
-    // SAFETY: The caller passes a live VM and object.
-    let (vm, buffer) = unsafe { (vm_from_abi(vm), cell_from_abi(buffer)) };
-    let buffer = buffer
-        .downcast::<ArrayBuffer>()
-        .expect("the embedder passes a SharedArrayBuffer");
-    completion_into_abi(default_host_grow_shared_array_buffer(vm, &buffer, new_byte_length))
 }
 
 /// The runtime's own HostCallJobCallback ( jobCallback, V, argumentsList ): the completion of calling the callback with

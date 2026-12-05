@@ -35,9 +35,6 @@ static_assert(to_underlying(EngineErrorKind::URIError) == JS_ERROR_KIND_URI_ERRO
 static_assert(to_underlying(EngineErrorKind::AggregateError) == JS_ERROR_KIND_AGGREGATE_ERROR);
 static_assert(to_underlying(EngineErrorKind::SuppressedError) == JS_ERROR_KIND_SUPPRESSED_ERROR);
 
-static_assert(to_underlying(HandledByHost::Handled) == JS_HANDLED_BY_HOST_HANDLED);
-static_assert(to_underlying(HandledByHost::Unhandled) == JS_HANDLED_BY_HOST_UNHANDLED);
-
 static_assert(to_underlying(CompilationType::DirectEval) == JS_COMPILATION_TYPE_DIRECT_EVAL);
 static_assert(to_underlying(CompilationType::IndirectEval) == JS_COMPILATION_TYPE_INDIRECT_EVAL);
 static_assert(to_underlying(CompilationType::Function) == JS_COMPILATION_TYPE_FUNCTION);
@@ -240,16 +237,6 @@ struct HostHookThunks {
         vm_of(data).host_unrecognized_date_string(utf16_view_from_abi(date_string));
     }
 
-    static JSCompletion resize_array_buffer(void* data, JSVM*, JSObject* buffer, size_t new_byte_length)
-    {
-        return completion_to_abi(vm_of(data).host_resize_array_buffer(array_buffer_from_abi(buffer), new_byte_length));
-    }
-
-    static JSCompletion grow_shared_array_buffer(void* data, JSVM*, JSObject* buffer, size_t new_byte_length)
-    {
-        return completion_to_abi(vm_of(data).host_grow_shared_array_buffer(array_buffer_from_abi(buffer), new_byte_length));
-    }
-
     static void on_unimplemented_property_access(void* data, JSVM*, JSObject* object, JSPropertyKey key)
     {
         auto& vm = vm_of(data);
@@ -282,8 +269,8 @@ static constexpr JSVmHostHooks s_host_hook_thunks {
     .get_supported_import_attributes = HostHookThunks::get_supported_import_attributes,
     .load_imported_module = HostHookThunks::load_imported_module,
     .unrecognized_date_string = HostHookThunks::unrecognized_date_string,
-    .resize_array_buffer = HostHookThunks::resize_array_buffer,
-    .grow_shared_array_buffer = HostHookThunks::grow_shared_array_buffer,
+    .resize_array_buffer = nullptr,
+    .grow_shared_array_buffer = nullptr,
     .system_utc_epoch_nanoseconds = nullptr,
     .on_unimplemented_property_access = HostHookThunks::on_unimplemented_property_access,
 };
@@ -385,14 +372,6 @@ void VM::install_default_host_hooks()
         return {};
     };
 
-    host_resize_array_buffer = [this](ArrayBuffer& buffer, size_t new_byte_length) -> ThrowCompletionOr<HandledByHost> {
-        return completion_from_abi<HandledByHost>(js_vm_default_host_resize_array_buffer(vm_abi(*this), array_buffer_to_abi(buffer), new_byte_length));
-    };
-
-    host_grow_shared_array_buffer = [this](ArrayBuffer& buffer, size_t new_byte_length) -> ThrowCompletionOr<HandledByHost> {
-        return completion_from_abi<HandledByHost>(js_vm_default_host_grow_shared_array_buffer(vm_abi(*this), array_buffer_to_abi(buffer), new_byte_length));
-    };
-
     host_unrecognized_date_string = [](Utf16View) {
     };
 }
@@ -408,8 +387,6 @@ void VM::clear_host_hooks()
     host_enqueue_promise_job = nullptr;
     host_make_job_callback = nullptr;
     host_ensure_can_compile_strings = nullptr;
-    host_resize_array_buffer = nullptr;
-    host_grow_shared_array_buffer = nullptr;
     host_unrecognized_date_string = nullptr;
     host_promise_job_queue_is_empty = nullptr;
 }

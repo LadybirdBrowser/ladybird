@@ -246,7 +246,6 @@ pub struct JSVmHostHooks {
     pub unrecognized_date_string:
         Option<unsafe extern "C" fn(data: *mut c_void, vm: *mut JSVM, date_string: JSUtf16View)>,
     /// HostResizeArrayBuffer ( buffer, newByteLength ): a normal completion carries one of JS_HANDLED_BY_HOST_*.
-    /// js_vm_default_host_resize_array_buffer() is the runtime's own.
     pub resize_array_buffer: Option<
         unsafe extern "C" fn(
             data: *mut c_void,
@@ -256,7 +255,7 @@ pub struct JSVmHostHooks {
         ) -> JSCompletion,
     >,
     /// HostGrowSharedArrayBuffer ( buffer, newByteLength ): a normal completion carries one of
-    /// JS_HANDLED_BY_HOST_*. js_vm_default_host_grow_shared_array_buffer() is the runtime's own.
+    /// JS_HANDLED_BY_HOST_*.
     pub grow_shared_array_buffer: Option<
         unsafe extern "C" fn(
             data: *mut c_void,
