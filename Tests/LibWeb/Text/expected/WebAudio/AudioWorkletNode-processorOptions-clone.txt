@@ -1,0 +1,8 @@
+no processorOptions: {} worklet same object twice: false
+processorOptions: {first:number:1,second:string:two,nested:{list:[boolean:true,object:null,undefined:undefined] worklet,date:Date(5) worklet} worklet,map:Map(string:key=>number:1) worklet,buffer:ArrayBuffer(1,2,3) worklet,view:Uint8Array(4,5) worklet,error:RangeError(range) worklet} worklet same object twice: true
+getters ran in order: first, second
+a function: DataCloneError: Cannot serialize functions (main realm)
+a symbol: DataCloneError: Cannot serialize Symbol (main realm)
+a throwing getter: rethrown true
+a shared buffer: DataCloneError: Cannot serialize SharedArrayBuffer when not cross-origin isolated (main realm)
+a MessagePort: DataCloneError: Cannot serialize platform objects (main realm)
