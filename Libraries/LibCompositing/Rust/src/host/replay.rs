@@ -133,16 +133,24 @@ pub enum VectorImageReplay {
     Directly,
 }
 
+/// The matrix of the canvas of a target and the bounds of its clip, in pixels of the target, where a paint begins.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+pub struct CanvasAtStart {
+    pub matrix: FloatMatrix4x4,
+    pub clip_bounds: IntRect,
+}
+
 /// The raster primitives the replay drives a C++ painter through. The painter knows nothing of the visual context
-/// tree, of scroll offsets or of the frame: every value it gets is resolved for what it draws.
+/// tree, of scroll offsets or of the frame: every value it gets is resolved for what it draws. It answers nothing but
+/// how it takes a tile raster or a vector image.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiRasterPainter {
     pub context: *mut c_void,
-    pub canvas_matrix: unsafe extern "C" fn(*mut c_void) -> FloatMatrix4x4,
+    /// The canvas of the target as the paint begins, which the replay starts from.
+    pub start: CanvasAtStart,
     pub set_matrix: unsafe extern "C" fn(*mut c_void, *const FloatMatrix4x4),
-    pub would_be_fully_clipped_by_painter: unsafe extern "C" fn(*mut c_void, IntRect) -> bool,
-    pub device_clip_bounds: unsafe extern "C" fn(*mut c_void) -> IntRect,
     pub push_clip: unsafe extern "C" fn(*mut c_void, *const ReplayClip),
     /// Takes the contours of the path, the identity of the path, and the fill rule.
     pub push_clip_path: unsafe extern "C" fn(*mut c_void, *const PathGeometryData, u64, WindingRule),
@@ -178,24 +186,9 @@ pub struct FfiRasterPainter {
 }
 
 impl ReplayPainter for FfiRasterPainter {
-    fn canvas_matrix(&mut self) -> FloatMatrix4x4 {
-        // SAFETY: The C++ painter answers synchronously.
-        unsafe { (self.canvas_matrix)(self.context) }
-    }
-
     fn set_matrix(&mut self, matrix: &FloatMatrix4x4) {
         // SAFETY: The C++ painter reads the matrix synchronously.
         unsafe { (self.set_matrix)(self.context, matrix) };
-    }
-
-    fn would_be_fully_clipped_by_painter(&mut self, rect: IntRect) -> bool {
-        // SAFETY: The C++ painter answers synchronously.
-        unsafe { (self.would_be_fully_clipped_by_painter)(self.context, rect) }
-    }
-
-    fn device_clip_bounds(&mut self) -> IntRect {
-        // SAFETY: The C++ painter answers synchronously.
-        unsafe { (self.device_clip_bounds)(self.context) }
     }
 
     fn push_clip(&mut self, clip: &ReplayClip) {

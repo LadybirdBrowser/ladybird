@@ -29,8 +29,8 @@ use layers::ContextLayers;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::display_list::layers::SpaceToFrame;
 use libcompositing_rust::display_list::replay::{
-    CompositedContexts, CompositedInto, CompositingInsideEffects, NoCompositedContexts, ReplayFrame, ReplaySelection,
-    ResolvedCompositedContext, composite_inside_effects, replay_display_list,
+    CompositedContexts, CompositedInto, CompositingInsideEffects, NoCompositedContexts, ReplayCanvas, ReplayFrame,
+    ReplaySelection, ResolvedCompositedContext, composite_inside_effects, replay_display_list,
 };
 use libcompositing_rust::host::FfiRasterPainter;
 use libcompositing_rust::ipc_types::Compositing_CompositorLayersDescription as CompositorLayersDescription;
@@ -1289,7 +1289,8 @@ impl ContextPresenting {
             false,
             None,
             |painter| {
-                frame_inputs.overlays.paint(painter);
+                let start = painter.start;
+                frame_inputs.overlays.paint(&mut ReplayCanvas::new(painter, start));
             },
         );
         let Some(layer_overlay_frame) = self.layer_overlay.latest_frame() else {
@@ -1302,7 +1303,10 @@ impl ContextPresenting {
             false,
             None,
             |painter| {
-                layer_overlay_frame.records.paint(painter);
+                let start = painter.start;
+                layer_overlay_frame
+                    .records
+                    .paint(&mut ReplayCanvas::new(painter, start));
             },
         );
     }
@@ -1404,6 +1408,7 @@ pub(crate) fn replay_with_scroll_offsets(
                 display_list.root_group_color(),
                 &replay_frame,
                 selection,
+                painter.start,
                 painter,
             );
         },
@@ -1442,6 +1447,7 @@ pub(crate) fn composite_inside_effects_of_frame(
                 display_list.root_group_color(),
                 &replay_frame,
                 composited_into,
+                painter.start,
                 painter,
                 composite,
             );
