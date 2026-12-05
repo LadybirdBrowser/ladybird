@@ -32,7 +32,8 @@ bool Origin::is_same_origin(Origin const& other) const
     if (is_opaque() && other.is_opaque())
         return opaque_data().nonce == other.opaque_data().nonce;
 
-    // 2. If A and B are both tuple origins and their schemes, hosts, and port are identical, then return true.
+    // 2. If A and B are both tuple origins, their schemes and ports are identical, and their hosts are equal, then
+    //    return true.
     if (!is_opaque() && !other.is_opaque()
         && scheme() == other.scheme()
         && host() == other.host()
