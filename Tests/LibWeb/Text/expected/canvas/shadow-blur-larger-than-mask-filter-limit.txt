@@ -1,0 +1,2 @@
+Shadow reaches 300px from the rect: true
+Solid and gradient shadows match: true

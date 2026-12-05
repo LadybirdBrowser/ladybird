@@ -21,10 +21,13 @@
 #include <LibGfx/Color.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Font/Font.h>
+#include <core/SkBlurTypes.h>
 #include <core/SkCanvas.h>
+#include <core/SkColorFilter.h>
 #include <core/SkColorSpace.h>
 #include <core/SkFont.h>
 #include <core/SkImage.h>
+#include <core/SkMaskFilter.h>
 #include <core/SkPaint.h>
 #include <core/SkPath.h>
 #include <core/SkPathBuilder.h>
@@ -257,6 +260,7 @@ struct DrawnShape {
     // The fill or the stroke of one path reaches each pixel one time only. Glyphs can overlap, and an image has an
     // alpha of its own in each pixel.
     bool is_one_path { false };
+    bool is_one_glyph { false };
 };
 
 // The rect of the output bitmap that holds all that a draw paints, if it is known.
@@ -288,6 +292,20 @@ static bool shadow_is_moved_path(Canvas2DCompositing const& compositing, SkPaint
         && shadow.offset_y == AK::round(shadow.offset_y)
         && first_is_one_of(compositing.compositing_and_blending_operator, Gfx::CompositingAndBlendingOperator::Normal, Gfx::CompositingAndBlendingOperator::SourceOver)
         && !paint.getShader()
+        && !paint.getImageFilter();
+}
+
+// A blurred shadow of one path or of one glyph in one color is the same geometry blurred by a mask filter, which costs no
+// layer. The blurs of several glyphs would composite where they meet rather than blur as one shape, and a mask filter
+// blurs the geometry before a shader gives it its alpha.
+static bool blurred_shadow_is_blurred_geometry(Canvas2DCompositing const& compositing, SkPaint const& paint, DrawnShape const& shape)
+{
+    return (shape.is_one_path || shape.is_one_glyph)
+        && compositing.shadow.blur > 0
+        && compositing.shadow.blur / 2 <= Gfx::max_mask_filter_blur_sigma
+        && first_is_one_of(compositing.compositing_and_blending_operator, Gfx::CompositingAndBlendingOperator::Normal, Gfx::CompositingAndBlendingOperator::SourceOver)
+        && !paint.getShader()
+        && !paint.getColorFilter()
         && !paint.getImageFilter();
 }
 
@@ -332,6 +350,19 @@ static void draw_with_compositing(SkCanvas& canvas, SkPaint& paint, Canvas2DComp
         auto shadow_paint = paint;
         shadow_paint.setColor(Gfx::to_skia_color4f(shadow.color), canvas.imageInfo().colorSpace());
         shadow_paint.setAlphaf(shadow_paint.getAlphaf() * paint.getAlphaf());
+        canvas.save();
+        canvas.setMatrix(shadow_matrix);
+        draw(canvas, shadow_paint);
+        canvas.restore();
+    } else if (compositing.has_shadow && blurred_shadow_is_blurred_geometry(compositing, paint, shape)) {
+        // NB: The current transformation matrix affects neither the offset nor the blur of a shadow, so the offset is
+        //     applied after the matrix, and the blur ignores it. The kSrcIn blend gives the shadow the alpha of image B.
+        auto const& shadow = compositing.shadow;
+        auto shadow_matrix = canvas.getTotalMatrix();
+        shadow_matrix.postTranslate(shadow.offset_x, shadow.offset_y);
+        auto shadow_paint = paint;
+        shadow_paint.setColorFilter(SkColorFilters::Blend(Gfx::to_skia_color4f(shadow.color), sk_ref_sp(canvas.imageInfo().colorSpace()), SkBlendMode::kSrcIn));
+        shadow_paint.setMaskFilter(SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, shadow.blur / 2, false));
         canvas.save();
         canvas.setMatrix(shadow_matrix);
         draw(canvas, shadow_paint);
@@ -529,6 +560,10 @@ void Canvas2DCommandPlayer::play_command(Canvas2DDrawGlyphRuns const& command)
         skia_runs.unchecked_append(move(skia_run));
     }
 
+    size_t glyph_count = 0;
+    for (auto const& run : skia_runs)
+        glyph_count += run.glyph_ids.size();
+
     // NB: Only the layer of a shadow uses the bounds of the glyphs.
     Optional<SkRect> glyph_bounds;
     if (command.compositing.has_shadow) {
@@ -546,7 +581,7 @@ void Canvas2DCommandPlayer::play_command(Canvas2DDrawGlyphRuns const& command)
     // NB: Not drawTextBlob(). Skia caches a drawn SkTextBlob once per subpixel origin, and finds a cached entry by
     //     scanning every entry of that blob. Canvas text is often redrawn at moving fractional positions, which
     //     piles up thousands of entries per blob and makes each draw scan all of them.
-    draw_with_compositing(m_surface->canvas(), *paint, command.compositing, { .bounds = glyph_bounds }, [&](SkCanvas& canvas, SkPaint const& paint) {
+    draw_with_compositing(m_surface->canvas(), *paint, command.compositing, { .bounds = glyph_bounds, .is_one_glyph = glyph_count == 1 }, [&](SkCanvas& canvas, SkPaint const& paint) {
         auto draw_runs = [&](SkPaint const& run_paint) {
             for (auto const& run : skia_runs)
                 canvas.drawGlyphs({ run.glyph_ids.data(), run.glyph_ids.size() }, { run.glyph_positions.data(), run.glyph_positions.size() }, Gfx::to_skia_point(command.translation), run.font, run_paint);

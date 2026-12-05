@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A solid color's blurred shadow and the shadow of a gradient that has that color at both ends must spread equally
+    // far, however large the blur.
+    function shadowAlphas(useGradient) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1400;
+        canvas.height = 300;
+        const context = canvas.getContext("2d");
+        let style = "black";
+        if (useGradient) {
+            style = context.createLinearGradient(0, 0, canvas.width, 0);
+            style.addColorStop(0, "black");
+            style.addColorStop(1, "black");
+        }
+        context.fillStyle = style;
+        context.shadowColor = "black";
+        context.shadowBlur = 600;
+        context.fillRect(600, 100, 200, 100);
+        return [150, 300, 450].map(x => context.getImageData(x, 150, 1, 1).data[3]);
+    }
+
+    test(() => {
+        const solid = shadowAlphas(false);
+        const gradient = shadowAlphas(true);
+        println(`Shadow reaches 300px from the rect: ${solid[1] > 0}`);
+        println(`Solid and gradient shadows match: ${solid.every((alpha, i) => Math.abs(alpha - gradient[i]) <= 1)}`);
+    });
+</script>
