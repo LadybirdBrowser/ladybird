@@ -5902,12 +5902,13 @@ Utf16FlyString const& Element::html_uppercased_qualified_name() const
 
 void Element::play_or_cancel_animations_after_display_property_change()
 {
-    // OPTIMIZATION: We don't care about elements with no CSS animations or transitions.
-    if (!has_css_animations_or_transitions())
+    // OPTIMIZATION: We don't care about animations in disconnected subtrees. This is checked first, as it is a flag of
+    //               the node, while the check below asks the element's animations, which every removed element would.
+    if (!is_connected())
         return;
 
-    // OPTIMIZATION: We don't care about animations in disconnected subtrees.
-    if (!is_connected())
+    // OPTIMIZATION: We don't care about elements with no CSS animations or transitions.
+    if (!has_css_animations_or_transitions())
         return;
 
     // https://drafts.csswg.org/css-animations-2/#owning-element-section
