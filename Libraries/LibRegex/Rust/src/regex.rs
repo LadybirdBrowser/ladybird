@@ -417,10 +417,22 @@ impl Regex {
             first_code_units[fold_ascii_for_compare(alt[0]) as usize] = true;
         }
 
+        // OPTIMIZATION: Alternatives that all start with the same code unit, which has only one case, have their
+        //               candidates found by the input's search for one code unit, as /<script|<style|<link/i do.
+        let shared_first_code_unit = alts
+            .iter()
+            .all(|alt| alt[0] == alts[0][0])
+            .then_some(alts[0][0])
+            .filter(|&first| first <= 0x7F && !is_ascii_alpha(first));
+
         let mut pos = start;
         let end = input.len() - min_alt_len + 1;
         while pos < end {
-            match find_ascii_case_insensitive_code_unit_in_set(input, pos, end, &first_code_units) {
+            let candidate = match shared_first_code_unit {
+                Some(first) => input.find_code_unit(pos, end, first),
+                None => find_ascii_case_insensitive_code_unit_in_set(input, pos, end, &first_code_units),
+            };
+            match candidate {
                 Some(candidate_pos) => pos = candidate_pos,
                 None => return false,
             }
@@ -701,5 +713,33 @@ mod tests {
             assert_eq!(search(ignore_case, "a dog", 2), Some([2, 5]));
             assert_eq!(search(ignore_case, "a dog", 3), None);
         }
+    }
+
+    #[test]
+    fn literal_alternation_with_shared_first_code_unit_ignores_case() {
+        let alts: Vec<Vec<u16>> = ["<script", "<style"]
+            .iter()
+            .map(|alt| alt.encode_utf16().collect())
+            .collect();
+        let flags = Flags {
+            ignore_case: true,
+            ..Flags::default()
+        };
+        let search = |input: &str, start: usize| {
+            let utf16: Vec<u16> = input.encode_utf16().collect();
+            let mut from_utf16 = [-1i32; 2];
+            let found = Regex::literal_alt_search(utf16.as_slice(), start, &alts, &flags, &mut from_utf16);
+            let mut from_latin1 = [-1i32; 2];
+            assert_eq!(
+                Regex::literal_alt_search(input.as_bytes(), start, &alts, &flags, &mut from_latin1),
+                found
+            );
+            assert_eq!(from_utf16, from_latin1);
+            found.then_some(from_utf16)
+        };
+        assert_eq!(search("<li><b>a < b</b><STYLE>", 0), Some([16, 22]));
+        assert_eq!(search("<li><Script><style>", 5), Some([12, 18]));
+        assert_eq!(search("<li><scrip", 0), None);
+        assert_eq!(search("<<style", 0), Some([1, 7]));
     }
 }
