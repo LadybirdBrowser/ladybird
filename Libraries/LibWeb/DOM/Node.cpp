@@ -2501,9 +2501,21 @@ public:
     // NB: Only the DOM's insertions into a connected parent call this, see Rust/src/dom/insert.rs.
     static void inserted_into_connected_children(Node* parent, Node* node, bool* any_node_has_post_connection_steps)
     {
+        // NB: libweb_rust can leave the nodes below node with the root they had until the walk of step 7 below gives
+        //     them theirs, see subtree_roots_for_insertion() in Rust/src/dom/insert.rs. The steps before the walk read
+        //     none of their roots, except where the walk up from a focused area that is not connected may pass through
+        //     them, and where recording the arrival flushes a style change event a geometry read deferred, which
+        //     updates the style of the document. The nodes take their root before either.
+        auto& document = parent->document();
+        if (auto focused_area = document.focused_area(); focused_area && !focused_area->is_connected())
+            RustFFI::rust_dom_settle_subtree_roots(node);
+
         // And a subtree holding the focused or hovered node brings `:focus-within` and `:hover` to
         // the chain it lands under.
         CSS::Invalidation::invalidate_style_after_subtree_connecting(*node);
+
+        if (auto* style_computer = document.style_computer_if_created(); style_computer && style_computer->style_engine().may_have_deferred_geometry_transaction())
+            RustFFI::rust_dom_settle_subtree_roots(node);
 
         CSS::record_subtree_connecting(*node);
 
