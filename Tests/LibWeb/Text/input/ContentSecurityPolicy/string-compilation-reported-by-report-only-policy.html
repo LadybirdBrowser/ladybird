@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const violations = [];
+        document.addEventListener("securitypolicyviolation", event => {
+            violations.push(`${event.effectiveDirective} ${event.blockedURI} ${event.disposition} sample="${event.sample}"`);
+        });
+
+        function attempt(label, steps) {
+            try {
+                println(`${label}: returned ${steps()}`);
+            } catch (error) {
+                println(`${label}: ${error.constructor.name}: ${error.message} (${error instanceof Object ? "main" : "other"} realm)`);
+            }
+        }
+
+        const module = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+        attempt("eval()", () => eval("1"));
+        attempt("indirect eval()", () => (0, eval)("2"));
+        attempt("new Function()", () => new Function("a", "b", "return a + b")(1, 2));
+        attempt("Function()", () => Function("return 4")());
+        attempt("AsyncFunction constructor", () => typeof new (async function () {}).constructor("await 1"));
+        attempt("GeneratorFunction constructor", () => typeof new (function* () {}).constructor("yield 1"));
+        attempt("eval() of a non-string", () => eval(5));
+        window.timerRuns = 0;
+        let interval;
+        attempt("setTimeout() of a string", () => typeof setTimeout("window.timerRuns++", 0));
+        attempt("setInterval() of a string", () => typeof (interval = setInterval("window.timerRuns++; clearInterval(window.interval)", 0)));
+        window.interval = interval;
+        attempt("WebAssembly.validate()", () => WebAssembly.validate(module));
+        attempt("new WebAssembly.Module()", () => new WebAssembly.Module(module));
+        try {
+            await WebAssembly.compile(module);
+            println("WebAssembly.compile(): resolved");
+        } catch (error) {
+            println(`WebAssembly.compile(): ${error.constructor.name}: ${error.message} (${error instanceof WebAssembly.CompileError})`);
+        }
+        try {
+            await WebAssembly.instantiate(module);
+            println("WebAssembly.instantiate(): resolved");
+        } catch (error) {
+            println(`WebAssembly.instantiate(): ${error.constructor.name}: ${error.message} (${error instanceof WebAssembly.CompileError})`);
+        }
+
+        await new Promise(resolve => setTimeout(resolve, 0));
+        clearInterval(interval);
+        println(`string timers ran: ${window.timerRuns}`);
+
+        // NB: The violations are reported in the order of the attempts, so the one of this eval() comes last.
+        const sentinel = new Promise(resolve => {
+            document.addEventListener("securitypolicyviolation", event => {
+                if (event.sample.includes("sentinel"))
+                    resolve();
+            });
+        });
+        try {
+            eval("'sentinel'");
+        } catch {}
+        await sentinel;
+        for (const violation of violations)
+            println(`violation: ${violation}`);
+    });
+</script>
