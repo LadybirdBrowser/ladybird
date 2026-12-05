@@ -1026,10 +1026,7 @@ impl ResolvedValueBox<'_> {
                 // https://drafts.csswg.org/css-text-4/#letter-spacing-property
                 // For legacy reasons, a computed letter-spacing of zero yields a resolved value (getComputedStyle()
                 // return value) of normal.
-                if style.letter_spacing().raw_value() == 0 {
-                    return keyword_value(keyword::NORMAL);
-                }
-                self.computed(property)
+                resolved_letter_spacing(self.computed(property), style.letter_spacing().raw_value() == 0)
             }
             _ => {
                 // For grid-template-columns and grid-template-rows the resolved value is the used value.
@@ -1099,6 +1096,19 @@ pub struct FfiResolvedValueStyle {
     pub computed_value_context: *mut c_void,
     /// The computed value of a longhand of the style, as one strong reference.
     pub computed_value: unsafe extern "C" fn(context: *mut c_void, property: u16) -> *const StyleValueData,
+}
+
+/// For legacy reasons, a computed letter-spacing of zero yields a resolved value of normal.
+///
+/// NB: The style's fixed-point letter-spacing rounds small lengths to zero, so the computed length decides where there is
+///     one. `stored_is_zero` decides for a computed value that is not an absolute length.
+fn resolved_letter_spacing(computed: StyleValueArc, stored_is_zero: bool) -> StyleValueArc {
+    let is_zero = absolute_length_px(&computed).map_or(stored_is_zero, |pixels| pixels == 0.0);
+    if is_zero {
+        keyword_value(keyword::NORMAL)
+    } else {
+        computed
+    }
 }
 
 fn resolve_animation_duration_values(
@@ -1234,13 +1244,8 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
             &computed_for(property_id::ANIMATION_TIMELINE),
             &computed_for(property_id::ANIMATION_DURATION),
         ),
-        property_id::LETTER_SPACING => {
-            if text.letter_spacing.raw_value() == 0 {
-                keyword_value(keyword::NORMAL)
-            } else {
-                computed()
-            }
-        }
+        // https://drafts.csswg.org/css-text-4/#letter-spacing-property
+        property_id::LETTER_SPACING => resolved_letter_spacing(computed(), text.letter_spacing.raw_value() == 0),
         // https://drafts.csswg.org/css-transforms-2/#serialization-of-the-computed-value
         // NB: An element without a box resolves its transform against a 0x0 box.
         //     https://github.com/w3c/csswg-drafts/issues/9121

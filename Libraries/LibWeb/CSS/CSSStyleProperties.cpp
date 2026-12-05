@@ -782,10 +782,11 @@ static Optional<Layout::NodeWithStyle*> prepare_computed_style_and_layout_for_pr
     if (!style_properties || !style_properties->has_valid_cached_transient_pseudo_style(abstract_element))
         ensure_pseudo_element_style_for_cssom(read, abstract_element);
 
-    bool const needs_layout = [&] {
+    auto property_needs_layout = [&] {
         auto computed_style = abstract_element.computed_style();
         return computed_style && property_needs_layout_for_resolved_value(abstract_element, *computed_style, property_id);
-    }();
+    };
+    bool needs_layout = property_needs_layout();
 
     if (needs_layout) {
         abstract_element.document().update_layout_if_needed_for_node(abstract_element.element(), DOM::UpdateLayoutReason::ResolvedCSSStyleDeclarationProperty);
@@ -817,6 +818,9 @@ static Optional<Layout::NodeWithStyle*> prepare_computed_style_and_layout_for_pr
         // A synthetic pseudo which is not rendered is not part of the layout-driven pseudo
         // recomputation above. Refresh its CSSOM-only style against the settled container size.
         ensure_pseudo_element_style_for_cssom(read, abstract_element);
+        // NB: The settled container sizes may change the style, and with it whether the property needs layout. The
+        //     layout just ran, so its layout node is current.
+        needs_layout = property_needs_layout();
     }
 
     // When this property does not depend on layout, do not return a potentially stale layout node:

@@ -96,10 +96,12 @@ public:
     void begin_inheritance_chain_read() const
     {
         ++m_inheritance_chain_read_depth;
-        ++m_style_change_generation;
+        m_style_change_generation = next_style_change_generation();
     }
     void end_inheritance_chain_read() const { --m_inheritance_chain_read_depth; }
+    // NB: Generations come from one counter for all documents, so equal generations imply the same document.
     [[nodiscard]] u64 style_change_generation() const { return m_style_change_generation; }
+    [[nodiscard]] static u64 next_style_change_generation();
 
     // Has the engine compose each element's sampled overlay over the record the element installed, which it was sampled
     // on, compare it with that record and publish it, in one call of the engine, answering each at the same index of
