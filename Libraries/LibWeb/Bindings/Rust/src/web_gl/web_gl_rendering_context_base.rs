@@ -27,8 +27,8 @@ use super::constants::{
 };
 use super::gl_string::{utf8_bytes, utf16_string_from_gl_string};
 use super::state::{
-    Binding, ContextState, RenderingContext, Version, VertexAttribPointerKind, VertexAttribValueType, WebGLVersion,
-    drawing_buffer_dimension,
+    Binding, ContextState, RenderingContext, TextureTargets, Version, VertexAttribPointerKind, VertexAttribValueType,
+    WebGLVersion, drawing_buffer_dimension,
 };
 use super::types::Float32List;
 use super::web_gl_active_info::WebGLActiveInfo;
@@ -358,6 +358,17 @@ impl<V: Version> RenderingContext<V> {
                 return Ok(());
             }
         };
+
+        // https://registry.khronos.org/OpenGL-Refpages/es3.0/html/glBindTexture.xhtml
+        // "GL_INVALID_OPERATION is generated if texture was previously created with a target that doesn't match that of
+        // target."
+        if let Some(texture) = texture {
+            if texture.target().is_some_and(|first_target| first_target != target) {
+                self.set_error(GL_INVALID_OPERATION);
+                return Ok(());
+            }
+            texture.was_bound_to(target);
+        }
         units.set(cx.vm(), self.active_texture_unit.get(), texture);
 
         self.proxy.bind_texture(target, texture_handle);
@@ -472,6 +483,9 @@ impl<V: Version> RenderingContext<V> {
         height: i32,
         border: i32,
     ) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Image2D) {
+            return Ok(());
+        }
         self.proxy
             .copy_tex_image2d(target, level, internalformat, x, y, width, height, border);
         Ok(())
@@ -489,6 +503,9 @@ impl<V: Version> RenderingContext<V> {
         width: i32,
         height: i32,
     ) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Image2D) {
+            return Ok(());
+        }
         self.proxy
             .copy_tex_sub_image2d(target, level, xoffset, yoffset, x, y, width, height);
         Ok(())
@@ -840,6 +857,9 @@ impl<V: Version> RenderingContext<V> {
     }
 
     pub(crate) fn generate_mipmap(&self, _: &mut CallContext, target: u32) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Texture) {
+            return Ok(());
+        }
         self.proxy.generate_mipmap(target);
         Ok(())
     }
@@ -1284,11 +1304,17 @@ impl<V: Version> RenderingContext<V> {
     }
 
     pub(crate) fn tex_parameterf(&self, _: &mut CallContext, target: u32, pname: u32, param: f32) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Texture) {
+            return Ok(());
+        }
         self.proxy.tex_parameterf(target, pname, param);
         Ok(())
     }
 
     pub(crate) fn tex_parameteri(&self, _: &mut CallContext, target: u32, pname: u32, param: i32) -> WebIdlResult<()> {
+        if !self.has_texture_bound_to(target, TextureTargets::Texture) {
+            return Ok(());
+        }
         self.proxy.tex_parameteri(target, pname, param);
         Ok(())
     }

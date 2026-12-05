@@ -20,8 +20,9 @@ use super::constants::{
     GL_BROWSER_DEFAULT_WEBGL, GL_BYTE, GL_CONTEXT_LOST_WEBGL, GL_FLOAT, GL_HALF_FLOAT, GL_INT, GL_INT_2_10_10_10_REV,
     GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,
     GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS, GL_MAX_UNIFORM_BUFFER_BINDINGS, GL_MAX_VERTEX_ATTRIBS, GL_NO_ERROR,
-    GL_SHORT, GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, GL_UNSIGNED_BYTE, GL_UNSIGNED_INT, GL_UNSIGNED_INT_2_10_10_10_REV,
-    GL_UNSIGNED_SHORT,
+    GL_SHORT, GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_NEGATIVE_Z,
+    GL_TEXTURE_CUBE_MAP_POSITIVE_X, GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, GL_UNSIGNED_BYTE, GL_UNSIGNED_INT,
+    GL_UNSIGNED_INT_2_10_10_10_REV, GL_UNSIGNED_SHORT,
 };
 use super::extensions::{EnabledEmptyExtension, EnabledExtension};
 use super::host::{Frame, RemoteContext};
@@ -143,6 +144,15 @@ pub(crate) enum VertexAttribValueType {
 pub(crate) enum VertexAttribPointerKind {
     Float,
     Integer,
+}
+
+/// The targets that a texture function takes, as ContextState::has_texture_bound_to() lists them.
+#[derive(Clone, Copy)]
+pub(crate) enum TextureTargets {
+    Texture,
+    Texture2D,
+    Image2D,
+    Texture3D,
 }
 
 #[derive(Trace)]
@@ -543,16 +553,7 @@ impl ContextState {
         format: u32,
         r#type: u32,
     ) -> WebIdlResult<Option<(Frame, FrameUpload)>> {
-        // If this function is called with an HTMLImageElement or HTMLVideoElement whose origin differs from the origin
-        // of the containing Document, or with an HTMLCanvasElement, ImageBitmap or OffscreenCanvas whose bitmap's
-        // origin-clean flag is set to false, a SECURITY_ERR exception must be thrown. See Origin Restrictions.
-        // https://registry.khronos.org/webgl/specs/latest/1.0/#ORIGIN_RESTRICTIONS
-        if tex_image_source_is_not_origin_clean(source) {
-            return Err(Exception::Dom(
-                "SecurityError",
-                Utf16String::from_ascii(b"Cannot upload a texture source that is not origin-clean"),
-            ));
-        }
+        reject_texture_image_source_that_is_not_origin_clean(source)?;
 
         let format_and_type_upload_images = texture_export_format(format, r#type).is_some();
         // https://registry.khronos.org/webgl/extensions/OES_texture_float/
@@ -610,12 +611,7 @@ impl ContextState {
                 .then(|| capture_video_frame(object).map(Frame::Video))
                 .flatten(),
         };
-        if tex_image_source_is_not_origin_clean(source) {
-            return Err(Exception::Dom(
-                "SecurityError",
-                Utf16String::from_ascii(b"Cannot upload a texture source that is not origin-clean"),
-            ));
-        }
+        reject_texture_image_source_that_is_not_origin_clean(source)?;
         let Some(frame) = frame else {
             return Ok(None);
         };
@@ -670,6 +666,45 @@ impl ContextState {
     /// The texture of the active texture unit in texture bindings of a target.
     pub(crate) fn bound_texture(&self, units: &IndexedBindings<WebGLTexture>) -> Option<Ref<WebGLTexture>> {
         units.get(self.active_texture_unit.get())
+    }
+
+    /// https://registry.khronos.org/webgl/specs/latest/1.0/#5.14.8
+    /// "If no WebGLTexture is bound (e.g., passing null or 0 to bindTexture) then attempts to modify or query the
+    /// texture object shall generate an INVALID_OPERATION error."
+    ///
+    /// Generates that error, and returns false, when `target` is one that a function of `targets` takes, and no texture
+    /// is bound to it. Any other target is left for GL to reject.
+    pub(crate) fn has_texture_bound_to(&self, target: u32, targets: TextureTargets) -> bool {
+        let units = match (targets, target) {
+            (TextureTargets::Texture | TextureTargets::Texture2D | TextureTargets::Image2D, GL_TEXTURE_2D) => {
+                &self.texture_2d_units
+            }
+            (TextureTargets::Texture | TextureTargets::Texture2D, GL_TEXTURE_CUBE_MAP)
+            | (TextureTargets::Image2D, GL_TEXTURE_CUBE_MAP_POSITIVE_X..=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z) => {
+                &self.texture_cube_map_units
+            }
+            (TextureTargets::Texture, GL_TEXTURE_2D_ARRAY) if self.is_webgl2() => &self.texture_2d_array_units,
+            (TextureTargets::Texture, GL_TEXTURE_3D) if self.is_webgl2() => &self.texture_3d_units,
+            (TextureTargets::Texture3D, GL_TEXTURE_2D_ARRAY) => &self.texture_2d_array_units,
+            (TextureTargets::Texture3D, GL_TEXTURE_3D) => &self.texture_3d_units,
+            _ => return true,
+        };
+        if self.bound_texture(units).is_some() {
+            return true;
+        }
+        self.set_error(GL_INVALID_OPERATION);
+        false
+    }
+
+    /// has_texture_bound_to(), for a function that uploads `source`: A source that isn't origin-clean throws first.
+    pub(crate) fn has_texture_bound_to_upload(
+        &self,
+        target: u32,
+        targets: TextureTargets,
+        source: &TexImageSource,
+    ) -> WebIdlResult<bool> {
+        reject_texture_image_source_that_is_not_origin_clean(source)?;
+        Ok(self.has_texture_bound_to(target, targets))
     }
 
     /// The buffers of the vertex attributes of the bound vertex array object.
@@ -778,6 +813,20 @@ impl ContextState {
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#the-image-argument-is-not-origin-clean
+// If this function is called with an HTMLImageElement or HTMLVideoElement whose origin differs from the origin of the
+// containing Document, or with an HTMLCanvasElement, ImageBitmap or OffscreenCanvas whose bitmap's origin-clean flag is
+// set to false, a SECURITY_ERR exception must be thrown. See Origin Restrictions.
+// https://registry.khronos.org/webgl/specs/latest/1.0/#ORIGIN_RESTRICTIONS
+fn reject_texture_image_source_that_is_not_origin_clean(source: &TexImageSource) -> WebIdlResult<()> {
+    if tex_image_source_is_not_origin_clean(source) {
+        return Err(Exception::Dom(
+            "SecurityError",
+            Utf16String::from_ascii(b"Cannot upload a texture source that is not origin-clean"),
+        ));
+    }
+    Ok(())
+}
+
 fn tex_image_source_is_not_origin_clean(source: &TexImageSource) -> bool {
     match *source {
         TexImageSource::ImageBitmap(image_bitmap) => !image_bitmap.origin_clean(),
