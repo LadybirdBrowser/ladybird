@@ -386,6 +386,9 @@ OwnPtr<OpenGLContext> OpenGLContext::create(RefPtr<Gfx::SkiaBackendContext> skia
 #ifdef ENABLE_WEBGL
 u32 OpenGLContext::color_buffer_texture_target() const
 {
+    // A CPU painting surface's texture is always a 2D one, even after a fallback from a rectangle-texture config.
+    if (m_impl->uses_cpu_painting_surface)
+        return GL_TEXTURE_2D;
     return m_impl->texture_target == EGL_TEXTURE_RECTANGLE_ANGLE ? GL_TEXTURE_RECTANGLE_ANGLE : GL_TEXTURE_2D;
 }
 
@@ -689,42 +692,51 @@ void OpenGLContext::allocate_painting_surface_if_needed()
 
     VERIFY(!m_size.is_empty());
 
-    auto& color_buffer = m_impl->color_buffers[m_impl->drawing_color_buffer_index];
-    // A driver can offer to share a drawing buffer with Skia and still fail to allocate one (an unsupported format or
-    // modifier, or a failed import), so the context falls back to a CPU painting surface.
-    if (!m_impl->uses_cpu_painting_surface && !allocate_color_buffer(color_buffer)) {
+    while (true) {
+        auto& color_buffer = m_impl->color_buffers[m_impl->drawing_color_buffer_index];
+        // A driver can offer to share a drawing buffer with Skia and still fail to allocate one (an unsupported format
+        // or modifier, or a failed import), so the context falls back to a CPU painting surface.
+        if (!m_impl->uses_cpu_painting_surface && !allocate_color_buffer(color_buffer)) {
+            m_impl->uses_cpu_painting_surface = true;
+            free_surface_resources();
+        }
+        if (m_impl->uses_cpu_painting_surface)
+            allocate_cpu_painting_surface(color_buffer);
+        VERIFY(color_buffer.is_allocated());
+        VERIFY(eglGetCurrentContext() == m_impl->context);
+
+        glViewport(0, 0, m_size.width(), m_size.height());
+
+        glGenFramebuffers(1, &m_impl->framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, m_impl->framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, color_buffer_texture_target(), color_buffer.texture, 0);
+
+        if (m_drawing_buffer_options.depth || m_drawing_buffer_options.stencil) {
+            glGenRenderbuffers(1, &m_impl->depth_buffer);
+            glBindRenderbuffer(GL_RENDERBUFFER, m_impl->depth_buffer);
+
+            if (m_drawing_buffer_options.depth && m_drawing_buffer_options.stencil) {
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, m_size.width(), m_size.height());
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_impl->depth_buffer);
+            } else if (m_drawing_buffer_options.depth) {
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m_size.width(), m_size.height());
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_impl->depth_buffer);
+            } else {
+                VERIFY(m_drawing_buffer_options.stencil);
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_STENCIL_INDEX8, m_size.width(), m_size.height());
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_impl->depth_buffer);
+            }
+        }
+
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+            break;
+
+        // A driver can also allocate a shared drawing buffer that it can't render to, which leaves the framebuffer
+        // incomplete, so the context falls back to a CPU painting surface then as well.
+        VERIFY(!m_impl->uses_cpu_painting_surface);
         m_impl->uses_cpu_painting_surface = true;
         free_surface_resources();
     }
-    if (m_impl->uses_cpu_painting_surface)
-        allocate_cpu_painting_surface(color_buffer);
-    VERIFY(color_buffer.is_allocated());
-    VERIFY(eglGetCurrentContext() == m_impl->context);
-
-    glViewport(0, 0, m_size.width(), m_size.height());
-
-    glGenFramebuffers(1, &m_impl->framebuffer);
-    glBindFramebuffer(GL_FRAMEBUFFER, m_impl->framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, color_buffer_texture_target(), color_buffer.texture, 0);
-
-    if (m_drawing_buffer_options.depth || m_drawing_buffer_options.stencil) {
-        glGenRenderbuffers(1, &m_impl->depth_buffer);
-        glBindRenderbuffer(GL_RENDERBUFFER, m_impl->depth_buffer);
-
-        if (m_drawing_buffer_options.depth && m_drawing_buffer_options.stencil) {
-            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, m_size.width(), m_size.height());
-            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_impl->depth_buffer);
-        } else if (m_drawing_buffer_options.depth) {
-            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m_size.width(), m_size.height());
-            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_impl->depth_buffer);
-        } else {
-            VERIFY(m_drawing_buffer_options.stencil);
-            glRenderbufferStorage(GL_RENDERBUFFER, GL_STENCIL_INDEX8, m_size.width(), m_size.height());
-            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_impl->depth_buffer);
-        }
-    }
-
-    VERIFY(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
 #endif
 }
 
