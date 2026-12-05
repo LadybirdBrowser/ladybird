@@ -1,0 +1,27 @@
+Image.length 0, Audio.length 0, Option.length 0
+Image.name Image, Audio.name Audio, Option.name Option
+Image.prototype is HTMLImageElement.prototype: true
+new Image(): <img>
+new Image(10): <img width="10">
+new Image(10, 20): <img width="10" height="20">
+new Image(-1, 4294967297): <img width="4294967295" height="1">
+new Image(Symbol()): threw TypeError: Cannot convert symbol to number
+new Image(undefined, 7): <img width="0" height="7">
+new Audio(): <audio preload="auto">
+new Audio(undefined): <audio preload="auto">
+new Audio(null): <audio preload="auto" src="null">
+new Option(): <option> selected false
+new Option('text'): <option> text "text" selected false
+new Option(undefined, 'value'): <option value="value"> selected false
+new Option('a', 'b', true): <option value="b" selected=""> text "a" selected false
+new Option('a', 'b', true, false): <option value="b" selected=""> text "a" selected false
+new Option('a', 'b', false, true): <option value="b"> text "a" selected true
+new Option('', undefined, 1, 0): <option selected=""> selected false
+Image() without new: threw TypeError
+Reflect.construct with a proxy: get prototype, width valueOf
+prototype is HTMLImageElement.prototype: false
+prototype from the realm of new.target: true
+node document is this document: true
+prototype from new.target: true
+frame Image() creates in the frame's document: true
+frame Image() wrapper is the frame's: true
