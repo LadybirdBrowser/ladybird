@@ -1,0 +1,14 @@
+Ladybird now shows a hidden overlay scrollbar as soon as the
+pointer moves over its thin track, holds it shown while hovered, and
+fades it after the pointer leaves.
+
+Chromium does much the same for its overlay scrollbars:
+ScrollbarAnimationController::DidMouseMove() posts a delayed fade-in
+once MouseIsNearAnyScrollbar() finds the pointer near a hidden
+one. Gecko’s ScrollbarActivity::HandleEvent() treats any mouse
+move within the scroll frame as activity that shows its overlay
+scrollbars, where the platform’s DisplayOnMouseMove() look-and-feel
+says to. WebKit hands mouse moves to AppKit’s overlay scrollers
+through ScrollbarsControllerMac::mouseMovedInContentArea(). That’s
+from reading their source; headless runs of the three show no
+overlay scrollbars to compare.
