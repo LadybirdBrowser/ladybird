@@ -1,0 +1,6 @@
+createImageBitmap() with sw 0: rejected with RangeError: 0 is an invalid value for sw (from the frame: true)
+createImageBitmap() with sh 0: rejected with RangeError: 0 is an invalid value for sh (from the frame: true)
+createImageBitmap() fulfills with an ImageBitmap of the frame: true
+exitFullscreen() without a fullscreen element: rejected with TypeError: Document not fully active or no fullscreen element. (from the frame: true)
+fetch() of a network error: rejected with TypeError: Request was blocked (from the frame: true)
+scrollIntoView(): fulfilled with undefined

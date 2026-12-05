@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<div id="target"></div>
+<script>
+    function describe(value, realm) {
+        if (value === undefined)
+            return "undefined";
+        let description = `${value.constructor.name}: ${value.message}`;
+        if (realm)
+            description += ` (from the frame: ${value instanceof realm.Error})`;
+        return description;
+    }
+
+    async function settle(promise, realm) {
+        try {
+            return `fulfilled with ${describe(await promise, realm)}`;
+        } catch (error) {
+            return `rejected with ${describe(error, realm)}`;
+        }
+    }
+
+    asyncTest(async done => {
+        const frameWindow = document.getElementById("frame").contentWindow;
+
+        const imageData = new frameWindow.ImageData(1, 1);
+        println(`createImageBitmap() with sw 0: ${await settle(frameWindow.createImageBitmap(imageData, 0, 0, 0, 1), frameWindow)}`);
+        println(`createImageBitmap() with sh 0: ${await settle(frameWindow.createImageBitmap(imageData, 0, 0, 1, 0), frameWindow)}`);
+
+        const bitmapPromise = frameWindow.createImageBitmap(imageData);
+        const bitmap = await bitmapPromise;
+        println(`createImageBitmap() fulfills with an ImageBitmap of the frame: ${bitmap instanceof frameWindow.ImageBitmap}`);
+
+        println(`exitFullscreen() without a fullscreen element: ${await settle(frameWindow.document.exitFullscreen(), frameWindow)}`);
+
+        println(`fetch() of a network error: ${await settle(frameWindow.fetch("about:invalid"), frameWindow)}`);
+
+        println(`scrollIntoView(): ${await settle(document.getElementById("target").scrollIntoView())}`);
+
+        done();
+    });
+</script>
