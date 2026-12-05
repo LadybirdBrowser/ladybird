@@ -17,7 +17,8 @@ use crate::css::color_resolution::{
 };
 use crate::css::computed_value_types::{
     BackgroundValues, BorderValues, ComputedLengthPercentageOrAuto, ComputedShadow, ComputedStyleValueHandle,
-    EffectsValues, InheritedTextValues, InheritedUIValues, MiscLayoutValues, TextResetValues, TransformValues,
+    EffectsValues, FontValues, InheritedTextValues, InheritedUIValues, MiscLayoutValues, TextResetValues,
+    TransformValues,
 };
 use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups, resolve_calc_to_px_without_rounding};
 use crate::css::css_enums::{box_sizing, keyword, positioning, writing_mode};
@@ -679,6 +680,17 @@ impl ResolvedValueBox<'_> {
         used_value: impl FnOnce(&FfiBoxModelMetrics) -> CssPixels,
     ) -> StyleValueArc {
         if self.has_used_box(self.node, self.style) {
+            let display = self.style.display();
+            if !display.is_internal_table()
+                && !display.is_table_inside()
+                && let Some(pixels) = handle_value(&padding.value)
+                    .filter(|_| !padding.is_auto)
+                    .and_then(absolute_length_px)
+                && pixels >= f64::from(MIN_INTEGER_VALUE)
+                && pixels <= f64::from(MAX_INTEGER_VALUE)
+            {
+                return length_value(pixels);
+            }
             return length_value(used_value(&box_model(self.host, self.node)).to_double());
         }
         style_value_for_length_percentage_or_auto(padding)
@@ -792,45 +804,10 @@ impl ResolvedValueBox<'_> {
     }
 
     fn resolved_animation_duration(&self) -> StyleValueArc {
-        // https://drafts.csswg.org/css-animations-2/#animation-duration
-        // For backwards-compatibility with Level 1, when the computed value of animation-timeline is auto (i.e. only
-        // one list value, and that value being auto), the resolved value of auto for animation-duration is 0s whenever
-        // its used value would also be 0s.
-        let is_auto = |value: &RetainedStyleValueData| matches!(value.optional_data(), Some(StyleValueData::Keyword { keyword }) if *keyword == keyword::AUTO);
-        let animation_timeline = self.computed(property_id::ANIMATION_TIMELINE);
-        let animation_duration = self.computed(property_id::ANIMATION_DURATION);
-        let (
-            StyleValueData::ValueList { values: timelines, .. },
-            StyleValueData::ValueList {
-                values: durations,
-                separator,
-                collapsible,
-            },
-        ) = (&*animation_timeline, &*animation_duration)
-        else {
-            unreachable!("the computed animation-timeline and animation-duration are lists");
-        };
-        if !matches!(timelines.as_slice(), [timeline] if is_auto(timeline)) {
-            return animation_duration.clone();
-        }
-        let resolved_durations = durations
-            .as_slice()
-            .iter()
-            .map(|duration| {
-                if !is_auto(duration) {
-                    return duration.clone();
-                }
-                RetainedStyleValueData::from_arc(shared_style_value(StyleValueData::Time {
-                    unit: TIME_UNIT_SECONDS,
-                    value: 0.0,
-                }))
-            })
-            .collect();
-        StyleValueArc::new(StyleValueData::ValueList {
-            values: RetainedStyleValueDataList::from_retained_values(resolved_durations),
-            separator: *separator,
-            collapsible: *collapsible,
-        })
+        resolve_animation_duration_values(
+            &self.computed(property_id::ANIMATION_TIMELINE),
+            &self.computed(property_id::ANIMATION_DURATION),
+        )
     }
 
     fn resolved_min_or_max_size(&self, property: u16, anchor_property: FfiAnchorSizedProperty) -> StyleValueArc {
@@ -1124,6 +1101,49 @@ pub struct FfiResolvedValueStyle {
     pub computed_value: unsafe extern "C" fn(context: *mut c_void, property: u16) -> *const StyleValueData,
 }
 
+fn resolve_animation_duration_values(
+    animation_timeline: &StyleValueArc,
+    animation_duration: &StyleValueArc,
+) -> StyleValueArc {
+    // https://drafts.csswg.org/css-animations-2/#animation-duration
+    // For backwards-compatibility with Level 1, when the computed value of animation-timeline is auto (i.e. only
+    // one list value, and that value being auto), the resolved value of auto for animation-duration is 0s whenever
+    // its used value would also be 0s.
+    let is_auto = |value: &RetainedStyleValueData| matches!(value.optional_data(), Some(StyleValueData::Keyword { keyword }) if *keyword == keyword::AUTO);
+    let (
+        StyleValueData::ValueList { values: timelines, .. },
+        StyleValueData::ValueList {
+            values: durations,
+            separator,
+            collapsible,
+        },
+    ) = (&**animation_timeline, &**animation_duration)
+    else {
+        unreachable!("the computed animation-timeline and animation-duration are lists");
+    };
+    if !matches!(timelines.as_slice(), [timeline] if is_auto(timeline)) {
+        return animation_duration.clone();
+    }
+    let resolved_durations = durations
+        .as_slice()
+        .iter()
+        .map(|duration| {
+            if !is_auto(duration) {
+                return duration.clone();
+            }
+            RetainedStyleValueData::from_arc(shared_style_value(StyleValueData::Time {
+                unit: TIME_UNIT_SECONDS,
+                value: 0.0,
+            }))
+        })
+        .collect();
+    StyleValueArc::new(StyleValueData::ValueList {
+        values: RetainedStyleValueDataList::from_retained_values(resolved_durations),
+        separator: *separator,
+        collapsible: *collapsible,
+    })
+}
+
 /// The resolved value of the longhand `property` of a style with no box behind it, as one strong reference.
 /// Resolved value special cases that need a box read the style's own values instead.
 ///
@@ -1143,8 +1163,9 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
         unsafe { &*(*query.groups.add(index)).cast::<T>() }
     }
     // SAFETY: Each type is the one of its group, and the caller keeps the payloads live.
-    let (text, ui, background, border, misc_layout, text_reset, effects, transform) = unsafe {
+    let (font, text, ui, background, border, misc_layout, text_reset, effects, transform) = unsafe {
         (
+            group::<FontValues>(query, group_index::FONT),
             group::<InheritedTextValues>(query, group_index::INHERITED_TEXT),
             group::<InheritedUIValues>(query, group_index::INHERITED_UI),
             group::<BackgroundValues>(query, group_index::BACKGROUND),
@@ -1160,9 +1181,10 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
     let color_input = ColorResolutionInput::for_style_groups(Some(ui), Some(text));
     let property = physical_property(property, query.writing_mode, query.direction);
     // SAFETY: The caller passes a context its callback accepts, and the call hands over one strong reference.
-    let computed =
-        || unsafe { StyleValueArc::from_raw((query.computed_value)(query.computed_value_context, property)) };
-    let used_color = |color: u32| resolve_color_style_value(&computed(), Rgba::from_packed(color), None);
+    let computed_for =
+        |prop: u16| unsafe { StyleValueArc::from_raw((query.computed_value)(query.computed_value_context, prop)) };
+    let computed = || computed_for(property);
+    let used_color = |color: u32| resolve_color_style_value(&computed(), Rgba::from_packed(color), Some(&color_input));
 
     // NB: These are the resolved value special cases of a box, read from the style's own groups.
     let resolved = match property {
@@ -1179,6 +1201,10 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
         property_id::BORDER_LEFT_COLOR => used_color(border.border_left.color.resolve(current_color)),
         property_id::BORDER_RIGHT_COLOR => used_color(border.border_right.color.resolve(current_color)),
         property_id::BORDER_TOP_COLOR => used_color(border.border_top.color.resolve(current_color)),
+        property_id::BORDER_BOTTOM_WIDTH => length_value(border.border_bottom.width.to_double()),
+        property_id::BORDER_LEFT_WIDTH => length_value(border.border_left.width.to_double()),
+        property_id::BORDER_RIGHT_WIDTH => length_value(border.border_right.width.to_double()),
+        property_id::BORDER_TOP_WIDTH => length_value(border.border_top.width.to_double()),
         property_id::COLUMN_RULE_COLOR if !matches!(&*computed(), StyleValueData::ValueList { .. }) => {
             used_color(misc_layout.column_rule_color.resolve(current_color))
         }
@@ -1203,6 +1229,17 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
             style_value_for_shadow(SHADOW_TYPE_TEXT, shadows, current)
         }
         property_id::BACKDROP_FILTER | property_id::FILTER => resolve_filter_style_value(&computed(), current),
+        property_id::ANIMATION_DURATION => resolve_animation_duration_values(
+            &computed_for(property_id::ANIMATION_TIMELINE),
+            &computed_for(property_id::ANIMATION_DURATION),
+        ),
+        property_id::LETTER_SPACING => {
+            if text.letter_spacing.raw_value() == 0 {
+                keyword_value(keyword::NORMAL)
+            } else {
+                computed()
+            }
+        }
         // https://drafts.csswg.org/css-transforms-2/#serialization-of-the-computed-value
         // NB: An element without a box resolves its transform against a 0x0 box.
         //     https://github.com/w3c/csswg-drafts/issues/9121
@@ -1212,25 +1249,18 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
         property_id::TRANSFORM => resolved_transform(transform, CssPixelRect::default),
         // https://drafts.csswg.org/cssom/#resolved-value
         // line-height: The resolved value is normal if the computed value is normal, or the used value otherwise.
-        // NB: Without a box, the used value of a number is that number times the computed font size.
         property_id::LINE_HEIGHT => {
             let line_height = computed();
             match &*line_height {
-                StyleValueData::Number { value } => {
-                    // SAFETY: The caller passes a context its callback accepts, and the call hands over one strong
-                    //         reference.
-                    let font_size = unsafe {
-                        StyleValueArc::from_raw((query.computed_value)(
-                            query.computed_value_context,
-                            property_id::FONT_SIZE,
-                        ))
-                    };
-                    match absolute_length_px(&font_size) {
-                        Some(font_size) => length_value(value * font_size),
-                        None => line_height,
-                    }
-                }
-                _ => line_height,
+                StyleValueData::Keyword { keyword } if *keyword == keyword::NORMAL => line_height,
+                StyleValueData::Number { value } => match absolute_length_px(&computed_for(property_id::FONT_SIZE)) {
+                    Some(font_size) => length_value(value * font_size),
+                    None => length_value(font.line_height_used().to_double()),
+                },
+                other => match absolute_length_px(other) {
+                    Some(length) => length_value(length),
+                    None => length_value(font.line_height_used().to_double()),
+                },
             }
         }
         property_id::TOUCH_ACTION => resolve_touch_action_style_value(&computed()),
