@@ -400,22 +400,6 @@ pub extern "C" fn rust_parse_svg_number(input: FfiUtf16View<'_>, value: &mut f32
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_number_optional_number(
-    input: FfiUtf16View<'_>,
-    first: &mut f32,
-    second: &mut f32,
-    has_second: &mut bool,
-) -> bool {
-    let Some((parsed_first, parsed_second)) = with_input(input, parse_number_optional_number).flatten() else {
-        return false;
-    };
-    *first = parsed_first;
-    *second = parsed_second.unwrap_or(0.0);
-    *has_second = parsed_second.is_some();
-    true
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_parse_svg_number_percentage(
     input: FfiUtf16View<'_>,
     value: &mut f32,
