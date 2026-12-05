@@ -1,0 +1,13 @@
+input: input value theInput true  object theInput
+div: undefined  undefined undefined
+handler: function onclick 1
+same on second get: true
+source: "function onclick(event) {\nprintln(`input: ${value} ${theInputName.id} ${action.length > 0} ${title} ${typeof event} ${this.id}`)\n}"
+window.onerror: onerror 5
+window onerror: msg file 1 2 err
+reported: true
+broken: null
+broken again: null
+scripting disabled: null
+realm of moved handler is iframe: true
+returned false cancels: true
