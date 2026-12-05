@@ -83,6 +83,7 @@ const fn built_in_option<T>(
 pub struct PositionalArgument {
     pub name: &'static str,
     pub help_string: &'static str,
+    pub required: bool,
     pub variadic: bool,
 }
 
@@ -113,10 +114,11 @@ impl<T: Copy> ArgsParser<'_, T> {
             }
         }
         for argument in self.positional_arguments {
-            if argument.variadic {
-                write!(file, " [{}...]", argument.name)?;
+            let ellipsis = if argument.variadic { "..." } else { "" };
+            if argument.required {
+                write!(file, " <{}{ellipsis}>", argument.name)?;
             } else {
-                write!(file, " [{}]", argument.name)?;
+                write!(file, " [{}{ellipsis}]", argument.name)?;
             }
         }
         writeln!(file)?;
@@ -263,6 +265,14 @@ impl<T: Copy> ArgsParser<'_, T> {
 
         let takes_any_number = self.positional_arguments.iter().any(|argument| argument.variadic);
         if !takes_any_number && positional_values.len() > self.positional_arguments.len() {
+            return Err(fail());
+        }
+        let required_count = self
+            .positional_arguments
+            .iter()
+            .filter(|argument| argument.required)
+            .count();
+        if positional_values.len() < required_count {
             return Err(fail());
         }
         Ok(positional_values)
