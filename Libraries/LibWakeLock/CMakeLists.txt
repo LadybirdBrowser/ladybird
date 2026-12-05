@@ -11,6 +11,11 @@ elseif ((LINUX AND NOT ANDROID) OR CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
         FreedesktopInhibitor.cpp
         SystemSleepInhibitorFreedesktop.cpp
     )
+elseif (WIN32)
+    set(SOURCES
+        DisplaySleepInhibitorWindows.cpp
+        SystemSleepInhibitorWindows.cpp
+    )
 else()
     set(SOURCES
         DisplaySleepInhibitorNoOp.cpp
