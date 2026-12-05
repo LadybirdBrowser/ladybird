@@ -481,20 +481,18 @@ void HTMLLinkElement::default_fetch_and_process_linked_resource(u64 fetch_genera
         return;
     }
 
-    // FIXME: 4. Set request's synchronous flag.
-
-    // 5. Run the linked resource fetch setup steps, given el and request. If the result is false, then return.
+    // 4. Run the linked resource fetch setup steps, given el and request. If the result is false, then return.
     if (!linked_resource_fetch_setup_steps(*request))
         return;
 
-    // 6. Set request's initiator type to "css" if el's rel attribute contains the keyword stylesheet; "link" otherwise.
+    // 5. Set request's initiator type to "css" if el's rel attribute contains the keyword stylesheet; "link" otherwise.
     if (m_relationship & Relationship::Stylesheet) {
         request->set_initiator_type(Fetch::Infrastructure::Request::InitiatorType::CSS);
     } else {
         request->set_initiator_type(Fetch::Infrastructure::Request::InitiatorType::Link);
     }
 
-    // 7. Fetch request with processResponseConsumeBody set to the following steps given response response and null, failure, or a byte sequence bodyBytes:
+    // 6. Fetch request with processResponseConsumeBody set to the following steps given response response and null, failure, or a byte sequence bodyBytes:
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::ConsumeForCallback };
     fetch_algorithms_input.process_response_consume_body = GC::create_function(GC::Heap::the(), GC::captures(*this, fetch_generation), [](auto& self, auto& fetch_generation, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes body_bytes) {
         // "if, since the resource in question was fetched, it has become appropriate to fetch it again"
@@ -1621,8 +1619,7 @@ void HTMLLinkElement::load_fallback_favicon_if_needed(GC::Ref<DOM::Document> doc
 
     // 1. Let request be a new request whose URL is the URL record obtained by resolving the URL "/favicon.ico" against
     //    the Document object's URL, client is the Document object's relevant settings object, destination is "image",
-    //    synchronous flag is set, credentials mode is "include", and whose use-URL-credentials flag is set.
-    // NOTE: Fetch requests no longer have a synchronous flag, see https://github.com/whatwg/fetch/pull/1165
+    //    credentials mode is "include", and whose use-URL-credentials flag is set.
     auto favicon_url = document->encoding_parse_url("/favicon.ico"_utf16);
 
     // It is possible for the URL parser to fail if the document's base URL is invalid.
@@ -1636,7 +1633,7 @@ void HTMLLinkElement::load_fallback_favicon_if_needed(GC::Ref<DOM::Document> doc
     request->set_credentials_mode(Fetch::Infrastructure::Request::CredentialsMode::Include);
     request->set_use_url_credentials(true);
 
-    // 2. Let response be the result of fetching request.
+    // 2. Fetch request, with processResponse set to the following steps given response response:
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent };
     fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(document, request), [](auto& document, auto& request, GC::Ref<Fetch::Infrastructure::ResponseView> response) {
         auto& realm = document->relevant_settings_object().realm();
@@ -1660,7 +1657,7 @@ void HTMLLinkElement::load_fallback_favicon_if_needed(GC::Ref<DOM::Document> doc
             return;
         }
 
-        // 3. Use response's unsafe response as an icon as if it had been declared using the icon keyword.
+        // 1. Use response's unsafe response as an icon as if it had been declared using the icon keyword.
         if (auto body = response->unsafe_response()->body())
             body->fully_read(realm, process_body, process_body_error, global);
     });
