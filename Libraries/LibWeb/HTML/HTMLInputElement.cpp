@@ -1785,21 +1785,25 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
     if (name == HTML::AttributeNames::popovertarget)
         DOM::RustFFI::rust_html_clear_explicitly_set_attr_element(this, DOM::RustFFI::ReflectedElementAttribute::PopoverTarget);
 
+    // OPTIMIZATION: While the fragment parser appends the attributes of an element it made, the steps for the checked
+    //               and value attributes are left to the reset algorithm that it runs right after, which sets the
+    //               checkedness and the value from those attributes once more, see
+    //               run_attribute_change_steps_left_to_reset().
+    if (m_parser_is_appending_attributes && (name == HTML::AttributeNames::checked || name == HTML::AttributeNames::value))
+        return;
+
     // NB: Set by the branches below for the attributes that can change whether the element satisfies its constraints.
     bool may_change_validity = false;
 
     if (name == HTML::AttributeNames::checked) {
-        // https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-input-checked-dirty-2
-        // When the checked content attribute is added, if the control does not have dirty checkedness, the user agent must set the checkedness of the element to true;
-        // when the checked content attribute is removed, if the control does not have dirty checkedness, the user agent must set the checkedness of the element to false.
-        if (!has_text_control_flag(DOM::RustFFI::INPUT_DIRTY_CHECKEDNESS)) {
-            set_checked(value.has_value());
-            // set_checked() sets the dirty checkedness flag. We reset it here sinceit shouldn't be set when updating the attribute value
-            set_text_control_flag(DOM::RustFFI::INPUT_DIRTY_CHECKEDNESS, false);
-        }
+        checked_attribute_changed(value.has_value());
     } else if (name == HTML::AttributeNames::type) {
         may_change_validity = true;
         auto new_type_attribute_state = parse_type_attribute(value.has_value() ? value->utf16_view() : u""sv);
+        // NB: The type change steps read the value and the checkedness, so the steps that were left to the reset
+        //     algorithm run first for the attributes appended so far, as they would have when those were appended.
+        if (m_parser_is_appending_attributes && new_type_attribute_state != type_state())
+            run_attribute_change_steps_left_to_reset();
         type_attribute_changed(type_state(), new_type_attribute_state);
 
         // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):the-input-element-4
@@ -1814,24 +1818,7 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
 
     } else if (name == HTML::AttributeNames::value) {
         may_change_validity = true;
-        if (!has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE)) {
-            auto old_value = move(m_text_control_core.value);
-            set_value_was_last_changed_by_user_edit(false);
-
-            if (value.has_value())
-                m_text_control_core.value = sanitize_value(*this, *value);
-            else
-                m_text_control_core.value = {};
-
-            if (m_text_node)
-                m_text_node->set_data(m_text_control_core.value);
-
-            // The relevant value is read from the text node — so, this has to come after the text node is updated.
-            if (m_text_control_core.value != old_value)
-                relevant_value_was_changed();
-
-            update_shadow_tree();
-        }
+        value_attribute_changed(value);
     } else if (name == HTML::AttributeNames::list) {
         suggestions_source_element_did_change();
     } else if (name == HTML::AttributeNames::alpha || name == HTML::AttributeNames::colorspace) {
@@ -1897,6 +1884,61 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
     // OPTIMIZATION: The branches above already told these attributes apart, which spares comparing the name again.
     if (may_change_validity && old_value != value)
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
+}
+
+void HTMLInputElement::checked_attribute_changed(bool has_checked_attribute)
+{
+    // https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-input-checked-dirty-2
+    // When the checked content attribute is added, if the control does not have dirty checkedness, the user agent must set the checkedness of the element to true;
+    // when the checked content attribute is removed, if the control does not have dirty checkedness, the user agent must set the checkedness of the element to false.
+    if (!has_text_control_flag(DOM::RustFFI::INPUT_DIRTY_CHECKEDNESS)) {
+        set_checked(has_checked_attribute);
+        // set_checked() sets the dirty checkedness flag. We reset it here since it shouldn't be set when updating the attribute value
+        set_text_control_flag(DOM::RustFFI::INPUT_DIRTY_CHECKEDNESS, false);
+    }
+}
+
+void HTMLInputElement::value_attribute_changed(Optional<Utf16String> const& value)
+{
+    if (has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE))
+        return;
+
+    auto old_value = move(m_text_control_core.value);
+    set_value_was_last_changed_by_user_edit(false);
+
+    if (value.has_value())
+        m_text_control_core.value = sanitize_value(*this, *value);
+    else
+        m_text_control_core.value = {};
+
+    if (m_text_node)
+        m_text_node->set_data(m_text_control_core.value);
+
+    // The relevant value is read from the text node, so this has to come after the text node is updated.
+    if (m_text_control_core.value != old_value)
+        relevant_value_was_changed();
+
+    update_shadow_tree();
+}
+
+// NB: The fragment parser appends the attributes of an element that it made, which is new and not connected, so no
+//     script, observer or style can see the element until the parser inserts it. Only the attribute change steps of
+//     the element itself could tell that the steps for the checked and value attributes did not run yet:
+//     - The type change steps read the value and the checkedness, and run the steps left to the reset algorithm first.
+//       When they then set the value attribute to the value, the steps they skip for it would only sanitize that value
+//       once more.
+//     - The steps for the value and checked attributes do not read each other's results.
+//     - The steps for the other attributes only read the value or the checkedness in other states than the Text and
+//       Checkbox states, which are the only ones the fragment parser makes. For example, the multiple attribute does
+//       in the Email state and the min, max and step attributes do in the Range state.
+//     The reset algorithm then sets the value, the checkedness, their dirty flags and the user validity as the steps it
+//     replaces would have, which only ever leave those flags false on a new element.
+void HTMLInputElement::run_attribute_change_steps_left_to_reset()
+{
+    if (auto value = attribute(HTML::AttributeNames::value); value.has_value())
+        value_attribute_changed(value);
+    if (has_attribute(HTML::AttributeNames::checked))
+        checked_attribute_changed(true);
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#input-type-change

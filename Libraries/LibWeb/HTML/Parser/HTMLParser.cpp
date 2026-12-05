@@ -44,6 +44,7 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
+#include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
@@ -1703,6 +1704,11 @@ public:
             case RustFfiHtmlFragmentOperationKind::AppendVoidElement: {
                 auto element = create_element(operation.tag_name);
                 if (operation.length > 0) {
+                    // OPTIMIZATION: An input element leaves the steps for its checked and value attributes to the reset
+                    //               algorithm, which runs below. The scanner only takes the Text and Checkbox states.
+                    auto* input_element = as_if<HTMLInputElement>(*element);
+                    if (input_element)
+                        input_element->set_parser_is_appending_attributes(HTMLInputElement::ParserIsAppendingAttributes::Yes);
                     element->ensure_attribute_capacity(operation.length);
                     for (auto const& attribute : attributes.slice(operation.start, operation.length)) {
                         auto is_ascii = attribute.value_is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No;
@@ -1711,6 +1717,8 @@ public:
                         });
                         element->append_attribute(qualified_attribute_name(attribute), move(value));
                     }
+                    if (input_element)
+                        input_element->set_parser_is_appending_attributes(HTMLInputElement::ParserIsAppendingAttributes::No);
                 }
                 auto& html_element = as<HTMLElement>(*element);
                 if (html_element.is_form_associated_element() && html_element.is_resettable())
