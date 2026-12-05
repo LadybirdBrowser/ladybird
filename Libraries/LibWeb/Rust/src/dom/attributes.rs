@@ -487,7 +487,7 @@ pub(super) fn handle_attribute_changes(
             let core = element.element_core().expect("only an element has classes");
             // SAFETY: Nothing borrows the element's classes across the change.
             let old_classes = unsafe { core.class_names().take() };
-            set_classes(element, new_value);
+            set_classes(main_thread, element, new_value);
             let element_read = element
                 .read(main_thread)
                 .as_element()
@@ -498,7 +498,7 @@ pub(super) fn handle_attribute_changes(
                 hooks::style_engine_staged_first_input(main_thread, element.document());
             }
         } else {
-            set_classes(element, new_value);
+            set_classes(main_thread, element, new_value);
         }
     }
     let class_has_steps = element.class_id().steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0;
@@ -610,7 +610,7 @@ fn set_id(element: NodeRef, value: Option<usize>) -> Option<ak::Utf16FlyString> 
 /// Sets the element's classes to the tokens of the value `value`, of its class attribute, and adds them to the subtree
 /// name filters.
 /// https://dom.spec.whatwg.org/#concept-class
-fn set_classes(element: NodeRef, value: Option<usize>) {
+fn set_classes(main_thread: &mut MainThread<'_>, element: NodeRef, value: Option<usize>) {
     let classes = element
         .element_core()
         .expect("only an element has classes")
@@ -622,13 +622,32 @@ fn set_classes(element: NodeRef, value: Option<usize>) {
     };
     // SAFETY: The caller borrows the value for the call.
     let value = unsafe { BorrowedString::from_raw(value) };
+
+    // OPTIMIZATION: Markup gives many elements the same class attribute value, so the classes of the last few values
+    //               are kept, and an element with one of those values gets its classes and their filter bits without
+    //               splitting the value, interning each class and hashing it.
+    let filter_bits = parsed_class_values::with(main_thread, |parsed_class_values| {
+        let parsed = parsed_class_values.find(value)?;
+        for class in &parsed.classes {
+            // SAFETY: Nothing borrows the element's classes across the change.
+            unsafe { classes.append(class.clone()) };
+        }
+        Some(parsed.filter_bits)
+    });
+    if let Some(filter_bits) = filter_bits {
+        add_to_subtree_name_filter(element, filter_bits);
+        return;
+    }
+
     let units = value.units();
     let length = match units {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
         Utf16StringUnits::Utf16(units) => units.len(),
     };
 
+    let keeps_classes = length <= MAX_PARSED_CLASS_VALUE_LENGTH;
     let mut filter_bits = 0u64;
+    let mut parsed_classes = Vec::new();
     let append_class = |start: usize, end: usize| {
         let class = match units {
             _ if start == 0 && end == length => fly_string_of(value),
@@ -644,6 +663,9 @@ fn set_classes(element: NodeRef, value: Option<usize>) {
         };
         // SAFETY: The class is a live string.
         filter_bits |= unsafe { name_filter_bit(class.raw_identity()) };
+        if keeps_classes {
+            parsed_classes.push(class.clone());
+        }
         // SAFETY: Nothing borrows the element's classes across the change.
         unsafe { classes.append(class) };
     };
@@ -656,6 +678,104 @@ fn set_classes(element: NodeRef, value: Option<usize>) {
         Utf16StringUnits::Utf16(units) => for_each_ascii_whitespace_separated_token(units, append_class),
     }
     add_to_subtree_name_filter(element, filter_bits);
+    if !parsed_classes.is_empty() {
+        parsed_class_values::with(main_thread, |parsed_class_values| {
+            parsed_class_values.insert(ParsedClassValue {
+                value: value.to_utf16_string(),
+                classes: parsed_classes,
+                filter_bits,
+            });
+        });
+    }
+}
+
+/// The classes of a class attribute value, and their subtree name filter bits.
+struct ParsedClassValue {
+    /// The value, which this holds a reference to, so that no other string can take its raw word while it is kept.
+    value: ak::Utf16String,
+    classes: Vec<ak::Utf16FlyString>,
+    filter_bits: u64,
+}
+
+/// The number of class attribute values whose classes are kept. Markup that repeats a structure, such as the items of
+/// a list, often has a few class values in each repetition.
+const PARSED_CLASS_VALUE_COUNT: usize = 8;
+
+/// The length of the longest class attribute value whose classes are kept, so that the kept values cannot hold on to a
+/// large string after the elements and documents that had it are gone.
+const MAX_PARSED_CLASS_VALUE_LENGTH: usize = 256;
+
+/// The classes of the class attribute values that elements were given last.
+struct ParsedClassValues {
+    entries: [Option<ParsedClassValue>; PARSED_CLASS_VALUE_COUNT],
+    next_index: usize,
+}
+
+impl ParsedClassValues {
+    const fn new() -> Self {
+        Self {
+            entries: [const { None }; PARSED_CLASS_VALUE_COUNT],
+            next_index: 0,
+        }
+    }
+
+    /// The classes of the value with the code units of `value`, if they are kept.
+    #[inline(always)]
+    fn find(&self, value: BorrowedString) -> Option<&ParsedClassValue> {
+        self.entries.iter().flatten().find(|parsed| {
+            // SAFETY: The entry holds a reference to its value, and the caller borrows `value` for the call.
+            unsafe { raw_strings_equal(parsed.value.raw_identity(), value.raw()) }
+        })
+    }
+
+    /// Keeps `parsed`, in place of the value that was kept the longest.
+    fn insert(&mut self, parsed: ParsedClassValue) {
+        self.entries[self.next_index] = Some(parsed);
+        self.next_index = (self.next_index + 1) % PARSED_CLASS_VALUE_COUNT;
+    }
+}
+
+#[cfg(not(test))]
+mod parsed_class_values {
+    use core::cell::UnsafeCell;
+
+    use super::ParsedClassValues;
+    use crate::stage::MainThread;
+
+    #[repr(transparent)]
+    struct KeptParsedClassValues(UnsafeCell<ParsedClassValues>);
+
+    // SAFETY: Only the main thread reads or writes the values, which every access proves with its token.
+    unsafe impl Sync for KeptParsedClassValues {}
+
+    // NB: A static is never dropped, so the strings it keeps are not released as the process exits, after AK's table
+    //     of interned strings may be gone.
+    static PARSED_CLASS_VALUES: KeptParsedClassValues =
+        KeptParsedClassValues(UnsafeCell::new(ParsedClassValues::new()));
+
+    #[inline(always)]
+    pub(super) fn with<R>(_main_thread: &mut MainThread<'_>, f: impl FnOnce(&mut ParsedClassValues) -> R) -> R {
+        // SAFETY: Only the main thread reaches the values, see KeptParsedClassValues, and nothing else borrows them
+        //         across `f`, which calls into no one who could.
+        f(unsafe { &mut *PARSED_CLASS_VALUES.0.get() })
+    }
+}
+
+// NB: Unit tests run on many threads, each of which stands in for the main thread of its own DOM.
+#[cfg(test)]
+mod parsed_class_values {
+    use core::cell::RefCell;
+
+    use super::ParsedClassValues;
+    use crate::stage::MainThread;
+
+    std::thread_local! {
+        static PARSED_CLASS_VALUES: RefCell<ParsedClassValues> = const { RefCell::new(ParsedClassValues::new()) };
+    }
+
+    pub(super) fn with<R>(_main_thread: &mut MainThread<'_>, f: impl FnOnce(&mut ParsedClassValues) -> R) -> R {
+        PARSED_CLASS_VALUES.with_borrow_mut(f)
+    }
 }
 
 /// Calls `each` with the start and the end of each token of `units` that ASCII whitespace separates, in order.
