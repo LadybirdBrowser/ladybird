@@ -61,6 +61,8 @@ public:
     HTML::Window& window() const { return m_window; }
     // getUserMedia() waits while the page lacks system focus, and the Window sees no event when that changes.
     void system_focus_changed();
+    // Whether a track of the camera or the microphone is live.
+    bool is_capturing() const;
 
     [[nodiscard]] static GC::Ref<MediaDevices> create(HTML::Window&);
     void stop_all_sources();

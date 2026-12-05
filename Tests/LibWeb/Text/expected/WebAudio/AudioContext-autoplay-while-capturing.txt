@@ -1,0 +1,3 @@
+Before capturing: suspended
+While capturing: running
+After capture stops: suspended
