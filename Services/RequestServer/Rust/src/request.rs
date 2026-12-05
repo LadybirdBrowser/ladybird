@@ -9,7 +9,6 @@
 use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::ffi::CString;
-use std::io::Read;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
@@ -50,8 +49,8 @@ use crate::ipc_types::{
     Requests_ExportedRequest, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL, UnixDateTime, file_to_send,
     request_client, request_server_control_client,
 };
+use crate::pipe::{self, PipeEnd, Received, UnwatchedPipeEnd};
 use crate::server::{Server, Transfer};
-use crate::socket::{self, Socket, WatchedSocket};
 use crate::tls;
 use crate::wire_log::{self, LifecycleEvent, WireStats};
 
@@ -69,9 +68,6 @@ const MAXIMUM_RESPONSE_HEADER_COUNT: usize = 1000;
 
 /// The number of bytes that MIME sniffing reads as the resource header.
 pub const MAXIMUM_RESPONSE_BODY_PREFIX_SIZE: usize = 1445;
-
-/// The buffer size of the sockets that carry a response body to its client.
-const BODY_SOCKET_BUFFER_SIZE: usize = 512 * 1024;
 
 /// The shortest time between two upload progress reports to a client. XHR fires its upload progress events this often.
 const UPLOAD_PROGRESS_INTERVAL: Duration = Duration::from_millis(50);
@@ -230,7 +226,7 @@ fn disk_cache_partition(key: &HTTP_NetworkIsolationKey) -> Option<Vec<u16>> {
     Some(partition)
 }
 
-/// The outcome of an exported transfer, sent over its status socket to the RequestServer that imported it.
+/// The outcome of an exported transfer, sent over its status pipe to the RequestServer that imported it.
 struct ExportedRequestResult {
     timing_info: Requests_RequestTimingInfo,
     network_error: Option<Requests_NetworkError>,
@@ -257,14 +253,14 @@ impl ExportedRequestResult {
 /// The exporting side of a response, in the RequestServer that fetches it.
 struct Export {
     /// Receives the outcome of the transfer. None once that has been written.
-    status: Option<Socket>,
+    status: Option<Rc<PipeEnd>>,
     /// Notices when the RequestServer that imported the response goes away.
     watcher: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Export {
     fn close(&mut self) {
-        // NB: The watcher owns a duplicate of the status socket, which closes with it.
+        // NB: The watcher shares the status pipe, which closes once both have let go of it.
         if let Some(watcher) = self.watcher.take() {
             watcher.abort();
         }
@@ -300,70 +296,40 @@ impl Drop for Import {
     }
 }
 
-/// The result of a non-blocking read from a socket.
-enum Received {
-    Bytes(usize),
-    WouldBlock,
-    Closed,
-}
-
-fn receive_without_blocking(mut socket: &Socket, buffer: &mut [u8]) -> Received {
-    match socket.read(buffer) {
-        Ok(0) => Received::Closed,
-        Ok(byte_count) => Received::Bytes(byte_count),
-        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Received::WouldBlock,
-        Err(_) => Received::Closed,
-    }
-}
-
-/// Calls `on_readable` with the request each time the socket becomes readable, until it returns false.
-async fn watch_socket_for_request(
+/// Calls `on_readable` with the request each time the pipe becomes readable, until it returns false.
+async fn watch_pipe_for_request(
     request: Weak<RefCell<Request>>,
-    socket: Socket,
-    on_readable: fn(&mut Request, &Socket) -> bool,
+    pipe: Rc<PipeEnd>,
+    on_readable: fn(&mut Request, &PipeEnd) -> bool,
 ) {
-    let Ok(socket) = WatchedSocket::new(socket, Interest::READABLE) else {
-        return;
-    };
     loop {
-        let Ok(readiness) = socket.ready(Interest::READABLE).await else {
+        if pipe.wait_until_readable().await.is_err() {
             return;
-        };
+        }
         let Some(request) = request.upgrade() else {
             return;
         };
-        if !on_readable(&mut request.borrow_mut(), &socket.socket()) {
+        if !on_readable(&mut request.borrow_mut(), &pipe) {
             return;
         }
-        readiness.clear();
     }
 }
 
-/// The socket pair that a response body goes to its client through.
+/// The pipe that a response body goes to its client through.
 struct RequestPipe {
-    reader: Socket,
+    reader: UnwatchedPipeEnd,
     // NB: The write end is registered with the runtime up front, so that waiting for the client to read cannot fail
-    //     later (by having to duplicate the descriptor, for example).
-    writer: Rc<WatchedSocket>,
+    //     later.
+    writer: Rc<PipeEnd>,
 }
 
 impl RequestPipe {
     fn create() -> std::io::Result<Self> {
-        let (reader, writer) = socket::pair()?;
-
-        // Increase socket buffer sizes from the OS default to allow larger writes/reads per syscall, significantly
-        // improving throughput for large response bodies.
-        let _ = reader.set_recv_buffer_size(BODY_SOCKET_BUFFER_SIZE);
-        let _ = writer.set_send_buffer_size(BODY_SOCKET_BUFFER_SIZE);
-
+        let (reader, writer) = pipe::body()?;
         Ok(Self {
             reader,
-            writer: Rc::new(WatchedSocket::new(writer, Interest::WRITABLE)?),
+            writer: Rc::new(writer.watch(Interest::WRITABLE)?),
         })
-    }
-
-    fn write(&self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.writer.socket().send(bytes)
     }
 }
 
@@ -940,7 +906,10 @@ impl Request {
                 network_error: None,
             });
             request.state = State::ReadImported;
-            request.handle_read_imported_state(socket::from_file(exported.body), socket::from_file(exported.status));
+            request.handle_read_imported_state(
+                UnwatchedPipeEnd::from_file(exported.body),
+                UnwatchedPipeEnd::from_file(exported.status),
+            );
         }
         request
     }
@@ -959,17 +928,24 @@ impl Request {
             return Err("The response head has not arrived yet");
         };
 
-        let (status_reader, status_writer) = socket::pair().map_err(|_| "Failed to create the status sockets")?;
-        let body = socket::duplicate(&pipe.reader).map_err(|_| "Failed to duplicate the request pipe")?;
-        let watched_status = socket::duplicate(&status_reader).map_err(|_| "Failed to duplicate the status socket")?;
+        let (status, status_of_importer) = pipe::status().map_err(|_| "Failed to create the status pipe")?;
+        let status = Rc::new(
+            status
+                .watch(Interest::READABLE)
+                .map_err(|_| "Failed to watch the status pipe")?,
+        );
+        let body = pipe
+            .reader
+            .duplicate()
+            .map_err(|_| "Failed to duplicate the request pipe")?;
 
-        let watcher = tokio::task::spawn_local(watch_socket_for_request(
+        let watcher = tokio::task::spawn_local(watch_pipe_for_request(
             self.this.clone(),
-            watched_status,
+            status.clone(),
             Request::importer_went_away,
         ));
         self.export = Some(Export {
-            status: Some(status_reader),
+            status: Some(status),
             watcher: Some(watcher),
         });
 
@@ -983,8 +959,8 @@ impl Request {
             reason_phrase: self.reason_phrase.clone().map(Utf8String::from),
             response_headers: to_wire_headers(&self.response_headers),
             may_rely_on_certificate_exception: self.may_rely_on_certificate_exception(),
-            body: socket::into_file(body),
-            status: socket::into_file(status_writer),
+            body: body.into_file(),
+            status: status_of_importer.into_file(),
         };
 
         self.release_transfer_lease();
@@ -1010,18 +986,18 @@ impl Request {
             network_error: self.network_error,
         }
         .to_bytes();
-        let _ = status.send(&result);
+        let _ = status.write(&result);
 
         if let Some(export) = &mut self.export {
             export.close();
         }
     }
 
-    /// Stops the transfer once the importing RequestServer has closed its end of the status socket, which it does when
-    /// it has no more use for the response. Returns whether to keep watching the socket.
-    fn importer_went_away(&mut self, status: &Socket) -> bool {
+    /// Stops the transfer once the importing RequestServer has closed its end of the status pipe, which it does when
+    /// it has no more use for the response. Returns whether to keep watching the pipe.
+    fn importer_went_away(&mut self, status: &PipeEnd) -> bool {
         let mut byte = [0];
-        if !matches!(receive_without_blocking(status, &mut byte), Received::Closed) {
+        if !matches!(status.read(&mut byte), Received::Closed) {
             return true;
         }
 
@@ -1037,7 +1013,7 @@ impl Request {
         false
     }
 
-    fn handle_read_imported_state(&mut self, body: Socket, status: Socket) {
+    fn handle_read_imported_state(&mut self, body: UnwatchedPipeEnd, status: UnwatchedPipeEnd) {
         if self.inform_client_request_started().is_err() {
             return;
         }
@@ -1050,18 +1026,18 @@ impl Request {
 
         self.transfer_headers_to_client_if_needed();
 
-        for socket in [&body, &status] {
-            let _ = socket.set_nonblocking(true);
-        }
+        let (Ok(body), Ok(status)) = (body.watch(Interest::READABLE), status.watch(Interest::READABLE)) else {
+            return self.fail_with(Requests_NetworkError::Unknown);
+        };
 
-        let body_reader = tokio::task::spawn_local(watch_socket_for_request(
+        let body_reader = tokio::task::spawn_local(watch_pipe_for_request(
             self.this.clone(),
-            body,
+            Rc::new(body),
             Request::read_imported_body,
         ));
-        let status_reader = tokio::task::spawn_local(watch_socket_for_request(
+        let status_reader = tokio::task::spawn_local(watch_pipe_for_request(
             self.this.clone(),
-            status,
+            Rc::new(status),
             Request::read_imported_status,
         ));
         if let Some(import) = &mut self.import {
@@ -1070,10 +1046,10 @@ impl Request {
         }
     }
 
-    fn read_imported_body(&mut self, body: &Socket) -> bool {
+    fn read_imported_body(&mut self, body: &PipeEnd) -> bool {
         let mut buffer = vec![0; 64 * 1024];
         loop {
-            let byte_count = match receive_without_blocking(body, &mut buffer) {
+            let byte_count = match body.read(&mut buffer) {
                 Received::Bytes(byte_count) => byte_count,
                 Received::WouldBlock => return true,
                 Received::Closed => {
@@ -1103,15 +1079,15 @@ impl Request {
         }
     }
 
-    fn read_imported_status(&mut self, status: &Socket) -> bool {
+    fn read_imported_status(&mut self, status: &PipeEnd) -> bool {
         let Some(import) = &mut self.import else {
             return false;
         };
 
-        // NB: The exporting RequestServer closes the socket once it has written the outcome of the transfer.
+        // NB: The exporting RequestServer closes the pipe once it has written the outcome of the transfer.
         let mut buffer = [0; 256];
         loop {
-            match receive_without_blocking(status, &mut buffer) {
+            match status.read(&mut buffer) {
                 Received::Bytes(byte_count) => import.status_bytes.extend_from_slice(&buffer[..byte_count]),
                 Received::WouldBlock => return true,
                 Received::Closed => break,
@@ -2226,7 +2202,10 @@ impl Request {
             return self.fail_with(Requests_NetworkError::CacheReadFailed);
         };
 
-        match cache_entry_reader.send_without_blocking(socket::borrow(&pipe.writer.socket())) {
+        let writer = &pipe.writer;
+        match cache_entry_reader
+            .send_without_blocking(|file, offset, length| writer.transfer_file(file, offset, length))
+        {
             SendProgress::Complete { bytes_sent } => {
                 self.bytes_transferred_to_client = bytes_sent;
                 self.curl_result_code = Some(CURLE_OK);
@@ -2239,7 +2218,7 @@ impl Request {
             SendProgress::WouldBlock => {
                 let (this, writer) = (self.this.clone(), pipe.writer.clone());
                 tokio::task::spawn_local(async move {
-                    if writer.wait_until_ready(Interest::WRITABLE).await.is_err() {
+                    if writer.wait_until_writable().await.is_err() {
                         return;
                     }
                     drop(writer);
@@ -3045,7 +3024,11 @@ impl Request {
 
         // NB: Everything that can fail happens before the request changes hands.
         let body_reader = match &self.client_request_pipe {
-            Some(pipe) => Some(socket::duplicate(&pipe.reader).map_err(|_| "Failed to duplicate the request pipe")?),
+            Some(pipe) => Some(
+                pipe.reader
+                    .duplicate()
+                    .map_err(|_| "Failed to duplicate the request pipe")?,
+            ),
             None => None,
         };
         let body_file = if self.transferred_body_file.is_some() {
@@ -3081,7 +3064,7 @@ impl Request {
         if let Some(body_reader) = body_reader {
             self.client.post(request_client::messages::RequestStarted {
                 request_id: self.request_id,
-                fd: socket::into_file(body_reader),
+                fd: body_reader.into_file(),
             });
         }
 
@@ -3146,7 +3129,7 @@ impl Request {
             return Ok(());
         }
 
-        let pipe = RequestPipe::create().and_then(|pipe| Ok((socket::duplicate(&pipe.reader)?, pipe)));
+        let pipe = RequestPipe::create().and_then(|pipe| Ok((pipe.reader.duplicate()?, pipe)));
         let (reader, pipe) = match pipe {
             Ok(pipe) => pipe,
             Err(error) => {
@@ -3159,7 +3142,7 @@ impl Request {
         self.client_request_pipe = Some(pipe);
         self.client.post(request_client::messages::RequestStarted {
             request_id: self.request_id,
-            fd: socket::into_file(reader),
+            fd: reader.into_file(),
         });
 
         self.informed_client_request_started = true;
@@ -3294,7 +3277,7 @@ impl Request {
             let bytes = self.response_buffer.front();
             let byte_count = bytes.len();
 
-            let written = match pipe.write(bytes) {
+            let written = match pipe.writer.write(bytes) {
                 Ok(written) => written,
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => 0,
                 Err(error) => return Err(error),
@@ -3331,7 +3314,7 @@ impl Request {
         let (this, writer) = (self.this.clone(), pipe.writer.clone());
         tokio::task::spawn_local(async move {
             // NB: If the wait failed, the write below fails too, and reports why.
-            let _ = writer.wait_until_ready(Interest::WRITABLE).await;
+            let _ = writer.wait_until_writable().await;
             drop(writer);
 
             let Some(this) = this.upgrade() else {
