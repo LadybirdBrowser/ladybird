@@ -83,13 +83,15 @@ ErrorOr<NonnullRefPtr<PulseAudioContext>> PulseAudioContext::the()
             },
             strong_instance_pointer.ptr());
 
-        if (auto error = pa_context_connect(context, nullptr, PA_CONTEXT_NOFLAGS, nullptr); error < 0) {
-            warnln("Starting PulseAudio context connection failed with error: {}", pulse_audio_error_to_string(static_cast<PulseAudioErrorCode>(-error)));
+        // pa_context_connect() returns a negative value on failure, and leaves the error code in the context.
+        if (pa_context_connect(context, nullptr, PA_CONTEXT_NOFLAGS, nullptr) < 0) {
+            warnln("Starting PulseAudio context connection failed with error: {}", pulse_audio_error_to_string(static_cast<PulseAudioErrorCode>(pa_context_errno(context))));
             return Error::from_string_literal("Error while starting PulseAudio daemon connection");
         }
 
-        if (auto error = pa_threaded_mainloop_start(main_loop); error < 0) {
-            warnln("Starting PulseAudio main loop failed with error: {}", pulse_audio_error_to_string(static_cast<PulseAudioErrorCode>(-error)));
+        // pa_threaded_mainloop_start() only reports that it failed, and why is not recorded anywhere.
+        if (pa_threaded_mainloop_start(main_loop) < 0) {
+            warnln("Starting PulseAudio main loop failed");
             return Error::from_string_literal("Failed to start PulseAudio main loop");
         }
 
@@ -486,8 +488,8 @@ ErrorOr<NonnullRefPtr<PulseAudioStream>> PulseAudioContext::create_stream(Output
         },
         stream_wrapper.ptr());
 
-    if (auto error = pa_stream_connect_playback(stream, nullptr, &buffer_attributes, flags, nullptr, nullptr); error != 0) {
-        warnln("Failed to start PulseAudio stream connection with error: {}", pulse_audio_error_to_string(static_cast<PulseAudioErrorCode>(error)));
+    if (pa_stream_connect_playback(stream, nullptr, &buffer_attributes, flags, nullptr, nullptr) != 0) {
+        warnln("Failed to start PulseAudio stream connection with error: {}", pulse_audio_error_to_string(get_last_error()));
         return Error::from_string_literal("Error while connecting the PulseAudio stream");
     }
 
@@ -584,8 +586,8 @@ ErrorOr<NonnullRefPtr<PulseAudioRecordStream>> PulseAudioContext::create_record_
     buffer_attributes.fragsize = fragment_size_bytes;
     auto flags = static_cast<pa_stream_flags>(PA_STREAM_AUTO_TIMING_UPDATE | PA_STREAM_INTERPOLATE_TIMING | PA_STREAM_ADJUST_LATENCY);
 
-    if (auto error = pa_stream_connect_record(stream, device_name, &buffer_attributes, flags); error != 0) {
-        warnln("Failed to start PulseAudio record stream connection with error: {}", pulse_audio_error_to_string(static_cast<PulseAudioErrorCode>(error)));
+    if (pa_stream_connect_record(stream, device_name, &buffer_attributes, flags) != 0) {
+        warnln("Failed to start PulseAudio record stream connection with error: {}", pulse_audio_error_to_string(get_last_error()));
         return Error::from_string_literal("Error while connecting the PulseAudio record stream");
     }
 
