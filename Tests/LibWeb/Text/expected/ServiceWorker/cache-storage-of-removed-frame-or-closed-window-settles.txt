@@ -1,0 +1,2 @@
+keys() of the caches of a frame whose environment is gone: rejected with InvalidStateError
+keys() of the caches of a window whose environment is gone: rejected with InvalidStateError

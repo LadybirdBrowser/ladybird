@@ -1,0 +1,3 @@
+The cross-origin script ran
+Types of the fetched and the cached response: opaque opaque
+unregister(): true

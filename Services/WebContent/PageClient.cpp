@@ -1968,6 +1968,17 @@ void PageClient::page_did_request_service_worker_ready(Web::HTML::EnvironmentId 
     client().async_did_request_service_worker_ready(m_id, environment_id, request_id, creation_url);
 }
 
+void PageClient::page_did_release_cache_objects(Web::HTML::EnvironmentId const& environment_id, Vector<u64> const& cache_ids)
+{
+    client().async_did_release_cache_objects(m_id, environment_id, cache_ids);
+}
+
+Web::HubWillReply PageClient::page_did_request_cache_storage_operation(Web::HTML::EnvironmentId const& environment_id, u64 request_id, Web::ServiceWorker::CacheStorageRequest const& request)
+{
+    client().async_did_request_cache_storage_operation(m_id, environment_id, request_id, request);
+    return Web::HubWillReply::Yes;
+}
+
 void PageClient::page_did_request_navigation_preload(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id, Web::ServiceWorker::ServiceWorkerRegistrationId registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
 {
     client().async_did_request_navigation_preload(m_id, environment_id, request_id, registration_id, operation, header_value);

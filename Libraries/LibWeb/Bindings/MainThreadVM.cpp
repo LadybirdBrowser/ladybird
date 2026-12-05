@@ -60,6 +60,7 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/Platform/ThreadPoolWork.h>
+#include <LibWeb/ServiceWorker/CacheStorage.h>
 #include <LibWeb/ServiceWorker/HandleFetch.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/ExceptionOrUtils.h>
@@ -247,6 +248,7 @@ void shut_down_agent()
 
     // What waits for an answer from the Hub could only go once the replies that came meanwhile were handled.
     ServiceWorker::forget_handle_fetch_state_of_this_agent();
+    ServiceWorker::forget_pending_cache_storage_operations_of_this_agent();
 
     web_rust_shut_down_agent();
     ResourceLoader::shut_down();

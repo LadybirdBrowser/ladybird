@@ -962,6 +962,8 @@ class Selection;
 
 namespace Web::ServiceWorker {
 
+struct CacheStorageRequest;
+
 class CacheStorage;
 class Clients;
 class ServiceWorker;

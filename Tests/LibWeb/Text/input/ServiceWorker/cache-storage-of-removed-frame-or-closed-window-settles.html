@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        // The environment of a window is gone a task after its unload event.
+        const keysOnceTheEnvironmentIsGone = async (target, close) => {
+            const cacheStorage = target.caches;
+            const unloaded = new Promise(resolve => target.addEventListener("unload", resolve));
+            close();
+            await unloaded;
+            await timeout(0);
+            return cacheStorage.keys().then(() => "fulfilled", error => `rejected with ${error.name}`);
+        };
+
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        println(`keys() of the caches of a frame whose environment is gone: ${await keysOnceTheEnvironmentIsGone(iframe.contentWindow, () => iframe.remove())}`);
+
+        const popup = window.open();
+        println(`keys() of the caches of a window whose environment is gone: ${await keysOnceTheEnvironmentIsGone(popup, () => popup.close())}`);
+    });
+</script>

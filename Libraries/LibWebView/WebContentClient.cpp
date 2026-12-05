@@ -117,6 +117,16 @@ void WebContentClient::did_request_navigation_preload(Web::PageId page_id, Web::
     async_navigation_preload_settled(request_id, {});
 }
 
+// The process waits for the result, so it gets one even when the page that asked has closed.
+void WebContentClient::did_request_cache_storage_operation(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, u64 request_id, Web::ServiceWorker::CacheStorageRequest request)
+{
+    if (auto* open_page = page(page_id)) {
+        open_page->did_request_cache_storage_operation(move(environment_id), request_id, move(request));
+        return;
+    }
+    async_cache_storage_operation_finished(request_id, Web::ServiceWorker::CacheStorageError::InvalidStateError);
+}
+
 // The registry waits for every process it asked, so this reaches it even when the page that answers has closed.
 void WebContentClient::did_provide_service_worker_client_snapshots(Web::PageId, u64 gather_id, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot> snapshots)
 {

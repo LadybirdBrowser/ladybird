@@ -32,6 +32,7 @@
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/ServiceWorkerCacheStorage.h>
 #include <LibWebView/ServiceWorkerNavigationPreload.h>
 #include <LibWebView/ServiceWorkerScriptFetch.h>
 
@@ -118,6 +119,8 @@ public:
     void service_worker_did_request_client_navigation(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, URL::URL const&);
     void client_did_navigate_service_worker_client(u64 navigation_id, ServiceWorkerClientConnection const& provider, Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot>, Optional<Utf16String> started_navigation_id);
     void connect_fetch_channel(ServiceWorkerClientConnection const& requester, Web::ServiceWorker::ServiceWorkerRequestId, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId);
+    void cache_storage_operation(ServiceWorkerClientEnvironment const&, u64 request_id, Web::ServiceWorker::CacheStorageRequest const&);
+    void cache_objects_were_released(Web::HTML::EnvironmentId const& client, ReadonlySpan<Web::ServiceWorker::CacheId>);
     void client_did_fetch_subresource(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId);
     void service_worker_did_request_clients(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType);
     void client_did_provide_service_worker_client_snapshots(u64 query_id, ServiceWorkerClientConnection const& provider, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot>);
@@ -134,15 +137,7 @@ public:
     void reload_stored_registrations_for_testing(URL::Origin const& top_level_origin);
 
 private:
-    // AD-HOC: Registrations are keyed by the network state partition of the clients that use them as well as by their
-    //         storage key, so that a registration made under one top-level site is invisible under another.
-    struct Partition {
-        Web::StorageAPI::StorageKey storage_key;
-        Optional<Utf16String> top_level_site;
-        bool has_cross_site_ancestor { false };
-
-        bool operator==(Partition const&) const = default;
-    };
+    using Partition = ServiceWorkerPartition;
 
     struct RegistrationKey {
         Partition partition;
@@ -493,6 +488,8 @@ private:
     };
     Vector<ScheduledSoftUpdate> m_scheduled_soft_updates;
     Vector<WaitingClientsGet> m_clients_gets_waiting_for_execution_ready;
+    ServiceWorkerCacheStorage m_cache_storage;
+
     HashMap<NavigationFetchEventId, NavigationFetchEvent> m_navigation_fetch_events;
 
     struct NavigationPreload {

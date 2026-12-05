@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/opaque-cache/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `const types = [];
+            self.addEventListener("fetch", event => {
+                if (!new URL(event.request.url).pathname.endsWith("/cross-origin.js"))
+                    return;
+                event.respondWith((async () => {
+                    const cache = await caches.open("opaque");
+                    const response = await fetch(event.request);
+                    await cache.put(event.request, response);
+                    const cached = await cache.match(event.request);
+                    types.push(response.type + " " + cached.type);
+                    return cached;
+                })());
+            });
+            self.addEventListener("message", event => event.source.postMessage(types));`,
+        });
+        const crossOriginScript = new URL(await server.createEcho("GET", "/opaque-cache/cross-origin.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `parent.postMessage("The cross-origin script ran", "*");`,
+        }));
+        crossOriginScript.hostname = "127.0.0.1";
+        const frameURL = await server.createEcho("GET", "/opaque-cache/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>
+                const script = document.createElement("script");
+                script.src = "${crossOriginScript.href}";
+                script.addEventListener("error", () => parent.postMessage("The cross-origin script failed to load", "*"));
+                document.head.appendChild(script);
+            <\/script>`,
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const outcome = new Promise(resolve => {
+            window.addEventListener("message", event => resolve(event.data), { once: true });
+        });
+        const frame = document.createElement("iframe");
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        println(await outcome);
+
+        const types = await new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+            worker.postMessage("report");
+        });
+        println(`Types of the fetched and the cached response: ${types.join(", ")}`);
+        await caches.delete("opaque");
+        frame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

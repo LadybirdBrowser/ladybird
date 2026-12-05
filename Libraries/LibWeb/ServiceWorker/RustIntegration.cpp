@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/Fetch/Fetching/Checks.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/PrimitiveString.h>
 #include <LibJS/Runtime/Realm.h>
@@ -14,6 +15,7 @@
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -76,6 +78,7 @@ void web_service_worker_request_clients(void* realm, u64 request_id, ReadonlyByt
 bool web_service_worker_claim(void* realm, u64 request_id);
 void web_service_worker_navigate_client(void* realm, u64 request_id, ReadonlyBytes client_id, ReadonlyBytes url);
 bool web_service_worker_global_scope_is_installing(void* realm);
+bool web_service_worker_response_is_blocked_by_cross_origin_resource_policy(void* realm, Fetch::Infrastructure::ResponseView*);
 
 // Defined on the Rust side.
 void* web_rust_service_worker_container_of_service_worker_client(JSVM*, void* realm);
@@ -267,6 +270,18 @@ bool web_service_worker_global_scope_is_installing(void* realm)
 {
     auto* global_scope = Bindings::impl_from<ServiceWorkerGlobalScope>(&realm_from_abi(realm).global_object());
     return global_scope && global_scope->service_worker_descriptor().state == ServiceWorkerState::Installing;
+}
+
+// https://w3c.github.io/ServiceWorker/#cache-matchall
+bool web_service_worker_response_is_blocked_by_cross_origin_resource_policy(void* realm, Fetch::Infrastructure::ResponseView* response)
+{
+    // 5.4.1. If response's type is "opaque" and cross-origin resource policy check with promise's relevant settings
+    //        object's origin, promise's relevant settings object, "", and response's internal response returns
+    //        blocked, then reject promise with a TypeError and abort these steps.
+    if (response->type() != Fetch::Infrastructure::Response::Type::Opaque)
+        return false;
+    auto const& settings = relevant_settings_object_of(realm);
+    return Fetch::Fetching::cross_origin_resource_policy_check(settings.origin(), settings.policy_container()->embedder_policy, *response->record()->unsafe_response()) == Fetch::Infrastructure::RequestOrResponseBlocking::Blocked;
 }
 
 bool web_service_worker_claim(void* realm, u64 request_id)

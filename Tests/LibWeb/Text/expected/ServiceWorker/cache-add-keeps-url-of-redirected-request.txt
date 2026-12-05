@@ -1,0 +1,4 @@
+keys() has the URL that was added: true
+match() with the key: The target of the redirect
+The response was redirected: true
+delete() with the key: true
