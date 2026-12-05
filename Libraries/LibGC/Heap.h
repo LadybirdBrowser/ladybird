@@ -88,14 +88,6 @@ public:
         return construct_cell<T>(allocate_cell<T>(), forward<Args>(args)...);
     }
 
-    // Like allocate(), but takes the cell from the given allocator instead of T's own. This lets one C++ type keep
-    // several kinds of objects apart, each in blocks of its own.
-    template<typename T, typename... Args>
-    Ref<T> allocate_with_descriptor(TypeIsolatingCellAllocator<T>& descriptor, Args&&... args)
-    {
-        return construct_cell<T>(allocate_cell(descriptor), forward<Args>(args)...);
-    }
-
     // Like allocate(), for a T that adds no state to the class whose allocator it inherits. A cell of that allocator is
     // then a cell of the class or of any such subclass, and all of them have the layout of the class. The allocator
     // visits and destroys its cells as the class, so T must not override how a cell is visited, finalized or destroyed.
