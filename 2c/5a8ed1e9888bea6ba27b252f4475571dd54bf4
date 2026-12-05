@@ -1,0 +1,12 @@
+Ladybird now anchors an SVG text chunk by text-anchor together
+with the direction of the element its first character is in,
+so “start” in right-to-left text puts the chunk’s right side
+at its x. Blink’s SvgTextLayoutAlgorithm::ApplyAnchoring(),
+Gecko’s SVGTextFrame::DoAnchoring() and WebKit’s
+SVGTextLayoutAlgorithm::anchorShift() each check the
+chunk’s direction the same way.
+
+Run on the new test’s page: Chrome 158 puts every chunk on the same side
+of its x as Ladybird now does. Firefox 151 and WebKit 26.5 agree on all
+but the two chunks of a right-to-left “end” text whose tspans each set
+their own x, where they differ from Chrome and from each other.
