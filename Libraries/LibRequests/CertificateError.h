@@ -33,19 +33,4 @@ constexpr bool is_only_self_signed(CertificateError errors)
         && !has_any_flag(errors, ~(CertificateError::SelfSigned | CertificateError::NameMismatch));
 }
 
-constexpr NetworkError network_error_for_certificate_errors(CertificateError errors)
-{
-    if (is_only_self_signed(errors))
-        return NetworkError::SSLSelfSignedCertificate;
-    if (has_flag(errors, CertificateError::Expired))
-        return NetworkError::SSLCertificateExpired;
-    if (has_flag(errors, CertificateError::NotYetValid))
-        return NetworkError::SSLCertificateNotYetValid;
-    if (has_any_flag(errors, CertificateError::SelfSigned | CertificateError::UnknownIssuer))
-        return NetworkError::SSLCertificateUnknownIssuer;
-    if (has_flag(errors, CertificateError::NameMismatch))
-        return NetworkError::SSLCertificateNameMismatch;
-    return NetworkError::SSLCertificateInvalid;
-}
-
 }
