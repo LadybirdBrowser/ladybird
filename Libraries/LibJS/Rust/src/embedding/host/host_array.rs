@@ -181,6 +181,17 @@ impl HostArray {
         array
     }
 
+    /// The [[DefineOwnProperty]] of an Array exotic object, for hooks that add to it rather than replace it.
+    pub fn array_define_own_property(
+        &self,
+        vm: &Vm,
+        key: &PropertyKey,
+        descriptor: &mut PropertyDescriptor,
+        precomputed_get_own_property: Option<&Option<PropertyDescriptor>>,
+    ) -> ThrowCompletionOr<bool> {
+        (ARRAY_OBJECT_METHODS.internal_define_own_property)(self, vm, key, descriptor, precomputed_get_own_property)
+    }
+
     /// The [[Set]] of an Array exotic object, for hooks that add to it rather than replace it.
     pub fn array_set(
         &self,
