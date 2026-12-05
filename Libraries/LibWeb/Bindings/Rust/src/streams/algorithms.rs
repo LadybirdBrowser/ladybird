@@ -255,8 +255,6 @@ pub(crate) enum WriteAlgorithm {
     TransformStream(Ref<TransformStream>),
     /// The writeAlgorithm of SetUpCrossRealmTransformWritable.
     CrossRealm(Gc<EmbedderCell<CrossRealmWritableState>>),
-    /// The writeAlgorithm of setting up a WritableStream, given by C++.
-    CppWrapper(CppPromiseAlgorithmWithArgument),
     /// The writeAlgorithm of creating a new FileSystemWritableFileStream.
     FileSystemWritableFileStream(Ref<FileSystemWritableFileStream>),
     /// The writeAlgorithm of the [[writable]] of an RTCRtpScriptTransformer.
@@ -278,7 +276,6 @@ impl WriteAlgorithm {
             }
             Self::TransformStream(stream) => transform_stream_default_sink_write_algorithm(cx, *stream, chunk),
             Self::CrossRealm(state) => CrossRealmWritableState::write_algorithm(*state, cx, chunk),
-            Self::CppWrapper(write_algorithm) => write_algorithm.call(chunk),
             Self::FileSystemWritableFileStream(stream) => write_a_chunk(cx, *stream, chunk),
             Self::RTCRtpScriptTransformer(transformer) => transformer.write_algorithm(cx, chunk),
         }
