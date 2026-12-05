@@ -30,8 +30,7 @@ function(ladybird_generate_export_header name fs_name)
 endfunction()
 
 # What the objects of every library are compiled and linked with, whether the library is a target of its own or an
-# object library another one takes in: the clang plugin, AK, the warnings of the platform, and on Windows the
-# pthread shim.
+# object library another one takes in: the clang plugin, AK, and the warnings of the platform.
 function(ladybird_library_setup name)
     target_link_libraries(${name} PUBLIC GenericClangPlugin)
     if ((APPLE AND NOT IOS) OR (LINUX AND NOT ANDROID))
@@ -40,11 +39,6 @@ function(ladybird_library_setup name)
 
     if (NOT "${name}" STREQUAL "AK")
         target_link_libraries(${name} PRIVATE AK)
-    endif()
-
-    if (WIN32)
-        target_include_directories(${name} PRIVATE ${PTHREAD_INCLUDE_DIR})
-        target_link_libraries(${name} PRIVATE ${PTHREAD_LIBRARY})
     endif()
 endfunction()
 
@@ -205,11 +199,6 @@ function(ladybird_test test_src sub_dir)
     target_link_libraries(${LADYBIRD_TEST_NAME} PRIVATE AK LibCore LibFileSystem LibTest ${LADYBIRD_TEST_CUSTOM_MAIN} ${LADYBIRD_TEST_LIBS})
     ladybird_windows_bin(${LADYBIRD_TEST_NAME} CONSOLE)
     ladybird_generate_dsym(${LADYBIRD_TEST_NAME})
-
-    if (WIN32)
-        target_include_directories(${LADYBIRD_TEST_NAME} PRIVATE ${PTHREAD_INCLUDE_DIR})
-        target_link_libraries(${LADYBIRD_TEST_NAME} PRIVATE ${PTHREAD_LIBRARY})
-    endif()
 
     if (NOT LADYBIRD_TEST_NO_TEST)
         add_test(
