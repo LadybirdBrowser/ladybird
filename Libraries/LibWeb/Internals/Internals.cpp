@@ -1356,7 +1356,7 @@ Utf16String Internals::devtools_logged_properties(u64 object_id)
 
 Optional<Vector<String>> Internals::complete_console_input(Utf16String const& input)
 {
-    auto completion = HTML::complete_console_input(HTML::relevant_realm(window()), input.to_utf8_but_should_be_ported_to_utf16());
+    auto completion = HTML::complete_console_input(HTML::relevant_settings_object(window()), input.to_utf8_but_should_be_ported_to_utf16());
     if (!completion.has_value())
         return {};
     return move(completion->matches);
