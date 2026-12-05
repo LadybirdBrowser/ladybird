@@ -48,6 +48,7 @@ set(TEST_SOURCES
     TestStringUtils.cpp
     TestWebCompatReportReview.cpp
     TestWebContentViewInputMethod.cpp
+    TestWheelInput.cpp
     TestWindowCloseCoordinator.cpp
 )
 
