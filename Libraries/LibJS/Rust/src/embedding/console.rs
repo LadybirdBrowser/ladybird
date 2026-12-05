@@ -11,9 +11,7 @@
 use std::io;
 
 use crate::console::{Console, ConsoleClient, LogLevel};
-use crate::embedding::abi_types::{
-    JSByteSink, JSErrorData, JSRealm, JSUtf16View, cell_from_abi, error_data_from_abi, vm_from_abi,
-};
+use crate::embedding::abi_types::{JSByteSink, JSRealm, cell_from_abi, vm_from_abi};
 use crate::embedding::host::console_client::JSConsoleClient;
 use crate::gc::class::{GcCell, class_of};
 use crate::layout::cell::Gc;
@@ -147,57 +145,6 @@ pub unsafe extern "C" fn js_console_set_client(console: *mut JSConsole, client: 
         "only a console client can be set as one"
     );
     console.set_client(client);
-}
-
-/// Console::report_exception(): has the console's client, if it has one, report an uncaught exception, given its
-/// name, message and error data and whether it was a promise's rejection. Everything stays the caller's. Only on the
-/// VM's thread.
-///
-/// # Safety
-///
-/// `console` must point to a live console, `error_data` to the ErrorData of a live object, and the views must be
-/// valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_console_report_exception(
-    console: *mut JSConsole,
-    name: JSUtf16View,
-    message: JSUtf16View,
-    error_data: *const JSErrorData,
-    in_promise: bool,
-) {
-    // SAFETY: The caller passes a live console.
-    let console = unsafe { console_from_abi(console) };
-    // SAFETY: The caller passes the ErrorData of a live object.
-    let error_data = unsafe { error_data_from_abi(error_data) };
-    // SAFETY: The caller guarantees that the views are valid for the call.
-    let (name, message) = unsafe { (name.as_view(), message.as_view()) };
-    console.report_exception(name, message, error_data, in_promise);
-}
-
-/// Reports an exception whose source location came from another agent. The location becomes its console stack frame.
-///
-/// # Safety
-///
-/// `vm` must point to a live VM, `console` to a live console, and the views must be valid for the call. Call on the
-/// VM's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_console_report_exception_with_location(
-    vm: *mut JSVM,
-    console: *mut JSConsole,
-    name: JSUtf16View,
-    message: JSUtf16View,
-    filename: JSUtf16View,
-    line: u32,
-    column: u32,
-    in_promise: bool,
-) {
-    // SAFETY: The caller passes a live VM.
-    let vm = unsafe { vm_from_abi(vm) };
-    // SAFETY: The caller passes a live console.
-    let console = unsafe { console_from_abi(console) };
-    // SAFETY: The caller guarantees that the views are valid for the call.
-    let (name, message, filename) = unsafe { (name.as_view(), message.as_view(), filename.as_view()) };
-    console.report_exception_with_location(vm, name, message, filename, line, column, in_promise);
 }
 
 /// The stream a PrintContext writes to, which hands the bytes to the embedder's sink.

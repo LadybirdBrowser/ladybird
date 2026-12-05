@@ -87,7 +87,6 @@ public:
     ThrowCompletionOr<Value> evaluate_in_frame(ExecutionContext&, Utf16View source_text, UpdateOriginalBindings = UpdateOriginalBindings::Yes);
 
     void request_pause_on_next_bytecode_execution();
-    void did_finish_exception_propagation(Value);
     void set_pause_on_exceptions(PauseOnExceptions mode);
 
     ErrorOr<BreakpointID> add_breakpoint(Utf16View filename, u32 line, Optional<u32> column = {});

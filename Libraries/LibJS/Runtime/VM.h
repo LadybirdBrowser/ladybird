@@ -465,10 +465,6 @@ public:
     // The frames of the execution context stack from the running one down, with where in its source code each one is.
     [[nodiscard]] Vector<StackTraceElement> stack_trace() const;
 
-    // Where the given value was thrown, if it is the last exception thrown. Only one report may take the location of a
-    // throw.
-    [[nodiscard]] Optional<SourceRange> take_throw_site_of(Value);
-
     // Whether errors keep at least 200 frames, for a debugger that lists them, even when Error.stackTraceLimit is not a
     // number. What script can observe stays the same: stack strings show as many frames as Error.stackTraceLimit says,
     // and ErrorData::script_visible_traceback() has the frames that the error would keep without this.

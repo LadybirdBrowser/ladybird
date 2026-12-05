@@ -339,19 +339,6 @@ pub unsafe extern "C" fn js_debugger_set_pause_on_exceptions(vm: *mut JSVM, mode
     debugger.set_pause_on_exceptions(pause_on_exceptions_from_abi(mode));
 }
 
-/// Debugger::did_finish_exception_propagation(): an exception the debugger paused at reached the embedder, so a
-/// later throw of the same value pauses again. Only on the VM's thread.
-///
-/// # Safety
-///
-/// `vm` must point to a live VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_debugger_did_finish_exception_propagation(vm: *mut JSVM, exception: JSValue) {
-    // SAFETY: The caller passes a live VM.
-    let (_, debugger) = unsafe { debugger_of(vm) };
-    debugger.did_finish_exception_propagation(Value::from_bits(exception));
-}
-
 /// Debugger::add_breakpoint(filename, line, column): a breakpoint in every source code with that filename, at the
 /// first position at or after the line, and the column if there is one. Adding a breakpoint that exists returns its
 /// id. Only on the VM's thread.

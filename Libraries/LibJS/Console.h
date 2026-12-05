@@ -66,8 +66,6 @@ public:
     // tab are written as escapes (\x1b): Written as they are, they would take effect there, e.g. clearing the screen.
     static ByteString escape_for_terminal(StringView);
     static ByteString escape_for_terminal(Utf16View);
-    void report_exception(Utf16View name, Utf16View message, JS::ErrorData const&, bool) const;
-    void report_exception(Utf16View name, Utf16View message, Utf16View filename, u32 line, u32 column, bool in_promise) const;
 };
 
 // The cell of the Rust runtime that a console holds as its client. It forwards what the console logs to the virtual

@@ -161,11 +161,6 @@ void Debugger::request_pause_on_next_bytecode_execution()
     js_debugger_request_pause_on_next_bytecode_execution(vm_to_abi(vm()));
 }
 
-void Debugger::did_finish_exception_propagation(Value exception)
-{
-    js_debugger_did_finish_exception_propagation(vm_to_abi(vm()), value_to_abi(exception));
-}
-
 void Debugger::set_pause_on_exceptions(PauseOnExceptions mode)
 {
     js_debugger_set_pause_on_exceptions(vm_to_abi(vm()), to_underlying(mode));
