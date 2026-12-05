@@ -454,8 +454,6 @@ public:
     // while the StyleNodeIDs they are found through are still current.
     void detach_remaining_layout_nodes_for_removal();
 
-    virtual bool is_child_allowed(Node const&) const { return true; }
-
     // The layout tree update marks live in the layout arena, keyed by the node's identity in the style mirror. A node
     // the style mirror has not named holds none.
     [[nodiscard]] bool needs_layout_tree_update() const;
