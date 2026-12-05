@@ -100,8 +100,13 @@ public:
     bool process_script_end_tag_from_rust_parser(HTMLScriptElement&);
     bool process_svg_script_end_tag_from_rust_parser(SVG::SVGScriptElement&);
 
+    enum class UpdateReadiness {
+        No,
+        Yes,
+    };
+
     // https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
-    void abort();
+    void abort(UpdateReadiness = UpdateReadiness::No);
 
     bool aborted() const { return m_aborted; }
     bool stopped() const { return m_stop_parsing; }

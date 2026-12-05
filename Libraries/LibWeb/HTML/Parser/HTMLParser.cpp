@@ -2083,7 +2083,7 @@ void HTMLParser::stop_the_speculative_html_parser()
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
-void HTMLParser::abort()
+void HTMLParser::abort(UpdateReadiness update_readiness)
 {
     // 1. Throw away any pending content in the input stream, and discard any future content that would have been added to it.
     m_tokenizer.abort();
@@ -2092,14 +2092,16 @@ void HTMLParser::abort()
     stop_the_speculative_html_parser();
     discard_speculative_preloads(*m_document);
 
-    // 3. Update the current document readiness to "interactive".
-    m_document->update_readiness(DocumentReadyState::Interactive);
+    // 3. If updateReadiness is true, then update the current document readiness to "interactive".
+    if (update_readiness == UpdateReadiness::Yes)
+        m_document->update_readiness(DocumentReadyState::Interactive);
 
     // 4. Pop all the nodes off the stack of open elements.
     pop_all_open_elements();
 
-    // 5. Update the current document readiness to "complete".
-    m_document->update_readiness(DocumentReadyState::Complete);
+    // 5. If updateReadiness is true, then update the current document readiness to "complete".
+    if (update_readiness == UpdateReadiness::Yes)
+        m_document->update_readiness(DocumentReadyState::Complete);
 
     m_aborted = true;
 }
