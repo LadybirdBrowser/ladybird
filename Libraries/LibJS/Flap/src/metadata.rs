@@ -383,6 +383,9 @@ pub fn parse_flap_metadata(source_name: &str, content: &str) -> Result<Vec<Instr
 fn parse_integer_literal(text: &str) -> Option<u64> {
     let text = text.trim();
     if let Some(hexadecimal) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        if !hexadecimal.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
         return u64::from_str_radix(hexadecimal, 16).ok();
     }
     text.parse().ok()

@@ -18,7 +18,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use crate::bytecode::*;
 
 /// Maximum number of steps before aborting (prevents ReDoS).
-const MATCH_LIMIT: u64 = 10_000_000;
+const MATCH_LIMIT: u64 = 100_000_000;
 
 /// How many steps a match runs between looks at the interrupt flag of its thread.
 const INTERRUPT_POLL_INTERVAL: u64 = 1 << 20;

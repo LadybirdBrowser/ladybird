@@ -2363,9 +2363,13 @@ fn jumps_skip_blocks_that_only_jump_on() {
     );
     let target_of = |text: &str| {
         let (mnemonic, operand) = text.split_once(' ')?;
-        mnemonic
-            .starts_with('j')
-            .then(|| usize::from_str_radix(operand.strip_prefix("0x")?, 16).ok())?
+        mnemonic.starts_with('j').then(|| {
+            let digits = operand.strip_prefix("0x")?;
+            if !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return None;
+            }
+            usize::from_str_radix(digits, 16).ok()
+        })?
     };
     for instruction in &listing {
         let Some(target) = target_of(&instruction.text) else {

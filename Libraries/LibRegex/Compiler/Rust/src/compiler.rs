@@ -1623,7 +1623,83 @@ impl<'z> Compiler<'z> {
             return;
         }
 
-        self.emit_split_chain(&lengths, |s, len| s.compile_class_set_expression_at_length(expr, *len));
+        self.emit_split_chain(&lengths, |s, len| {
+            if s.class_set_expression_has_choices_at_length(expr, *len) {
+                s.compile_class_set_expression_at_length_atomically(expr, *len);
+            } else {
+                s.compile_class_set_expression_at_length(expr, *len);
+            }
+        });
+    }
+
+    /// Lower `expr` at `length` as a positive lookaround that checks it, followed by `length` code points. Every
+    /// alternative of one length consumes the same code points, so retrying another one can't change the outcome --
+    /// and the lookaround keeps a quantifier around the class from backtracking through every combination of them.
+    fn compile_class_set_expression_at_length_atomically(&mut self, expr: &ClassSetExpression<'z>, length: usize) {
+        let forward = !self.backward;
+        let look_start = self.emit(ZoneInstruction::LookStart {
+            positive: true,
+            forward,
+            end: u32::MAX,
+        });
+        self.compile_class_set_expression_at_length(expr, length);
+        self.emit(ZoneInstruction::LookEnd);
+        let end = self.current_offset();
+        self.instructions[look_start as usize] = ZoneInstruction::LookStart {
+            positive: true,
+            forward,
+            end,
+        };
+        for _ in 0..length {
+            self.emit(ZoneInstruction::AnyChar { dot_all: true });
+        }
+    }
+
+    /// Whether the code for `expr` at `length` chooses among alternatives, outside of any lookaround.
+    fn class_set_expression_has_choices_at_length(&mut self, expr: &ClassSetExpression<'z>, length: usize) -> bool {
+        if self.is_out_of_stack() {
+            return false;
+        }
+        match expr {
+            ClassSetExpression::Union(operands) => {
+                let mut matching = None;
+                for operand in *operands {
+                    if !self.class_set_operand_has_length(operand, length) {
+                        continue;
+                    }
+                    if matching.is_some() {
+                        return true;
+                    }
+                    matching = Some(operand);
+                }
+                matching.is_some_and(|operand| self.class_set_operand_has_choices_at_length(operand, length))
+            }
+            // NB: Only the first operand consumes; the others are checked by lookarounds.
+            ClassSetExpression::Intersection(operands) | ClassSetExpression::Subtraction(operands) => operands
+                .first()
+                .is_some_and(|operand| self.class_set_operand_has_choices_at_length(operand, length)),
+        }
+    }
+
+    fn class_set_operand_has_choices_at_length(&mut self, operand: &ClassSetOperand<'z>, length: usize) -> bool {
+        match operand {
+            ClassSetOperand::NestedClass(cc) if !cc.negated => match &cc.body {
+                CharacterClassBody::Ranges(_) => false,
+                CharacterClassBody::UnicodeSet(expr) => self.class_set_expression_has_choices_at_length(expr, length),
+            },
+            ClassSetOperand::UnicodeProperty(up)
+                if length > 1
+                    && self.unicode_sets
+                    && !up.negated
+                    && libunicode_rust::character_types::is_string_property(up.name) =>
+            {
+                packed_strings(self.string_property_data(up.name))
+                    .filter(|string| string.len() == length)
+                    .nth(1)
+                    .is_some()
+            }
+            _ => false,
+        }
     }
 
     fn compile_class_set_expression_at_length(&mut self, expr: &ClassSetExpression<'z>, length: usize) {

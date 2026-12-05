@@ -39,7 +39,10 @@ pub fn parse(text: &str) -> ParsedLayout {
 }
 
 fn normalize_integer(value: &str) -> String {
-    if let Some(hex) = value.strip_prefix("0x") {
+    if let Some(hex) = value
+        .strip_prefix("0x")
+        .filter(|hex| hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
         return u64::from_str_radix(hex, 16).map_or_else(|_| value.to_string(), |number| number.to_string());
     }
     value.to_string()
