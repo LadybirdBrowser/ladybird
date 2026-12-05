@@ -743,7 +743,11 @@ void Node::detach_remaining_layout_nodes_for_removal()
     //               gathered on the stack.
     Vector<u32, 64> style_nodes;
     for_each_shadow_including_inclusive_descendant([&](Node& node) {
-        if (auto style_node = Layout::Node::style_node_of(&node).value())
+        // OPTIMIZATION: An element or a text node holds its StyleNodeID in its core, which its node type tells without
+        //               asking Layout::Node::style_node_of() for it. No other node of a subtree has a box.
+        if (!node.is_element() && !node.is_text())
+            return TraversalDecision::Continue;
+        if (auto style_node = node.style_node_id().value())
             style_nodes.append(style_node);
         return TraversalDecision::Continue;
     });
