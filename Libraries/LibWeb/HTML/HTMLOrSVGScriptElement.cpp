@@ -211,7 +211,7 @@ bool HTMLOrSVGScriptElement::rust_script_step(DOM::Node* node, DOM::RustFFI::Scr
         return false;
     case Step::CreateImportMapParseResult: {
         // 1. Let result be the result of creating an import map parse result given source text and base URL.
-        auto result = ImportMapParseResult::parse(HTML::relevant_realm(element), self.m_script_text.utf16_view(), element.document().base_url());
+        auto result = ImportMapParseResult::parse(HTML::relevant_settings_object(element), self.m_script_text, element.document().base_url());
 
         // 2. Mark as ready el given result.
         self.mark_as_ready(Result(move(result)));
