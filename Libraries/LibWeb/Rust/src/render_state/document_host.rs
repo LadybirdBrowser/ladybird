@@ -1189,6 +1189,12 @@ impl DocumentHost {
         self.take_frame_in(wait);
         self.publish_element_writes();
         self.take_back_streams();
+        // A write of what a row is, or of the row a node is bound to, leaves no read of the rows the host holds, so the
+        // host lets go of them before the job applies it, which then writes the chunks in place rather than copying
+        // them for rows nobody reads again.
+        if self.changes.moves().rows == RowWrite::Identities {
+            self.let_go_of_rows();
+        }
         let job = Waited(job);
         let (answer, marks) = self.changes.drain(|changes| {
             let (document, seed, marks) = (self.document, self.seed.take(), self.lend_marks());
@@ -1404,10 +1410,11 @@ impl DocumentHost {
     /// and otherwise those the render state answers, spending `wait`, which are the ones the host has where they still
     /// read as the arena once the owner has applied the host's writes.
     fn rows_as_of_writes(&self, wait: impl RenderWait, overflow_to_measure: MeasuredOverflow) -> Rc<RowSnapshot> {
-        let held = self
-            .rows
-            .borrow()
-            .clone()
+        // NB: The host lets go of the rows it holds before it applies a write of what a row is, see `run`, and the
+        //     rows are published again after that write.
+        let held = (self.changes.moves().rows != RowWrite::Identities)
+            .then(|| self.rows.borrow().clone())
+            .flatten()
             .filter(|rows| rows.measured_overflow() >= overflow_to_measure);
         if let Some(rows) = held.as_ref().filter(|rows| self.knows_rows_read_as_arena(rows)) {
             return Rc::clone(rows);
@@ -1423,7 +1430,11 @@ impl DocumentHost {
                 *self.rows.borrow_mut() = Some(Rc::clone(&rows));
                 rows
             }
-            None => held.expect("the owner keeps only rows the host holds"),
+            None => {
+                let rows = held.expect("the owner keeps only rows the host holds");
+                *self.rows.borrow_mut() = Some(Rc::clone(&rows));
+                rows
+            }
         }
     }
 
