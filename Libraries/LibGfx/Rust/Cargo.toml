@@ -25,3 +25,4 @@ yuv = "0.8.20"
 
 [build-dependencies]
 cbindgen = "0.29"
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }

@@ -1911,6 +1911,7 @@ name = "libcrypto_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
+ "ladybird_build_support",
  "subtle",
 ]
 
@@ -1974,6 +1975,7 @@ dependencies = [
  "foldhash 0.2.0",
  "hashbrown 0.17.1",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libcompress_rust",
  "libipc_rust",
  "png",
@@ -1988,6 +1990,7 @@ dependencies = [
  "ak",
  "cbindgen",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libc",
  "libcrypto_rust",
  "rustc-demangle",
