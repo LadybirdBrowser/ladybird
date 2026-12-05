@@ -16,7 +16,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{Gc, MarkedVec, Object, RawDescriptor, RawNativeFunctionResult, Realm, Value, Vm};
+use libjs_rust::api::{Gc, RawDescriptor, RawNativeFunctionResult, Realm, Value, Vm};
 use liburl_rust::FfiOrigin;
 
 use super::broadcast_channel::{BROADCAST_CHANNEL_MESSAGE_CLASS, BroadcastChannel, BroadcastChannelMessage};
@@ -48,18 +48,6 @@ use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::storage_api::storage_area_mirror::StorageEndpointType;
 use crate::storage_api::storage_bottle::{obtain_a_local_storage_bottle_map, obtain_a_session_storage_bottle_map};
 use crate::storage_api::storage_key::StorageKey;
-
-/// # Safety
-///
-/// `objects` must point to `count` live objects.
-unsafe fn objects_from_abi(vm: &Vm, objects: *const *mut c_void, count: usize) -> MarkedVec<'_, Gc<Object>> {
-    let list = MarkedVec::with_capacity(vm, count);
-    // SAFETY: The caller passes `count` live objects.
-    for &object in unsafe { ak::slice_from_raw_parts(objects, count) } {
-        list.push(unsafe { Gc::from_non_null(NonNull::new(object.cast::<Object>()).expect("C++ passes objects")) });
-    }
-    list
-}
 
 /// Creates an ImageData of the size, with transparent black pixels and the sRGB color space, in the realm, and stores
 /// its cell, or throws what initializing an ImageData throws.
@@ -185,33 +173,6 @@ pub extern "C" fn web_rust_message_port_set_message_event_target(
 ) {
     let (port, event_target) = (port.object::<MessagePort>(), CppEventTarget::from_lent(event_target));
     port.set_message_event_target(event_target);
-}
-
-/// postMessage(message, transfer) on the port, https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messageport-postmessage
-///
-/// # Safety
-///
-/// `vm` must be the live VM, `realm` a live realm, and `port` a live cell of a MessagePort. The message must be live,
-/// and the transfer list `count` live objects.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_message_port_post_message(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    port: &InterfaceCell,
-    message: Value,
-    transfer: *const *mut c_void,
-    count: usize,
-) -> RawNativeFunctionResult {
-    let mut cx = CallContext::new(vm, realm);
-    let port = port.object::<MessagePort>();
-    // SAFETY: The caller passes `count` live objects.
-    let transfer_list = unsafe { objects_from_abi(vm, transfer, count) };
-    let result = MessagePort::post_message(&port, &mut cx, message, transfer_list);
-    RawNativeFunctionResult::from_completion(
-        result
-            .map(|()| Value::UNDEFINED)
-            .map_err(|exception| exception.throw(&cx)),
-    )
 }
 
 #[unsafe(no_mangle)]

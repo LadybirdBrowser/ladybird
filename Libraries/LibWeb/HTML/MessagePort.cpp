@@ -15,7 +15,6 @@
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibJS/Runtime/VM.h>
-#include <LibWeb/Bindings/RustSerialization.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 
@@ -28,7 +27,6 @@ void* web_rust_message_port_create(JSVM*, void* realm);
 void web_rust_message_port_entangle(JSVM*, void* port, void* remote_port);
 void* web_rust_message_port_entangled_port(void* port);
 void web_rust_message_port_set_message_event_target(void* port, DOM::EventTarget*);
-JSCompletion web_rust_message_port_post_message(JSVM*, void* realm, void* port, JSValue message, JSObject* const* transfer, size_t count);
 void web_rust_message_port_enable(JSVM*, void* port);
 size_t web_rust_message_port_pending_outgoing_message_count(void* port);
 void web_rust_message_port_fail_next_transfer_for_testing(void* port);
@@ -90,16 +88,6 @@ GC::Ptr<MessagePort> MessagePort::entangled_port()
 void MessagePort::set_message_event_target(DOM::EventTarget& target)
 {
     web_rust_message_port_set_message_event_target(this, &target);
-}
-
-WebIDL::ExceptionOr<void> MessagePort::post_message(JS::Realm& realm, JS::Value message, GC::RootVector<GC::Ref<JS::Object>> const& transfer)
-{
-    Vector<JSObject*> transfer_abi;
-    transfer_abi.ensure_capacity(transfer.size());
-    for (auto const& transferable : transfer)
-        transfer_abi.unchecked_append(JS::HostABI::object_to_abi(transferable.ptr()));
-    TRY(JS::HostABI::completion_from_abi<void>(web_rust_message_port_post_message(vm_abi(), &realm, this, JS::HostABI::value_to_abi(message), transfer_abi.data(), transfer_abi.size())));
-    return {};
 }
 
 void MessagePort::enable()

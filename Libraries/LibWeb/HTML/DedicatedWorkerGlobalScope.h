@@ -19,7 +19,7 @@ class WEB_API DedicatedWorkerGlobalScope
 public:
     virtual ~DedicatedWorkerGlobalScope() override;
 
-    WebIDL::ExceptionOr<void> post_message(JS::Realm&, JS::Value message, GC::RootVector<GC::Ref<JS::Object>> const& transfer);
+    GC::Ref<MessagePort> internal_port() const { return *m_internal_port; }
 
     void close();
 

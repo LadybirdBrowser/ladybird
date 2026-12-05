@@ -640,17 +640,14 @@ TEST_CASE(image_bitmaps_queued_on_a_transferred_message_port_keep_their_pixels)
     static constexpr size_t count = IPC::MAX_MESSAGE_FD_COUNT + 1;
     auto bitmap = MUST(Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 1, 1 }));
     bitmap->set_pixel(0, 0, Gfx::Color::Blue);
-    GC::RootVector<GC::Ref<JS::Object>> transfer;
     GC::RootVector<JS::Value> values;
-    for (size_t i = 0; i < count; ++i) {
-        auto wrapper = wrap_image_bitmap(realm, create_image_bitmap(bitmap));
-        transfer.append(wrapper);
-        values.append(wrapper);
-    }
-    MUST(port->post_message(realm, JS::Array::create_from(realm, values), transfer));
+    for (size_t i = 0; i < count; ++i)
+        values.append(wrap_image_bitmap(realm, create_image_bitmap(bitmap)));
+    auto port_wrapper = Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(realm), realm, port);
+    auto post_message = MUST(port_wrapper->get(JS::PropertyKey { "postMessage"_utf16_fly_string }));
+    MUST(JS::call(realm.vm(), post_message.as_function(), port_wrapper, JS::Array::create_from(realm, values), JS::Array::create_from(realm, values)));
     EXPECT_EQ(port->pending_outgoing_message_count(), 1u);
 
-    auto port_wrapper = Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(realm), realm, port);
     Array<GC::Ref<JS::Object>, 1> port_transfer { port_wrapper };
     auto record = MUST(Web::HTML::structured_serialize_with_transfer(realm, port_wrapper, port_transfer));
     EXPECT(Web::HTML::structured_serialize_with_transfer(realm, port_wrapper, port_transfer).is_error());

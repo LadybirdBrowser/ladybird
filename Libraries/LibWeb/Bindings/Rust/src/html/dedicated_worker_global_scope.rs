@@ -10,22 +10,17 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Object, RawNativeFunctionResult, Value};
+use libjs_rust::api::{Gc, MarkedVec, Object, Value};
 
 use crate::bindings::dom_event_target::DomEventTarget;
+use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::html::message_port::StructuredSerializeOptions;
+use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::window_or_worker_global_scope::{GlobalScopeString, global_scope_cell, global_scope_string};
 pub(crate) use crate::html::window_or_worker_global_scope::{cancel_animation_frame, request_animation_frame};
 
 unsafe extern "C" {
-    fn web_html_dedicated_worker_global_scope_post_message(
-        global_scope: *mut c_void,
-        realm: *mut c_void,
-        message: u64,
-        transfer: *const *mut c_void,
-        count: usize,
-    ) -> RawNativeFunctionResult;
+    fn web_html_dedicated_worker_global_scope_internal_port(global_scope: *mut c_void) -> *mut c_void;
     fn web_html_worker_global_scope_close(global_scope: *mut c_void, is_dedicated: bool);
 }
 
@@ -34,25 +29,22 @@ pub(crate) fn name(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<U
     Ok(global_scope_string(this, GlobalScopeString::WorkerName))
 }
 
+/// The postMessage(message, transfer) and postMessage(message, options) methods on DedicatedWorkerGlobalScope objects
+/// act as if, when invoked, it immediately invoked the respective postMessage(message, transfer) and
+/// postMessage(message, options) on the port, with the same arguments, and returned the same return value.
 fn post_message_steps(
     this: &DomEventTarget,
     cx: &CallContext,
     message: Value,
     transfer: &[Gc<Object>],
 ) -> WebIdlResult<()> {
-    let transfer: Vec<*mut c_void> = transfer.iter().map(|object| object.as_ptr().cast()).collect();
-    // SAFETY: The global scope, the realm, the message and the transferred objects are live.
-    let result = unsafe {
-        web_html_dedicated_worker_global_scope_post_message(
-            global_scope_cell(this),
-            cx.realm().as_ptr().cast(),
-            message.to_raw(),
-            transfer.as_ptr(),
-            transfer.len(),
-        )
+    // SAFETY: The global scope is live, and LibWeb returns its live inside port.
+    let port: Ref<MessagePort> = unsafe {
+        cell_from_abi(web_html_dedicated_worker_global_scope_internal_port(global_scope_cell(
+            this,
+        )))
     };
-    result.into_completion()?;
-    Ok(())
+    MessagePort::post_message_steps(port, cx, message, transfer)
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-postmessage

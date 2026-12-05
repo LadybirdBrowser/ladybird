@@ -14,18 +14,19 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, RawNativeFunctionResult, Realm, Trace, Value,
-    Vm, is_host_instance_of,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, JSObject, MarkedVec, Object, PropertyDescriptor, PropertyKey,
+    Realm, Trace, Value, Vm, is_host_instance_of, object_from_abi,
 };
 use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
+use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::conversions::window_proxy_from_object;
 use crate::bindings::conversions::{CppInterface, UsvString};
+use crate::bindings::conversions::{window_proxy_from_object, window_proxy_in_realm};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
-use crate::bindings::dom_node::DomNode;
+use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::cell_from_abi;
@@ -521,12 +522,13 @@ unsafe extern "C" {
     fn web_html_window_prompt(window: *mut c_void, message: usize, default: usize, result: *mut usize) -> bool;
     fn web_html_window_find(window: *mut c_void, string: usize) -> bool;
     fn web_html_window_open(
+        exception: *mut HookException,
         window: *mut c_void,
-        realm: *mut c_void,
         url: usize,
         target: usize,
         features: usize,
-    ) -> RawNativeFunctionResult;
+        result: *mut *mut c_void,
+    ) -> bool;
     fn web_html_window_match_media(window: *mut c_void, query: usize) -> *mut c_void;
     fn web_html_window_get_selection(window: *mut c_void) -> *mut c_void;
     fn web_html_window_custom_elements(window: *mut c_void) -> *mut c_void;
@@ -661,19 +663,24 @@ pub(crate) fn open(
     target: Utf16String,
     features: Utf16String,
 ) -> WebIdlResult<Option<CppInterface>> {
-    // SAFETY: The Window and the realm are live, and the strings are lent for the call.
-    let result = unsafe {
+    let mut exception = HookException::new();
+    let mut window_proxy = core::ptr::null_mut();
+    // SAFETY: The slot holds no exception, the Window is live, and the strings are lent for the call.
+    let completed = unsafe {
         web_html_window_open(
+            &raw mut exception,
             window_cell(this),
-            cx.realm().as_ptr().cast(),
             url.as_utf16_string().raw_identity(),
             target.raw_identity(),
             features.raw_identity(),
+            &raw mut window_proxy,
         )
     };
-    let window_proxy = result.into_completion()?;
-    // SAFETY: LibWeb returns null or a WindowProxy.
-    Ok((!window_proxy.is_null()).then(|| unsafe { CppInterface::from_wrapper(window_proxy.as_object()) }))
+    if !completed {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
+    // SAFETY: LibWeb wrote null or a live WindowProxy where the call completed normally.
+    Ok(unsafe { window_proxy_in_realm(cx, window_proxy) })
 }
 
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-alert
@@ -895,7 +902,8 @@ unsafe extern "C" {
         which: WindowCrossOriginSteps,
     );
     fn web_html_remote_window_navigable(remote_window: *mut c_void) -> *mut c_void;
-    fn web_html_window_set_opener(window: *mut c_void, realm: *mut c_void, value: Value) -> RawNativeFunctionResult;
+    fn web_html_window_set_opener_browsing_context_to_null(window: *mut c_void);
+    fn web_html_global_scope_relevant_global_object(global_scope: *mut c_void, is_window: bool) -> *mut JSObject;
     fn web_html_window_get_computed_style(
         window: *mut c_void,
         element: *mut c_void,
@@ -984,9 +992,27 @@ pub(crate) fn opener(this: &WindowOrRemoteWindow, cx: &mut CallContext) -> WebId
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-opener
 pub(crate) fn set_opener(this: &DomEventTarget, cx: &mut CallContext, value: Value) -> WebIdlResult<()> {
-    // SAFETY: The Window and the realm are live.
-    let result = unsafe { web_html_window_set_opener(window_cell(this), cx.realm().as_ptr().cast(), value) };
-    result.into_completion()?;
+    // 1. If the given value is null and this's browsing context is non-null, then set this's browsing context's opener
+    //    browsing context to null.
+    if value.is_null() {
+        // SAFETY: The Window is live.
+        unsafe { web_html_window_set_opener_browsing_context_to_null(window_cell(this)) };
+    }
+
+    // 2. If the given value is non-null, then perform ? DefinePropertyOrThrow(this, "opener", { [[Value]]: the given
+    //    value, [[Writable]]: true, [[Enumerable]]: true, [[Configurable]]: true }).
+    if !value.is_null() {
+        // SAFETY: The Window is live, and LibWeb returns its live relevant global object.
+        let global = unsafe { object_from_abi(web_html_global_scope_relevant_global_object(window_cell(this), true)) };
+        let mut descriptor = PropertyDescriptor {
+            value: Some(value),
+            writable: Some(true),
+            enumerable: Some(true),
+            configurable: Some(true),
+            ..Default::default()
+        };
+        global.define_property_or_throw(cx.vm(), &PropertyKey::from_utf8("opener"), &mut descriptor)?;
+    }
     Ok(())
 }
 
