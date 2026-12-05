@@ -7,7 +7,6 @@
 
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibJS/Runtime/TypedArray.h>
@@ -46,11 +45,11 @@ static BlobBytesABI hand_over(Variant<ByteBuffer, Core::AnonymousBuffer, Core::I
 extern "C" {
 
 // Defined in Bindings/Rust/src/file_api/exports.rs.
-void* web_blob_create(JSVM*, BlobBytesABI bytes, FlatPtr type);
+void* web_blob_create(BlobBytesABI bytes, FlatPtr type);
 u8 const* web_blob_byte_sequence(void* blob, size_t* out_length);
 BlobBytes* web_blob_foreign_bytes_owner(void* blob);
 void web_blob_set_foreign_bytes(void* blob, BlobBytesABI bytes);
-void* web_blob_slice(JSVM*, void* blob, bool has_start, i64 start, bool has_end, i64 end, FlatPtr content_type);
+void* web_blob_slice(void* blob, bool has_start, i64 start, bool has_end, i64 end, FlatPtr content_type);
 FlatPtr web_blob_type(void* blob);
 bool web_blob_is_file(void* blob);
 
@@ -61,12 +60,12 @@ void* web_blob_get_stream(void* realm, ReadonlyBytes);
 
 GC::Ref<Blob> Blob::create(ByteBuffer bytes, Utf16String type)
 {
-    return GC::Ref { *static_cast<Blob*>(web_blob_create(JS::HostABI::vm_to_abi(JS::VM::the()), hand_over(move(bytes)), move(type).into_raw())) };
+    return GC::Ref { *static_cast<Blob*>(web_blob_create(hand_over(move(bytes)), move(type).into_raw())) };
 }
 
 GC::Ref<Blob> Blob::create(Core::AnonymousBuffer bytes, Utf16String type)
 {
-    return GC::Ref { *static_cast<Blob*>(web_blob_create(JS::HostABI::vm_to_abi(JS::VM::the()), hand_over(move(bytes)), move(type).into_raw())) };
+    return GC::Ref { *static_cast<Blob*>(web_blob_create(hand_over(move(bytes)), move(type).into_raw())) };
 }
 
 Utf16String Blob::type() const
@@ -113,7 +112,7 @@ ErrorOr<Core::ImmutableBytes> Blob::immutable_bytes()
 GC::Ref<Blob> Blob::slice_blob(Optional<i64> start, Optional<i64> end, Optional<Utf16String> content_type) const
 {
     auto raw_content_type = content_type.has_value() ? content_type.release_value().into_raw() : 0;
-    auto* sliced_blob = web_blob_slice(JS::HostABI::vm_to_abi(JS::VM::the()), const_cast<Blob*>(this), start.has_value(), start.value_or(0), end.has_value(), end.value_or(0), raw_content_type);
+    auto* sliced_blob = web_blob_slice(const_cast<Blob*>(this), start.has_value(), start.value_or(0), end.has_value(), end.value_or(0), raw_content_type);
     return GC::Ref { *static_cast<Blob*>(sliced_blob) };
 }
 
