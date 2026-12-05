@@ -2447,7 +2447,6 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#evaluate-a-javascript:-url
 GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const& url, URL::Origin const& new_document_origin, Utf16String navigation_id)
 {
-    auto& vm = this->vm();
     VERIFY(active_window());
     auto& realm = active_window()->principal_realm();
 
@@ -2570,7 +2569,7 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
         .referrer = {},
         .navigation_cache_mode = {},
     };
-    auto navigation_params = vm.heap().allocate<NavigationParams>(
+    auto navigation_params = heap().allocate<NavigationParams>(
         navigation_id,
         this,
         move(initialization),

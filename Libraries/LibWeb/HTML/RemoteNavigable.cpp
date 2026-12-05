@@ -97,7 +97,7 @@ void RemoteNavigable::replace_child(Navigable& child, GC::Ref<Navigable> replace
 GC::Ptr<WindowProxy> RemoteNavigable::active_window_proxy()
 {
     if (!m_window_proxy) {
-        m_window_proxy = WindowProxy::create(vm().empty_realm());
+        m_window_proxy = WindowProxy::create(JS::VM::the().empty_realm());
         m_window_proxy->set_window(active_window());
     }
     return m_window_proxy;
