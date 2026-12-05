@@ -28,7 +28,8 @@ mod sqlite;
 #[cfg(test)]
 mod tests;
 
-pub use entry::BorrowedSocket;
+#[cfg(unix)]
+pub use entry::transfer_file_through_socket;
 pub use entry::{
     CacheEntryBodyFile, CacheEntryReader, CacheEntryWriter, CacheFooter, CacheHeader, RevalidationType, SendProgress,
     string_hash,

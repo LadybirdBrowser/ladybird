@@ -1573,7 +1573,9 @@ mod disk_cache {
         let (sender, mut receiver) = UnixStream::pair().unwrap();
         let mut reader = open_cache_entry(&disk_cache, &request, url, &request_headers).unwrap();
         assert_eq!(
-            reader.send_without_blocking(sender.as_fd()),
+            reader.send_without_blocking(|file, offset, length| {
+                transfer_file_through_socket(file, sender.as_fd(), offset, length)
+            }),
             SendProgress::Complete { bytes_sent: 5 }
         );
         drop(sender);
