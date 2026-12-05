@@ -18,7 +18,6 @@
 #include <LibGC/Root.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/ModuleRequest.h>
 #include <LibJS/ScriptCompilation.h>
 #include <LibJS/SourceCode.h>
 #include <LibTextCodec/Decoder.h>
@@ -174,29 +173,6 @@ ScriptFetchOptions default_script_fetch_options()
     };
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#module-type-from-module-request
-Utf16String module_type_from_module_request(JS::ModuleRequest const& module_request)
-{
-    // 1. Let moduleType be "javascript-or-wasm".
-    auto module_type = "javascript-or-wasm"_utf16;
-
-    // 2. If moduleRequest.[[Attributes]] has a Record entry such that entry.[[Key]] is "type", then:
-    for (auto const& entry : module_request.attributes) {
-        if (entry.key != "type"_string)
-            continue;
-
-        // 1. If entry.[[Value]] is "javascript-or-wasm", then set moduleType to null.
-        if (entry.value == u"javascript-or-wasm"sv)
-            module_type = ""_utf16; // FIXME: This should be null!
-        // 2. Otherwise, set moduleType to entry.[[Value]].
-        else
-            module_type = entry.value;
-    }
-
-    // 3. Return moduleType.
-    return module_type;
-}
-
 // https://html.spec.whatwg.org/multipage/webappapis.html#resolve-a-module-specifier
 WebIDL::ExceptionOr<URL::URL> resolve_module_specifier(Optional<Script&> referring_script, Utf16View specifier)
 {
@@ -322,8 +298,8 @@ EnvironmentSettingsObject* web_html_script_settings_object(Script&);
 void web_html_script_set_error_to_rethrow(Script&, JSValue error);
 void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>&, Script*);
 void web_html_fetch_descendants_of_and_link_a_module_script(ModuleScript&, FetchContext&, EnvironmentSettingsObject& callback_settings, GC::Function<void(GC::Ptr<Script>)>& on_complete);
-u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSettingsObject&, FlatPtr specifier, FlatPtr type_attribute, FlatPtr* error_message);
-bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject&, FetchContext* load_state, FlatPtr specifier, FlatPtr type_attribute, GC::Cell& load, FlatPtr* error_message);
+u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSettingsObject&, FlatPtr specifier, FlatPtr module_type, FlatPtr* error_message);
+bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject&, FetchContext* load_state, FlatPtr specifier, FlatPtr module_type, GC::Cell& load, FlatPtr* error_message);
 void web_html_module_script_parse_error_and_record(Script&, JSValue* parse_error, void** record);
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/module_loading.rs.
@@ -353,14 +329,6 @@ void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>& 
     on_complete.function()(script);
 }
 
-static JS::ModuleRequest module_request_from(FlatPtr specifier, FlatPtr type_attribute)
-{
-    JS::ModuleRequest module_request { Utf16FlyString::from_raw(specifier) };
-    if (type_attribute)
-        module_request.add_attribute("type"_utf16, Utf16String::from_raw(type_attribute));
-    return module_request;
-}
-
 static Optional<Script&> optional_script(Script* script)
 {
     if (!script)
@@ -376,16 +344,16 @@ static FlatPtr type_error_message(WebIDL::Exception const& exception)
 }
 
 // Steps 7.2 to 7.5 of https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule, given
-// referencingScript (or null), settingsObject, and moduleRequest's [[Specifier]] and "type" attribute (or 0 if it has
-// none), which the caller lends. Returns 1 if resolving the module specifier throws and 2 if the module type is not
+// referencingScript (or null), settingsObject, and moduleRequest's [[Specifier]] and module type, which the caller
+// lends. Returns 1 if resolving the module specifier throws and 2 if the module type is not
 // allowed, writing the message of the TypeError to throw as a string that the caller owns, and 0 otherwise.
-u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSettingsObject& settings_object, FlatPtr specifier, FlatPtr type_attribute, FlatPtr* error_message)
+u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSettingsObject& settings_object, FlatPtr specifier, FlatPtr module_type_string, FlatPtr* error_message)
 {
-    auto module_request = module_request_from(specifier, type_attribute);
+    auto module_specifier = Utf16FlyString::from_raw(specifier);
 
     // 2. Resolve a module specifier given referencingScript and moduleRequest.[[Specifier]], catching any
     //    exceptions. If they throw an exception, let resolutionError be the thrown exception.
-    auto maybe_exception = resolve_module_specifier(optional_script(referencing_script), module_request.module_specifier.view());
+    auto maybe_exception = resolve_module_specifier(optional_script(referencing_script), module_specifier.view());
 
     // 3. If the previous step threw an exception, then:
     if (maybe_exception.is_exception()) {
@@ -394,7 +362,8 @@ u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSetti
     }
 
     // 4. Let moduleType be the result of running the module type from module request steps given moduleRequest.
-    auto module_type = module_type_from_module_request(module_request);
+    // NB: The Rust bindings run the module type from module request steps.
+    auto module_type = Utf16String::from_raw(module_type_string);
 
     // 5. If the result of running the module type allowed steps given moduleType and settingsObject is false, then:
     if (!module_type_allowed(settings_object, module_type)) {
@@ -407,12 +376,12 @@ u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSetti
 }
 
 // Steps 8 and 10 to 16 of https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule, given
-// referencingScript (or null), settingsObject, loadState (or null), moduleRequest's [[Specifier]] and "type" attribute
-// as for web_html_validate_module_request(), and the cell that onSingleFetchComplete is given. Returns false, writing
+// referencingScript (or null), settingsObject, loadState (or null), moduleRequest's [[Specifier]] and module type as
+// for web_html_validate_module_request(), and the cell that onSingleFetchComplete is given. Returns false, writing
 // the message of the TypeError to throw as a string that the caller owns, if resolving the module specifier throws.
-bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject& settings_object, FetchContext* load_state, FlatPtr specifier, FlatPtr type_attribute, GC::Cell& load, FlatPtr* error_message)
+bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject& settings_object, FetchContext* load_state, FlatPtr specifier, FlatPtr module_type, GC::Cell& load, FlatPtr* error_message)
 {
-    auto module_request = module_request_from(specifier, type_attribute);
+    auto module_specifier = Utf16FlyString::from_raw(specifier);
 
     // 4. Let originalFetchOptions be the default script fetch options.
     auto original_fetch_options = default_script_fetch_options();
@@ -431,7 +400,7 @@ bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSetti
 
     // 8. Let url be the result of resolving a module specifier given referencingScript and moduleRequest.[[Specifier]],
     //    catching any exceptions. If they throw an exception, let resolutionError be the thrown exception.
-    auto url = resolve_module_specifier(optional_script(referencing_script), module_request.module_specifier.view());
+    auto url = resolve_module_specifier(optional_script(referencing_script), module_specifier.view());
 
     // 9. If the previous step threw an exception, then:
     if (url.is_exception()) {
@@ -469,7 +438,7 @@ bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSetti
     // 16. Fetch a single imported module script given url, fetchClient, destination, fetchOptions, settingsObject, fetchReferrer,
     //     moduleRequest, and onSingleFetchComplete as defined below.
     //     If loadState is not undefined and loadState.[[PerformFetch]] is not null, pass loadState.[[PerformFetch]] along as well.
-    fetch_single_imported_module_script(settings_object.realm(), url.release_value(), fetch_client, destination, fetch_options, settings_object, fetch_referrer, module_request, perform_fetch, on_single_fetch_complete);
+    fetch_single_imported_module_script(url.release_value(), fetch_client, destination, fetch_options, settings_object, fetch_referrer, Utf16String::from_raw(module_type), perform_fetch, on_single_fetch_complete);
     return true;
 }
 
@@ -963,7 +932,7 @@ void fetch_single_module_script(JS::Realm& realm,
     ScriptFetchOptions const& options,
     EnvironmentSettingsObject& settings_object,
     Web::Fetch::Infrastructure::Request::ReferrerType const& referrer,
-    Optional<JS::ModuleRequest> const& module_request,
+    Optional<Utf16String> const& module_type_of_module_request,
     TopLevelModule is_top_level,
     PerformTheFetchHook perform_fetch,
     OnFetchScriptComplete on_complete)
@@ -972,8 +941,10 @@ void fetch_single_module_script(JS::Realm& realm,
     Utf16String module_type = "javascript-or-wasm"_utf16;
 
     // 2. If moduleRequest was given, then set moduleType to the result of running the module type from module request steps given moduleRequest.
-    if (module_request.has_value())
-        module_type = module_type_from_module_request(*module_request);
+    // NB: Callers that were given moduleRequest pass the result of running the module type from module request steps
+    //     given it, which the Rust bindings run.
+    if (module_type_of_module_request.has_value())
+        module_type = *module_type_of_module_request;
 
     // 3. Assert: the result of running the module type allowed steps given moduleType and settingsObject is true.
     //    Otherwise, we would not have reached this point because a failure would have been raised when inspecting
@@ -1176,18 +1147,15 @@ void fetch_modulepreload_module_script_graph(JS::Realm& realm, URL::URL const& u
     // INTEROP: A modulepreload with an as value of "style", "json", or "text" must populate the same module map
     //          entry as an import with the corresponding type attribute. The HTML algorithm does not currently pass
     //          a module request to fetch a single module script, but this behavior is covered by web-platform-tests.
-    Optional<JS::ModuleRequest> module_request;
-    if (destination == Fetch::Infrastructure::Request::Destination::Style) {
-        module_request.emplace();
-        module_request->add_attribute("type"_utf16, "css"_utf16);
-    } else if (destination == Fetch::Infrastructure::Request::Destination::JSON) {
-        module_request.emplace();
-        module_request->add_attribute("type"_utf16, "json"_utf16);
-    } else if (destination == Fetch::Infrastructure::Request::Destination::Text) {
-        module_request.emplace();
-        module_request->add_attribute("type"_utf16, "text"_utf16);
-    }
-    fetch_single_module_script(realm, url, GC::Ref { settings_object }, destination, options, settings_object, Web::Fetch::Infrastructure::Request::Referrer::Client, module_request, TopLevelModule::Yes, nullptr, steps);
+    // NB: This passes the module type of a module request whose "type" attribute is the module type.
+    Optional<Utf16String> module_type;
+    if (destination == Fetch::Infrastructure::Request::Destination::Style)
+        module_type = "css"_utf16;
+    else if (destination == Fetch::Infrastructure::Request::Destination::JSON)
+        module_type = "json"_utf16;
+    else if (destination == Fetch::Infrastructure::Request::Destination::Text)
+        module_type = "text"_utf16;
+    fetch_single_module_script(realm, url, GC::Ref { settings_object }, destination, options, settings_object, Web::Fetch::Infrastructure::Request::Referrer::Client, module_type, TopLevelModule::Yes, nullptr, steps);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-an-inline-module-script-graph
@@ -1202,24 +1170,20 @@ void fetch_inline_module_script_graph(ByteString const& filename, Utf16View sour
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-imported-module-script
-void fetch_single_imported_module_script(JS::Realm& realm,
-    URL::URL const& url,
+void fetch_single_imported_module_script(URL::URL const& url,
     FetchClient const& fetch_client,
     Fetch::Infrastructure::Request::Destination destination,
     ScriptFetchOptions const& options,
     EnvironmentSettingsObject& settings_object,
     Fetch::Infrastructure::Request::ReferrerType referrer,
-    JS::ModuleRequest const& module_request,
+    Utf16String const& module_type,
     PerformTheFetchHook perform_fetch,
     OnFetchScriptComplete on_complete)
 {
     // 1. Assert: moduleRequest.[[Attributes]] does not contain any Record entry such that entry.[[Key]] is not "type",
     //    because we only asked for "type" attributes in HostGetSupportedImportAttributes.
-    for (auto const& entry : module_request.attributes)
-        VERIFY(entry.key == "type"sv);
-
     // 2. Let moduleType be the result of running the module type from module request steps given moduleRequest.
-    auto module_type = module_type_from_module_request(module_request);
+    // NB: The Rust bindings make the assertion, and pass the module type of moduleRequest.
 
     // 3. If the result of running the module type allowed steps given moduleType and settingsObject is false,
     //    then run onComplete given null, and return.
@@ -1230,7 +1194,7 @@ void fetch_single_imported_module_script(JS::Realm& realm,
 
     // 4. Fetch a single module script given url, fetchClient, destination, options, settingsObject, referrer, moduleRequest, false,
     //    and onComplete. If performFetch was given, pass it along as well.
-    fetch_single_module_script(realm, url, fetch_client, destination, options, settings_object, referrer, module_request, TopLevelModule::No, perform_fetch, on_complete);
+    fetch_single_module_script(settings_object.realm(), url, fetch_client, destination, options, settings_object, referrer, module_type, TopLevelModule::No, perform_fetch, on_complete);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-the-descendants-of-and-link-a-module-script

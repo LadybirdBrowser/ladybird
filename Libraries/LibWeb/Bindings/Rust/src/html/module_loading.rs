@@ -38,21 +38,20 @@ unsafe extern "C" {
     /// Sets the [[ErrorToRethrow]] of the HTML::FetchContext to the error if it is null.
 
     /// Steps 7.2 to 7.5 of HostLoadImportedModule, given the HTML::Script (or null), the settings object, and the
-    /// [[Specifier]] of the module request, an AK::Utf16FlyString, and the value of its "type" attribute (or zero if it
-    /// has none), an AK::Utf16String, which the caller lends. Returns 1 if resolving the module specifier
-    /// throws and 2 if the module type is not allowed, writing the message of the TypeError to throw as an
+    /// [[Specifier]] of the module request, an AK::Utf16FlyString, and its module type, an AK::Utf16String, which the
+    /// caller lends. Returns 1 if resolving the module specifier throws and 2 if the module type is not allowed, writing the message of the TypeError to throw as an
     /// AK::Utf16String that the caller owns, and 0 otherwise.
     fn web_html_validate_module_request(
         referencing_script: *mut c_void,
         settings_object: *mut c_void,
         specifier: usize,
-        type_attribute: usize,
+        module_type: usize,
         error_message: *mut usize,
     ) -> u8;
 
     /// Steps 8 and 10 to 16 of HostLoadImportedModule, given the HTML::Script (or null), the settings object, the
-    /// HTML::FetchContext (or null), the [[Specifier]] of the module request and the value of its "type" attribute, as
-    /// for web_html_validate_module_request(), and the cell that onSingleFetchComplete is given. Returns false, writing
+    /// HTML::FetchContext (or null), the [[Specifier]] of the module request and its module type, as for
+    /// web_html_validate_module_request(), and the cell that onSingleFetchComplete is given. Returns false, writing
     /// the message of the TypeError to throw as an AK::Utf16String that the caller owns, if resolving the module
     /// specifier throws. Otherwise, the fetch runs web_html_finish_loading_imported_module() once it completes.
     #[allow(clippy::too_many_arguments, reason = "the inputs of the fetch pass one by one")]
@@ -61,7 +60,7 @@ unsafe extern "C" {
         settings_object: *mut c_void,
         load_state: *mut c_void,
         specifier: usize,
-        type_attribute: usize,
+        module_type: usize,
         load: *mut c_void,
         error_message: *mut usize,
     ) -> bool;
@@ -134,14 +133,26 @@ impl EmbedderValue for ImportedModuleLoad {
     const CLASS: &'static EmbedderClass<Self> = &IMPORTED_MODULE_LOAD_CLASS;
 }
 
-/// The value of the "type" attribute of the module request as an AK::Utf16String that the caller lends, or zero if it
-/// has none.
-fn type_attribute_of(module_request: &ModuleRequest) -> usize {
-    module_request
-        .attributes
-        .iter()
-        .find(|attribute| attribute.key == "type")
-        .map_or(0, |attribute| attribute.value.raw_identity())
+// https://html.spec.whatwg.org/multipage/webappapis.html#module-type-from-module-request
+fn module_type_from_module_request(module_request: &ModuleRequest) -> Utf16String {
+    // 1. Let moduleType be "javascript-or-wasm".
+    let mut module_type = Utf16String::from_utf8("javascript-or-wasm");
+
+    // 2. If moduleRequest.[[Attributes]] has a Record entry such that entry.[[Key]] is "type", then:
+    for entry in module_request.attributes.iter().filter(|entry| entry.key == "type") {
+        // 1. If entry.[[Value]] is "javascript-or-wasm", then set moduleType to null.
+        if entry.value == "javascript-or-wasm" {
+            // FIXME: This should be null!
+            module_type = Utf16String::from_utf8("");
+        }
+        // 2. Otherwise, set moduleType to entry.[[Value]].
+        else {
+            module_type = entry.value.clone();
+        }
+    }
+
+    // 3. Return moduleType.
+    module_type
 }
 
 /// If loadState is not undefined and loadState.[[ErrorToRethrow]] is null, sets loadState.[[ErrorToRethrow]] to the
@@ -258,15 +269,16 @@ pub(crate) fn host_load_imported_module(
         //       loadState.[[ErrorToRethrow]] to error.
         //    3. Perform FinishLoadingImportedModule(referrer, moduleRequest, payload, ThrowCompletion(error)).
         //    4. Return
+        let module_type = module_type_from_module_request(module_request);
         let mut error_message = 0;
-        // SAFETY: The script and the settings object are live, the module request lends its strings for the call, and
-        //         the out parameter outlives it.
+        // SAFETY: The script and the settings object are live, the module request and the module type lend their
+        //         strings for the call, and the out parameter outlives it.
         let validity = unsafe {
             web_html_validate_module_request(
                 referencing_script_pointer,
                 settings_object.as_ptr(),
                 module_request.module_specifier.raw_identity(),
-                type_attribute_of(module_request),
+                module_type.raw_identity(),
                 &raw mut error_message,
             )
         };
@@ -320,16 +332,19 @@ pub(crate) fn host_load_imported_module(
     // 16. Fetch a single imported module script given url, fetchClient, destination, fetchOptions, settingsObject,
     //     fetchReferrer, moduleRequest, and onSingleFetchComplete as defined below. If loadState is not undefined and
     //     loadState.[[PerformFetch]] is not null, pass loadState.[[PerformFetch]] along as well.
+    // NB: The steps of fetching a single imported module script that run the module type from module request steps
+    //     given moduleRequest are given the result.
+    let module_type = module_type_from_module_request(module_request);
     let mut error_message = 0;
-    // SAFETY: The script, the settings object, the load state and the cell are live, the module request lends its
-    //         strings for the call, and the out parameter outlives it.
+    // SAFETY: The script, the settings object, the load state and the cell are live, the module request and the module
+    //         type lend their strings for the call, and the out parameter outlives it.
     let fetching = unsafe {
         web_html_fetch_imported_module(
             referencing_script_pointer,
             settings_object.as_ptr(),
             load_state.map_or(core::ptr::null_mut(), |load_state| load_state.fetch_context.as_ptr()),
             module_request.module_specifier.raw_identity(),
-            type_attribute_of(module_request),
+            module_type.raw_identity(),
             load.as_ptr().cast(),
             &raw mut error_message,
         )
