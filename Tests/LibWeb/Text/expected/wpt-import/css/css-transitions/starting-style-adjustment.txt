@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Fail
+Fail	The display property in <legend> @starting-style should be blockified so no transition should start

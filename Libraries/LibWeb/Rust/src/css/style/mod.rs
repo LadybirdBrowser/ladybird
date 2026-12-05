@@ -455,6 +455,11 @@ impl RetainedState {
     pub(crate) fn default_groups(&self) -> &crate::css::computed_values::DefaultGroups {
         &self.process_style.default_groups
     }
+
+    /// Whether a style scope of the document holds a `@starting-style` rule, as of the last style update.
+    pub(crate) fn has_starting_style_rules(&self) -> bool {
+        self.document_style_computation_inputs.has_starting_style_rules
+    }
 }
 
 impl std::ops::Deref for StyleEngine {

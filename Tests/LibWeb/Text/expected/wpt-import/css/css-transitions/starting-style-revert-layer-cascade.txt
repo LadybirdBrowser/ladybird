@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	revert-layer inside @starting-style rolls back to a lower layer's @starting-style declaration
+Pass	Chained revert-layer inside @starting-style rolls back through layers to an @starting-style declaration

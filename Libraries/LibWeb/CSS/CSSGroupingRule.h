@@ -29,6 +29,7 @@ inline bool CSSRule::fast_is<CSSGroupingRule>() const
     case Type::Supports:
     case Type::Container:
     case Type::Scope:
+    case Type::StartingStyle:
     case Type::LayerBlock:
     case Type::Page:
     case Type::Function:

@@ -217,6 +217,7 @@ impl NativeStyleSheet {
                     NativeRuleType::Style
                     | NativeRuleType::Container
                     | NativeRuleType::Scope
+                    | NativeRuleType::StartingStyle
                     | NativeRuleType::Function
                     | NativeRuleType::LayerBlock => true,
                     _ => false,
@@ -785,6 +786,7 @@ mod tests {
             ("@media all { .target { color: red; } }", false),
             ("@media all { @keyframes motion { from { opacity: 0; } } }", true),
             ("@container (width > 1px) { .target { color: red; } }", true),
+            ("@media all { @starting-style { .target { color: red; } } }", true),
         ] {
             let sheet = sheet(&parse(text));
             let owners = crate::css::rule::RULE_OWNER_ALLOCATIONS.get();

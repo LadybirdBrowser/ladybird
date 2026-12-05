@@ -9338,6 +9338,11 @@ pub(crate) struct PreparedAnimationBatch {
 }
 
 impl PreparedAnimationBatch {
+    /// Whether the preparation substituted keyframe values against the element's custom properties.
+    pub(crate) fn reads_custom_properties(&self) -> bool {
+        self.key.custom_property_environments.is_some()
+    }
+
     /// Replace cyclic intervals' keyframe values and report whether recomposition is needed.
     pub(crate) fn replace_cyclic_custom_property_endpoints(
         &mut self,

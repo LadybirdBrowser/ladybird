@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+@keyframes grow {
+    from, to { font-size: 40px; }
+}
+#container {
+    font-size: 10px;
+    animation: grow 100s;
+}
+.child {
+    transition: margin-left 100s steps(2, start);
+    margin-left: 0px;
+}
+@starting-style {
+    .child {
+        margin-left: 1em;
+    }
+}
+</style>
+<div id="container"></div>
+<script>
+asyncTest(async done => {
+    await animationFrame();
+    const child = document.createElement("div");
+    child.className = "child";
+    container.append(child);
+    println(getComputedStyle(child).marginLeft);
+    done();
+});
+</script>

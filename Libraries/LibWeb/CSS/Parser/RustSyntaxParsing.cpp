@@ -108,6 +108,7 @@ static void report_diagnostics(RustStyleSheetParse const& parse)
         case FfiSyntaxDiagnosticCode::PageMustBeBlock:
         case FfiSyntaxDiagnosticCode::MarginMustBeBlock:
         case FfiSyntaxDiagnosticCode::PositionTryMustBeBlock:
+        case FfiSyntaxDiagnosticCode::StartingStyleMustBeBlock:
             report_invalid_rule("Must be a block, not a statement."_string);
             break;
         case FfiSyntaxDiagnosticCode::SupportsClauseInvalid:
@@ -121,6 +122,7 @@ static void report_diagnostics(RustStyleSheetParse const& parse)
             break;
         case FfiSyntaxDiagnosticCode::FontFacePreludeNotAllowed:
         case FfiSyntaxDiagnosticCode::MarginPreludeNotAllowed:
+        case FfiSyntaxDiagnosticCode::StartingStylePreludeNotAllowed:
             report_invalid_rule("Prelude is not allowed."_string);
             break;
         case FfiSyntaxDiagnosticCode::InvalidRuleLocation:

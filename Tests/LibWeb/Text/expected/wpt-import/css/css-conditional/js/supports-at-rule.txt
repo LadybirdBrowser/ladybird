@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 25 tests
 
-24 Pass
-1 Fail
+25 Pass
 Pass	@supports at-rule
 Pass	@supports at-rule 1
 Pass	@supports at-rule 2
@@ -12,7 +11,7 @@ Pass	@supports at-rule 4
 Pass	@supports at-rule 5
 Pass	@supports at-rule 6
 Pass	@supports at-rule 7
-Fail	@supports at-rule 8
+Pass	@supports at-rule 8
 Pass	@supports at-rule 9
 Pass	@supports at-rule 10
 Pass	@supports at-rule 11

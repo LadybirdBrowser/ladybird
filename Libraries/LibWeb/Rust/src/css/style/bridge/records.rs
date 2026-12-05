@@ -162,13 +162,18 @@ pub enum FfiRecordDemand {
     /// A read-only read of the element's record, driven in full against the parent as it is now,
     /// which the reader assigned a record of its own.
     ElementReadAgainstParent,
+    /// A read-only read of the element's starting style: what it computes to with the rules inside
+    /// `@starting-style` applied as well, driven in full against the parent as it is now.
+    /// https://drafts.csswg.org/css-transitions-2/#starting-style
+    ElementStartingStyle,
 }
 
 impl FfiRecordDemand {
-    const ALL: [Self; 3] = [
+    const ALL: [Self; 4] = [
         Self::ElementRead,
         Self::ElementReadWithoutInlineStyle,
         Self::ElementReadAgainstParent,
+        Self::ElementStartingStyle,
     ];
 
     /// The demand numbered `raw`, as the host passes it.

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+@keyframes spin {
+    from { rotate: 0deg; }
+    to { rotate: 10deg; }
+}
+.target {
+    animation: spin 100s;
+    transition: opacity 100s steps(2, start);
+    opacity: 1;
+}
+@starting-style {
+    .target {
+        opacity: 0;
+    }
+}
+</style>
+<script>
+asyncTest(async done => {
+    await animationFrame();
+    const target = document.createElement("div");
+    target.className = "target";
+    document.body.append(target);
+    await animationFrame();
+    println(getComputedStyle(target).opacity);
+    done();
+});
+</script>

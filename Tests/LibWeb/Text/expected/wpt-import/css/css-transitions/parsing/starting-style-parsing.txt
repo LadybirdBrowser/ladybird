@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	@starting-style is valid
+Pass	@starting-style div is not valid
+Pass	@starting-style () is not valid
+Pass	@starting-style ( {} is not valid
+Pass	@starting-style } is not valid

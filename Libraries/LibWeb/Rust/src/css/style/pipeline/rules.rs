@@ -38,6 +38,14 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ContainerGateID(std::num::NonZeroU32);
 
+/// What a gated rule applies under: the container conditions it is inside, innermost first, and whether it is inside
+/// `@starting-style`, which only a starting style computation applies.
+#[derive(Clone)]
+pub(super) struct RuleGate {
+    pub(super) containers: Box<[Arc<ContainerConditionsData>]>,
+    pub(super) in_starting_style: bool,
+}
+
 /// The number of a document's first entry of its own. The numbers below it are those of the user
 /// agent index the document shares, so a document's own entries keep their numbers whichever user
 /// agent index it shares.
@@ -1021,8 +1029,8 @@ pub(super) struct RuleIndex {
     /// Whether this build or update built the user agent index it shares, which no document of the
     /// process had built before.
     pub(super) built_user_agent_index: bool,
-    /// The container conditions of the gated rules, each rule's once, innermost first.
-    gates: Vec<Box<[Arc<ContainerConditionsData>]>>,
+    /// What the gated rules apply under, each rule's once.
+    gates: Vec<RuleGate>,
     /// Whether one of the gates asks a `style()` question, which reads the custom properties of
     /// any element above its subject.
     pub(super) gates_ask_container_style: bool,
@@ -1835,9 +1843,10 @@ struct Indexed {
     rule_order_relabels: HashMap<SheetID, u64>,
     /// The gate of each rule under container conditions.
     gate_of_rule: HashMap<RuleID, ContainerGateID>,
-    /// The gate of each list of container conditions, by the addresses of the conditions: the
-    /// rules of one container rule share its gate.
-    gate_of_conditions: HashMap<Box<[usize]>, ContainerGateID>,
+    /// The gate of each list of container conditions, by the addresses of the conditions and
+    /// whether the rules are inside `@starting-style`: the rules of one container rule share its
+    /// gate.
+    gate_of_conditions: HashMap<(Box<[usize]>, bool), ContainerGateID>,
 }
 
 /// What a change to the rules names: the rules and sheets that moved, and the scopes whose sheet
@@ -1930,7 +1939,7 @@ impl RuleIndex {
             + indexed
                 .gate_of_conditions
                 .keys()
-                .map(|key| size_of_val::<[usize]>(key))
+                .map(|(key, _)| size_of_val::<[usize]>(key))
                 .sum::<usize>();
         entries
             + self.selectors.heap_size()
@@ -1968,7 +1977,7 @@ impl RuleIndex {
             + self
                 .gates
                 .iter()
-                .map(|gate| size_of_val::<[Arc<ContainerConditionsData>]>(gate))
+                .map(|gate| size_of_val::<[Arc<ContainerConditionsData>]>(&gate.containers))
                 .sum::<usize>()
             + indexed_bytes
     }
@@ -2457,12 +2466,12 @@ impl RuleIndex {
         self.dead_entries > 256 && self.dead_entries * 2 > self.entries.own.len()
     }
 
-    /// The container conditions of `gate`.
-    pub(super) fn gate(&self, gate: ContainerGateID) -> &[Arc<ContainerConditionsData>] {
+    /// What the rules of `gate` apply under.
+    pub(super) fn gate(&self, gate: ContainerGateID) -> &RuleGate {
         &self.gates[gate.0.get() as usize - 1]
     }
 
-    /// Whether a rule indexed applies under container conditions.
+    /// Whether a rule indexed applies under container conditions or inside `@starting-style`.
     pub(super) fn has_gates(&self) -> bool {
         !self.gates.is_empty()
     }
@@ -2789,22 +2798,26 @@ impl RuleIndex {
             return;
         };
         let version = program.rule_version(rule);
-        // The conditions of the container rules around the rule are what it applies under,
-        // whatever else says it is gated. A rule attached to several scopes, or with several
-        // entries, has its gate once.
+
+        // The conditions of the container rules around the rule, and whether it is inside
+        // `@starting-style`, are what it applies under, whatever else says it is gated. A rule
+        // attached to several scopes, or with several entries, has its gate once.
         let gate = match self.indexed.gate_of_rule.get(&rule) {
             Some(&gate) => Some(gate),
             None => program
                 .native
                 .targets
                 .get(&rule)
-                .map(|target| target.containers())
-                .filter(|containers| !containers.is_empty())
-                .map(|containers| {
-                    let key: Box<[usize]> = containers
-                        .iter()
-                        .map(|container| Arc::as_ptr(container).addr())
-                        .collect();
+                .map(|target| (target.containers(), target.in_starting_style()))
+                .filter(|(containers, in_starting_style)| !containers.is_empty() || *in_starting_style)
+                .map(|(containers, in_starting_style)| {
+                    let key: (Box<[usize]>, bool) = (
+                        containers
+                            .iter()
+                            .map(|container| Arc::as_ptr(container).addr())
+                            .collect(),
+                        in_starting_style,
+                    );
                     let id = match self.indexed.gate_of_conditions.get(&key) {
                         Some(&id) => id,
                         None => {
@@ -2816,12 +2829,16 @@ impl RuleIndex {
                                     .and_then(std::num::NonZeroU32::new)
                                     .expect("container gate space exhausted"),
                             );
-                            self.gates.push(containers.into());
+                            self.gates.push(RuleGate {
+                                containers: containers.into(),
+                                in_starting_style,
+                            });
                             self.indexed.gate_of_conditions.insert(key, id);
                             id
                         }
                     };
-                    // NB: Only the rules under container conditions are noted, which most rules are
+
+                    // NB: Only the gated rules are noted, which most rules are
                     //     not: one with none finds that again as cheaply as it would be looked up.
                     self.indexed.gate_of_rule.insert(rule, id);
                     id

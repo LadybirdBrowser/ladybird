@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	Discrete <string> transition from @starting-style with animated var() must not lose attr() taint
+Pass	Discrete <string> transition from direct @starting-style attr() preserves taint
+Pass	Discrete fallback transition on union syntax from @starting-style must not lose attr() taint
+Pass	Discrete <string> transition triggered during animated var() must not lose attr() taint
+Pass	Discrete <string> transition with attr()-tainted base style masked by animation preserves taint
+Pass	Discrete <string> transition triggered during transitioning var() must not lose attr() taint

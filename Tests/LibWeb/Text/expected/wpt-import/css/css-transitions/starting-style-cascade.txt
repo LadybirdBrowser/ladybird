@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	Overridden @starting-style - order of appearance
+Pass	@starting-style with higher specificity
+Pass	Starting style does not inherit from parent starting style
+Pass	Starting style inheriting from parent's after-change style
+Pass	Starting style inheriting from parent's after-change style while parent transitioning
+Pass	Starting style inheriting from parent's after-change style while ancestor is transitioning

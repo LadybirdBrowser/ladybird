@@ -247,6 +247,7 @@ private:
     GC::Ptr<DOM::Document const> m_constructor_document;
     HashTable<GC::Ptr<DOM::Node>> m_owning_documents_or_shadow_roots;
     OwnPtr<StyleRuleCache> m_rule_cache;
+    GC::Weak<DOM::Document> m_rule_cache_media_document;
 
     Vector<StyleSheetImport&> m_critical_subresources;
 

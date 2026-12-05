@@ -26,9 +26,9 @@ use crate::render_state::{BegunRead, DocumentHost};
 use std::sync::Arc;
 
 /// The keyframes each `@keyframes` name resolves to, the declarations each `@position-try` name resolves to, the
-/// visible `@function` rules, and whether a size container query is in play. Which rules match and how cascade layers
-/// are ordered are the engine's answers and are not filed here. A scope's cache is what each of its sheets defines,
-/// taken in sheet order.
+/// visible `@function` rules, and whether a size container query or a `@starting-style` rule is in play. Which rules
+/// match and how cascade layers are ordered are the engine's answers and are not filed here. A scope's cache is what
+/// each of its sheets defines, taken in sheet order.
 #[derive(Default)]
 pub struct StyleRuleCache {
     keyframes: KeyframesRow,
@@ -38,6 +38,7 @@ pub struct StyleRuleCache {
     position_try: HashMap<Box<[u16]>, SharedDeclarationBlock>,
     functions: Vec<CachedFunction>,
     has_size_container_queries: bool,
+    has_starting_style_rules: bool,
 }
 
 #[derive(Clone)]
@@ -61,6 +62,7 @@ impl StyleRuleCache {
                         .container()
                         .is_some_and(|container| container.contains_size_feature());
                 }
+                NativeRuleType::StartingStyle => self.has_starting_style_rules = true,
                 NativeRuleType::Function => self.functions.push(CachedFunction {
                     function: Arc::new(CompiledFunction::compile(&NativeRuleView { rule, containers })),
                     qualified_layer_name: layer_prefix.into(),
@@ -97,6 +99,7 @@ impl StyleRuleCache {
             .extend(position_try.map(|(name, declarations)| (name.clone(), declarations.clone())));
         self.functions.extend_from_slice(&other.functions);
         self.has_size_container_queries |= other.has_size_container_queries;
+        self.has_starting_style_rules |= other.has_starting_style_rules;
     }
 }
 
@@ -140,6 +143,11 @@ pub extern "C" fn style_engine_rule_cache_has_functions(cache: &StyleRuleCache) 
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_rule_cache_has_size_container_queries(cache: &StyleRuleCache) -> bool {
     cache.has_size_container_queries
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_rule_cache_has_starting_style_rules(cache: &StyleRuleCache) -> bool {
+    cache.has_starting_style_rules
 }
 
 fn queue_animation_keyframes(host: &DocumentHost, tree_scope: u32, row: KeyframesRow) {

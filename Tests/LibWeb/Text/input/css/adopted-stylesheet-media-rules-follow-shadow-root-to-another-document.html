@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame" style="width: 200px; height: 100px" srcdoc="<!DOCTYPE html>"></iframe>
+<script>
+asyncTest(async done => {
+    await new Promise(resolve => frame.onload = resolve);
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`
+        .animated { animation: fade 100s; }
+        .transitioned { opacity: 0.8; transition: opacity 100s steps(2, start); }
+        @media (max-width: 300px) {
+            @keyframes fade { from { opacity: 0.2; } to { opacity: 0.2; } }
+            @starting-style { .transitioned { opacity: 0; } }
+        }
+    `);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = host.attachShadow({ mode: "open" });
+    root.adoptedStyleSheets = [sheet];
+    getComputedStyle(host).opacity;
+
+    const frameDocument = frame.contentDocument;
+    frameDocument.body.append(frameDocument.adoptNode(host));
+    await animationFrame();
+    const animated = frameDocument.createElement("div");
+    animated.className = "animated";
+    const transitioned = frameDocument.createElement("div");
+    transitioned.className = "transitioned";
+    root.append(animated, transitioned);
+    const style = frame.contentWindow.getComputedStyle;
+    println(`animated: ${style(animated).opacity}`);
+    println(`transitioned: ${style(transitioned).opacity}`);
+    done();
+});
+</script>

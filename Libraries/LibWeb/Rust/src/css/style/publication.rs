@@ -657,6 +657,12 @@ impl RetainedState {
         self.computed_group_sets.style_record_view(style_record)
     }
 
+    /// Whether the host holds a style for the element `node`: it clears the styles below an element it does not
+    /// display.
+    pub(crate) fn host_holds_style(&self, node: StyleNodeID) -> bool {
+        self.held_style_records.contains(node)
+    }
+
     /// The record the host holds for the live record `style_record`.
     pub(crate) fn host_record(&self, style_record: u64) -> Option<&std::sync::Arc<super::pipeline::Record>> {
         self.computed_group_sets.host_record(style_record)

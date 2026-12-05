@@ -216,6 +216,7 @@ impl<'a> RuleRef<'a> {
             | NativeRuleType::Supports
             | NativeRuleType::Container
             | NativeRuleType::Scope
+            | NativeRuleType::StartingStyle
             | NativeRuleType::LayerBlock => self
                 .visit_children(&mut |child| {
                     if child.change_needs_style_environment_bump() {

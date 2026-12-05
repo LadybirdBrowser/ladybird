@@ -338,9 +338,11 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
         // record it held has to outlive its replacement until the step has read it. A step toward a record that declares
         // no transitions still ends the ones the element runs. An element running transitions has animations, which the
         // host composes.
-        bool const owes_a_transition_step = element && element->has_style() && has_flag(main_effects, CSS::MainEffects::Animated)
+        // An element without a style to start transitions from starts them from its starting style.
+        bool const owes_a_transition_step = element && has_flag(main_effects, CSS::MainEffects::Animated)
             && (has_flag(main_effects, CSS::MainEffects::TransitionStep) || element->has_existing_transitions({}));
-        InstalledStyle const before_change = owes_a_transition_step ? element->installed_style() : InstalledStyle {};
+        InstalledStyle const held_before_swaps = element && element->has_style() ? element->installed_style() : InstalledStyle {};
+        InstalledStyle const before_change = owes_a_transition_step ? held_before_swaps : InstalledStyle {};
         // So does that of a pseudo-element.
         Array<InstalledStyle, DOM::Element::computed_pseudo_elements.size()> pseudo_element_before_change {};
         if (element) {
@@ -384,14 +386,17 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
             DOM::AbstractElement abstract_element { *element };
             if (has_flag(main_effects, CSS::MainEffects::AnimationPlan))
                 style_computer.apply_settled_animation_plan(read, abstract_element);
-            if (old_style && document.is_in_style_stabilization_epoch())
-                style_computer.record_transition_stabilization_baseline(abstract_element, old_style);
+
+            // NB: The record the element moves from can be one the engine kept for it while the host held none, or only
+            //     one below display: none, as for an element displayed again below its ancestor.
+            if (held_before_swaps && document.is_in_style_stabilization_epoch())
+                style_computer.record_transition_stabilization_baseline(abstract_element, held_before_swaps);
             StyleEngineFFI::style_engine_begin_composition_settling(style_computer.style_engine().host(), &read, element->style_node_id().value());
             if (style_computer.has_animations_to_compose(abstract_element))
                 sample_animations_for_installed_record(abstract_element);
             else
                 style_computer.stop_publishing_animated_custom_properties(abstract_element);
-            if (owes_a_transition_step && before_change) {
+            if (owes_a_transition_step) {
                 auto step_invalidation = style_computer.run_transition_step_for_installed_record(read, abstract_element, before_change);
                 apply_element_style_invalidation_after_style_change(read, *element, step_invalidation);
                 application->invalidation |= step_invalidation;

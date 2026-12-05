@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 2 tests
+
+1 Pass
+1 Fail
+Fail	Triggered transition from first style update based on up-to-date container query
+Pass	Triggered transition from the display change inside the up-to-date container query

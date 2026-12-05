@@ -381,6 +381,7 @@ style_boundary! {
             node: StyleNodeID, pseudo_kind: u8, style_record: std::sync::Arc<super::pipeline::Record>
         };
         release_transition_baselines => ReleaseTransitionBaselines;
+        release_starting_style => ReleaseStartingStyle { node: StyleNodeID };
         begin_style_record_view_epoch => BeginStyleRecordViewEpoch;
         end_style_record_view_epoch => EndStyleRecordViewEpoch;
         set_tree_scope_uses_document_sheets => SetTreeScopeUsesDocumentSheets { tree_scope: TreeScopeID };
@@ -520,12 +521,16 @@ style_boundary! {
 }
 
 impl StyleChange {
-    /// Whether the change only keeps the engine from reclaiming records: it notes the record a pseudo-element holds, or
-    /// begins or ends an epoch of style record views. It changes nothing the paint properties are prepared from.
+    /// Whether the change only keeps the engine from reclaiming records: it notes the record a pseudo-element holds,
+    /// begins or ends an epoch of style record views, or releases an element's starting style. It changes nothing the
+    /// paint properties are prepared from.
     pub(crate) fn only_keeps_records_alive(&self) -> bool {
         matches!(
             self,
-            Self::BeginStyleRecordViewEpoch | Self::EndStyleRecordViewEpoch | Self::SetHeldPseudoStyleRecord { .. }
+            Self::BeginStyleRecordViewEpoch
+                | Self::EndStyleRecordViewEpoch
+                | Self::SetHeldPseudoStyleRecord { .. }
+                | Self::ReleaseStartingStyle { .. }
         )
     }
 

@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 3 tests
+
+1 Pass
+2 Fail
+Pass	Triggered transition from first style update
+Fail	Triggered transition from display:none to display:block
+Fail	Triggered transition on DOM insertion
