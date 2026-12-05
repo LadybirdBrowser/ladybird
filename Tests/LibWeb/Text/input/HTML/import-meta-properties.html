@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script type="importmap">
+{ "imports": { "mapped": "./mapped-target.js", "blocked/": null } }
+</script>
+<script type="module">
+    test(() => {
+        println(`keys: ${JSON.stringify(Object.keys(import.meta))}`);
+        println(`prototype: ${Object.getPrototypeOf(import.meta)}`);
+        println(`url is this document: ${import.meta.url === document.URL}`);
+        const descriptor = Object.getOwnPropertyDescriptor(import.meta, "resolve");
+        println(`resolve: ${typeof descriptor.value} ${descriptor.value.name} ${descriptor.value.length} ${descriptor.writable} ${descriptor.enumerable} ${descriptor.configurable}`);
+        println(`same object twice: ${import.meta === import.meta}`);
+        println(`relative: ${import.meta.resolve("./other.js").endsWith("/HTML/other.js")}`);
+        println(`mapped: ${import.meta.resolve("mapped").endsWith("/HTML/mapped-target.js")}`);
+        println(`absolute: ${import.meta.resolve("https://example.com/a.js")}`);
+        println(`to string: ${import.meta.resolve({ toString() { return "https://example.com/b.js"; } })}`);
+        for (const specifier of ["bare", "blocked/x"]) {
+            try {
+                import.meta.resolve(specifier);
+            } catch (error) {
+                println(`${specifier}: ${error.constructor.name} ${error.constructor === TypeError} ${error.message}`);
+            }
+        }
+        const detached = import.meta.resolve;
+        println(`detached: ${detached("./x.js").endsWith("/HTML/x.js")}`);
+    });
+</script>
