@@ -62,44 +62,23 @@ static Optional<Variant<GC::Ref<Location const>, GC::Ref<Window const>, GC::Ref<
     return {};
 }
 
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#integration-with-idl
-JS::ThrowCompletionOr<void> perform_a_security_check(JS::VM& vm, JS::Value js_value, Utf16View const& identifier, SecurityCheckType type)
+// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/cross_origin.rs, which perform the security
+// check of https://html.spec.whatwg.org/multipage/nav-history-apis.html#integration-with-idl.
+extern "C" {
+u8 web_html_cross_origin_platform_object_kind(JS::Object& object);
+}
+
+// What kind of platform object the object is, as the security check sees it: 1 for a Location object and 2 for a Window
+// object (or the WindowProxy object of one) that is not same origin-domain with the current settings object, and 0 for
+// any other object.
+u8 web_html_cross_origin_platform_object_kind(JS::Object& object)
 {
-    // 1. If platformObject is not a Window or Location object, then return.
-    if (!js_value.is_object())
-        return {};
-    auto platform_object = cross_origin_exposed_platform_object(js_value.as_object());
+    auto platform_object = cross_origin_exposed_platform_object(object);
     if (!platform_object.has_value())
-        return {};
-
-    // NOTE: Steps 2 and 3 can only throw if platformObject is not same origin-domain with the current settings object,
-    //       so check that first to avoid computing CrossOriginProperties(platformObject) for same-origin access.
-    auto is_same_origin = platform_object->visit([](auto object) { return is_platform_object_same_origin(*object); });
-    if (is_same_origin)
-        return {};
-
-    // 2. For each e of CrossOriginProperties(platformObject):
-    auto properties = platform_object->visit([](auto object) { return cross_origin_properties({ object.ptr() }); });
-    for (auto const& entry : properties) {
-        // 1. If SameValue(e.[[Property]], identifier) is true:
-        if (entry.property != identifier)
-            continue;
-
-        // 1. If type is "method" and e has neither [[NeedsGetter]] nor [[NeedsSetter]], then return.
-        if (type == SecurityCheckType::Method && !entry.needs_get.has_value() && !entry.needs_set.has_value())
-            return {};
-
-        // 2. Otherwise, if type is "getter" and e.[[NeedsGetter]] is true, then return.
-        if (type == SecurityCheckType::Getter && entry.needs_get == true)
-            return {};
-
-        // 3. Otherwise, if type is "setter" and e.[[NeedsSetter]] is true, then return.
-        if (type == SecurityCheckType::Setter && entry.needs_set == true)
-            return {};
-    }
-
-    // 3. If IsPlatformObjectSameOrigin(platformObject) is false, then throw a "SecurityError" DOMException.
-    return throw_completion(*vm.current_realm(), WebIDL::SecurityError::create(Utf16String::formatted("Can't access property '{}' on cross-origin object", identifier)));
+        return 0;
+    if (platform_object->visit([](auto object) { return is_platform_object_same_origin(*object); }))
+        return 0;
+    return platform_object->has<GC::Ref<Location const>>() ? 1 : 2;
 }
 
 // 7.2.3.1 CrossOriginProperties ( O ), https://html.spec.whatwg.org/multipage/browsers.html#crossoriginproperties-(-o-)

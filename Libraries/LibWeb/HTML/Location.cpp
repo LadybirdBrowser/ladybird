@@ -650,16 +650,24 @@ extern "C" {
 JSCompletion web_html_location_string(JSObject* wrapper, JS::Realm* realm, ReadonlyBytes identifier, u8 check_type, LocationString, FlatPtr* result);
 JSCompletion web_html_location_steps(JSObject* wrapper, JS::Realm* realm, ReadonlyBytes identifier, u8 check_type, LocationSteps, FlatPtr value);
 JSCompletion web_html_location_ancestor_origins(JSObject* wrapper, JS::Realm* realm, ReadonlyBytes identifier, u8 check_type);
+
+// Defined in Libraries/LibWeb/Bindings/Rust/src/html/cross_origin.rs.
+bool web_html_perform_a_cross_origin_location_security_check(JS::VM&, ReadonlyBytes identifier, u8 check_type, JSValue* error);
 }
 
 // NB: The Location of a wrapper, once the security check that the Rust bindings deferred to the steps passes, if they
 //     did: its identifier is not empty then.
+// NB: Performing a security check on a Location object that is same origin-domain with the current settings object
+//     returns before anything else. The Rust bindings perform the rest of the check on any other one.
 static JS::ThrowCompletionOr<Location*> location_after_the_security_check(JS::VM& vm, JSObject* wrapper, ReadonlyBytes identifier, u8 check_type)
 {
-    auto& object = *JS::HostABI::object_from_abi(wrapper);
-    if (!identifier.is_empty())
-        TRY(perform_a_security_check(vm, &object, Utf16View::from_ascii(StringView { identifier }), static_cast<SecurityCheckType>(check_type)));
-    return Bindings::impl_from<Location>(&object);
+    auto* location = Bindings::impl_from<Location>(JS::HostABI::object_from_abi(wrapper));
+    if (!identifier.is_empty() && !is_platform_object_same_origin(*location)) {
+        JSValue error;
+        if (!web_html_perform_a_cross_origin_location_security_check(vm, identifier, check_type, &error))
+            return JS::throw_completion(JS::HostABI::value_from_abi(error));
+    }
+    return location;
 }
 
 // NB: The completion of a result, whose exception is thrown in the current realm, as the bindings throw it.
