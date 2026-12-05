@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+@keyframes hide {
+    from, to { display: none; }
+}
+#target {
+    transition: opacity 100s;
+}
+#target.hidden {
+    animation: hide 100s;
+    opacity: 0.5;
+}
+</style>
+<div id="target"></div>
+<script>
+asyncTest(async done => {
+    await animationFrame();
+    target.className = "hidden";
+    const transitions = target.getAnimations().filter(animation => animation instanceof CSSTransition);
+    println(`${getComputedStyle(target).display}, transitions: ${transitions.length}`);
+    done();
+});
+</script>

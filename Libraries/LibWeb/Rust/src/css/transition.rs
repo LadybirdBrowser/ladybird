@@ -6,6 +6,7 @@
 
 //! CSS transition decisions.
 
+use crate::css::property_metadata::property_id::DISPLAY;
 use crate::css::style_value::StyleValueData;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -483,6 +484,88 @@ pub(crate) struct TransitionDecision {
 }
 
 impl TransitionDecision {
+    /// https://drafts.csswg.org/css-transitions-2/#starting
+    /// `actions` as the step takes them, which start nothing where it leaves its target unrendered.
+    pub(crate) fn actions_for_rendering<'a>(
+        &self,
+        actions: &'a [FfiTransitionAction],
+        existing: &[FfiExistingTransition],
+    ) -> std::borrow::Cow<'a, [FfiTransitionAction]> {
+        use FfiTransitionActionKind as Kind;
+        if self.renders_target(actions, existing) {
+            return actions.into();
+        }
+        // Implementations must also cancel any running transitions on elements that are no longer being rendered and
+        // remove transitions on them from the set of completed transitions.
+        let held = |action: &FfiTransitionAction| {
+            existing.iter().find(|transition| {
+                transition.property_id == action.property_id && transition.custom_name == action.custom_name
+            })
+        };
+        let actions = actions.iter().map(|action| {
+            let kind = match action.kind {
+                Kind::None => match held(action) {
+                    Some(transition) if transition.running => Kind::Cancel,
+                    Some(_) => Kind::Remove,
+                    None => Kind::None,
+                },
+                Kind::Start => Kind::None,
+                Kind::RemoveAndStart => Kind::Remove,
+                Kind::CancelRemoveAndStart => Kind::Cancel,
+                kind => kind,
+            };
+            FfiTransitionAction {
+                kind,
+                start_value: std::ptr::null(),
+                ..*action
+            }
+        });
+        actions.collect()
+    }
+
+    /// Whether the target's `display` is other than `none` as the step's style change event samples it. A transition of
+    /// `display` that the step starts decides this, else the composed animations and retained transitions do.
+    fn renders_target(&self, actions: &[FfiTransitionAction], existing: &[FfiExistingTransition]) -> bool {
+        let display_action = actions.iter().find(|action| action.property_id == DISPLAY);
+        if let Some(action) = display_action.filter(|action| !action.start_value.is_null()) {
+            // SAFETY: The records of a started transition hold its timing function.
+            let progress = unsafe { action.timing_function.as_ref() }
+                .and_then(crate::css::style::effect_descriptions::easing_from_computed_timing_function)
+                .map(|easing| started_transition_timing(action, easing))
+                .and_then(|timing| timing.key(&timing.easing))
+                .map(crate::animations::keyframes::offset_of_key);
+            if let Some(progress) = progress {
+                // https://drafts.csswg.org/css-display-4/#display-animation
+                // During interpolation between none and any other display value, p values between 0 and 1 map to the
+                // non-none value.
+                // NB: The step transitions `display` toward its after-change value, so only one toward `none` can leave
+                //     the target unrendered, once its eased progress reaches 1.
+                // SAFETY: The records of a started transition hold its end value.
+                let toward_none = matches!(unsafe { action.end_value.as_ref() }, Some(StyleValueData::Display { raw })
+                    if crate::css::style_compute::display_is_none(*raw));
+                return progress < 1.0 || !toward_none;
+            }
+        }
+
+        // A transition supplies the overlay's `display` after the step only where the step keeps one of `display` that
+        // has not ended.
+        // FIXME: Tell which transition supplied the overlay's `display`, and read that of the animations beneath one
+        //        the step ends instead of the target's own.
+        let keeps_display_transition = display_action
+            .is_some_and(|action| action.kind == FfiTransitionActionKind::None)
+            && existing.iter().any(|transition| {
+                transition.property_id == DISPLAY && transition.custom_name == 0 && !transition.ended
+            });
+
+        // FIXME: Where the target's own `display` becomes `none`, the host then terminates the CSS animations that may
+        //        have kept it rendered here.
+        let after = crate::css::style::StyleRecordView::of_host_record(&self.after);
+        let overlay = after.animated_overlay.filter(|overlay| {
+            keeps_display_transition || overlay.get(DISPLAY).is_some_and(|entry| !entry.result_of_transition)
+        });
+        !after.longhands().effective_display(overlay).is_none()
+    }
+
     /// Runs the CSS Transitions decision algorithm for every property the after-change style's `transition-*` values
     /// name, then for every property of an `existing` transition they do not name, and answers one action per property
     /// in that order. The transitions resolve their transforms against `reference_box`, the transform reference box of
@@ -962,7 +1045,10 @@ impl RowTransitions {
         let before_view = crate::css::style::StyleRecordView::of_host_record(&before);
         let after_view = crate::css::style::StyleRecordView::of_host_record(&after);
         let after_longhands = after_view.longhands();
-        if before_view.dependency_flags & crate::css::computed_longhand_table::IN_DISPLAY_NONE_SUBTREE != 0 {
+        if (before_view.dependency_flags | after_view.dependency_flags)
+            & crate::css::computed_longhand_table::IN_DISPLAY_NONE_SUBTREE
+            != 0
+        {
             return Err("a style under display: none");
         }
         if after_view.animated_overlay.is_some() {

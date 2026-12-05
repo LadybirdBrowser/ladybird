@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+#target {
+    transition: display 0s 100s allow-discrete, opacity 100s;
+}
+#target.hidden {
+    display: none;
+    opacity: 0.5;
+}
+</style>
+<div id="target"></div>
+<script>
+asyncTest(async done => {
+    await animationFrame();
+    target.className = "hidden";
+    const transitions = target.getAnimations().map(animation => animation.transitionProperty);
+    println(`${getComputedStyle(target).display}, transitions: ${transitions.join(", ") || "none"}`);
+    done();
+});
+</script>
