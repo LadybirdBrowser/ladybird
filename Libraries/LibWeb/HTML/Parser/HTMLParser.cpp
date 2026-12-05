@@ -155,6 +155,27 @@ static constexpr size_t newline_then_spaces_table_size = 64;
 
 using NewlineThenSpacesStrings = Array<Optional<Utf16String>, newline_then_spaces_table_size>;
 
+// A newline followed by spaces, the longest run whose string is shared.
+static constexpr auto newline_then_spaces_bytes = [] {
+    Array<u8, newline_then_spaces_table_size - 1> bytes {};
+    bytes[0] = '\n';
+    for (size_t i = 1; i < bytes.size(); ++i)
+        bytes[i] = ' ';
+    return bytes;
+}();
+
+template<typename CharT>
+static bool is_newline_then_spaces(ReadonlySpan<CharT> text)
+{
+    if (text.size() <= 1 || text.size() >= newline_then_spaces_table_size)
+        return false;
+    // OPTIMIZATION: Text of one byte code units is compared to the run all at once.
+    if constexpr (sizeof(CharT) == 1)
+        return text == newline_then_spaces_bytes.span().trim(text.size());
+    else
+        return text[0] == '\n' && all_of(text.slice(1), [](CharT ch) { return ch == ' '; });
+}
+
 static NewlineThenSpacesStrings& newline_then_spaces_strings()
 {
     static thread_local NeverDestroyed<NewlineThenSpacesStrings> strings;
@@ -165,12 +186,8 @@ static Utf16String const& newline_then_spaces_string(NewlineThenSpacesStrings& s
 {
     VERIFY(length > 1 && length < newline_then_spaces_table_size);
     auto& string = strings[length];
-    if (!string.has_value()) {
-        Array<char, newline_then_spaces_table_size> characters;
-        characters[0] = '\n';
-        characters.span().slice(1, length - 1).fill(' ');
-        string = Utf16String::from_utf8_without_validation({ characters.data(), length });
-    }
+    if (!string.has_value())
+        string = Utf16String::from_ascii_without_validation(newline_then_spaces_bytes.span().trim(length));
     return *string;
 }
 
@@ -180,8 +197,7 @@ static Utf16String const& newline_then_spaces_string(NewlineThenSpacesStrings& s
 template<typename CharT, typename... IsKnownToBeASCIIOrNothing>
 static Utf16String text_node_data_from_span(NewlineThenSpacesStrings& strings, ReadonlySpan<CharT> text, IsKnownToBeASCIIOrNothing... is_known_to_be_ascii)
 {
-    if (text.size() > 1 && text.size() < newline_then_spaces_table_size && text[0] == '\n'
-        && all_of(text.slice(1), [](CharT ch) { return ch == ' '; }))
+    if (is_newline_then_spaces(text))
         return newline_then_spaces_string(strings, text.size());
     return utf16_string_from_span(text, is_known_to_be_ascii...);
 }
