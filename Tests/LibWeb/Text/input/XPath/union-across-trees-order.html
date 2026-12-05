@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // Each element in turn is in the document while the other two are siblings of a detached tree, in both orders,
+        // which tries every arrangement of their addresses.
+        const elements = [document.createElement("div"), document.createElement("div"), document.createElement("div")];
+        const parent = document.createElement("div");
+        let reversed = 0;
+        let firstDiffers = 0;
+        for (const target of elements) {
+            document.body.appendChild(target).id = "target";
+            const [a, b] = elements.filter(element => element !== target);
+            for (const [first, last] of [[a, b], [b, a]]) {
+                parent.replaceChildren(first, last);
+                for (const expression of ['./*[2] | id("target") | ./*[1]', './*[1] | id("target") | ./*[2]', 'id("target") | ./*']) {
+                    const result = document.evaluate(expression, parent, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+                    const nodes = [];
+                    for (let i = 0; i < result.snapshotLength; ++i)
+                        nodes.push(result.snapshotItem(i));
+                    if (nodes.length !== 3 || !nodes.includes(target) || !nodes.includes(first) || nodes.indexOf(first) > nodes.indexOf(last))
+                        ++reversed;
+
+                    const firstNode = document.evaluate(expression, parent, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
+                    if (firstNode !== nodes[0])
+                        ++firstDiffers;
+                }
+            }
+            target.remove();
+            target.removeAttribute("id");
+        }
+        println(`siblings out of order: ${reversed}`);
+        println(`first node differs from the snapshot: ${firstDiffers}`);
+    });
+</script>

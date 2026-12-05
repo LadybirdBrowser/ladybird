@@ -11,11 +11,12 @@
 //! prefixes resolved to. Evaluating one walks the program over the tree of the context node.
 //!
 //! NB: The node-sets of an evaluation hold their nodes in plain vectors. Every node an evaluation reaches is in the
-//!     tree of the context node, which the caller keeps alive and which nothing changes while the evaluation runs, or
-//!     is an Attr node of an element of that tree, which the element's NamedNodeMap keeps alive once it is made. So
-//!     the nodes stay alive and in place however the Attr nodes the evaluation makes allocate.
+//!     tree of the context node or of its document, which the caller keeps alive and which nothing changes while the
+//!     evaluation runs, or is an Attr node of an element of either tree, which the element's NamedNodeMap keeps alive
+//!     once it is made. So the nodes stay alive and in place however the Attr nodes the evaluation makes allocate.
 
 use core::cell::Cell;
+use core::cmp::Ordering;
 use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
@@ -41,6 +42,8 @@ use super::node_interface::text_content;
 use super::node_ref::NodeRef;
 use super::qualified_name::XML_NAMESPACE;
 use super::qualified_name::XMLNS_NAMESPACE;
+use super::queries::DOCUMENT_POSITION_DISCONNECTED;
+use super::queries::DOCUMENT_POSITION_FOLLOWING;
 use super::queries::DOCUMENT_POSITION_PRECEDING;
 use super::queries::compare_document_position;
 use super::queries::descendant_text_content;
@@ -120,12 +123,13 @@ pub enum Outcome {
     Boolean(bool),
     Number(f64),
     String(ak::Utf16String),
-    /// Nodes in document order, unless the result type is ANY_UNORDERED_NODE_TYPE, and `root`, the root of the tree
-    /// they were selected in, which changing invalidates an iterator over them. The nodes live in that tree, see the
-    /// module.
+    /// Nodes in document order, unless the result type is ANY_UNORDERED_NODE_TYPE, which live in the trees of
+    /// `context_root` and `searched_document`, see the module. An iterator over them watches both trees where id()
+    /// searched the document from a context node outside it.
     Nodes {
         nodes: Vec<NonNull<NodeCell>>,
-        root: NonNull<NodeCell>,
+        context_root: NonNull<NodeCell>,
+        searched_document: Option<NonNull<NodeCell>>,
     },
 }
 
@@ -315,6 +319,7 @@ impl Expression {
             main_thread,
             expression: self,
             had_type_error: false,
+            searched_document: false,
         };
         let value = evaluator.evaluate(
             self.program.root,
@@ -346,7 +351,6 @@ impl Expression {
             Value::Number(number) => Outcome::Number(number),
             Value::String(string) => Outcome::String(string),
             Value::NodeSet(mut set) => {
-                let root = root_of(context);
                 // OPTIMIZATION: A result that only ever gives out one node holds just that node, and one that may give
                 //               out any node of the set doesn't have the set sorted to pick it.
                 if result_type != ANY_UNORDERED_NODE_TYPE {
@@ -356,29 +360,28 @@ impl Expression {
                     set.nodes.truncate(1);
                 }
                 Outcome::Nodes {
-                    nodes: set.nodes.iter().map(|node| NonNull::from(node.cell())).collect(),
-                    root: NonNull::from(root.cell()),
+                    nodes: set.nodes.into_iter().map(|node| NonNull::from(node.cell())).collect(),
+                    context_root: NonNull::from(root_of(context).cell()),
+                    searched_document: evaluator
+                        .searched_document
+                        .then(|| NonNull::from(context.document().cell())),
                 }
             }
         })
     }
 }
 
-/// The DOM tree version and the character data version of the tree `root` heads, which an iterator over the nodes
-/// selected in that tree compares to tell whether the tree changed since.
+/// The version of the tree `root` heads, which moves whenever the tree changes.
 ///
 /// # Safety
 ///
 /// The node must be live, and the call must be made on the main thread.
-pub unsafe fn tree_versions(root: &NodeCell) -> (u64, u64) {
+pub unsafe fn version_of_tree(root: &NodeCell) -> u64 {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     // SAFETY: The node is live.
     let root = unsafe { NodeRef::from_cell(root, &main_thread) };
-    (
-        tree_version::dom_tree_version(root),
-        tree_version::character_data_version(root),
-    )
+    tree_version::later_version(root)
 }
 
 /// The outcome of locating nodes with an XPath expression for WebDriver.
@@ -426,7 +429,8 @@ pub unsafe extern "C" fn rust_dom_xpath_locate_nodes(
     match expression.evaluate_with(&mut main_thread, context, ORDERED_NODE_SNAPSHOT_TYPE) {
         Ok(Outcome::Nodes { nodes, .. }) => {
             for node in nodes {
-                // SAFETY: The nodes of the outcome live in the tree of the context node, which the caller keeps alive.
+                // SAFETY: The nodes of the outcome live in the trees of the context node and of its document, which the
+                //         caller keeps alive.
                 result.push(unsafe { NodeRef::from_cell_unchecked(node) });
             }
             LocateNodesOutcome::Located
@@ -498,9 +502,19 @@ fn root_of(node: NodeRef) -> NodeRef {
     parent_of(node).map_or(node, NodeRef::root)
 }
 
-// Whether `a` comes before `b` in document order, where an element's attributes come after it and before its children.
-fn is_before(a: NodeRef, b: NodeRef) -> bool {
-    compare_document_position(b, a) & DOCUMENT_POSITION_PRECEDING != 0
+// The order of `a` and `b` in document order, where an element's attributes come after it and before its children.
+fn document_order(a: NodeRef, b: NodeRef) -> Ordering {
+    let position = compare_document_position(b, a);
+    if position & DOCUMENT_POSITION_DISCONNECTED != 0 {
+        return key(root_of(a)).cmp(&key(root_of(b)));
+    }
+    if position & DOCUMENT_POSITION_PRECEDING != 0 {
+        Ordering::Less
+    } else if position & DOCUMENT_POSITION_FOLLOWING != 0 {
+        Ordering::Greater
+    } else {
+        Ordering::Equal
+    }
 }
 
 /// The node after this one in tree order, within the inclusive descendants of `stay_within` where one is given.
@@ -1008,6 +1022,8 @@ struct Evaluator<'a, 'm> {
     expression: &'a Expression,
     /// Whether a value that isn't a node-set was used where only a node-set makes sense.
     had_type_error: bool,
+    /// Whether id() selected in the tree of the context node's document, which the context node is not in.
+    searched_document: bool,
 }
 
 impl Evaluator<'_, '_> {
@@ -1199,15 +1215,7 @@ impl Evaluator<'_, '_> {
         // comparison is only for sets small enough that walking the tree would cost more.
         const LARGEST_SET_TO_SORT_BY_COMPARING: usize = 16;
         if set.nodes.len() <= LARGEST_SET_TO_SORT_BY_COMPARING {
-            set.nodes.sort_unstable_by(|&a, &b| {
-                if is_before(a, b) {
-                    core::cmp::Ordering::Less
-                } else if is_before(b, a) {
-                    core::cmp::Ordering::Greater
-                } else {
-                    core::cmp::Ordering::Equal
-                }
-            });
+            set.nodes.sort_unstable_by(|&a, &b| document_order(a, b));
             return;
         }
 
@@ -1546,7 +1554,11 @@ impl Evaluator<'_, '_> {
 
         let mut result = NodeSet::new();
         result.is_in_document_order = false;
-        let root = root_of(context.node);
+        let mut root = root_of(context.node);
+        if root.node_type() != NodeType::DOCUMENT_NODE && !root.is_shadow_root() {
+            root = context.node.document();
+            self.searched_document = true;
+        }
         let mut seen = HashSet::new();
         for ids in lists {
             let normalized = normalize_space(ids.as_units());
@@ -1704,7 +1716,7 @@ fn first_in_document_order(set: &NodeSet) -> Option<NodeRef> {
     let mut first = *set.nodes.first()?;
     if !set.is_in_document_order {
         for &node in &set.nodes {
-            if is_before(node, first) {
+            if document_order(node, first).is_lt() {
                 first = node;
             }
         }
