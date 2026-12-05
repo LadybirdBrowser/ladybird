@@ -945,10 +945,10 @@ pub unsafe fn base_element_href(this: &NodeCell) -> ak::Utf16String {
     // SAFETY: The node is live.
     let element = unsafe { NodeRef::from_cell(this, &main_thread) };
 
-    // 1. Let document be element's node document.
+    // 1. Let document be this's node document.
     let document = element.document();
 
-    // 2. Let url be the value of the href attribute of this element, if it has one, and the empty string otherwise.
+    // 2. Let url be the value of this's href content attribute, if present, or the empty string otherwise.
     let href = ReflectedAttribute::short("href").expect("href is a short string");
     let url = get_the_content_attribute(&mut main_thread, element, href)
         .map_or_else(ak::Utf16String::default, |index| attribute_value_at(element, index));
