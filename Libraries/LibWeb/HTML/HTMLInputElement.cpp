@@ -76,7 +76,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) <= 464);
+static_assert(sizeof(HTMLInputElement) <= 440);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -166,12 +166,12 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
         visitor.visit(state->file_button);
         visitor.visit(state->file_label);
         visitor.visit(state->selected_files);
+        visitor.visit(state->search_clear_button);
+        visitor.visit(state->up_button_element);
+        visitor.visit(state->down_button_element);
     }
     visitor.visit(m_placeholder_element);
-    visitor.visit(m_search_clear_button);
     visitor.visit(m_placeholder_text_node);
-    visitor.visit(m_up_button_element);
-    visitor.visit(m_down_button_element);
     visitor.visit(m_radio_button_group_membership.legacy_pre_activation_behavior_checked_element_in_group);
     visitor.visit(m_radio_button_group_membership.scope);
 }
@@ -951,11 +951,11 @@ void HTMLInputElement::update_text_input_decorations()
     // so `:placeholder-shown` moves with it and the style engine has to be told.
     CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
 
-    if (m_search_clear_button) {
+    if (auto* state = m_type_specific_state.ptr(); state && state->search_clear_button) {
         if (m_text_control_core.value.is_empty())
-            set_own_inline_style(*m_search_clear_button, hidden_text_input_decoration_style());
+            set_own_inline_style(*state->search_clear_button, hidden_text_input_decoration_style());
         else
-            m_search_clear_button->set_inline_style(nullptr);
+            state->search_clear_button->set_inline_style(nullptr);
     }
 
     if (!m_placeholder_element)
@@ -1005,14 +1005,15 @@ void HTMLInputElement::update_text_input_shadow_tree()
     update_text_input_decorations();
     update_date_time_fields();
 
-    if (type_state() == TypeAttributeState::Number && m_up_button_element && m_down_button_element) {
+    auto* state = m_type_specific_state.ptr();
+    if (type_state() == TypeAttributeState::Number && state && state->up_button_element && state->down_button_element) {
         // The `textfield` appearance is used to hide the stepper buttons.
         if (auto style = computed_style(); style && style->appearance() == CSS::Appearance::Textfield) {
-            set_own_inline_style(*m_up_button_element, stepper_button_style_when_hidden());
-            set_own_inline_style(*m_down_button_element, stepper_button_style_when_hidden());
+            set_own_inline_style(*state->up_button_element, stepper_button_style_when_hidden());
+            set_own_inline_style(*state->down_button_element, stepper_button_style_when_hidden());
         } else {
-            set_own_inline_style(*m_up_button_element, stepper_button_style_when_visible());
-            set_own_inline_style(*m_down_button_element, stepper_button_style_when_visible());
+            set_own_inline_style(*state->up_button_element, stepper_button_style_when_visible());
+            set_own_inline_style(*state->down_button_element, stepper_button_style_when_visible());
         }
     }
 }
@@ -1279,12 +1280,13 @@ void HTMLInputElement::create_text_input_shadow_tree()
     MUST(m_placeholder_element->append_child(*m_placeholder_text_node));
 
     if (type_state() == TypeAttributeState::Search) {
-        m_search_clear_button = MUST(DOM::create_element(document(), TagNames::button, Namespace::HTML));
-        m_search_clear_button->set_attribute_value(AttributeNames::type, "button"_utf16);
-        m_search_clear_button->set_attribute_value(ARIA::AttributeNames::aria_label, "Clear search"_utf16);
-        MUST(m_search_clear_button->set_text_content(u"\N{MULTIPLICATION SIGN}"_utf16));
-        MUST(element->append_child(*m_search_clear_button));
-        m_search_clear_button->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::WebkitSearchCancelButton);
+        auto& state = ensure_type_specific_state();
+        state.search_clear_button = MUST(DOM::create_element(document(), TagNames::button, Namespace::HTML));
+        state.search_clear_button->set_attribute_value(AttributeNames::type, "button"_utf16);
+        state.search_clear_button->set_attribute_value(ARIA::AttributeNames::aria_label, "Clear search"_utf16);
+        MUST(state.search_clear_button->set_text_content(u"\N{MULTIPLICATION SIGN}"_utf16));
+        MUST(element->append_child(*state.search_clear_button));
+        state.search_clear_button->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::WebkitSearchCancelButton);
     }
     if (type_state() == TypeAttributeState::Number) {
         // NB: The buttons start out with the style they have when shown, so that the style application that follows
@@ -1294,22 +1296,24 @@ void HTMLInputElement::create_text_input_shadow_tree()
         stepper_container->set_attribute_value(HTML::AttributeNames::style, "display: flex; flex-direction: column; align-self: stretch;"_utf16);
         MUST(element->append_child(stepper_container));
 
+        auto& state = ensure_type_specific_state();
+
         // Up button
-        m_up_button_element = MUST(DOM::create_element(document(), HTML::TagNames::button, Namespace::HTML));
-        set_own_inline_style(*m_up_button_element, stepper_button_style_when_visible());
+        state.up_button_element = MUST(DOM::create_element(document(), HTML::TagNames::button, Namespace::HTML));
+        set_own_inline_style(*state.up_button_element, stepper_button_style_when_visible());
 
         auto up_button_svg = MUST(DOM::create_element(document(), SVG::TagNames::svg, Namespace::SVG));
         up_button_svg->set_attribute_value(HTML::AttributeNames::style, "width: 0.7em; height: 0.5em;"_utf16);
         up_button_svg->set_attribute_value(SVG::AttributeNames::xmlns, Namespace::SVG.to_utf16_string());
         up_button_svg->set_attribute_value(SVG::AttributeNames::viewBox, "5 7 14 10"_utf16);
-        MUST(m_up_button_element->append_child(up_button_svg));
+        MUST(state.up_button_element->append_child(up_button_svg));
 
         auto up_button_svg_path = MUST(DOM::create_element(document(), SVG::TagNames::path, Namespace::SVG));
         up_button_svg_path->set_attribute_value(SVG::AttributeNames::fill, "currentColor"_utf16);
         up_button_svg_path->set_attribute_value(SVG::AttributeNames::d, "M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z"_utf16);
         MUST(up_button_svg->append_child(up_button_svg_path));
 
-        MUST(stepper_container->append_child(*m_up_button_element));
+        MUST(stepper_container->append_child(*state.up_button_element));
 
         auto& settings_object = HTML::relevant_settings_object(*this);
         auto mouseup_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
@@ -1321,31 +1325,31 @@ void HTMLInputElement::create_text_input_shadow_tree()
         auto step_up_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
             self.step_for_user_interaction(StepDirection::Up, CommitChange::No);
         }));
-        m_up_button_element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_up_callback), {});
-        m_up_button_element->add_event_listener(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback), {});
+        state.up_button_element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_up_callback), {});
+        state.up_button_element->add_event_listener(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback), {});
 
         // Down button
-        m_down_button_element = MUST(DOM::create_element(document(), HTML::TagNames::button, Namespace::HTML));
-        set_own_inline_style(*m_down_button_element, stepper_button_style_when_visible());
+        state.down_button_element = MUST(DOM::create_element(document(), HTML::TagNames::button, Namespace::HTML));
+        set_own_inline_style(*state.down_button_element, stepper_button_style_when_visible());
 
         auto down_button_svg = MUST(DOM::create_element(document(), SVG::TagNames::svg, Namespace::SVG));
         down_button_svg->set_attribute_value(HTML::AttributeNames::style, "width: 0.7em; height: 0.5em;"_utf16);
         down_button_svg->set_attribute_value(SVG::AttributeNames::xmlns, Namespace::SVG.to_utf16_string());
         down_button_svg->set_attribute_value(SVG::AttributeNames::viewBox, "5 7 14 10"_utf16);
-        MUST(m_down_button_element->append_child(down_button_svg));
+        MUST(state.down_button_element->append_child(down_button_svg));
 
         auto down_button_svg_path = MUST(DOM::create_element(document(), SVG::TagNames::path, Namespace::SVG));
         down_button_svg_path->set_attribute_value(SVG::AttributeNames::fill, "currentColor"_utf16);
         down_button_svg_path->set_attribute_value(SVG::AttributeNames::d, "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"_utf16);
         MUST(down_button_svg->append_child(down_button_svg_path));
 
-        MUST(stepper_container->append_child(*m_down_button_element));
+        MUST(stepper_container->append_child(*state.down_button_element));
 
         auto step_down_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
             self.step_for_user_interaction(StepDirection::Down, CommitChange::No);
         }));
-        m_down_button_element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_down_callback), {});
-        m_down_button_element->add_event_listener(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback), {});
+        state.down_button_element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_down_callback), {});
+        state.down_button_element->add_event_listener(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback), {});
     }
 
     if (has_date_picker()) {
@@ -2022,7 +2026,8 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
 
     // 4. Update the element's rendering and behavior to the new state's.
     set_class_state(to_underlying(new_state));
-    m_search_clear_button = nullptr;
+    if (auto* state = m_type_specific_state.ptr())
+        state->search_clear_button = nullptr;
     // NB: Which box the element gets depends on its state.
     set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLInputElementTypeAttribute);
     // Only the Image Button state maps align, border, width, height, hspace and vspace to hints,

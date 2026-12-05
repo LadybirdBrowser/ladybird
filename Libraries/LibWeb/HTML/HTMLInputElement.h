@@ -341,7 +341,6 @@ private:
     DOM::RustFFI::RadioButtonGroupMembership m_radio_button_group_membership {};
 
     GC::Ptr<DOM::Element> m_placeholder_element;
-    GC::Ptr<DOM::Element> m_search_clear_button;
     GC::Ptr<DOM::Text> m_placeholder_text_node;
 
     void update_button_input_shadow_tree();
@@ -400,13 +399,16 @@ private:
         GC::Ptr<DOM::Element> file_label;
         // https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
         GC::Ptr<FileAPI::FileList> selected_files;
+
+        // The clear button of a search input, and the stepper buttons of a number input.
+        GC::Ptr<DOM::Element> search_clear_button;
+        GC::Ptr<DOM::Element> up_button_element;
+        GC::Ptr<DOM::Element> down_button_element;
     };
     TypeSpecificState& ensure_type_specific_state();
     OwnPtr<TypeSpecificState> m_type_specific_state;
 
     GC::Ptr<DOM::Element> m_inner_text_element;
-    GC::Ptr<DOM::Element> m_up_button_element;
-    GC::Ptr<DOM::Element> m_down_button_element;
 
     void update_color_well_element();
 
