@@ -178,30 +178,14 @@ fn perform_a_cross_origin_security_check(
 }
 
 /// The steps of performing a security check on a Location object that is not same origin-domain with the current
-/// settings object, for C++, with the identifier, which is ASCII, and the HTML::SecurityCheckType. Writes the
-/// SecurityError if this returns false.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_perform_a_cross_origin_location_security_check(
+/// settings object, with the identifier of the member.
+pub(crate) fn perform_a_cross_origin_location_security_check(
     vm: &Vm,
-    identifier: ak::Span<'_, u8>,
-    check_type: u8,
-    error: &mut u64,
-) -> bool {
-    let identifier = core::str::from_utf8(identifier.as_slice()).expect("the identifier of a member is ASCII");
-    let check_type = match check_type {
-        0 => SecurityCheckType::Method,
-        1 => SecurityCheckType::Getter,
-        2 => SecurityCheckType::Setter,
-        _ => unreachable!("an HTML::SecurityCheckType"),
-    };
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<()> {
     let properties = cross_origin_properties(CrossOriginObject::Location);
-    match perform_a_cross_origin_security_check(vm, properties, identifier, check_type) {
-        Ok(()) => true,
-        Err(throw) => {
-            *error = throw.value().to_raw();
-            false
-        }
-    }
+    perform_a_cross_origin_security_check(vm, properties, identifier, check_type)
 }
 
 /// The function, created in the current realm, that performs the same steps as the IDL operation, or the getter or
