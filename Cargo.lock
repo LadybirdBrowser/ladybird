@@ -1842,6 +1842,9 @@ version = "0.1.0"
 [[package]]
 name = "ladybird_build_support"
 version = "0.1.0"
+dependencies = [
+ "cbindgen",
+]
 
 [[package]]
 name = "ladybird_webrtc"
@@ -2269,6 +2272,7 @@ dependencies = [
  "foldhash 0.2.0",
  "hashbrown 0.17.1",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libcompositing_rust",
  "libcompress_rust",
  "libgc_api",

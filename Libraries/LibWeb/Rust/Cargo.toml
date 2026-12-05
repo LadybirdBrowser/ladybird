@@ -35,6 +35,7 @@ smallvec = { version = "1.16.5", features = ["const_generics", "union"] }
 
 [build-dependencies]
 cbindgen = "0.29"
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [dev-dependencies]
