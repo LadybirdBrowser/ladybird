@@ -204,7 +204,7 @@ void ServiceWorkerHost::run_service_worker_from_its_script_resources(GC::Ref<Web
     auto source_text = Utf16String::from_utf8_with_replacement_character(StringView { main_script->body.bytes() });
 
     // 5. Let script be the result of creating a classic script using sourceText, settingsObject, response's URL, and
-    //    the default classic script fetch options.
+    //    the default script fetch options.
     auto script = Web::HTML::ClassicScript::create(main_script->url.to_byte_string(), source_text, *m_settings_object, main_script->url);
 
     run_service_worker(page, script, response);

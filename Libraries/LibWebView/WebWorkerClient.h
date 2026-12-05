@@ -98,6 +98,7 @@ public:
     virtual void did_post_message_to_service_worker(Web::ServiceWorker::ServiceWorkerClientSnapshot source, u64 service_worker_id, Web::HTML::SerializedTransferRecord message) override;
     virtual void did_post_message_to_service_worker_client(String client_id, Web::HTML::SerializedTransferRecord message) override;
     virtual void did_change_service_worker_pending_events(bool has_pending_events) override;
+    virtual void did_respond_to_service_worker_heartbeat(u64 heartbeat_id) override;
     virtual void did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult, Vector<String> event_types_to_handle) override;
     virtual void did_finish_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent, bool succeeded) override;
     virtual void did_call_service_worker_skip_waiting(u64 request_id) override;

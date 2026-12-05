@@ -352,6 +352,24 @@ bool WorkerAgentManager::hosts_service_worker(WebContentClient const& process) c
     });
 }
 
+bool WorkerAgentManager::runs_alone_in_its_host(WebWorkerClient const& client) const
+{
+    auto* host = client.host();
+    if (!host || hosts_shared_worker(*host))
+        return false;
+    auto shares_host = any_of(m_clients, [&](auto const& other) {
+        return other.ptr() != &client && other->host() == host;
+    });
+    if (shares_host)
+        return false;
+    bool has_page = false;
+    host->for_each_page([&](WebContentPage&) {
+        has_page = true;
+        return IterationDecision::Break;
+    });
+    return !has_page;
+}
+
 ErrorOr<WorkerAgentManager::ServiceWorkerAgent> WorkerAgentManager::start_service_worker_agent(BrowsingSession& session, URL::Origin origin, Optional<URL::Origin> top_level_origin, bool has_cross_site_ancestor)
 {
     if (has_reached_worker_limit(session.is_private(), top_level_origin))

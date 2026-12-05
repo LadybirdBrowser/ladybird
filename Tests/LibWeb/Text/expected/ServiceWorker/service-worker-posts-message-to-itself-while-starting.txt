@@ -1,0 +1,2 @@
+The messages that the worker got: posted before the listener was added, from ServiceWorker
+unregister(): true

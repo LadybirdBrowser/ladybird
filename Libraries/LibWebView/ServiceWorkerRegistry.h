@@ -87,6 +87,8 @@ public:
     void service_worker_did_import_script(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerScriptResource);
     void service_worker_did_call_skip_waiting(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId);
     void service_worker_did_change_pending_events(Web::HTML::WorkerAgentId, bool has_pending_events);
+    void service_worker_did_respond_to_heartbeat(Web::HTML::WorkerAgentId, u64 heartbeat_id);
+    void terminate_service_worker_for_testing(Web::ServiceWorker::ServiceWorkerId, bool kill_process);
 
     void post_message_to_service_worker(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerClientSnapshot, Web::ServiceWorker::ServiceWorkerId, Web::HTML::SerializedTransferRecord);
     void service_worker_did_post_message_to_service_worker(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerId, Web::HTML::SerializedTransferRecord);
@@ -126,8 +128,15 @@ private:
     enum class AwaitedStep : u8 {
         None,
         Start,
+        Restart,
         InstallEvent,
         ActivateEvent,
+    };
+
+    struct MessageWaitingForRun {
+        Web::ServiceWorker::ServiceWorkerMessageSource source;
+        URL::Origin origin;
+        Web::HTML::SerializedTransferRecord message;
     };
 
     // https://w3c.github.io/ServiceWorker/#dfn-service-worker
@@ -149,10 +158,20 @@ private:
         AwaitedStep awaited_step { AwaitedStep::None };
         Optional<JobInProgress> job_in_progress;
         RefPtr<Core::Timer> deadline_timer;
-        // NB: What the worker's process runs the worker with: the settings of the client whose job created the worker,
-        //     and the worker's script resource map.
+        // NB: What the worker's process runs the worker with, the first time and each time after it stopped: the
+        //     settings of the client whose job created the worker, and the worker's script resource map.
         Web::HTML::SerializedEnvironmentSettingsObject registering_client;
         Vector<Web::ServiceWorker::ServiceWorkerScriptResource> script_resources;
+        Vector<MessageWaitingForRun> messages_waiting_for_run;
+        bool activate_event_waits_for_run { false };
+
+        RefPtr<Core::Timer> heartbeat_timer;
+        Optional<u64> unanswered_heartbeat;
+    };
+
+    struct PartitionTermination {
+        Partition partition;
+        NonnullRefPtr<Core::Timer> timer;
     };
 
     // https://w3c.github.io/ServiceWorker/#dfn-service-worker-registration
@@ -242,7 +261,13 @@ private:
 
     void dispatch_lifecycle_event(ServiceWorkerRecord&, Web::ServiceWorker::ServiceWorkerLifecycleEvent);
     void dispatch_message_event(Partition const& sender_partition, Web::ServiceWorker::ServiceWorkerId, Web::ServiceWorker::ServiceWorkerMessageSource, URL::Origin const&, Web::HTML::SerializedTransferRecord);
+    void start_heartbeat(ServiceWorkerRecord&);
+    void send_heartbeat(ServiceWorkerRecord&);
+    bool has_client_in_partition(Partition const&) const;
+    void stop_workers_of_partitions_without_clients();
+    void stop_idle_workers_of_partition(Partition const&);
     bool service_worker_has_no_pending_events(Optional<Web::ServiceWorker::ServiceWorkerId>) const;
+    void pending_events_of_service_worker_ended(Web::ServiceWorker::ServiceWorkerRegistrationId);
     bool is_unregistered(Registration const&) const;
     void terminate_service_worker(ServiceWorkerRecord&);
     void service_worker_stopped(ServiceWorkerRecord&);
@@ -266,6 +291,9 @@ private:
 
     HashMap<RegistrationKey, NonnullOwnPtr<Registration>, RegistrationKeyTraits> m_registration_map;
     Vector<NonnullOwnPtr<Registration>> m_unregistered_registrations;
+
+    Vector<PartitionTermination> m_partition_terminations;
+    u64 m_next_heartbeat_id { 0 };
 
     HashMap<Web::ServiceWorker::ServiceWorkerId, NonnullOwnPtr<ServiceWorkerRecord>> m_service_workers;
 
