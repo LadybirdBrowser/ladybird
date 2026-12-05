@@ -7,7 +7,6 @@
 //! Constructing the VM in storage the embedder provides, and the VM's state.
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use libgc_api::capi::GCHeap;
 
@@ -16,21 +15,17 @@ use crate::embedding::debugger::{
     JSDebuggerSourceRange, JSDebuggerStackFrame, source_range_into_abi, stack_frame_into_abi,
 };
 use crate::embedding::hooks::{
-    Embedder, EmbedderAgent, JSAgent, JSImportedModulePayload, JSImportedModuleReferrer, JSModuleRequest, JSPromiseJob,
-    JSVmHostHooks, imported_module_payload_from_abi, imported_module_referrer_from_abi, install_embedder,
-    module_request_from_abi, promise_job_from_abi,
+    Embedder, EmbedderAgent, JSAgent, JSPromiseJob, JSVmHostHooks, install_embedder, promise_job_from_abi,
 };
 use crate::embedding::realm::JSJobCallback;
 use crate::interpreter::vm::{
-    Vm, VmOptions, default_host_enqueue_finalization_registry_cleanup_job, default_host_enqueue_promise_job,
-    default_host_promise_job_queue_is_empty,
+    Vm, VmOptions, default_host_enqueue_promise_job, default_host_promise_job_queue_is_empty,
 };
-use crate::layout::host_class::{JSCompletion, JSObject, JSVM, JSValue};
+use crate::layout::host_class::{JSCompletion, JSVM, JSValue};
 use crate::layout::value::Value;
 use crate::layout::vm::{VM_ALIGN, VM_SIZE};
 use crate::runtime::agent::AgentRecord;
 use crate::runtime::error_data::StackFrameSyntax;
-use crate::runtime::finalization_registry::FinalizationRegistry;
 use crate::runtime::function_prototype::NativeFunctionSourceSyntax;
 use crate::runtime::job_callback::call_job_callback;
 
@@ -311,54 +306,6 @@ pub unsafe extern "C" fn js_vm_default_host_enqueue_promise_job(
 pub unsafe extern "C" fn js_vm_default_host_promise_job_queue_is_empty(vm: *mut JSVM) -> bool {
     // SAFETY: The caller passes a live VM.
     default_host_promise_job_queue_is_empty(unsafe { vm_from_abi(vm) })
-}
-
-/// The runtime's own HostEnqueueFinalizationRegistryCleanupJob ( finalizationRegistry ), which an
-/// enqueue_finalization_registry_cleanup_job hook can fall back to: queues the cleanup in the VM's own queue. It runs
-/// no JavaScript. Only the VM's thread may call this.
-///
-/// # Safety
-///
-/// `vm` must be a live VM and `finalization_registry` one of its FinalizationRegistry objects.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_vm_default_host_enqueue_finalization_registry_cleanup_job(
-    vm: *mut JSVM,
-    finalization_registry: *mut JSObject,
-) {
-    // SAFETY: The caller passes a live VM and object.
-    let (vm, finalization_registry) = unsafe { (vm_from_abi(vm), cell_from_abi(finalization_registry)) };
-    let finalization_registry = finalization_registry
-        .downcast::<FinalizationRegistry>()
-        .expect("the embedder passes a FinalizationRegistry");
-    default_host_enqueue_finalization_registry_cleanup_job(vm, finalization_registry);
-}
-
-/// The runtime's own HostLoadImportedModule ( referrer, moduleRequest, hostDefined, payload ), which a
-/// load_imported_module hook can fall back to with the arguments it got: loads the module from a file, resolved
-/// against the referrer's, and finishes loading it before it returns. Only the VM's thread may call this.
-///
-/// # Safety
-///
-/// `vm` must be a live VM, and the other arguments those that the VM passed to a load_imported_module hook whose call
-/// is in progress.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_vm_default_host_load_imported_module(
-    vm: *mut JSVM,
-    referrer: JSImportedModuleReferrer,
-    module_request: *const JSModuleRequest,
-    host_defined: *mut c_void,
-    payload: JSImportedModulePayload,
-) {
-    // SAFETY: The caller passes a live VM, and the referrer, module request and payload of a hook call in progress.
-    let (vm, referrer, module_request, payload) = unsafe {
-        (
-            vm_from_abi(vm),
-            imported_module_referrer_from_abi(referrer),
-            module_request_from_abi(module_request),
-            imported_module_payload_from_abi(payload),
-        )
-    };
-    Vm::load_imported_module(vm, referrer, module_request, NonNull::new(host_defined), payload);
 }
 
 /// The runtime's own HostCallJobCallback ( jobCallback, V, argumentsList ): the completion of calling the callback with

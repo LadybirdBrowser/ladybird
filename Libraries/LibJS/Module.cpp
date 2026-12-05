@@ -83,16 +83,4 @@ void Module::set_environment(GC::Ref<ModuleEnvironment> environment)
     js_host_module_set_environment(module_to_abi(*this), reinterpret_cast<JSEnvironment*>(environment.ptr()));
 }
 
-// 16.2.1.10 FinishLoadingImportedModule ( referrer, moduleRequest, payload, result ), https://tc39.es/ecma262/#sec-FinishLoadingImportedModule
-void finish_loading_imported_module(ImportedModuleReferrer referrer, ModuleRequest const& module_request, ImportedModulePayload payload, ThrowCompletionOr<GC::Ref<Module>> const& result)
-{
-    ModuleRequestForABI abi_module_request { module_request };
-    js_module_finish_loading_imported_module(
-        vm_to_abi(VM::the()),
-        imported_module_referrer_to_abi(referrer),
-        abi_module_request.ptr(),
-        imported_module_payload_to_abi(payload),
-        module_completion_to_abi(result));
-}
-
 }

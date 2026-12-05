@@ -37,18 +37,14 @@ use crate::layout::value::Value;
 use crate::runtime::array_buffer::ArrayBuffer;
 use crate::runtime::big_int::SignedBigInteger;
 use crate::runtime::completion::ThrowCompletionOr;
-use crate::runtime::cyclic_module::CyclicModule;
 use crate::runtime::finalization_registry::FinalizationRegistry;
 use crate::runtime::job_callback::{self, JobCallback};
-use crate::runtime::module::GraphLoadingState;
 use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferrer};
 use crate::runtime::module_request::ModuleRequest;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise::{Promise, RejectionOperation};
-use crate::runtime::promise_capability::PromiseCapability;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::source_text_module::SourceTextModule;
-use crate::script::Script;
 use crate::utf16::Utf16View;
 
 /// The [[Job]] of a PromiseJob Record, which the embedder runs once with js_promise_job_run(). It is a LibGC cell,
@@ -194,8 +190,8 @@ pub struct JSVmHostHooks {
         ) -> JSCompletion,
     >,
     /// HostEnqueueFinalizationRegistryCleanupJob ( finalizationRegistry ). It runs at the end of a garbage
-    /// collection, which any allocation can start, so it queues the cleanup and must not run JavaScript itself.
-    /// js_vm_default_host_enqueue_finalization_registry_cleanup_job() is the runtime's own.
+    /// collection, which any allocation can start, so it queues the cleanup and must not run JavaScript itself. The
+    /// runtime's own queues it in the VM's own queue.
     pub enqueue_finalization_registry_cleanup_job:
         Option<unsafe extern "C" fn(data: *mut c_void, vm: *mut JSVM, finalization_registry: *mut JSObject)>,
     /// HostEnqueuePromiseJob ( job, realm ), where the realm may be null. The embedder runs the job later with
@@ -230,7 +226,7 @@ pub struct JSVmHostHooks {
         Option<unsafe extern "C" fn(data: *mut c_void, vm: *mut JSVM, attribute_keys: *mut JSStringSink)>,
     /// HostLoadImportedModule ( referrer, moduleRequest, hostDefined, payload ), which finishes loading the module
     /// now or later with FinishLoadingImportedModule. hostDefined is the cell that LoadRequestedModules was given, or
-    /// null for EMPTY. js_vm_default_host_load_imported_module() is the runtime's own, which loads files.
+    /// null for EMPTY. The runtime's own loads files.
     pub load_imported_module: Option<
         unsafe extern "C" fn(
             data: *mut c_void,
@@ -407,28 +403,6 @@ pub(crate) fn imported_module_referrer_into_abi(referrer: ImportedModuleReferrer
     JSImportedModuleReferrer { kind, record }
 }
 
-/// # Safety
-///
-/// `referrer` must be one that the runtime passed to load_imported_module, whose record is still alive.
-pub unsafe fn imported_module_referrer_from_abi(referrer: JSImportedModuleReferrer) -> ImportedModuleReferrer {
-    let record = NonNull::new(referrer.record).expect("a referrer has its record");
-    // SAFETY: The caller passes a referrer of the runtime, whose kind says what its live record is.
-    unsafe {
-        match referrer.kind {
-            JS_IMPORTED_MODULE_REFERRER_SCRIPT => {
-                ImportedModuleReferrer::Script(Gc::from_non_null(record.cast::<Script>()))
-            }
-            JS_IMPORTED_MODULE_REFERRER_CYCLIC_MODULE => {
-                ImportedModuleReferrer::CyclicModule(Gc::from_non_null(record.cast::<CyclicModule>()))
-            }
-            JS_IMPORTED_MODULE_REFERRER_REALM => {
-                ImportedModuleReferrer::Realm(Gc::from_non_null(record.cast::<Realm>()))
-            }
-            kind => panic!("the embedder passes a referrer of kind {kind}"),
-        }
-    }
-}
-
 pub(crate) fn imported_module_payload_into_abi(payload: ImportedModulePayload) -> JSImportedModulePayload {
     let (kind, record) = match payload {
         ImportedModulePayload::GraphLoadingState(state) => {
@@ -440,25 +414,6 @@ pub(crate) fn imported_module_payload_into_abi(payload: ImportedModulePayload) -
         ),
     };
     JSImportedModulePayload { kind, record }
-}
-
-/// # Safety
-///
-/// `payload` must be one that the runtime passed to load_imported_module, whose record is still alive.
-pub unsafe fn imported_module_payload_from_abi(payload: JSImportedModulePayload) -> ImportedModulePayload {
-    let record = NonNull::new(payload.record).expect("a payload has its record");
-    // SAFETY: The caller passes a payload of the runtime, whose kind says what its live record is.
-    unsafe {
-        match payload.kind {
-            JS_IMPORTED_MODULE_PAYLOAD_GRAPH_LOADING_STATE => {
-                ImportedModulePayload::GraphLoadingState(Gc::from_non_null(record.cast::<GraphLoadingState>()))
-            }
-            JS_IMPORTED_MODULE_PAYLOAD_PROMISE_CAPABILITY => {
-                ImportedModulePayload::PromiseCapability(Gc::from_non_null(record.cast::<PromiseCapability>()))
-            }
-            kind => panic!("the embedder passes a payload of kind {kind}"),
-        }
-    }
 }
 
 pub(crate) fn module_request_into_abi(module_request: &ModuleRequest) -> *const JSModuleRequest {

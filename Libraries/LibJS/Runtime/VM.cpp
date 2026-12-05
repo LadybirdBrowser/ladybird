@@ -11,7 +11,6 @@
 #include <LibJS/Runtime/ArrayBufferABIConversions.h>
 #include <LibJS/Runtime/Environment.h>
 #include <LibJS/Runtime/ExecutionContext.h>
-#include <LibJS/Runtime/FinalizationRegistry.h>
 #include <LibJS/Runtime/JobCallback.h>
 #include <LibJS/Runtime/PrimitiveString.h>
 #include <LibJS/Runtime/PromiseCapability.h>
@@ -103,45 +102,6 @@ static StackTraceElement stack_trace_element_from_abi(JSDebuggerStackFrame const
     return { execution_context_from_abi(stack_frame.execution_context), source_range_from_abi(stack_frame.source_range) };
 }
 
-static ImportedModuleReferrer imported_module_referrer_from_abi(JSImportedModuleReferrer referrer)
-{
-    switch (referrer.kind) {
-    case JS_IMPORTED_MODULE_REFERRER_SCRIPT:
-        return script_from_abi(static_cast<JSScript*>(referrer.record));
-    case JS_IMPORTED_MODULE_REFERRER_CYCLIC_MODULE:
-        return module_from_abi<CyclicModule>(static_cast<JSModule*>(referrer.record));
-    case JS_IMPORTED_MODULE_REFERRER_REALM:
-        return GC::Ref { cell_ref_from_abi<Realm>(static_cast<JSRealm*>(referrer.record)) };
-    default:
-        VERIFY_NOT_REACHED();
-    }
-}
-
-static ImportedModulePayload imported_module_payload_from_abi(JSImportedModulePayload payload)
-{
-    switch (payload.kind) {
-    case JS_IMPORTED_MODULE_PAYLOAD_GRAPH_LOADING_STATE:
-        return GC::Ref { cell_ref_from_abi<GraphLoadingState>(payload.record) };
-    case JS_IMPORTED_MODULE_PAYLOAD_PROMISE_CAPABILITY:
-        return GC::Ref { cell_ref_from_abi<PromiseCapability>(payload.record) };
-    default:
-        VERIFY_NOT_REACHED();
-    }
-}
-
-static void append_utf16_string_to_sink(JSStringSink const& sink, Utf16View string)
-{
-    if (!string.has_latin1_storage()) {
-        sink.append(sink.context, reinterpret_cast<u16 const*>(string.utf16_span().data()), string.length_in_code_units());
-        return;
-    }
-    Vector<u16> code_units;
-    code_units.ensure_capacity(string.length_in_code_units());
-    for (size_t index = 0; index < string.length_in_code_units(); ++index)
-        code_units.unchecked_append(string.code_unit_at(index));
-    sink.append(sink.context, code_units.data(), code_units.size());
-}
-
 // The goal of a spin of the event loop, which the runtime keeps on its own stack, and which holds no cell edges.
 struct SpinGoalCondition {
     JSGoalCondition condition;
@@ -188,11 +148,6 @@ struct HostHookThunks {
         return completion_to_abi(vm_of(data).host_call_job_callback(cell_ref_from_abi<JobCallback>(job_callback), value_from_abi(this_value), values_from_abi(arguments, argument_count)));
     }
 
-    static void enqueue_finalization_registry_cleanup_job(void* data, JSVM*, JSObject* finalization_registry)
-    {
-        vm_of(data).host_enqueue_finalization_registry_cleanup_job(cell_ref_from_abi<FinalizationRegistry>(finalization_registry));
-    }
-
     static void enqueue_promise_job(void* data, JSVM*, JSPromiseJob* job, JSRealm* realm)
     {
         VERIFY(job);
@@ -207,29 +162,6 @@ struct HostHookThunks {
     static JSJobCallback* make_job_callback(void* data, JSVM*, JSObject* callable)
     {
         return cell_to_abi<JSJobCallback>(*vm_of(data).host_make_job_callback(cell_ref_from_abi<FunctionObject>(callable)));
-    }
-
-    static void get_import_meta_properties(void* data, JSVM*, JSModule* module, JSImportMetaPropertySink* properties)
-    {
-        auto& vm = vm_of(data);
-        auto import_meta_properties = vm.host_get_import_meta_properties(module_from_abi<SourceTextModule>(module));
-        for (auto const& property : import_meta_properties)
-            properties->append(properties->context, *property_key_to_abi(property.key), value_to_abi(property.value));
-    }
-
-    static void get_supported_import_attributes(void* data, JSVM*, JSStringSink* attribute_keys)
-    {
-        for (auto const& key : vm_of(data).host_get_supported_import_attributes())
-            append_utf16_string_to_sink(*attribute_keys, key.utf16_view());
-    }
-
-    static void load_imported_module(void* data, JSVM*, JSImportedModuleReferrer referrer, JSModuleRequest const* module_request, void* host_defined, JSImportedModulePayload payload)
-    {
-        vm_of(data).host_load_imported_module(
-            imported_module_referrer_from_abi(referrer),
-            module_request_from_abi(*module_request),
-            static_cast<GC::Cell*>(host_defined),
-            imported_module_payload_from_abi(payload));
     }
 
     static void unrecognized_date_string(void* data, JSVM*, JSUtf16View date_string)
@@ -260,14 +192,14 @@ static constexpr JSVmHostHooks s_host_hook_thunks {
     .get_code_for_eval = nullptr,
     .promise_rejection_tracker = HostHookThunks::promise_rejection_tracker,
     .call_job_callback = HostHookThunks::call_job_callback,
-    .enqueue_finalization_registry_cleanup_job = HostHookThunks::enqueue_finalization_registry_cleanup_job,
+    .enqueue_finalization_registry_cleanup_job = nullptr,
     .enqueue_promise_job = HostHookThunks::enqueue_promise_job,
     .promise_job_queue_is_empty = HostHookThunks::promise_job_queue_is_empty,
     .make_job_callback = HostHookThunks::make_job_callback,
-    .get_import_meta_properties = HostHookThunks::get_import_meta_properties,
+    .get_import_meta_properties = nullptr,
     .finalize_import_meta = nullptr,
-    .get_supported_import_attributes = HostHookThunks::get_supported_import_attributes,
-    .load_imported_module = HostHookThunks::load_imported_module,
+    .get_supported_import_attributes = nullptr,
+    .load_imported_module = nullptr,
     .unrecognized_date_string = HostHookThunks::unrecognized_date_string,
     .resize_array_buffer = nullptr,
     .grow_shared_array_buffer = nullptr,
@@ -331,29 +263,12 @@ void VM::unref() const
 
 void VM::install_default_host_hooks()
 {
-    host_load_imported_module = [this](ImportedModuleReferrer referrer, ModuleRequest const& module_request, GC::Ptr<GC::Cell> load_state, ImportedModulePayload payload) {
-        ModuleRequestForABI abi_module_request { module_request };
-        js_vm_default_host_load_imported_module(vm_abi(*this), imported_module_referrer_to_abi(referrer), abi_module_request.ptr(), load_state.ptr(), imported_module_payload_to_abi(payload));
-    };
-
-    host_get_import_meta_properties = [](SourceTextModule&) -> GC::RootHashMap<PropertyKey, Value> {
-        return {};
-    };
-
-    host_get_supported_import_attributes = [] {
-        return Vector<Utf16String> { "type"_utf16 };
-    };
-
     // The runtime tracks no rejections for an embedder by itself.
     host_promise_rejection_tracker = [](Promise&, Promise::RejectionOperation) {
     };
 
     host_call_job_callback = [this](JobCallback& job_callback, Value this_value, ReadonlySpan<Value> arguments) -> ThrowCompletionOr<Value> {
         return completion_from_abi<Value>(js_vm_default_host_call_job_callback(vm_abi(*this), cell_to_abi<JSJobCallback>(job_callback), value_to_abi(this_value), reinterpret_cast<JSValue const*>(arguments.data()), arguments.size()));
-    };
-
-    host_enqueue_finalization_registry_cleanup_job = [this](FinalizationRegistry& finalization_registry) {
-        js_vm_default_host_enqueue_finalization_registry_cleanup_job(vm_abi(*this), object_to_abi(finalization_registry));
     };
 
     host_enqueue_promise_job = [this](PromiseJob job, GC::Ptr<Realm> realm) {
@@ -378,12 +293,8 @@ void VM::install_default_host_hooks()
 
 void VM::clear_host_hooks()
 {
-    host_load_imported_module = nullptr;
-    host_get_import_meta_properties = nullptr;
-    host_get_supported_import_attributes = nullptr;
     host_promise_rejection_tracker = nullptr;
     host_call_job_callback = nullptr;
-    host_enqueue_finalization_registry_cleanup_job = nullptr;
     host_enqueue_promise_job = nullptr;
     host_make_job_callback = nullptr;
     host_ensure_can_compile_strings = nullptr;

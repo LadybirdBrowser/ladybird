@@ -13,7 +13,6 @@
 #include <LibGC/Ptr.h>
 #include <LibJS/Export.h>
 #include <LibJS/Heap/EngineCell.h>
-#include <LibJS/ModuleLoading.h>
 #include <LibJS/Runtime/Completion.h>
 #include <LibJS/Runtime/Environment.h>
 #include <LibJS/Runtime/Realm.h>
@@ -61,12 +60,6 @@ struct ResolvedBinding {
     }
 };
 
-// https://tc39.es/ecma262/#graphloadingstate-record
-// The state of loading a module graph, which the runtime keeps to itself; a host only passes it back to
-// finish_loading_imported_module() in the payload it received.
-struct GraphLoadingState final : public EngineCell {
-};
-
 // 16.2.1.4 Abstract Module Records, https://tc39.es/ecma262/#sec-abstract-module-records
 // A Module Record of the Rust runtime. The facade types of its kinds derive from Module. The abstract methods dispatch
 // to the record's kind inside the runtime.
@@ -91,7 +84,5 @@ protected:
     // Only for host modules, whose initialize_environment hook creates their environment.
     void set_environment(GC::Ref<ModuleEnvironment> environment);
 };
-
-JS_API void finish_loading_imported_module(ImportedModuleReferrer, ModuleRequest const&, ImportedModulePayload, ThrowCompletionOr<GC::Ref<Module>> const&);
 
 }

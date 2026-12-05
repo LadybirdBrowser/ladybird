@@ -51,7 +51,6 @@ pub mod symbol;
 pub mod typed_array;
 pub mod value;
 pub mod vm;
-pub mod weak;
 
 mod layout_header_static_assertions {
     include!(concat!(env!("OUT_DIR"), "/layout_header_static_assertions.rs"));
