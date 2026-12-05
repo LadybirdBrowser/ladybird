@@ -21,7 +21,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Runtime/NativeFunction.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/PropertyID.h>
@@ -1759,26 +1758,21 @@ static void add_go_back_listener(DOM::Document& document)
     auto button = document.get_element_by_id("go-back"_utf16);
     if (!button)
         return;
-    auto& realm = document.relevant_settings_object().realm();
-    auto function = JS::NativeFunction::create(
-        realm, GC::create_function(GC::Heap::the(), GC::captures(document), [](DOM::Document& document, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
-            auto navigable = document.navigable();
-            if (!navigable || !navigable->active_document_is(document))
-                return JS::js_undefined();
-            if (document.history()->index() > 0) {
-                document.page().history_executor().traverse_the_history_by_delta(-1, document);
-                return JS::js_undefined();
-            }
-            MUST(navigable->navigate({
-                .url = URL::about_blank(),
-                .source_document = document,
-                .history_handling = Bindings::NavigationHistoryBehavior::Replace,
-                .user_involvement = UserNavigationInvolvement::Activation,
-            }));
-            return JS::js_undefined();
-        }),
-        0, Utf16FlyString {}, &realm);
-    auto callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*function, realm);
+    auto callback = WebIDL::create_native_callback(document.relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(document), [](DOM::Document& document, DOM::Event*) {
+        auto navigable = document.navigable();
+        if (!navigable || !navigable->active_document_is(document))
+            return;
+        if (document.history()->index() > 0) {
+            document.page().history_executor().traverse_the_history_by_delta(-1, document);
+            return;
+        }
+        MUST(navigable->navigate({
+            .url = URL::about_blank(),
+            .source_document = document,
+            .history_handling = Bindings::NavigationHistoryBehavior::Replace,
+            .user_involvement = UserNavigationInvolvement::Activation,
+        }));
+    }));
     button->add_event_listener("click"_utf16_fly_string, DOM::IDLEventListener::create(*callback), {});
 }
 

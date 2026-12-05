@@ -8,6 +8,7 @@
 #pragma once
 
 #include <LibGC/CellAllocator.h>
+#include <LibGC/Function.h>
 #include <LibJS/Heap/Cell.h>
 #include <LibWeb/Forward.h>
 
@@ -41,5 +42,12 @@ public:
 private:
     virtual void visit_edges(Cell::Visitor&) override;
 };
+
+// NB: A callback for the event listeners and the observers that LibWeb creates for itself, whose object is a built-in
+//     function in the realm of the settings object, which is its callback context. The Rust bindings create it, see
+//     Bindings/Rust/src/webidl/callback_type.rs. When called, the function runs the steps with the event that its first
+//     argument is the wrapper of, or with null if it is not one.
+using NativeCallbackSteps = GC::Function<void(DOM::Event*)>;
+WEB_API GC::Ref<CallbackType> create_native_callback(HTML::EnvironmentSettingsObject&, GC::Ref<NativeCallbackSteps>);
 
 }

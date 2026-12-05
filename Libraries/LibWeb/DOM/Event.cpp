@@ -201,18 +201,6 @@ Vector<GC::Root<EventTarget>> Event::composed_path() const
 
 namespace Web::Bindings {
 
-DOM::Event* event_from_value(JS::Value value)
-{
-    if (!value.is_object())
-        return nullptr;
-    return Bindings::impl_from<DOM::Event>(&value.as_object());
-}
-
-DOM::Event* event_from_callback_argument(JS::VM& vm)
-{
-    return event_from_value(vm.argument(0));
-}
-
 JS::Value event(JS::Realm& realm, GC::Ref<DOM::Event> event)
 {
     return wrap(host_defined_wrapper_world(realm), realm, event);

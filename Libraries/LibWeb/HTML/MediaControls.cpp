@@ -9,7 +9,6 @@
 #include <AK/WeakPtr.h>
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
-#include <LibJS/Runtime/NativeFunction.h>
 #include <LibMedia/PlaybackDebugInfo.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/PropertyID.h>
@@ -114,25 +113,19 @@ void MediaControls::create_shadow_tree()
 }
 
 template<typename T, CallableAs<bool, MediaControls&, T&> Handler>
-GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(JS::Realm& realm, DOM::EventTarget& target, Utf16FlyString const& event_name, ListenOnce listen_once, Handler)
+GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, ListenOnce listen_once, Handler)
 {
     // NB: A handler captures nothing and is handed these controls, which it holds weakly so that it does nothing once the
     //     controls are gone.
     static_assert(__is_empty(Handler) && IsConstructible<Handler>, "A media controls handler captures nothing");
-    auto callback_function = JS::NativeFunction::create(
-        realm, GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr<MediaControls>()), [](WeakPtr<MediaControls>& controls, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
-            if (!controls)
-                return JS::js_undefined();
-            if (auto* event = Bindings::event_from_callback_argument(vm)) {
-                if (auto* typed_event = as_if<T>(*event)) {
-                    if (Handler {}(*controls, *typed_event))
-                        typed_event->prevent_default();
-                }
-            }
-            return JS::js_undefined();
-        }),
-        0, Utf16FlyString {}, &realm);
-    auto callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*callback_function, realm);
+    auto callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr<MediaControls>()), [](WeakPtr<MediaControls>& controls, DOM::Event* event) {
+        if (!controls || !event)
+            return;
+        if (auto* typed_event = as_if<T>(*event)) {
+            if (Handler {}(*controls, *typed_event))
+                typed_event->prevent_default();
+        }
+    }));
     auto listener = DOM::IDLEventListener::create(callback);
 
     DOM::EventTarget::AddEventListenerOptions options;
@@ -144,23 +137,23 @@ GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(JS::Realm& real
 }
 
 template<CallableAs<bool, MediaControls&> Handler>
-GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(JS::Realm& realm, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler)
+GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler)
 {
-    return add_event_listener<DOM::Event>(realm, target, event_name, ListenOnce::No, [](MediaControls& controls, DOM::Event&) {
+    return add_event_listener<DOM::Event>(settings_object, target, event_name, ListenOnce::No, [](MediaControls& controls, DOM::Event&) {
         return Handler {}(controls);
     });
 }
 
 template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
-GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(JS::Realm& realm, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler handler)
+GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, Handler handler)
 {
-    return add_event_listener(realm, target, event_name, ListenOnce::No, handler);
+    return add_event_listener(settings_object, target, event_name, ListenOnce::No, handler);
 }
 
 template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
-GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(JS::Realm& realm, DOM::EventTarget& target, Utf16FlyString const& event_name, ListenOnce listen_once, Handler)
+GC::Ref<DOM::IDLEventListener> MediaControls::add_event_listener(EnvironmentSettingsObject& settings_object, DOM::EventTarget& target, Utf16FlyString const& event_name, ListenOnce listen_once, Handler)
 {
-    return add_event_listener<DOM::Event>(realm, target, event_name, listen_once, [](MediaControls& controls, DOM::Event& event) {
+    return add_event_listener<DOM::Event>(settings_object, target, event_name, listen_once, [](MediaControls& controls, DOM::Event& event) {
         auto mouse_event = UIEvents::mouse_event_attributes(event);
         return mouse_event.has_value() && Handler {}(controls, *mouse_event);
     });
@@ -199,64 +192,64 @@ void MediaControls::set_up_event_listeners()
     auto& media_element = *m_media_element;
 
     // Listeners on the media element and its tracks belong to its realm, and the rest to the host's.
-    auto& realm = HTML::relevant_realm(host);
-    auto& media_realm = HTML::relevant_realm(media_element);
+    auto& settings_object = HTML::relevant_settings_object(host);
+    auto& media_settings_object = HTML::relevant_settings_object(media_element);
 
     // Media element state events
-    add_event_listener(media_realm, media_element, HTML::EventNames::play, [](MediaControls& self) {
+    add_event_listener(media_settings_object, media_element, HTML::EventNames::play, [](MediaControls& self) {
         self.update_play_pause_icon();
         self.update_placeholder_visibility();
         return true;
     });
-    add_event_listener(media_realm, media_element, HTML::EventNames::pause, [](MediaControls& self) {
+    add_event_listener(media_settings_object, media_element, HTML::EventNames::pause, [](MediaControls& self) {
         self.update_play_pause_icon();
         self.update_placeholder_visibility();
         return true;
     });
-    add_event_listener(media_realm, media_element, HTML::EventNames::playing, [](MediaControls& self) {
+    add_event_listener(media_settings_object, media_element, HTML::EventNames::playing, [](MediaControls& self) {
         self.update_play_pause_icon();
         self.update_placeholder_visibility();
         self.request_timeline_update();
         return true;
     });
-    add_event_listener(media_realm, media_element, HTML::EventNames::seeked, [](MediaControls& self) {
+    add_event_listener(media_settings_object, media_element, HTML::EventNames::seeked, [](MediaControls& self) {
         self.update_placeholder_visibility();
         if (self.m_scrubbing_timeline != Scrubbing::No)
             self.submit_pending_scrub_seek();
         return true;
     });
-    add_event_listener(media_realm, media_element, HTML::EventNames::timeupdate, [](MediaControls& self) {
+    add_event_listener(media_settings_object, media_element, HTML::EventNames::timeupdate, [](MediaControls& self) {
         self.update_timeline();
         self.update_timestamp();
         return true;
     });
-    add_event_listener(media_realm, media_element, HTML::EventNames::progress, [](MediaControls& self) {
+    add_event_listener(media_settings_object, media_element, HTML::EventNames::progress, [](MediaControls& self) {
         self.update_timeline();
         return true;
     });
-    add_event_listener(media_realm, media_element, HTML::EventNames::durationchange, [](MediaControls& self) {
+    add_event_listener(media_settings_object, media_element, HTML::EventNames::durationchange, [](MediaControls& self) {
         self.update_timeline();
         self.update_timestamp();
         return true;
     });
-    add_event_listener(media_realm, media_element, HTML::EventNames::volumechange, [](MediaControls& self) {
+    add_event_listener(media_settings_object, media_element, HTML::EventNames::volumechange, [](MediaControls& self) {
         self.update_volume_and_mute_indicator();
         return true;
     });
-    add_event_listener(media_realm, media_element, HTML::EventNames::loadedmetadata, [](MediaControls& self) {
+    add_event_listener(media_settings_object, media_element, HTML::EventNames::loadedmetadata, [](MediaControls& self) {
         self.update_timestamp();
         self.update_volume_and_mute_indicator();
         return true;
     });
-    add_event_listener(media_realm, *media_element.audio_tracks()->event_target(), HTML::EventNames::addtrack, [](MediaControls& self) {
+    add_event_listener(media_settings_object, *media_element.audio_tracks()->event_target(), HTML::EventNames::addtrack, [](MediaControls& self) {
         self.update_volume_and_mute_indicator();
         return true;
     });
-    add_event_listener(media_realm, *media_element.audio_tracks()->event_target(), HTML::EventNames::removetrack, [](MediaControls& self) {
+    add_event_listener(media_settings_object, *media_element.audio_tracks()->event_target(), HTML::EventNames::removetrack, [](MediaControls& self) {
         self.update_volume_and_mute_indicator();
         return true;
     });
-    add_event_listener(media_realm, media_element, HTML::EventNames::emptied, [](MediaControls& self) {
+    add_event_listener(media_settings_object, media_element, HTML::EventNames::emptied, [](MediaControls& self) {
         self.update_placeholder_visibility();
         self.update_timeline();
         self.update_timestamp();
@@ -266,18 +259,18 @@ void MediaControls::set_up_event_listeners()
         return true;
     });
     for (auto const& event_name : { HTML::EventNames::loadstart, HTML::EventNames::suspend, HTML::EventNames::abort, HTML::EventNames::error, HTML::EventNames::ratechange }) {
-        add_event_listener(media_realm, media_element, event_name, [](MediaControls& self) {
+        add_event_listener(media_settings_object, media_element, event_name, [](MediaControls& self) {
             self.refresh_statistics();
             return true;
         });
     }
 
     if (m_dom->statistics_panel) {
-        add_event_listener(realm, *m_dom->statistics_copy_button, UIEvents::EventNames::click, [](MediaControls& self) {
+        add_event_listener(settings_object, *m_dom->statistics_copy_button, UIEvents::EventNames::click, [](MediaControls& self) {
             self.copy_statistics();
             return true;
         });
-        add_event_listener(realm, *m_dom->statistics_close_button, UIEvents::EventNames::click, [](MediaControls& self) {
+        add_event_listener(settings_object, *m_dom->statistics_close_button, UIEvents::EventNames::click, [](MediaControls& self) {
             // Hiding the statistics can destroy these controls, so it waits until this event has been dispatched.
             auto& host = *self.m_host;
             Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(host.heap(), GC::captures(GC::Ref { host }), [](auto& host) {
@@ -285,7 +278,7 @@ void MediaControls::set_up_event_listeners()
             }));
             return true;
         });
-        add_event_listener(realm, host.document(), HTML::EventNames::selectionchange, [](MediaControls& self) {
+        add_event_listener(settings_object, host.document(), HTML::EventNames::selectionchange, [](MediaControls& self) {
             if (self.m_statistics_refresh_is_held_for_selection && !self.statistics_text_is_selected())
                 self.refresh_statistics();
             return false;
@@ -293,21 +286,21 @@ void MediaControls::set_up_event_listeners()
     }
 
     if (m_dom->fullscreen_button) {
-        add_event_listener(realm, host.document(), HTML::EventNames::fullscreenchange, [](MediaControls& self) {
+        add_event_listener(settings_object, host.document(), HTML::EventNames::fullscreenchange, [](MediaControls& self) {
             self.update_fullscreen_icon();
             return true;
         });
     }
 
     // Play/pause button
-    add_event_listener(realm, *m_dom->play_button, UIEvents::EventNames::click, [](MediaControls& self) {
+    add_event_listener(settings_object, *m_dom->play_button, UIEvents::EventNames::click, [](MediaControls& self) {
         self.toggle_playback();
         return true;
     });
 
     // Video overlay click — toggle playback when clicking outside the controls
     if (m_dom->video_overlay) {
-        add_event_listener(realm, *m_dom->video_overlay, UIEvents::EventNames::click, [](MediaControls& self) {
+        add_event_listener(settings_object, *m_dom->video_overlay, UIEvents::EventNames::click, [](MediaControls& self) {
             self.toggle_playback();
             return true;
         });
@@ -319,7 +312,7 @@ void MediaControls::set_up_event_listeners()
         return clamp((event.client_x - rect.left().to_double()) / rect.width().to_double(), 0.0, 1.0);
     };
 
-    add_event_listener(realm, *m_dom->timeline_element, UIEvents::EventNames::mousedown, [](MediaControls& self, UIEvents::MouseEventData const& event) {
+    add_event_listener(settings_object, *m_dom->timeline_element, UIEvents::EventNames::mousedown, [](MediaControls& self, UIEvents::MouseEventData const& event) {
         VERIFY(self.m_media_element);
         VERIFY(self.m_dom->timeline_element);
 
@@ -340,11 +333,11 @@ void MediaControls::set_up_event_listeners()
         self.set_timeline_progress(progress);
         self.set_timestamp(range->time_at(progress), self.m_media_element->duration());
 
-        auto& realm = HTML::relevant_realm(*self.m_host);
-        auto& window = relevant_window(realm.global_object());
+        auto& settings_object = HTML::relevant_settings_object(*self.m_host);
+        auto& window = relevant_window(*self.m_host);
 
         self.remove_scrubbing_mousemove_listener();
-        self.m_scrubbing_mousemove_listener = self.add_event_listener(realm, window, UIEvents::EventNames::mousemove, [](MediaControls& self, UIEvents::MouseEventData const& event) {
+        self.m_scrubbing_mousemove_listener = self.add_event_listener(settings_object, window, UIEvents::EventNames::mousemove, [](MediaControls& self, UIEvents::MouseEventData const& event) {
             VERIFY(self.m_media_element);
             VERIFY(self.m_dom->timeline_element);
 
@@ -360,7 +353,7 @@ void MediaControls::set_up_event_listeners()
             return true;
         });
 
-        self.add_event_listener(realm, window, UIEvents::EventNames::mouseup, ListenOnce::Yes, [](MediaControls& self, UIEvents::MouseEventData const& event) {
+        self.add_event_listener(settings_object, window, UIEvents::EventNames::mouseup, ListenOnce::Yes, [](MediaControls& self, UIEvents::MouseEventData const& event) {
             VERIFY(self.m_media_element);
             VERIFY(self.m_dom->timeline_element);
 
@@ -385,7 +378,7 @@ void MediaControls::set_up_event_listeners()
     });
 
     // Speaker button
-    add_event_listener(realm, *m_dom->mute_button, UIEvents::EventNames::click, [](MediaControls& self) {
+    add_event_listener(settings_object, *m_dom->mute_button, UIEvents::EventNames::click, [](MediaControls& self) {
         VERIFY(self.m_media_element);
         self.m_media_element->set_muted(!self.m_media_element->muted());
         return true;
@@ -399,7 +392,7 @@ void MediaControls::set_up_event_listeners()
         return clamp((event.client_x - rect.left().to_double()) / rect.width().to_double(), 0.0, 1.0);
     };
 
-    add_event_listener(realm, *m_dom->volume_area, UIEvents::EventNames::mousedown, [](MediaControls& self, UIEvents::MouseEventData const& event) {
+    add_event_listener(settings_object, *m_dom->volume_area, UIEvents::EventNames::mousedown, [](MediaControls& self, UIEvents::MouseEventData const& event) {
         VERIFY(self.m_media_element);
         VERIFY(self.m_dom->volume_element);
 
@@ -411,11 +404,11 @@ void MediaControls::set_up_event_listeners()
 
         self.set_volume(*volume);
 
-        auto& realm = HTML::relevant_realm(*self.m_host);
-        auto& window = relevant_window(realm.global_object());
+        auto& settings_object = HTML::relevant_settings_object(*self.m_host);
+        auto& window = relevant_window(*self.m_host);
 
         self.remove_scrubbing_mousemove_listener();
-        self.m_scrubbing_mousemove_listener = self.add_event_listener(realm, window, UIEvents::EventNames::mousemove, [](MediaControls& self, UIEvents::MouseEventData const& event) {
+        self.m_scrubbing_mousemove_listener = self.add_event_listener(settings_object, window, UIEvents::EventNames::mousemove, [](MediaControls& self, UIEvents::MouseEventData const& event) {
             VERIFY(self.m_media_element);
             VERIFY(self.m_dom->volume_element);
 
@@ -427,7 +420,7 @@ void MediaControls::set_up_event_listeners()
             return true;
         });
 
-        self.add_event_listener(realm, window, UIEvents::EventNames::mouseup, ListenOnce::Yes, [](MediaControls& self, UIEvents::MouseEventData const& event) {
+        self.add_event_listener(settings_object, window, UIEvents::EventNames::mouseup, ListenOnce::Yes, [](MediaControls& self, UIEvents::MouseEventData const& event) {
             VERIFY(self.m_media_element);
             VERIFY(self.m_dom->volume_element);
 
@@ -446,7 +439,7 @@ void MediaControls::set_up_event_listeners()
 
     // The placeholder of a video playing in Picture-in-Picture brings it back to the page.
     if (m_dom->exit_picture_in_picture_button) {
-        add_event_listener(realm, *m_dom->exit_picture_in_picture_button, UIEvents::EventNames::click, [](MediaControls& self) {
+        add_event_listener(settings_object, *m_dom->exit_picture_in_picture_button, UIEvents::EventNames::click, [](MediaControls& self) {
             auto& document = self.m_host->document();
             if (self.m_host->is_picture_in_picture_element())
                 document.page().picture_in_picture_controller().enqueue_exit(document, nullptr);
@@ -456,13 +449,13 @@ void MediaControls::set_up_event_listeners()
 
     // Fullscreen button
     if (m_dom->fullscreen_button) {
-        add_event_listener(realm, *m_dom->fullscreen_button, UIEvents::EventNames::click, [](MediaControls& self) {
+        add_event_listener(settings_object, *m_dom->fullscreen_button, UIEvents::EventNames::click, [](MediaControls& self) {
             self.toggle_fullscreen();
             return true;
         });
 
         VERIFY(m_dom->video_overlay);
-        add_event_listener(realm, *m_dom->video_overlay, UIEvents::EventNames::dblclick, [](MediaControls& self) {
+        add_event_listener(settings_object, *m_dom->video_overlay, UIEvents::EventNames::dblclick, [](MediaControls& self) {
             self.toggle_fullscreen();
             return true;
         });
@@ -470,25 +463,25 @@ void MediaControls::set_up_event_listeners()
 
     // Hover detection for video controls visibility
     if (is<HTMLVideoElement>(host)) {
-        add_event_listener(realm, host, UIEvents::EventNames::mouseenter, [](MediaControls& self) {
+        add_event_listener(settings_object, host, UIEvents::EventNames::mouseenter, [](MediaControls& self) {
             self.show_controls();
             return true;
         });
-        add_event_listener(realm, host, UIEvents::EventNames::mousemove, [](MediaControls& self) {
+        add_event_listener(settings_object, host, UIEvents::EventNames::mousemove, [](MediaControls& self) {
             self.show_controls();
             return true;
         });
-        add_event_listener(realm, host, UIEvents::EventNames::mouseleave, [](MediaControls& self) {
+        add_event_listener(settings_object, host, UIEvents::EventNames::mouseleave, [](MediaControls& self) {
             self.hide_controls();
             return true;
         });
 
-        add_event_listener(realm, *m_dom->control_bar, UIEvents::EventNames::mouseenter, [](MediaControls& self) {
+        add_event_listener(settings_object, *m_dom->control_bar, UIEvents::EventNames::mouseenter, [](MediaControls& self) {
             self.m_hovering_controls = true;
             self.show_controls();
             return true;
         });
-        add_event_listener(realm, *m_dom->control_bar, UIEvents::EventNames::mouseleave, [](MediaControls& self) {
+        add_event_listener(settings_object, *m_dom->control_bar, UIEvents::EventNames::mouseleave, [](MediaControls& self) {
             self.m_hovering_controls = false;
             self.show_controls();
             return true;
@@ -496,7 +489,7 @@ void MediaControls::set_up_event_listeners()
     }
 
     // Keyboard handling
-    add_event_listener<DOM::Event>(realm, host, UIEvents::EventNames::keydown, ListenOnce::No, [](MediaControls& self, DOM::Event& event) {
+    add_event_listener<DOM::Event>(settings_object, host, UIEvents::EventNames::keydown, ListenOnce::No, [](MediaControls& self, DOM::Event& event) {
         auto key_code = UIEvents::keyboard_event_key_code(event);
         if (!key_code.has_value())
             return false;
@@ -738,8 +731,7 @@ void MediaControls::request_timeline_update()
     if (!m_media_element->potentially_playing() || !timeline_is_shown())
         return;
 
-    auto& realm = HTML::relevant_realm(*m_host);
-    auto& window = relevant_window(realm.global_object());
+    auto& window = relevant_window(*m_host);
     m_animation_frame_window = window;
     m_request_animation_frame_id = window.request_animation_frame(GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr()), [](WeakPtr<MediaControls>& weak_self, double) {
         auto* self = weak_self.ptr();

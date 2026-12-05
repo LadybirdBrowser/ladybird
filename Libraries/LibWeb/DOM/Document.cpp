@@ -35,7 +35,6 @@
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibJS/Console.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/NativeFunction.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibURL/Origin.h>
 #include <LibURL/Parser.h>
@@ -7598,11 +7597,7 @@ void Document::start_observing_video_viewport_intersection(HTML::HTMLVideoElemen
     VERIFY(&video.document() == this);
     if (!m_video_viewport_intersection_observer) {
         // The sinks read the observations themselves, in the rendering update that made them.
-        auto& realm = relevant_settings_object().realm();
-        auto callback = JS::NativeFunction::create(realm, Utf16FlyString {}, GC::create_function(GC::Heap::the(), [](JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
-            return JS::js_undefined();
-        }));
-        auto wrapped_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(callback, realm);
+        auto wrapped_callback = WebIDL::create_native_callback(relevant_settings_object(), GC::create_function(GC::Heap::the(), [](DOM::Event*) { }));
         // Videos start decoding a little before they scroll into view, so that their frames are ready when they do.
         m_video_viewport_intersection_observer = IntersectionObserver::IntersectionObserver::create_internal(*this, wrapped_callback, "250px"_utf16, "0px"_utf16);
     }

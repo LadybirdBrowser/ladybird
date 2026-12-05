@@ -37,8 +37,6 @@ struct SetHTMLUnsafeOptions;
 
 WEB_API HTML::Window* window_from_callback(WebIDL::CallbackType&);
 WEB_API DOM::EventTarget* current_target_global(WebIDL::CallbackType&, DOM::Event const&);
-WEB_API DOM::Event* event_from_value(JS::Value);
-WEB_API DOM::Event* event_from_callback_argument(JS::VM&);
 WEB_API JS::Value event(JS::Realm&, GC::Ref<DOM::Event>);
 WEB_API GC::Ptr<JS::Object> current_target_wrapper(JS::Realm&, DOM::Event const&);
 

@@ -40,6 +40,24 @@ ErrorOr<ByteBuffer> get_buffer_source_copy(void* buffer_source)
     return bytes;
 }
 
+extern "C" {
+// Defined in Bindings/Rust/src/webidl/callback_type.rs.
+CallbackType* web_webidl_create_native_callback(HTML::EnvironmentSettingsObject&, NativeCallbackSteps&);
+
+// Called by Bindings/Rust/src/webidl/callback_type.rs.
+void web_webidl_run_native_callback_steps(NativeCallbackSteps&, DOM::Event*);
+}
+
+GC::Ref<CallbackType> create_native_callback(HTML::EnvironmentSettingsObject& settings_object, GC::Ref<NativeCallbackSteps> steps)
+{
+    return *web_webidl_create_native_callback(settings_object, *steps);
+}
+
+void web_webidl_run_native_callback_steps(NativeCallbackSteps& steps, DOM::Event* event)
+{
+    steps.function()(event);
+}
+
 // https://webidl.spec.whatwg.org/#ref-for-idl-ByteString%E2%91%A7
 JS::ThrowCompletionOr<String> to_byte_string(JS::VM& vm, JS::Value value)
 {

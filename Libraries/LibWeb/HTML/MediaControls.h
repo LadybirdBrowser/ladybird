@@ -48,13 +48,13 @@ private:
     };
 
     template<typename T, CallableAs<bool, MediaControls&, T&> Handler>
-    GC::Ref<DOM::IDLEventListener> add_event_listener(JS::Realm&, DOM::EventTarget&, Utf16FlyString const& event_name, ListenOnce, Handler);
+    GC::Ref<DOM::IDLEventListener> add_event_listener(EnvironmentSettingsObject&, DOM::EventTarget&, Utf16FlyString const& event_name, ListenOnce, Handler);
     template<CallableAs<bool, MediaControls&> Handler>
-    GC::Ref<DOM::IDLEventListener> add_event_listener(JS::Realm&, DOM::EventTarget&, Utf16FlyString const& event_name, Handler);
+    GC::Ref<DOM::IDLEventListener> add_event_listener(EnvironmentSettingsObject&, DOM::EventTarget&, Utf16FlyString const& event_name, Handler);
     template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
-    GC::Ref<DOM::IDLEventListener> add_event_listener(JS::Realm&, DOM::EventTarget&, Utf16FlyString const& event_name, Handler);
+    GC::Ref<DOM::IDLEventListener> add_event_listener(EnvironmentSettingsObject&, DOM::EventTarget&, Utf16FlyString const& event_name, Handler);
     template<CallableAs<bool, MediaControls&, UIEvents::MouseEventData const&> Handler>
-    GC::Ref<DOM::IDLEventListener> add_event_listener(JS::Realm&, DOM::EventTarget&, Utf16FlyString const& event_name, ListenOnce, Handler);
+    GC::Ref<DOM::IDLEventListener> add_event_listener(EnvironmentSettingsObject&, DOM::EventTarget&, Utf16FlyString const& event_name, ListenOnce, Handler);
 
     void remove_event_listeners();
     void remove_scrubbing_mousemove_listener();
