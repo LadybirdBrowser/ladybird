@@ -736,14 +736,14 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
                     if (auto result = transform_stream->enqueue(chunk); result.is_error())
                         return WebIDL::create_rejected_promise_from_exception(realm, result.release_error());
 
-                    return WebIDL::create_resolved_promise(realm, JS::js_undefined());
+                    return WebIDL::create_resolved_promise(realm);
                 });
 
                 // 3. Set up transformStream with transformAlgorithm set to identityTransformAlgorithm and flushAlgorithm set
                 //    to processResponseEndOfBody.
                 auto flush_algorithm = GC::create_function(GC::Heap::the(), GC::captures(realm, process_response_end_of_body), [](auto& realm, auto& process_response_end_of_body) -> GC::Ref<WebIDL::Promise> {
                     process_response_end_of_body->function()();
-                    return WebIDL::create_resolved_promise(realm, JS::js_undefined());
+                    return WebIDL::create_resolved_promise(realm);
                 });
                 transform_stream->set_up(realm, identity_transform_algorithm, flush_algorithm);
 

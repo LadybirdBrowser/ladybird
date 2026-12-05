@@ -134,14 +134,14 @@ GC::Ref<WebIDL::Promise> BodyStreamPullSource::cancel(JS::Value reason)
 
     // A pull promise created before the cancellation still settles, and so does a read of the resource header.
     if (auto promise = exchange(m_pending_pull_promise, nullptr))
-        WebIDL::resolve_promise(realm, *promise, JS::js_undefined());
+        WebIDL::resolve_promise(*promise);
     if (auto on_resource_header = exchange(m_on_resource_header, nullptr))
         on_resource_header->function()({}, Infrastructure::Body::SniffOutcome::Failed);
 
     // cancelAlgorithm: abort fetchParams's controller with reason, given reason.
     if (m_fetch_controller)
         m_fetch_controller->abort(realm, reason);
-    return WebIDL::create_resolved_promise(realm, JS::js_undefined());
+    return WebIDL::create_resolved_promise(realm);
 }
 
 void BodyStreamPullSource::watch_channel()
@@ -313,7 +313,7 @@ void BodyStreamPullSource::run_pull_task()
     // 3. Resolve promise with undefined.
     auto& realm = *m_realm;
     HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-    WebIDL::resolve_promise(realm, *promise, JS::js_undefined());
+    WebIDL::resolve_promise(*promise);
 }
 
 void BodyStreamPullSource::drain_into_stream()

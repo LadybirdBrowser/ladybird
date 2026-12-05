@@ -142,7 +142,7 @@ static void fetch(JS::Realm& realm, GC::Ref<WebIDL::Promise> promise_capability,
         // 3. If response is a network error, then reject p with a TypeError and abort these steps.
         if (response->is_network_error()) {
             auto message = response->network_error_message().value_or("Response is a network error"_string);
-            WebIDL::reject_promise(relevant_realm, promise_capability, JS::TypeError::create(relevant_realm, Utf16String::from_utf8(message)));
+            WebIDL::reject_promise(relevant_realm, promise_capability, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::from_utf8(message) });
             return;
         }
 
