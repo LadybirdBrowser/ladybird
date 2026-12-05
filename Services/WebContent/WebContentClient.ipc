@@ -157,7 +157,6 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_get_accessibility_tree(Web::PageId page_id, u64 sequence, WebView::EncodedAccessibilityTree tree) =|
     did_change_accessibility_tree(Web::PageId page_id, u64 base_sequence, u64 sequence, WebView::EncodedAccessibilityTreeDelta delta) =|
     did_accessibility_focus_change(Web::PageId page_id, i64 focused_node_id) =|
-    did_get_hovered_node_id(Web::PageId page_id, Web::UniqueNodeID node_id) =|
     did_get_node_id_at_position(Web::PageId page_id, u64 request_id, Web::UniqueNodeID node_id) =|
     did_finish_editing_dom_node(Web::PageId page_id, Optional<Web::UniqueNodeID> node_id) =|
     did_mutate_dom(Web::PageId page_id, WebView::Mutation mutation) =|

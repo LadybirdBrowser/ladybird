@@ -199,8 +199,6 @@ endpoint WebContentServer routed by Web::PageId page_id
     inspect_accessibility_tree(Web::PageId page_id) =|
     request_accessibility_tree(Web::PageId page_id) =|
     perform_accessibility_action(Web::PageId page_id, i64 node_id, String action, Optional<double> value) =|
-    perform_accessibility_text_action(Web::PageId page_id, i64 node_id, String action, i32 offset_start, i32 offset_end, String text) =|
-    get_hovered_node_id(Web::PageId page_id) =|
     get_node_id_at_position(Web::PageId page_id, u64 request_id, Web::DevicePixelPoint position) =|
 
     js_console_input(Web::PageId page_id, String js_source) =|
@@ -237,7 +235,6 @@ endpoint WebContentServer routed by Web::PageId page_id
     add_dom_node_attributes(Web::PageId page_id, Web::UniqueNodeID node_id, Vector<WebView::Attribute> attributes) =|
     replace_dom_node_attribute(Web::PageId page_id, Web::UniqueNodeID node_id, Utf16FlyString name, Vector<WebView::Attribute> replacement_attributes) =|
     create_child_element(Web::PageId page_id, Web::UniqueNodeID node_id) =|
-    create_child_text_node(Web::PageId page_id, Web::UniqueNodeID node_id) =|
     insert_dom_node_before(Web::PageId page_id, Web::UniqueNodeID node_id, Web::UniqueNodeID parent_node_id, Optional<Web::UniqueNodeID> sibling_node_id) =|
     clone_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id) =|
     remove_dom_node(Web::PageId page_id, Web::UniqueNodeID node_id) =|
