@@ -477,8 +477,8 @@ CSSPixelSize HTMLImageElement::density_corrected_natural_width_and_height() cons
     // 2. Let dimensions be img's current request's preferred density-corrected dimensions.
     auto const& dimensions = m_current_request->preferred_density_corrected_dimensions();
 
-    // 3. If dimensions is not null, then set dimensions's width to dimensions's width divided by density, set
-    //    dimensions's height to dimensions's height divided by density, and return dimensions.
+    // 3. If dimensions is not null, then return a struct with its width set to dimensions's width divided by density
+    //    and its height set to dimensions's height divided by density.
     if (dimensions.has_value())
         return { CSSPixels::nearest_value_for(dimensions->width() / density), CSSPixels::nearest_value_for(dimensions->height() / density) };
 
@@ -964,8 +964,11 @@ void HTMLImageElement::rust_queue_image_continuation(DOM::Node* node, DOM::RustF
         return;
     case FetchTheImageForEnvironment: {
         auto request = image.create_image_fetch_request(continuation, *state);
-        image_request->add_callbacks(image.continuation(EnvironmentFetchFinished, *state), GC::create_function(GC::Heap::the(), GC::captures(image), [](auto& self) {
-            self.m_pending_request = nullptr;
+        image_request->add_callbacks(image.continuation(EnvironmentFetchFinished, *state), GC::create_function(GC::Heap::the(), GC::captures(image, GC::Ptr<ImageRequest> { image_request }), [](auto& self, auto& image_request) {
+            self.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(self, image_request), [](auto& self, auto& image_request) {
+                if (self.m_pending_request == image_request)
+                    self.m_pending_request = nullptr;
+            }));
         }));
         image_request->fetch_image(request);
         return;
@@ -1005,6 +1008,9 @@ size_t HTMLImageElement::rust_image_request_step(DOM::Node* node, DOM::RustFFI::
         return 0;
     case CurrentPixelDensityIs:
         return static_cast<float>(number) == image.m_current_request->current_pixel_density();
+    case SetRequestCurrentPixelDensity:
+        request->set_current_pixel_density(static_cast<float>(number));
+        return 0;
     case RequestWasAborted:
         return request->was_aborted();
     case RequestIsAvailableOrFetching:
