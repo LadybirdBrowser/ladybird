@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const name = node => node.getAttribute("data-name");
+        function select(expression, context) {
+            const result = document.evaluate(expression, context, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+            const names = [];
+            for (let i = 0; i < result.snapshotLength; ++i)
+                names.push(name(result.snapshotItem(i)));
+            return names.join(", ");
+        }
+        function element(tagName, id, dataName) {
+            const element = document.createElement(tagName);
+            element.id = id;
+            element.setAttribute("data-name", dataName);
+            return element;
+        }
+
+        const container = document.body.appendChild(document.createElement("div"));
+        container.append(element("div", "dup", "second"), element("div", "dup", "third"));
+        container.prepend(element("div", "dup", "first"));
+        println(`id("dup"): ${select('id("dup")', document)}`);
+        println(`id("dup dup"): ${select('id("dup dup")', document)}`);
+
+        const words = container.appendChild(element("p", "words", "words"));
+        words.textContent = "dup words";
+        println(`id(id("words")): ${select('id(id("words"))', document)}`);
+
+        const shadowRoot = container.appendChild(element("div", "host", "host")).attachShadow({ mode: "open" });
+        shadowRoot.append(element("span", "dup", "first in shadow tree"), element("span", "dup", "second in shadow tree"));
+        println(`id("dup") in a shadow tree: ${select('id("dup")', shadowRoot.firstChild)}`);
+
+        const detachedShadowRoot = element("div", "detached-host", "detached host").attachShadow({ mode: "open" });
+        detachedShadowRoot.append(element("b", "dup", "first in detached shadow tree"), element("b", "dup", "second in detached shadow tree"));
+        println(`id("dup") in a detached shadow tree: ${select('id("dup")', detachedShadowRoot.firstChild)}`);
+
+        container.remove();
+    });
+</script>
