@@ -520,10 +520,12 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
 
         void visit_edges(GC::Cell::Visitor& visitor) { visitor.visit(element); }
     };
-    GC::RootVector<PreviousReadWriteState> previous_read_write_states;
+    // OPTIMIZATION: Only a change of contenteditable needs the states, so no other change pays for the rooted vector.
+    Optional<GC::RootVector<PreviousReadWriteState>> previous_read_write_states;
     if (name == HTML::AttributeNames::contenteditable && old_value != value) {
+        previous_read_write_states.emplace();
         for_each_in_inclusive_subtree_of_type<DOM::Element>([&](DOM::Element& element) {
-            previous_read_write_states.append({ element, SelectorMatching::element_matches_state(element, CSS::PseudoClass::ReadWrite) });
+            previous_read_write_states->append({ element, SelectorMatching::element_matches_state(element, CSS::PseudoClass::ReadWrite) });
             return TraversalDecision::Continue;
         });
     }
@@ -535,8 +537,10 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
         m_content_editable_state = static_cast<ContentEditableState>(DOM::RustFFI::rust_html_content_editable_state(value.has_value() ? value->raw_identity() : 0));
         set_element_core_flag(DOM::RustFFI::ELEMENT_HAS_CONTENT_EDITABLE_STATE, m_content_editable_state != ContentEditableState::Inherit);
         recompute_editable_subtree_flags_and_repaint();
-        for (auto const& state : previous_read_write_states)
-            CSS::Invalidation::invalidate_style_after_read_write_state_change(*state.element, state.value);
+        if (previous_read_write_states.has_value()) {
+            for (auto const& state : *previous_read_write_states)
+                CSS::Invalidation::invalidate_style_after_read_write_state_change(*state.element, state.value);
+        }
     } else if (name == HTML::AttributeNames::inert) {
         // https://html.spec.whatwg.org/multipage/interaction.html#the-inert-attribute
         // The inert attribute is a boolean attribute that indicates, by its presence, that the element and all its flat tree descendants which don't otherwise escape inertness
