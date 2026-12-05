@@ -1,0 +1,7 @@
+Under force dark, Ladybird now classifies an SVG image as a whole with
+the raster image classifier, at any size, and inverts it as one picture
+when it comes out as line art. Run headless on simplex.chat’s App
+Store badge with WebContentsForceDark, Chrome 158 leaves the badge as
+authored, as Ladybird now does; Chrome also leaves a black wordmark on
+transparency as authored, so it stays unreadable on the dark page, where
+Ladybird inverts it, keeping the fix for #14535.
