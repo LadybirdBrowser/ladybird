@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const ws = new WebSocket(`${httpTestServer().baseURL}/websocket-protocol`, ["actioncable-v1-json", "actioncable-unsupported"]);
+        println(`protocol while connecting: "${ws.protocol}"`);
+        await new Promise(resolve => {
+            ws.onopen = resolve;
+            ws.onerror = resolve;
+        });
+        println(`protocol once open: "${ws.protocol}"`);
+        ws.close();
+    });
+</script>

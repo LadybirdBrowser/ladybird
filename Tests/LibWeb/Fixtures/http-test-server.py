@@ -42,7 +42,8 @@ Endpoints:
       "ignore_range": true. Then it sends the entire body, as a server that doesn't support ranges does.
     - GET <any path> with an "Upgrade: websocket" header: Performs a WebSocket handshake and then echoes
       every text/binary frame back to the client verbatim. With a "send-binary=<size>" query parameter, the
-      server first sends a binary frame of that many bytes: a 1, zeros, and then a 2.
+      server first sends a binary frame of that many bytes: a 1, zeros, and then a 2. It selects the first subprotocol
+      that the handshake's Sec-WebSocket-Protocol header offers, if any.
     - GET /reflect-websocket-cookie with an "Upgrade: websocket" header: As above, but first sends the
       handshake's Cookie header (or an empty string) as a text frame.
     - GET /reflect-websocket-accept-language does the same for the handshake's Accept-Language header.
@@ -116,13 +117,15 @@ stalled_tls_connection_count = 0
 WEBSOCKET_ACCEPT_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
-def websocket_handshake_response(key):
+def websocket_handshake_response(key, subprotocol=None):
     accept = base64.b64encode(hashlib.sha1((key + WEBSOCKET_ACCEPT_GUID).encode("utf-8")).digest()).decode("ascii")
+    subprotocol_header = f"Sec-WebSocket-Protocol: {subprotocol}\r\n" if subprotocol else ""
     return (
         "HTTP/1.1 101 Switching Protocols\r\n"
         "Upgrade: websocket\r\n"
         "Connection: Upgrade\r\n"
         f"Sec-WebSocket-Accept: {accept}\r\n"
+        f"{subprotocol_header}"
         "\r\n"
     ).encode("ascii")
 
@@ -831,7 +834,12 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         # We now own the raw socket; stop the HTTP handler from parsing another request on it.
         self.close_connection = True
-        self.connection.sendall(websocket_handshake_response(key))
+        offered_subprotocols = [
+            p.strip() for p in self.headers.get("Sec-WebSocket-Protocol", "").split(",") if p.strip()
+        ]
+        self.connection.sendall(
+            websocket_handshake_response(key, offered_subprotocols[0] if offered_subprotocols else None)
+        )
 
         if self.path == "/reflect-websocket-cookie":
             self._send_websocket_frame(self.headers.get("Cookie", "").encode("utf-8"))
