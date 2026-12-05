@@ -163,6 +163,25 @@ void invalidate_style_after_subtree_place_changed(DOM::Node& subtree, GC::Ptr<DO
     }
 }
 
+// The same for a subtree that has just joined a connected parent from a tree of its own, before any of its nodes is
+// connected.
+void invalidate_style_after_subtree_connecting(DOM::Node& subtree)
+{
+    for (auto const& [pseudo_class, source] : propagating_states(subtree.document())) {
+        if (!source)
+            continue;
+        // OPTIMIZATION: A connected source is none of the subtree's nodes, which are not connected yet. Nor can a slot
+        //               of the subtree take it, unless the subtree is in a shadow tree whose host is outside of it, as
+        //               a slot only takes children of its shadow root's host. So no chain of the source passes through
+        //               the subtree, which spares the walk up from the source for each subtree.
+        if (source->is_connected() && !subtree.is_connected() && !subtree.root().is_shadow_root())
+            continue;
+        if (!subtree_holds_propagating_state_source(subtree, pseudo_class, *source))
+            continue;
+        republish_propagating_state(pseudo_class, source);
+    }
+}
+
 // A slot's assigned nodes and its fallback content stand in the flat tree below it by turns, so what it is assigned moves
 // the chain of a source among either of them.
 void invalidate_style_after_slot_assignment_changed(DOM::Element& slot)
