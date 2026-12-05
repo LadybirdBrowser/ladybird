@@ -1,0 +1,39 @@
+eval(): returned 1
+indirect eval(): returned 2
+new Function(): returned 3
+Function(): returned 4
+AsyncFunction constructor: returned function
+GeneratorFunction constructor: returned function
+eval() of a non-string: returned 5
+setTimeout() of a string: returned number
+setInterval() of a string: returned number
+WebAssembly.validate(): returned true
+new WebAssembly.Module(): returned [object WebAssembly.Module]
+WebAssembly.compile(): resolved
+WebAssembly.instantiate(): resolved
+string timers ran: 2
+violation: script-src eval report sample="1"
+violation: script-src eval report sample="2"
+violation: script-src eval report sample="function anonymous(a,b
+) {
+return a + b
+"
+violation: script-src eval report sample="function anonymous(
+) {
+return 4
+}"
+violation: script-src eval report sample="async function anonymous(
+) {
+await 1
+}"
+violation: script-src eval report sample="function* anonymous(
+) {
+yield 1
+}"
+violation: script-src eval report sample="window.timerRuns++"
+violation: script-src eval report sample="window.timerRuns++; clearInterval(window"
+violation: script-src wasm-eval report sample=""
+violation: script-src wasm-eval report sample=""
+violation: script-src wasm-eval report sample=""
+violation: script-src wasm-eval report sample=""
+violation: script-src eval report sample="'sentinel'"
