@@ -40,6 +40,20 @@ impl<'a, T: Copy + PartialEq> GenericLexer<'a, T> {
         true
     }
 
+    pub fn consume_specific_slice(&mut self, items: &[T]) -> bool {
+        if !self.input[self.index..].starts_with(items) {
+            return false;
+        }
+        self.index += items.len();
+        true
+    }
+
+    pub fn consume_all(&mut self) -> &'a [T] {
+        let rest = &self.input[self.index..];
+        self.index = self.input.len();
+        rest
+    }
+
     pub fn consume_while(&mut self, mut predicate: impl FnMut(T) -> bool) -> &'a [T] {
         let start = self.index;
         while self.peek().is_some_and(&mut predicate) {
