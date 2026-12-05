@@ -1,0 +1,466 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>img current pixel density and density-corrected dimensions lifecycle</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height">
+<link rel="help" href="https://html.spec.whatwg.org/multipage/images.html#reacting-to-environment-changes">
+<script src="../../../../../resources/testharness.js"></script>
+<script src="../../../../../resources/testharnessreport.js"></script>
+<script src="../../../../../common/utils.js"></script>
+<body>
+<script>
+function waitForEvent(target, name) {
+  return new Promise((resolve, reject) => {
+    target.addEventListener(name, () => resolve(), { once: true });
+    if (name === "load") {
+      target.addEventListener("error", () => reject(new Error("Unexpected error event")), { once: true });
+    }
+  });
+}
+
+function nextAnimationFrames(win, count = 2) {
+  return new Promise(resolve => {
+    function step(remaining) {
+      if (remaining <= 0) {
+        resolve();
+        return;
+      }
+      win.requestAnimationFrame(() => step(remaining - 1));
+    }
+    step(count);
+  });
+}
+
+function eventWithin(t, target, name, description) {
+  return new Promise((resolve, reject) => {
+    target.addEventListener(name, resolve, { once: true });
+    t.step_timeout(() => reject(new Error(`${description}: no ${name} event`)), 5000);
+  });
+}
+
+async function createFrame(t, width) {
+  const iframe = document.createElement("iframe");
+  iframe.style.width = `${width}px`;
+  iframe.style.height = "200px";
+  t.add_cleanup(() => iframe.remove());
+  const iframeLoaded = waitForEvent(iframe, "load");
+  iframe.srcdoc = "<!doctype html><body></body>";
+  document.body.appendChild(iframe);
+  await iframeLoaded;
+  return iframe;
+}
+
+const stashBase = "../resources/image-and-stash.py";
+
+async function fetchCount(id) {
+  return (await fetch(`${stashBase}?read=${id}`, { cache: "no-store" })).text();
+}
+
+promise_test(async t => {
+  const img1 = document.createElement("img");
+  t.add_cleanup(() => img1.remove());
+  document.body.appendChild(img1);
+  const load1 = waitForEvent(img1, "load");
+  img1.src = `../../../../../density-size-correction/resources/exif-resolution-valid-lores.jpg?1x-${token()}`;
+  await load1;
+
+  const w1 = img1.naturalWidth;
+  const h1 = img1.naturalHeight;
+  assert_greater_than(w1, 0, "1x EXIF naturalWidth");
+  assert_greater_than(h1, 0, "1x EXIF naturalHeight");
+
+  const img2 = document.createElement("img");
+  t.add_cleanup(() => img2.remove());
+  document.body.appendChild(img2);
+  const load2 = waitForEvent(img2, "load");
+  img2.srcset = `../../../../../density-size-correction/resources/exif-resolution-valid-lores.jpg?2x-${token()} 2x`;
+  await load2;
+
+  for (let i = 1; i <= 3; i++) {
+    assert_equals(img2.naturalWidth, w1 / 2, `naturalWidth read #${i}`);
+    assert_equals(img2.naturalHeight, h1 / 2, `naturalHeight read #${i}`);
+  }
+}, "Repeated naturalWidth and naturalHeight reads do not mutate EXIF density-corrected dimensions");
+
+promise_test(async t => {
+  const img = document.createElement("img");
+  t.add_cleanup(() => img.remove());
+  document.body.appendChild(img);
+
+  let loaded = waitForEvent(img, "load");
+  img.src = `../../../../../density-size-correction/resources/exif-resolution-valid-lores.jpg?exif-${token()}`;
+  await loaded;
+  assert_not_equals(img.naturalWidth, 256);
+
+  loaded = waitForEvent(img, "load");
+  img.src = `../../../../../images/green-256x256.png?fresh-${token()}`;
+  await loaded;
+  assert_equals(img.naturalWidth, 256);
+  assert_equals(img.naturalHeight, 256);
+}, "Switching from an EXIF density-corrected image to a non-EXIF image resets preferred density-corrected dimensions");
+
+promise_test(async t => {
+  const availUrl = `../../../../../images/green-256x256.png?avail-exif-${token()}`;
+  const preload = document.createElement("img");
+  t.add_cleanup(() => preload.remove());
+  document.body.appendChild(preload);
+  const preloaded = waitForEvent(preload, "load");
+  preload.src = availUrl;
+  await preloaded;
+
+  const img = document.createElement("img");
+  t.add_cleanup(() => img.remove());
+  document.body.appendChild(img);
+  let loaded = waitForEvent(img, "load");
+  img.src = `../../../../../density-size-correction/resources/exif-resolution-valid-lores.jpg?exif-avail-${token()}`;
+  await loaded;
+  assert_not_equals(img.naturalWidth, 256);
+
+  loaded = waitForEvent(img, "load");
+  img.src = availUrl;
+  assert_equals(img.naturalWidth, 256, "synchronous naturalWidth from list of available images");
+  assert_equals(img.naturalHeight, 256, "synchronous naturalHeight from list of available images");
+  await loaded;
+  assert_equals(img.naturalWidth, 256);
+  assert_equals(img.naturalHeight, 256);
+}, "Switching from an EXIF density-corrected image to an available non-EXIF image resets dimensions synchronously");
+
+promise_test(async t => {
+  const availUrl = `../../../../../images/green-256x256.png?avail-density-${token()}`;
+  const preload = document.createElement("img");
+  t.add_cleanup(() => preload.remove());
+  document.body.appendChild(preload);
+  const preloaded = waitForEvent(preload, "load");
+  preload.src = availUrl;
+  await preloaded;
+
+  const img = document.createElement("img");
+  t.add_cleanup(() => img.remove());
+  document.body.appendChild(img);
+  let loaded = waitForEvent(img, "load");
+  img.srcset = `../../../../../images/green-100x100.png?srcset2x-${token()} 2x`;
+  await loaded;
+  assert_equals(img.naturalWidth, 50);
+  assert_equals(img.naturalHeight, 50);
+
+  img.removeAttribute("srcset");
+  loaded = waitForEvent(img, "load");
+  img.src = availUrl;
+  assert_equals(img.naturalWidth, 256, "synchronous naturalWidth at 1x density");
+  assert_equals(img.naturalHeight, 256, "synchronous naturalHeight at 1x density");
+  await loaded;
+  assert_equals(img.naturalWidth, 256);
+  assert_equals(img.naturalHeight, 256);
+}, "Switching from 2x srcset image to available src image resets current pixel density to 1");
+
+promise_test(async t => {
+  const url = `../../../../../images/green-256x256.png?same-url-${token()}`;
+  const img = document.createElement("img");
+  t.add_cleanup(() => img.remove());
+  document.body.appendChild(img);
+
+  let loaded = waitForEvent(img, "load");
+  img.srcset = `${url} 2x`;
+  await loaded;
+  assert_equals(img.naturalWidth, 128);
+  assert_equals(img.naturalHeight, 128);
+
+  loaded = waitForEvent(img, "load");
+  img.srcset = `${url} 4x`;
+  await loaded;
+  assert_equals(img.naturalWidth, 64);
+  assert_equals(img.naturalHeight, 64);
+
+  loaded = waitForEvent(img, "load");
+  img.removeAttribute("srcset");
+  img.src = url;
+  await loaded;
+  assert_equals(img.naturalWidth, 256);
+  assert_equals(img.naturalHeight, 256);
+}, "Changing srcset descriptor density for the same URL updates natural dimensions");
+
+promise_test(async t => {
+  const img = document.createElement("img");
+  t.add_cleanup(() => img.remove());
+  document.body.appendChild(img);
+
+  const loaded = waitForEvent(img, "load");
+  img.srcset = `../../../../../images/green-256x256.png?clear-${token()} 2x`;
+  await loaded;
+  assert_equals(img.naturalWidth, 128);
+
+  img.removeAttribute("srcset");
+  await t.step_wait(() => img.currentSrc === "", "currentSrc cleared", 1000, 10);
+  assert_equals(img.naturalWidth, 0);
+  assert_equals(img.naturalHeight, 0);
+}, "Clearing srcset resets currentSrc and natural dimensions");
+
+promise_test(async t => {
+  const slowUrl = `../../../../../images/green-100x100.png?partial-x-${token()}&pipe=trickle(2048:d0.9)`;
+  const picture = document.createElement("picture");
+  const source = document.createElement("source");
+  const img = document.createElement("img");
+  t.add_cleanup(() => picture.remove());
+
+  let loadFired = false;
+  img.addEventListener("load", () => { loadFired = true; }, { once: true });
+  source.srcset = `${slowUrl} 2x`;
+  picture.append(source, img);
+  const loaded = waitForEvent(img, "load");
+  document.body.appendChild(picture);
+
+  await t.step_wait(() => img.naturalWidth > 0, "partially available header decoded", 600, 10);
+  assert_equals(img.naturalWidth, 50);
+  assert_false(loadFired, "image load should still be in flight");
+
+  source.srcset = `${slowUrl} 4x`;
+  await new Promise(resolve => t.step_timeout(resolve, 0));
+  assert_false(loadFired, "image load should still be in flight after re-selection");
+  assert_equals(img.naturalWidth, 25, "naturalWidth updated before the image finishes loading");
+  await loaded;
+  assert_equals(img.naturalWidth, 25);
+  assert_equals(img.naturalHeight, 25);
+}, "Updating selected pixel density via source x-descriptor while same-URL current request is partially available updates natural dimensions");
+
+promise_test(async t => {
+  const slowUrl = `../../../../../images/green-100x100.png?partial-w-${token()}&pipe=trickle(2048:d0.9)`;
+  const img = document.createElement("img");
+  t.add_cleanup(() => img.remove());
+
+  let loadFired = false;
+  img.addEventListener("load", () => { loadFired = true; }, { once: true });
+  // A width descriptor is normalized to a density of (w / source size),
+  // independent of devicePixelRatio: 200w at sizes=100px is 2x, and at
+  // sizes=50px is 4x.
+  img.sizes = "100px";
+  img.srcset = `${slowUrl} 200w`;
+  const loaded = waitForEvent(img, "load");
+  document.body.appendChild(img);
+
+  await t.step_wait(() => img.naturalWidth > 0, "partially available header decoded", 600, 10);
+  assert_approx_equals(img.naturalWidth, 50, 1);
+  assert_false(loadFired, "image load should still be in flight");
+
+  img.sizes = "50px";
+  await new Promise(resolve => t.step_timeout(resolve, 0));
+  assert_false(loadFired, "image load should still be in flight after re-selection");
+  assert_approx_equals(img.naturalWidth, 25, 1, "naturalWidth updated before the image finishes loading");
+  await loaded;
+  assert_approx_equals(img.naturalWidth, 25, 1);
+  assert_approx_equals(img.naturalHeight, 25, 1);
+}, "Updating selected pixel density via sizes while same-URL w-descriptor current request is partially available updates natural dimensions");
+
+promise_test(async t => {
+  const id = token();
+  const partialUrl = `../../../../../images/green-100x100.png?drop-current-${id}&pipe=trickle(2048:d1.5)`;
+  const otherUrl = `../../../../../images/green-256x256.png?drop-pending-${id}&pipe=trickle(d0.5)`;
+  const img = document.createElement("img");
+  t.add_cleanup(() => img.remove());
+  img.srcset = `${partialUrl} 1x`;
+  document.body.appendChild(img);
+
+  await t.step_wait(() => img.naturalWidth > 0, "partially available header decoded", 1000, 10);
+  assert_equals(img.naturalWidth, 100);
+
+  // Starts a pending request for otherUrl.
+  img.srcset = `${otherUrl} 1x`;
+  await new Promise(resolve => t.step_timeout(resolve, 0));
+
+  // Re-selects the partially available current request, which drops the pending request.
+  img.srcset = `${partialUrl} 2x`;
+  await new Promise(resolve => t.step_timeout(resolve, 700));
+  assert_equals(img.naturalWidth, 50, "re-selected current request at 2x");
+  assert_true(img.currentSrc.includes("drop-current"), "aborted pending request did not swap in");
+
+  // With no pending request left, this starts a new request for otherUrl.
+  img.srcset = `${otherUrl} 1x`;
+  await t.step_wait(() => img.currentSrc.includes("drop-pending") && img.complete,
+                    "otherUrl becomes the current request", 5000, 50);
+  assert_equals(img.naturalWidth, 256);
+}, "Re-selecting a partially available current request drops the pending request");
+
+promise_test(async t => {
+  const picture = document.createElement("picture");
+  const source = document.createElement("source");
+  const img = document.createElement("img");
+  t.add_cleanup(() => picture.remove());
+  picture.append(source, img);
+  document.body.appendChild(picture);
+
+  let loaded = waitForEvent(img, "load");
+  img.src = `../../../../../images/green-256x256.png?init-active-${token()}`;
+  await loaded;
+  assert_equals(img.naturalWidth, 256);
+
+  const slowUrl = `../../../../../images/green-100x100.png?pending-active-${token()}&pipe=trickle(d0.5)`;
+  let loadFired = false;
+  img.addEventListener("load", () => { loadFired = true; }, { once: true });
+  loaded = waitForEvent(img, "load");
+  source.srcset = `${slowUrl} 2x`;
+
+  await new Promise(resolve => t.step_timeout(resolve, 100));
+  assert_false(loadFired, "pending request should still be waiting for response");
+  assert_equals(img.naturalWidth, 256, "current request keeps its own pixel density while pending request loads");
+
+  await loaded;
+  assert_equals(img.naturalWidth, 50);
+  assert_equals(img.naturalHeight, 50);
+}, "Starting a 2x pending request does not change naturalWidth of the active current request while waiting for the response");
+
+promise_test(async t => {
+  const picture = document.createElement("picture");
+  const source = document.createElement("source");
+  const img = document.createElement("img");
+  t.add_cleanup(() => picture.remove());
+  picture.append(source, img);
+  document.body.appendChild(picture);
+
+  let loaded = waitForEvent(img, "load");
+  img.src = `../../../../../images/green-256x256.png?init-swap-${token()}`;
+  await loaded;
+  assert_equals(img.naturalWidth, 256);
+
+  const slowUrl = `../../../../../images/green-100x100.png?pending-swap-${token()}&pipe=trickle(d0.5)`;
+  let loadFired = false;
+  img.addEventListener("load", () => { loadFired = true; }, { once: true });
+  loaded = waitForEvent(img, "load");
+  source.srcset = `${slowUrl} 2x`;
+
+  await new Promise(resolve => t.step_timeout(resolve, 100));
+  assert_false(loadFired, "pending request should still be in flight");
+
+  source.srcset = `${slowUrl} 4x`;
+  await loaded;
+  assert_equals(img.naturalWidth, 25);
+  assert_equals(img.naturalHeight, 25);
+}, "Updating selected pixel density for an in-flight pending request with the same URL updates natural dimensions on swap");
+
+// The media query flips when the iframe is resized, so a user agent that reacts to environment
+// changes for picture sources re-runs selection, while the selected source and density stay the
+// same.
+async function pictureInResizableFrame(t, url) {
+  const iframe = await createFrame(t, 300);
+  const doc = iframe.contentDocument;
+  const picture = doc.createElement("picture");
+  const wide = doc.createElement("source");
+  wide.media = "(min-width: 400px)";
+  wide.srcset = `${url} 2x`;
+  const narrow = doc.createElement("source");
+  narrow.srcset = `${url} 2x`;
+  const img = doc.createElement("img");
+  picture.append(wide, narrow, img);
+  return { iframe, picture, img };
+}
+
+async function resizeAndSettle(t, iframe) {
+  iframe.style.width = "500px";
+  await nextAnimationFrames(iframe.contentWindow, 3);
+  await new Promise(resolve => t.step_timeout(resolve, 150));
+}
+
+promise_test(async t => {
+  const id = token();
+  const { iframe, picture, img } = await pictureInResizableFrame(t, `${stashBase}?increment=${id}`);
+  const loaded = waitForEvent(img, "load");
+  iframe.contentDocument.body.appendChild(picture);
+  await loaded;
+  assert_equals(await fetchCount(id), "1", "initial load fetched once");
+
+  let extraLoads = 0;
+  img.addEventListener("load", () => { extraLoads++; });
+  await resizeAndSettle(t, iframe);
+
+  assert_equals(extraLoads, 0, "viewport resize should not fire another load event");
+  assert_equals(await fetchCount(id), "1", "viewport resize should not re-fetch unchanged 2x candidate");
+}, "Environment change does not re-fetch an already loaded 2x srcset candidate");
+
+promise_test(async t => {
+  const id = token();
+  const { iframe, picture, img } = await pictureInResizableFrame(t, `${stashBase}?increment=${id}&broken`);
+  let errorCount = 0;
+  img.addEventListener("error", () => { errorCount++; });
+  const initialError = waitForEvent(img, "error");
+  iframe.contentDocument.body.appendChild(picture);
+  await initialError;
+  assert_equals(await fetchCount(id), "1", "initial load fetched once");
+
+  await resizeAndSettle(t, iframe);
+
+  assert_equals(errorCount, 1, "viewport resize should not fire another error event");
+  assert_equals(await fetchCount(id), "1", "viewport resize should not re-fetch broken 2x candidate");
+}, "Environment change does not re-fetch a broken 2x srcset candidate");
+
+promise_test(async t => {
+  const id = token();
+  const smallUrl = `../../../../../images/green-256x256.png?env-small-${id}`;
+  const bigUrl = `${stashBase}?increment=${id}&delay=1`;
+  const iframe = await createFrame(t, 600);
+
+  const doc = iframe.contentDocument;
+  const picture = doc.createElement("picture");
+  const source = doc.createElement("source");
+  source.media = "(min-width: 800px)";
+  source.srcset = bigUrl;
+  const img = doc.createElement("img");
+  img.src = smallUrl;
+  picture.append(source, img);
+  const loaded = waitForEvent(img, "load");
+  doc.body.appendChild(picture);
+  await loaded;
+  assert_equals(img.naturalWidth, 256, "small image selected initially");
+
+  // Starts an environment-change fetch for bigUrl.
+  iframe.style.width = "900px";
+  await nextAnimationFrames(iframe.contentWindow, 2);
+  await new Promise(resolve => t.step_timeout(resolve, 200));
+
+  // A relevant mutation that still selects bigUrl keeps that fetch as the pending request.
+  img.referrerPolicy = "no-referrer";
+
+  await t.step_wait(() => img.currentSrc.includes(`increment=${id}`) && img.complete,
+                    "bigUrl becomes the current request", 5000, 50);
+  assert_equals(img.naturalWidth, 330);
+  assert_equals(await fetchCount(id), "1", "relevant mutation should not re-fetch bigUrl");
+}, "A relevant mutation that keeps the selected source during an environment-change fetch doesn't discard that fetch");
+
+promise_test(async t => {
+  const id = token();
+  const iframe = await createFrame(t, 600);
+
+  // At 600px the img's own src applies, at 900px the big source, and at 1200px the huge source.
+  const doc = iframe.contentDocument;
+  const picture = doc.createElement("picture");
+  const huge = doc.createElement("source");
+  huge.media = "(min-width: 1100px)";
+  huge.srcset = `../../../../../images/green-256x256.png?abandoned-huge-${id}`;
+  const big = doc.createElement("source");
+  big.media = "(min-width: 800px)";
+  big.srcset = `${stashBase}?increment=${id}&delay=1`;
+  const img = doc.createElement("img");
+  img.src = `../../../../../images/broken.png?abandoned-${id}`;
+  picture.append(huge, big, img);
+  const broken = eventWithin(t, img, "error", "initial image");
+  doc.body.appendChild(picture);
+  await broken;
+
+  // Starts an environment-change fetch for the big source while the current request is broken.
+  iframe.style.width = "900px";
+  await nextAnimationFrames(iframe.contentWindow, 2);
+  await new Promise(resolve => t.step_timeout(resolve, 200));
+  assert_implements_optional(await fetchCount(id) === "1",
+                             "user agent reacts to environment changes");
+
+  // Aborts that fetch and replaces the broken current request.
+  const loaded = eventWithin(t, img, "load", "replacement image");
+  big.srcset = `../../../../../images/green-100x100.png?abandoned-replacement-${id}`;
+  await loaded;
+  assert_equals(img.naturalWidth, 100, "replacement image");
+  assert_true(img.complete, "complete after the replacement image loads");
+
+  const reacted = eventWithin(t, img, "load", "image after a later environment change");
+  iframe.style.width = "1200px";
+  await reacted;
+  assert_equals(img.naturalWidth, 256, "huge source after a later environment change");
+}, "An environment-change fetch aborted by a mutation of an img whose current request is broken doesn't stay pending");
+</script>
+</body>
