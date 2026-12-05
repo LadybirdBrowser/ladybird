@@ -21,7 +21,7 @@ use libweb_rust::dom::bindings as dom_bindings;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
-use crate::bindings::interface::{report_an_exception, report_an_exception_to_global_object};
+use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise};
 use crate::bindings::{CallContext, Exception};
 use crate::html::environments::{
@@ -682,26 +682,4 @@ pub unsafe extern "C" fn web_webidl_invoke_callback_and_report(
     let _ = callback
         .0
         .invoke_with_exception_behavior(vm, this_value, arguments, ExceptionBehavior::Report);
-}
-
-/// Invokes the callback function with the arguments, and reports what it throws to the console of the realm, for C++
-/// callers that invoke a callback with "report" that way.
-///
-/// # Safety
-///
-/// `callback` must be a callback function, and `arguments` must point to `count` live values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_webidl_invoke_callback_and_report_exception_in_realm(
-    callback: &LentCppCell<cpp_class::CallbackType>,
-    arguments: *const Value,
-    count: usize,
-    realm: Gc<Realm>,
-) {
-    let vm = Vm::of_this_thread();
-    let callback = CallbackFunction::from_lent(callback);
-    // SAFETY: Guaranteed by the caller.
-    let arguments = unsafe { ak::slice_from_raw_parts(arguments, count) };
-    if let Err(error) = callback.invoke(vm, None, arguments) {
-        report_an_exception(realm, error.value());
-    }
 }
