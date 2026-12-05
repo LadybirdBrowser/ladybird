@@ -28,8 +28,15 @@ class MEDIACODECS_API WindowsMediaFoundationVideoDecoder final : public VideoDec
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static Optional<DecoderCapabilities> capabilities(ParsedCodec const&);
-    static DecoderErrorOr<NonnullOwnPtr<WindowsMediaFoundationVideoDecoder>> try_create(CodecID, ReadonlyBytes codec_initialization_data);
+    enum class Mode : u8 {
+        // Decodes on the process's Direct3D 12 device, into textures.
+        Direct3D12,
+        // Decodes in software, into buffers.
+        Software,
+    };
+
+    static Optional<DecoderCapabilities> capabilities(ParsedCodec const&, Mode);
+    static DecoderErrorOr<NonnullOwnPtr<WindowsMediaFoundationVideoDecoder>> try_create(CodecID, ReadonlyBytes codec_initialization_data, Mode);
 
     virtual ~WindowsMediaFoundationVideoDecoder() override;
 
