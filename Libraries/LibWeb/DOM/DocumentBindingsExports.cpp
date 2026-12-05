@@ -121,22 +121,22 @@ extern "C" {
 
 // Called by Bindings/Rust/src/dom/document.rs.
 FlatPtr web_dom_document_string(Document*, DocumentString);
-JSCompletion web_dom_document_cookie(Document*, FlatPtr* result);
-JSCompletion web_dom_document_set_string(Document*, DocumentSetString, FlatPtr value);
+bool web_dom_document_cookie(RustFFI::HookException*, Document*, FlatPtr* result);
+bool web_dom_document_set_string(RustFFI::HookException*, Document*, DocumentSetString, FlatPtr value);
 bool web_dom_document_boolean(Document*, DocumentBoolean);
 u8 web_dom_document_ready_state(Document*);
 Element* web_dom_document_element(Document*, DocumentElement);
 void* web_dom_document_object(Document*, DocumentObject);
 JSValue web_dom_document_default_view(Document*, JS::Realm*);
-JSCompletion web_dom_document_create_element(Document*, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, HTML::CustomElementRegistry* registry, Element** result);
-JSCompletion web_dom_document_import_node(Document*, Node*, bool self_only, HTML::CustomElementRegistry* registry, Node** result);
-JSCompletion web_dom_document_create_event(Document*, FlatPtr interface, Event** result);
-JSCompletion web_dom_document_open(Document*);
+bool web_dom_document_create_element(RustFFI::HookException*, Document*, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, HTML::CustomElementRegistry* registry, Element** result);
+bool web_dom_document_import_node(RustFFI::HookException*, Document*, Node*, bool self_only, HTML::CustomElementRegistry* registry, Node** result);
+bool web_dom_document_create_event(RustFFI::HookException*, Document*, FlatPtr interface, Event** result);
+bool web_dom_document_open(RustFFI::HookException*, Document*);
 JSCompletion web_dom_document_open_window(Document*, JS::Realm*, FlatPtr url, FlatPtr name, FlatPtr features);
-JSCompletion web_dom_document_close(Document*);
-JSCompletion web_dom_document_write(Document*, bool is_writeln, TrustedTypes::TrustedHTML* const* trusted_html, FlatPtr const* strings, size_t count);
-JSCompletion web_dom_document_exec_command(Document*, FlatPtr command, bool show_ui, TrustedTypes::TrustedHTML* trusted_html, FlatPtr value, bool* result);
-JSCompletion web_dom_document_query_command(Document*, QueryCommand, FlatPtr command, bool* boolean_result, FlatPtr* string_result);
+bool web_dom_document_close(RustFFI::HookException*, Document*);
+bool web_dom_document_write(RustFFI::HookException*, Document*, bool is_writeln, TrustedTypes::TrustedHTML* const* trusted_html, FlatPtr const* strings, size_t count);
+bool web_dom_document_exec_command(RustFFI::HookException*, Document*, FlatPtr command, bool show_ui, TrustedTypes::TrustedHTML* trusted_html, FlatPtr value, bool* result);
+bool web_dom_document_query_command(RustFFI::HookException*, Document*, QueryCommand, FlatPtr command, bool* boolean_result, FlatPtr* string_result);
 void web_dom_document_run(Document*, DocumentSteps);
 void web_dom_document_exit_fullscreen(Document*, WebIDL::Promise*);
 WebIDL::Promise* web_dom_document_exit_picture_in_picture(Document*);
@@ -165,17 +165,17 @@ FlatPtr web_dom_document_string(Document* document, DocumentString which)
     VERIFY_NOT_REACHED();
 }
 
-JSCompletion web_dom_document_cookie(Document* document, FlatPtr* result)
+bool web_dom_document_cookie(RustFFI::HookException* exception, Document* document, FlatPtr* result)
 {
     *result = 0;
     auto cookie = document->cookie();
-    if (cookie.is_exception())
-        return completion_of(document->vm(), cookie.release_error());
+    if (!completed_normally(*exception, cookie))
+        return false;
     *result = cookie.release_value().to_raw_leaked();
-    return completion_of(document->vm(), JS::js_undefined());
+    return true;
 }
 
-JSCompletion web_dom_document_set_string(Document* document, DocumentSetString which, FlatPtr raw_value)
+bool web_dom_document_set_string(RustFFI::HookException* exception, Document* document, DocumentSetString which, FlatPtr raw_value)
 {
     auto value = Utf16String::from_raw(raw_value);
     auto result = [&]() -> WebIDL::ExceptionOr<void> {
@@ -189,9 +189,7 @@ JSCompletion web_dom_document_set_string(Document* document, DocumentSetString w
         }
         VERIFY_NOT_REACHED();
     }();
-    if (result.is_exception())
-        return completion_of(document->vm(), result.release_error());
-    return completion_of(document->vm(), JS::js_undefined());
+    return completed_normally(*exception, result);
 }
 
 bool web_dom_document_boolean(Document* document, DocumentBoolean which)
@@ -253,7 +251,7 @@ JSValue web_dom_document_default_view(Document* document, JS::Realm* realm)
     return JS::HostABI::value_to_abi(window_proxy_value(*realm, document->default_view()));
 }
 
-JSCompletion web_dom_document_create_element(Document* document, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, HTML::CustomElementRegistry* registry, Element** result)
+bool web_dom_document_create_element(RustFFI::HookException* exception, Document* document, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, HTML::CustomElementRegistry* registry, Element** result)
 {
     *result = nullptr;
     Document::ElementCreationOptions options;
@@ -274,13 +272,13 @@ JSCompletion web_dom_document_create_element(Document* document, bool is_namespa
             element_namespace = Utf16String::from_raw(namespace_);
         return document->create_element_ns(element_namespace, Utf16String::from_raw(name), options);
     }();
-    if (element.is_exception())
-        return completion_of(document->vm(), element.release_error());
+    if (!completed_normally(*exception, element))
+        return false;
     *result = element.release_value().ptr();
-    return completion_of(document->vm(), JS::js_undefined());
+    return true;
 }
 
-JSCompletion web_dom_document_import_node(Document* document, Node* node, bool self_only, HTML::CustomElementRegistry* registry, Node** result)
+bool web_dom_document_import_node(RustFFI::HookException* exception, Document* document, Node* node, bool self_only, HTML::CustomElementRegistry* registry, Node** result)
 {
     *result = nullptr;
     Document::ImportNodeOptions options;
@@ -288,28 +286,26 @@ JSCompletion web_dom_document_import_node(Document* document, Node* node, bool s
     if (registry)
         options.custom_element_registry = registry;
     auto imported_node = document->import_node(*node, options);
-    if (imported_node.is_exception())
-        return completion_of(document->vm(), imported_node.release_error());
+    if (!completed_normally(*exception, imported_node))
+        return false;
     *result = imported_node.release_value().ptr();
-    return completion_of(document->vm(), JS::js_undefined());
+    return true;
 }
 
-JSCompletion web_dom_document_create_event(Document* document, FlatPtr interface, Event** result)
+bool web_dom_document_create_event(RustFFI::HookException* exception, Document* document, FlatPtr interface, Event** result)
 {
     *result = nullptr;
     auto event = document->create_event(Utf16FlyString { Utf16String::from_raw(interface) });
-    if (event.is_exception())
-        return completion_of(document->vm(), event.release_error());
+    if (!completed_normally(*exception, event))
+        return false;
     *result = event.release_value().ptr();
-    return completion_of(document->vm(), JS::js_undefined());
+    return true;
 }
 
-JSCompletion web_dom_document_open(Document* document)
+bool web_dom_document_open(RustFFI::HookException* exception, Document* document)
 {
     auto result = document->open();
-    if (result.is_exception())
-        return completion_of(document->vm(), result.release_error());
-    return completion_of(document->vm(), JS::js_undefined());
+    return completed_normally(*exception, result);
 }
 
 JSCompletion web_dom_document_open_window(Document* document, JS::Realm* realm, FlatPtr url, FlatPtr name, FlatPtr features)
@@ -320,15 +316,13 @@ JSCompletion web_dom_document_open_window(Document* document, JS::Realm* realm, 
     return completion_of(document->vm(), window_proxy_value(*realm, result.release_value()));
 }
 
-JSCompletion web_dom_document_close(Document* document)
+bool web_dom_document_close(RustFFI::HookException* exception, Document* document)
 {
     auto result = document->close();
-    if (result.is_exception())
-        return completion_of(document->vm(), result.release_error());
-    return completion_of(document->vm(), JS::js_undefined());
+    return completed_normally(*exception, result);
 }
 
-JSCompletion web_dom_document_write(Document* document, bool is_writeln, TrustedTypes::TrustedHTML* const* trusted_html, FlatPtr const* strings, size_t count)
+bool web_dom_document_write(RustFFI::HookException* exception, Document* document, bool is_writeln, TrustedTypes::TrustedHTML* const* trusted_html, FlatPtr const* strings, size_t count)
 {
     // NB: The TrustedHTML objects are arguments of the running function, which keeps them alive.
     ReadonlySpan<TrustedTypes::TrustedHTML*> trusted_html_span { trusted_html, count };
@@ -337,32 +331,30 @@ JSCompletion web_dom_document_write(Document* document, bool is_writeln, Trusted
     for (size_t i = 0; i < count; ++i)
         text.unchecked_append(trusted_html[i] ? Utf16String {} : Utf16String::from_raw(strings[i]));
     auto result = is_writeln ? Bindings::writeln(*document, trusted_html_span, text) : Bindings::write(*document, trusted_html_span, text);
-    if (result.is_exception())
-        return completion_of(document->vm(), result.release_error());
-    return completion_of(document->vm(), JS::js_undefined());
+    return completed_normally(*exception, result);
 }
 
-JSCompletion web_dom_document_exec_command(Document* document, FlatPtr command, bool show_ui, TrustedTypes::TrustedHTML* trusted_html, FlatPtr value, bool* result)
+bool web_dom_document_exec_command(RustFFI::HookException* exception, Document* document, FlatPtr command, bool show_ui, TrustedTypes::TrustedHTML* trusted_html, FlatPtr value, bool* result)
 {
     *result = false;
     auto executed = document->exec_command(Utf16FlyString { Utf16String::from_raw(command) }, show_ui, trusted_html_or_string(trusted_html, value));
-    if (executed.is_exception())
-        return completion_of(document->vm(), executed.release_error());
+    if (!completed_normally(*exception, executed))
+        return false;
     *result = executed.release_value();
-    return completion_of(document->vm(), JS::js_undefined());
+    return true;
 }
 
-JSCompletion web_dom_document_query_command(Document* document, QueryCommand which, FlatPtr raw_command, bool* boolean_result, FlatPtr* string_result)
+bool web_dom_document_query_command(RustFFI::HookException* exception, Document* document, QueryCommand which, FlatPtr raw_command, bool* boolean_result, FlatPtr* string_result)
 {
     *boolean_result = false;
     *string_result = 0;
     auto command = Utf16FlyString { Utf16String::from_raw(raw_command) };
     if (which == QueryCommand::Value) {
         auto value = document->query_command_value(command);
-        if (value.is_exception())
-            return completion_of(document->vm(), value.release_error());
+        if (!completed_normally(*exception, value))
+            return false;
         *string_result = value.release_value().to_raw_leaked();
-        return completion_of(document->vm(), JS::js_undefined());
+        return true;
     }
     auto answer = [&] {
         switch (which) {
@@ -379,10 +371,10 @@ JSCompletion web_dom_document_query_command(Document* document, QueryCommand whi
         }
         VERIFY_NOT_REACHED();
     }();
-    if (answer.is_exception())
-        return completion_of(document->vm(), answer.release_error());
+    if (!completed_normally(*exception, answer))
+        return false;
     *boolean_result = answer.release_value();
-    return completion_of(document->vm(), JS::js_undefined());
+    return true;
 }
 
 void web_dom_document_run(Document* document, DocumentSteps steps)
