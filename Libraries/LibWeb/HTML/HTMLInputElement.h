@@ -357,18 +357,28 @@ private:
     bool date_time_fields_want_seconds() const;
     bool date_time_fields_use_12_hour_clock() const;
     bool date_time_fields_describe_bad_input() const;
+    ReadonlySpan<DateTimeField> date_time_fields() const;
     Optional<DateTimeField const&> date_time_field(DateTimeField::Kind) const;
     Optional<i32> date_time_field_value(DateTimeField::Kind) const;
     i32 date_time_field_minimum(DateTimeField::Kind) const;
     i32 date_time_field_maximum(DateTimeField::Kind) const;
 
-    GC::Ptr<DOM::Element> m_date_time_fields_container;
-    Vector<DateTimeField> m_date_time_fields;
-    Vector<Utf16String> m_day_period_names;
-    Optional<Utf16String> m_date_time_fields_value;
-    size_t m_active_date_time_field { 0 };
-    u8 m_date_time_field_typed_digits { 0 };
-    bool m_date_time_fields_show_seconds { false };
+    // OPTIMIZATION: The state that only inputs of some types need lives outside the element, which allocates it the
+    //               first time it needs it and keeps it until it dies, so that every input is a smaller cell.
+    struct TypeSpecificState {
+        AK_ALLOC_WITH_KMALLOC;
+
+        // The fields of a date or time input.
+        GC::Ptr<DOM::Element> date_time_fields_container;
+        Vector<DateTimeField> date_time_fields;
+        Vector<Utf16String> day_period_names;
+        Optional<Utf16String> date_time_fields_value;
+        size_t active_date_time_field { 0 };
+        u8 date_time_field_typed_digits { 0 };
+        bool date_time_fields_show_seconds { false };
+    };
+    TypeSpecificState& ensure_type_specific_state();
+    OwnPtr<TypeSpecificState> m_type_specific_state;
 
     GC::Ptr<DOM::Element> m_inner_text_element;
     GC::Ptr<DOM::Text> m_image_button_alt_text_node;
