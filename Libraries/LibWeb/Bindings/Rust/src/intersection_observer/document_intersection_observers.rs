@@ -465,12 +465,12 @@ pub extern "C" fn web_rust_document_intersection_observers_has_observation_targe
 /// make no call here.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_document_intersection_observers_run_update_steps(
-    vm: &Vm,
     document: &LentCppCell<cpp_class::Document>,
     observers: *mut c_void,
     time: f64,
     visual_animation_sample_time: *const c_void,
 ) -> bool {
+    let vm = document.vm();
     let document = CppDocument::from_lent(document);
     // SAFETY: The document lends its live intersection observers.
     unsafe { observers_from_abi(observers) }.run_the_update_intersection_observations_steps(
@@ -516,12 +516,12 @@ pub extern "C" fn web_rust_document_intersection_observers_visit(
 /// callback is the WebIDL::CallbackType.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_intersection_observer_create_internal(
-    vm: &Vm,
     document: &LentCppCell<cpp_class::Document>,
     callback: *mut c_void,
     root_margin: usize,
     scroll_margin: usize,
 ) -> *mut c_void {
+    let vm = document.vm();
     let document = CppDocument::from_lent(document);
     // SAFETY: C++ passes a live WebIDL::CallbackType, and the strings, which the export takes.
     let (callback, root_margin, scroll_margin) = unsafe {
@@ -542,10 +542,10 @@ pub extern "C" fn web_intersection_observer_create_internal(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_intersection_observer_observe(
-    vm: &Vm,
     observer: &InterfaceCell,
     target: &LentCppCell<cpp_class::Element>,
 ) {
+    let vm = observer.vm();
     IntersectionObserver::observe_element(
         &observer.object::<IntersectionObserver>(),
         vm,

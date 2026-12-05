@@ -405,13 +405,13 @@ impl PointerEvent {
 /// passes the RustUIEvent of its coalesced event as well, which becomes a PointerEvent with the same state.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_initialize_pointer_event(
-    vm: &Vm,
     event: &LentCppCell<cpp_class::Event>,
     coalesced_event: Option<&LentCppCell<cpp_class::Event>>,
     mouse_data: &MouseEventData,
     data: &PointerEventData,
     pointer_type: LentUtf16FlyString<'_>,
 ) {
+    let vm = event.vm();
     let pointer_type = pointer_type.to_utf16_fly_string();
     let coalesced_event = coalesced_event.map(|coalesced_event| {
         PointerEvent::create(

@@ -485,20 +485,20 @@ impl MouseEvent {
 /// Makes the RustUIEvent a MouseEvent with the state.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_initialize_mouse_event(
-    vm: &Vm,
     event: &LentCppCell<cpp_class::Event>,
     data: &MouseEventData,
 ) {
+    let vm = event.vm();
     MouseEvent::create(vm, CppEvent::from_lent(event), *data);
 }
 
 /// Makes the RustUIEvent a MouseEvent with the state of the mouse event that `original` owns.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_initialize_mouse_event_from_mouse_event(
-    vm: &Vm,
     event: &LentCppCell<cpp_class::Event>,
     original: &InterfaceCell,
 ) {
+    let vm = event.vm();
     let Some(original) = MouseEvent::of_owner(original) else {
         return;
     };

@@ -348,7 +348,8 @@ impl AbortSignal {
 
 /// Creates an AbortSignal.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_signal_create(vm: &Vm) -> *mut c_void {
+pub extern "C" fn web_rust_abort_signal_create() -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(AbortSignal::create(vm))
 }
 
@@ -389,7 +390,8 @@ pub extern "C" fn web_rust_abort_signal_remove_abort_algorithm(signal: &Interfac
 
 /// Signals abort with the reason in the realm.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_signal_signal_abort(vm: &Vm, signal: &InterfaceCell, reason: Value, realm: Gc<Realm>) {
+pub extern "C" fn web_rust_abort_signal_signal_abort(signal: &InterfaceCell, reason: Value, realm: Gc<Realm>) {
+    let vm = signal.vm();
     let signal = signal.object::<AbortSignal>();
     signal.signal_abort(vm, Some(reason), realm);
 }
@@ -397,9 +399,9 @@ pub extern "C" fn web_rust_abort_signal_signal_abort(vm: &Vm, signal: &Interface
 /// Creates a dependent AbortSignal from the signals.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_abort_signal_create_dependent_abort_signal(
-    vm: &Vm,
     signals: ak::Span<'_, &InterfaceCell>,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let list = MarkedVec::with_capacity(vm, signals.as_slice().len());
     for signal in signals.as_slice() {
         list.push(signal.object::<AbortSignal>());

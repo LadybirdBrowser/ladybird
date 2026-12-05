@@ -117,9 +117,9 @@ impl CompositionEvent {
 /// Makes the RustUIEvent a CompositionEvent with the data.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_initialize_composition_event(
-    vm: &Vm,
     event: &LentCppCell<cpp_class::Event>,
     data: LentUtf16String<'_>,
 ) {
+    let vm = event.vm();
     CompositionEvent::create(vm, CppEvent::from_lent(event), data.to_utf16_string());
 }

@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/RootVector.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Animations/RecordHandles.h>
@@ -325,7 +324,7 @@ extern "C" {
 
 // Declared in Bindings/Rust/src/animations/animation.rs.
 void* web_animation_object_realm(RustFFI::AnimationCell const*);
-void web_animation_perform_object_effect(JSVM*, RustFFI::FfiHostEffect const*);
+void web_animation_perform_object_effect(RustFFI::FfiHostEffect const*);
 
 // What Bindings/Rust/src/animations asks of the host.
 enum class StyleUpdateScope : u8 {
@@ -447,7 +446,7 @@ void web_animation_perform_host_effect(RustFFI::FfiHostEffect const* host_effect
     case Kind::ResolveFinishedPromise:
     case Kind::RejectFinishedPromise:
     case Kind::QueuePlaybackEvent:
-        web_animation_perform_object_effect(JS::HostABI::vm_to_abi(JS::VM::the()), host_effect);
+        web_animation_perform_object_effect(host_effect);
         return;
     case Kind::QueueFinishNotificationTask: {
         // NB: The task runs whether or not the animation has an object, as the finish notification steps note that the
