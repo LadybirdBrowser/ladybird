@@ -7,6 +7,7 @@
 #include <AK/NeverDestroyed.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
+#include <LibFetch/ServiceWorker/ResponseBodyReader.h>
 #include <LibGC/Heap.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibJS/HostClassBuilder.h>
@@ -16,6 +17,7 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/AbortController.h>
+#include <LibWeb/Fetch/Fetching/BodyStreamPullSource.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/Fetch/Request.h>
@@ -35,6 +37,7 @@
 #include <LibWeb/Streams/ReadableStreamDefaultReader.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWeb/WebIDL/Promise.h>
 #include <WebContent/Worker/PageHost.h>
 #include <WebContent/Worker/ServiceWorkerFetchConnection.h>
 #include <WebContent/Worker/ServiceWorkerHost.h>
@@ -112,6 +115,7 @@ void ServiceWorkerHost::run_closing_steps()
             fetch_event->response_body->stop();
     }
     m_fetch_events.clear();
+    m_navigation_preloads.clear();
     fetch_event_host() = nullptr;
     auto fetch_connections = move(m_fetch_connections);
     for (auto& connection : fetch_connections)
@@ -480,6 +484,8 @@ void ServiceWorkerHost::fetch_connection_closed(ServiceWorkerFetchConnection& co
             abort_fetch_event(*fetch_event, {});
     }
 
+    m_navigation_preloads.remove_all_matching([&](auto const& preload) { return preload->connection.ptr() == &connection; });
+
     // The connection is closing, so it is let go once it has.
     Core::deferred_invoke([protected_this = NonnullRefPtr { *this }, connection = NonnullRefPtr { connection }] {
         protected_this->m_fetch_connections.remove_all_matching([&](auto const& fetch_connection) { return fetch_connection == connection; });
@@ -515,6 +521,11 @@ void ServiceWorkerHost::abort_fetch_event(FetchEventInFlight& fetch_event, Optio
 {
     auto abort_controller = move(fetch_event.abort_controller);
     auto response_body = move(fetch_event.response_body);
+
+    // NB: An event whose task never ran has no end, at which the preload of its navigation would be let go.
+    m_navigation_preloads.remove_all_matching([&](auto const& preload) {
+        return preload->dispatch_id == fetch_event.dispatch_id && !preload->preload_response;
+    });
     forget_fetch_event(fetch_event);
 
     // https://w3c.github.io/ServiceWorker/#fetch-event-respondwith
@@ -556,6 +567,23 @@ void ServiceWorkerHost::dispatch_fetch_event(ServiceWorkerFetchConnection& conne
     fetch_event->connection = connection.make_weak_ptr<ServiceWorkerFetchConnection>();
     fetch_event->fetch_id = fetch_id;
     fetch_event->dispatch_id = ++m_next_fetch_dispatch_id;
+
+    // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+    // 15.1. If registration's navigation preload enabled flag is set then:
+    // NB: The Hub fetches navigation requests, and preloads them. The process of a client has no preload to
+    //     give.
+    if (request.navigation_is_preloaded) {
+        if (connection.client().has_value()) {
+            connection.did_misbehave("A client said that a navigation is preloaded");
+            return;
+        }
+        auto preload = make<NavigationPreload>();
+        preload->connection = connection.make_weak_ptr<ServiceWorkerFetchConnection>();
+        preload->fetch_id = fetch_id;
+        preload->dispatch_id = fetch_event->dispatch_id;
+        m_navigation_preloads.append(move(preload));
+    }
+
     fetch_event->request_waiting_for_dispatch = move(request);
     auto& in_flight = *fetch_event;
     m_fetch_events.append(move(fetch_event));
@@ -597,6 +625,7 @@ void ServiceWorkerHost::dispatch_waiting_fetch_events()
 }
 
 static void fetch_event_settled(void* ctx, u8 outcome, void* response, void* response_body_reader);
+static void fetch_event_ended(void* ctx);
 
 void ServiceWorkerHost::run_fetch_event_task(FetchEventInFlight& fetch_event)
 {
@@ -658,14 +687,32 @@ void ServiceWorkerHost::run_fetch_event_task(FetchEventInFlight& fetch_event)
             return Web::Fetch::Request::create(request, Web::Fetch::Headers::Guard::Immutable, abort_controller->signal(), body);
         }();
 
+        // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+        // 4. Let preloadResponse be a new promise.
+        // NB: The Hub settles the promise if it preloads the navigation. Its result can have arrived already.
+        GC::Ptr<Web::WebIDL::Promise> preload_response;
+        if (auto* preload = protected_this->navigation_preload_with_dispatch_id(dispatch_id)) {
+            {
+                Web::HTML::TemporaryExecutionContext const execution_context { realm };
+                preload_response = Web::WebIDL::create_promise(realm);
+            }
+
+            // AD-HOC: A service worker that never reads preloadResponse cannot handle its rejection, which is then
+            //         not reported as an unhandled one.
+            Web::WebIDL::mark_promise_as_handled(*preload_response);
+            preload->preload_response = GC::make_root(*preload_response);
+            if (auto result = move(preload->result_waiting_for_dispatch); result.has_value())
+                protected_this->settle_navigation_preload(*preload, result.release_value());
+        }
+
         // 1. Let e be the result of creating an event with FetchEvent.
         // [...]
         // 14. Invoke Update Service Worker Extended Events Set with activeWorker and e.
         // NB: The service worker's Rust bindings run these substeps, and the steps after the task.
         auto extended_event_id = Web::ServiceWorker::dispatch_fetch_event(
             *protected_this->m_global_scope, *request_object,
-            client_id.bytes(), resulting_client_id.bytes(), replaces_client_id.bytes(),
-            bit_cast<void*>(static_cast<FlatPtr>(dispatch_id)), fetch_event_settled,
+            client_id.bytes(), resulting_client_id.bytes(), replaces_client_id.bytes(), preload_response.ptr(),
+            bit_cast<void*>(static_cast<FlatPtr>(dispatch_id)), fetch_event_settled, fetch_event_ended,
             protected_this.ptr(), [](void* ctx, bool has_pending_events) {
                 static_cast<ServiceWorkerHost*>(ctx)->pending_events_changed(has_pending_events);
             });
@@ -688,6 +735,115 @@ static void fetch_event_settled(void* ctx, u8 outcome, void* response, void* res
     auto dispatch_id = static_cast<u64>(bit_cast<FlatPtr>(ctx));
     if (auto host = fetch_event_host().strong_ref())
         host->fetch_event_did_settle(dispatch_id, static_cast<Web::ServiceWorker::FetchEventOutcome>(outcome), static_cast<Web::Fetch::Infrastructure::ResponseView*>(response), static_cast<Web::Streams::ReadableStreamDefaultReader*>(response_body_reader));
+}
+
+static void fetch_event_ended(void* ctx)
+{
+    auto dispatch_id = static_cast<u64>(bit_cast<FlatPtr>(ctx));
+    if (auto host = fetch_event_host().strong_ref())
+        host->fetch_event_did_end(dispatch_id);
+}
+
+ServiceWorkerHost::NavigationPreload* ServiceWorkerHost::navigation_preload_with_dispatch_id(u64 dispatch_id)
+{
+    for (auto& preload : m_navigation_preloads) {
+        if (preload->dispatch_id == dispatch_id)
+            return preload.ptr();
+    }
+    return nullptr;
+}
+
+void ServiceWorkerHost::navigation_preload_settled(ServiceWorkerFetchConnection& connection, Web::ServiceWorker::FetchEventId fetch_id, Optional<Web::ServiceWorker::FetchEventResponse> response, Optional<IPC::TransportHandle> body)
+{
+    if (connection.client().has_value()) {
+        connection.did_misbehave("A client sent the response of a navigation preload");
+        return;
+    }
+
+    // A preload whose fetch event is no longer active is unused. Its body's channel closes as the handle goes.
+    auto preload = m_navigation_preloads.find_if([&](auto const& preload) { return preload->connection.ptr() == &connection && preload->fetch_id == fetch_id; });
+    if (preload == m_navigation_preloads.end())
+        return;
+
+    NavigationPreloadResult result { .response = move(response), .body = move(body) };
+    if (!(*preload)->preload_response) {
+        (*preload)->result_waiting_for_dispatch = move(result);
+        return;
+    }
+    settle_navigation_preload(**preload, move(result));
+}
+
+// https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+void ServiceWorkerHost::settle_navigation_preload(NavigationPreload& preload, NavigationPreloadResult result)
+{
+    // 15.1.7.1. Set preloadFetchController to the result of fetching preloadRequest.
+    //           To processResponse for navigationPreloadResponse, run these substeps:
+    // NB: The Hub fetches preloadRequest, and these are the substeps for the response it got.
+    auto& realm = m_settings_object->realm();
+    Web::HTML::TemporaryExecutionContext const execution_context { realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    auto preload_response = GC::Ref { *preload.preload_response };
+
+    // 1. If navigationPreloadResponse's type is "error", reject preloadResponse with a TypeError and terminate these
+    //    substeps.
+    if (!result.response.has_value() || result.response->type == Web::Fetch::Infrastructure::Response::Type::Error) {
+        Web::WebIDL::reject_promise(preload_response, Web::WebIDL::SimpleException { Web::WebIDL::SimpleExceptionType::TypeError, "The navigation preload failed"_utf16 });
+        m_navigation_preloads.remove_first_matching([&](auto const& candidate) { return candidate.ptr() == &preload; });
+        return;
+    }
+    auto internal_response = Web::ServiceWorker::internal_response_from(*result.response);
+    GC::Ptr<Web::Fetch::Infrastructure::Body> body;
+    if (result.body.has_value()) {
+        auto reader = Web::ServiceWorker::ResponseBodyReader::create(*result.body, nullptr);
+        if (reader.is_error()) {
+            dbgln("Unable to take up the channel of a navigation preload response's body: {}", reader.error());
+            Web::WebIDL::reject_promise(preload_response, Web::WebIDL::SimpleException { Web::WebIDL::SimpleExceptionType::TypeError, "The navigation preload failed"_utf16 });
+            m_navigation_preloads.remove_first_matching([&](auto const& candidate) { return candidate.ptr() == &preload; });
+            return;
+        }
+        internal_response->set_body(Web::Fetch::Infrastructure::ResponseBody { reader.value()->channel(), {} });
+        reader.value()->set_response(internal_response);
+        body = Web::Fetch::Fetching::create_body_from_channel(realm, nullptr, reader.value()->channel());
+    }
+    auto navigation_preload_response = Web::Fetch::Infrastructure::ResponseView::create(Web::ServiceWorker::response_of_type(result.response->type, move(internal_response)), body);
+
+    // 15.1.3. Let preloadResponseObject be a new Response object associated with a new Headers object whose guard
+    //         is "immutable".
+    // NB: It is created once there is a response to associate it with.
+    // 2. Associate preloadResponseObject with navigationPreloadResponse.
+    auto preload_response_object = Web::Fetch::Response::create(navigation_preload_response, Web::Fetch::Headers::Guard::Immutable);
+    preload.preload_response_object = GC::make_root(preload_response_object);
+
+    // 3. Resolve preloadResponse with preloadResponseObject.
+    Web::WebIDL::resolve_promise(preload_response, Web::Bindings::InterfaceName::Response, preload_response_object);
+}
+
+// AD-HOC: The preload of a fetch event that is no longer active ends, so that a preload that nothing reads does not
+//         hold its transfer for as long as the worker runs.
+void ServiceWorkerHost::fetch_event_did_end(u64 dispatch_id)
+{
+    auto index = m_navigation_preloads.find_first_index_if([&](auto const& preload) { return preload->dispatch_id == dispatch_id; });
+    if (!index.has_value())
+        return;
+    auto preload = m_navigation_preloads.take(*index);
+    if (!preload->preload_response)
+        return;
+
+    auto& realm = m_settings_object->realm();
+    Web::HTML::TemporaryExecutionContext const execution_context { realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    if (!preload->preload_response_object) {
+        auto error = Web::WebIDL::AbortError::create("The navigation preload was cancelled because its fetch event ended. Extend the event's lifetime until preloadResponse settles to use it."_utf16);
+        Web::WebIDL::reject_promise(*preload->preload_response, error);
+        if (auto connection = preload->connection.strong_ref())
+            connection->async_navigation_preload_is_unused(preload->fetch_id);
+        return;
+    }
+    if (auto body = preload->preload_response_object->response()->body()) {
+        // NB: A stream is cancelled through a reader, with undefined as the reason.
+        if (auto stream = body->stream(); !stream->is_locked() && !stream->is_disturbed()) {
+            if (auto reader = stream->get_a_reader(); !reader.is_exception())
+                Web::WebIDL::mark_promise_as_handled(reader.value()->cancel());
+        }
+    }
 }
 
 void ServiceWorkerHost::fetch_event_did_settle(u64 dispatch_id, Web::ServiceWorker::FetchEventOutcome outcome, Web::Fetch::Infrastructure::ResponseView* response, Web::Streams::ReadableStreamDefaultReader* response_body_reader)

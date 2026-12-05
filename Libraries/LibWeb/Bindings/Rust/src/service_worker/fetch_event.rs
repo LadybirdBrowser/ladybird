@@ -19,7 +19,7 @@ use crate::bindings::interface::{
     realm_argument, with_temporary_execution_context, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::{
-    WebIdlPromise, create_promise, create_resolved_promise, promise_realm, react_to_promise,
+    WebIdlPromise, create_promise, create_resolved_promise, promise_from_abi, promise_realm, react_to_promise,
     reject_promise_with_exception, resolve_promise,
 };
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
@@ -28,7 +28,8 @@ use crate::fetch::request::Request;
 use crate::fetch::response::Response;
 use crate::service_worker::extendable_event::{ExtendableEvent, ExtendableEventInit, add_lifetime_promise};
 use crate::service_worker::messages::{
-    OnPendingEventsChanged, set_on_pending_events_changed, update_service_worker_extended_events_set,
+    OnExtendedEventEnded, OnPendingEventsChanged, set_on_pending_events_changed,
+    update_service_worker_extended_events_set_with_end_steps,
 };
 use crate::streams::readable_stream::{ReadableStream, is_readable_stream_locked};
 use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
@@ -395,22 +396,24 @@ impl FetchEvent {
     }
 }
 
-/// The ids by which a fetch event names its clients.
-pub(crate) struct FetchEventClientIds {
+pub(crate) struct FetchEventFields {
+    pub(crate) preload_response: Option<WebIdlPromise>,
     pub(crate) client_id: Utf16String,
     pub(crate) resulting_client_id: Utf16String,
     pub(crate) replaces_client_id: Utf16String,
 }
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+#[allow(clippy::too_many_arguments)]
 fn dispatch_fetch_event(
     vm: &Vm,
     realm: Gc<Realm>,
     global: CppEventTarget,
     request: Ref<Request>,
-    client_ids: FetchEventClientIds,
+    fields: FetchEventFields,
     ctx: *mut c_void,
     on_settled: OnFetchEventSettled,
+    on_ended: OnExtendedEventEnded,
 ) -> Option<u64> {
     let event = with_temporary_execution_context(realm, || {
         // 17.2. Set eventHandled to a new promise in workerRealm.
@@ -420,7 +423,7 @@ fn dispatch_fetch_event(
         // 17.4.4. Initialize e's type attribute to fetch.
         // 17.4.5. Initialize e's cancelable attribute to true.
         // 17.4.6. Initialize e's request attribute to requestObject.
-        // FIXME: 17.4.7. Initialize e's preloadResponse to preloadResponse.
+        // 17.4.7. Initialize e's preloadResponse to preloadResponse.
         // 17.4.8. If client is not null, initialize e's clientId attribute to client's id.
         // 17.4.9. If request is a non-subresource request, request's destination is not "report", and reservedClient
         //         is not null, initialize e's resultingClientId attribute to reservedClient's id.
@@ -437,10 +440,10 @@ fn dispatch_fetch_event(
                 },
             },
             request,
-            preload_response: None,
-            client_id: client_ids.client_id,
-            resulting_client_id: client_ids.resulting_client_id,
-            replaces_client_id: client_ids.replaces_client_id,
+            preload_response: fields.preload_response,
+            client_id: fields.client_id,
+            resulting_client_id: fields.resulting_client_id,
+            replaces_client_id: fields.replaces_client_id,
             handled: Some(event_handled),
         };
         FetchEvent::create(vm, realm, &Utf16String::from_ascii(b"fetch"), event_init)
@@ -458,7 +461,12 @@ fn dispatch_fetch_event(
 
     with_temporary_execution_context(realm, || {
         // 17.4.14. Invoke Update Service Worker Extended Events Set with activeWorker and e.
-        let extended_event_id = update_service_worker_extended_events_set(vm, event.extendable_event.lifetime());
+        // NB: on_ended cancels the event's navigation preload once the event has ended.
+        let extended_event_id = update_service_worker_extended_events_set_with_end_steps(
+            vm,
+            event.extendable_event.lifetime(),
+            Some((ctx, on_ended)),
+        );
 
         // 17.4.15. If e's respond-with entered flag is set, set respondWithEntered to true.
         // 17.4.19. If e's canceled flag is set, set eventCanceled to true.
@@ -520,8 +528,9 @@ pub(crate) fn time_out_fetch_event(vm: &Vm, extended_event_id: u64) {
 /// # Safety
 ///
 /// The pointers must be the live VM, a live realm, the realm's live global EventTarget and a live Request object of
-/// the realm. The client ids must be lent for the call. `on_settled` must be callable with `ctx` until it is
-/// called, and `on_pending_events_changed` with `pending_events_ctx` for as long as the process runs the worker.
+/// the realm, and `preload_response` a live promise of the realm or null. The client ids must be lent for the call.
+/// `on_settled` must be callable with `ctx` until it is called, `on_ended` with `ctx` until it is called or the agent
+/// goes away, and `on_pending_events_changed` with `pending_events_ctx` for as long as the process runs the worker.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn web_rust_service_worker_dispatch_fetch_event(
@@ -532,8 +541,10 @@ pub unsafe extern "C" fn web_rust_service_worker_dispatch_fetch_event(
     client_id: ak::Span<'_, u8>,
     resulting_client_id: ak::Span<'_, u8>,
     replaces_client_id: ak::Span<'_, u8>,
+    preload_response: *mut c_void,
     ctx: *mut c_void,
     on_settled: OnFetchEventSettled,
+    on_ended: OnExtendedEventEnded,
     pending_events_ctx: *mut c_void,
     on_pending_events_changed: OnPendingEventsChanged,
 ) -> u64 {
@@ -548,11 +559,13 @@ pub unsafe extern "C" fn web_rust_service_worker_dispatch_fetch_event(
         )
     };
     let string = |span: ak::Span<'_, u8>| Utf16String::from_utf8(&String::from_utf8_lossy(span.as_slice()));
-    let client_ids = FetchEventClientIds {
+    let fields = FetchEventFields {
+        // SAFETY: The caller passes a live promise of the realm, or null.
+        preload_response: (!preload_response.is_null()).then(|| unsafe { promise_from_abi(preload_response) }),
         client_id: string(client_id),
         resulting_client_id: string(resulting_client_id),
         replaces_client_id: string(replaces_client_id),
     };
     set_on_pending_events_changed(pending_events_ctx, on_pending_events_changed);
-    dispatch_fetch_event(vm, realm, global, request, client_ids, ctx, on_settled).unwrap_or(0)
+    dispatch_fetch_event(vm, realm, global, request, fields, ctx, on_settled, on_ended).unwrap_or(0)
 }

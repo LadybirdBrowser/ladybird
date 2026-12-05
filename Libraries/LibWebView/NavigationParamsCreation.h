@@ -120,6 +120,7 @@ private:
     Optional<Web::HTML::EnvironmentId> m_reserved_client_id;
     RefPtr<ReservedClientLifetime const> m_reserved_client_lifetime;
     Optional<u64> m_navigation_fetch_event;
+    Optional<u64> m_navigation_preload;
     RefPtr<ServiceWorkerNavigationBody> m_service_worker_response_body;
     bool m_service_worker_response_has_a_null_body { false };
     Optional<Web::HTML::OpenerPolicyEnforcementResult> m_coop_enforcement_result;

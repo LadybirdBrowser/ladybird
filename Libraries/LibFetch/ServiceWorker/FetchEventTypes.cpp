@@ -46,6 +46,7 @@ FetchEventRequest describe_request(Fetch::Infrastructure::Request const& request
         .client_id = {},
         .resulting_client_id = {},
         .replaces_client_id = request.replaces_client_id().to_string(),
+        .navigation_is_preloaded = false,
     };
 }
 

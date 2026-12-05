@@ -54,6 +54,8 @@ public:
     void dispatch_fetch_event(ServiceWorkerFetchConnection&, Web::ServiceWorker::FetchEventId, Web::ServiceWorker::FetchEventRequest);
     void cancel_fetch(ServiceWorkerFetchConnection&, Web::ServiceWorker::FetchEventId, Optional<ByteBuffer> serialized_abort_reason);
     void fetch_event_did_settle(u64 dispatch_id, Web::ServiceWorker::FetchEventOutcome, Web::Fetch::Infrastructure::ResponseView*, Web::Streams::ReadableStreamDefaultReader* response_body_reader);
+    void fetch_event_did_end(u64 dispatch_id);
+    void navigation_preload_settled(ServiceWorkerFetchConnection&, Web::ServiceWorker::FetchEventId, Optional<Web::ServiceWorker::FetchEventResponse>, Optional<IPC::TransportHandle> body);
 
 private:
     void set_up_service_worker_global_scope(GC::Ref<Web::Page>);
@@ -83,6 +85,27 @@ private:
         RefPtr<ServiceWorkerResponseBodySource> response_body;
     };
 
+    struct NavigationPreloadResult {
+        Optional<Web::ServiceWorker::FetchEventResponse> response;
+        Optional<IPC::TransportHandle> body;
+    };
+
+    // The preload of the navigation of a fetch event, from when the Hub sends the event until the event is no
+    // longer active.
+    struct NavigationPreload {
+        AK_ALLOC_WITH_KMALLOC;
+
+        WeakPtr<ServiceWorkerFetchConnection> connection;
+        Web::ServiceWorker::FetchEventId fetch_id { 0 };
+        u64 dispatch_id { 0 };
+        GC::Root<Web::WebIDL::Promise> preload_response;
+        Optional<NavigationPreloadResult> result_waiting_for_dispatch;
+        GC::Root<Web::Fetch::Response> preload_response_object;
+    };
+
+    NavigationPreload* navigation_preload_with_dispatch_id(u64 dispatch_id);
+    void settle_navigation_preload(NavigationPreload&, NavigationPreloadResult);
+
     bool can_dispatch_fetch_events() const;
     void dispatch_waiting_fetch_events();
     void run_fetch_event_task(FetchEventInFlight&);
@@ -93,6 +116,7 @@ private:
 
     Vector<NonnullRefPtr<ServiceWorkerFetchConnection>> m_fetch_connections;
     Vector<NonnullOwnPtr<FetchEventInFlight>> m_fetch_events;
+    Vector<NonnullOwnPtr<NavigationPreload>> m_navigation_preloads;
     u64 m_next_fetch_dispatch_id { 0 };
     bool m_is_running { false };
     bool m_has_active_extended_events { false };

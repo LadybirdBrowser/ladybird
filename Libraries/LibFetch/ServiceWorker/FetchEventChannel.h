@@ -46,12 +46,18 @@ public:
     // The steps given for the fetch event never run after this.
     void cancel_fetch(FetchEventId, Optional<ByteBuffer> serialized_abort_reason);
 
+    // Settles the fetch event's preloadResponse, with no response for a network error. The event can have settled
+    // already.
+    void settle_navigation_preload(FetchEventId, Optional<FetchEventResponse>, Optional<IPC::TransportHandle> body);
+
     [[nodiscard]] bool has_pending_fetch_events() const { return !m_pending_fetch_events.is_empty(); }
 
     void close();
 
     // Runs after the steps of the fetch events that waited on the channel.
     Function<void()> on_close;
+
+    Function<void(FetchEventId)> on_navigation_preload_unused;
 
 private:
     class Connection;

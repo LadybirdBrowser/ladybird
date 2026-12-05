@@ -1,0 +1,3 @@
+The worker was running: true. The frame shows: The preloaded page
+The worker was running: false. The frame shows: The preloaded page
+unregister(): true

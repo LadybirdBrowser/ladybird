@@ -19,7 +19,7 @@ namespace Web::Fetch {
 
 // https://fetch.spec.whatwg.org/#response-class
 // Response is implemented in Bindings/Rust/src/fetch/response.rs.
-class Response final : public Bindings::RustInterfaceCell {
+class WEB_API Response final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(Response, response)
 
 public:

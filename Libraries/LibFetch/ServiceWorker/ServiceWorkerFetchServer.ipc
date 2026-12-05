@@ -4,4 +4,5 @@
 endpoint ServiceWorkerFetchServer {
     dispatch_fetch_event(u64 fetch_id, Web::ServiceWorker::FetchEventRequest request) =|
     cancel_fetch(u64 fetch_id, Optional<ByteBuffer> serialized_abort_reason) =|
+    navigation_preload_settled(u64 fetch_id, Optional<Web::ServiceWorker::FetchEventResponse> response, Optional<IPC::TransportHandle> body) =|
 }

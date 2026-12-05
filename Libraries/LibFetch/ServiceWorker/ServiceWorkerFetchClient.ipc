@@ -3,4 +3,5 @@
 // What the process of a service worker tells the process that sent it a fetch event.
 endpoint ServiceWorkerFetchClient {
     fetch_event_settled(u64 fetch_id, Web::ServiceWorker::FetchEventOutcome outcome, Optional<Web::ServiceWorker::FetchEventResponse> response, Optional<IPC::TransportHandle> body) =|
+    navigation_preload_is_unused(u64 fetch_id) =|
 }

@@ -44,11 +44,14 @@ use crate::service_worker::{ServiceWorkerDescriptor, exports};
 /// empty or stops being empty.
 pub(crate) type OnPendingEventsChanged = unsafe extern "C" fn(*mut c_void, bool);
 
+pub(crate) type OnExtendedEventEnded = unsafe extern "C" fn(*mut c_void);
+
 type OnExtendedEventLeftSet = unsafe extern "C" fn(*mut c_void, u64);
 
 struct ExtendedEvent {
     id: u64,
     lifetime: CellRoot<EmbedderCell<ExtendableEventLifetime>>,
+    on_ended: Option<(*mut c_void, OnExtendedEventEnded)>,
 }
 
 // https://w3c.github.io/ServiceWorker/#dfn-set-of-extended-events
@@ -98,17 +101,32 @@ fn report_pending_events(has_pending_events: bool) {
 }
 
 fn extended_event_is_not_active(_: &Vm, lifetime: ExtendableEventLifetimeRef) {
-    let (became_empty, ids, on_extended_event_left_set) = SET_OF_EXTENDED_EVENTS.with(|set| {
+    let (became_empty, ended, ids, on_extended_event_left_set) = SET_OF_EXTENDED_EVENTS.with(|set| {
         let mut items = set.items.borrow_mut();
         let had_items = !items.is_empty();
+        let ended: Vec<_> = items
+            .iter()
+            .filter(|item| item.lifetime.cell() == lifetime)
+            .filter_map(|item| item.on_ended)
+            .collect();
         let ids: Vec<_> = items
             .iter()
             .filter(|item| item.lifetime.cell() == lifetime)
             .map(|item| item.id)
             .collect();
         items.retain(|item| item.lifetime.cell() != lifetime);
-        (had_items && items.is_empty(), ids, set.on_extended_event_left_set.get())
+        (
+            had_items && items.is_empty(),
+            ended,
+            ids,
+            set.on_extended_event_left_set.get(),
+        )
     });
+    for (ctx, on_ended) in ended {
+        // SAFETY: The context and the function are what C++ passed with the event, which it keeps until the event has
+        //         ended or the agent goes away.
+        unsafe { on_ended(ctx) };
+    }
     if let Some((ctx, on_extended_event_left_set)) = on_extended_event_left_set {
         for id in ids {
             // SAFETY: The context and the function are what C++ set, which it keeps for as long as the process runs
@@ -123,6 +141,15 @@ fn extended_event_is_not_active(_: &Vm, lifetime: ExtendableEventLifetimeRef) {
 
 /// Returns the id of the event if the event is in the set afterwards.
 pub(crate) fn update_service_worker_extended_events_set(vm: &Vm, lifetime: ExtendableEventLifetimeRef) -> Option<u64> {
+    update_service_worker_extended_events_set_with_end_steps(vm, lifetime, None)
+}
+
+// https://w3c.github.io/ServiceWorker/#update-service-worker-extended-events-set-algorithm
+pub(crate) fn update_service_worker_extended_events_set_with_end_steps(
+    vm: &Vm,
+    lifetime: ExtendableEventLifetimeRef,
+    on_ended: Option<(*mut c_void, OnExtendedEventEnded)>,
+) -> Option<u64> {
     // 1. Assert: event's dispatch flag is unset.
     assert!(!lifetime.dispatch_flag());
 
@@ -132,6 +159,10 @@ pub(crate) fn update_service_worker_extended_events_set(vm: &Vm, lifetime: Exten
 
     // 3. If event is active, append event to worker's set of extended events.
     if !lifetime.is_active() {
+        if let Some((ctx, on_ended)) = on_ended {
+            // SAFETY: The context and the function are what C++ passed with the event.
+            unsafe { on_ended(ctx) };
+        }
         return None;
     }
     let (id, became_non_empty) = SET_OF_EXTENDED_EVENTS.with(|set| {
@@ -142,6 +173,7 @@ pub(crate) fn update_service_worker_extended_events_set(vm: &Vm, lifetime: Exten
         items.push(ExtendedEvent {
             id,
             lifetime: CellRoot::new(lifetime),
+            on_ended,
         });
         (id, became_non_empty)
     });

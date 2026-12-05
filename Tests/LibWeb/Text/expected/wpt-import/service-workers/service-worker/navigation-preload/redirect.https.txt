@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Navigation Preload redirect response.
+Pass	Navigation Preload no-location redirect response.
+Pass	Navigation Preload no-location redirect response with body.
+Pass	Navigation Preload redirect to the same scope.

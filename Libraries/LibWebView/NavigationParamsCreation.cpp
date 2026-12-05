@@ -196,6 +196,8 @@ void NavigationParamsCreation::cancel_fetch()
 {
     if (auto fetch_event = exchange(m_navigation_fetch_event, {}); fetch_event.has_value())
         m_session->service_worker_registry->cancel_fetch_event_of_navigation(*fetch_event);
+    if (auto preload = exchange(m_navigation_preload, {}); preload.has_value())
+        m_session->service_worker_registry->cancel_navigation_preload(*preload);
     m_service_worker_response_body = nullptr;
     if (m_fetch_controller)
         m_fetch_controller->cancel();
@@ -431,6 +433,11 @@ void NavigationParamsCreation::handle_fetch(NonnullRefPtr<Web::Fetch::Infrastruc
         self->m_navigation_fetch_event = {};
         on_complete(self->response_from_fetch_event_result(move(result)));
     });
+
+    // NB: The preload of a navigation is that of the request's current URL, which a redirect leaves behind. A preload
+    //     outlives its fetch event.
+    if (auto preload = exchange(m_navigation_preload, m_navigation_fetch_event); preload.has_value())
+        m_session->service_worker_registry->cancel_navigation_preload(*preload);
 }
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
