@@ -11,7 +11,12 @@
 #include <LibFetch/ServiceWorker/ResponseBodyReader.h>
 #include <LibGC/Root.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
+#include <LibWeb/Fetch/Fetching/Fetching.h>
+#include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
+#include <LibWeb/Fetch/Infrastructure/FetchController.h>
+#include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/ServiceWorker/HandleFetch.h>
@@ -30,6 +35,7 @@ struct PendingFetchEvent {
     ServiceWorkerId service_worker { 0 };
     NonnullRefPtr<Fetch::Infrastructure::FetchParams const> fetch_params;
     Optional<FetchEventRequest> request_waiting_for_channel;
+    bool request_body_is_being_read { false };
     Optional<FetchEventId> fetch_id;
     bool was_sent_again { false };
 };
@@ -156,10 +162,63 @@ static void finish_fetch_events_waiting_for_channel(HTML::EnvironmentId const& c
     }
 }
 
+static void send_fetch_event(FetchEventChannel& channel, u64 fetch_event_id);
+
+// https://fetch.spec.whatwg.org/#concept-http-fetch
+// 4.2. If requestForServiceWorker's body is non-null, then:
+//      [...]
+//      4. Set requestForServiceWorker's body's stream to the result of requestForServiceWorker's body's stream piped
+//         through transformStream.
+// AD-HOC: A request's body crosses to the service worker's process as bytes, so a body without a source has its stream
+//         read to its end here before the event is sent.
+// FIXME: Pipe the stream to the service worker's process instead. Until then, the event of a request whose stream is
+//        not closed is not sent, and a service worker that cancels the request's body does not cancel the stream.
+static void read_request_body_stream_for_fetch_event(u64 fetch_event_id, Fetch::Infrastructure::FetchParams const& fetch_params, Fetch::Infrastructure::Request const& request)
+{
+    auto const* body = request.body().get_pointer<Fetch::Infrastructure::FetchBody>();
+    if (!body || body->source().has_value())
+        return;
+    auto controller = Fetch::Fetching::fetch_controller_of(fetch_params);
+    auto const& request_body_reader = controller->algorithms()->request_body_reader();
+    if (!request_body_reader.has_value())
+        return;
+    handle_fetch_state().pending_fetch_events.get(fetch_event_id)->request_body_is_being_read = true;
+
+    auto process_body_chunk = GC::create_function(GC::Heap::the(), GC::captures(fetch_event_id), [](auto& fetch_event_id, ByteBuffer bytes) {
+        auto pending = handle_fetch_state().pending_fetch_events.get(fetch_event_id);
+        if (!pending.has_value() || !pending->request_waiting_for_channel.has_value())
+            return;
+        auto& body = pending->request_waiting_for_channel->body;
+        if (!body.has_value())
+            body = ByteBuffer {};
+        body->append(bytes);
+    });
+    auto process_end_of_body = GC::create_function(GC::Heap::the(), GC::captures(fetch_event_id), [](auto& fetch_event_id) {
+        auto& state = handle_fetch_state();
+        auto pending = state.pending_fetch_events.get(fetch_event_id);
+        if (!pending.has_value())
+            return;
+        pending->request_body_is_being_read = false;
+        auto entry = state.channels.find_if([&](ChannelEntry const& entry) {
+            return entry.client == pending->client && entry.service_worker == pending->service_worker;
+        });
+        if (entry != state.channels.end() && entry->channel)
+            send_fetch_event(*entry->channel, fetch_event_id);
+    });
+    auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(fetch_event_id), [](auto& fetch_event_id, Streams::StreamError) {
+        complete_fetch_event(fetch_event_id, Fetch::Infrastructure::Response::network_error("The body of the request could not be read for the service worker"_string));
+    });
+
+    auto const& task_destination = controller->task_destination();
+    auto& realm = task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>()->realm();
+    HTML::TemporaryExecutionContext const execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    request_body_reader->body->incrementally_read_loop(request_body_reader->reader, task_destination, process_body_chunk, process_end_of_body, process_body_error);
+}
+
 static void send_fetch_event(FetchEventChannel& channel, u64 fetch_event_id)
 {
     auto pending = handle_fetch_state().pending_fetch_events.get(fetch_event_id);
-    if (!pending.has_value() || !pending->request_waiting_for_channel.has_value())
+    if (!pending.has_value() || !pending->request_waiting_for_channel.has_value() || pending->request_body_is_being_read)
         return;
 
     // NB: A channel whose transport closed has yet to run its close steps. They ask the Hub for a new channel, which
@@ -297,6 +356,8 @@ static Optional<u64> create_fetch_event_and_dispatch(Page& page, Fetch::Infrastr
                                                        .request_waiting_for_channel = describe_request(*request),
                                                        .fetch_id = {},
                                                    });
+
+    read_request_body_stream_for_fetch_event(fetch_event_id, fetch_params, *request);
 
     auto entry = state.channels.find_if([&](ChannelEntry const& entry) {
         return entry.client == client && entry.service_worker == active_worker;
