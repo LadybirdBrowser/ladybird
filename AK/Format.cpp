@@ -253,11 +253,17 @@ ErrorOr<void> FormatBuilder::put_padding(char fill, size_t amount)
 }
 ErrorOr<void> FormatBuilder::put_literal(StringView value)
 {
+    // NB: Appended in runs, not bytes: a UTF-16 builder can't take a multi-byte UTF-8 character one byte at a time.
+    size_t run_start = 0;
     for (size_t i = 0; i < value.length(); ++i) {
-        TRY(append(value[i]));
-        if (value[i] == '{' || value[i] == '}')
-            ++i;
+        if (value[i] != '{' && value[i] != '}')
+            continue;
+        TRY(append(value.substring_view(run_start, i + 1 - run_start)));
+        ++i;
+        run_start = i + 1;
     }
+    if (run_start < value.length())
+        TRY(append(value.substring_view(run_start)));
     return {};
 }
 
