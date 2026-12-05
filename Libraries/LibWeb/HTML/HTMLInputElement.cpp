@@ -1785,6 +1785,9 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
     if (name == HTML::AttributeNames::popovertarget)
         DOM::RustFFI::rust_html_clear_explicitly_set_attr_element(this, DOM::RustFFI::ReflectedElementAttribute::PopoverTarget);
 
+    // NB: Set by the branches below for the attributes that can change whether the element satisfies its constraints.
+    bool may_change_validity = false;
+
     if (name == HTML::AttributeNames::checked) {
         // https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-input-checked-dirty-2
         // When the checked content attribute is added, if the control does not have dirty checkedness, the user agent must set the checkedness of the element to true;
@@ -1795,6 +1798,7 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
             set_text_control_flag(DOM::RustFFI::INPUT_DIRTY_CHECKEDNESS, false);
         }
     } else if (name == HTML::AttributeNames::type) {
+        may_change_validity = true;
         auto new_type_attribute_state = parse_type_attribute(value.has_value() ? value->utf16_view() : u""sv);
         type_attribute_changed(type_state(), new_type_attribute_state);
 
@@ -1809,6 +1813,7 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         }
 
     } else if (name == HTML::AttributeNames::value) {
+        may_change_validity = true;
         if (!has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE)) {
             auto old_value = move(m_text_control_core.value);
             set_value_was_last_changed_by_user_edit(false);
@@ -1852,13 +1857,16 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         if (type_state() == TypeAttributeState::ImageButton)
             update_image_button_alt_text_shadow_tree();
     } else if (name == HTML::AttributeNames::maxlength) {
+        may_change_validity = true;
         handle_maxlength_attribute();
     } else if (name == HTML::AttributeNames::multiple) {
+        may_change_validity = true;
         if (type_state() == TypeAttributeState::Email && old_value.has_value() != value.has_value()) {
             m_text_control_core.value = sanitize_value(*this, move(m_text_control_core.value));
         }
         update_shadow_tree();
     } else if (name == HTML::AttributeNames::min || name == HTML::AttributeNames::max || name == HTML::AttributeNames::step) {
+        may_change_validity = true;
         if (type_state() == TypeAttributeState::Number && old_value != value)
             set_needs_layout_update(DOM::SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange);
         if (type_state() == TypeAttributeState::Range) {
@@ -1875,14 +1883,19 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
     } else if (name == HTML::AttributeNames::name) {
         update_radio_button_group_registration();
     } else if (name == HTML::AttributeNames::required) {
+        may_change_validity = true;
         if (m_radio_button_group_membership.scope && old_value.has_value() != value.has_value())
             DOM::RustFFI::rust_html_input_radio_button_required_state_changed(this);
+    } else if (name == HTML::AttributeNames::pattern || name == HTML::AttributeNames::minlength) {
+        may_change_validity = true;
     }
 
-    // AD-HOC: A change to any of these attributes can change whether the element satisfies its constraints, and
-    //         therefore which validity pseudo-classes match. Re-setting an attribute to its current value cannot
-    //         change validity, so skip the invalidation in that case.
-    if (old_value != value && first_is_one_of(name, HTML::AttributeNames::type, HTML::AttributeNames::value, HTML::AttributeNames::required, HTML::AttributeNames::pattern, HTML::AttributeNames::min, HTML::AttributeNames::max, HTML::AttributeNames::step, HTML::AttributeNames::maxlength, HTML::AttributeNames::minlength, HTML::AttributeNames::multiple))
+    // AD-HOC: A change to the type, value, required, pattern, min, max, step, maxlength, minlength or multiple
+    //         attribute can change whether the element satisfies its constraints, and therefore which validity
+    //         pseudo-classes match. Re-setting an attribute to its current value cannot change validity, so skip the
+    //         invalidation in that case.
+    // OPTIMIZATION: The branches above already told these attributes apart, which spares comparing the name again.
+    if (may_change_validity && old_value != value)
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
 }
 
