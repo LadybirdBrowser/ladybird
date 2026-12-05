@@ -216,6 +216,8 @@ pub(crate) mod image_bitmap_rendering_context;
 #[cfg(not(test))]
 pub(crate) mod image_data;
 #[cfg(not(test))]
+pub(crate) mod import_map;
+#[cfg(not(test))]
 pub(crate) mod import_meta;
 #[cfg(not(test))]
 pub(crate) mod location;
