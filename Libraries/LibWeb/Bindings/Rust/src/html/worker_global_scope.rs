@@ -8,10 +8,12 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::{RawNativeFunctionResult, Value};
+use libjs_rust::api::Value;
+use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_event_target::DomEventTarget;
+use crate::bindings::dom_node::hook_exception;
 use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
@@ -24,10 +26,11 @@ pub(crate) use crate::html::window_or_worker_global_scope::{
 
 unsafe extern "C" {
     fn web_html_worker_global_scope_import_scripts(
+        exception: *mut HookException,
         worker_global_scope: *mut c_void,
         urls: *const usize,
         count: usize,
-    ) -> RawNativeFunctionResult;
+    ) -> bool;
     fn web_html_worker_global_scope_fonts(worker_global_scope: *mut c_void) -> *mut c_void;
 }
 
@@ -49,12 +52,21 @@ pub(crate) fn navigator(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlRe
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-importscripts
-pub(crate) fn import_scripts(this: &DomEventTarget, _: &mut CallContext, urls: Vec<UsvString>) -> WebIdlResult<()> {
+pub(crate) fn import_scripts(this: &DomEventTarget, cx: &mut CallContext, urls: Vec<UsvString>) -> WebIdlResult<()> {
     let urls: Vec<usize> = urls.iter().map(|url| url.as_utf16_string().raw_identity()).collect();
-    // SAFETY: The global scope is live, and the URLs are lent for the call.
-    let result =
-        unsafe { web_html_worker_global_scope_import_scripts(global_scope_cell(this), urls.as_ptr(), urls.len()) };
-    result.into_completion()?;
+    let mut exception = HookException::new();
+    // SAFETY: The slot holds no exception, the global scope is live, and the URLs are lent for the call.
+    let completed = unsafe {
+        web_html_worker_global_scope_import_scripts(
+            &raw mut exception,
+            global_scope_cell(this),
+            urls.as_ptr(),
+            urls.len(),
+        )
+    };
+    if !completed {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
     Ok(())
 }
 

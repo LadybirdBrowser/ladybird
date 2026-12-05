@@ -169,6 +169,23 @@ void store_hook_exception(RustFFI::HookException&, WebIDL::Exception);
 // Takes the exception out of the slot, which holds one.
 WEB_API WebIDL::Exception take_hook_exception(RustFFI::HookException&);
 
+// Whether the steps of a DOM algorithm completed normally. Otherwise, puts what they threw into the slot, for the Rust
+// bindings to throw in the current realm.
+template<typename T>
+bool completed_normally(RustFFI::HookException& exception, WebIDL::ExceptionOr<T>& result)
+{
+    if (!result.is_exception())
+        return true;
+    store_hook_exception(exception, result.release_error());
+    return false;
+}
+
+template<typename T>
+bool completed_normally(RustFFI::HookException& exception, WebIDL::ExceptionOr<T>&& result)
+{
+    return completed_normally(exception, result);
+}
+
 class WEB_API Node : public EventTarget
     , public TreeNode<Node> {
     WEB_WRAPPABLE(Node, EventTarget);
