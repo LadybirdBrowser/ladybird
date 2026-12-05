@@ -15,13 +15,11 @@ use super::harness::{
     TemporaryDirectory, TestService, default_options, run_test, start_request, websocket_accept_for_key, wire_url,
 };
 use super::tls_server::{ApplicationProtocol, TlsServer, enabled_cipher_suites, read_certificate};
-use crate::certificate_exceptions::certificate_fingerprint;
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
     RequestServer_SiteBinding, Requests_CertificateError, Requests_NetworkError, UnixDateTime, request_client,
     request_server, request_server_control, request_server_control_client,
 };
-use crate::openssl_sys::X509_free;
 use crate::server::Options;
 
 // Generated certificate fixtures (EC/prime256v1, fixed validity 2020-2050):
@@ -370,13 +368,7 @@ async fn connect_websocket(service: &mut TestService, server: &TlsServer) -> boo
 }
 
 fn fingerprint_of(pem: &str) -> String {
-    let certificate = read_certificate(pem);
-    // SAFETY: The certificate is alive until it is freed here.
-    unsafe {
-        let fingerprint = certificate_fingerprint(certificate);
-        X509_free(certificate);
-        fingerprint
-    }
+    read_certificate(pem).as_ref().fingerprint()
 }
 
 #[test]

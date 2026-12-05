@@ -27,6 +27,7 @@ mod curl_sys;
 mod debug;
 mod dns;
 mod network_usage;
+mod openssl;
 mod openssl_sys;
 mod pipe;
 mod request;

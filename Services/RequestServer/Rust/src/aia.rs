@@ -8,17 +8,16 @@
 //! its certificates name in their Authority Information Access (AIA) extension, and applying the exceptions that the
 //! user granted.
 
-use core::ffi::{CStr, c_char, c_int, c_long, c_void};
+use core::ffi::{c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::CString;
-use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::certificate_exceptions::{certificate_fingerprint, has_certificate_exception};
+use crate::certificate_exceptions::has_certificate_exception;
 use crate::ipc_types::Requests_CertificateError;
+use crate::openssl::{self, Certificate, CertificateRef, VerificationContext};
 use crate::openssl_sys::*;
 
 // A certificate rarely names more than a couple of caIssuers URLs. Any beyond this many are ignored.
@@ -38,44 +37,6 @@ const FAILED_URL_RETRY_INTERVAL: Duration = Duration::from_secs(300);
 // Upper bound on the negative cache of failed URLs, so that a page hitting many distinct dead caIssuers URLs can't
 // grow it without limit.
 const MAX_FAILED_URLS: usize = 1024;
-
-/// A reference to an OpenSSL certificate, which is released when this goes away.
-pub struct Certificate(NonNull<X509>);
-
-// SAFETY: OpenSSL counts the references to a certificate atomically, and the service only touches certificates from
-//         its one thread. This is what lets the process-wide caches below hold them.
-unsafe impl Send for Certificate {}
-
-impl Certificate {
-    /// Takes over the caller's reference to a certificate.
-    ///
-    /// # Safety
-    /// `certificate` must be null, or point to a live certificate with a reference that the caller gives away.
-    unsafe fn from_owned(certificate: *mut X509) -> Option<Self> {
-        NonNull::new(certificate).map(Self)
-    }
-
-    /// Takes a reference of its own to a certificate.
-    ///
-    /// # Safety
-    /// `certificate` must be null, or point to a live certificate.
-    unsafe fn from_borrowed(certificate: *mut X509) -> Option<Self> {
-        let certificate = NonNull::new(certificate)?;
-        // SAFETY: The caller gave a live certificate.
-        (unsafe { X509_up_ref(certificate.as_ptr()) } == 1).then(|| Self(certificate))
-    }
-
-    pub fn as_ptr(&self) -> *mut X509 {
-        self.0.as_ptr()
-    }
-}
-
-impl Drop for Certificate {
-    fn drop(&mut self) {
-        // SAFETY: This owns a reference to the certificate.
-        unsafe { X509_free(self.0.as_ptr()) };
-    }
-}
 
 /// The server's certificate that a verification refused, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,58 +132,18 @@ fn shared_state(is_private: bool) -> MutexGuard<'static, SharedState> {
 
 /// Collects the caIssuers URLs from a certificate's AIA extension. Only http URLs are returned: fetching an
 /// intermediate over https would itself require certificate verification, risking infinite recursion.
-#[cfg(test)]
-pub fn ca_issuers_urls(certificate: &Certificate) -> Vec<String> {
-    // SAFETY: The certificate is alive for as long as the reference to it is.
-    unsafe { ca_issuers_urls_of(certificate.as_ptr()) }
-}
-
-/// # Safety
-/// `certificate` must point to a live certificate.
-unsafe fn ca_issuers_urls_of(certificate: *const X509) -> Vec<String> {
-    let mut urls = Vec::new();
-
-    // SAFETY: The caller gave a live certificate. This extension decodes to a stack of access descriptions, which
-    //         the caller of the decoder owns.
-    let authority_info_access: *mut OPENSSL_STACK =
-        unsafe { X509_get_ext_d2i(certificate, NID_info_access, std::ptr::null_mut(), std::ptr::null_mut()).cast() };
-    if authority_info_access.is_null() {
-        return urls;
-    }
-
-    // SAFETY: The stack is alive until it is freed below.
-    for i in 0..unsafe { stack_length(authority_info_access) } {
-        // SAFETY: The index is within the stack, whose entries are access descriptions. A decoded access description
-        //         has a method and a location, and a location of the URI type holds a string in its union.
-        let url = unsafe {
-            let access_description = OPENSSL_sk_value(authority_info_access, i).cast::<ACCESS_DESCRIPTION>();
-            if OBJ_obj2nid((*access_description).method) != NID_ad_ca_issuers {
-                continue;
-            }
-            let location = (*access_description).location;
-            if (*location).type_ != GEN_URI {
-                continue;
-            }
-            let uri = (*location).d;
-            let length = usize::try_from(ASN1_STRING_length(uri)).unwrap_or(0);
-            ak::slice_from_raw_parts(ASN1_STRING_get0_data(uri), length)
-        };
-
-        let is_http = url
-            .get(..7)
-            .is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"http://"));
-        if !is_http || urls.len() >= MAX_CA_ISSUERS_URLS_PER_CERTIFICATE {
-            continue;
-        }
+fn ca_issuers_urls(certificate: CertificateRef<'_>) -> Vec<String> {
+    certificate
+        .ca_issuers_locations()
+        .into_iter()
+        .filter(|url| {
+            url.get(..7)
+                .is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"http://"))
+        })
         // NB: A URL is an IA5String, which only holds ASCII. One that holds anything else names nothing to fetch.
-        if let Ok(url) = str::from_utf8(url) {
-            urls.push(url.to_owned());
-        }
-    }
-
-    // SAFETY: The decoder gave this stack to its caller, and nothing refers into it any longer.
-    unsafe { AUTHORITY_INFO_ACCESS_free(authority_info_access) };
-    urls
+        .filter_map(|url| String::from_utf8(url).ok())
+        .take(MAX_CA_ISSUERS_URLS_PER_CERTIFICATE)
+        .collect()
 }
 
 /// Records that fetching the given caIssuers URL failed, so that it's not retried for a while.
@@ -243,79 +164,15 @@ pub fn clear_aia_state(is_private: bool) {
 /// Parses a fetched AIA response body into one or more certificates. Real-world CAs serve a bare DER-encoded
 /// certificate, a PKCS#7/CMS "certs-only" bundle (RFC 5280 section 4.2.2.1), or PEM.
 pub fn parse_certificates(body: &[u8]) -> Vec<Certificate> {
-    let mut certificates = Vec::new();
-    let Ok(length) = c_long::try_from(body.len()) else {
-        return certificates;
-    };
-
-    let mut der = body.as_ptr();
-    // SAFETY: The decoder reads no more than the length of the body, and gives its caller the certificate it decodes.
-    if let Some(certificate) = unsafe { Certificate::from_owned(d2i_X509(std::ptr::null_mut(), &raw mut der, length)) }
-    {
-        certificates.push(certificate);
+    // Each decoder is tried in turn, so a failure of one is expected rather than exceptional.
+    if let Some(certificate) = Certificate::from_der(body) {
+        return vec![certificate];
+    }
+    let certificates = openssl::certificates_from_pkcs7(body);
+    if !certificates.is_empty() {
         return certificates;
     }
-    // Each decoder below is tried in turn, so a failure here is expected rather than exceptional. Drop what it queued,
-    // so that it can't later be mistaken for the error of an unrelated OpenSSL call on this thread.
-    // SAFETY: This only touches the error queue of this thread.
-    unsafe { ERR_clear_error() };
-
-    let mut pkcs7_data = body.as_ptr();
-    // SAFETY: The decoder reads no more than the length of the body.
-    let pkcs7 = unsafe { d2i_PKCS7(std::ptr::null_mut(), &raw mut pkcs7_data, length) };
-    if !pkcs7.is_null() {
-        // SAFETY: The structure is alive until it is freed below. Its type says which member of its union is set, and
-        //         both of the members read here start with the same fields. The content is optional, so it may be
-        //         null, as may the stack of certificates in it. Each certificate in the stack is alive, and gets a
-        //         reference of its own here.
-        unsafe {
-            let content_type = OBJ_obj2nid((*pkcs7).type_);
-            let content = (*pkcs7).d;
-            if (content_type == NID_pkcs7_signed || content_type == NID_pkcs7_signedAndEnveloped) && !content.is_null()
-            {
-                let certs = (*content).cert;
-                for i in 0..stack_length(certs) {
-                    certificates.extend(Certificate::from_borrowed(OPENSSL_sk_value(certs, i).cast()));
-                }
-            }
-            PKCS7_free(pkcs7);
-        }
-        if !certificates.is_empty() {
-            return certificates;
-        }
-    }
-    // SAFETY: This only touches the error queue of this thread.
-    unsafe { ERR_clear_error() };
-
-    // Without a callback, OpenSSL asks for the password of an encrypted PEM block on the terminal, and blocks until it
-    // gets one. No issuer certificate is encrypted, so have it give up on such a block instead.
-    extern "C" fn refuse_password(_: *mut c_char, _: c_int, _: c_int, _: *mut c_void) -> c_int {
-        -1
-    }
-
-    if let Ok(length) = c_int::try_from(body.len()) {
-        // SAFETY: The body outlives the BIO that reads from it, which is freed here. Each read gives its caller the
-        //         certificate that it decodes.
-        unsafe {
-            let bio = BIO_new_mem_buf(body.as_ptr().cast(), length);
-            if !bio.is_null() {
-                while let Some(certificate) = Certificate::from_owned(PEM_read_bio_X509(
-                    bio,
-                    std::ptr::null_mut(),
-                    Some(refuse_password),
-                    std::ptr::null_mut(),
-                )) {
-                    certificates.push(certificate);
-                }
-                BIO_free(bio);
-            }
-        }
-    }
-    // The read loop above always ends on a failed read, queueing an error even when certificates were parsed.
-    // SAFETY: This only touches the error queue of this thread.
-    unsafe { ERR_clear_error() };
-
-    certificates
+    openssl::certificates_from_pem(body)
 }
 
 /// Gives every collector the certificates in the body. Returns whether the body yielded a certificate.
@@ -323,81 +180,34 @@ pub fn add_fetched_aia_intermediates(body: &[u8], collectors: &[Rc<AiaCollector>
     let certificates = parse_certificates(body);
     for certificate in &certificates {
         for collector in collectors {
-            // SAFETY: The certificate is alive for as long as the reference to it is.
-            let intermediate = unsafe { Certificate::from_borrowed(certificate.as_ptr()) };
-            collector.fetched_intermediates.borrow_mut().extend(intermediate);
+            collector.fetched_intermediates.borrow_mut().push(certificate.clone());
         }
     }
     !certificates.is_empty()
 }
 
-/// # Safety
-/// `certificate` must point to a live certificate.
-unsafe fn contains_certificate(certificates: &[Certificate], certificate: *const X509) -> bool {
+fn contains_certificate(certificates: &[Certificate], certificate: CertificateRef<'_>) -> bool {
     certificates
         .iter()
-        // SAFETY: Both certificates are alive.
-        .any(|candidate| unsafe { X509_cmp(candidate.as_ptr(), certificate) } == 0)
+        .any(|candidate| candidate.as_ref().is_same_as(certificate))
 }
 
-/// # Safety
-/// `context` must be a live verification context.
-unsafe fn promote_fetched_intermediates(context: *mut X509_STORE_CTX, collector: &AiaCollector) {
-    // SAFETY: The caller gave a live context, which owns the chain that it built, if it built one.
-    let chain = unsafe { X509_STORE_CTX_get0_chain(context) };
+/// Lets every chain be built with the fetched intermediates that the chain of this verification was built with.
+fn promote_fetched_intermediates(context: &VerificationContext<'_>, collector: &AiaCollector) {
     let fetched_intermediates = collector.fetched_intermediates.borrow();
     let mut state = shared_state(collector.is_private);
     let cache = &mut state.intermediate_cache;
 
-    // SAFETY: The chain is null or alive, and holds live certificates.
-    for i in 0..unsafe { stack_length(chain) } {
-        // SAFETY: As above, and the index is within the chain.
-        unsafe {
-            let certificate: *mut X509 = OPENSSL_sk_value(chain, i).cast();
-            if !contains_certificate(&fetched_intermediates, certificate) || contains_certificate(cache, certificate) {
-                continue;
-            }
-
-            if cache.len() >= MAX_CACHED_INTERMEDIATES {
-                cache.remove(0);
-            }
-            cache.extend(Certificate::from_borrowed(certificate));
+    for certificate in context.chain().iter() {
+        if !contains_certificate(&fetched_intermediates, certificate) || contains_certificate(cache, certificate) {
+            continue;
         }
+
+        if cache.len() >= MAX_CACHED_INTERMEDIATES {
+            cache.remove(0);
+        }
+        cache.push(certificate.to_owned());
     }
-}
-
-/// # Safety
-/// `certificate` must point to a live certificate.
-unsafe fn certificate_matches_host(certificate: *mut X509, host: &str) -> bool {
-    let address = host
-        .strip_prefix('[')
-        .and_then(|address| address.strip_suffix(']'))
-        .unwrap_or(host);
-
-    // An IP literal only matches iPAddress names, and partial wildcards such as w*.example.com match nothing, which
-    // is how curl matches names too. X509_check_ip_asc() returns -2 when the input is not an IP address.
-    let Ok(address) = CString::new(address) else {
-        return false;
-    };
-    // SAFETY: The caller gave a live certificate, and the address ends with a NUL.
-    let result = unsafe { X509_check_ip_asc(certificate, address.as_ptr(), 0) };
-    if result != -2 {
-        return result == 1;
-    }
-
-    // A fully qualified name such as example.com. matches without its trailing dot, as it does for curl.
-    let name = host.strip_suffix('.').unwrap_or(host);
-    // SAFETY: The caller gave a live certificate, and the name is read for its length only.
-    let result = unsafe {
-        X509_check_host(
-            certificate,
-            name.as_ptr().cast(),
-            name.len(),
-            X509_CHECK_FLAG_NEVER_CHECK_SUBJECT | X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS,
-            std::ptr::null_mut(),
-        )
-    };
-    result == 1
 }
 
 struct VerificationFailure {
@@ -437,11 +247,7 @@ impl VerificationFailure {
             X509_V_ERR_CERT_HAS_EXPIRED => self.errors.insert(Requests_CertificateError::EXPIRED),
             X509_V_ERR_CERT_NOT_YET_VALID => self.errors.insert(Requests_CertificateError::NOT_YET_VALID),
             X509_V_ERR_HOSTNAME_MISMATCH => self.errors.insert(Requests_CertificateError::NAME_MISMATCH),
-            _ => {
-                // SAFETY: OpenSSL has a string that lives forever for every error, known or not.
-                let description = unsafe { CStr::from_ptr(X509_verify_cert_error_string(c_long::from(verify_error))) };
-                self.add_unnamed_error(&description.to_string_lossy());
-            }
+            _ => self.add_unnamed_error(&openssl::verification_error_string(verify_error)),
         }
     }
 
@@ -456,12 +262,9 @@ impl VerificationFailure {
         self.details.push_str(description);
     }
 
-    /// # Safety
-    /// `leaf` and every one of `intermediates` must point to a live certificate.
     #[cfg(target_os = "macos")]
-    unsafe fn add_system_verdict(&mut self, leaf: *mut X509, intermediates: &[*mut X509]) {
-        // SAFETY: The caller gave live certificates.
-        let verdict = unsafe { crate::system_trust_macos::system_trust_verdict(leaf, intermediates) };
+    fn add_system_verdict(&mut self, leaf: CertificateRef<'_>, intermediates: &[CertificateRef<'_>]) {
+        let verdict = crate::system_trust_macos::system_trust_verdict(leaf, intermediates);
         self.errors
             .insert(verdict.errors.difference(Requests_CertificateError::OTHER));
         if verdict.errors.has_flag(Requests_CertificateError::OTHER) {
@@ -471,26 +274,12 @@ impl VerificationFailure {
     }
 }
 
-unsafe extern "C" fn record_verification_error(_: c_int, context: *mut X509_STORE_CTX) -> c_int {
-    // SAFETY: OpenSSL passes the live context that verification_failure() verifies with, whose application data is
-    //         the failure that it collects, which nothing else touches while the verification runs.
-    unsafe {
-        let failure = X509_STORE_CTX_get_app_data(context).cast::<VerificationFailure>();
-        (*failure).add(X509_STORE_CTX_get_error(context));
-    }
-    // Continue verification to collect later errors.
-    1
-}
-
 /// Verifies past OpenSSL's first error so that the user can review all failures, including checks that an untrusted
-/// chain would skip, such as certificate purpose.
-///
-/// # Safety
-/// `context` must be a live verification context that verified `leaf`, which must be alive.
-unsafe fn verification_failure(
-    context: *mut X509_STORE_CTX,
+/// chain would skip, such as certificate purpose. `result` is what the verification of `context` returned for `leaf`.
+fn verification_failure(
+    context: &VerificationContext<'_>,
     result: c_int,
-    leaf: *mut X509,
+    leaf: CertificateRef<'_>,
     host: &str,
 ) -> VerificationFailure {
     let mut failure = VerificationFailure {
@@ -500,37 +289,11 @@ unsafe fn verification_failure(
     };
 
     if result <= 0 {
-        let failure_pointer = &raw mut failure;
-        // SAFETY: The caller gave a live context and leaf. The second context borrows the store, the untrusted
-        //         certificates and the parameters of the first, which outlives it. The callback reaches the failure
-        //         through the pointer taken above, and only while X509_verify_cert() runs. Freeing a context that
-        //         could not be allocated does nothing.
-        unsafe {
-            let full_verification = X509_STORE_CTX_new();
-            if !full_verification.is_null()
-                && X509_STORE_CTX_init(
-                    full_verification,
-                    X509_STORE_CTX_get0_store(context),
-                    leaf,
-                    X509_STORE_CTX_get0_untrusted(context),
-                ) == 1
-                && X509_VERIFY_PARAM_set1(
-                    X509_STORE_CTX_get0_param(full_verification),
-                    X509_STORE_CTX_get0_param(context),
-                ) == 1
-            {
-                X509_STORE_CTX_set_verify_cb(full_verification, Some(record_verification_error));
-                X509_STORE_CTX_set_app_data(full_verification, failure_pointer.cast());
-                let _ = X509_verify_cert(full_verification);
-            }
-            X509_STORE_CTX_free(full_verification);
-            ERR_clear_error();
-        }
+        context.verify_past_errors(|verify_error| failure.add(verify_error));
 
         // Preserve the original failure if the second pass recorded none.
         if failure.errors.is_none() && !failure.is_decided_by_system_verifier {
-            // SAFETY: The caller gave a live context.
-            let original_error = unsafe { X509_STORE_CTX_get_error(context) };
+            let original_error = context.error();
             failure.add(if original_error == X509_V_OK {
                 X509_V_ERR_UNSPECIFIED
             } else {
@@ -540,8 +303,7 @@ unsafe fn verification_failure(
     }
 
     // curl only checks the name once the handshake is done, and doesn't say that it was the name that failed.
-    // SAFETY: The caller gave a live leaf.
-    if !host.is_empty() && !unsafe { certificate_matches_host(leaf, host) } {
+    if !host.is_empty() && !leaf.matches_host(host) {
         failure.errors.insert(Requests_CertificateError::NAME_MISMATCH);
     }
 
@@ -549,28 +311,21 @@ unsafe fn verification_failure(
 }
 
 /// Returns whether an exception covers all failures. Otherwise records the rejected certificate and its errors for
-/// review.
-///
-/// # Safety
-/// `context` must be a live verification context that X509_verify_cert() returned `result` for.
-unsafe fn apply_certificate_exception(context: *mut X509_STORE_CTX, result: c_int, collector: &AiaCollector) -> bool {
+/// review. `result` is what the verification of `context` returned.
+fn apply_certificate_exception(context: &VerificationContext<'_>, result: c_int, collector: &AiaCollector) -> bool {
     collector.clear_rejection();
 
-    // SAFETY: The caller gave a live context, which keeps the certificate that it verifies alive.
-    let leaf = unsafe { X509_STORE_CTX_get0_cert(context) };
-    if leaf.is_null() {
+    let Some(leaf) = context.certificate() else {
         return false;
-    }
+    };
 
-    // SAFETY: The context is alive and verified the leaf.
     #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
-    let mut failure = unsafe { verification_failure(context, result, leaf, &collector.host) };
+    let mut failure = verification_failure(context, result, leaf, &collector.host);
     if result > 0 && failure.errors.is_none() {
         return false;
     }
 
-    // SAFETY: The leaf is alive.
-    let fingerprint = unsafe { certificate_fingerprint(leaf) };
+    let fingerprint = leaf.fingerprint();
     if fingerprint.is_empty() {
         return false;
     }
@@ -581,29 +336,19 @@ unsafe fn apply_certificate_exception(context: *mut X509_STORE_CTX, result: c_in
 
         #[cfg(target_os = "macos")]
         {
-            // SAFETY: The live context keeps its untrusted certificates alive.
-            let intermediates: Vec<*mut X509> = unsafe {
-                let untrusted = X509_STORE_CTX_get0_untrusted(context);
-                (0..stack_length(untrusted))
-                    .map(|i| OPENSSL_sk_value(untrusted, i).cast())
-                    .collect()
-            };
+            let intermediates: Vec<CertificateRef<'_>> = context.untrusted().iter().collect();
             // An exception bypasses curl's system verification, so ask here first. Otherwise, curl asks after the
             // handshake and we collect the reasons only if it fails.
             if collector.checks_host_name.get() {
-                // SAFETY: The leaf and the intermediates are alive.
-                unsafe { failure.add_system_verdict(leaf, &intermediates) };
+                failure.add_system_verdict(leaf, &intermediates);
                 if failure.errors.is_none() {
                     return false;
                 }
             } else {
-                // SAFETY: The leaf and the intermediates are alive.
-                let certificates = unsafe {
-                    std::iter::once(leaf)
-                        .chain(intermediates)
-                        .filter_map(|certificate| Certificate::from_borrowed(certificate))
-                        .collect()
-                };
+                let certificates = std::iter::once(leaf)
+                    .chain(intermediates)
+                    .map(CertificateRef::to_owned)
+                    .collect();
                 collector
                     .chain_for_system_verifier
                     .replace(Some(ChainForSystemVerifier {
@@ -628,8 +373,7 @@ unsafe fn apply_certificate_exception(context: *mut X509_STORE_CTX, result: c_in
         )
     {
         // curl checks SSL_get_verify_result() after the handshake, which reports the error left on the context.
-        // SAFETY: The caller gave a live context.
-        unsafe { X509_STORE_CTX_set_error(context, X509_V_OK) };
+        context.set_error(X509_V_OK);
         return true;
     }
 
@@ -658,9 +402,8 @@ pub fn explain_system_verifier_refusal(collector: &AiaCollector) {
             details: chain.rejection.details,
             is_decided_by_system_verifier: true,
         };
-        let intermediates: Vec<*mut X509> = intermediates.iter().map(Certificate::as_ptr).collect();
-        // SAFETY: The chain keeps its certificates alive.
-        unsafe { failure.add_system_verdict(leaf.as_ptr(), &intermediates) };
+        let intermediates: Vec<CertificateRef<'_>> = intermediates.iter().map(Certificate::as_ref).collect();
+        failure.add_system_verdict(leaf.as_ref(), &intermediates);
         if failure.errors.is_none() {
             return;
         }
@@ -674,53 +417,41 @@ pub fn explain_system_verifier_refusal(collector: &AiaCollector) {
 /// Installed with SSL_CTX_set_cert_verify_callback(). On failure, this records the caIssuers URLs of the failing
 /// certificate for the request layer to fetch and retry.
 unsafe extern "C" fn verify_callback(context: *mut X509_STORE_CTX, collector_data: *mut c_void) -> c_int {
-    // SAFETY: The argument is null or the collector that apply_aia_verification() installed this callback with, which
-    //         the SSL_CTX that verifies keeps a reference to.
-    let collector = unsafe { collector_data.cast::<AiaCollector>().as_ref() };
+    // SAFETY: OpenSSL passes a live context, which nothing else uses until this returns. The argument is null or the
+    //         collector that apply_aia_verification() installed this callback with, which the SSL_CTX that verifies
+    //         keeps a reference to.
+    let (context, collector) = unsafe {
+        (
+            VerificationContext::from_ptr(context),
+            collector_data.cast::<AiaCollector>().as_ref(),
+        )
+    };
+    let Some(mut context) = context else {
+        return 0;
+    };
+    verify(&mut context, collector)
+}
+
+/// Returns what a certificate verification callback does: 1 if the handshake may go on, and 0 if not.
+fn verify(context: &mut VerificationContext<'_>, collector: Option<&AiaCollector>) -> c_int {
     let is_private = collector.is_some_and(|collector| collector.is_private);
 
     // Offer the fetched intermediates next to the certificates the server sent, as untrusted material to build paths
     // with.
-    // SAFETY: OpenSSL passes a live context. The stack made here only borrows its certificates: the server's belong to
-    //         the context, and the cached ones stay put until this function takes the stack back out of the context,
-    //         since nothing else runs on this thread meanwhile.
-    let (server_untrusted, untrusted) = unsafe {
-        let server_untrusted = X509_STORE_CTX_get0_untrusted(context);
-        let untrusted = if server_untrusted.is_null() {
-            OPENSSL_sk_new_null()
-        } else {
-            OPENSSL_sk_dup(server_untrusted)
-        };
-        if !untrusted.is_null() {
-            for candidate in &shared_state(is_private).intermediate_cache {
-                OPENSSL_sk_push(untrusted, candidate.as_ptr().cast());
-            }
-            if let Some(collector) = collector {
-                for candidate in collector.fetched_intermediates.borrow().iter() {
-                    OPENSSL_sk_push(untrusted, candidate.as_ptr().cast());
-                }
-            }
-            X509_STORE_CTX_set0_untrusted(context, untrusted);
-        }
-        (server_untrusted, untrusted)
-    };
-
-    // SAFETY: The context is alive.
-    let mut result = unsafe { X509_verify_cert(context) };
+    // NB: The verification must not find the cache locked, so it gets references of its own.
+    let mut untrusted = shared_state(is_private).intermediate_cache.clone();
+    if let Some(collector) = collector {
+        untrusted.extend(collector.fetched_intermediates.borrow().iter().cloned());
+    }
 
     // Reverification needs the fetched intermediates before they are removed from the context.
-    // SAFETY: The context is alive, and X509_verify_cert() returned the result for it.
-    let accepted_by_exception =
-        collector.is_some_and(|collector| unsafe { apply_certificate_exception(context, result, collector) });
-
-    if !untrusted.is_null() {
-        // SAFETY: The context is alive, and gets back the stack it came with. Nothing refers to the stack made above
-        //         any longer, and freeing it leaves the borrowed certificates alone.
-        unsafe {
-            X509_STORE_CTX_set0_untrusted(context, server_untrusted);
-            OPENSSL_sk_free(untrusted);
-        }
-    }
+    let (mut result, accepted_by_exception) = context.with_additional_untrusted(&untrusted, |context| {
+        let result = context.verify();
+        let accepted_by_exception =
+            collector.is_some_and(|collector| apply_certificate_exception(context, result, collector));
+        (result, accepted_by_exception)
+    });
+    drop(untrusted);
     if accepted_by_exception {
         result = 1;
     }
@@ -732,17 +463,14 @@ unsafe extern "C" fn verify_callback(context: *mut X509_STORE_CTX, collector_dat
     if let Some(collector) = collector
         && checks_host_name
         && !accepted_by_exception
+        && !context
+            .certificate()
+            .is_some_and(|leaf| leaf.matches_host(&collector.host))
     {
-        // SAFETY: The context is alive, and keeps the certificate that it verifies alive.
-        unsafe {
-            let leaf = X509_STORE_CTX_get0_cert(context);
-            if leaf.is_null() || !certificate_matches_host(leaf, &collector.host) {
-                if result > 0 {
-                    X509_STORE_CTX_set_error(context, X509_V_ERR_HOSTNAME_MISMATCH);
-                }
-                return 0;
-            }
+        if result > 0 {
+            context.set_error(X509_V_ERR_HOSTNAME_MISMATCH);
         }
+        return 0;
     }
 
     // A chain that only passes because the user made an exception for its certificate says nothing about its
@@ -752,14 +480,12 @@ unsafe extern "C" fn verify_callback(context: *mut X509_STORE_CTX, collector_dat
         && !accepted_by_exception
         && !collector.fetched_intermediates.borrow().is_empty()
     {
-        // SAFETY: The context is alive.
-        unsafe { promote_fetched_intermediates(context, collector) };
+        promote_fetched_intermediates(context, collector);
     }
 
     // AIA can only repair a chain that is missing an intermediate issuer. For any other verification failure, fetching
     // caIssuers is useless, so the collector's pending URLs are left untouched.
-    // SAFETY: The context is alive.
-    let verify_error = unsafe { X509_STORE_CTX_get_error(context) };
+    let verify_error = context.error();
     let issuer_is_missing = verify_error == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT
         || verify_error == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY;
 
@@ -768,15 +494,7 @@ unsafe extern "C" fn verify_callback(context: *mut X509_STORE_CTX, collector_dat
         && issuer_is_missing
         && OPENSSL_TRUST_STORE_IS_AUTHORITATIVE
     {
-        // SAFETY: The context is alive, and keeps the certificate that it failed at alive.
-        let urls = unsafe {
-            let current = X509_STORE_CTX_get_current_cert(context);
-            if current.is_null() {
-                Vec::new()
-            } else {
-                ca_issuers_urls_of(current)
-            }
-        };
+        let urls = context.current_certificate().map(ca_issuers_urls).unwrap_or_default();
         let mut state = shared_state(is_private);
         let mut pending_urls = collector.pending_urls.borrow_mut();
         for url in urls {
@@ -863,8 +581,6 @@ pub unsafe fn apply_aia_verification(ssl_context: *mut SSL_CTX, collector: *cons
 
 #[cfg(test)]
 mod tests {
-    use core::ffi::c_char;
-
     // NB: This is what links OpenSSL's libcrypto into the tests.
     use libcrypto_rust as _;
 
@@ -916,46 +632,32 @@ rlwV+CbAPcABgP5ktbYmt7Ho0zaKWSuDSI/EeA==
         certificates.remove(0)
     }
 
-    fn subject_common_name(certificate: &Certificate) -> String {
-        let mut buffer = [0 as c_char; 256];
-        // SAFETY: The certificate is alive, and the text is written within the buffer, with a NUL after it.
-        unsafe {
-            X509_NAME_get_text_by_NID(
-                X509_get_subject_name(certificate.as_ptr()),
-                NID_commonName,
-                buffer.as_mut_ptr(),
-                buffer.len() as c_int,
-            );
-            CStr::from_ptr(buffer.as_ptr()).to_string_lossy().into_owned()
-        }
-    }
-
     #[test]
     fn ca_issuers_urls_returns_only_http_ca_issuers() {
         // Of the three access descriptions, only the http caIssuers URL is returned: The https caIssuers URL is skipped
         // (fetching over TLS would itself need verification), and the OCSP URL isn't a caIssuers entry.
         let leaf = parse_der(LEAF_DER_BASE64);
-        assert_eq!(ca_issuers_urls(&leaf), ["http://aia.test/ca.crt"]);
+        assert_eq!(ca_issuers_urls(leaf.as_ref()), ["http://aia.test/ca.crt"]);
     }
 
     #[test]
     fn ca_issuers_urls_is_capped() {
         // The certificate carries six http caIssuers URLs; extraction is capped at five.
         let many = parse_der(MANY_DER_BASE64);
-        assert_eq!(ca_issuers_urls(&many).len(), 5);
+        assert_eq!(ca_issuers_urls(many.as_ref()).len(), 5);
     }
 
     #[test]
     fn ca_issuers_urls_empty_without_extension() {
         let ca = parse_der(CA_DER_BASE64);
-        assert!(ca_issuers_urls(&ca).is_empty());
+        assert!(ca_issuers_urls(ca.as_ref()).is_empty());
     }
 
     #[test]
     fn parse_certificates_reads_der() {
         let certificates = parse_certificates(&decode_base64(LEAF_DER_BASE64));
         assert_eq!(certificates.len(), 1);
-        assert_eq!(subject_common_name(&certificates[0]), "leaf.aia.test");
+        assert_eq!(certificates[0].as_ref().subject_common_name(), "leaf.aia.test");
     }
 
     #[test]
@@ -969,7 +671,7 @@ rlwV+CbAPcABgP5ktbYmt7Ho0zaKWSuDSI/EeA==
     fn parse_certificates_reads_pem() {
         let certificates = parse_certificates(CA_PEM.as_bytes());
         assert_eq!(certificates.len(), 1);
-        assert_eq!(subject_common_name(&certificates[0]), "AIA Test Root CA");
+        assert_eq!(certificates[0].as_ref().subject_common_name(), "AIA Test Root CA");
     }
 
     #[test]
