@@ -8,7 +8,6 @@
 //! build without the LLVM libc headers, which only cargo check and clippy can use.
 
 use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 fn main() {
@@ -22,7 +21,7 @@ fn main() {
     let manifest_directory = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let source_root = manifest_directory.join("../..");
     let source = source_root.join("AK/MathFunctions.cpp");
-    let Some(llvm_libc) = llvm_libc_include_directory(&source_root) else {
+    let Some(llvm_libc) = llvm_libc_include_directory() else {
         println!(
             "cargo:warning=LLVM libc is installed by vcpkg: configure a CMake build, or set LLVM_LIBC_INCLUDE_DIR"
         );
@@ -57,18 +56,10 @@ fn main() {
 
 /// The headers of LLVM libc that vcpkg installs. A CMake build passes their directory, and a build on its own takes them
 /// from the vcpkg tree of a build under Build/.
-fn llvm_libc_include_directory(source_root: &Path) -> Option<PathBuf> {
+fn llvm_libc_include_directory() -> Option<PathBuf> {
     if let Some(directory) = env::var_os("LLVM_LIBC_INCLUDE_DIR") {
         return Some(PathBuf::from(directory));
     }
-    let builds = fs::read_dir(source_root.join("Build")).into_iter().flatten().flatten();
-    builds
-        .flat_map(|build| {
-            fs::read_dir(build.path().join("vcpkg_installed"))
-                .into_iter()
-                .flatten()
-                .flatten()
-        })
-        .map(|triplet| triplet.path().join("include/llvm-libc"))
-        .find(|directory| directory.join("shared/math.h").is_file())
+    let header = ladybird_build_support::find_in_vcpkg_dependencies(&["include/llvm-libc/shared/math.h"])?;
+    header.ancestors().nth(2).map(Path::to_path_buf)
 }

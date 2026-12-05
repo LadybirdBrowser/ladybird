@@ -11,5 +11,8 @@ link-openssl = []
 ak = { path = "../../../AK/Rust" }
 subtle = "2.6"
 
+[build-dependencies]
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
+
 [lints]
 workspace = true
