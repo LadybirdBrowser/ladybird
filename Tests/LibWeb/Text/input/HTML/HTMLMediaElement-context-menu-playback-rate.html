@@ -1,0 +1,43 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    video {
+        display: block;
+        width: 320px;
+        height: 180px;
+    }
+</style>
+<video src="../../../Assets/test-webm.webm"></video>
+<script>
+    function menuPlaybackRate(element) {
+        const rect = element.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        internals.mouseDown(x, y, 1, 2);
+        internals.mouseUp(x, y, 2);
+        return internals.takeContextMenuRequest().playbackRate;
+    }
+
+    asyncTest(async done => {
+        const video = document.querySelector("video");
+        if (video.readyState === HTMLMediaElement.HAVE_NOTHING)
+            await new Promise(resolve => video.addEventListener("loadedmetadata", resolve, { once: true }));
+
+        println(`menu's rate: ${menuPlaybackRate(video)}`);
+        video.playbackRate = 1.5;
+        println(`menu's rate after the page sets it: ${menuPlaybackRate(video)}`);
+
+        const ratechange = new Promise(resolve => video.addEventListener("ratechange", resolve, { once: true }));
+        internals.setMediaContextMenuPlaybackRate(2.25);
+        await ratechange;
+        println(`rate after the menu sets it: ${video.playbackRate}`);
+
+        internals.setMediaContextMenuPlaybackRate(100);
+        println(`rate after the menu sets an unsupported one: ${video.playbackRate}`);
+
+        video.srcObject = new MediaStream();
+        println(`menu's rate with a MediaStream: ${menuPlaybackRate(video)}`);
+
+        done();
+    });
+</script>

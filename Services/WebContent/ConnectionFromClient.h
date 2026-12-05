@@ -335,6 +335,7 @@ private:
     virtual void toggle_media_mute_state(Web::PageId page_id) override;
     virtual void toggle_media_loop_state(Web::PageId page_id) override;
     virtual void toggle_media_statistics_state(Web::PageId page_id) override;
+    virtual void set_media_playback_rate(Web::PageId page_id, double playback_rate) override;
     virtual void toggle_media_fullscreen_state(Web::PageId page_id) override;
     virtual void toggle_media_picture_in_picture_state(Web::PageId page_id) override;
     virtual void toggle_media_controls_state(Web::PageId page_id) override;

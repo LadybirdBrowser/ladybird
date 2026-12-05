@@ -1809,6 +1809,18 @@ pub unsafe extern "C" fn rust_html_media_pause(element: &NodeCell) {
     pause_element(&mut main_thread, element);
 }
 
+/// Sets the playback rate of `element` as the user asked for it, leaving it unchanged if the rate is unsupported.
+///
+/// # Safety
+///
+/// As for [`media_element`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_media_set_playback_rate_from_user(element: &NodeCell, playback_rate: f64) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { media_element(element) };
+    let _ = set_playback_rate(&mut main_thread, element, playback_rate);
+}
+
 /// Seeks `element` to `playback_position`.
 ///
 /// # Safety

@@ -63,6 +63,8 @@ interface Internals {
     boolean selectWordForDictionaryLookup(double x, double y);
     // Enters or exits Picture-in-Picture for the media context menu's video, as the menu's item does.
     undefined toggleMediaContextMenuPictureInPicture();
+    // Sets the playback rate of the media context menu's element, as the menu's speed slider does.
+    undefined setMediaContextMenuPlaybackRate(double playbackRate);
 
     // Spellchecking
     undefined addSpellingErrorForTesting(Node node, unsigned long start, unsigned long end);

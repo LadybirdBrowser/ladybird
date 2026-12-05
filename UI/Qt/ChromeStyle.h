@@ -17,7 +17,9 @@ class QFont;
 class QPainter;
 class QPointF;
 class QPalette;
+class QRect;
 class QRectF;
+class QStyleOptionMenuItem;
 class QWidget;
 
 namespace Ladybird::ChromeStyle {
@@ -92,6 +94,8 @@ QColor opaque_panel_edge();
 bool shows_opaque_pixels_only(QWidget const&);
 
 QString menu_zoom_row_style_sheet();
+// Where the application style draws a menu item's text: its label from the left, and its shortcut at the right.
+QRect menu_item_text_rect(QStyleOptionMenuItem const&);
 QString toolbar_container_style_sheet(QPalette const&);
 QString menu_bar_style_sheet(QPalette const&);
 QString location_edit_style_sheet(QPalette const&);

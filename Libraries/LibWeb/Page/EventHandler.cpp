@@ -4402,7 +4402,10 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
             .is_fullscreen = is_video && media_element.is_fullscreen_element(),
             .is_picture_in_picture = media_element.is_picture_in_picture_element(),
             .can_enter_picture_in_picture = is_video && video_element->can_enter_picture_in_picture(),
+            .playback_rate = {},
         };
+        if (media_element.can_change_playback_rate())
+            menu.playback_rate = media_element.playback_rate();
 
         auto navigation = menu.media_url.map([&](auto const& url) {
             return HTML::prepare_navigation_from_document(media_element.document(), url, ReferrerPolicy::ReferrerPolicy::EmptyString);

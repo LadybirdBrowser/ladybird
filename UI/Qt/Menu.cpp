@@ -17,12 +17,18 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QCryptographicHash>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHash>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
+#include <QPainter>
 #include <QPointer>
 #include <QPushButton>
+#include <QSlider>
+#include <QStyle>
+#include <QStyleOptionMenuItem>
 #include <QTimer>
 #include <QWidget>
 
@@ -372,6 +378,190 @@ void MenuZoomRow::update_style()
     defaultWidget()->setStyleSheet(ChromeStyle::menu_zoom_row_style_sheet());
     m_zoom_out->setIcon(create_chrome_icon(ChromeIcon::ZoomOut, Theme::panel().body));
     m_zoom_in->setIcon(create_chrome_icon(ChromeIcon::NewTab, Theme::panel().body));
+}
+
+static constexpr int PLAYBACK_SPEED_SLIDER_STEPS_PER_UNIT = 20;
+static_assert(PLAYBACK_SPEED_SLIDER_STEPS_PER_UNIT * PLAYBACK_SPEED_DRAG_STEP == 1);
+static constexpr int NORMAL_PLAYBACK_SPEED_SLIDER_VALUE = NORMAL_PLAYBACK_SPEED * PLAYBACK_SPEED_SLIDER_STEPS_PER_UNIT;
+static constexpr int PLAYBACK_SPEED_SLIDER_MINIMUM_WIDTH = 140;
+static constexpr int PLAYBACK_SPEED_ROW_SPACING = 8;
+
+static int playback_speed_slider_value(double playback_speed)
+{
+    return round_to<int>(playback_speed * PLAYBACK_SPEED_SLIDER_STEPS_PER_UNIT);
+}
+
+static double playback_speed_for_slider_value(int value)
+{
+    return static_cast<double>(value) / PLAYBACK_SPEED_SLIDER_STEPS_PER_UNIT;
+}
+
+QString format_playback_speed(double playback_speed)
+{
+    return QString::number(playback_speed, 'f', 2) + QChar(0x00D7);
+}
+
+double playback_speed_after_key_step(double playback_speed, int direction)
+{
+    // From between two multiples of the key step, a key moves to the nearer one in its direction.
+    auto steps = playback_speed / PLAYBACK_SPEED_KEY_STEP;
+    auto target = direction > 0 ? floor(steps + 1e-9) + 1 : ceil(steps - 1e-9) - 1;
+    return clamp(target * PLAYBACK_SPEED_KEY_STEP, MINIMUM_PLAYBACK_SPEED, MAXIMUM_PLAYBACK_SPEED);
+}
+
+// QMenu draws no item for a widget action, so the row has the style draw one for it, with the speed as its shortcut
+// text. The slider then sits between the item's label and that text.
+class PlaybackSpeedRowWidget final : public QWidget {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    PlaybackSpeedRowWidget(QMenu& menu, QAction& action, double playback_speed)
+        : QWidget(&menu)
+        , m_menu(menu)
+        , m_action(action)
+        , m_slider(new QSlider(Qt::Horizontal, this))
+    {
+        // The speed is drawn in figures of one width, so it doesn't shift as it changes.
+        auto row_font = font();
+        row_font.setFeature(QFont::Tag("tnum"), 1);
+        setFont(row_font);
+
+        // The menu keeps the focus, so that Up and Down still move between its items.
+        m_slider->setFocusPolicy(Qt::NoFocus);
+        m_slider->setRange(playback_speed_slider_value(MINIMUM_PLAYBACK_SPEED), playback_speed_slider_value(MAXIMUM_PLAYBACK_SPEED));
+        m_slider->setValue(playback_speed_slider_value(playback_speed));
+        set_speed_text(playback_speed);
+
+        // A move without a button pressed stops at the first widget that doesn't track the mouse. Tracking it lets it
+        // reach the menu, which then makes this row its active item.
+        setMouseTracking(true);
+        m_slider->setMouseTracking(true);
+    }
+
+    QSlider& slider() { return *m_slider; }
+
+    static QString title() { return QStringLiteral("Speed"); }
+
+    void set_speed_text(double playback_speed)
+    {
+        m_speed_text = format_playback_speed(playback_speed);
+        update();
+    }
+
+    // Whether the pointer's distance on screen from the normal speed is near enough to snap to it.
+    bool is_near_normal_speed(int value) const
+    {
+        auto span = m_slider->width() - m_slider->style()->pixelMetric(QStyle::PM_SliderLength, nullptr, m_slider);
+        auto position = [&](int value) { return QStyle::sliderPositionFromValue(m_slider->minimum(), m_slider->maximum(), value, span); };
+        return abs(position(value) - position(NORMAL_PLAYBACK_SPEED_SLIDER_VALUE)) <= PLAYBACK_SPEED_SNAP_DISTANCE;
+    }
+
+    virtual QSize sizeHint() const override
+    {
+        auto option = menu_item_option();
+        auto const& metrics = option.fontMetrics;
+        auto contents_width = metrics.horizontalAdvance(title()) + PLAYBACK_SPEED_ROW_SPACING
+            + PLAYBACK_SPEED_SLIDER_MINIMUM_WIDTH + PLAYBACK_SPEED_ROW_SPACING + widest_speed_text_width();
+        return m_menu.style()->sizeFromContents(QStyle::CT_MenuItem, &option, { contents_width, metrics.height() }, &m_menu);
+    }
+
+protected:
+    virtual void paintEvent(QPaintEvent*) override
+    {
+        auto option = menu_item_option();
+        QPainter painter(this);
+        m_menu.style()->drawControl(QStyle::CE_MenuItem, &option, &painter, &m_menu);
+    }
+
+    virtual void resizeEvent(QResizeEvent*) override
+    {
+        auto option = menu_item_option();
+        auto text_rect = ChromeStyle::menu_item_text_rect(option);
+        auto left = text_rect.left() + option.fontMetrics.horizontalAdvance(title()) + PLAYBACK_SPEED_ROW_SPACING;
+        auto right = text_rect.right() + 1 - widest_speed_text_width() - PLAYBACK_SPEED_ROW_SPACING;
+        auto slider_height = m_slider->sizeHint().height();
+        m_slider->setGeometry(QStyle::visualRect(layoutDirection(), rect(), { left, (height() - slider_height) / 2, right - left, slider_height }));
+    }
+
+private:
+    QStyleOptionMenuItem menu_item_option() const
+    {
+        QStyleOptionMenuItem option;
+        option.initFrom(&m_menu);
+        option.rect = rect();
+        option.state = QStyle::State_None;
+        if (m_action.isEnabled())
+            option.state |= QStyle::State_Enabled;
+        if (m_menu.activeAction() == &m_action)
+            option.state |= QStyle::State_Selected;
+        option.menuItemType = QStyleOptionMenuItem::Normal;
+        option.checkType = QStyleOptionMenuItem::NotCheckable;
+        option.text = title() + u'\t' + m_speed_text;
+        option.font = font();
+        option.fontMetrics = QFontMetrics(option.font);
+
+        // NB: QMenu::initStyleOption() is protected, so these are found from the menu's actions as QMenu finds them.
+        auto icon_width = m_menu.style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, &m_menu) + 4;
+        for (auto const* action : m_menu.actions()) {
+            if (!action->isVisible())
+                continue;
+            option.menuHasCheckableItems |= action->isCheckable();
+            if (!action->isSeparator() && !action->icon().isNull() && action->isIconVisibleInMenu())
+                option.maxIconWidth = icon_width;
+        }
+        return option;
+    }
+
+    int widest_speed_text_width() const
+    {
+        return QFontMetrics(font()).horizontalAdvance(format_playback_speed(MINIMUM_PLAYBACK_SPEED));
+    }
+
+    QMenu& m_menu;
+    QAction& m_action;
+    QSlider* m_slider { nullptr };
+    QString m_speed_text;
+};
+
+MenuPlaybackSpeedRow::MenuPlaybackSpeedRow(QMenu& menu, double playback_speed, Function<void(double)> on_change)
+    : QWidgetAction(&menu)
+    , m_menu(menu)
+    , m_row(new PlaybackSpeedRowWidget(menu, *this, playback_speed))
+    , m_on_change(move(on_change))
+{
+    auto& slider = m_row->slider();
+    QObject::connect(&slider, &QSlider::valueChanged, &slider, [this, &slider](int value) {
+        // Only the pointer snaps, so that small scrolls can still move off the normal speed. A press that moves the
+        // handle to the pointer changes the value before the slider counts as down, so the button is checked instead.
+        if (QGuiApplication::mouseButtons() != Qt::NoButton && value != NORMAL_PLAYBACK_SPEED_SLIDER_VALUE && m_row->is_near_normal_speed(value)) {
+            slider.setValue(NORMAL_PLAYBACK_SPEED_SLIDER_VALUE);
+            return;
+        }
+        auto playback_speed = playback_speed_for_slider_value(value);
+        m_row->set_speed_text(playback_speed);
+        m_on_change(playback_speed);
+    });
+
+    setDefaultWidget(m_row);
+    menu.installEventFilter(this);
+}
+
+bool MenuPlaybackSpeedRow::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched != &m_menu || event->type() != QEvent::KeyPress || m_menu.activeAction() != this)
+        return false;
+
+    auto key = static_cast<QKeyEvent*>(event)->key();
+    if (key != Qt::Key_Left && key != Qt::Key_Right)
+        return false;
+
+    auto direction = key == Qt::Key_Right ? 1 : -1;
+    if (m_menu.layoutDirection() == Qt::RightToLeft)
+        direction = -direction;
+
+    auto& slider = m_row->slider();
+    slider.setValue(playback_speed_slider_value(playback_speed_after_key_step(playback_speed_for_slider_value(slider.value()), direction)));
+    return true;
 }
 
 ActionBinding::ActionBinding(QWidget& parent)

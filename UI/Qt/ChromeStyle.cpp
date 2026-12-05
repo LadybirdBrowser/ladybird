@@ -2102,6 +2102,16 @@ static bool menu_item_has_leading_column(QStyleOptionMenuItem const& item)
     return item.maxIconWidth > 0 || item.menuHasCheckableItems;
 }
 
+QRect menu_item_text_rect(QStyleOptionMenuItem const& item)
+{
+    auto content = item.rect.adjusted(MENU_ROW_INSET, 0, -MENU_ROW_INSET, 0);
+    if (menu_item_has_leading_column(item))
+        content.setLeft(content.left() + MENU_ICON_SIZE + MENU_ICON_GAP);
+    if (item.menuItemType == QStyleOptionMenuItem::SubMenu)
+        content.setRight(content.right() + 1 - MENU_CHEVRON_SIZE - MENU_SHORTCUT_GAP);
+    return content;
+}
+
 static void paint_menu_item(QStyleOptionMenuItem const& item, QPainter& painter, bool underlines_mnemonics)
 {
     auto const& panel = Theme::panel();
@@ -2127,11 +2137,11 @@ static void paint_menu_item(QStyleOptionMenuItem const& item, QPainter& painter,
     auto text_color = !enabled ? Theme::chrome().disabled : (selected ? QColor(Qt::white) : panel.text);
     auto secondary_color = !enabled ? Theme::chrome().disabled : (selected ? QColor(Qt::white) : panel.shortcut);
 
-    auto content = rect.adjusted(MENU_ROW_INSET, 0, -MENU_ROW_INSET, 0);
+    auto row_content = rect.adjusted(MENU_ROW_INSET, 0, -MENU_ROW_INSET, 0);
 
     // A check mark or an icon leads the row, in a column the rows of the menu share.
     if (menu_item_has_leading_column(item)) {
-        QRect leading { content.left(), content.top() + ((content.height() - MENU_ICON_SIZE) / 2), MENU_ICON_SIZE, MENU_ICON_SIZE };
+        QRect leading { row_content.left(), row_content.top() + ((row_content.height() - MENU_ICON_SIZE) / 2), MENU_ICON_SIZE, MENU_ICON_SIZE };
         if (item.checkType != QStyleOptionMenuItem::NotCheckable && item.checked) {
             QPainterPath check;
             check.moveTo(3.5, 8.5);
@@ -2146,11 +2156,10 @@ static void paint_menu_item(QStyleOptionMenuItem const& item, QPainter& painter,
         } else if (!item.icon.isNull()) {
             item.icon.paint(&painter, leading, Qt::AlignCenter, enabled ? (selected ? QIcon::Selected : QIcon::Normal) : QIcon::Disabled);
         }
-        content.setLeft(leading.right() + 1 + MENU_ICON_GAP);
     }
 
     if (item.menuItemType == QStyleOptionMenuItem::SubMenu) {
-        QRect chevron { content.right() + 1 - MENU_CHEVRON_SIZE, content.top() + ((content.height() - MENU_CHEVRON_SIZE) / 2), MENU_CHEVRON_SIZE, MENU_CHEVRON_SIZE };
+        QRect chevron { row_content.right() + 1 - MENU_CHEVRON_SIZE, row_content.top() + ((row_content.height() - MENU_CHEVRON_SIZE) / 2), MENU_CHEVRON_SIZE, MENU_CHEVRON_SIZE };
         QPainterPath path;
         path.moveTo(6, 3.5);
         path.lineTo(10.5, 8);
@@ -2162,8 +2171,9 @@ static void paint_menu_item(QStyleOptionMenuItem const& item, QPainter& painter,
         painter.setBrush(Qt::NoBrush);
         painter.drawPath(path);
         painter.restore();
-        content.setRight(chevron.left() - MENU_SHORTCUT_GAP);
     }
+
+    auto content = menu_item_text_rect(item);
 
     auto text_flags = Qt::AlignVCenter | Qt::TextSingleLine | (underlines_mnemonics ? Qt::TextShowMnemonic : Qt::TextHideMnemonic);
     auto label = item.text;

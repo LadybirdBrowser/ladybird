@@ -1,0 +1,5 @@
+menu's rate: 1
+menu's rate after the page sets it: 1.5
+rate after the menu sets it: 2.25
+rate after the menu sets an unsupported one: 2.25
+menu's rate with a MediaStream: null

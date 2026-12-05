@@ -4266,6 +4266,8 @@ GC::Ptr<JS::Object> Internals::take_context_menu_request()
     if (request->media.has_value()) {
         object->define_direct_property("isPictureInPicture"_utf16_fly_string, JS::Value(request->media->is_picture_in_picture), JS::default_attributes);
         object->define_direct_property("canEnterPictureInPicture"_utf16_fly_string, JS::Value(request->media->can_enter_picture_in_picture), JS::default_attributes);
+        auto playback_rate = request->media->playback_rate.has_value() ? JS::Value(request->media->playback_rate.value()) : JS::js_null();
+        object->define_direct_property("playbackRate"_utf16_fly_string, playback_rate, JS::default_attributes);
     }
     return object;
 }
@@ -4445,6 +4447,11 @@ GC::Ref<WebIDL::Promise> Internals::activate_spelling_menu_item(Bindings::Spelli
 void Internals::toggle_media_context_menu_picture_in_picture()
 {
     page().toggle_media_picture_in_picture_state();
+}
+
+void Internals::set_media_context_menu_playback_rate(double playback_rate)
+{
+    page().set_media_playback_rate(playback_rate);
 }
 
 GC::Ptr<JS::Object> Internals::hit_test_result(double x, double y)

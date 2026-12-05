@@ -2815,6 +2815,11 @@ void HTMLMediaElement::pause_element()
     DOM::RustFFI::rust_html_media_pause_element(this);
 }
 
+void HTMLMediaElement::set_playback_rate_from_user(double playback_rate)
+{
+    DOM::RustFFI::rust_html_media_set_playback_rate_from_user(this, playback_rate);
+}
+
 void HTMLMediaElement::seek_element(double playback_position)
 {
     DOM::RustFFI::rust_html_media_seek_element(this, playback_position);

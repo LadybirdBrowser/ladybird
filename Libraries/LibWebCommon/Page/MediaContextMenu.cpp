@@ -21,6 +21,7 @@ ErrorOr<void> IPC::encode(Encoder& encoder, Web::MediaContextMenu const& menu)
     TRY(encoder.encode(menu.is_fullscreen));
     TRY(encoder.encode(menu.is_picture_in_picture));
     TRY(encoder.encode(menu.can_enter_picture_in_picture));
+    TRY(encoder.encode(menu.playback_rate));
     return {};
 }
 
@@ -38,5 +39,6 @@ ErrorOr<Web::MediaContextMenu> IPC::decode(Decoder& decoder)
         .is_fullscreen = TRY(decoder.decode<bool>()),
         .is_picture_in_picture = TRY(decoder.decode<bool>()),
         .can_enter_picture_in_picture = TRY(decoder.decode<bool>()),
+        .playback_rate = TRY(decoder.decode<Optional<double>>()),
     };
 }

@@ -6062,6 +6062,12 @@ void ViewImplementation::do_context_menu_media_action(ContextMenuMediaAction act
     }
 }
 
+void ViewImplementation::set_context_menu_media_playback_rate(double playback_rate)
+{
+    if (m_media_context_menu_page && m_media_context_menu_page->is_open())
+        m_media_context_menu_page->async_set_media_playback_rate(playback_rate);
+}
+
 void ViewImplementation::request_context_menu_dictionary_lookup(Function<void(Optional<DictionaryLookup> const&)> on_complete)
 {
     if (!on_request_dictionary_lookup) {

@@ -335,6 +335,18 @@ static QMenu& create_media_context_menu(WebContentView& view, ContextMenuRequest
         add_menu_action(*menu, "Show Controls"sv, send(ContextMenuMediaAction::ToggleControls));
     auto* loop_action = add_checkable_menu_action(*menu, "Loop"sv, [toggle_loop = send(ContextMenuMediaAction::ToggleLoop)](bool) { toggle_loop(); });
     loop_action->setChecked(media.is_looping);
+    if (media.playback_rate.has_value()) {
+        auto set_playback_rate = [view_id] {
+            return [view_id](double playback_rate) {
+                HubConnection::the().async_view_set_context_menu_media_playback_rate(view_id, playback_rate);
+            };
+        };
+        auto* speed_row = new MenuPlaybackSpeedRow(*menu, media.playback_rate.value(), set_playback_rate());
+        menu->addAction(speed_row);
+#if defined(AK_OS_MACOS)
+        use_native_playback_speed_view(*menu, *speed_row, media.playback_rate.value(), set_playback_rate());
+#endif
+    }
     if (media.is_video && Application::settings().config_variable_as_bool(WebView::ConfigVariableID::ShowAdvancedDebugMenu)) {
         auto* statistics_action = add_checkable_menu_action(*menu, "Statistics"sv, [toggle_statistics = send(ContextMenuMediaAction::ToggleStatistics)](bool) { toggle_statistics(); });
         statistics_action->setChecked(media.is_showing_statistics);

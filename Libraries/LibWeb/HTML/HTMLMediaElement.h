@@ -165,6 +165,8 @@ public:
     // NB: A MediaStream is not seekable, so the playback rate is 1.0 while one plays.
     //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
     double playback_rate() const { return has_media_stream_provider() ? 1.0 : m_media_core.playback_rate; }
+    bool can_change_playback_rate() const { return !has_media_stream_provider(); }
+    void set_playback_rate_from_user(double);
 
     bool muted() const { return has_media_flag(DOM::RustFFI::MEDIA_MUTED); }
     void set_muted(bool);
