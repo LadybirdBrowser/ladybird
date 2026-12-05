@@ -1356,9 +1356,8 @@ void Tab::update_tab_icon()
 void Tab::open_file()
 {
     auto filename = QFileDialog::getOpenFileUrl(this, "Open file", QDir::homePath(), "All Files (*.*)");
-    if (filename.isValid()) {
-        navigate(ak_url_from_qurl(filename));
-    }
+    if (auto url = ak_url_from_qurl(filename); url.has_value())
+        navigate(url.release_value());
 }
 
 int Tab::tab_index()
