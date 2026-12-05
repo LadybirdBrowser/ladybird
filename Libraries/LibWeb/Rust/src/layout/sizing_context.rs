@@ -929,8 +929,28 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         } else {
             input_block_size
         };
+        // NB: Where the min-content and max-content inline sizes of the box are both transferred from its block size, an
+        //     intrinsic size keyword minimum or maximum resolves to the size that is computed here, and cannot change
+        //     it. Resolving one would compute this size again. A calc-size() of such a keyword does change the size,
+        //     so it resolves against the size that came in.
+        let is_transferred_intrinsic_limit = |size: &ComputedSize| {
+            size.is_intrinsic_sizing_constraint() && self.intrinsic_inline_sizes_are_transferred(sized, constraints)
+        };
+        let transferred_intrinsic_limit = |size: &ComputedSize| {
+            size.calc_size().map(|_| {
+                self.resolve_calc_size(
+                    sized,
+                    SizingAxis::Inline,
+                    size,
+                    input_inline_size,
+                    constraints.percentage_basis_inline_size,
+                )
+            })
+        };
         let min_inline = if is_plain_auto(style.min_width()) {
             CssPixels::default()
+        } else if is_transferred_intrinsic_limit(style.min_width()) {
+            transferred_intrinsic_limit(style.min_width()).unwrap_or_default()
         } else {
             self.calculate_inner_inline_size(sized, available_space.inline_size, style.min_width(), constraints)
         };
@@ -938,6 +958,8 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         let specified_max_inline =
             if self.should_treat_max_inline_size_as_none(node, available_space.inline_size, constraints) {
                 max_dimension_value()
+            } else if is_transferred_intrinsic_limit(style.max_width()) {
+                transferred_intrinsic_limit(style.max_width()).unwrap_or_else(max_dimension_value)
             } else {
                 self.calculate_inner_inline_size(sized, available_space.inline_size, style.max_width(), constraints)
             };
