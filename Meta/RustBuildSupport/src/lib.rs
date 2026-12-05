@@ -253,6 +253,20 @@ enum SyntaxErrors {
     Fail,
 }
 
+/// Writes the C++ header of the crate's sources to `header` in OUT_DIR, leaving syntax errors for rustc to report.
+pub fn generate_crate_ffi_header(header: &str) -> Option<cbindgen::Bindings> {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=cbindgen.toml");
+    println!("cargo:rerun-if-changed=src");
+
+    let crate_directory = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
+    let builder = cbindgen::Builder::new()
+        .with_config(cbindgen::Config::from_root_or_default(&crate_directory))
+        .with_crate(&crate_directory);
+    write_ffi_header(builder, &out_dir.join(header), SyntaxErrors::LeaveToRustc)
+}
+
 /// Writes the C++ header of `sources` to `header` in `out_dir`, leaving syntax errors in them for rustc to report.
 pub fn generate_ffi_header(config: cbindgen::Config, sources: &[PathBuf], out_dir: &Path, header: &Path) {
     write_ffi_header(
@@ -279,18 +293,21 @@ fn builder_of_sources(config: cbindgen::Config, sources: &[PathBuf]) -> cbindgen
         })
 }
 
-fn write_ffi_header(builder: cbindgen::Builder, header: &Path, syntax_errors: SyntaxErrors) {
-    builder.generate().map_or_else(
-        |error| match error {
-            cbindgen::Error::ParseSyntaxError { .. } if syntax_errors == SyntaxErrors::LeaveToRustc => {
-                // Do nothing, the build will fail later with a nicer error message when compiling with rustc
-            }
-            other => panic!("{other:?}"),
-        },
-        |bindings| {
-            bindings.write_to_file(header);
-            reject_optional_in_extern_c_signatures(header);
-            reject_cell_handles_in_signatures(header);
-        },
-    );
+fn write_ffi_header(
+    builder: cbindgen::Builder,
+    header: &Path,
+    syntax_errors: SyntaxErrors,
+) -> Option<cbindgen::Bindings> {
+    let bindings = match builder.generate() {
+        Ok(bindings) => bindings,
+        Err(cbindgen::Error::ParseSyntaxError { .. }) if syntax_errors == SyntaxErrors::LeaveToRustc => {
+            // Do nothing, the build will fail later with a nicer error message when compiling with rustc
+            return None;
+        }
+        Err(other) => panic!("{other:?}"),
+    };
+    bindings.write_to_file(header);
+    reject_optional_in_extern_c_signatures(header);
+    reject_cell_handles_in_signatures(header);
+    Some(bindings)
 }

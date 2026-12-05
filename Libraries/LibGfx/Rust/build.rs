@@ -5,31 +5,10 @@
  */
 
 use std::env;
-use std::error::Error;
-use std::path::PathBuf;
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
-    let out_dir = PathBuf::from(env::var("OUT_DIR")?);
-
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=cbindgen.toml");
-    println!("cargo:rerun-if-changed=src");
-
-    cbindgen::generate(manifest_dir).map_or_else(
-        |error| match error {
-            cbindgen::Error::ParseSyntaxError { .. } => {}
-            e => panic!("{e:?}"),
-        },
-        |bindings| {
-            let header_path = out_dir.join("RustFFI.h");
-            bindings.write_to_file(&header_path);
-        },
-    );
-
+fn main() {
+    ladybird_build_support::generate_crate_ffi_header("RustFFI.h");
     link_harfbuzz_if_asked();
-
-    Ok(())
 }
 
 /// The libraries that link this crate link HarfBuzz, but a crate's unit tests link no such library. With the

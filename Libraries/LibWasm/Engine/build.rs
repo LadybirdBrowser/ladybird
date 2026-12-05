@@ -9,7 +9,7 @@
 
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[path = "../Module/src/abi.rs"]
 mod abi;
@@ -35,13 +35,15 @@ fn main() {
     println!("cargo:rerun-if-changed=src/runtime/heap.rs");
 
     // The bindings only cover the C ABI, so they are generated from that file alone.
-    let bindings = cbindgen::Builder::new()
-        .with_config(cbindgen::Config::from_file(manifest_directory.join("cbindgen.toml")).expect("read cbindgen.toml"))
-        .with_src(manifest_directory.join("src/capi.rs"))
-        .with_src(manifest_directory.join("src/runtime/heap.rs"))
-        .generate()
-        .expect("generate the C ABI header");
-    bindings.write_to_file(output_directory.join("RustFFI.h"));
+    ladybird_build_support::generate_ffi_header_strict(
+        cbindgen::Config::from_file(manifest_directory.join("cbindgen.toml")).expect("read cbindgen.toml"),
+        &[
+            manifest_directory.join("src/capi.rs"),
+            manifest_directory.join("src/runtime/heap.rs"),
+        ],
+        &output_directory,
+        Path::new("RustFFI.h"),
+    );
 
     let architecture = env::var("CARGO_CFG_TARGET_ARCH").expect("CARGO_CFG_TARGET_ARCH");
     let os = env::var("CARGO_CFG_TARGET_OS").expect("CARGO_CFG_TARGET_OS");

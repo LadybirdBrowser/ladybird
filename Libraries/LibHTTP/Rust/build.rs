@@ -6,7 +6,7 @@
 
 use std::env;
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=build.rs");
@@ -24,11 +24,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=src/ffi.rs");
 
     let config = cbindgen::Config::from_file(manifest_dir.join("cbindgen.toml"))?;
-    cbindgen::Builder::new()
-        .with_config(config)
-        .with_src(manifest_dir.join("src/ffi.rs"))
-        .generate()?
-        .write_to_file(out_dir.join("RustFFI.h"));
+    ladybird_build_support::generate_ffi_header_strict(
+        config,
+        &[manifest_dir.join("src/ffi.rs")],
+        &out_dir,
+        Path::new("RustFFI.h"),
+    );
     Ok(())
 }
 
