@@ -6,10 +6,10 @@
 
 //! Asks the trust evaluation of macOS about a certificate chain, and why it refuses one.
 
-use core::ffi::{CStr, c_char, c_long, c_void};
+use core::ffi::{CStr, c_char, c_void};
 
 use crate::ipc_types::Requests_CertificateError;
-use crate::openssl_sys::*;
+use crate::openssl::{Certificate, CertificateRef};
 
 type CFTypeRef = *const c_void;
 type CFIndex = isize;
@@ -81,20 +81,14 @@ pub struct SystemTrustVerdict {
     pub details: String,
 }
 
-/// # Safety
-/// `certificate` must point to a live certificate.
-unsafe fn create_certificate(certificate: *mut X509) -> Option<Owned> {
-    let mut der = std::ptr::null_mut();
-    // SAFETY: The caller gave a live certificate, which is encoded into memory that OpenSSL allocates and that is
-    //         freed here, once the system has copied it.
+/// Makes a SecCertificate of a certificate.
+fn create_certificate(certificate: CertificateRef<'_>) -> Option<Owned> {
+    let der = certificate.to_der()?;
+    // SAFETY: The system copies the encoding, which is as long as is said, and the data is alive while the
+    //         certificate is made of it.
     unsafe {
-        let length = i2d_X509(certificate, &raw mut der);
-        if length <= 0 {
-            return None;
-        }
-        let data = Owned::new(CFDataCreate(std::ptr::null(), der, length as CFIndex));
-        CRYPTO_free(der.cast(), c"".as_ptr(), 0);
-        Owned::new(SecCertificateCreateWithData(std::ptr::null(), data?.0))
+        let data = Owned::new(CFDataCreate(std::ptr::null(), der.as_ptr(), der.len() as CFIndex))?;
+        Owned::new(SecCertificateCreateWithData(std::ptr::null(), data.0))
     }
 }
 
@@ -125,24 +119,18 @@ unsafe fn add_validity_period_error(
     verdict: &mut SystemTrustVerdict,
     unnamed_reasons: &mut Vec<String>,
 ) {
-    // SAFETY: The caller gave a live certificate, whose encoding is alive while it is parsed. The parsed certificate
-    //         is freed once its dates are compared.
-    let (is_expired, is_not_yet_valid) = unsafe {
+    // SAFETY: The caller gave a live certificate, whose encoding is alive, and as long as it says, until it is copied.
+    let der = unsafe {
         let Some(data) = Owned::new(SecCertificateCopyData(certificate)) else {
             unnamed_reasons.push("TemporalValidity".to_owned());
             return;
         };
-        let mut bytes = CFDataGetBytePtr(data.0);
-        let parsed = d2i_X509(std::ptr::null_mut(), &raw mut bytes, CFDataGetLength(data.0) as c_long);
-        if parsed.is_null() {
-            (false, false)
-        } else {
-            let is_expired = X509_cmp_current_time(X509_get0_notAfter(parsed)) < 0;
-            let is_not_yet_valid = X509_cmp_current_time(X509_get0_notBefore(parsed)) > 0;
-            X509_free(parsed);
-            (is_expired, is_not_yet_valid)
-        }
+        let length = usize::try_from(CFDataGetLength(data.0)).unwrap_or(0);
+        ak::slice_from_raw_parts(CFDataGetBytePtr(data.0), length).to_vec()
     };
+    let parsed = Certificate::from_der(&der);
+    let is_expired = parsed.as_ref().is_some_and(|parsed| parsed.as_ref().is_expired());
+    let is_not_yet_valid = parsed.as_ref().is_some_and(|parsed| parsed.as_ref().is_not_yet_valid());
 
     if is_expired {
         verdict.errors.insert(Requests_CertificateError::EXPIRED);
@@ -197,10 +185,7 @@ unsafe fn add_reasons(
 }
 
 /// Asks the system whether it trusts the chain to identify a TLS server, whatever the name of the server.
-///
-/// # Safety
-/// `leaf` and every one of `intermediates` must point to a live certificate.
-pub unsafe fn system_trust_verdict(leaf: *mut X509, intermediates: &[*mut X509]) -> SystemTrustVerdict {
+pub fn system_trust_verdict(leaf: CertificateRef<'_>, intermediates: &[CertificateRef<'_>]) -> SystemTrustVerdict {
     let mut verdict = SystemTrustVerdict::default();
 
     // SAFETY: The array retains what is appended to it, and is alive until this returns.
@@ -214,16 +199,11 @@ pub unsafe fn system_trust_verdict(leaf: *mut X509, intermediates: &[*mut X509])
         intermediates
             .iter()
             .copied()
-            // SAFETY: The caller gave live certificates.
-            .filter(|&intermediate| unsafe { X509_cmp(intermediate, leaf) } != 0),
+            .filter(|intermediate| !intermediate.is_same_as(leaf)),
     );
-    for certificate in chain {
-        // SAFETY: The caller gave live certificates, and the array is alive.
-        unsafe {
-            if let Some(system_certificate) = create_certificate(certificate) {
-                CFArrayAppendValue(certificates.0, system_certificate.0);
-            }
-        }
+    for system_certificate in chain.filter_map(create_certificate) {
+        // SAFETY: The array and the certificate are alive.
+        unsafe { CFArrayAppendValue(certificates.0, system_certificate.0) };
     }
 
     // The caller checks host names using curl's matching rules.

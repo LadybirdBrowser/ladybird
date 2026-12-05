@@ -16,9 +16,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::openssl::{Certificate, certificates_from_pem};
 use crate::openssl_sys::{
-    BIO, BIO_free, BIO_new_mem_buf, OPENSSL_STACK, PEM_read_bio_X509, SSL_CIPHER, SSL_CIPHER_get_name, SSL_CTX,
-    SSL_CTX_free, SSL_CTX_new, SSL_METHOD, X509, X509_free, pem_password_cb,
+    BIO, BIO_free, BIO_new_mem_buf, OPENSSL_STACK, SSL_CIPHER, SSL_CIPHER_get_name, SSL_CTX, SSL_CTX_free, SSL_CTX_new,
+    SSL_METHOD, pem_password_cb,
 };
 
 /// How long the server waits for a client to send or to take something.
@@ -55,7 +56,6 @@ unsafe extern "C" {
     fn EVP_PKEY_free(key: *mut EVP_PKEY);
 
     fn TLS_server_method() -> *const SSL_METHOD;
-    fn SSL_CTX_use_certificate(context: *mut SSL_CTX, certificate: *mut X509) -> c_int;
     fn SSL_CTX_use_PrivateKey(context: *mut SSL_CTX, key: *mut EVP_PKEY) -> c_int;
     fn SSL_CTX_set_client_hello_cb(context: *mut SSL_CTX, callback: Option<SSL_client_hello_cb>, argument: *mut c_void);
     fn SSL_CTX_set_alpn_select_cb(
@@ -77,17 +77,11 @@ unsafe extern "C" {
     fn SSL_shutdown(ssl: *mut SSL) -> c_int;
 }
 
-/// Reads the certificate that a PEM document holds, which the caller frees.
-pub fn read_certificate(pem: &str) -> *mut X509 {
-    // SAFETY: The BIO reads the bytes of the document, which outlives it, and is freed here.
-    let certificate = unsafe {
-        let bio = BIO_new_mem_buf(pem.as_ptr().cast(), pem.len() as c_int);
-        let certificate = PEM_read_bio_X509(bio, std::ptr::null_mut(), None, std::ptr::null_mut());
-        BIO_free(bio);
-        certificate
-    };
-    assert!(!certificate.is_null(), "the document holds a certificate");
-    certificate
+/// Reads the certificate that a PEM document holds.
+pub fn read_certificate(pem: &str) -> Certificate {
+    let mut certificates = certificates_from_pem(pem.as_bytes());
+    assert_eq!(certificates.len(), 1, "the document holds a certificate");
+    certificates.remove(0)
 }
 
 /// The names of the cipher suites that the OpenSSL of this machine lets a client offer for TLS 1.2 and later.
@@ -283,14 +277,12 @@ impl TlsServer {
             let context = SSL_CTX_new(TLS_server_method());
             assert!(!context.is_null());
 
-            let x509 = read_certificate(certificate);
             let key_bio = BIO_new_mem_buf(key.as_ptr().cast(), key.len() as c_int);
             let private_key = PEM_read_bio_PrivateKey(key_bio, std::ptr::null_mut(), None, std::ptr::null_mut());
             BIO_free(key_bio);
             assert!(!private_key.is_null(), "the document holds a private key");
-            assert_eq!(SSL_CTX_use_certificate(context, x509), 1);
+            read_certificate(certificate).as_ref().use_as_certificate_of(context);
             assert_eq!(SSL_CTX_use_PrivateKey(context, private_key), 1);
-            X509_free(x509);
             EVP_PKEY_free(private_key);
 
             SSL_CTX_set_client_hello_cb(

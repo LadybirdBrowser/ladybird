@@ -16,6 +16,9 @@ use crate::aia::{AiaCollector, apply_aia_verification};
 use crate::certificate_exceptions::has_any_certificate_exception;
 use crate::curl::{self, Easy};
 use crate::curl_sys::*;
+#[cfg(windows)]
+use crate::openssl::Certificate;
+use crate::openssl::{CertificateRef, VerificationContext};
 use crate::openssl_sys::*;
 
 // The cipher suites that browsers offer, in their order of preference.
@@ -285,11 +288,9 @@ unsafe fn trust_certificates_of_system(ssl_context: *mut SSL_CTX) {
     use crate::system_trust_windows::certificates_trusted_by_system;
 
     struct Certificates {
-        certificates: Vec<*mut X509>,
+        certificates: Vec<Certificate>,
         expiry: Option<Instant>,
     }
-    // SAFETY: OpenSSL counts the references to a certificate atomically.
-    unsafe impl Send for Certificates {}
 
     const CERTIFICATES_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
     static CERTIFICATES: Mutex<Certificates> = Mutex::new(Certificates {
@@ -299,42 +300,23 @@ unsafe fn trust_certificates_of_system(ssl_context: *mut SSL_CTX) {
 
     let now = Instant::now();
     let mut trusted = CERTIFICATES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    // SAFETY: Each certificate is parsed from a slice of the given length, and stays alive until newer ones replace
-    //         it and it is freed here. The caller gave a live context, which keeps its store alive.
-    unsafe {
-        if trusted.expiry.is_none_or(|expiry| now >= expiry) {
-            let mut certificates = Vec::new();
-            for encoded_certificate in certificates_trusted_by_system() {
-                let mut bytes = encoded_certificate.as_ptr();
-                let certificate = d2i_X509(
-                    std::ptr::null_mut(),
-                    &raw mut bytes,
-                    encoded_certificate.len() as core::ffi::c_long,
-                );
-                if certificate.is_null() {
-                    ERR_clear_error();
-                } else {
-                    certificates.push(certificate);
-                }
-            }
+    if trusted.expiry.is_none_or(|expiry| now >= expiry) {
+        let certificates: Vec<Certificate> = certificates_trusted_by_system()
+            .iter()
+            .filter_map(|encoded_certificate| Certificate::from_der(encoded_certificate))
+            .collect();
 
-            // NB: If the stores could not be read, keep what was read before and try again for the next connection.
-            if !certificates.is_empty() {
-                for certificate in std::mem::replace(&mut trusted.certificates, certificates) {
-                    X509_free(certificate);
-                }
-                trusted.expiry = Some(now + CERTIFICATES_LIFETIME);
-            }
+        // NB: If the stores could not be read, keep what was read before and try again for the next connection.
+        if !certificates.is_empty() {
+            trusted.certificates = certificates;
+            trusted.expiry = Some(now + CERTIFICATES_LIFETIME);
         }
+    }
 
-        // NB: The store takes its own reference to each certificate. curl shares a store between connections, so a
-        //     certificate may be in it already, which OpenSSL does not treat as an error.
-        let store = SSL_CTX_get_cert_store(ssl_context);
-        for &certificate in &trusted.certificates {
-            if X509_STORE_add_cert(store, certificate) != 1 {
-                ERR_clear_error();
-            }
-        }
+    // NB: curl shares a store between connections, so a certificate may be in it already.
+    for certificate in &trusted.certificates {
+        // SAFETY: The caller gave a live context.
+        unsafe { certificate.as_ref().add_to_trusted_certificates_of(ssl_context) };
     }
 }
 
@@ -344,35 +326,19 @@ unsafe extern "C" fn verify_server_certificate_has_subject_alt_name(
     preverify_ok: c_int,
     context: *mut X509_STORE_CTX,
 ) -> c_int {
-    // SAFETY: OpenSSL passes a live context.
-    if preverify_ok == 0 || unsafe { X509_STORE_CTX_get_error_depth(context) } != 0 {
+    // SAFETY: OpenSSL passes the live context that it is in the middle of verifying with, and waits for this to return
+    //         before it uses the context again.
+    let Some(context) = (unsafe { VerificationContext::from_ptr(context) }) else {
+        return preverify_ok;
+    };
+    if preverify_ok == 0 || context.error_depth() != 0 {
         return preverify_ok;
     }
 
-    // SAFETY: The context is alive, and keeps its current certificate alive. This extension decodes to a stack of
-    //         general names, which the caller of the decoder owns and which is freed here. A certificate without the
-    //         extension gives a null stack, which has no entries and is fine to free.
-    let has_host_name = unsafe {
-        let names: *mut OPENSSL_STACK = X509_get_ext_d2i(
-            X509_STORE_CTX_get_current_cert(context),
-            NID_subject_alt_name,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-        .cast();
-        let has_host_name = (0..stack_length(names)).any(|i| {
-            let name_type = (*OPENSSL_sk_value(names, i).cast::<GENERAL_NAME>()).type_;
-            name_type == GEN_DNS || name_type == GEN_IPADD
-        });
-        GENERAL_NAMES_free(names);
-        has_host_name
-    };
-
-    if has_host_name {
+    if context.current_certificate().is_some_and(CertificateRef::names_a_host) {
         return 1;
     }
-    // SAFETY: The context is alive.
-    unsafe { X509_STORE_CTX_set_error(context, X509_V_ERR_HOSTNAME_MISMATCH) };
+    context.set_error(X509_V_ERR_HOSTNAME_MISMATCH);
     0
 }
 
