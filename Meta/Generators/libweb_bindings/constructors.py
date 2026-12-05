@@ -108,7 +108,7 @@ def cpp_construction_steps(
             "RealmFreeConstructor" not in constructor.extended_attributes,
         )
         lines.append(
-            f"auto impl = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {construct_impl_call}; }}));"
+            f"auto impl = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {construct_impl_call}; }}));"
         )
     else:
         lines.append(
@@ -116,7 +116,7 @@ def cpp_construction_steps(
                 return Web::Bindings::invoke_first_available_static<Implementation>(
 {constructor_call_list});
             }};
-            auto impl = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return construct_impl(); }}));"""
+            auto impl = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return construct_impl(); }}));"""
         )
     if is_event_interface:
         lines.extend(

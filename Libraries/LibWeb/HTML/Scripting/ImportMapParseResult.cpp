@@ -95,7 +95,7 @@ void ImportMapParseResult::register_import_map(Window& global)
 {
     // 1. If result's error to rethrow is not null, then report the exception given by result's error to rethrow and return.
     if (m_error_to_rethrow.has_value()) {
-        auto completion = WebIDL::exception_to_throw_completion(global.vm(), global.principal_realm(), m_error_to_rethrow.value());
+        auto completion = WebIDL::exception_to_throw_completion(global.principal_realm(), m_error_to_rethrow.value());
         web_html_report_the_exception(&global.principal_realm(), JS::HostABI::value_to_abi(completion.value()));
         return;
     }

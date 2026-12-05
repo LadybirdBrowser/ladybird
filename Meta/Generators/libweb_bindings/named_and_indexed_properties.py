@@ -136,17 +136,17 @@ def write_legacy_platform_object_function(
 """
     elif function in INDEXED_PROPERTY_SETTER_FUNCTIONS:
         includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
-        body = f"""    return JS::HostABI::completion_to_abi(WebIDL::throw_dom_exception_if_needed(realm.vm(), realm, [&] {{ return {steps}(wrapper, realm, index, JS::HostABI::value_from_abi(value)); }}));
+        body = f"""    return JS::HostABI::completion_to_abi(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {steps}(wrapper, realm, index, JS::HostABI::value_from_abi(value)); }}));
 """
     elif function in NAMED_PROPERTY_SETTER_FUNCTIONS:
         includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
         body = f"""    LentUtf16FlyString lent_name {{ name }};
-    return JS::HostABI::completion_to_abi(WebIDL::throw_dom_exception_if_needed(realm.vm(), realm, [&] {{ return {steps}(wrapper, realm, *lent_name, JS::HostABI::value_from_abi(value)); }}));
+    return JS::HostABI::completion_to_abi(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {steps}(wrapper, realm, *lent_name, JS::HostABI::value_from_abi(value)); }}));
 """
     else:
         includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
         body = f"""    LentUtf16FlyString lent_name {{ name }};
-    auto deleted = WebIDL::throw_dom_exception_if_needed(realm.vm(), realm, [&] {{ return {steps}(wrapper, *lent_name); }});
+    auto deleted = WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {steps}(wrapper, *lent_name); }});
     if (deleted.is_error())
         return JS::HostABI::throw_completion_to_abi(deleted.error_value());
     return JS::HostABI::normal_completion_to_abi(JS::HostABI::value_to_abi(JS::Value(deleted.value())));
@@ -385,14 +385,14 @@ def write_indexed_property_setter_implementation(
             context,
         )
         conversion_steps = (
-            f"    auto js_value = value;\n    auto maybe_element = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {conversion}; }}));\n"
+            f"    auto js_value = value;\n    auto maybe_element = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {conversion}; }}));\n"
             f"    Optional<GC::Ref<DOM::Element>> {value_name};\n"
             f"    if (maybe_element)\n"
             f"        {value_name} = GC::Ref {{ *maybe_element }};\n"
         )
     else:
         conversion = to_idl_value(value_parameter, "js_value", includes, context)
-        conversion_steps = f"    auto js_value = value;\n    auto {value_name} = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {conversion}; }}));\n"
+        conversion_steps = f"    auto js_value = value;\n    auto {value_name} = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {conversion}; }}));\n"
     out.write(
         f"""{legacy_platform_object_steps_signature(interface, hook_name)}
 {{
@@ -441,7 +441,7 @@ def write_named_property_setter_implementation(
     auto& vm = realm.vm();
     auto& impl = wrapped_implementation_of<{fully_qualified_name_for_interface(interface)}>(wrapper);
     auto js_value = value;
-    auto {value_name} = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {{ return {conversion}; }}));
+    auto {value_name} = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {conversion}; }}));
     TRY({call});
     return {{}};
 }}

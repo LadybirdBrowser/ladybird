@@ -141,7 +141,7 @@ GC::Ref<Promise> react_to_promise(Promise const& promise, GC::Ptr<ReactionSteps>
 // steps threw if this returns false.
 bool web_webidl_run_reaction_steps(ReactionSteps& steps, JS::Realm& realm, JSValue value, JSValue* result)
 {
-    auto completion = WebIDL::throw_dom_exception_if_needed(realm.vm(), realm, [&] { return steps.function()(JS::HostABI::value_from_abi(value)); });
+    auto completion = WebIDL::throw_dom_exception_if_needed(realm, [&] { return steps.function()(JS::HostABI::value_from_abi(value)); });
     if (completion.is_error()) {
         *result = JS::HostABI::value_to_abi(completion.release_error().value());
         return false;
@@ -202,14 +202,14 @@ GC::Ref<Promise> create_rejected_promise_from_exception(JS::Realm& realm, Except
     // which uses the VM's current realm. Ensure cross-realm callers still get
     // the exception object in the realm that owns the promise.
     HTML::TemporaryExecutionContext execution_context { realm };
-    auto throw_completion = WebIDL::exception_to_throw_completion(realm.vm(), realm, move(exception));
+    auto throw_completion = WebIDL::exception_to_throw_completion(realm, move(exception));
     return WebIDL::create_rejected_promise(realm, throw_completion.value());
 }
 
 void reject_promise_with_exception(JS::Realm& realm, Promise const& promise, Exception exception)
 {
     HTML::TemporaryExecutionContext execution_context { realm };
-    auto throw_completion = WebIDL::exception_to_throw_completion(realm.vm(), realm, move(exception));
+    auto throw_completion = WebIDL::exception_to_throw_completion(realm, move(exception));
     WebIDL::reject_promise(realm, promise, throw_completion.value());
 }
 

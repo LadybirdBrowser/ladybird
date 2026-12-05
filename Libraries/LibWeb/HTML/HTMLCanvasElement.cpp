@@ -540,7 +540,7 @@ WebIDL::ExceptionOr<void> HTMLCanvasElement::to_blob(GC::Ref<WebIDL::CallbackTyp
         // 2. Queue an element task on the canvas blob serialization task source given the canvas element to run these steps:
         self.queue_an_element_task(Task::Source::CanvasBlobSerializationTask, GC::create_function(self.heap(), GC::captures(self, callback, move(file_result)), [](auto& self, auto& callback, auto& file_result) {
             auto& realm = HTML::relevant_realm(self);
-            auto maybe_error = WebIDL::throw_dom_exception_if_needed(self.vm(), realm, [&]() -> WebIDL::ExceptionOr<void> {
+            auto maybe_error = WebIDL::throw_dom_exception_if_needed(realm, [&]() -> WebIDL::ExceptionOr<void> {
                 // 1. If result is non-null, then set result to a new Blob object, created in the relevant realm of this canvas element, representing result. [FILEAPI]
                 GC::Ptr<FileAPI::Blob> blob_result;
                 if (file_result.has_value())

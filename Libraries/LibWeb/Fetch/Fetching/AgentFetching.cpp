@@ -845,7 +845,7 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
             } else {
                 auto reader = body_view->stream()->get_a_reader();
                 if (reader.is_exception()) {
-                    auto throw_completion = WebIDL::exception_to_throw_completion(realm.vm(), realm, reader.release_error());
+                    auto throw_completion = WebIDL::exception_to_throw_completion(realm, reader.release_error());
                     process_body_error->function()(throw_completion.release_value());
                 } else {
                     reader.value()->read_all_bytes(success_steps, process_body_error);

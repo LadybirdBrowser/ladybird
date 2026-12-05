@@ -29,7 +29,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> AudioConstructor::construct(JS::HostF
     auto& document = window.associated_document();
 
     // 2. Let audio be the result of creating an element given document, "audio", and the HTML namespace.
-    auto audio = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&]() { return DOM::create_element(document, HTML::TagNames::audio, Namespace::HTML); }));
+    auto audio = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&]() { return DOM::create_element(document, HTML::TagNames::audio, Namespace::HTML); }));
     auto& audio_element = as<HTML::HTMLAudioElement>(*audio);
     auto wrapped_audio = Bindings::wrap(host_defined_wrapper_world(realm), realm, GC::Ref { audio_element });
 

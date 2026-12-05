@@ -36,7 +36,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> OptionConstructor::construct(JS::Host
     auto& document = window.associated_document();
 
     // 2. Let option be the result of creating an element given document, "option", and the HTML namespace.
-    auto element = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&]() { return DOM::create_element(document, HTML::TagNames::option, Namespace::HTML); }));
+    auto element = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&]() { return DOM::create_element(document, HTML::TagNames::option, Namespace::HTML); }));
     GC::Ref<HTML::HTMLOptionElement> option_element = as<HTML::HTMLOptionElement>(*element);
     auto wrapped_option_element = Bindings::wrap(host_defined_wrapper_world(realm), realm, option_element);
 

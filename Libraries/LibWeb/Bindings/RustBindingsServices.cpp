@@ -666,7 +666,7 @@ JSObject* web_bindings_create_dom_exception(void* realm, ReadonlyBytes name, Fla
 JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception)
 {
     auto& js_realm = *static_cast<JS::Realm*>(realm);
-    auto completion = WebIDL::exception_to_throw_completion(js_realm.vm(), js_realm, DOM::take_hook_exception(*exception));
+    auto completion = WebIDL::exception_to_throw_completion(js_realm, DOM::take_hook_exception(*exception));
     return JS::HostABI::throw_completion_to_abi(completion.value());
 }
 
