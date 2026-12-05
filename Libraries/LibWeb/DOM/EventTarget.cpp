@@ -59,22 +59,6 @@ HTML::Window* window_from_callback(WebIDL::CallbackType& callback)
     return HTML::window_from_global_object(realm.global_object());
 }
 
-// targetGlobal in https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke for an event whose currentTarget isn't
-// a node, if it's a Window: event's currentTarget's relevant global object.
-DOM::EventTarget* current_target_global(WebIDL::CallbackType& callback, DOM::Event const& event)
-{
-    auto current_target = event.current_target();
-    if (auto* window = as_if<HTML::Window>(current_target.ptr()))
-        return window;
-
-    // Any other target's relevant realm is its wrapper's: the realm it was created in.
-    auto& callback_realm = callback.associated_realm();
-    auto wrapper = current_target_wrapper(callback_realm, event);
-    if (!wrapper)
-        return nullptr;
-    return HTML::window_from_global_object(wrapper->shape().realm().global_object());
-}
-
 }
 
 namespace Web::DOM {

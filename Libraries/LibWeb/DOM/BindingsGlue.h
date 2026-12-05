@@ -36,8 +36,6 @@ struct SetHTMLOptions;
 struct SetHTMLUnsafeOptions;
 
 WEB_API HTML::Window* window_from_callback(WebIDL::CallbackType&);
-WEB_API DOM::EventTarget* current_target_global(WebIDL::CallbackType&, DOM::Event const&);
-WEB_API GC::Ptr<JS::Object> current_target_wrapper(JS::Realm&, DOM::Event const&);
 
 WEB_API GC::Ref<CSS::StyleSheetList> style_sheets(DOM::Document&);
 WEB_API WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html_unsafe(JS::Realm&, TrustedTypes::TrustedHTMLOrString const&, Variant<ParseHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);

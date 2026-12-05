@@ -19,21 +19,44 @@ use crate::bindings::CallContext;
 use crate::bindings::callback::{CallbackFunction, CallbackInterface};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
+use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::report_an_exception_to_global_object;
-use crate::dom::event::current_target_value;
 
 /// The event's currentTarget attribute value in the realm, which is null if the event has no current target.
 fn current_target_wrapper(cx: &CallContext, event: NonNull<c_void>) -> Option<Gc<Object>> {
+    // SAFETY: The event is live.
+    crate::dom::event::current_target_wrapper(cx, unsafe { event.cast::<EventCell>().as_ref() })
+}
+
+/// targetGlobal of inner invoke for an event whose currentTarget is not a node, if it is a Window: the currentTarget's
+/// relevant global object. That of a target other than a Window is the global object of the realm of its wrapper in
+/// the realm of the listener's callback: the realm it was created in.
+/// https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
+#[unsafe(no_mangle)]
+pub extern "C" fn web_dom_current_target_global(
+    callback: &LentCppCell<cpp_class::CallbackType>,
+    event: &LentCppCell<cpp_class::Event>,
+) -> *mut c_void {
+    let vm = Vm::of_this_thread();
+    let event = NonNull::from(event).cast::<EventCell>();
     // SAFETY: The event is live, and dispatched on this thread.
-    let current_target = unsafe { dom_bindings::event_current_target(event.cast::<EventCell>().as_ref()) }?;
+    let Some(current_target) = (unsafe { dom_bindings::event_current_target(event.as_ref()) }) else {
+        return core::ptr::null_mut();
+    };
     // SAFETY: The event keeps its current target alive.
     if unsafe { dom_bindings::event_target_is_window(current_target.as_ref()) } {
-        // NB: The value of a Window is its WindowProxy, which C++ finds.
-        let value = current_target_value(event, cx);
-        return Some(value.as_object());
+        return current_target.as_ptr().cast();
     }
+    let callback = CallbackInterface::from_lent(callback);
     // SAFETY: An event target is a live Bindings::GCAllocatedWrappable.
-    Some(unsafe { wrap_wrappable(cx, current_target.cast()) })
+    let wrapper = unsafe {
+        wrap_wrappable(
+            &CallContext::new(vm, callback.associated_realm()),
+            current_target.cast(),
+        )
+    };
+    window_from_global_object(wrapper.shape().realm().global_object())
+        .map_or(core::ptr::null_mut(), |window| window.as_event_target().as_ptr())
 }
 
 /// Step 13 of inner invoke: calls a user object's operation with the listener's callback, "handleEvent", « event », and

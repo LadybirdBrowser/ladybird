@@ -47,6 +47,7 @@ use super::collection::COLLECTION_LENGTH_UNKNOWN;
 use super::collection::CollectionCell;
 pub use super::collection::CollectionFilter;
 use super::collection::cached_collection;
+use super::dispatch::event_composed_path as dispatch_event_composed_path;
 pub use super::event::EventCell;
 use super::event::EventRef;
 use super::event_listeners::callback_object_identity;
@@ -365,6 +366,38 @@ pub unsafe fn event_phase(this: &EventCell) -> u16 {
     // SAFETY: The event is live.
     let event = unsafe { EventRef::from_cell(this, &main_thread) };
     u16::from(event.core().event_phase())
+}
+
+/// https://dom.spec.whatwg.org/#dom-event-target
+///
+/// # Safety
+///
+/// The event must be live, and the call must be made on the main thread.
+#[inline(always)]
+pub unsafe fn event_target_attribute(this: &EventCell) -> Option<NonNull<EventTargetCell>> {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    // SAFETY: The event is live, and keeps its target alive.
+    let target = unsafe { event.core().target() }?;
+    NonNull::new(target.as_ptr().cast_mut())
+}
+
+/// https://dom.spec.whatwg.org/#dom-event-composedpath
+///
+/// The event keeps the targets alive until it is dispatched anew, which no step that does not run script does.
+///
+/// # Safety
+///
+/// The event must be live, and the call must be made on the main thread.
+pub unsafe fn event_composed_path(this: &EventCell) -> Vec<NonNull<EventTargetCell>> {
+    // SAFETY: Guaranteed by the caller.
+    let composed_path = unsafe { dispatch_event_composed_path(this) };
+    composed_path
+        .into_iter()
+        .filter_map(|target| NonNull::new(target.as_ptr().cast_mut()))
+        .collect()
 }
 
 /// https://dom.spec.whatwg.org/#dom-event-currenttarget

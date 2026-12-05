@@ -23,11 +23,12 @@ mod members {
     use core::ptr::NonNull;
 
     use ak::{Utf16FlyString, Utf16String};
-    use libjs_rust::api::Value;
-    use libweb_rust::dom::bindings::{self as dom_bindings, EventBoolean};
+    use libjs_rust::api::{Array, Gc, MarkedVec, Object, Value};
+    use libweb_rust::dom::bindings::{self as dom_bindings, EventBoolean, EventCell, EventTargetCell};
 
     use super::EventInit;
     use crate::bindings::dom_event::DomEvent;
+    use crate::bindings::dom_node::wrap_wrappable;
     use crate::bindings::interface::ConstructedCppCell;
     use crate::bindings::{CallContext, WebIdlResult};
 
@@ -42,13 +43,12 @@ mod members {
         SetReturnValue = 4,
     }
 
-    /// The values of an event that web_dom_event_value() converts to JS values.
+    /// The values of an event that web_dom_event_window_value() converts a Window to a JS value for.
     #[derive(Clone, Copy)]
     #[repr(u8)]
-    enum EventValue {
-        Target = 0,
+    enum EventWindowValue {
+        TargetOrComposedPath = 0,
         CurrentTarget = 1,
-        ComposedPath = 2,
     }
 
     unsafe extern "C" {
@@ -62,7 +62,7 @@ mod members {
         fn web_dom_event_type(event: *mut c_void) -> usize;
         fn web_dom_event_time_stamp(event: *mut c_void) -> f64;
         fn web_dom_event_steps(event: *mut c_void, which: EventSteps, value: bool);
-        fn web_dom_event_value(event: *mut c_void, realm: *mut c_void, which: EventValue) -> Value;
+        fn web_dom_event_window_value(window: *mut c_void, realm: *mut c_void, which: EventWindowValue) -> *mut c_void;
         fn web_dom_event_init_event(event: *mut c_void, r#type: usize, bubbles: bool, cancelable: bool);
     }
 
@@ -76,9 +76,36 @@ mod members {
         unsafe { web_dom_event_steps(this.as_ptr(), which, value) }
     }
 
-    fn value(this: &DomEvent, cx: &CallContext, which: EventValue) -> Value {
-        // SAFETY: The event and the realm are live.
-        unsafe { web_dom_event_value(this.as_ptr(), cx.realm().as_ptr().cast(), which) }
+    /// An event target as the bindings of Event convert it to a JS value in the realm of the call context: a Window
+    /// as the WindowProxy of its browsing context, which C++ finds.
+    ///
+    /// # Safety
+    ///
+    /// The event target must be live.
+    unsafe fn event_target_to_js(
+        cx: &CallContext,
+        target: NonNull<EventTargetCell>,
+        which: EventWindowValue,
+    ) -> Gc<Object> {
+        // SAFETY: Guaranteed by the caller, and the bindings run on the main thread.
+        if unsafe { dom_bindings::event_target_is_window(target.as_ref()) } {
+            // SAFETY: The Window and the realm are live.
+            let object =
+                unsafe { web_dom_event_window_value(target.as_ptr().cast(), cx.realm().as_ptr().cast(), which) };
+            let object = NonNull::new(object.cast::<Object>()).expect("a Window has a JS value");
+            // SAFETY: LibWeb returns a live object.
+            return unsafe { Gc::from_non_null(object) };
+        }
+        // SAFETY: An event target is a live Bindings::GCAllocatedWrappable.
+        unsafe { wrap_wrappable(cx, target.cast()) }
+    }
+
+    /// The event's currentTarget attribute value in the realm of the call context, which is None for null.
+    pub(crate) fn current_target_wrapper(cx: &CallContext, event: &EventCell) -> Option<Gc<Object>> {
+        // SAFETY: The event is live, and the bindings run on the main thread.
+        let current_target = unsafe { dom_bindings::event_current_target(event) }?;
+        // SAFETY: The event keeps its current target alive.
+        Some(unsafe { event_target_to_js(cx, current_target, EventWindowValue::CurrentTarget) })
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-type
@@ -89,28 +116,39 @@ mod members {
 
     /// https://dom.spec.whatwg.org/#dom-event-target
     pub(crate) fn target(this: &DomEvent, cx: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(value(this, cx, EventValue::Target))
+        // SAFETY: The event is live, and the bindings run on the main thread.
+        let Some(target) = (unsafe { dom_bindings::event_target_attribute(this.cell()) }) else {
+            return Ok(Value::NULL);
+        };
+        // SAFETY: The event keeps its target alive.
+        Ok(Value::from_object(unsafe {
+            event_target_to_js(cx, target, EventWindowValue::TargetOrComposedPath)
+        }))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-srcelement
     pub(crate) fn src_element(this: &DomEvent, cx: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(value(this, cx, EventValue::Target))
+        target(this, cx)
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-currenttarget
     pub(crate) fn current_target(this: &DomEvent, cx: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(value(this, cx, EventValue::CurrentTarget))
-    }
-
-    /// The event's currentTarget attribute value in the realm, for an event that C++ lends.
-    pub(crate) fn current_target_value(event: NonNull<c_void>, cx: &CallContext) -> Value {
-        // SAFETY: The event and the realm are live.
-        unsafe { web_dom_event_value(event.as_ptr(), cx.realm().as_ptr().cast(), EventValue::CurrentTarget) }
+        Ok(current_target_wrapper(cx, this.cell()).map_or(Value::NULL, Value::from_object))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-composedpath
     pub(crate) fn composed_path(this: &DomEvent, cx: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(value(this, cx, EventValue::ComposedPath))
+        // SAFETY: The event is live, and the bindings run on the main thread.
+        let composed_path = unsafe { dom_bindings::event_composed_path(this.cell()) };
+        let values = MarkedVec::new(cx.vm());
+        for target in composed_path {
+            // SAFETY: The event keeps the targets of its composed path alive, and converting them runs no script.
+            let value = unsafe { event_target_to_js(cx, target, EventWindowValue::TargetOrComposedPath) };
+            values.push(Value::from_object(value));
+        }
+        Ok(Value::from_object(
+            Array::create_from_list(cx.vm(), cx.realm(), &values).upcast::<Object>(),
+        ))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-eventphase

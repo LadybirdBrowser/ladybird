@@ -146,8 +146,6 @@ public:
 
     void set_time_stamp(double time_stamp) { m_time_stamp = time_stamp; }
 
-    Vector<GC::Root<EventTarget>> composed_path() const;
-
     template<typename T>
     bool fast_is() const = delete;
 
