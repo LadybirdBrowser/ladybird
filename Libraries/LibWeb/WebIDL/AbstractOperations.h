@@ -19,13 +19,11 @@
 #include <LibJS/Runtime/PrimitiveString.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/WebIDL/Buffers.h>
 
 namespace Web::WebIDL {
 
-WEB_API ErrorOr<ByteBuffer> get_buffer_source_copy(JS::Object const& buffer_source);
-WEB_API ErrorOr<ByteBuffer> get_buffer_source_copy(BufferSource const&);
-WEB_API ErrorOr<ByteBuffer> get_buffer_source_copy(ArrayBufferView const&);
+// NB: The buffer source is an ArrayBuffer, a DataView or a typed array, which the Rust bindings lend.
+WEB_API ErrorOr<ByteBuffer> get_buffer_source_copy(void* buffer_source);
 
 WEB_API JS::ThrowCompletionOr<Utf16String> to_utf16_string(JS::VM&, JS::Value);
 JS::ThrowCompletionOr<Utf16String> to_utf16_usv_string(JS::VM&, JS::Value);

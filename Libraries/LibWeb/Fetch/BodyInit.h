@@ -13,12 +13,12 @@
 #include <LibJS/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/WebIDL/Buffers.h>
 
 namespace Web::Fetch {
 
 // https://fetch.spec.whatwg.org/#bodyinit
-using XMLHttpRequestBodyInit = FlattenVariant<WebIDL::BufferSourceVariant, Variant<GC::Ref<FileAPI::Blob>, GC::Ref<XHR::FormData>, GC::Ref<DOMURL::URLSearchParams>, Utf16String>>;
+// NB: LibWeb takes a BufferSource as a copy of the bytes it holds, see body_init_from_abi().
+using XMLHttpRequestBodyInit = Variant<GC::Ref<FileAPI::Blob>, GC::Ref<XHR::FormData>, GC::Ref<DOMURL::URLSearchParams>, Utf16String>;
 using BodyInit = FlattenVariant<Variant<GC::Ref<Streams::ReadableStream>>, XMLHttpRequestBodyInit>;
 
 using BodyInitOrReadableBytes = FlattenVariant<BodyInit, Variant<ReadonlyBytes, Core::ImmutableBytes>>;

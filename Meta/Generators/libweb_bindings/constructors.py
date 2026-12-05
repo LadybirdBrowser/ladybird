@@ -29,16 +29,16 @@ def cpp_construction_steps(
     includes: GeneratedIncludes,
     interface: Interface,
     constructor: Constructor,
+    arguments: str,
 ) -> List[str]:
     """The C++ steps of a constructor of an interface implemented in C++, which the Rust bindings run through the export
     of the interface once they have the prototype of the new object, in `prototype`, and the IDL values of the
-    arguments, in the variables named after the parameters. They create the object, wrap it in the current realm, give
-    the wrapper the prototype and return it, see rust_cpp_steps.write_cpp_steps_export()."""
+    arguments, in the variables named after the parameters, which `arguments` passes. They create the object, wrap it in
+    the current realm, give the wrapper the prototype and return it, see rust_cpp_steps.write_cpp_steps_export()."""
     includes.add("AK/Concepts.h")
     includes.add("LibWeb/Bindings/Wrappable.h")
     includes.add("LibWeb/Bindings/WrapperWorld.h")
     lines = [static_utf16_fly_string("interface_name", interface.namespaced_name)]
-    arguments = ", ".join(idl_identifier_cpp_name(parameter) for parameter in constructor.parameters)
     arguments_with_leading_comma = f", {arguments}" if arguments else ""
     arguments_with_vm = f"vm{arguments_with_leading_comma}"
     event_constructor_timestamp_argument = ""

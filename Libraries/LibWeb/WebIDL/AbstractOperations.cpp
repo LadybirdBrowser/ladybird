@@ -12,115 +12,32 @@
 #include <AK/NumericLimits.h>
 #include <AK/Utf16String.h>
 #include <LibJS/Runtime/AbstractOperations.h>
-#include <LibJS/Runtime/Array.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
-#include <LibJS/Runtime/DataView.h>
-#include <LibJS/Runtime/TypedArray.h>
 #include <LibJS/Runtime/ValueInlines.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
-#include <LibWeb/WebIDL/Buffers.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::WebIDL {
 
+// NB: The Rust bindings get the copy, in Libraries/LibWeb/Bindings/Rust/src/webidl/buffers.rs.
+extern "C" bool web_webidl_get_buffer_source_copy(void* buffer_source, ByteBuffer* bytes, u8* (*allocate)(ByteBuffer*, size_t));
+
 // https://webidl.spec.whatwg.org/#dfn-get-buffer-source-copy
-ErrorOr<ByteBuffer> get_buffer_source_copy(JS::Object const& buffer_source)
+ErrorOr<ByteBuffer> get_buffer_source_copy(void* buffer_source)
 {
-    // 1. Let esBufferSource be the result of converting bufferSource to an ECMAScript value.
-
-    // 2. Let esArrayBuffer be esBufferSource.
-    JS::ArrayBuffer* es_array_buffer;
-
-    // 3. Let offset be 0.
-    u32 offset = 0;
-
-    // 4. Let length be 0.
-    u32 length = 0;
-
-    // 5. If esBufferSource has a [[ViewedArrayBuffer]] internal slot, then:
-    if (is<JS::TypedArrayBase>(buffer_source)) {
-        auto const& es_buffer_source = static_cast<JS::TypedArrayBase const&>(buffer_source);
-
-        auto typed_array_record = JS::make_typed_array_with_buffer_witness_record(es_buffer_source, JS::ArrayBuffer::Order::SeqCst);
-
-        // AD-HOC: The WebIDL spec has not been updated for resizable ArrayBuffer objects. This check follows the behavior of step 7.
-        if (JS::is_typed_array_out_of_bounds(typed_array_record))
-            return ByteBuffer {};
-
-        // 1. Set esArrayBuffer to esBufferSource.[[ViewedArrayBuffer]].
-        es_array_buffer = es_buffer_source.viewed_array_buffer();
-
-        // 2. Set offset to esBufferSource.[[ByteOffset]].
-        offset = es_buffer_source.byte_offset();
-
-        // 3. Set length to esBufferSource.[[ByteLength]].
-        length = JS::typed_array_byte_length(typed_array_record);
-    } else if (is<JS::DataView>(buffer_source)) {
-        auto const& es_buffer_source = static_cast<JS::DataView const&>(buffer_source);
-
-        auto view_record = JS::make_data_view_with_buffer_witness_record(es_buffer_source, JS::ArrayBuffer::Order::SeqCst);
-
-        // AD-HOC: The WebIDL spec has not been updated for resizable ArrayBuffer objects. This check follows the behavior of step 7.
-        if (JS::is_view_out_of_bounds(view_record))
-            return ByteBuffer {};
-
-        // 1. Set esArrayBuffer to esBufferSource.[[ViewedArrayBuffer]].
-        es_array_buffer = es_buffer_source.viewed_array_buffer();
-
-        // 2. Set offset to esBufferSource.[[ByteOffset]].
-        offset = es_buffer_source.byte_offset();
-
-        // 3. Set length to esBufferSource.[[ByteLength]].
-        length = JS::get_view_byte_length(view_record);
-    }
-    // 6. Otherwise:
-    else {
-        // 1. Assert: esBufferSource is an ArrayBuffer or SharedArrayBuffer object.
-        VERIFY(is<JS::ArrayBuffer>(buffer_source));
-        auto const& es_buffer_source = static_cast<JS::ArrayBuffer const&>(buffer_source);
-        es_array_buffer = &const_cast<JS::ArrayBuffer&>(es_buffer_source);
-
-        // 2. Set length to esBufferSource.[[ArrayBufferByteLength]].
-        length = es_buffer_source.byte_length();
-    }
-
-    // 7. If ! IsDetachedBuffer(esArrayBuffer) is true, then return the empty byte sequence.
-    if (es_array_buffer->is_detached())
-        return ByteBuffer {};
-
-    // OPTIMIZATION: Copy non-shared data blocks in bulk.
-    // Shared data blocks use the element-wise path to preserve memory ordering.
-    if (!es_array_buffer->is_shared_array_buffer())
-        return es_array_buffer->copy_to_byte_buffer(offset, length);
-
-    // 8. Let bytes be a new byte sequence of length equal to length.
-    auto bytes = TRY(ByteBuffer::create_zeroed(length));
-
-    // 9. For i in the range offset to offset + length − 1, inclusive, set bytes[i − offset] to ! GetValueFromBuffer(esArrayBuffer, i, Uint8, true, Unordered).
-    for (u64 i = offset; i < offset + length; ++i) {
-        auto value = es_array_buffer->get_value<u8>(i, true, JS::ArrayBuffer::Unordered);
-        bytes[i - offset] = static_cast<u8>(value.as_double());
-    }
-
-    // 10. Return bytes.
+    ByteBuffer bytes;
+    auto copied = web_webidl_get_buffer_source_copy(buffer_source, &bytes, [](ByteBuffer* bytes, size_t length) -> u8* {
+        auto buffer = ByteBuffer::create_uninitialized(length);
+        if (buffer.is_error())
+            return nullptr;
+        *bytes = buffer.release_value();
+        return bytes->data();
+    });
+    if (!copied)
+        return Error::from_errno(ENOMEM);
     return bytes;
-}
-
-ErrorOr<ByteBuffer> get_buffer_source_copy(BufferSource const& buffer_source)
-{
-    return buffer_source.buffer_source().visit([](auto const& object) -> ErrorOr<ByteBuffer> {
-        return get_buffer_source_copy(*object);
-    });
-}
-
-ErrorOr<ByteBuffer> get_buffer_source_copy(ArrayBufferView const& array_buffer_view)
-{
-    return array_buffer_view.array_buffer_view().visit([](auto const& object) -> ErrorOr<ByteBuffer> {
-        return get_buffer_source_copy(*object);
-    });
 }
 
 // https://webidl.spec.whatwg.org/#ref-for-idl-ByteString%E2%91%A7

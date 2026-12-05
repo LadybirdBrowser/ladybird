@@ -25,7 +25,6 @@
 #include <LibWeb/CSS/FontFaceSnapshot.h>
 #include <LibWeb/CSS/RustDescriptorBlock.h>
 #include <LibWeb/CSS/StyleValues/ComputationContext.h>
-#include <LibWeb/WebIDL/Buffers.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::CSS {
@@ -38,7 +37,9 @@ class FontFaceState final : public RefCounted<FontFaceState>
     , public Weakable<FontFaceState> {
 
 public:
-    using FontFaceSource = FlattenVariant<Variant<Utf16String>, WebIDL::BufferSourceVariant>;
+    // NB: A BinaryData source is the copy of the bytes it holds that the bindings get, which fails if there is not
+    //     enough memory for it.
+    using FontFaceSource = Variant<Utf16String, ErrorOr<ByteBuffer>>;
 
     [[nodiscard]] static GC::Ref<FontFace> create_for_constructor(JS::Object&, Utf16String family, FontFaceSource source, Bindings::FontFaceDescriptors const& descriptors);
     [[nodiscard]] static NonnullRefPtr<FontFaceState> create_css_connected(JS::Realm&, u64 rule_identity, StyleSheetState&);
