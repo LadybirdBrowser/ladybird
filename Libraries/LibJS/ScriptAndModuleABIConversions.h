@@ -14,7 +14,6 @@
 #include <AK/Vector.h>
 #include <LibJS/EmbeddingABIConversions.h>
 #include <LibJS/Module.h>
-#include <LibJS/ModuleLoading.h>
 #include <LibJS/ParserError.h>
 #include <LibJS/Runtime/ModuleRequest.h>
 #include <LibJS/Script.h>
@@ -149,29 +148,6 @@ inline ModuleRequest module_request_from_abi(JSModuleRequest const& module_reque
         attributes.unchecked_append({ Utf16String::from_utf16(utf16_view_from_abi(attribute.key)), Utf16String::from_utf16(utf16_view_from_abi(attribute.value)) });
     }
     return ModuleRequest { Utf16FlyString::from_utf16(utf16_view_from_abi(js_module_request_specifier(&module_request))), move(attributes) };
-}
-
-inline JSImportedModuleReferrer imported_module_referrer_to_abi(ImportedModuleReferrer const& referrer)
-{
-    return referrer.visit(
-        [](GC::Ref<Script> script) { return JSImportedModuleReferrer { JS_IMPORTED_MODULE_REFERRER_SCRIPT, script.ptr() }; },
-        [](GC::Ref<CyclicModule> module) { return JSImportedModuleReferrer { JS_IMPORTED_MODULE_REFERRER_CYCLIC_MODULE, module.ptr() }; },
-        [](GC::Ref<Realm> realm) { return JSImportedModuleReferrer { JS_IMPORTED_MODULE_REFERRER_REALM, realm.ptr() }; });
-}
-
-inline JSImportedModulePayload imported_module_payload_to_abi(ImportedModulePayload const& payload)
-{
-    return payload.visit(
-        [](GC::Ref<GraphLoadingState> state) { return JSImportedModulePayload { JS_IMPORTED_MODULE_PAYLOAD_GRAPH_LOADING_STATE, state.ptr() }; },
-        [](GC::Ref<PromiseCapability> capability) { return JSImportedModulePayload { JS_IMPORTED_MODULE_PAYLOAD_PROMISE_CAPABILITY, capability.ptr() }; });
-}
-
-// A completion whose normal payload is the module's pointer.
-inline JSCompletion module_completion_to_abi(ThrowCompletionOr<GC::Ref<Module>> const& completion)
-{
-    if (completion.is_throw_completion())
-        return { value_to_abi(completion.throw_completion().value()), JS_COMPLETION_THROW };
-    return { static_cast<u64>(reinterpret_cast<FlatPtr>(completion.value().ptr())), JS_COMPLETION_NORMAL };
 }
 
 }

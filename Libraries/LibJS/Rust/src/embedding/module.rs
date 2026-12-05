@@ -23,14 +23,11 @@
 use core::ffi::c_void;
 
 use crate::embedding::abi_types::{
-    CellAbi, JSRealm, JSUtf16View, append_to_string_sink, cell_from_abi, cell_into_abi, completion_from_abi,
-    completion_into_abi, optional_cell_into_abi, vm_from_abi,
+    CellAbi, JSRealm, JSUtf16View, append_to_string_sink, cell_from_abi, cell_into_abi, completion_into_abi,
+    optional_cell_into_abi, vm_from_abi,
 };
 use crate::embedding::environment::JSEnvironment;
-use crate::embedding::hooks::{
-    JSImportedModulePayload, JSImportedModuleReferrer, JSModuleRequest, imported_module_payload_from_abi,
-    imported_module_referrer_from_abi, module_request_from_abi, module_request_into_abi,
-};
+use crate::embedding::hooks::{JSModuleRequest, module_request_from_abi, module_request_into_abi};
 use crate::embedding::realm::host_defined_slot_of;
 use crate::embedding::script::{JSParserErrorSink, append_to_parser_error_sink};
 use crate::layout::cell::Gc;
@@ -39,9 +36,8 @@ use crate::layout::host_class::{
     JS_RESOLVED_BINDING_NULL, JSCompletion, JSModule, JSPromiseCapability, JSResolvedBinding, JSVM, JSValue,
 };
 use crate::layout::value::Value;
-use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::cyclic_module::CyclicModule;
-use crate::runtime::module::{Module, ResolvedBindingType, finish_loading_imported_module};
+use crate::runtime::module::{Module, ResolvedBindingType};
 use crate::runtime::module_request::{ImportAttribute, ModuleRequest};
 use crate::runtime::promise_capability::PromiseCapability;
 use crate::runtime::source_text_module::SourceTextModule;
@@ -362,35 +358,6 @@ pub unsafe extern "C" fn js_module_evaluate(vm: *mut JSVM, module: *mut JSModule
     // SAFETY: See the module documentation.
     let (vm, module) = unsafe { (vm_from_abi(vm), cell_from_abi::<JSModule>(module)) };
     completion_into_abi(module.evaluate(vm).map(promise_capability_into_abi))
-}
-
-/// FinishLoadingImportedModule ( referrer, moduleRequest, payload, result ), for a referrer, module request and payload
-/// that the load_imported_module hook received, sooner or later after it did, and that the embedder kept alive in
-/// between. A normal `result` carries the loaded module as its payload, and a throw completion the reason loading
-/// failed. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_module_finish_loading_imported_module(
-    vm: *mut JSVM,
-    referrer: JSImportedModuleReferrer,
-    module_request: *const JSModuleRequest,
-    payload: JSImportedModulePayload,
-    result: JSCompletion,
-) {
-    let result: ThrowCompletionOr<Gc<Module>> = completion_from_abi(result).map(|module| {
-        let module = core::ptr::with_exposed_provenance_mut::<JSModule>(module.0 as usize);
-        // SAFETY: A normal result carries a live module.
-        unsafe { cell_from_abi(module) }
-    });
-    // SAFETY: See the module documentation.
-    let (vm, referrer, module_request, payload) = unsafe {
-        (
-            vm_from_abi(vm),
-            imported_module_referrer_from_abi(referrer),
-            module_request_from_abi(module_request),
-            imported_module_payload_from_abi(payload),
-        )
-    };
-    finish_loading_imported_module(vm, referrer, module_request, payload, result);
 }
 
 // Exports and namespaces

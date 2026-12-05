@@ -54,7 +54,6 @@ set(SOURCES
     Runtime/ErrorData.cpp
     Runtime/ErrorTypes.cpp
     Runtime/ExecutionContext.cpp
-    Runtime/FinalizationRegistry.cpp
     Runtime/FunctionEnvironment.cpp
     Runtime/FunctionObject.cpp
     Runtime/GlobalEnvironment.cpp

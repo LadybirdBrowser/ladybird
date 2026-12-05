@@ -145,7 +145,6 @@ struct ExecutionContext;
 class FunctionEnvironment;
 class GlobalEnvironment;
 class GlobalObject;
-struct GraphLoadingState;
 class HostArray;
 class HostFunction;
 class HostModule;
