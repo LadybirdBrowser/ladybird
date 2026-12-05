@@ -1407,11 +1407,6 @@ void HTMLParser::resume_after_parser_blocking_script()
     if (m_aborted || m_stop_parsing)
         return;
 
-    // INTEROP: Blink and WebKit detach a parser when document.open() replaces it. Do not let resume work from the
-    //          detached parser consume a parsing-blocking script owned by the replacement parser.
-    if (m_document->parser().ptr() != this)
-        return;
-
     // The spec reaches the steps below only from the "text" insertion mode's script end-tag handling, at script-nesting
     // level zero: While the level is nonzero (parser is being re-entered from a running script) that handling instead
     // sets the parser pause flag and yields — leaving the pending script to the outer tree-construction stage. This
