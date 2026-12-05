@@ -1,0 +1,47 @@
+Response of ArrayBuffer: 1,2,3,4,5,6,7,8
+Response of empty ArrayBuffer: (empty)
+Response of Uint8Array: 1,2,3,4
+Response of Uint8Array with an offset: 4,5
+Response of Uint8Array subarray: 6,7,8
+Response of Uint16Array with an offset: 3,4,5,6
+Response of Float64Array: 0,0,0,0,0,0,248,63
+Response of DataView: 2,3,4
+Response of DataView to the end: 7,8
+Response of detached ArrayBuffer: (empty)
+Response of view of a detached ArrayBuffer: (empty)
+Response of resizable ArrayBuffer: TypeError: Not an object of type fixed-length ArrayBuffer
+Response of length-tracking view: TypeError: Not an object of type fixed-length Uint8Array
+Response of out-of-bounds view: TypeError: Not an object of type fixed-length Uint8Array
+Response of out-of-bounds DataView: TypeError: Not an object of type fixed-length DataView
+Request of ArrayBuffer: 1,2,3,4,5,6,7,8
+Request of empty ArrayBuffer: (empty)
+Request of Uint8Array: 1,2,3,4
+Request of Uint8Array with an offset: 4,5
+Request of Uint8Array subarray: 6,7,8
+Request of Uint16Array with an offset: 3,4,5,6
+Request of Float64Array: 0,0,0,0,0,0,248,63
+Request of DataView: 2,3,4
+Request of DataView to the end: 7,8
+Request of detached ArrayBuffer: (empty)
+Request of view of a detached ArrayBuffer: (empty)
+Request of resizable ArrayBuffer: TypeError: Not an object of type fixed-length ArrayBuffer
+Request of length-tracking view: TypeError: Not an object of type fixed-length Uint8Array
+Request of out-of-bounds view: TypeError: Not an object of type fixed-length Uint8Array
+Request of out-of-bounds DataView: TypeError: Not an object of type fixed-length DataView
+bytes changed after extraction: 1,2,3 and 1,2,3
+FontFace of ArrayBuffer: unloaded, SyntaxError
+FontFace of empty ArrayBuffer: error, SyntaxError
+FontFace of Uint8Array: unloaded, SyntaxError
+FontFace of Uint8Array with an offset: unloaded, SyntaxError
+FontFace of Uint8Array subarray: unloaded, SyntaxError
+FontFace of Uint16Array with an offset: unloaded, SyntaxError
+FontFace of Float64Array: unloaded, SyntaxError
+FontFace of DataView: unloaded, SyntaxError
+FontFace of DataView to the end: unloaded, SyntaxError
+FontFace of detached ArrayBuffer: error, SyntaxError
+FontFace of view of a detached ArrayBuffer: error, SyntaxError
+FontFace of resizable ArrayBuffer: TypeError: Not an object of type fixed-length ArrayBuffer
+FontFace of length-tracking view: TypeError: Not an object of type fixed-length Uint8Array
+FontFace of out-of-bounds view: TypeError: Not an object of type fixed-length Uint8Array
+FontFace of out-of-bounds DataView: TypeError: Not an object of type fixed-length DataView
+FontFace status after changing its bytes: unloaded
