@@ -344,8 +344,8 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
     if (has_header) {
         append_captured_reason(builder, header);
         auto const& assertion = header.assertion;
-        if (assertion.kind >= 1 && assertion.kind <= 4 && assertion.length <= assertion.message.size()) {
-            static constexpr StringView prefixes[] = { "Verification failed: "sv, "Assertion failed: "sv, "Rust panic: "sv, "Sandbox violation: "sv };
+        if (assertion.kind >= 1 && assertion.kind <= 5 && assertion.length <= assertion.message.size()) {
+            static constexpr StringView prefixes[] = { "Verification failed: "sv, "Assertion failed: "sv, "Rust panic: "sv, "Sandbox violation: "sv, "Main returned error: "sv };
             builder.append(prefixes[assertion.kind - 1]);
             for (u32 i = 0; i < assertion.length; ++i) {
                 auto ch = assertion.message[i];
