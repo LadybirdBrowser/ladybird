@@ -9,9 +9,9 @@
 #include <AK/Badge.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/Root.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -25,8 +25,8 @@
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#navigable
-class WEB_API Navigable : public JS::Cell {
-    GC_CELL(Navigable, JS::Cell);
+class WEB_API Navigable : public GC::Cell {
+    GC_CELL(Navigable, GC::Cell);
 
 public:
     virtual ~Navigable() override;
