@@ -37,6 +37,7 @@ use crate::html::constraint_validation::VALIDITY_TOO_LONG;
 use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
 use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
 use crate::html::form_controls::is_disabled_form_control;
+use crate::html::form_owner::form_owner;
 use crate::html::input;
 use crate::html::input::InputException;
 use crate::html::microsyntaxes::parse_floating_point_number;
@@ -530,7 +531,11 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) 
     core.replace_value(sanitized_value);
 
     // AD-HOC: Resetting may change the value and the user validity, affecting which validity pseudo-classes match.
-    hooks::invalidate_style_after_validity_change(main_thread, input);
+    // OPTIMIZATION: Only a connected element records a state for the style engine, so the invalidation does nothing
+    //               for an element that is not connected and has no form owner, such as one the parser just made.
+    if input.is_connected() || form_owner(input).is_some() {
+        hooks::invalidate_style_after_validity_change(main_thread, input);
+    }
     let changed = core.value() != old_value;
     hooks::input_step(main_thread, input, InputStep::ShowResetValue, changed);
 }
