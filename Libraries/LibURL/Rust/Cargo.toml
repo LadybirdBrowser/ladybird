@@ -22,4 +22,4 @@ allocator = ["dep:ladybird_allocator"]
 debug-validation-errors = []
 
 [build-dependencies]
-cbindgen = "0.29"
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }

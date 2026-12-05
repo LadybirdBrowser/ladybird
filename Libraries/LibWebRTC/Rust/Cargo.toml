@@ -31,5 +31,8 @@ default = []
 # Local playback and a sine source for webrtc-test, which the WebRTCClient helper must not link.
 test-tools = ["dep:cpal", "dep:audiopus"]
 
+[build-dependencies]
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
+
 [lints]
 workspace = true

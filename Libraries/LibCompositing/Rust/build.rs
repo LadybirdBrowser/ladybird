@@ -7,7 +7,8 @@
 use std::env;
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+
+use ladybird_build_support::{generate_ffi_header, generate_ffi_header_strict};
 
 #[path = "generate/webgl_wire.rs"]
 mod webgl_wire;
@@ -15,61 +16,6 @@ mod webgl_wire;
 #[allow(dead_code, reason = "the model is for the generators of the other crates as well")]
 #[path = "generate/webgl_wire_model.rs"]
 mod webgl_wire_model;
-
-// AK::Optional is not trivial for calls under every C++ ABI: Apple clang returns it through memory, where Rust
-// returns the matching #[repr(C)] struct in registers. Keep it out of extern "C" signatures; pass a plain
-// #[repr(C)] struct and convert it to an Optional on the C++ side.
-fn reject_optional_in_extern_c_signatures(header: &Path) {
-    let text = std::fs::read_to_string(header).unwrap_or_default();
-    for block in text.split("extern \"C\" {").skip(1) {
-        let (signatures, _) = block.split_once("}  // extern \"C\"").unwrap_or((block, ""));
-        if let Some(line) = signatures.lines().find(|line| line.contains("Optional<")) {
-            panic!(
-                "{}: AK::Optional in an extern \"C\" signature: {line}",
-                header.display()
-            );
-        }
-    }
-}
-
-fn generate_ffi_header(config: cbindgen::Config, sources: &[PathBuf], out_dir: &Path, header: &Path) {
-    let builder = sources
-        .iter()
-        .fold(cbindgen::Builder::new().with_config(config), |builder, source| {
-            builder.with_src(source)
-        });
-    builder.generate().map_or_else(
-        |error| match error {
-            cbindgen::Error::ParseSyntaxError { .. } => {
-                // Do nothing, the build will fail later with a nicer error message when compiling with rustc
-            }
-            other => panic!("{other:?}"),
-        },
-        |bindings| {
-            let output_header = out_dir.join(header);
-            std::fs::create_dir_all(output_header.parent().unwrap()).unwrap();
-            bindings.write_to_file(&output_header);
-            reject_optional_in_extern_c_signatures(&output_header);
-        },
-    );
-}
-
-fn generate_ffi_header_strict(config: cbindgen::Config, sources: &[PathBuf], out_dir: &Path, header: &Path) {
-    let builder = sources
-        .iter()
-        .fold(cbindgen::Builder::new().with_config(config), |builder, source| {
-            builder.with_src(source)
-        });
-    builder.generate().map_or_else(
-        |error| panic!("{error}"),
-        |bindings| {
-            let output_header = out_dir.join(header);
-            std::fs::create_dir_all(output_header.parent().unwrap()).unwrap();
-            bindings.write_to_file(&output_header);
-            reject_optional_in_extern_c_signatures(&output_header);
-        },
-    );
-}
 
 fn expose_css_pixel_types_as_web_types(config: &mut cbindgen::Config) {
     for (rust_name, cpp_name) in [
@@ -237,18 +183,7 @@ fn display_list_payload_alignment(path: &Path) -> Result<String, Box<dyn Error>>
 
 fn generate_ipc_definitions(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let source_dir = manifest_dir.join("../../..");
-    let generator = source_dir.join("Meta/Generators/generate_ipc_definitions.py");
-    println!("cargo:rerun-if-changed={}", generator.display());
-    for module in ["lexer.py", "utils.py"] {
-        println!(
-            "cargo:rerun-if-changed={}",
-            source_dir.join("Meta/Utils").join(module).display()
-        );
-    }
-
-    println!("cargo:rerun-if-env-changed=PYTHON");
-    let python = env::var_os("PYTHON").unwrap_or_else(|| if cfg!(windows) { "python" } else { "python3" }.into());
-    for (definition, generated_file) in [
+    let definitions = [
         (
             "Libraries/LibCompositing/DisplayList/DisplayListProperties.ipc",
             "DisplayListProperties.rs",
@@ -299,21 +234,10 @@ fn generate_ipc_definitions(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             "Services/Compositor/RenderClockServer.ipc",
             "RenderClockServerEndpoint.rs",
         ),
-    ] {
-        let definition = source_dir.join(definition);
-        println!("cargo:rerun-if-changed={}", definition.display());
-        let status = Command::new(&python)
-            .arg(&generator)
-            .arg("--input")
-            .arg(&definition)
-            .arg("--rust-output")
-            .arg(out_dir.join(generated_file))
-            .status()?;
-        if !status.success() {
-            return Err(format!("IPC compiler failed for {}", definition.display()).into());
-        }
-    }
-    Ok(())
+    ];
+    ladybird_build_support::generate_ipc_rust_modules(
+        definitions.map(|(definition, generated_file)| (source_dir.join(definition), out_dir.join(generated_file))),
+    )
 }
 
 /// The vocabulary of the WebGL command stream, which src/webgl/vocabulary.rs includes.

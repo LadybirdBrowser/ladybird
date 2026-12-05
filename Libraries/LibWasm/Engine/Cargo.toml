@@ -28,6 +28,7 @@ capi = []
 cbindgen = "0.29"
 cc = "1"
 flapc = { path = "../../LibJS/Flap" }
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 
 [lints]
 workspace = true

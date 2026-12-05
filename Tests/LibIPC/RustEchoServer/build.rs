@@ -7,7 +7,6 @@
 use std::env;
 use std::error::Error;
 use std::path::PathBuf;
-use std::process::Command;
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-env-changed=RUST_ECHO_SERVER_ENDPOINT");
@@ -17,28 +16,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         path
     } else {
         let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
-        let definition = manifest_dir.join("../RustEchoServer.ipc");
-        let generator = manifest_dir.join("../../../Meta/Generators/generate_ipc_definitions.py");
-        println!("cargo:rerun-if-changed={}", definition.display());
-        println!("cargo:rerun-if-changed={}", generator.display());
-        // NB: The generator imports these from Meta/Utils.
-        for module in ["lexer.py", "utils.py"] {
-            println!(
-                "cargo:rerun-if-changed={}",
-                manifest_dir.join("../../../Meta/Utils").join(module).display()
-            );
-        }
         let output = PathBuf::from(env::var("OUT_DIR")?).join("RustEchoServerEndpoint.rs");
-        let status = Command::new("python3")
-            .arg(generator)
-            .arg("--input")
-            .arg(definition)
-            .arg("--rust-output")
-            .arg(&output)
-            .status()?;
-        if !status.success() {
-            return Err("IPC endpoint generation failed".into());
-        }
+        ladybird_build_support::generate_ipc_rust_modules([(
+            manifest_dir.join("../RustEchoServer.ipc"),
+            output.clone(),
+        )])?;
         output
     };
     println!("cargo:rustc-env=RUST_ECHO_SERVER_ENDPOINT={}", endpoint.display());

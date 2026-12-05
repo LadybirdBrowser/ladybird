@@ -29,6 +29,7 @@ libcrypto_rust = { path = "../../LibCrypto/Rust", features = ["link-openssl"] }
 
 [build-dependencies]
 cbindgen = "0.29"
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 
 [lints]
 workspace = true

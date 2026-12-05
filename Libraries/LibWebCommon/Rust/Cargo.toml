@@ -19,7 +19,7 @@ default = []
 allocator = ["dep:ladybird_allocator"]
 
 [build-dependencies]
-cbindgen = "0.29"
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 
 [lints]
 workspace = true

@@ -294,30 +294,12 @@ fn interpreter_compiler(target: &Target, profiling: bool) -> flapc::Compiler {
     })
 }
 
-/// The minimum macOS version rustc builds the crate's own code for, which the assembled interpreter has to match.
-fn rust_macos_deployment_target() -> Option<String> {
-    if let Ok(target) = env::var("MACOSX_DEPLOYMENT_TARGET") {
-        return Some(target);
-    }
-    let rustc = env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
-    let target = env::var("TARGET").ok()?;
-    let output = std::process::Command::new(rustc)
-        .args(["--print", "deployment-target", "--target", &target])
-        .output()
-        .ok()?;
-    String::from_utf8(output.stdout)
-        .ok()?
-        .trim()
-        .strip_prefix("MACOSX_DEPLOYMENT_TARGET=")
-        .map(str::to_string)
-}
-
 fn assemble_interpreter(target: &Target, assembly_paths: &[PathBuf]) {
     let mut build = cc::Build::new();
     build.files(assembly_paths);
     if target.is_apple
         && env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos")
-        && let Some(deployment_target) = rust_macos_deployment_target()
+        && let Some(deployment_target) = ladybird_build_support::macos_deployment_target()
     {
         build.flag(format!("-mmacosx-version-min={deployment_target}"));
     }
