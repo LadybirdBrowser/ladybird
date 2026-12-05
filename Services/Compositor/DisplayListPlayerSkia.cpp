@@ -1035,15 +1035,6 @@ void DisplayListPlayerSkia::play_command(PaintInnerBoxShadow const& command)
     canvas.restore();
 }
 
-// Skia rasterizes glyph coverage differently depending on the paint color, so a shadow can reuse another shadow's
-// glyph raster only when both draw the glyphs in the same color. Moving that raster by whole pixels then lands
-// exactly where drawing the glyphs at the shadow's own offset would.
-static bool draws_same_glyph_raster_shifted_by_whole_pixels(TextShadowLayer const& anchor, TextShadowLayer const& layer)
-{
-    return layer.color.with_alpha(255) == anchor.color.with_alpha(255)
-        && layer.offset - anchor.offset == (layer.rounded_offset - anchor.rounded_offset).to_type<float>();
-}
-
 void DisplayListPlayerSkia::play_command(PaintTextShadow const& command)
 {
     auto glyphs = inline_objects<DisplayListGlyph>(command.glyphs);
@@ -1055,43 +1046,26 @@ void DisplayListPlayerSkia::play_command(PaintTextShadow const& command)
     if (!blob)
         return;
 
-    // Each saveLayer costs Skia a render pass, so consecutive shadows share one layer whenever they can be drawn as
-    // whole-pixel copies of a single glyph raster. A device transform beyond a translation would turn those
-    // whole-pixel shifts into resampling, so then every shadow keeps a layer of its own.
+    // Each shadow draws the glyphs blurred by a mask filter rather than through a layer, since Skia caches blurred glyphs
+    // the way it caches others, and a layer costs a render pass of its own.
     auto& canvas = surface().canvas();
-    bool const shadows_can_share_glyph_raster = canvas.getTotalMatrix().isTranslate();
-    size_t group_start = 0;
-    while (group_start < layers.size()) {
-        auto const& anchor = layers[group_start];
-        size_t group_end = group_start + 1;
-        while (shadows_can_share_glyph_raster && group_end < layers.size() && draws_same_glyph_raster_shifted_by_whole_pixels(anchor, layers[group_end]))
-            ++group_end;
-
-        // DropShadowOnly tints the layer with a kSrcIn blend, so color glyphs, which Skia paints with their own colors,
-        // become a flat silhouette in the shadow color. The glyphs are drawn opaquely below so each shadow color's
-        // alpha is applied exactly once.
-        Vector<sk_sp<SkImageFilter>, 8> shadow_filters;
-        for (auto const& layer : layers.slice(group_start, group_end - group_start)) {
-            auto shift_from_anchor = layer.rounded_offset - anchor.rounded_offset;
-            SkScalar blur_sigma = layer.blur_radius / 2;
-            shadow_filters.append(SkImageFilters::DropShadowOnly(shift_from_anchor.x(), shift_from_anchor.y(), blur_sigma, blur_sigma, to_skia_color(layer.color), nullptr));
-        }
+    for (auto const& layer : layers) {
+        auto glyph_rect = command.rect.translated(layer.rounded_offset);
+        auto glyph_translation = command.translation + layer.offset;
         SkPaint shadow_paint;
-        shadow_paint.setImageFilter(shadow_filters.size() == 1
-                ? shadow_filters.first()
-                : SkImageFilters::Merge(shadow_filters.data(), static_cast<int>(shadow_filters.size())));
-        // Without bounds the layer would span the whole clip. Skia maps these glyph bounds through the shadow filters
-        // to find where the shadows land.
-        auto glyph_rect = command.rect.translated(anchor.rounded_offset);
-        auto glyph_translation = command.translation + anchor.offset;
-        auto glyph_bounds = glyph_run_bounds_including_antialiasing(*blob, glyph_rect, glyph_translation, command.orientation);
-        canvas.saveLayer(SkCanvas::SaveLayerRec(&glyph_bounds, &shadow_paint, nullptr, 0));
-        SkPaint glyph_paint;
-        glyph_paint.setColor(to_skia_color(anchor.color.with_alpha(255)));
-        draw_glyph_run(canvas, *blob, glyph_rect, glyph_translation, command.orientation, glyph_paint);
-        canvas.restore();
-
-        group_start = group_end;
+        // The kSrcIn blend also turns color glyphs, which Skia paints in their own colors, into a flat silhouette.
+        shadow_paint.setColorFilter(SkColorFilters::Blend(to_skia_color(layer.color), SkBlendMode::kSrcIn));
+        if (layer.blur_radius > 0) {
+            auto sigma = layer.blur_radius / 2;
+            auto const& matrix = canvas.getTotalMatrix();
+            if (!matrix.hasPerspective() && matrix.mapRadius(sigma) > Gfx::max_mask_filter_blur_sigma) {
+                shadow_paint.setImageFilter(SkImageFilters::Blur(sigma, sigma, nullptr));
+            } else {
+                auto glyph_bounds = glyph_run_bounds_including_antialiasing(*blob, glyph_rect, glyph_translation, command.orientation);
+                shadow_paint.setMaskFilter(blur_mask_filter(canvas, sigma, glyph_bounds.center()));
+            }
+        }
+        draw_glyph_run(canvas, *blob, glyph_rect, glyph_translation, command.orientation, shadow_paint);
     }
 }
 

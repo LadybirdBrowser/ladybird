@@ -35,6 +35,9 @@ class SkCanvas;
 
 namespace Gfx {
 
+// Skia's blur mask filters blur by a sigma of at most this many device pixels, so a larger blur takes an image filter.
+constexpr float max_mask_filter_blur_sigma = 128;
+
 constexpr SkColorType to_skia_color_type(Gfx::BitmapFormat format)
 {
     switch (format) {
