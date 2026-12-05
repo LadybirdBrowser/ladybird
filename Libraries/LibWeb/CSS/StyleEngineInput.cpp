@@ -2168,14 +2168,17 @@ void record_subtree_disconnecting(DOM::Node& root)
             // Children that waited leave with the element, which takes them in again as a whole wherever it arrives.
             element->set_child_style_arrivals_wait(false);
             record_element_disconnecting(*element, style_engine, &node == &root ? StyleEngine::PreviousSiblings::Arrived : StyleEngine::PreviousSiblings::Departed);
+        } else if (auto* text = as_if<DOM::Text>(node)) {
+            // OPTIMIZATION: Text nodes are far more common than shadow roots, so they are asked for first.
+            if (style_engine && text->style_node_id() != no_style_node) {
+                departing_texts.append(text->style_node_id());
+                text->document().style_computer().unregister_style_node(text->style_node_id());
+                text->set_style_node_id(no_style_node);
+            }
         } else if (auto* shadow_root = as_if<DOM::ShadowRoot>(node)) {
             if (!shadow_roots.has_value())
                 shadow_roots.emplace();
             shadow_roots->append(*shadow_root);
-        } else if (auto* text = as_if<DOM::Text>(node); text && style_engine && text->style_node_id() != no_style_node) {
-            departing_texts.append(text->style_node_id());
-            text->document().style_computer().unregister_style_node(text->style_node_id());
-            text->set_style_node_id(no_style_node);
         }
     };
     for_each_shadow_including_inclusive_descendant_with_scope(root, root_tree_scope, disconnect_element);
