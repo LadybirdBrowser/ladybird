@@ -55,8 +55,7 @@ GC::Ref<ClassicScript> ClassicScript::create(ByteString filename, Utf16String so
     script->m_muted_errors = muted_errors;
 
     // 8. Set script's parse error and error to rethrow to null.
-    script->set_parse_error(JS::js_null());
-    script->set_error_to_rethrow(JS::js_null());
+    // NB: A new script starts with both set to null.
 
     // FIXME: 9. Record classic script creation time given script and sourceURLForWindowScripts.
 
@@ -99,8 +98,6 @@ GC::Ref<ClassicScript> ClassicScript::create_from_pre_parsed(ByteString filename
     auto script = GC::Heap::the().allocate<ClassicScript>(move(base_url), move(filename), settings);
 
     script->m_muted_errors = muted_errors;
-    script->set_parse_error(JS::js_null());
-    script->set_error_to_rethrow(JS::js_null());
 
     auto parse_timer = Core::ElapsedTimer::start_new();
     auto result = JS::create_script(move(parsed), move(source_code), realm, script->filename(), script.ptr());
@@ -132,8 +129,6 @@ GC::Ref<ClassicScript> ClassicScript::create_from_pre_compiled(ByteString filena
     auto script = GC::Heap::the().allocate<ClassicScript>(move(base_url), move(filename), settings);
 
     script->m_muted_errors = muted_errors;
-    script->set_parse_error(JS::js_null());
-    script->set_error_to_rethrow(JS::js_null());
 
     auto parse_timer = Core::ElapsedTimer::start_new();
     auto result = JS::create_script(move(compiled), move(source_code), realm, script->filename(), script.ptr());
