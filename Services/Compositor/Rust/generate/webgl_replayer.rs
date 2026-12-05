@@ -627,7 +627,13 @@ pub fn write_replayer(functions: &[Function]) -> Result<String, String> {
     for function in functions.iter().filter(|function| function.is_command_stream_entry()) {
         let name = function.command_name();
         let method = function.method_name();
-        if matches!(function.category, Category::Command | Category::Gen) {
+        if FUNCTIONS_READING_THE_READ_FRAMEBUFFER.contains(&function.name.as_str()) {
+            writeln!(
+                out,
+                "            CommandType::{name} => self.replay_reading_the_resolved_drawing_buffer(|this| this.replay_{method}(payload)),"
+            )
+            .unwrap();
+        } else if matches!(function.category, Category::Command | Category::Gen) {
             writeln!(out, "            CommandType::{name} => self.replay_{method}(payload),").unwrap();
         } else {
             writeln!(out, "            CommandType::{name} => self.{method}(payload),").unwrap();
@@ -663,6 +669,18 @@ pub fn write_replayer(functions: &[Function]) -> Result<String, String> {
     }
     out.push_str("}\n\n");
 
+    for name in FUNCTIONS_READING_THE_READ_FRAMEBUFFER {
+        let function = functions.iter().find(|function| function.name == name).ok_or_else(|| {
+            format!("{name} is listed as a function reading the read framebuffer, but it is no GL function")
+        })?;
+        if function.category != Category::Command {
+            return Err(unsupported(
+                function,
+                "it is listed as a function reading the read framebuffer, but it is replayed by hand",
+            ));
+        }
+    }
+
     let mut commands_with_only_pixel_data = Vec::new();
     for name in FUNCTIONS_WITH_ONLY_PIXEL_DATA {
         let function = functions
@@ -685,6 +703,12 @@ pub fn write_replayer(functions: &[Function]) -> Result<String, String> {
     .unwrap();
     Ok(out)
 }
+
+/// The GL commands that read from the read framebuffer, which reads a multisampled default framebuffer only once it's
+/// resolved. Blits aren't among them: GL resolves a multisampled framebuffer that it blits from, with the restrictions
+/// that WebGL 2 puts on blits from an antialiased default framebuffer.
+const FUNCTIONS_READING_THE_READ_FRAMEBUFFER: [&str; 3] =
+    ["glCopyTexImage2D", "glCopyTexSubImage2D", "glCopyTexSubImage3D"];
 
 /// The GL functions that read large data where WebContent wrote it. WebContent can change that data while GL reads it,
 /// so list a function only if its data holds nothing but the values of pixels.

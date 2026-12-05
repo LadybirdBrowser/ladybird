@@ -5,6 +5,7 @@
  */
 
 pub const GL_NO_ERROR: u32 = 0;
+pub const GL_NONE: u32 = 0;
 pub const GL_OUT_OF_MEMORY: u32 = 0x0505;
 pub const GL_COLOR: u32 = 0x1800;
 pub const GL_EXTENSIONS: u32 = 0x1F03;
@@ -14,8 +15,11 @@ pub const GL_FRAMEBUFFER: u32 = 0x8D40;
 pub const GL_DRAW_FRAMEBUFFER: u32 = 0x8CA9;
 pub const GL_FRAMEBUFFER_BINDING: u32 = 0x8CA6;
 pub const GL_DRAW_FRAMEBUFFER_BINDING: u32 = 0x8CA6;
+pub const GL_READ_FRAMEBUFFER: u32 = 0x8CA8;
+pub const GL_READ_FRAMEBUFFER_BINDING: u32 = 0x8CAA;
 pub const GL_RENDERBUFFER: u32 = 0x8D41;
 pub const GL_RENDERBUFFER_BINDING: u32 = 0x8CA7;
+pub const GL_READ_BUFFER: u32 = 0x0C02;
 
 pub const GL_COLOR_CLEAR_VALUE: u32 = 0x0C22;
 pub const GL_COLOR_WRITEMASK: u32 = 0x0C23;

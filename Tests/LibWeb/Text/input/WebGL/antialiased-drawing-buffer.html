@@ -1,0 +1,135 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    function drawTriangle(gl) {
+        const vertexShader = gl.createShader(gl.VERTEX_SHADER);
+        gl.shaderSource(vertexShader, "attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }");
+        gl.compileShader(vertexShader);
+        const fragmentShader = gl.createShader(gl.FRAGMENT_SHADER);
+        gl.shaderSource(fragmentShader, "void main() { gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0); }");
+        gl.compileShader(fragmentShader);
+        const program = gl.createProgram();
+        gl.attachShader(program, vertexShader);
+        gl.attachShader(program, fragmentShader);
+        gl.linkProgram(program);
+        gl.useProgram(program);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1]), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+        gl.clearColor(0, 0, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    // Counts the pixels on the triangle's diagonal edge that are neither fully covered nor fully uncovered.
+    function partlyCoveredPixels(rgba) {
+        let count = 0;
+        for (let i = 0; i < rgba.length; i += 4) {
+            if (rgba[i] > 0 && rgba[i] < 255) count++;
+        }
+        return count;
+    }
+
+    function readTexture(gl, texture, size) {
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        const pixels = new Uint8Array(size * size * 4);
+        gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return pixels;
+    }
+
+    test(() => {
+        const size = 16;
+        const names = { [0]: "NO_ERROR", [0x0502]: "INVALID_OPERATION" };
+
+        for (const antialias of [true, false]) {
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = size;
+            const gl = canvas.getContext("webgl2", { antialias });
+            println(
+                `antialias: ${antialias}, getContextAttributes().antialias: ${gl.getContextAttributes().antialias}`
+            );
+            println(
+                `SAMPLES > 0: ${gl.getParameter(gl.SAMPLES) > 0}, SAMPLE_BUFFERS: ${gl.getParameter(gl.SAMPLE_BUFFERS)}`
+            );
+
+            drawTriangle(gl);
+
+            const pixels = new Uint8Array(size * size * 4);
+            gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            println(`readPixels: partly covered pixels: ${partlyCoveredPixels(pixels) > 0}`);
+            println(`readPixels: corners: ${pixels[0]} ${pixels[pixels.length - 4]}`);
+
+            gl.enable(gl.SCISSOR_TEST);
+            gl.scissor(0, 0, 1, 1);
+            const scissoredPixels = new Uint8Array(size * size * 4);
+            gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, scissoredPixels);
+            gl.disable(gl.SCISSOR_TEST);
+            println(
+                `readPixels with a scissor box: same pixels: ${scissoredPixels.every((value, i) => value === pixels[i])}`
+            );
+
+            const pixelPackBuffer = gl.createBuffer();
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pixelPackBuffer);
+            gl.bufferData(gl.PIXEL_PACK_BUFFER, size * size * 4, gl.STREAM_READ);
+            gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+            const packedPixels = new Uint8Array(size * size * 4);
+            gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, packedPixels);
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+            println(
+                `readPixels into a pixel pack buffer: same pixels: ${packedPixels.every((value, i) => value === pixels[i])}`
+            );
+
+            const copiedTexture = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, copiedTexture);
+            gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, size, size, 0);
+            println(
+                `copyTexImage2D: ${names[gl.getError()]}, same pixels: ${readTexture(gl, copiedTexture, size).every((value, i) => value === pixels[i])}`
+            );
+
+            const subCopiedTexture = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, subCopiedTexture);
+            gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, size, size);
+            gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, size, size);
+            println(
+                `copyTexSubImage2D: ${names[gl.getError()]}, same pixels: ${readTexture(gl, subCopiedTexture, size).every((value, i) => value === pixels[i])}`
+            );
+
+            const blitTexture = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, blitTexture);
+            gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, size, size);
+            const blitFramebuffer = gl.createFramebuffer();
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, blitFramebuffer);
+            gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, blitTexture, 0);
+            gl.blitFramebuffer(0, 0, size, size, 0, 0, size, size, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+            const blitError = gl.getError();
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+            println(
+                `blitFramebuffer: ${names[blitError]}, same pixels: ${readTexture(gl, blitTexture, size).every((value, i) => value === pixels[i])}`
+            );
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, blitFramebuffer);
+            gl.blitFramebuffer(0, 0, size, size, 0, 0, size / 2, size / 2, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+            println(`scaled blitFramebuffer: ${names[gl.getError()]}`);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+
+            const canvas2d = document.createElement("canvas");
+            canvas2d.width = canvas2d.height = size;
+            const context2d = canvas2d.getContext("2d");
+            context2d.drawImage(canvas, 0, 0);
+            const imageData = context2d.getImageData(0, 0, size, size).data;
+            println(`drawImage of the canvas: partly covered pixels: ${partlyCoveredPixels(imageData) > 0}`);
+            println(`getError: ${names[gl.getError()]}`);
+        }
+
+        const gl = document.createElement("canvas").getContext("webgl2", { antialias: true });
+        gl.readBuffer(gl.NONE);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        println(`readPixels without a read buffer: ${names[gl.getError()]}`);
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, 1, 1, 0);
+        println(`copyTexImage2D without a read buffer: ${names[gl.getError()]}`);
+    });
+</script>

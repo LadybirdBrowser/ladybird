@@ -398,6 +398,7 @@ pub struct FfiRasterHost {
     pub destroy_webgl_context: unsafe extern "C" fn(*mut c_void, u64, CanvasId),
     /// Makes the GL context of the client's canvas current, and writes its default framebuffer and renderbuffer.
     pub make_webgl_context_current: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut DefaultBuffers),
+    pub resolve_webgl_drawing_buffer: unsafe extern "C" fn(*mut c_void, u64, CanvasId),
     pub set_webgl_drawing_buffer_size: unsafe extern "C" fn(*mut c_void, u64, CanvasId, IntSize),
     /// Arguments: the client, the canvas, whether the drawing buffer is preserved, and whether the frame presented last
     /// goes on being shown where there is one.
@@ -1112,6 +1113,11 @@ impl WebGLHost for RasterHost {
         // SAFETY: The host outlives this, and writes the default buffers.
         unsafe { (self.0.make_webgl_context_current)(self.host(), client.0, canvas_id, &raw mut defaults) };
         defaults
+    }
+
+    fn resolve_webgl_drawing_buffer(&self, client: WebContentClientId, canvas_id: CanvasId) {
+        // SAFETY: The host outlives this.
+        unsafe { (self.0.resolve_webgl_drawing_buffer)(self.host(), client.0, canvas_id) };
     }
 
     fn set_webgl_drawing_buffer_size(&self, client: WebContentClientId, canvas_id: CanvasId, size: IntSize) {

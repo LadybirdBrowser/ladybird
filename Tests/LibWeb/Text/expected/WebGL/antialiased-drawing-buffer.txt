@@ -1,0 +1,26 @@
+antialias: true, getContextAttributes().antialias: true
+SAMPLES > 0: true, SAMPLE_BUFFERS: 1
+readPixels: partly covered pixels: true
+readPixels: corners: 255 0
+readPixels with a scissor box: same pixels: true
+readPixels into a pixel pack buffer: same pixels: true
+copyTexImage2D: NO_ERROR, same pixels: true
+copyTexSubImage2D: NO_ERROR, same pixels: true
+blitFramebuffer: NO_ERROR, same pixels: true
+scaled blitFramebuffer: INVALID_OPERATION
+drawImage of the canvas: partly covered pixels: true
+getError: NO_ERROR
+antialias: false, getContextAttributes().antialias: false
+SAMPLES > 0: false, SAMPLE_BUFFERS: 0
+readPixels: partly covered pixels: false
+readPixels: corners: 255 0
+readPixels with a scissor box: same pixels: true
+readPixels into a pixel pack buffer: same pixels: true
+copyTexImage2D: NO_ERROR, same pixels: true
+copyTexSubImage2D: NO_ERROR, same pixels: true
+blitFramebuffer: NO_ERROR, same pixels: true
+scaled blitFramebuffer: NO_ERROR
+drawImage of the canvas: partly covered pixels: false
+getError: NO_ERROR
+readPixels without a read buffer: INVALID_OPERATION
+copyTexImage2D without a read buffer: INVALID_OPERATION

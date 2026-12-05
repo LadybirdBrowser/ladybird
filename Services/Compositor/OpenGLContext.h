@@ -65,6 +65,10 @@ public:
 
     u32 default_framebuffer() const;
     u32 default_renderbuffer() const;
+    // The framebuffer that a multisampled default framebuffer is resolved into, or 0 without multisampling.
+    u32 resolve_framebuffer() const;
+    // Resolves a multisampled default framebuffer into the resolve framebuffer.
+    void resolve_drawing_buffer();
 
     bool supports_pixel_buffer_objects() const;
     bool supports_pack_subimage_parameters() const;
@@ -88,6 +92,9 @@ private:
     size_t next_color_buffer_index_after(size_t presented_index) const;
     bool allocate_shared_color_buffer(ColorBuffer&, Gfx::IntSize, Gfx::PaintingSurface::Origin);
     void attach_color_buffer_to_default_framebuffer(ColorBuffer const&);
+    u32 color_framebuffer() const;
+    int drawing_buffer_sample_count() const;
+    void renderbuffer_storage(u32 internal_format, int samples);
     u32 color_buffer_texture_target() const;
     bool supports_copy_texture();
     bool is_webgl2_or_has_enabled_extension(StringView) const;

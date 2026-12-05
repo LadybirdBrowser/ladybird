@@ -21,6 +21,8 @@ use crate::host::WebContentClientId;
 pub struct DefaultBuffers {
     pub framebuffer: u32,
     pub renderbuffer: u32,
+    /// The framebuffer that a multisampled default framebuffer is resolved into, or 0 without multisampling.
+    pub resolve_framebuffer: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -104,6 +106,8 @@ pub trait WebGLHost {
     fn destroy_webgl_context(&self, client: WebContentClientId, canvas_id: CanvasId);
     /// Makes the GL context current, allocating its drawing buffer if it has to.
     fn make_webgl_context_current(&self, client: WebContentClientId, canvas_id: CanvasId) -> DefaultBuffers;
+    /// Resolves the multisampled default framebuffer of the GL context, which is current, into its resolve framebuffer.
+    fn resolve_webgl_drawing_buffer(&self, client: WebContentClientId, canvas_id: CanvasId);
     fn set_webgl_drawing_buffer_size(&self, client: WebContentClientId, canvas_id: CanvasId, size: IntSize);
     /// Makes what was drawn the content of the canvas, or the frame presented last where `show_presented_frame` asks for
     /// it and there is one.

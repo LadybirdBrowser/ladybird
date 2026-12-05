@@ -74,6 +74,10 @@ struct OpenGLContext::Impl {
 
     GLuint framebuffer { 0 };
     GLuint depth_buffer { 0 };
+    // With antialiasing, the default framebuffer draws into multisampled renderbuffers, and is resolved into this one,
+    // which holds the color buffer, before the drawing buffer is read or presented.
+    GLuint resolve_framebuffer { 0 };
+    GLuint multisample_color_buffer { 0 };
     EGLint texture_target { 0 };
     bool uses_cpu_painting_surface { false };
     Optional<bool> supports_copy_texture {};
@@ -130,6 +134,16 @@ void OpenGLContext::free_surface_resources()
     if (m_impl->depth_buffer) {
         glDeleteRenderbuffers(1, &m_impl->depth_buffer);
         m_impl->depth_buffer = 0;
+    }
+
+    if (m_impl->resolve_framebuffer) {
+        glDeleteFramebuffers(1, &m_impl->resolve_framebuffer);
+        m_impl->resolve_framebuffer = 0;
+    }
+
+    if (m_impl->multisample_color_buffer) {
+        glDeleteRenderbuffers(1, &m_impl->multisample_color_buffer);
+        m_impl->multisample_color_buffer = 0;
     }
 
     for (auto& color_buffer : m_impl->color_buffers)
@@ -622,7 +636,7 @@ void OpenGLContext::copy_default_framebuffer_to_cpu_painting_surface()
     if (m_webgl_version == WebGLVersion::WebGL2)
         glGetIntegerv(GL_READ_BUFFER, &original_read_buffer);
 
-    glBindFramebuffer(framebuffer_target, default_framebuffer());
+    glBindFramebuffer(framebuffer_target, color_framebuffer());
     if (m_webgl_version == WebGLVersion::WebGL2)
         glReadBuffer(GL_COLOR_ATTACHMENT0);
 
@@ -692,6 +706,7 @@ void OpenGLContext::allocate_painting_surface_if_needed()
 
     VERIFY(!m_size.is_empty());
 
+    auto try_multisampling = m_drawing_buffer_options.antialias;
     while (true) {
         auto& color_buffer = m_impl->color_buffers[m_impl->drawing_color_buffer_index];
         // A driver can offer to share a drawing buffer with Skia and still fail to allocate one (an unsupported format
@@ -707,35 +722,55 @@ void OpenGLContext::allocate_painting_surface_if_needed()
 
         glViewport(0, 0, m_size.width(), m_size.height());
 
+        auto samples = try_multisampling ? drawing_buffer_sample_count() : 0;
         glGenFramebuffers(1, &m_impl->framebuffer);
         glBindFramebuffer(GL_FRAMEBUFFER, m_impl->framebuffer);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, color_buffer_texture_target(), color_buffer.texture, 0);
+        if (samples > 0) {
+            glGenRenderbuffers(1, &m_impl->multisample_color_buffer);
+            glBindRenderbuffer(GL_RENDERBUFFER, m_impl->multisample_color_buffer);
+            renderbuffer_storage(GL_RGBA8, samples);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, m_impl->multisample_color_buffer);
+        } else {
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, color_buffer_texture_target(), color_buffer.texture, 0);
+        }
 
         if (m_drawing_buffer_options.depth || m_drawing_buffer_options.stencil) {
             glGenRenderbuffers(1, &m_impl->depth_buffer);
             glBindRenderbuffer(GL_RENDERBUFFER, m_impl->depth_buffer);
 
             if (m_drawing_buffer_options.depth && m_drawing_buffer_options.stencil) {
-                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, m_size.width(), m_size.height());
+                renderbuffer_storage(GL_DEPTH24_STENCIL8, samples);
                 glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_impl->depth_buffer);
             } else if (m_drawing_buffer_options.depth) {
-                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, m_size.width(), m_size.height());
+                renderbuffer_storage(GL_DEPTH_COMPONENT24, samples);
                 glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_impl->depth_buffer);
             } else {
                 VERIFY(m_drawing_buffer_options.stencil);
-                glRenderbufferStorage(GL_RENDERBUFFER, GL_STENCIL_INDEX8, m_size.width(), m_size.height());
+                renderbuffer_storage(GL_STENCIL_INDEX8, samples);
                 glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, m_impl->depth_buffer);
             }
         }
 
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+        auto is_complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        if (samples > 0) {
+            glGenFramebuffers(1, &m_impl->resolve_framebuffer);
+            glBindFramebuffer(GL_FRAMEBUFFER, m_impl->resolve_framebuffer);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, color_buffer_texture_target(), color_buffer.texture, 0);
+            is_complete = is_complete && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+            glBindFramebuffer(GL_FRAMEBUFFER, m_impl->framebuffer);
+        }
+        if (is_complete)
             break;
 
+        free_surface_resources();
+        if (samples > 0) {
+            try_multisampling = false;
+            continue;
+        }
         // A driver can also allocate a shared drawing buffer that it can't render to, which leaves the framebuffer
         // incomplete, so the context falls back to a CPU painting surface then as well.
         VERIFY(!m_impl->uses_cpu_painting_surface);
         m_impl->uses_cpu_painting_surface = true;
-        free_surface_resources();
     }
 #endif
 }
@@ -759,6 +794,7 @@ void OpenGLContext::flush_drawing_buffer()
 {
 #ifdef ENABLE_WEBGL
     make_current();
+    resolve_drawing_buffer();
 
     // "Before the drawing buffer is presented for compositing the implementation shall ensure that all rendering operations have been flushed to the drawing buffer."
     // With Metal, glFlush flushes the command buffer, but without waiting for it to be scheduled or completed.
@@ -869,7 +905,7 @@ void OpenGLContext::attach_color_buffer_to_default_framebuffer(ColorBuffer const
     GLint original_framebuffer;
     glGetIntegerv(framebuffer_binding, &original_framebuffer);
 
-    glBindFramebuffer(framebuffer_target, default_framebuffer());
+    glBindFramebuffer(framebuffer_target, color_framebuffer());
     glFramebufferTexture2D(framebuffer_target, GL_COLOR_ATTACHMENT0, color_buffer_texture_target(), color_buffer.texture, 0);
 
     glBindFramebuffer(framebuffer_target, original_framebuffer);
@@ -1001,5 +1037,65 @@ u32 OpenGLContext::default_framebuffer() const
 {
     return m_impl->framebuffer;
 }
+
+u32 OpenGLContext::resolve_framebuffer() const
+{
+    return m_impl->resolve_framebuffer;
+}
+
+u32 OpenGLContext::color_framebuffer() const
+{
+    return m_impl->resolve_framebuffer ? m_impl->resolve_framebuffer : m_impl->framebuffer;
+}
+
+void OpenGLContext::resolve_drawing_buffer()
+{
+#ifdef ENABLE_WEBGL
+    if (!m_impl->resolve_framebuffer)
+        return;
+
+    GLint original_read_framebuffer;
+    GLint original_draw_framebuffer;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &original_read_framebuffer);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &original_draw_framebuffer);
+    // A blit is clipped to the scissor box, which belongs to the page.
+    auto scissor_test_was_enabled = glIsEnabled(GL_SCISSOR_TEST);
+    glDisable(GL_SCISSOR_TEST);
+
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, m_impl->framebuffer);
+    GLint original_read_buffer;
+    glGetIntegerv(GL_READ_BUFFER, &original_read_buffer);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_impl->resolve_framebuffer);
+    glBlitFramebuffer(0, 0, m_size.width(), m_size.height(), 0, 0, m_size.width(), m_size.height(), GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glReadBuffer(original_read_buffer);
+
+    if (scissor_test_was_enabled)
+        glEnable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, original_read_framebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, original_draw_framebuffer);
+#endif
+}
+
+#ifdef ENABLE_WEBGL
+int OpenGLContext::drawing_buffer_sample_count() const
+{
+    // FIXME: Multisample WebGL 1 drawing buffers too. On OpenGL ES 2, that takes ANGLE extensions which also let the
+    //        page make framebuffer and renderbuffer calls that WebGL 1 rejects, so the bindings must reject them first.
+    if (m_webgl_version != WebGLVersion::WebGL2)
+        return 0;
+    GLint max_samples = 0;
+    glGetIntegerv(GL_MAX_SAMPLES, &max_samples);
+    return min(4, max_samples);
+}
+
+void OpenGLContext::renderbuffer_storage(u32 internal_format, int samples)
+{
+    if (samples > 0)
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, internal_format, m_size.width(), m_size.height());
+    else
+        glRenderbufferStorage(GL_RENDERBUFFER, internal_format, m_size.width(), m_size.height());
+}
+#endif
 
 }
