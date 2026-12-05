@@ -61,8 +61,6 @@ Optional<ISODate> calendar_date_to_iso_date(StringView calendar, i32 year, u8 mo
 Optional<ISODate> iso_year_and_month_code_to_iso_date(StringView calendar, i32 year, Utf16View month_code, u8 day);
 Optional<ISODate> calendar_year_and_month_code_to_iso_date(StringView calendar, i32 arithmetic_year, Utf16View month_code, u8 day);
 
-u8 calendar_months_in_year(StringView calendar, i32 arithmetic_year);
-u8 calendar_days_in_month(StringView calendar, i32 arithmetic_year, u8 ordinal_month);
 u8 calendar_max_days_in_month_code(StringView calendar, Utf16View month_code);
 bool calendar_year_contains_month_code(StringView calendar, i32 arithmetic_year, Utf16View month_code);
 
