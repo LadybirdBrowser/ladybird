@@ -49,15 +49,6 @@ GC::Ref<Timer> Timer::create(GC::Heap& heap)
     return heap.allocate<Timer>();
 }
 
-GC::Ref<Timer> Timer::create_repeating(GC::Heap& heap, AK::Duration interval, GC::Ptr<GC::Function<void()>> timeout_handler)
-{
-    auto timer = heap.allocate<Timer>();
-    timer->set_single_shot(false);
-    timer->set_interval(interval);
-    timer->on_timeout = move(timeout_handler);
-    return timer;
-}
-
 GC::Ref<Timer> Timer::create_single_shot(GC::Heap& heap, AK::Duration interval, GC::Ptr<GC::Function<void()>> timeout_handler)
 {
     auto timer = heap.allocate<Timer>();

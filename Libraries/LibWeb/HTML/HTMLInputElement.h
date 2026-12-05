@@ -232,9 +232,7 @@ public:
 
     bool has_input_activation_behavior() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_INPUT_ACTIVATION_BEHAVIOR); }
     bool change_event_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_CHANGE_EVENT_APPLIES); }
-    bool select_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_SELECT_APPLIES); }
     bool selection_or_range_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES); }
-    bool selection_direction_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_SELECTION_DIRECTION_APPLIES); }
     bool pattern_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_PATTERN_APPLIES); }
     bool multiple_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_MULTIPLE_APPLIES); }
     bool required_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_REQUIRED_APPLIES); }

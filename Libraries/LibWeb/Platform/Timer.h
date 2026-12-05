@@ -21,7 +21,6 @@ class WEB_API Timer : public GC::Cell {
 
 public:
     static GC::Ref<Timer> create(GC::Heap&);
-    static GC::Ref<Timer> create_repeating(GC::Heap&, AK::Duration interval, GC::Ptr<GC::Function<void()>> timeout_handler);
     static GC::Ref<Timer> create_single_shot(GC::Heap&, AK::Duration interval, GC::Ptr<GC::Function<void()>> timeout_handler);
 
     virtual ~Timer();

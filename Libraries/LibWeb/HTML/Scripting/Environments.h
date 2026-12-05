@@ -132,7 +132,6 @@ public:
 
     Optional<URL::URL> parse_url(Utf16View);
     Optional<URL::URL> encoding_parse_url(Utf16View);
-    Optional<Utf16String> encoding_parse_and_serialize_url(Utf16View);
 
     JS::Realm& realm();
     JS::Realm const& realm() const;
@@ -273,11 +272,9 @@ WEB_API WindowOrWorkerGlobalScopeMixin* window_or_worker_global_scope_from_globa
 WEB_API WindowOrWorkerGlobalScopeMixin const* window_or_worker_global_scope_from_global_object(JS::Object const&);
 WEB_API Window& relevant_window(JS::Object const&);
 WEB_API Window& relevant_window(DOM::Node const&);
-WEB_API Window& relevant_window(Window const&);
 WEB_API WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(JS::Object const&);
 WEB_API WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::Node const&);
 WEB_API WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::EventTarget const&);
-WEB_API WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(Window const&);
 
 JS::Realm& entry_realm();
 EnvironmentSettingsObject& entry_settings_object();

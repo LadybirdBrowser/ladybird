@@ -266,20 +266,6 @@ Optional<URL::URL> EnvironmentSettingsObject::encoding_parse_url(Utf16View url)
     return DOMURL::parse(url, base_url, encoding.utf16_view());
 }
 
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-and-serializing-a-url
-Optional<Utf16String> EnvironmentSettingsObject::encoding_parse_and_serialize_url(Utf16View url)
-{
-    // 1. Let url be the result of encoding-parsing a URL given url, relative to environment.
-    auto parsed_url = encoding_parse_url(url);
-
-    // 2. If url is failure, then return failure.
-    if (!parsed_url.has_value())
-        return {};
-
-    // 3. Return the result of applying the URL serializer to url.
-    return utf16_string_from_url_ascii(parsed_url->serialize());
-}
-
 void clean_up_after_running_callback(EnvironmentSettingsObject const& settings)
 {
     web_html_clean_up_after_running_a_callback(const_cast<EnvironmentSettingsObject&>(settings));
@@ -540,11 +526,6 @@ Window& relevant_window(DOM::Node const& node)
     return *window;
 }
 
-Window& relevant_window(Window const& window)
-{
-    return const_cast<Window&>(window);
-}
-
 WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(JS::Object const& object)
 {
     auto* global_scope = window_or_worker_global_scope_from_global_object(relevant_global_object(object));
@@ -567,11 +548,6 @@ WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::Even
     auto* worker_global_scope = as_if<WorkerGlobalScope>(const_cast<DOM::EventTarget*>(&event_target));
     VERIFY(worker_global_scope);
     return *worker_global_scope;
-}
-
-WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(Window const& window)
-{
-    return const_cast<Window&>(window);
 }
 
 JS::Realm& entry_realm()

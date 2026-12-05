@@ -253,9 +253,6 @@ public:
 
     GC::Ptr<Selection::Selection> get_selection() const;
 
-    void capture_events();
-    void release_events();
-
     [[nodiscard]] GC::Ref<External> external();
 
     [[nodiscard]] GC::Ref<CustomElementRegistry> custom_elements();

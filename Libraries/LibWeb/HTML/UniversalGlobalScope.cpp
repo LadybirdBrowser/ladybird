@@ -13,16 +13,4 @@ namespace Web::HTML {
 
 UniversalGlobalScopeMixin::~UniversalGlobalScopeMixin() = default;
 
-static bool s_experimental_interfaces_exposed = false;
-
-void UniversalGlobalScopeMixin::set_experimental_interfaces_exposed(bool exposed)
-{
-    s_experimental_interfaces_exposed = exposed;
-}
-
-bool UniversalGlobalScopeMixin::expose_experimental_interfaces()
-{
-    return s_experimental_interfaces_exposed;
-}
-
 }

@@ -1942,18 +1942,6 @@ GC::Ptr<Selection::Selection> Window::get_selection() const
     return associated_document().get_selection();
 }
 
-// https://html.spec.whatwg.org/multipage/obsolete.html#dom-window-captureevents
-void Window::capture_events()
-{
-    // Do nothing.
-}
-
-// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-releaseevents
-void Window::release_events()
-{
-    // Do nothing.
-}
-
 // https://html.spec.whatwg.org/multipage/obsolete.html#dom-external
 GC::Ref<External> Window::external()
 {
