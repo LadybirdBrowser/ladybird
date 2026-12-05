@@ -946,19 +946,7 @@ public:
     virtual void page_did_change_active_document_in_top_level_browsing_context(Web::DOM::Document&) { }
     virtual void page_did_change_active_document_in_child_navigable(Web::DOM::Document&) { }
     virtual void page_did_finish_loading(HTML::CrossProcessId, HTML::CrossProcessId) { }
-    virtual Optional<u64> page_did_start_download(URL::URL const&, ByteString const& suggested_filename, Optional<u64> total_size)
-    {
-        (void)suggested_filename;
-        (void)total_size;
-        return {};
-    }
-    virtual void page_did_receive_download_data([[maybe_unused]] u64 download_id, [[maybe_unused]] ByteBuffer data) { }
-    virtual void page_did_finish_download([[maybe_unused]] u64 download_id) { }
-    virtual void page_did_fail_download([[maybe_unused]] u64 download_id, [[maybe_unused]] String const& error) { }
-    virtual void page_did_register_download_controller([[maybe_unused]] u64 download_id, [[maybe_unused]] GC::Ref<Fetch::Infrastructure::FetchController>) { }
-    virtual void page_did_register_download_reader([[maybe_unused]] u64 download_id, [[maybe_unused]] GC::Ref<Streams::ReadableStreamDefaultReader>) { }
-    virtual void page_did_unregister_download([[maybe_unused]] u64 download_id) { }
-    virtual bool page_is_download_canceled([[maybe_unused]] u64 download_id) const { return false; }
+    virtual void page_did_request_hyperlink_download(HTML::SerializedEnvironmentSettingsObject const&, URL::URL const&, Optional<ByteString> const&, ReferrerPolicy::ReferrerPolicy) { }
     // The node an assistive technology should treat as focused: the focused element, or the document element once
     // nothing in the document is focused.
     virtual void page_did_change_accessibility_focus(Web::UniqueNodeID) { }

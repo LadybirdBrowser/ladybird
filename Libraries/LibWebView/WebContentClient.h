@@ -281,7 +281,6 @@ private:
     virtual void storage_area_write_acknowledged(Web::StorageAPI::StorageAreaId) override;
     virtual void storage_area_write_refused(Web::StorageAPI::StorageAreaId, Vector<StorageItem>) override;
     virtual void storage_area_reset(Web::StorageAPI::StorageAreaId, Vector<StorageItem>) override;
-    virtual Messages::WebContentClient::DidStartDownloadWithoutRequestResponse did_start_download_without_request(Web::PageId page_id, URL::URL, ByteString suggested_filename, Optional<u64> total_size) override;
     virtual Messages::WebContentClient::DidRequestNewWebViewResponse did_request_new_web_view(Web::PageId page_id, Web::HTML::ActivateTab, Web::HTML::WebViewHints, Web::HTML::CrossProcessId current_navigable_id, Utf16String name, bool no_opener, Optional<URL::URL> current_document_base_url) override;
     virtual Messages::WebContentClient::StartWorkerAgentResponse start_worker_agent(Web::PageId page_id, Web::HTML::WorkerAgentStartRequest request) override;
     virtual void register_dedicated_worker(Web::PageId page_id, Web::HTML::WorkerAgentStartRequest request, IPC::TransportHandle worker_transport) override;
@@ -303,7 +302,6 @@ private:
     virtual void did_answer_webdriver_bidi_network_interception(u64 answer_id, bool was_taken) override;
 
     void remember_compositor_context(Web::CompositorContextId, Optional<Web::PageId> page_id);
-    void fail_renderer_owned_downloads();
 
     RefPtr<WebContentTestClient> m_test_connection;
 

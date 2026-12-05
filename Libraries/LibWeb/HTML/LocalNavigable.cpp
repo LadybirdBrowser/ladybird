@@ -121,77 +121,15 @@
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 #include <LibWebCommon/Infra/Strings.h>
-#include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebCommon/WebView/Utilities.h>
 
 #include <AK/Debug.h>
-#include <AK/LexicalPath.h>
 #include <AK/StdLibExtras.h>
 #include <AK/StringBuilder.h>
-#include <LibHTTP/ContentDisposition.h>
 
 namespace Web::HTML {
 
 GC_DEFINE_ALLOCATOR(LocalNavigable);
-
-void LocalNavigable::start_download_for_response(GC::Ref<Fetch::Infrastructure::ResponseView> response, URL::URL const& download_url, ByteString suggested_filename, GC::Ptr<Fetch::Infrastructure::FetchController> fetch_controller)
-{
-    auto active_window = this->active_window();
-    if (!active_window) {
-        response->release_request_transfer_lease();
-        return;
-    }
-    auto& realm = active_window->principal_realm();
-
-    auto download_id = page().client().page_did_start_download(download_url, suggested_filename, response_content_length(*response->header_list()));
-    if (!download_id.has_value()) {
-        if (fetch_controller)
-            fetch_controller->stop_fetch();
-        return;
-    }
-
-    if (fetch_controller)
-        page().client().page_did_register_download_controller(*download_id, *fetch_controller);
-
-    auto process_body_chunk = GC::create_function(realm.heap(), GC::captures(GC::Ref { *this }, *download_id), [](auto& navigable, auto& download_id, ByteBuffer data) {
-        if (navigable->page().client().page_is_download_canceled(download_id))
-            return;
-
-        navigable->page().client().page_did_receive_download_data(download_id, move(data));
-    });
-
-    auto process_end_of_body = GC::create_function(realm.heap(), GC::captures(GC::Ref { *this }, *download_id), [](auto& navigable, auto& download_id) {
-        if (navigable->page().client().page_is_download_canceled(download_id))
-            return;
-
-        navigable->page().client().page_did_finish_download(download_id);
-    });
-
-    auto process_body_error = GC::create_function(realm.heap(), GC::captures(GC::Ref { *this }, *download_id), [](auto& navigable, auto& download_id, JS::Value) {
-        if (navigable->page().client().page_is_download_canceled(download_id))
-            return;
-
-        navigable->page().client().page_did_fail_download(download_id, "Unable to read downloaded file"_string);
-    });
-
-    // https://fetch.spec.whatwg.org/#body-incrementally-read
-    auto reader = response->body()->incrementally_read(process_body_chunk, process_end_of_body, process_body_error, GC::Ref { realm.global_object() });
-    page().client().page_did_register_download_reader(*download_id, reader);
-    if (response->network_transport().has_value())
-        response->resume_body_delivery();
-}
-
-// https://html.spec.whatwg.org/multipage/links.html#handle-as-a-download
-void LocalNavigable::handle_as_a_download(GC::Ref<Fetch::Infrastructure::ResponseView> response, URL::URL const& fallback_url, GC::Ptr<Fetch::Infrastructure::FetchController> fetch_controller, Optional<ByteString> proposed_filename, Optional<URL::Origin> interface_origin)
-{
-    if (!response->body())
-        return;
-
-    auto download_url = response->url().value_or(fallback_url);
-    auto suggested_filename = suggested_download_filename(download_url, *response->header_list(), proposed_filename, interface_origin);
-
-    start_download_for_response(response, download_url, move(suggested_filename), fetch_controller);
-}
 
 // AD-HOC: Stopping the network transport of an adopted body is an implementation hook for tearing down a network body
 //         when no spec consumer remains.

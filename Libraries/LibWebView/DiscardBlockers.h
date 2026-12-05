@@ -28,13 +28,12 @@ enum class DiscardBlockers : u32 {
     OwnsAView = 1 << 11,
     DevToolsConnected = 1 << 12,
     UserEdits = 1 << 13,
-    Downloading = 1 << 14,
-    AwaitingPermissionPrompt = 1 << 15,
+    AwaitingPermissionPrompt = 1 << 14,
     // Only a tab hidden for long is kept for these, as they're work the tab does for the user in the background.
-    ChangedTitleWhileHidden = 1 << 16,
-    ChangedFaviconWhileHidden = 1 << 17,
-    MayShowNotifications = 1 << 18,
-    CapturingVideo = 1 << 19,
+    ChangedTitleWhileHidden = 1 << 15,
+    ChangedFaviconWhileHidden = 1 << 16,
+    MayShowNotifications = 1 << 17,
+    CapturingVideo = 1 << 18,
 };
 
 AK_ENUM_BITWISE_OPERATORS(DiscardBlockers);

@@ -84,10 +84,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/SpellCheckController.h>
-#include <LibWeb/Fetch/Fetching/Fetching.h>
-#include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
-#include <LibWeb/Fetch/Infrastructure/FetchController.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/Geometry/DOMRectList.h>
@@ -778,40 +774,16 @@ void Element::download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTM
 
     // NB: Firing the navigate event above runs script, which may have detached this element's document from its
     //     navigable.
-    auto navigable = document().navigable();
-    if (!navigable)
+    if (!document().navigable())
         return;
 
     auto proposed_filename = download_attribute.map([](auto const& filename) {
         return filename.utf16_view().to_utf8_but_should_be_ported_to_utf16().to_byte_string();
     });
 
-    // 8. Optionally, the user agent may return, if it believes doing so would safeguard the user from a potentially
-    //    hostile download.
-
-    // 9. Let request be a new request whose URL is urlString, client is entry settings object, initiator is "download",
-    //    destination is the empty string, referrer policy is referrerPolicy, and whose use-URL-credentials flag is set.
-    // AD-HOC: The entry settings object may be empty when a hyperlink is activated by the user, so the node
-    //         document's relevant settings object is used as the request client instead.
-    auto request = Fetch::Infrastructure::Request::create();
-    request->set_url(url);
-    request->set_client(document().relevant_settings_object().address());
-    request->set_initiator(Fetch::Infrastructure::Request::Initiator::Download);
-    request->set_referrer_policy(referrer_policy);
-    request->set_use_url_credentials(true);
-
-    // 10. Fetch request, with processResponse set to the following steps given response response:
-    auto controller_holder = Fetch::Infrastructure::FetchControllerHolder::create();
-    Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent };
-    fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *navigable }, url, move(proposed_filename), document().origin(), controller_holder), [](auto& navigable, auto& url, auto& proposed_filename, auto& interface_origin, auto& controller_holder, GC::Ref<Fetch::Infrastructure::ResponseView> response) {
-        if (response->is_network_error())
-            return;
-
-        // 1. Handle as a download response with subject's node navigable and null.
-        navigable->handle_as_a_download(response->unsafe_response(), url, controller_holder->controller(), proposed_filename, interface_origin);
-    });
-    auto& relevant_realm = document().relevant_settings_object().realm();
-    controller_holder->set_controller(Fetch::Fetching::fetch(relevant_realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))));
+    // NB: The UI process runs the remaining steps.
+    auto& settings = document().relevant_settings_object();
+    document().page().client().page_did_request_hyperlink_download(settings.serialize(), url, proposed_filename, referrer_policy);
 }
 
 // https://dom.spec.whatwg.org/#validate-and-extract

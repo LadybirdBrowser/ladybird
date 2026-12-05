@@ -13,19 +13,38 @@
         return null;
     }
 
-    // A download that the UI process has taken over outlives the document that started it.
-    promiseTest(async () => {
-        const server = httpTestServer();
+    function makeBytes() {
+        const bytes = new Uint8Array(64 * 1024);
+        for (let i = 0; i < bytes.length; ++i)
+            bytes[i] = i % 251;
+        return bytes;
+    }
+
+    function base64(bytes) {
+        let binary = "";
+        for (const byte of bytes)
+            binary += String.fromCharCode(byte);
+        return btoa(binary);
+    }
+
+    async function reportSavedBytes(server, filename, bytes, what) {
+        const finished = await waitForDownloadStatus(`${server.baseURL}/downloads/${filename}`, 200);
+        if (!finished) {
+            println(`${what}, the download did not finish`);
+            return;
+        }
+        const saved = new Uint8Array(await finished.arrayBuffer());
+        const intact = saved.length === bytes.length && saved.every((byte, index) => byte === bytes[index]);
+        println(`${what}, the download finished with ${intact ? "all" : "different"} ${saved.length} bytes`);
+    }
+
+    // A navigation's download that the UI process has taken over outlives the document that started it.
+    async function navigationDownloadOutlivesItsDocument(server) {
         const id = uniqueID();
         const filename = `download-outlives-its-document-${id}.bin`;
         const token = `download-outlives-its-document-${id}`;
 
-        const bytes = new Uint8Array(64 * 1024);
-        let binary = "";
-        for (let i = 0; i < bytes.length; ++i) {
-            bytes[i] = i % 251;
-            binary += String.fromCharCode(bytes[i]);
-        }
+        const bytes = makeBytes();
 
         const download = new URL(await server.createEcho("GET", `/download-${id}`, {
             status: 200,
@@ -35,7 +54,7 @@
                 "Content-Disposition": `attachment; filename="${filename}"`,
                 "Content-Length": String(bytes.length),
             },
-            body: btoa(binary),
+            body: base64(bytes),
             body_encoding: "base64",
         }));
         download.search = `?chunks=1024&chunk_unblock_tokens=${token}`;
@@ -67,13 +86,74 @@
             await fetch(`${server.baseURL}/unblock/${token}`);
         }
 
-        const finished = await waitForDownloadStatus(downloadURL, 200);
-        if (!finished) {
-            println("after its document went away, the download did not finish");
-            return;
+        await reportSavedBytes(server, filename, bytes, "after its document went away");
+    }
+
+    // A link's download outlives its document once the UI process has accepted it.
+    async function hyperlinkDownloadOutlivesItsDocument(server, hold, end) {
+        const id = uniqueID();
+        const filename = `hyperlink-download-outlives-its-document-${id}.bin`;
+        const token = `hyperlink-download-outlives-its-document-${id}`;
+        const bytes = makeBytes();
+
+        const download = new URL(await server.createEcho("GET", `/hyperlink-download-${id}`, {
+            status: 200,
+            headers: {
+                "Cache-Control": "no-store",
+                "Content-Type": "application/octet-stream",
+                "Content-Disposition": `attachment; filename="${filename}"`,
+                "Content-Length": String(bytes.length),
+            },
+            body: base64(bytes),
+            body_encoding: "base64",
+            ...(hold === "response" ? { wait_for_unblock: token } : {}),
+        }));
+        if (hold === "body")
+            download.search = `?chunks=1024&chunk_unblock_tokens=${token}`;
+
+        // The frame's document clicks its link, then stops when asked.
+        const page = await server.createEcho("GET", `/hyperlink-download-page-${id}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><a href="${download.href}" download></a><script>
+                addEventListener("message", () => { window.stop(); parent.postMessage("stopped", "*"); });
+                addEventListener("load", () => document.querySelector("a").click());
+            <\/script>`,
+        });
+
+        const frame = document.createElement("iframe");
+        frame.src = page;
+        document.body.append(frame);
+
+        const what = `after its document ${end === "stop" ? "called window.stop()" : "went away"} with the ${hold} held`;
+        try {
+            if (hold === "response")
+                await server.waitForRequest(download.href);
+            else if (!(await waitForDownloadStatus(`${server.baseURL}/downloads/${filename}`, 202))) {
+                println(`${what}, the download did not start`);
+                return;
+            }
+
+            if (end === "stop") {
+                const stopped = new Promise(resolve => addEventListener("message", resolve, { once: true }));
+                frame.contentWindow.postMessage("stop", "*");
+                await stopped;
+            } else {
+                frame.remove();
+            }
+        } finally {
+            await fetch(`${server.baseURL}/unblock/${token}`);
         }
-        const saved = new Uint8Array(await finished.arrayBuffer());
-        const intact = saved.length === bytes.length && saved.every((byte, index) => byte === bytes[index]);
-        println(`after its document went away, the download finished with ${intact ? "all" : "different"} ${saved.length} bytes`);
+
+        await reportSavedBytes(server, filename, bytes, what);
+        frame.remove();
+    }
+
+    promiseTest(async () => {
+        const server = httpTestServer();
+        await navigationDownloadOutlivesItsDocument(server);
+        await hyperlinkDownloadOutlivesItsDocument(server, "response", "stop");
+        await hyperlinkDownloadOutlivesItsDocument(server, "response", "removal");
+        await hyperlinkDownloadOutlivesItsDocument(server, "body", "removal");
     });
 </script>

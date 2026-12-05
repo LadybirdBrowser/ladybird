@@ -811,12 +811,7 @@ DiscardBlockers ViewImplementation::discard_blockers(DiscardReason reason, Monot
     if (had_user_edits())
         blockers |= DiscardBlockers::UserEdits;
 
-    // A download that a page of the tab makes itself, such as one of a blob, fails when the page's process exits. And
-    // a permission prompt would go away unanswered.
-    traversable().for_each_hosting_page([&](WebContentPage& page) {
-        if (page.has_renderer_owned_downloads())
-            blockers |= DiscardBlockers::Downloading;
-    });
+    // A permission prompt would go away unanswered.
     if (!m_pending_permission_prompts.is_empty())
         blockers |= DiscardBlockers::AwaitingPermissionPrompt;
 
