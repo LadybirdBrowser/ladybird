@@ -1,0 +1,4 @@
+animation frame callback: typeof now number, positive true
+idle callback: deadline is an IdleDeadline true, didTimeout is a boolean true
+frame idle callback: deadline of the frame's realm true, not this realm's true
+frame animation frame callback: typeof now number
