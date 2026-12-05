@@ -122,12 +122,19 @@ StyleComputer::StyleComputer(DOM::Document& document)
     , m_root_element_font_metrics(16, Platform::FontPlugin::the().default_font(16)->pixel_metrics(), normal_line_height(Platform::FontPlugin::the().default_font(16)->pixel_metrics()))
     , m_style_engine(this)
 {
+    m_style_change_generation = next_style_change_generation();
+}
+
+u64 StyleComputer::next_style_change_generation()
+{
+    static u64 s_next_style_change_generation = 0;
+    return ++s_next_style_change_generation;
 }
 
 void StyleComputer::begin_style_update() const
 {
     ++m_style_update_depth;
-    ++m_style_change_generation;
+    m_style_change_generation = next_style_change_generation();
 }
 
 void StyleComputer::end_style_update() const

@@ -1403,24 +1403,11 @@ pub extern "C" fn style_engine_set_element_inline_style_properties(
     // custom properties require immediate inspection.
     if !reads_attributes && !declares_custom && !previous_had_custom {
         let staged = block.filter(|block| !block.is_empty()).cloned();
-        let mut unpublished = memo.unpublished.borrow_mut();
-        if let Some(entry) = unpublished
-            .inline_declarations
-            .iter_mut()
-            .rev()
-            .find(|(existing_node, _)| *existing_node == node)
-        {
-            entry.1 = staged;
-        } else {
-            unpublished.inline_declarations.push((node, staged));
-        }
+        memo.unpublished.borrow_mut().inline_declarations.insert(node, staged);
         return has_transitions;
     }
 
-    memo.unpublished
-        .borrow_mut()
-        .inline_declarations
-        .retain(|(existing_node, _)| *existing_node != node);
+    memo.unpublished.borrow_mut().inline_declarations.remove(&node);
     let data = block.map(DeclarationBlock::data).filter(|data| !data.is_empty());
     if let Some(data) = &data
         && data.reads_attributes()

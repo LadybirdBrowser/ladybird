@@ -164,7 +164,8 @@ impl HostPublication {
 pub(crate) struct UnpublishedInputs {
     backing_elements: Vec<StyleNodeID>,
     declarations: Vec<FfiElementDeclarationDelta>,
-    pub(super) inline_declarations: Vec<(StyleNodeID, Option<crate::css::declaration_block::DeclarationBlock>)>,
+    /// The inline declarations staged for each element, by element, as the host last wrote them.
+    pub(super) inline_declarations: HashMap<StyleNodeID, Option<crate::css::declaration_block::DeclarationBlock>>,
 }
 
 impl EngineWrite {
@@ -804,7 +805,7 @@ impl EngineMemo {
     /// Counts what the memo holds toward the host's own owner, but for its projection writer, whose rows count toward
     /// the projection.
     pub(crate) fn report_memory(&self, report: &mut super::memory_report::MemoryReport) {
-        use crate::heap_size::vec_bytes;
+        use crate::heap_size::{map_bytes, vec_bytes};
         let unpublished = self.unpublished.borrow();
         let bytes = size_of::<Memo<*const c_void>>()
             + self.held.borrow().heap_size()
@@ -813,7 +814,7 @@ impl EngineMemo {
             + self.atoms.borrow().heap_size()
             + vec_bytes(&unpublished.backing_elements)
             + vec_bytes(&unpublished.declarations)
-            + vec_bytes(&unpublished.inline_declarations);
+            + map_bytes(&unpublished.inline_declarations);
         report.add(super::memory_report::MemoryOwner::HostMemo, bytes);
     }
 

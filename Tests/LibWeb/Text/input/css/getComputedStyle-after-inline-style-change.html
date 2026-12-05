@@ -17,6 +17,11 @@
     #flex-item { margin-top: 8px; }
     #inline-item { margin-left: 10px; }
     #abs-item { position: absolute; margin-top: 8px; }
+    #cq-container { container-type: inline-size; width: 100px; }
+    #cq-child { display: none; width: 50%; }
+    @container (min-width: 150px) {
+        #cq-child { display: block; }
+    }
 </style>
 <div id="parent">
     <div id="target">target</div>
@@ -25,6 +30,9 @@
 <div id="flex-box"><div id="flex-item">flex</div></div>
 <span id="inline-item">inline</span>
 <div id="abs-item">abs</div>
+<div id="ls-hidden" style="display: none;">hidden</div>
+<div id="ls-shown">shown</div>
+<div id="cq-container"><div id="cq-child">cq</div></div>
 <div id="hide-parent"><div id="hide-child" style="color: rgb(1, 2, 3);">hidden</div></div>
 <script>
     test(() => {
@@ -97,5 +105,20 @@
         hideParent.style.display = "none";
         hideChild.style.color = "rgb(12, 34, 56)";
         println(`computedStyleMap under newly display:none ancestor: color=${hideChild.computedStyleMap().get("color")}`);
+
+        // 8. A tiny non-zero letter-spacing is not normal, with or without a box.
+        const lsHidden = document.getElementById("ls-hidden");
+        const lsShown = document.getElementById("ls-shown");
+        lsHidden.style.letterSpacing = "0.001px";
+        lsShown.style.letterSpacing = "0.001px";
+        println(`tiny letter-spacing: hidden=${getComputedStyle(lsHidden).letterSpacing} shown=${getComputedStyle(lsShown).letterSpacing}`);
+
+        // 9. A container query that gives an element a box makes its width a used value.
+        const cqContainer = document.getElementById("cq-container");
+        const cqChild = document.getElementById("cq-child");
+        println(`container query before: width=${getComputedStyle(cqChild).width}`);
+        document.body.offsetWidth;
+        cqContainer.style.width = "200px";
+        println(`container query after: width=${getComputedStyle(cqChild).width}`);
     });
 </script>
