@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #parent {
+        color: rgb(10, 20, 30);
+        --custom: initial-val;
+    }
+    #target {
+        background-color: rgb(1, 2, 3);
+        padding: 4px 6px;
+        margin: 8px 10px;
+        border: 2px solid rgb(4, 5, 6);
+        letter-spacing: 0px;
+        line-height: 20px;
+    }
+</style>
+<div id="parent">
+    <div id="target">target</div>
+</div>
+<div id="unrelated">unrelated</div>
+<script>
+    test(() => {
+        const parent = document.getElementById("parent");
+        const target = document.getElementById("target");
+        const unrelated = document.getElementById("unrelated");
+
+        const cs = getComputedStyle(target);
+        const beforeCs = getComputedStyle(target, "::before");
+
+        // Initial read to settle styles.
+        println(`initial color: ${cs.color}`);
+        println(`initial priority: '${cs.getPropertyPriority("color")}' / '${cs.getPropertyPriority("--custom")}'`);
+        println(`initial before color: ${beforeCs.color}`);
+
+        // 1. Inline style changes on an unrelated element must not affect target or ::before.
+        unrelated.style.setProperty("color", "rgb(200, 0, 0)");
+        unrelated.style.setProperty("padding-top", "99px");
+        unrelated.style.setProperty("background-color", "rgb(0, 200, 0)");
+        println(`after unrelated inline style: color=${cs.color} bg=${cs.backgroundColor} pad=${cs.paddingTop} margin=${cs.marginTop} border=${cs.borderTopWidth} ls=${cs.letterSpacing} lh=${cs.lineHeight}`);
+        println(`after unrelated inline style ::before: color=${beforeCs.color} content=${beforeCs.content}`);
+        println(`after unrelated computedStyleMap: color=${target.computedStyleMap().get("color")} custom=${target.computedStyleMap().get("--custom")}`);
+
+        // 2. Inline style changes on target itself must be reflected immediately for non-layout and fixed-length properties.
+        target.style.setProperty("background-color", "rgb(11, 22, 33)");
+        target.style.setProperty("padding-top", "15px");
+        target.style.setProperty("margin-top", "25px");
+        target.style.setProperty("border-top-width", "5px");
+        target.style.setProperty("letter-spacing", "3px");
+        target.style.setProperty("line-height", "32px");
+        println(`after target inline style: bg=${cs.backgroundColor} pad=${cs.paddingTop} margin=${cs.marginTop} border=${cs.borderTopWidth} ls=${cs.letterSpacing} lh=${cs.lineHeight}`);
+
+        // 3. Inline style change on an ancestor must propagate inherited properties to target and ::before.
+        parent.style.setProperty("color", "rgb(40, 50, 60)");
+        parent.style.setProperty("--custom", "updated-val");
+        println(`after ancestor inline style: color=${cs.color} before=${beforeCs.color} custom=${cs.getPropertyValue("--custom")}`);
+        println(`after ancestor computedStyleMap: color=${target.computedStyleMap().get("color")} custom=${target.computedStyleMap().get("--custom")}`);
+
+        // 4. Stylesheet rule adding ::before must invalidate cached transient ::before style.
+        const styleEl = document.createElement("style");
+        styleEl.textContent = "#target::before { content: 'hi'; color: rgb(70, 80, 90); }";
+        document.head.appendChild(styleEl);
+        println(`after ::before rule added: color=${beforeCs.color} content=${beforeCs.content}`);
+
+        // 5. [style] attribute selector must still match after deferred inline style updates.
+        const attrStyleEl = document.createElement("style");
+        attrStyleEl.textContent = "#unrelated[style*='opacity'] + #target, #parent[style*='opacity'] #target { color: rgb(99, 88, 77); }";
+        document.head.appendChild(attrStyleEl);
+        parent.style.setProperty("opacity", "0.9");
+        println(`after [style] selector match: color=${cs.color}`);
+    });
+</script>
