@@ -133,11 +133,6 @@ ReadyState WebSocket::ready_state()
     }
 }
 
-ByteString WebSocket::subprotocol_in_use()
-{
-    return m_subprotocol_in_use;
-}
-
 void WebSocket::send(Message const& message)
 {
     auto protector = NonnullRefPtr { *this };
