@@ -32,7 +32,6 @@ set(SOURCES
     ContentSecurityPolicy/BlockingAlgorithms.cpp
     ContentSecurityPolicy/Directives/HTMLIntegration.cpp
     ContentSecurityPolicy/Directives/KeywordTrustedTypes.cpp
-    ContentSecurityPolicy/Directives/WebRTCIntegration.cpp
     ContentSecurityPolicy/SecurityPolicyViolationEvent.cpp
     ContentSecurityPolicy/Violation.cpp
     CookieStore/CookieStore.cpp
