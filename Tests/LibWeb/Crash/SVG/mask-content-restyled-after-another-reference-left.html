@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<style>
+    .masked { opacity: 0.99; position: relative; }
+    svg.avatar { width: 32px; height: 32px; }
+    #churn div { width: 1px; height: 1px; }
+</style>
+<svg width="0" height="0" style="position: absolute">
+    <mask id="mask" maskContentUnits="objectBoundingBox">
+        <circle id="content" cx=".5" cy=".5" r=".5" fill="white" />
+    </mask>
+</svg>
+<div id="slot"></div>
+<div id="others"></div>
+<div id="churn"></div>
+<script>
+    const SVG_NS = "http://www.w3.org/2000/svg";
+
+    function avatar() {
+        const svg = document.createElementNS(SVG_NS, "svg");
+        svg.setAttribute("class", "avatar");
+        svg.setAttribute("viewBox", "0 0 32 32");
+        const foreignObject = document.createElementNS(SVG_NS, "foreignObject");
+        foreignObject.setAttribute("width", "32");
+        foreignObject.setAttribute("height", "32");
+        foreignObject.setAttribute("mask", "url(#mask)");
+        const div = document.createElement("div");
+        div.style.cssText = "width: 32px; height: 32px; background: red";
+        foreignObject.append(div);
+        svg.append(foreignObject);
+        return svg;
+    }
+
+    for (let i = 0; i < 400; ++i)
+        churn.append(document.createElement("div"));
+
+    let unique = 0;
+    function restyle_mask_content() {
+        content.style.setProperty("--restyle", ++unique);
+    }
+
+    let masked, first, second, third;
+    const steps = [
+        () => {
+            masked?.remove();
+            masked = document.createElement("div");
+            masked.className = "masked";
+            first = avatar();
+            masked.append(first);
+            slot.append(masked);
+        },
+        () => others.append(second = avatar()),
+        () => second.remove(),
+        () => restyle_mask_content(),
+        () => others.append(third = avatar()),
+        () => restyle_mask_content(),
+        () => {},
+        () => {},
+        () => third.remove(),
+    ];
+
+    let frame = 0;
+    function step() {
+        // Enough style records go unused each frame that they're freed rather than kept around.
+        for (const div of churn.children)
+            div.style.outlineOffset = ++unique + "px";
+        if (masked) {
+            masked.style.opacity = frame % 2 ? "0.99" : "0.98";
+            first.firstChild.firstChild.style.background = frame % 2 ? "red" : "blue";
+        }
+        steps[frame % steps.length]();
+        if (++frame < 180)
+            requestAnimationFrame(step);
+        else
+            document.documentElement.classList.remove("test-wait");
+    }
+    requestAnimationFrame(step);
+</script>
+</html>
