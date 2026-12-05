@@ -961,6 +961,7 @@ impl Vm {
         vm.update_dispatch_tables();
         if options.become_thread_default_heap {
             libregex_rust::vm::set_interrupt_flag_of_this_thread(&raw const vm.interrupt_requested);
+            VM_OF_THIS_THREAD.set(storage.cast_const());
         }
         let context = storage.cast();
         // SAFETY: The VM stays at this address until it is dropped, and it destroys the heap before anything else.
@@ -2483,6 +2484,17 @@ impl Vm {
         script_or_module
     }
 
+    /// The VM whose heap is the default heap of this thread, for an embedder that is called without being handed a
+    /// VM or a cell. The thread must have such a VM.
+    #[inline]
+    pub fn of_this_thread() -> &'static Vm {
+        let vm = VM_OF_THIS_THREAD.get();
+        assert!(!vm.is_null(), "the thread has a VM");
+        // SAFETY: The VM stays at this address until it is dropped, which clears the pointer, and nothing on the
+        //         thread runs past the drop of its VM.
+        unsafe { &*vm }
+    }
+
     /// The VM whose heap `cell` lives in.
     pub(crate) fn of_cell<T: GcCell>(cell: &T) -> &Vm {
         assert!(
@@ -2693,6 +2705,11 @@ impl Vm {
     }
 }
 
+thread_local! {
+    /// The VM whose heap is the default heap of this thread, if there is one.
+    static VM_OF_THIS_THREAD: Cell<*const Vm> = const { Cell::new(core::ptr::null()) };
+}
+
 impl Drop for Vm {
     fn drop(&mut self) {
         if let Some(agent) = self.async_wait_agent.get() {
@@ -2714,6 +2731,10 @@ impl Drop for Vm {
         self.jit.abandon_compile_jobs();
         // The heap's final collection destroys every cell, so it has to happen while the rest of the VM exists.
         drop(self.heap.take());
+        // NB: Only the VM that the thread's slot holds lets go of it.
+        if VM_OF_THIS_THREAD.get() == core::ptr::from_mut(self).cast_const() {
+            VM_OF_THIS_THREAD.set(core::ptr::null());
+        }
     }
 }
 
