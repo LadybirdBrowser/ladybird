@@ -501,13 +501,6 @@ size_t PrimitiveStorage::capacity(PrimitiveStorageHandle handle) const
     return entry ? entry->allocation.capacity : 0;
 }
 
-size_t PrimitiveStorage::committed_size(PrimitiveStorageHandle handle) const
-{
-    MutexLocker locker { m_mutex };
-    auto const* entry = entry_for(handle);
-    return entry ? entry->allocation.committed_size : 0;
-}
-
 PrimitiveStorage::Layout PrimitiveStorage::layout(PrimitiveStorageHandle handle) const
 {
     MutexLocker locker { m_mutex };

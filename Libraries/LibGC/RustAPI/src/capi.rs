@@ -126,7 +126,6 @@ unsafe extern "C" {
     pub fn gc_heap_collect_garbage_without_scanning_the_stack(heap: &GCHeap);
     pub safe fn gc_heap_moves_everything() -> bool;
     pub safe fn gc_heap_set_moves_everything_for_testing(heap: &GCHeap, moves_everything: bool);
-    pub safe fn gc_heap_is_collecting_everything(heap: &GCHeap) -> bool;
     pub safe fn gc_heap_is_marking_for_collection(heap: &GCHeap) -> bool;
     pub safe fn gc_heap_is_returning_memory_to_system(heap: &GCHeap) -> bool;
     pub safe fn gc_heap_undefer_gc(heap: &GCHeap);
@@ -195,7 +194,6 @@ unsafe extern "C" {
     pub fn gc_weak_impl_unref(weak_impl: *mut GCWeakImpl);
 
     pub fn gc_visitor_visit_cell(visitor: *mut GCVisitor, cell: *mut c_void);
-    pub fn gc_visitor_visit_cells(visitor: *mut GCVisitor, cells: *const *mut c_void, count: usize);
     pub fn gc_visitor_visit_values(visitor: *mut GCVisitor, values: *const u64, count: usize);
     pub fn gc_visitor_visit_ephemeron(visitor: *mut GCVisitor, key: *mut c_void, value: *const u64);
     pub fn gc_visitor_visit_conservatively(visitor: *mut GCVisitor, heap: &GCHeap, words: *const usize, count: usize);
@@ -225,20 +223,12 @@ unsafe extern "C" {
         new_capacity: usize,
         out_layout: *mut GCPrimitiveStorageLayout,
     ) -> bool;
-    pub fn gc_primitive_storage_resize_and_reserve(
-        handle: GCPrimitiveStorageHandle,
-        new_size: usize,
-        new_capacity: usize,
-        zero_fill: bool,
-        out_layout: *mut GCPrimitiveStorageLayout,
-    ) -> bool;
     pub fn gc_primitive_storage_free(handle: GCPrimitiveStorageHandle);
     // NB: LibGC checks the handles it is queried with, so any handle may be queried.
     pub safe fn gc_primitive_storage_is_valid(handle: GCPrimitiveStorageHandle) -> bool;
     pub safe fn gc_primitive_storage_offset(handle: GCPrimitiveStorageHandle) -> usize;
     pub safe fn gc_primitive_storage_size(handle: GCPrimitiveStorageHandle) -> usize;
     pub safe fn gc_primitive_storage_capacity(handle: GCPrimitiveStorageHandle) -> usize;
-    pub safe fn gc_primitive_storage_committed_size(handle: GCPrimitiveStorageHandle) -> usize;
     pub fn gc_primitive_storage_data(handle: GCPrimitiveStorageHandle) -> *mut u8;
 }
 

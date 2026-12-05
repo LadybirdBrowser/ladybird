@@ -122,8 +122,8 @@ GC_API uintptr_t gc_primitive_storage_cage_base(void);
 
 GC_API GCHeap* gc_heap_create(GCGatherRootsCallback, void* context, bool become_thread_default);
 // Finalizes and destroys every remaining cell. Roots created with gc_root_create() must be destroyed first. The final
-// collection also runs every sweep callback and pending post-GC task, with gc_heap_is_collecting_everything() true,
-// so their contexts must stay valid until this returns; nothing they allocate then is destroyed.
+// collection also runs every sweep callback and pending post-GC task, so their contexts must stay valid until this
+// returns; nothing they allocate then is destroyed.
 GC_API void gc_heap_destroy(GCHeap*);
 GC_API void gc_heap_collect_garbage(GCHeap*, int collection_type, bool print_report);
 // Collects garbage without scanning the stack, so only the roots the heap knows of keep cells alive, and cells may move.
@@ -133,7 +133,6 @@ GC_API void gc_heap_collect_garbage_without_scanning_the_stack(GCHeap*);
 GC_API bool gc_heap_moves_everything(void);
 // See Heap::set_moves_everything_for_testing().
 GC_API void gc_heap_set_moves_everything_for_testing(GCHeap*, bool);
-GC_API bool gc_heap_is_collecting_everything(GCHeap const*);
 // Whether the heap gathers its roots and marks the live cells for a collection now, rather than for a graph dump.
 GC_API bool gc_heap_is_marking_for_collection(GCHeap const*);
 // Whether the collection that runs is there to give memory back to the system, for a process that is short of it.
@@ -264,7 +263,6 @@ GC_API void gc_weak_impl_ref(GCWeakImpl*);
 GC_API void gc_weak_impl_unref(GCWeakImpl*);
 
 GC_API void gc_visitor_visit_cell(GCVisitor*, GCCell*);
-GC_API void gc_visitor_visit_cells(GCVisitor*, GCCell* const*, size_t count);
 GC_API void gc_visitor_visit_values(GCVisitor*, uint64_t const*, size_t count);
 // Visits a NaN-boxed value that is reachable only while key is, such as a WeakMap entry's. A collection that moves cells
 // keeps both where they are.
@@ -346,9 +344,6 @@ GC_API bool gc_primitive_storage_reserve(size_t size, size_t capacity, bool zero
 GC_API bool gc_primitive_storage_resize(GCPrimitiveStorageHandle, size_t new_size, bool zero_fill, GCPrimitiveStorageLayout* out_layout);
 // Grows the capacity to at least new_capacity, moving the storage into a reservation of its own if it has to grow.
 GC_API bool gc_primitive_storage_reserve_capacity(GCPrimitiveStorageHandle, size_t new_capacity, GCPrimitiveStorageLayout* out_layout);
-// Sets the size and grows the capacity to at least new_capacity, moving the storage at most once. Fails if new_size
-// is greater than new_capacity.
-GC_API bool gc_primitive_storage_resize_and_reserve(GCPrimitiveStorageHandle, size_t new_size, size_t new_capacity, bool zero_fill, GCPrimitiveStorageLayout* out_layout);
 // Does nothing if the handle names no storage.
 GC_API void gc_primitive_storage_free(GCPrimitiveStorageHandle);
 
@@ -359,8 +354,6 @@ GC_API bool gc_primitive_storage_is_valid(GCPrimitiveStorageHandle);
 GC_API size_t gc_primitive_storage_offset(GCPrimitiveStorageHandle);
 GC_API size_t gc_primitive_storage_size(GCPrimitiveStorageHandle);
 GC_API size_t gc_primitive_storage_capacity(GCPrimitiveStorageHandle);
-// The bytes from the offset on that are backed by memory.
-GC_API size_t gc_primitive_storage_committed_size(GCPrimitiveStorageHandle);
 GC_API uint8_t* gc_primitive_storage_data(GCPrimitiveStorageHandle);
 
 #ifdef __cplusplus
