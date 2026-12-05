@@ -2079,6 +2079,7 @@ dependencies = [
  "ladybird_allocator",
  "libc",
  "libcompress_rust",
+ "libcore_rust",
  "libgc_api",
  "libjs_abi",
  "libjs_jit",
