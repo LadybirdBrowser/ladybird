@@ -186,6 +186,56 @@ static bool is_download_in_progress(FileDownloader const& file_downloader, u64 d
     return download.has_value() && download->status == FileDownloader::DownloadStatus::InProgress;
 }
 
+using DownloadBody = Variant<ReadonlyBytes, NavigationLoader::ResponseBodyForDownload>;
+
+// https://html.spec.whatwg.org/multipage/links.html#handle-as-a-download
+// Returns whether a download adopted the response body that RequestServer holds.
+static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_url, HTTP::HeaderList const& header_list, DownloadBody const& body, Optional<ByteString> const& proposed_filename, Optional<URL::Origin> const& interface_origin, FileDownloader::MayIssueOwnRequests may_issue_own_requests, FileDownloader::ResponseFinished report_download_finished)
+{
+    // 1. Let suggestedFilename be the result of getting the suggested filename for response.
+    auto suggested_filename = Web::suggested_download_filename(response_url, header_list, proposed_filename, interface_origin);
+
+    // 2. Let download behavior be the result of WebDriver BiDi download will begin with navigable and a new WebDriver
+    //    BiDi navigation status whose id is navigationId, status is "pending", url is response's URL, suggestedFilename
+    //    is suggestedFilename, and downloadResponse is response.
+    // 3. If download behavior is not null and download behavior's allowed is false:
+    //    1. Invoke WebDriver BiDi download end with navigable and a new WebDriver BiDi navigation status whose id is
+    //       navigationId, status is "canceled", url is response's URL, and downloadResponse is response.
+    //    2. Return.
+    // 4. If download behavior is not null, let destinationFolder be download behavior's destinationFolder.
+    // FIXME: Invoke WebDriver BiDi download will begin and download end.
+
+    // 5. Run these steps in parallel:
+    //    1. Run implementation-defined steps to save response for later use. If destinationFolder is not null, the user
+    //       agent should save the file to that path. If the user agent needs a filename, the user agent should use the
+    //       suggestedFilename.
+    auto destination = choose_download_destination_or_report_error(response_url, suggested_filename);
+    if (!destination.has_value()) {
+        report_download_finished(0, nullptr, "Download destination was not selected"sv);
+        return false;
+    }
+    auto& file_downloader = Application::the().file_downloader();
+    if (auto const* bytes = body.get_pointer<ReadonlyBytes>()) {
+        auto download_id = file_downloader.start_download(is_private, response_url, destination.release_value(), bytes->size());
+        if (!is_download_in_progress(file_downloader, download_id)) {
+            report_download_finished(0, nullptr, "Download failed"sv);
+            return false;
+        }
+        file_downloader.append_download_data(download_id, *bytes);
+        file_downloader.finish_download(download_id);
+        auto download = file_downloader.download(download_id);
+        if (!download.has_value() || download->status != FileDownloader::DownloadStatus::Completed) {
+            report_download_finished(0, nullptr, "Download failed"sv);
+            return false;
+        }
+        report_download_finished(bytes->size(), nullptr, {});
+        return false;
+    }
+    auto const& lease = body.get<NavigationLoader::ResponseBodyForDownload>();
+    auto download_id = file_downloader.adopt_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list), lease.same_site_context, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, move(report_download_finished));
+    return is_download_in_progress(file_downloader, download_id);
+}
+
 // An error page's title is about the failure, not the page it couldn't load, so it's never recorded in history.
 static bool shows_error_page(ViewImplementation const& view)
 {
@@ -3690,27 +3740,8 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
     }
 
     //          1. Handle as a download navigationParams's response with navigable and navigationId.
-    auto suggested_filename = Web::suggested_download_filename(response_url, *header_list, {}, loader.source_origin());
-    auto destination = choose_download_destination_or_report_error(response_url, suggested_filename);
-    if (!destination.has_value()) {
-        report_download_finished(0, nullptr, "Download destination was not selected"sv);
-        return;
-    }
-    auto& file_downloader = Application::the().file_downloader();
-    if (auto const* body = navigation_params.response_body.get_pointer<ByteBuffer>()) {
-        auto download_id = file_downloader.start_download(client().is_private(), response_url, destination.release_value(), body->size());
-        if (!is_download_in_progress(file_downloader, download_id)) {
-            report_download_finished(0, nullptr, "Navigation download failed"sv);
-            return;
-        }
-        file_downloader.append_download_data(download_id, body->bytes());
-        file_downloader.finish_download(download_id);
-        auto download = file_downloader.download(download_id);
-        if (!download.has_value() || download->status != FileDownloader::DownloadStatus::Completed) {
-            report_download_finished(0, nullptr, "Navigation download failed"sv);
-            return;
-        }
-        report_download_finished(body->size(), nullptr, {});
+    if (auto const* bytes = navigation_params.response_body.get_pointer<ByteBuffer>()) {
+        handle_as_a_download(client().is_private(), response_url, *header_list, bytes->bytes(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(report_download_finished));
         return;
     }
     auto body = loader.response_body_for_a_download();
@@ -3718,9 +3749,8 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
         report_download_finished(0, nullptr, "Navigation response is no longer available for download"sv);
         return;
     }
-    auto download_id = file_downloader.adopt_download(client().is_private(), response_url, destination.release_value(), Web::response_content_length(*header_list), body->same_site_context, body->transfer_lease.source_client_id, body->transfer_lease.source_request_id, body->owner_client_id, FileDownloader::MayIssueOwnRequests::Yes, move(report_download_finished));
     // NB: A download that failed before adopting the response body leaves the loader to stop it.
-    if (is_download_in_progress(file_downloader, download_id))
+    if (handle_as_a_download(client().is_private(), response_url, *header_list, body.release_value(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(report_download_finished)))
         loader.did_hand_response_body_to_a_download();
 
     //       6. Set saveExtraDocumentState to false.
