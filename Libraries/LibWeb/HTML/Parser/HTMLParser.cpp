@@ -1609,11 +1609,14 @@ public:
         auto& document = context.document();
         auto registry = look_up_a_custom_element_registry(context);
         GC::RootVector<GC::Ref<DOM::Node>, 32> parents;
+        // OPTIMIZATION: Each parent is an element made here, which takes any child and is not connected, and each node is
+        //               new and has no parent, so the node is linked without checking those. Inserting the top-level
+        //               nodes runs the insertion steps for every node.
         auto append = [&](GC::Ref<DOM::Node> node) {
             if (parents.is_empty())
                 top_level_nodes.append(node);
             else
-                parents.last()->parser_append_child_without_insertion_steps(node);
+                DOM::RustFFI::rust_dom_insert_child(parents.last().ptr(), node.ptr(), nullptr);
         };
 
         auto& whitespace_strings = newline_then_spaces_strings();
