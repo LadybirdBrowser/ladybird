@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const context = new AudioContext();
+        const results = new Promise(resolve => {
+            context.audioWorklet.port.onmessage = event => resolve(event.data);
+        });
+
+        await context.audioWorklet.addModule("AudioWorklet-register-processor-errors.js");
+
+        for (const result of await results)
+            println(result);
+
+        const node = new AudioWorkletNode(context, "good");
+        for (const [name, param] of node.parameters)
+            println(`${name}: ${param.automationRate} ${param.defaultValue} ${param.minValue} ${param.maxValue}`);
+        await context.close();
+    });
+</script>
