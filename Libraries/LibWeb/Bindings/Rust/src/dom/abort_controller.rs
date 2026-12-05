@@ -5,11 +5,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ffi::c_void;
+use libjs_rust::api::{Trace, Value, Vm};
 
-use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
-
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 
@@ -56,26 +54,4 @@ impl AbortController {
         // To signal abort on an AbortController controller with an optional reason, signal abort on controller’s signal with reason if it is given.
         self.signal.signal_abort(cx.vm(), reason, cx.realm());
     }
-}
-
-/// Creates an AbortController.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_controller_create() -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(AbortController::create(vm))
-}
-
-/// Returns the controller’s signal.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_controller_signal(controller: &InterfaceCell) -> *mut c_void {
-    cell_into_abi(controller.object::<AbortController>().signal)
-}
-
-/// Aborts the controller with the reason in the realm.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_controller_abort(realm: Gc<Realm>, controller: &InterfaceCell, reason: Value) {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
-    let controller = controller.object::<AbortController>();
-    controller.signal_abort(&CallContext::new(vm, realm), Some(reason));
 }

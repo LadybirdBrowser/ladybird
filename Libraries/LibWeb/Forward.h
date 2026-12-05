@@ -429,7 +429,6 @@ struct ParsingParams;
 
 namespace Web::DOM {
 
-class AbortController;
 class AbortSignal;
 class AbstractElement;
 class AbstractRange;
