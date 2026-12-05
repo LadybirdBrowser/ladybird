@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<script>
+    promiseTest(async () => {
+        const values = [
+            ["negative zero", -0],
+            ["NaN and infinities", [NaN, Infinity, -Infinity]],
+            ["lone surrogates", "\uD800a\uDFFF😀"],
+            ["escapes", "\"\\\b\f\n\r\t\u0001\u001f\u007f /é"],
+            ["toJSON", { a: { toJSON(key) { return `toJSON(${key})`; } } }],
+            ["Date", new Date(0)],
+            ["holes and undefined", [1, , undefined, () => {}]],
+            ["skipped members", { a: undefined, b: () => {}, c: Symbol("c"), d: 1 }],
+            ["key order", { b: 1, a: 2, 1: 3, 0: 4 }],
+            ["boxed primitives", [new Number(1), new String("s"), new Boolean(false)]],
+            ["nested", { list: [{ deep: [[[]]] }], empty: {} }],
+            ["null", null],
+            ["string", "text"],
+        ];
+        for (const [label, value] of values) {
+            const response = Response.json(value);
+            const bytes = new Uint8Array(await response.clone().arrayBuffer());
+            println(`${label}: ${await response.text()} (${bytes.length} bytes, ${response.headers.get("Content-Type")})`);
+        }
+        println(`lone surrogate bytes: ${[...new Uint8Array(await Response.json("\uD800").arrayBuffer())].join(",")}`);
+
+        const thrown = new Error("from a getter");
+        const cyclic = {};
+        cyclic.self = cyclic;
+        const frameWindow = document.getElementById("frame").contentWindow;
+        const failures = [
+            ["undefined", Response, undefined],
+            ["a function", Response, () => {}],
+            ["a symbol", Response, Symbol("s")],
+            ["a BigInt", Response, 1n],
+            ["a cyclic object", Response, cyclic],
+            ["a throwing getter", Response, { get value() { throw thrown; } }],
+            ["a throwing toJSON", Response, { toJSON() { throw thrown; } }],
+            ["undefined in the frame", frameWindow.Response, undefined],
+            ["a BigInt in the frame", frameWindow.Response, 1n],
+        ];
+        for (const [label, ResponseInterface, value] of failures) {
+            try {
+                ResponseInterface.json(value);
+                println(`${label}: no exception`);
+            } catch (error) {
+                if (error === thrown) {
+                    println(`${label}: rethrown`);
+                    continue;
+                }
+                const realm = error instanceof frameWindow.Object ? "frame" : error instanceof Object ? "main" : "other";
+                println(`${label}: ${error.constructor.name}: ${error.message} (${realm} realm)`);
+            }
+        }
+
+        const response = Response.json({ a: 1 }, { status: 201, headers: { "Content-Type": "text/custom", "X-Extra": "1" } });
+        println(`with init: ${response.status} ${response.headers.get("Content-Type")} ${response.headers.get("X-Extra")} ${await response.text()}`);
+    });
+</script>
