@@ -17,9 +17,7 @@
 namespace Web::DOM {
 
 // NB: libweb_rust defines, allocates and destroys every Text node, see Rust/src/dom/node_objects.rs.
-class WEB_API Text
-    : public CharacterData
-    , public SlottableMixin {
+class WEB_API Text : public CharacterData {
     WEB_WRAPPABLE(Text, CharacterData);
 
 public:
@@ -27,8 +25,6 @@ public:
 
     // ^Node
     virtual Utf16FlyString node_name() const override { return "#text"_utf16_fly_string; }
-
-    virtual Node& slottable_as_node() override { return *this; }
 
     Optional<size_t> max_length() const
     {
@@ -49,8 +45,7 @@ public:
     void set_is_password_input(Badge<HTML::HTMLInputElement>, bool b) { m_text_core.is_password_input = b; }
 
     // https://dom.spec.whatwg.org/#slotable-assigned-slot, which the Text node keeps in its core.
-    // NB: This hides SlottableMixin::assigned_slot_internal(), which has to find the core first. It is defined in
-    //     HTML/HTMLSlotElement.h.
+    // NB: It is defined in HTML/HTMLSlotElementInlines.h.
     inline GC::Ptr<HTML::HTMLSlotElement> assigned_slot_internal() const;
     Element* assigned_slot_in_core() const { return m_text_core.assigned_slot.ptr(); }
     void set_assigned_slot_in_core(Badge<SlottableMixin>, Element* slot) { m_text_core.assigned_slot = slot; }
@@ -71,9 +66,9 @@ protected:
 private:
     struct RareData;
     virtual OwnPtr<Node::RareData> create_rare_data() const override;
-    virtual SlottableMixin::RareData* slottable_rare_data() override;
-    virtual SlottableMixin::RareData const* slottable_rare_data() const override;
-    virtual SlottableMixin::RareData& ensure_slottable_rare_data() override;
+    friend class SlottableMixin;
+    SlottableMixin::RareData* slottable_rare_data();
+    SlottableMixin::RareData& ensure_slottable_rare_data();
 
     RustFFI::TextCore m_text_core { .assigned_slot = {}, .max_length = RustFFI::TEXT_NO_MAX_LENGTH, .is_password_input = false };
 };

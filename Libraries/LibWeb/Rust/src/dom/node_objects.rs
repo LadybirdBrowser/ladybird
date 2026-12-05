@@ -69,10 +69,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 #[repr(C)]
 pub struct NodeObjectHooks {
     pub text_vtable: *const c_void,
-    /// The vtable pointer of the SlottableMixin base of DOM::Text, which TextPrefix keeps in an opaque slot.
-    pub text_slottable_mixin_vtable: *const c_void,
     pub cdata_section_vtable: *const c_void,
-    pub cdata_section_slottable_mixin_vtable: *const c_void,
     pub comment_vtable: *const c_void,
     pub processing_instruction_vtable: *const c_void,
     pub document_type_vtable: *const c_void,
@@ -720,25 +717,20 @@ pub(super) fn clone_single_node(main_thread: &mut MainThread<'_>, document: Node
     Some(copy)
 }
 
-/// The prefix of a new Text node of the class `class_id`, whose C++ class has the vtable pointer of `words` and the
-/// SlottableMixin vtable pointer `slottable_mixin_vtable`.
+/// The prefix of a new Text node of the class `class_id`, whose C++ class has the vtable pointer of `words`.
 #[inline(always)]
 fn text_prefix(
     words: CxxWords,
-    slottable_mixin_vtable: *const c_void,
     class_id: NodeClassId,
     node_type: NodeType,
     node: NodePointer,
     document: NodePointer,
     data: ak::Utf16String,
 ) -> TextPrefix {
-    TextPrefix::new(
-        CharacterDataPrefix {
-            node: NodePrefix::new(words, class_id, node_type, node, document),
-            core: CharacterDataCore::new(data),
-        },
-        slottable_mixin_vtable.addr() as u64,
-    )
+    TextPrefix::new(CharacterDataPrefix {
+        node: NodePrefix::new(words, class_id, node_type, node, document),
+        core: CharacterDataCore::new(data),
+    })
 }
 
 /// A new Text node with the node document `document` and the data `data`.
@@ -748,7 +740,6 @@ pub(crate) fn create_text(main_thread: &mut MainThread<'_>, document: NodeRef, d
     allocate(main_thread, document, &objects.text, |node| TextObject {
         text: text_prefix(
             objects.words(objects.hooks.text_vtable),
-            objects.hooks.text_slottable_mixin_vtable,
             NodeClassId::Text,
             NodeType::TEXT_NODE,
             node,
@@ -770,7 +761,6 @@ pub(super) fn create_cdata_section(
         CDATASectionObject {
             text: text_prefix(
                 objects.words(objects.hooks.cdata_section_vtable),
-                objects.hooks.cdata_section_slottable_mixin_vtable,
                 NodeClassId::CDATASection,
                 NodeType::CDATA_SECTION_NODE,
                 node,
@@ -1184,8 +1174,8 @@ pub unsafe extern "C" fn rust_dom_create_document(
 }
 
 // NB: The C++ classes assert that they have the sizes and alignments of these.
-const _: () = assert!(size_of::<TextObject>() == 128 && align_of::<TextObject>() == 8);
-const _: () = assert!(size_of::<CDATASectionObject>() == 128 && align_of::<CDATASectionObject>() == 8);
+const _: () = assert!(size_of::<TextObject>() == 120 && align_of::<TextObject>() == 8);
+const _: () = assert!(size_of::<CDATASectionObject>() == 120 && align_of::<CDATASectionObject>() == 8);
 const _: () = assert!(size_of::<CommentObject>() == 104 && align_of::<CommentObject>() == 8);
 const _: () =
     assert!(size_of::<ProcessingInstructionObject>() == 112 && align_of::<ProcessingInstructionObject>() == 8);

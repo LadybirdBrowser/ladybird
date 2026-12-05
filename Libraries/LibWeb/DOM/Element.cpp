@@ -173,7 +173,7 @@
 namespace Web::DOM {
 
 #if ARCH(X86_64) && !defined(AK_OS_WINDOWS)
-static_assert(sizeof(Element) == 296);
+static_assert(sizeof(Element) == 288);
 #endif
 
 Element::RareData::~RareData() = default;
@@ -230,11 +230,6 @@ OwnPtr<Node::RareData> Element::create_rare_data() const
 }
 
 SlottableMixin::RareData* Element::slottable_rare_data()
-{
-    return element_rare_data();
-}
-
-SlottableMixin::RareData const* Element::slottable_rare_data() const
 {
     return element_rare_data();
 }

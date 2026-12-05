@@ -2863,11 +2863,11 @@ public:
     {
         auto* new_slot_element = static_cast<HTML::HTMLSlotElement*>(new_slot);
         if (auto* element = as_if<Element>(*slottable)) {
-            element->set_assigned_slot(new_slot_element);
+            SlottableMixin::set_assigned_slot(*element, new_slot_element);
             CSS::record_element_assigned_slot_changed(*element, static_cast<Element*>(old_slot));
             return;
         }
-        as<Text>(*slottable).set_assigned_slot(new_slot_element);
+        SlottableMixin::set_assigned_slot(*slottable, new_slot_element);
     }
 
     static void slot_changed(Node* slot, u8 steps)
@@ -4168,21 +4168,14 @@ public:
         return as<Document>(*document).appropriate_template_contents_owner_document().ptr();
     }
 
-    static SlottableMixin& slottable_mixin_of(Node& node)
-    {
-        if (auto* element = as_if<Element>(node))
-            return *element;
-        return as<Text>(node);
-    }
-
     static Node* manual_slot_assignment(Node* slottable)
     {
-        return slottable_mixin_of(*slottable).manual_slot_assignment().ptr();
+        return SlottableMixin::manual_slot_assignment(*slottable).ptr();
     }
 
     static void set_manual_slot_assignment(Node* slottable, Node* slot)
     {
-        slottable_mixin_of(*slottable).set_manual_slot_assignment(slot ? &as<HTML::HTMLSlotElement>(*slot) : nullptr);
+        SlottableMixin::set_manual_slot_assignment(*slottable, slot ? &as<HTML::HTMLSlotElement>(*slot) : nullptr);
     }
 
     static void invalidate_cached_accessibility_data(Node* node)

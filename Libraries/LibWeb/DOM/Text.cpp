@@ -16,7 +16,7 @@
 namespace Web::DOM {
 
 #if ARCH(X86_64) && !defined(AK_OS_WINDOWS)
-static_assert(sizeof(Text) == 128);
+static_assert(sizeof(Text) == 120);
 #endif
 
 struct Text::RareData final
@@ -39,11 +39,6 @@ OwnPtr<Node::RareData> Text::create_rare_data() const
 SlottableMixin::RareData* Text::slottable_rare_data()
 {
     return static_cast<RareData*>(rare_data());
-}
-
-SlottableMixin::RareData const* Text::slottable_rare_data() const
-{
-    return static_cast<RareData const*>(rare_data());
 }
 
 SlottableMixin::RareData& Text::ensure_slottable_rare_data()
