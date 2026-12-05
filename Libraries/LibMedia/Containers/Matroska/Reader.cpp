@@ -1076,7 +1076,7 @@ static DecoderErrorOr<void> parse_or_skip_block_additions(Streamer& streamer, Bl
 {
     auto additions_position = streamer.position();
     auto result = parse_block_additions(streamer, block);
-    if (!result.is_error() || result.error().category() == DecoderErrorCategory::EndOfStream)
+    if (!result.is_error() || first_is_one_of(result.error().category(), DecoderErrorCategory::EndOfStream, DecoderErrorCategory::Aborted))
         return result;
 
     // Malformed additions are skipped as an unrecognized element would be, rather than failing the block they accompany.
