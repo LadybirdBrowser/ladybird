@@ -720,7 +720,7 @@ WebIDL::ExceptionOr<void> fetch_classic_worker_script(URL::URL const& url, Fetch
 {
     auto& realm = settings_object.realm();
     // 1. Let request be a new request whose URL is url, client is fetchClient, destination is destination, initiator type is "other",
-    //    mode is "same-origin", credentials mode is "same-origin", parser metadata is "not parser-inserted",
+    //    mode is "same-origin", credentials mode is "same-origin", parser metadata is "not-parser-inserted",
     //    and whose use-URL-credentials flag is set.
     auto request = Fetch::Infrastructure::Request::create();
     request->set_url(url);
@@ -807,7 +807,7 @@ WebIDL::ExceptionOr<GC::Ref<ClassicScript>> fetch_a_classic_worker_imported_scri
     auto holder = make_ref_counted<ImportedScriptResponseHolder>();
 
     // 3. Let request be a new request whose URL is url, client is settingsObject, destination is "script", initiator type is "other",
-    //    parser metadata is "not parser-inserted", and whose use-URL-credentials flag is set.
+    //    parser metadata is "not-parser-inserted", and whose use-URL-credentials flag is set.
     auto request = Fetch::Infrastructure::Request::create();
     request->set_url(url);
     request->set_client(settings_object.address());
