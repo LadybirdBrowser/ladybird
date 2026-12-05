@@ -77,11 +77,6 @@ GC::Ref<Promise> create_resolved_promise_for(DOM::Node const& node, JS::Value va
     return create_resolved_promise(HTML::relevant_realm(node), value);
 }
 
-GC::Ref<Promise> create_resolved_promise_for(HTML::Window const& window, JS::Value value)
-{
-    return create_resolved_promise(HTML::relevant_realm(window), value);
-}
-
 // https://webidl.spec.whatwg.org/#a-promise-rejected-with
 GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, JS::Value reason)
 {
@@ -91,21 +86,6 @@ GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, JS::Value reason)
 GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, GC::Ref<DOMException> exception)
 {
     return create_rejected_promise(realm, Web::throw_completion(realm, exception).value());
-}
-
-GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject& settings_object, JS::Value reason)
-{
-    return create_rejected_promise(settings_object.realm(), reason);
-}
-
-GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject& settings_object, GC::Ref<DOMException> exception)
-{
-    return create_rejected_promise(settings_object.realm(), exception);
-}
-
-GC::Ref<Promise> create_rejected_promise_for(JS::Object const& object, JS::Value reason)
-{
-    return create_rejected_promise(HTML::relevant_realm(object), reason);
 }
 
 GC::Ref<Promise> create_rejected_promise_for(JS::Object const& object, GC::Ref<DOMException> exception)
