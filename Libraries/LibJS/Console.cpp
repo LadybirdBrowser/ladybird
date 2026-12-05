@@ -50,11 +50,6 @@ static JSConsoleClient* engine_console_client_to_abi(EngineConsoleClient& client
 }
 
 // A JS::ErrorData is the runtime's error data itself, which lives in the cell that has it.
-static JSErrorData const* error_data_to_abi(ErrorData const& error_data)
-{
-    return reinterpret_cast<JSErrorData const*>(&error_data);
-}
-
 static ErrorData const& error_data_from_abi(JSErrorData const* error_data)
 {
     VERIFY(error_data);
@@ -224,16 +219,6 @@ void Console::output_debug_message(LogLevel log_level, StringView output) const
 void Console::output_debug_message(LogLevel log_level, Utf16View output) const
 {
     print_debug_message(log_level, escape_for_terminal(output));
-}
-
-void Console::report_exception(Utf16View name, Utf16View message, ErrorData const& error_data, bool in_promise) const
-{
-    js_console_report_exception(console_to_abi(*this), utf16_view_to_abi(name), utf16_view_to_abi(message), error_data_to_abi(error_data), in_promise);
-}
-
-void Console::report_exception(Utf16View name, Utf16View message, Utf16View filename, u32 line, u32 column, bool in_promise) const
-{
-    js_console_report_exception_with_location(vm_to_abi(vm()), console_to_abi(*this), utf16_view_to_abi(name), utf16_view_to_abi(message), utf16_view_to_abi(filename), line, column, in_promise);
 }
 
 static GC::Ref<EngineConsoleClient> create_engine_console_client(Console& console, ConsoleClient& client)

@@ -11,9 +11,7 @@ use core::ptr::NonNull;
 
 use libgc_api::capi::GCHeap;
 
-use crate::embedding::abi_types::{
-    JSRealm, cell_from_abi, completion_into_abi, optional_cell_from_abi, value_from_abi, vm_from_abi,
-};
+use crate::embedding::abi_types::{JSRealm, cell_from_abi, completion_into_abi, optional_cell_from_abi, vm_from_abi};
 use crate::embedding::debugger::{
     JSDebuggerSourceRange, JSDebuggerStackFrame, source_range_into_abi, stack_frame_into_abi,
 };
@@ -136,19 +134,6 @@ pub unsafe extern "C" fn js_vm_did_reach_stack_space_limit(vm: *mut JSVM) -> boo
     unsafe { vm_from_abi(vm) }.did_reach_stack_space_limit()
 }
 
-/// VM::take_throw_site_of(): where `value` was thrown, or no source code if it is not the last exception thrown. The VM
-/// keeps the source code alive until it forgets the throw. Only the VM's thread may call this.
-///
-/// # Safety
-///
-/// `vm` must be a live VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_vm_throw_site_of(vm: *mut JSVM, value: JSValue) -> JSDebuggerSourceRange {
-    // SAFETY: The caller passes a live VM.
-    let vm = unsafe { vm_from_abi(vm) };
-    source_range_into_abi(vm.throw_site_of(value_from_abi(value)).as_ref())
-}
-
 /// VM::set_keeps_long_stack_traces(): whether errors keep at least 200 frames, even when Error.stackTraceLimit is not a
 /// number, for an embedder whose debugger lists the frames of an error. What script can observe stays the same: stack
 /// strings show as many frames as Error.stackTraceLimit says, and js_error_data_script_visible_traceback_length() counts
@@ -174,18 +159,6 @@ pub unsafe extern "C" fn js_vm_innermost_source_range(vm: *mut JSVM) -> JSDebugg
     // SAFETY: The caller passes a live VM.
     let vm = unsafe { vm_from_abi(vm) };
     source_range_into_abi(vm.innermost_source_range().as_ref())
-}
-
-/// VM::take_throw_site_of(): forgets where `value` was thrown, if it is the last exception thrown. Only the VM's thread
-/// may call this.
-///
-/// # Safety
-///
-/// `vm` must be a live VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_vm_forget_throw_site_of(vm: *mut JSVM, value: JSValue) {
-    // SAFETY: The caller passes a live VM.
-    unsafe { vm_from_abi(vm) }.forget_throw_site_of(value_from_abi(value));
 }
 
 /// Receives each StackTraceElement of a stack trace, which lives for the call.
