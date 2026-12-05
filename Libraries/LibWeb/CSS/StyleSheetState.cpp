@@ -196,11 +196,6 @@ CSSRuleList const& StyleSheetState::rules() const
     return *m_rules;
 }
 
-GC::Ptr<CSSRule const> StyleSheetState::owner_rule() const
-{
-    return m_owner_import ? &m_owner_import->cssom_rule() : nullptr;
-}
-
 GC::Ptr<CSSRule> StyleSheetState::owner_rule()
 {
     return m_owner_import ? &m_owner_import->cssom_rule() : nullptr;

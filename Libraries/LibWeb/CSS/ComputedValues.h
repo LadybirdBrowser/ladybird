@@ -576,7 +576,6 @@ public:
 
         CSSPixels letter_spacing_value() const { return letter_spacing; }
         Color color_value() const { return Color::from_bgra(color); }
-        Color webkit_text_fill_color_value() const { return Color::from_bgra(webkit_text_fill_color); }
         ReadonlySpan<ShadowData> text_shadow_span() const
         {
             static_assert(sizeof(ShadowData) == sizeof(ComputedValuesFFI::ComputedShadow));
@@ -644,12 +643,6 @@ public:
         ComputedFilterView filter_value() const { return ComputedFilterView { filter }; }
         ComputedFilterView backdrop_filter_value() const { return ComputedFilterView { backdrop_filter }; }
         MixBlendMode mix_blend_mode_value() const { return static_cast<MixBlendMode>(mix_blend_mode); }
-        ReadonlySpan<ShadowData> box_shadow_span() const
-        {
-            static_assert(sizeof(ShadowData) == sizeof(ComputedValuesFFI::ComputedShadow));
-            static_assert(alignof(ShadowData) == alignof(ComputedValuesFFI::ComputedShadow));
-            return { reinterpret_cast<ShadowData const*>(box_shadows.pointer), box_shadows.length };
-        }
     };
 
     struct MaskValues : ComputedValuesFFI::MaskValues {

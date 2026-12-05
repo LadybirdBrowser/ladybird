@@ -77,7 +77,6 @@ public:
     void visit_edges(GC::Cell::Visitor&);
     size_t external_memory_size() const;
 
-    GC::Ptr<CSSRule const> owner_rule() const;
     GC::Ptr<CSSRule> owner_rule();
     StyleSheetImport* owner_import() const { return m_owner_import.ptr(); }
     void set_owner_import(RefPtr<StyleSheetImport>);
