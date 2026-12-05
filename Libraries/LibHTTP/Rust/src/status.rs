@@ -32,6 +32,7 @@ pub fn reason_phrase_for_code(code: u32) -> &'static str {
         304 => "Not Modified",
         305 => "Use Proxy",
         307 => "Temporary Redirect",
+        308 => "Permanent Redirect",
         400 => "Bad Request",
         401 => "Unauthorized",
         402 => "Payment Required",
@@ -82,6 +83,7 @@ mod tests {
         assert_eq!(reason_phrase_for_code(200), "OK");
         assert_eq!(reason_phrase_for_code(504), "Gateway Timeout");
         assert_eq!(reason_phrase_for_code(299), "OK");
+        assert_eq!(reason_phrase_for_code(308), "Permanent Redirect");
         assert_eq!(reason_phrase_for_code(599), "Internal Server Error");
     }
 }
