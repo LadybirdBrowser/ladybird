@@ -40,7 +40,7 @@ public:
         No
     };
 
-    GC::Ptr<WebIDL::Promise> run(PreventErrorReporting = PreventErrorReporting::No);
+    void run(PreventErrorReporting = PreventErrorReporting::No);
 
     ModuleScriptRecord record() const { return m_record; }
 
