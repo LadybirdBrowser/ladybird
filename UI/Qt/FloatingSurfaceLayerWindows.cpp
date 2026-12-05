@@ -264,7 +264,7 @@ static bool is_painting_into_window(QWidget const& widget)
         static QPaintDevice* device(QWidget const& widget) { return (widget.*(&RedirectionOfWidget::redirected))(nullptr); }
     };
     auto* backing_store = widget.window()->backingStore();
-    return backing_store && RedirectionOfWidget::device(widget) == backing_store->paintDevice();
+    return backing_store && !backing_store->size().isEmpty() && RedirectionOfWidget::device(widget) == backing_store->paintDevice();
 }
 
 static constexpr char const* layer_property = "_ladybird_floating_surface_layer";
