@@ -26,6 +26,15 @@ pub fn pair() -> io::Result<(Socket, Socket)> {
     ))
 }
 
+/// Makes a datagram socket that is connected to an address.
+// NB: The socket is not bound first. The system picks its address as it connects, and the macOS sandbox ends a process
+//     that asks to bind.
+pub fn connected_datagram_socket(address: std::net::SocketAddr) -> io::Result<std::net::UdpSocket> {
+    let socket = Socket::new(socket2::Domain::for_address(address), socket2::Type::DGRAM, None)?;
+    socket.connect(&address.into())?;
+    Ok(socket.into())
+}
+
 /// Makes another socket for what a socket of libcurl is connected to, which stays open however long libcurl keeps its
 /// own open.
 ///

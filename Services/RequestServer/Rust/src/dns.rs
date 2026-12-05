@@ -11,7 +11,7 @@ use core::ffi::{c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::CString;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -161,10 +161,8 @@ fn is_ipv6_globally_reachable() -> bool {
 
     // NB: Connecting a datagram socket sends nothing. It only has the system pick the route, and with it the address
     //     that packets to the destination would come from.
-    let local_address = std::net::UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0)).and_then(|socket| {
-        socket.connect((PROBE_ADDRESS, 443))?;
-        socket.local_addr()
-    });
+    let local_address =
+        socket::connected_datagram_socket((PROBE_ADDRESS, 443).into()).and_then(|socket| socket.local_addr());
     let Ok(SocketAddr::V6(local_address)) = local_address else {
         return false;
     };
@@ -473,13 +471,8 @@ impl Resolver {
     }
 
     fn connect_datagram_socket(&self, connection: ConnectionId, address: SocketAddr) -> Result<(), String> {
-        let unspecified_address: SocketAddr = match address {
-            SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
-            SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
-        };
-        let socket = std::net::UdpSocket::bind(unspecified_address)
+        let socket = socket::connected_datagram_socket(address)
             .and_then(|socket| {
-                socket.connect(address)?;
                 socket.set_nonblocking(true)?;
                 UdpSocket::from_std(socket)
             })
