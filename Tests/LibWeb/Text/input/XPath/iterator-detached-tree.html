@@ -38,5 +38,18 @@
         shadowRoot.firstChild.firstChild.remove();
         host.remove();
         println(`invalid after a change while connected: ${inShadowTree.invalidIteratorState}`);
+
+        // A change to the document invalidates an iterator over what id() selected in it.
+        const target = document.body.appendChild(document.createElement("div"));
+        target.id = "target";
+        const detached = document.createElement("div");
+        const withId = document.evaluate('id("target") | .', detached, null, XPathResult.ORDERED_NODE_ITERATOR_TYPE, null);
+        println(`invalid with id() before a change: ${withId.invalidIteratorState}`);
+        document.body.appendChild(document.createElement("p")).remove();
+        println(`invalid with id() after a change to the document: ${withId.invalidIteratorState}`);
+        const withIdInDetachedTree = document.evaluate('id("target") | .', detached, null, XPathResult.ORDERED_NODE_ITERATOR_TYPE, null);
+        detached.appendChild(document.createElement("p"));
+        println(`invalid with id() after a change to the detached tree: ${withIdInDetachedTree.invalidIteratorState}`);
+        target.remove();
     });
 </script>

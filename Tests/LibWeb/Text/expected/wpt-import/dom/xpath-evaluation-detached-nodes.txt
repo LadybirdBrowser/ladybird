@@ -2,24 +2,23 @@ Harness status: OK
 
 Found 19 tests
 
-10 Pass
-9 Fail
-Fail	ORDERED_NODE_SNAPSHOT_TYPE with union of connected element and detached attribute
-Fail	ORDERED_NODE_ITERATOR_TYPE with union of connected element and detached attribute
+19 Pass
+Pass	ORDERED_NODE_SNAPSHOT_TYPE with union of connected element and detached attribute
+Pass	ORDERED_NODE_ITERATOR_TYPE with union of connected element and detached attribute
 Pass	FIRST_ORDERED_NODE_TYPE with union of connected element and detached attribute
 Pass	ANY_UNORDERED_NODE_TYPE with union of connected element and detached attribute
-Fail	UNORDERED_NODE_SNAPSHOT_TYPE with union of connected element and detached attribute
-Fail	UNORDERED_NODE_ITERATOR_TYPE with union of connected element and detached attribute
+Pass	UNORDERED_NODE_SNAPSHOT_TYPE with union of connected element and detached attribute
+Pass	UNORDERED_NODE_ITERATOR_TYPE with union of connected element and detached attribute
 Pass	String value evaluation with node-set containing detached attribute
 Pass	ORDERED_NODE_SNAPSHOT_TYPE with self-union on detached attribute
-Fail	ORDERED_NODE_SNAPSHOT_TYPE with union of connected element and disconnected element
-Fail	ORDERED_NODE_SNAPSHOT_TYPE does not crash with union of connected and disconnected nodes
-Fail	ORDERED_NODE_SNAPSHOT_TYPE does not crash with union containing disconnected element, attribute, and child
+Pass	ORDERED_NODE_SNAPSHOT_TYPE with union of connected element and disconnected element
+Pass	ORDERED_NODE_SNAPSHOT_TYPE does not crash with union of connected and disconnected nodes
+Pass	ORDERED_NODE_SNAPSHOT_TYPE does not crash with union containing disconnected element, attribute, and child
 Pass	Positional predicate [1] on union containing detached attribute
 Pass	Positional predicate [last()] on union containing detached attribute
 Pass	Equality comparison of node-sets containing detached attribute
 Pass	Axis traversal on detached attribute does not crash and returns empty node-set
-Fail	TraversalSort with >10000 connected nodes and a detached attribute
-Fail	TraversalSort with connected node and a disconnected subtree with >10000 nodes
+Pass	TraversalSort with >10000 connected nodes and a detached attribute
+Pass	TraversalSort with connected node and a disconnected subtree with >10000 nodes
 Pass	TraversalSort with >10000 nodes in a shadow tree
 Pass	Sorting nodes in a shadow tree

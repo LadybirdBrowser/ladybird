@@ -7,13 +7,15 @@
 
 //! XPathResult, https://dom.spec.whatwg.org/#interface-xpathresult
 
+use core::ptr::NonNull;
+
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::xpath::{
     ANY_UNORDERED_NODE_TYPE, BOOLEAN_TYPE, FIRST_ORDERED_NODE_TYPE, NUMBER_TYPE, ORDERED_NODE_ITERATOR_TYPE,
     ORDERED_NODE_SNAPSHOT_TYPE, Outcome, STRING_TYPE, UNORDERED_NODE_ITERATOR_TYPE, UNORDERED_NODE_SNAPSHOT_TYPE,
-    tree_versions,
+    version_of_tree,
 };
 
 use crate::bindings::conversions::CppInterface;
@@ -21,6 +23,41 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::{DomNode, dom_exception, wrap_node};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
+
+#[derive(Trace)]
+struct Tree {
+    root: CppCell,
+    #[gc(untraced)]
+    version: u64,
+}
+
+impl Tree {
+    /// # Safety
+    ///
+    /// The root must be live, and the call must be made on the main thread.
+    unsafe fn of(root: NonNull<NodeCell>) -> Self {
+        // SAFETY: Guaranteed by the caller.
+        let version = unsafe { version_of_tree(root.as_ref()) };
+        Self {
+            // SAFETY: The root is live.
+            root: unsafe { CppCell::from_raw(root.as_ptr().cast()) },
+            version,
+        }
+    }
+
+    fn has_changed(&self) -> bool {
+        // SAFETY: The tree keeps its root alive, and the bindings run on the main thread.
+        unsafe { version_of_tree(node_cell(&self.root)) != self.version }
+    }
+}
+
+/// The trees the nodes of an iterator were selected in: changing one invalidates the iterator.
+#[derive(Trace)]
+struct IteratorTrees {
+    context_tree: Tree,
+    /// The tree of the document that id() searched.
+    searched_tree: Option<Tree>,
+}
 
 #[derive(Trace)]
 struct State {
@@ -37,12 +74,7 @@ struct State {
     node_set: Vec<CppCell>,
     #[gc(untraced)]
     next_node: usize,
-    /// The root of the tree the nodes were selected in: changing that tree invalidates an iterator over them.
-    root: Option<CppCell>,
-    #[gc(untraced)]
-    dom_tree_version: u64,
-    #[gc(untraced)]
-    character_data_version: u64,
+    iterator_trees: Option<IteratorTrees>,
 }
 
 impl State {
@@ -56,19 +88,15 @@ impl State {
 
     // https://www.w3.org/TR/DOM-Level-3-XPath/xpath.html#XPathResult-invalid-iterator-state
     fn invalid_iterator_state(&self) -> bool {
-        // Changing the data of a text node changes the tree as much as moving a node does.
-        self.is_iterator() && {
-            let root = self.root.as_ref().expect("an iterator has the root of its tree");
-            // SAFETY: The result keeps the root alive, and the bindings run on the main thread.
-            let versions = unsafe { tree_versions(node_cell(root)) };
-            versions != (self.dom_tree_version, self.character_data_version)
-        }
+        self.iterator_trees.as_ref().is_some_and(|trees| {
+            trees.context_tree.has_changed() || trees.searched_tree.as_ref().is_some_and(Tree::has_changed)
+        })
     }
 
-    // A result that is used again for a value that isn't a node-set must not keep the tree of the last one alive.
+    // A result that is used again for a value that isn't a node-set must not keep the trees of the last one alive.
     fn forget_node_set(&mut self) {
         self.node_set.clear();
-        self.root = None;
+        self.iterator_trees = None;
         self.next_node = 0;
     }
 }
@@ -101,9 +129,7 @@ impl XPathResult {
                 boolean_value: false,
                 node_set: Vec::new(),
                 next_node: 0,
-                root: None,
-                dom_tree_version: 0,
-                character_data_version: 0,
+                iterator_trees: None,
             }),
         })
     }
@@ -127,7 +153,11 @@ impl XPathResult {
                 state.result_type = BOOLEAN_TYPE;
                 state.boolean_value = boolean;
             }
-            Outcome::Nodes { nodes, root } => {
+            Outcome::Nodes {
+                nodes,
+                context_root,
+                searched_document,
+            } => {
                 // A result nobody asked a type of is an unordered iterator.
                 state.result_type = if (UNORDERED_NODE_ITERATOR_TYPE..=FIRST_ORDERED_NODE_TYPE).contains(&result_type) {
                     result_type
@@ -142,12 +172,12 @@ impl XPathResult {
                         .map(|node| unsafe { CppCell::from_raw(node.as_ptr().cast()) }),
                 );
                 state.next_node = 0;
-                // SAFETY: The root is live, see Outcome::Nodes, and the bindings run on the main thread.
-                let (dom_tree_version, character_data_version) = unsafe { tree_versions(root.as_ref()) };
-                // SAFETY: The root is live.
-                state.root = Some(unsafe { CppCell::from_raw(root.as_ptr().cast()) });
-                state.dom_tree_version = dom_tree_version;
-                state.character_data_version = character_data_version;
+                state.iterator_trees = state.is_iterator().then(|| IteratorTrees {
+                    // SAFETY: The root is live, see Outcome::Nodes, and the bindings run on the main thread.
+                    context_tree: unsafe { Tree::of(context_root) },
+                    // SAFETY: The document is live, see Outcome::Nodes, and the bindings run on the main thread.
+                    searched_tree: searched_document.map(|document| unsafe { Tree::of(document) }),
+                });
             }
         }
     }

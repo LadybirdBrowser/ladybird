@@ -110,11 +110,14 @@ pub(crate) fn dom_tree_version(node: NodeRef) -> u64 {
     version
 }
 
-/// The character data version of the tree `node` is in, which is 0 for a tree whose root cannot have children.
+/// The later of the DOM tree version and the character data version of the tree `node` is in, which moves whenever
+/// either does, or 0 for a tree whose root cannot have children.
 #[inline(always)]
-pub(crate) fn character_data_version(node: NodeRef) -> u64 {
+pub(crate) fn later_version(node: NodeRef) -> u64 {
     let mut version = 0;
-    with_tree_version_holder(node, |core| version = core.character_data_version());
+    with_tree_version_holder(node, |core| {
+        version = core.dom_tree_version().max(core.character_data_version());
+    });
     version
 }
 
