@@ -391,20 +391,25 @@ pub unsafe fn string_hash(raw: usize) -> u32 {
 
 /// The hash AK gives a string with the code units `units`, as AK::Utf16View::hash() works it out.
 pub fn units_hash(units: &Utf16StringUnits<'_>) -> u32 {
-    let units = match units {
-        Utf16StringUnits::Ascii(units) => Utf16StringUnits::Ascii(units),
-        Utf16StringUnits::Latin1(units) => Utf16StringUnits::Latin1(units),
-        Utf16StringUnits::Utf16(units) => Utf16StringUnits::Utf16(units),
+    #[inline(always)]
+    fn step(hash: u32, unit: u32) -> u32 {
+        let hash = hash.wrapping_add(unit);
+        let hash = hash.wrapping_add(hash << 10);
+        hash ^ (hash >> 6)
+    }
+    // OPTIMIZATION: Each storage is hashed in a loop of its own, rather than through an iterator chained over both.
+    let (length, mut hash) = match *units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => (
+            units.len(),
+            units.iter().fold(0, |hash, &unit| step(hash, u32::from(unit))),
+        ),
+        Utf16StringUnits::Utf16(units) => (
+            units.len(),
+            units.iter().fold(0, |hash, &unit| step(hash, u32::from(unit))),
+        ),
     };
-    let (length, units) = code_units(units);
     if length == 0 {
         return 0;
-    }
-    let mut hash: u32 = 0;
-    for unit in units {
-        hash = hash.wrapping_add(u32::from(unit));
-        hash = hash.wrapping_add(hash << 10);
-        hash ^= hash >> 6;
     }
     hash = hash.wrapping_add(hash << 3);
     hash ^= hash >> 11;
