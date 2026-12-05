@@ -8,6 +8,7 @@
 //! of every agent calls. Resolving a module specifier and fetching the module script stay in LibWeb's C++ code, which
 //! runs onSingleFetchComplete here once the fetch completes.
 
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -35,7 +36,6 @@ unsafe extern "C" {
     pub(crate) fn web_html_script_settings_object(script: *mut c_void) -> *mut c_void;
 
     /// Sets the [[ErrorToRethrow]] of the HTML::FetchContext to the error if it is null.
-    fn web_html_fetch_context_set_error_to_rethrow_if_null(fetch_context: *mut c_void, error: u64);
 
     /// Steps 7.2 to 7.5 of HostLoadImportedModule, given the HTML::Script (or null), the settings object, and the
     /// [[Specifier]] of the module request, an AK::Utf16FlyString, and the value of its "type" attribute (or zero if it
@@ -76,9 +76,6 @@ unsafe extern "C" {
     /// Sets the error to rethrow of the HTML::Script.
     fn web_html_script_set_error_to_rethrow(script: *mut c_void, error: u64);
 
-    /// The [[ErrorToRethrow]] of the HTML::FetchContext.
-    fn web_html_fetch_context_error_to_rethrow(fetch_context: *mut c_void) -> u64;
-
     /// Runs the steps, an HTML::OnFetchScriptComplete, given the HTML::Script, or null.
     fn web_html_run_on_fetch_script_complete(on_complete: *mut c_void, script: *mut c_void);
 }
@@ -97,12 +94,36 @@ fn resolution_error(vm: &Vm, message: Utf16String) -> Value {
     }
 }
 
+/// The state that fetching the descendants of a module script loads its requested modules with, which
+/// HostLoadImportedModule is given as loadState: its [[ErrorToRethrow]], and the HTML::FetchContext that holds the rest.
+#[derive(Trace)]
+struct LoadState {
+    error_to_rethrow: Cell<Value>,
+    fetch_context: CppCell,
+}
+
+static LOAD_STATE_CLASS: EmbedderClass<LoadState> = EmbedderClass::new("HTMLModuleLoadState");
+
+impl EmbedderValue for LoadState {
+    const CLASS: &'static EmbedderClass<Self> = &LOAD_STATE_CLASS;
+}
+
+/// The load state of HostLoadImportedModule, which LibJS gives as the host-defined cell of LoadRequestedModules.
+///
+/// # Safety
+///
+/// `load_state` must be a live load state.
+unsafe fn load_state_from_host_defined(load_state: NonNull<c_void>) -> Gc<EmbedderCell<LoadState>> {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { Gc::from_non_null(load_state.cast()) }
+}
+
 /// What onSingleFetchComplete is given besides the module script.
 #[derive(Trace)]
 struct ImportedModuleLoad {
     referrer: ImportedModuleReferrer,
     settings_object: CppEnvironmentSettingsObject,
-    load_state: Option<CppCell>,
+    load_state: Option<Gc<EmbedderCell<LoadState>>>,
     module_request: ModuleRequest,
     payload: ImportedModulePayload,
 }
@@ -125,10 +146,11 @@ fn type_attribute_of(module_request: &ModuleRequest) -> usize {
 
 /// If loadState is not undefined and loadState.[[ErrorToRethrow]] is null, sets loadState.[[ErrorToRethrow]] to the
 /// error.
-fn set_error_to_rethrow_if_null(load_state: Option<NonNull<c_void>>, error: Value) {
-    if let Some(load_state) = load_state {
-        // SAFETY: The load state of HostLoadImportedModule is a live HTML::FetchContext, and the error is live.
-        unsafe { web_html_fetch_context_set_error_to_rethrow_if_null(load_state.as_ptr(), error.to_raw()) };
+fn set_error_to_rethrow_if_null(load_state: Option<Gc<EmbedderCell<LoadState>>>, error: Value) {
+    if let Some(load_state) = load_state
+        && load_state.error_to_rethrow.get().is_null()
+    {
+        load_state.error_to_rethrow.set(error);
     }
 }
 
@@ -140,6 +162,9 @@ pub(crate) fn host_load_imported_module(
     load_state: Option<NonNull<c_void>>,
     payload: ImportedModulePayload,
 ) {
+    // SAFETY: LibJS gives the live load state that fetching the descendants of a module script loads with.
+    let load_state = load_state.map(|load_state| unsafe { load_state_from_host_defined(load_state) });
+
     // 1. Let settingsObject be the current settings object.
     let mut settings_object = current_settings_object(vm);
 
@@ -278,8 +303,7 @@ pub(crate) fn host_load_imported_module(
     let load = IMPORTED_MODULE_LOAD_CLASS.allocate(vm, |_| ImportedModuleLoad {
         referrer,
         settings_object: settings_object.clone(),
-        // SAFETY: The load state of HostLoadImportedModule is a live HTML::FetchContext.
-        load_state: load_state.map(|load_state| unsafe { CppCell::from_raw(load_state.as_ptr()) }),
+        load_state,
         module_request: module_request.clone(),
         payload,
     });
@@ -303,7 +327,7 @@ pub(crate) fn host_load_imported_module(
         web_html_fetch_imported_module(
             referencing_script_pointer,
             settings_object.as_ptr(),
-            load_state.map_or(core::ptr::null_mut(), NonNull::as_ptr),
+            load_state.map_or(core::ptr::null_mut(), |load_state| load_state.fetch_context.as_ptr()),
             module_request.module_specifier.raw_identity(),
             type_attribute_of(module_request),
             load.as_ptr().cast(),
@@ -366,9 +390,7 @@ fn on_single_fetch_complete(vm: &Vm, load: &ImportedModuleLoad, module_script: O
                 // 2. Set completion to ThrowCompletion(parseError).
                 // 3. If loadState is not undefined and loadState.[[ErrorToRethrow]] is null, set
                 //    loadState.[[ErrorToRethrow]] to parseError.
-                if let Some(load_state) = &load.load_state {
-                    set_error_to_rethrow_if_null(NonNull::new(load_state.as_ptr()), parse_error);
-                }
+                set_error_to_rethrow_if_null(load.load_state, parse_error);
                 Err(Throw::new(parse_error))
             }
             // 4. Otherwise, set completion to NormalCompletion(moduleScript's record).
@@ -417,7 +439,7 @@ pub extern "C" fn web_html_finish_loading_imported_module(load: NonNull<c_void>,
 struct ModuleScriptGraphLoad {
     module_script: CppCell,
     record: Gc<Module>,
-    state: CppCell,
+    state: Gc<EmbedderCell<LoadState>>,
     on_complete: CppCell,
 }
 
@@ -469,8 +491,7 @@ fn on_loading_rejected(
     _: Value,
 ) -> WebIdlResult<Value> {
     // 7. Upon rejection of loadingPromise, run the following steps:
-    // SAFETY: The state is live, and keeps its error to rethrow alive.
-    let error_to_rethrow = unsafe { Value::from_raw(web_html_fetch_context_error_to_rethrow(load.state.as_ptr())) };
+    let error_to_rethrow = load.state.error_to_rethrow.get();
 
     //     1. If state.[[ErrorToRethrow]] is not null, set moduleScript's error to rethrow to state.[[ErrorToRethrow]]
     //        and run onComplete given moduleScript.
@@ -486,22 +507,22 @@ fn on_loading_rejected(
     Ok(Value::UNDEFINED)
 }
 
-/// Fetches the descendants of and links the HTML::ModuleScript that C++ lends, given the HTML::FetchContext that is
-/// the state of steps 3 and 4, the settings object that the steps run as a callback of, and the steps to run on
-/// completion: https://html.spec.whatwg.org/multipage/webappapis.html#fetch-the-descendants-of-and-link-a-module-script
+/// Fetches the descendants of and links the HTML::ModuleScript that C++ lends, given the HTML::FetchContext that holds
+/// the [[Destination]], the [[PerformFetch]] and the [[FetchClient]] of the state, the settings object that the steps
+/// run as a callback of, and the steps to run on completion:
+/// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-the-descendants-of-and-link-a-module-script
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_fetch_descendants_of_and_link_a_module_script(
     module_script: NonNull<c_void>,
-    state: NonNull<c_void>,
+    fetch_context: NonNull<c_void>,
     callback_settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     on_complete: NonNull<c_void>,
 ) {
     let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live module script, state and steps.
-    let (module_script, state, on_complete) = unsafe {
+    // SAFETY: C++ lends a live module script and steps.
+    let (module_script, on_complete) = unsafe {
         (
             CppCell::from_raw(module_script.as_ptr()),
-            CppCell::from_raw(state.as_ptr()),
             CppCell::from_raw(on_complete.as_ptr()),
         )
     };
@@ -532,7 +553,12 @@ pub extern "C" fn web_html_fetch_descendants_of_and_link_a_module_script(
     // 3. Let state be Record { [[ErrorToRethrow]]: null, [[Destination]]: destination, [[PerformFetch]]: null,
     //    [[FetchClient]]: fetchClient }.
     // 4. If performFetch was given, set state.[[PerformFetch]] to performFetch.
-    // NB: LibWeb's C++ code made the state.
+    // NB: LibWeb's C++ code set the other fields in the fetch context.
+    let state = LOAD_STATE_CLASS.allocate(vm, |_| LoadState {
+        error_to_rethrow: Cell::new(Value::NULL),
+        // SAFETY: C++ lends a live fetch context.
+        fetch_context: unsafe { CppCell::from_raw(fetch_context.as_ptr()) },
+    });
 
     // FIXME: These should most likely be steps in the spec.
     // NB: For reasons beyond my understanding, we cannot use a temporary execution context here. Performing a
@@ -547,7 +573,7 @@ pub extern "C" fn web_html_fetch_descendants_of_and_link_a_module_script(
     // 5. Let loadingPromise be record.LoadRequestedModules(state).
     let host_defined = ForeignCellSlot::empty();
     // SAFETY: The state is live, and the slot keeps it alive.
-    unsafe { host_defined.set(NonNull::new(state.as_ptr())) };
+    unsafe { host_defined.set(Some(state.as_non_null().cast())) };
     let loading_promise = record.load_requested_modules(vm, host_defined);
 
     let load = MODULE_SCRIPT_GRAPH_LOAD_CLASS.allocate(vm, |_| ModuleScriptGraphLoad {

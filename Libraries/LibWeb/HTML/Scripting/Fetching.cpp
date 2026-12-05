@@ -319,11 +319,9 @@ bool web_html_resolve_module_specifier(Script& script, FlatPtr specifier, FlatPt
 extern "C" {
 bool web_html_global_object_is_worklet_or_service_worker_global_scope(EnvironmentSettingsObject&);
 EnvironmentSettingsObject* web_html_script_settings_object(Script&);
-void web_html_fetch_context_set_error_to_rethrow_if_null(FetchContext&, JSValue error);
-JSValue web_html_fetch_context_error_to_rethrow(FetchContext&);
 void web_html_script_set_error_to_rethrow(Script&, JSValue error);
 void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>&, Script*);
-void web_html_fetch_descendants_of_and_link_a_module_script(ModuleScript&, FetchContext& state, EnvironmentSettingsObject& callback_settings, GC::Function<void(GC::Ptr<Script>)>& on_complete);
+void web_html_fetch_descendants_of_and_link_a_module_script(ModuleScript&, FetchContext&, EnvironmentSettingsObject& callback_settings, GC::Function<void(GC::Ptr<Script>)>& on_complete);
 u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSettingsObject&, FlatPtr specifier, FlatPtr type_attribute, FlatPtr* error_message);
 bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject&, FetchContext* load_state, FlatPtr specifier, FlatPtr type_attribute, GC::Cell& load, FlatPtr* error_message);
 void web_html_module_script_parse_error_and_record(Script&, JSValue* parse_error, void** record);
@@ -345,17 +343,6 @@ EnvironmentSettingsObject* web_html_script_settings_object(Script& script)
 }
 
 // Sets the fetch context's [[ErrorToRethrow]] to the error if it is null.
-void web_html_fetch_context_set_error_to_rethrow_if_null(FetchContext& fetch_context, JSValue error)
-{
-    if (fetch_context.error_to_rethrow.is_null())
-        fetch_context.error_to_rethrow = JS::HostABI::value_from_abi(error);
-}
-
-JSValue web_html_fetch_context_error_to_rethrow(FetchContext& fetch_context)
-{
-    return JS::HostABI::value_to_abi(fetch_context.error_to_rethrow);
-}
-
 void web_html_script_set_error_to_rethrow(Script& script, JSValue error)
 {
     script.set_error_to_rethrow(JS::HostABI::value_from_abi(error));
@@ -1254,7 +1241,8 @@ void fetch_descendants_of_and_link_a_module_script(ModuleScript& module_script,
     OnFetchScriptComplete on_complete)
 {
     // 3. Let state be Record { [[ErrorToRethrow]]: null, [[Destination]]: destination, [[PerformFetch]]: null, [[FetchClient]]: fetchClient }.
-    auto state = GC::Heap::the().allocate<FetchContext>(JS::js_null(), destination, nullptr, fetch_client);
+    // NB: The Rust bindings make the [[ErrorToRethrow]] of the state.
+    auto state = GC::Heap::the().allocate<FetchContext>(destination, nullptr, fetch_client);
 
     // 4. If performFetch was given, set state.[[PerformFetch]] to performFetch.
     state->perform_fetch = perform_fetch;
