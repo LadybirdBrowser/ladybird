@@ -1179,7 +1179,7 @@ pub(crate) fn allows_auto_sizes(main_thread: &MainThread<'_>, img: NodeRef) -> b
     attribute(element, "sizes").is_some_and(|sizes| {
         let sizes = sizes.units();
         equals_ignoring_case(sizes, "auto")
-            || (units_length(sizes) >= 5 && equals_ignoring_case(units_slice(sizes, 0, 5), "auto,"))
+            || (sizes.len() >= 5 && equals_ignoring_case(units_slice(sizes, 0, 5), "auto,"))
     })
 }
 
@@ -1215,8 +1215,8 @@ fn parse_a_hash_name_reference_to_a_map_element(
 ) -> Option<NodeRef> {
     // 1. If the string being parsed does not contain a U+0023 NUMBER SIGN character, or if the first such character in
     //    the string is the last character in the string, then return null.
-    let length = units_length(string);
-    let hash_offset = (0..length).find(|&position| unit_at(string, position) == u16::from(b'#'))?;
+    let length = string.len();
+    let hash_offset = (0..length).find(|&position| string.code_unit_at(position) == u16::from(b'#'))?;
     if hash_offset == length - 1 {
         return None;
     }
@@ -1244,22 +1244,6 @@ fn parse_a_hash_name_reference_to_a_map_element(
         node = current.next_in_subtree(root);
     }
     None
-}
-
-#[inline(always)]
-fn units_length(units: Utf16StringUnits<'_>) -> usize {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
-        Utf16StringUnits::Utf16(units) => units.len(),
-    }
-}
-
-#[inline(always)]
-fn unit_at(units: Utf16StringUnits<'_>, position: usize) -> u16 {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => u16::from(units[position]),
-        Utf16StringUnits::Utf16(units) => units[position],
-    }
 }
 
 /// The img element `img` and its core `core`.

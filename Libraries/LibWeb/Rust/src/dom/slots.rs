@@ -55,7 +55,6 @@ use super::rooted_nodes::with_rooted_node_list;
 use super::strings::BorrowedString;
 use super::strings::OptionalFlyStringField;
 use super::strings::raw_strings_equal;
-use super::strings::units_are_empty;
 use super::strings::units_equal;
 use crate::stage::MainThread;
 
@@ -1007,7 +1006,7 @@ pub(super) fn run_name_attribute_change_steps(
     let is_empty = |value: usize| {
         // SAFETY: The caller borrows the values for the call.
         let string = unsafe { BorrowedString::from_raw(value) };
-        units_are_empty(string.units())
+        string.units().is_empty()
     };
     // 1. If value is oldValue, then return.
     // 2. If value is null and oldValue is the empty string, then return.

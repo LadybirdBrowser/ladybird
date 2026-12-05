@@ -72,14 +72,6 @@ pub(crate) fn non_empty_id<'a>(main_thread: &'a MainThread<'_>, element: NodeRef
     element.id().filter(|id| !id.is_empty())
 }
 
-#[inline(always)]
-fn units_are_empty(units: Utf16StringUnits<'_>) -> bool {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.is_empty(),
-        Utf16StringUnits::Utf16(units) => units.is_empty(),
-    }
-}
-
 /// Whether `element` is in the subCollection of getting the "all"-named element(s) given `name`, which is not empty.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-named
 fn matches_name(main_thread: &MainThread<'_>, element: NodeRef, name: Utf16StringUnits<'_>) -> bool {
@@ -108,7 +100,7 @@ fn get_the_all_named_elements(
     name: Utf16StringUnits<'_>,
 ) -> AllNamedElements {
     // 1. If name is the empty string, return null.
-    if units_are_empty(name) {
+    if name.is_empty() {
         return AllNamedElements::None;
     }
 

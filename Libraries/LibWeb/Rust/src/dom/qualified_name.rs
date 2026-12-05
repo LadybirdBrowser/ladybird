@@ -21,7 +21,6 @@ use hashbrown::HashTable;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::OptionalFlyStringField;
-use super::strings::units_are_empty;
 use super::strings::units_contain_ascii_uppercase;
 use super::strings::units_equal_ascii;
 use crate::stage::MainThread;
@@ -562,7 +561,7 @@ pub(super) unsafe fn validate_and_extract(
     // To validate and extract a namespace and qualifiedName given a context:
 
     // 1. If namespace is the empty string, then set it to null.
-    let namespace_string = namespace_string.filter(|namespace| !units_are_empty(namespace.units()));
+    let namespace_string = namespace_string.filter(|namespace| !namespace.units().is_empty());
     let namespace = namespace_string.map_or(0, BorrowedString::raw);
     let namespace_is = |ascii: &str| namespace_string.is_some_and(|namespace| is(namespace.units(), ascii));
 

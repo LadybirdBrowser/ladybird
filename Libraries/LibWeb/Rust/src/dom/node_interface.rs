@@ -22,7 +22,6 @@ use super::replace::replace_all_collecting;
 use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
-use super::strings::units_are_empty;
 use super::tree_version::bump_dom_tree_version;
 use crate::stage::MainThread;
 
@@ -69,7 +68,7 @@ pub(crate) fn string_replace_all(
     // 1. Let node be null.
     // 2. If string is not the empty string, then set node to a new Text node whose data is string and node document is
     //    parent’s node document.
-    let node = match units_are_empty(string.units()) {
+    let node = match string.units().is_empty() {
         true => None,
         false => Some(create_text(main_thread, parent.document(), string.to_utf16_string())),
     };
@@ -125,7 +124,7 @@ pub(super) fn set_text_content(
         //     String replace all with the given value within this.
         NodeType::DOCUMENT_FRAGMENT_NODE | NodeType::ELEMENT_NODE => {
             // OPTIMIZATION: Replacing nothing with nothing is a no-op. Avoid all invalidation in this case.
-            if node.first_child().is_none() && units_are_empty(value.units()) {
+            if node.first_child().is_none() && value.units().is_empty() {
                 return true;
             }
             string_replace_all(main_thread, node, value, list);

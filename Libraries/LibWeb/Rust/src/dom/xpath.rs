@@ -601,20 +601,6 @@ fn number_to_string(number: f64) -> ak::Utf16String {
     ak::Utf16String::from_ascii(&result)
 }
 
-fn units_length(units: Utf16StringUnits<'_>) -> usize {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
-        Utf16StringUnits::Utf16(units) => units.len(),
-    }
-}
-
-fn code_unit_at(units: Utf16StringUnits<'_>, index: usize) -> u16 {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => u16::from(units[index]),
-        Utf16StringUnits::Utf16(units) => units[index],
-    }
-}
-
 fn string_from_units(units: Utf16StringUnits<'_>) -> ak::Utf16String {
     match units {
         Utf16StringUnits::Ascii(units) => ak::Utf16String::from_ascii(units),
@@ -625,8 +611,8 @@ fn string_from_units(units: Utf16StringUnits<'_>) -> ak::Utf16String {
 
 /// The offset of the first occurrence of `needle` in `haystack`.
 fn find(haystack: Utf16StringUnits<'_>, needle: Utf16StringUnits<'_>) -> Option<usize> {
-    let haystack_length = units_length(haystack);
-    let needle_length = units_length(needle);
+    let haystack_length = haystack.len();
+    let needle_length = needle.len();
     if needle_length > haystack_length {
         return None;
     }
@@ -634,15 +620,15 @@ fn find(haystack: Utf16StringUnits<'_>, needle: Utf16StringUnits<'_>) -> Option<
         return Some(0);
     }
     // OPTIMIZATION: Only the offsets that hold the first code unit of the needle are compared in full.
-    let first_code_unit = code_unit_at(needle, 0);
+    let first_code_unit = needle.code_unit_at(0);
     (0..=haystack_length - needle_length).find(|&offset| {
-        code_unit_at(haystack, offset) == first_code_unit
+        haystack.code_unit_at(offset) == first_code_unit
             && units_equal(units_slice(haystack, offset, offset + needle_length), needle)
     })
 }
 
 fn find_code_unit(haystack: Utf16StringUnits<'_>, needle: u16) -> Option<usize> {
-    (0..units_length(haystack)).find(|&offset| code_unit_at(haystack, offset) == needle)
+    (0..haystack.len()).find(|&offset| haystack.code_unit_at(offset) == needle)
 }
 
 /// A string made of code units appended one at a time, kept one byte per code unit for as long as that holds them.
@@ -678,8 +664,8 @@ impl StringBuilder {
     }
 
     fn append(&mut self, units: Utf16StringUnits<'_>) {
-        for index in 0..units_length(units) {
-            self.append_code_unit(code_unit_at(units, index));
+        for index in 0..units.len() {
+            self.append_code_unit(units.code_unit_at(index));
         }
     }
 
@@ -695,16 +681,16 @@ impl StringBuilder {
 fn string_to_number(string: Utf16StringUnits<'_>) -> f64 {
     // Number ::= Digits ('.' Digits?)? | '.' Digits, with an optional minus sign before it and white space around it.
     // That is what a number is to Rust's parser too, once exponents and plus signs are out of the way.
-    let length = units_length(string);
+    let length = string.len();
     let start = (0..length)
-        .find(|&index| !is_xml_whitespace(code_unit_at(string, index)))
+        .find(|&index| !is_xml_whitespace(string.code_unit_at(index)))
         .unwrap_or(length);
     let end = (start..length)
-        .rfind(|&index| !is_xml_whitespace(code_unit_at(string, index)))
+        .rfind(|&index| !is_xml_whitespace(string.code_unit_at(index)))
         .map_or(start, |index| index + 1);
     let mut ascii = SmallVec::<[u8; 32]>::new();
     for index in start..end {
-        let code_unit = code_unit_at(string, index);
+        let code_unit = string.code_unit_at(index);
         if !matches!(code_unit, 0x30..=0x39 | 0x2E | 0x2D) {
             return f64::NAN;
         }
@@ -720,8 +706,8 @@ fn string_to_number(string: Utf16StringUnits<'_>) -> f64 {
 fn normalize_space(string: Utf16StringUnits<'_>) -> ak::Utf16String {
     let mut builder = StringBuilder::new();
     let mut pending_space = false;
-    for index in 0..units_length(string) {
-        let code_unit = code_unit_at(string, index);
+    for index in 0..string.len() {
+        let code_unit = string.code_unit_at(index);
         if is_xml_whitespace(code_unit) {
             pending_space = !builder.is_empty();
             continue;
@@ -929,15 +915,15 @@ fn for_each_attribute_node(main_thread: &mut MainThread<'_>, element: NodeRef, m
 
 // Appends the element that getElementById() gives in `root` for each white space separated word of `ids`.
 fn push_elements_with_ids(root: NodeRef, ids: Utf16StringUnits<'_>, elements: &mut Vec<NodeRef>) {
-    let length = units_length(ids);
+    let length = ids.len();
     let mut start = 0;
     while start < length {
-        if is_xml_whitespace(code_unit_at(ids, start)) {
+        if is_xml_whitespace(ids.code_unit_at(start)) {
             start += 1;
             continue;
         }
         let end = (start..length)
-            .find(|&index| is_xml_whitespace(code_unit_at(ids, index)))
+            .find(|&index| is_xml_whitespace(ids.code_unit_at(index)))
             .unwrap_or(length);
         if let Some(element) = get_an_element_by_id(root, units_slice(ids, start, end)) {
             elements.push(element);
@@ -1498,11 +1484,11 @@ impl Evaluator<'_, '_> {
                 let to = self.string_argument(arguments, 2, context);
                 let (source, from, to) = (source.as_units(), from.as_units(), to.as_units());
                 let mut builder = StringBuilder::new();
-                for index in 0..units_length(source) {
-                    let code_unit = code_unit_at(source, index);
+                for index in 0..source.len() {
+                    let code_unit = source.code_unit_at(index);
                     match find_code_unit(from, code_unit) {
                         None => builder.append_code_unit(code_unit),
-                        Some(offset) if offset < units_length(to) => builder.append_code_unit(code_unit_at(to, offset)),
+                        Some(offset) if offset < to.len() => builder.append_code_unit(to.code_unit_at(offset)),
                         Some(_) => {}
                     }
                 }
@@ -1733,13 +1719,13 @@ fn function_lang(language: &ak::Utf16String, context: &Context) -> bool {
         // hyphen.
         let value = xml_lang.value().units();
         let length = language.length_in_code_units();
-        if units_length(value) < length {
+        if value.len() < length {
             return false;
         }
         if !equals_ignoring_ascii_case(units_slice(value, 0, length), language.as_units()) {
             return false;
         }
-        return units_length(value) == length || code_unit_at(value, length) == u16::from(b'-');
+        return value.len() == length || value.code_unit_at(length) == u16::from(b'-');
     }
     false
 }
