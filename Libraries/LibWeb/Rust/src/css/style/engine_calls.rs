@@ -164,6 +164,7 @@ impl HostPublication {
 pub(crate) struct UnpublishedInputs {
     backing_elements: Vec<StyleNodeID>,
     declarations: Vec<FfiElementDeclarationDelta>,
+    pub(super) inline_declarations: Vec<(StyleNodeID, Option<crate::css::declaration_block::DeclarationBlock>)>,
 }
 
 impl EngineWrite {
@@ -782,7 +783,7 @@ pub(crate) struct EngineMemo {
     /// The host's writer of the projection rows of its document's elements, which nothing else writes.
     pub(in crate::css::style) projection: std::cell::RefCell<super::pipeline::projection::ProjectionWriter>,
     /// What the host wrote beside the rows since its last barrier.
-    unpublished: std::cell::RefCell<UnpublishedInputs>,
+    pub(in crate::css::style) unpublished: std::cell::RefCell<UnpublishedInputs>,
     /// What `LIBWEB_STYLE_SELFCHECK` asked for as the host started.
     pub(super) style_self_check: super::pipeline::SelfCheckSettings,
     /// Whether the self-check of a style update that flew is yet to run: it is the next update's to run.
@@ -811,7 +812,8 @@ impl EngineMemo {
             + self.baselines.borrow().heap_size()
             + self.atoms.borrow().heap_size()
             + vec_bytes(&unpublished.backing_elements)
-            + vec_bytes(&unpublished.declarations);
+            + vec_bytes(&unpublished.declarations)
+            + vec_bytes(&unpublished.inline_declarations);
         report.add(super::memory_report::MemoryOwner::HostMemo, bytes);
     }
 
@@ -827,6 +829,7 @@ impl EngineMemo {
         self.projection.borrow().has_unpublished_writes()
             || !unpublished.backing_elements.is_empty()
             || !unpublished.declarations.is_empty()
+            || !unpublished.inline_declarations.is_empty()
     }
 
     /// Takes what the host wrote of its elements since its last barrier, where it wrote anything, as published at
@@ -836,8 +839,13 @@ impl EngineMemo {
             return None;
         }
         let unpublished = std::mem::take(&mut *self.unpublished.borrow_mut());
+        let mut projection = self.projection.borrow_mut();
+        for (node, block) in unpublished.inline_declarations {
+            let data = block.map(|block| block.data()).filter(|data| !data.is_empty());
+            projection.write_inline_declarations(node, data);
+        }
         Some(HostPublication {
-            projection: self.projection.borrow_mut().publish(),
+            projection: projection.publish(),
             backing_elements: unpublished.backing_elements.into(),
             declarations: unpublished.declarations.into(),
         })
@@ -1217,7 +1225,12 @@ pub unsafe extern "C" fn style_engine_unpublished_writes_may_affect_chain(
     }
     // SAFETY: Guaranteed by the caller.
     let chain = unsafe { borrow(chain, chain_len) };
-    if unpublished.declarations.iter().any(|delta| chain.contains(&delta.node)) {
+    if unpublished.declarations.iter().any(|delta| chain.contains(&delta.node))
+        || unpublished
+            .inline_declarations
+            .iter()
+            .any(|(node, _)| chain.contains(&(node.element_slot() as u32)))
+    {
         return true;
     }
     memo.projection.borrow().unpublished_writes_may_affect_chain(chain)
