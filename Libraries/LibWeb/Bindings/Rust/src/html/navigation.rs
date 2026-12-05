@@ -20,9 +20,11 @@ use libjs_rust::api::{
 };
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{RustUrl, Url};
+use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::dom_node::hook_exception_in_realm;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::global_object::CppWindow;
@@ -61,13 +63,13 @@ unsafe extern "C" {
     fn web_html_navigation_must_be_a_replace(document: *mut c_void, url: *const RustUrl) -> bool;
     fn web_html_navigation_can_have_its_url_rewritten(document: *mut c_void, url: *const RustUrl) -> bool;
     fn web_html_navigation_navigate(
-        realm: *mut c_void,
+        exception: *mut HookException,
         document: *mut c_void,
         url: *const RustUrl,
         history_handling: u8,
         navigation_api_state: ak::Span<'_, u8>,
         api_method_tracker: *mut c_void,
-    ) -> libjs_rust::api::RawNativeFunctionResult;
+    ) -> bool;
     fn web_html_navigation_reload(
         document: *mut c_void,
         navigation_api_state: ak::Span<'_, u8>,
@@ -682,19 +684,22 @@ impl Navigation {
             NavigationHistoryBehavior::Push => 1,
             NavigationHistoryBehavior::Replace => 2,
         };
-        // SAFETY: The realm, the Document and the tracker are live, and the URL and the state are lent for the call.
-        unsafe {
+        let mut exception = HookException::new();
+        // SAFETY: The slot holds no exception, the Document and the tracker are live, and the URL and the state are
+        //         lent for the call.
+        let completed = unsafe {
             web_html_navigation_navigate(
-                cx.realm().as_ptr().cast(),
+                &raw mut exception,
                 document.as_ptr(),
                 &raw const rust_url,
                 history_handling,
                 ak::Span::new(&serialized_state),
                 tracker_into_abi(Some(api_method_tracker)),
             )
+        };
+        if !completed {
+            return Err(hook_exception_in_realm(cx.realm(), &mut exception));
         }
-        .into_completion()
-        .map_err(Exception::Thrown)?;
 
         // 13. Return a navigation API method tracker-derived result for apiMethodTracker.
         Ok(self.navigation_api_method_tracker_derived_result(vm, api_method_tracker))

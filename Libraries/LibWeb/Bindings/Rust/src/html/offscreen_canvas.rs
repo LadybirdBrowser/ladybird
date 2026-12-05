@@ -9,24 +9,24 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::{Gc, Object, RawNativeFunctionResult, Value};
+use libjs_rust::api::{Gc, Object, Value};
+use libweb_rust::dom::bindings::HookException;
 
-use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::implements_cpp_interface;
+use crate::bindings::cpp_cell::vm_of_cell;
+use crate::bindings::dom_node::{hook_exception_in_realm, wrapped_cpp_object};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter};
+use crate::bindings::{CallContext, WebIdlResult};
 
 unsafe extern "C" {
     fn web_offscreen_canvas_interface_name() -> u16;
     fn web_offscreen_canvas_is_detached(object: *mut c_void) -> bool;
     fn web_offscreen_canvas_transfer_steps(
-        realm: *mut c_void,
+        exception: *mut HookException,
         object: *mut c_void,
         fields: &mut TransferredFields,
-    ) -> RawNativeFunctionResult;
-    fn web_offscreen_canvas_create_from_transfer(
-        realm: *mut c_void,
-        fields: &TransferredFields,
-    ) -> RawNativeFunctionResult;
+    ) -> bool;
+    fn web_offscreen_canvas_create_from_transfer(realm: *mut c_void, fields: &TransferredFields) -> *mut c_void;
 }
 
 /// What the transfer steps of Libraries/LibWeb/HTML/OffscreenCanvas.cpp set the fields of the data holder to.
@@ -59,11 +59,11 @@ pub(crate) fn is_detached(object: Gc<Object>) -> bool {
 /// https://html.spec.whatwg.org/multipage/canvas.html#the-offscreencanvas-interface:transfer-steps
 pub(crate) fn transfer_steps(object: Gc<Object>, data_holder: &mut TransferDataWriter) -> WebIdlResult<()> {
     let mut fields = TransferredFields::default();
-    // SAFETY: The realm and the object are live, and the call writes to the fields.
-    unsafe {
-        web_offscreen_canvas_transfer_steps(data_holder.realm().as_ptr().cast(), object.as_ptr().cast(), &mut fields)
+    let mut exception = HookException::new();
+    // SAFETY: The slot holds no exception, the object is live, and the call writes to the fields.
+    if !unsafe { web_offscreen_canvas_transfer_steps(&raw mut exception, object.as_ptr().cast(), &mut fields) } {
+        return Err(hook_exception_in_realm(data_holder.realm(), &mut exception));
     }
-    .into_completion()?;
 
     // 6. Set dataHolder.[[Width]] to width and dataHolder.[[Height]] to height.
     data_holder.write(&fields.width);
@@ -93,9 +93,12 @@ pub(crate) fn create_from_transfer(data_holder: &mut TransferDataReader) -> WebI
         fields.placeholder_canvas_id = data_holder.read()?;
         fields.placeholder_secret = data_holder.read()?;
     }
+    let realm = data_holder.realm();
     // SAFETY: The realm is live, and the call borrows the fields.
-    Ok(
-        unsafe { web_offscreen_canvas_create_from_transfer(data_holder.realm().as_ptr().cast(), &fields) }
-            .into_completion()?,
-    )
+    let offscreen_canvas = unsafe { web_offscreen_canvas_create_from_transfer(realm.as_ptr().cast(), &fields) };
+    // SAFETY: The realm is a live cell.
+    let cx = CallContext::new(unsafe { vm_of_cell(realm.as_ptr().cast()) }, realm);
+    // SAFETY: LibWeb returns a live OffscreenCanvas.
+    let wrapper = unsafe { wrapped_cpp_object(&cx, offscreen_canvas) }.expect("LibWeb creates an OffscreenCanvas");
+    Ok(Value::from_object(wrapper.wrapper()))
 }

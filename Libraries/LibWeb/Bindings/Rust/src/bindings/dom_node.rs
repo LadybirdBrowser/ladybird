@@ -376,8 +376,16 @@ pub(crate) fn dom_exception(name: &'static str, message: &str) -> Exception {
 #[cold]
 #[inline(never)]
 pub(crate) fn hook_exception(vm: &Vm, exception: &mut HookException) -> Exception {
-    debug_assert!(exception.holds_exception());
     let realm = vm.current_realm().expect("a native function runs in a realm");
+    hook_exception_in_realm(realm, exception)
+}
+
+/// The exception that the slot holds, which LibWeb gives up, thrown in the realm, as the C++ bindings throw a
+/// WebIDL::Exception.
+#[cold]
+#[inline(never)]
+pub(crate) fn hook_exception_in_realm(realm: Gc<Realm>, exception: &mut HookException) -> Exception {
+    debug_assert!(exception.holds_exception());
     // SAFETY: The realm is live, and the slot holds an exception, which LibWeb takes.
     let completion =
         unsafe { web_bindings_throw_hook_exception(realm.as_ptr().cast(), core::ptr::from_mut(exception)) };
