@@ -88,7 +88,7 @@ static RequestServerBytes guess_mime_type(RequestServerBytes path)
     return to_ffi(Core::guess_mime_type_based_on_filename({ path.data, path.length }));
 }
 
-static void sample_allocators(RequestServerAllocatorStats* stats)
+static void sample_allocators([[maybe_unused]] RequestServerAllocatorStats* stats)
 {
 #if !__has_feature(address_sanitizer) && !defined(__SANITIZE_ADDRESS__) && !defined(HAS_THREAD_SANITIZER)
     stats->has_mimalloc_stats = true;
