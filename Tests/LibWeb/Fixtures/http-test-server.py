@@ -50,6 +50,8 @@ Endpoints:
       responding to the handshake.
     - GET /recorded-request-count/<echo path>: Responds with the number of requests the server has seen at <echo path>,
       with any query ignored.
+    - GET /recorded-request-body/<echo path>: Responds with the body of the most recent request at <echo path>, or
+      404 until the server has read one. Bodies over 64 KiB are not recorded.
     - GET /downloads/<name>: Reports the browser's download of <name> into the --downloads-directory: 404 while
       there is none, 202 while it is in progress, and the downloaded file once it has finished. A <name> longer
       than 188 bytes in UTF-8 gets a 400.
@@ -95,6 +97,11 @@ echo_store: Dict[str, Echo] = {}
 
 # Headers from the most recent request at each echo path, queryable via GET /recorded-request-headers<echo-path>.
 recorded_request_headers: Dict[str, Dict[str, list]] = {}
+
+# Body of the most recent request at each echo path, queryable via GET /recorded-request-body<echo-path>.
+# Larger bodies are not recorded, as the server would hold on to them for as long as it runs.
+recorded_request_bodies: Dict[str, bytes] = {}
+MAX_RECORDED_REQUEST_BODY_SIZE = 64 * 1024
 
 # Number of requests seen at each echo path, query excluded, queryable via GET /recorded-request-count<echo-path>.
 recorded_request_counts: Dict[str, int] = {}
@@ -445,6 +452,8 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             self._serve_recorded_request_headers()
         elif request_path.startswith("/recorded-request-count/"):
             self._serve_recorded_request_count()
+        elif request_path.startswith("/recorded-request-body/"):
+            self._serve_recorded_request_body()
         elif request_path.startswith("/downloads/"):
             self._serve_download()
         elif request_path.endswith(".py"):
@@ -600,6 +609,18 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps(headers).encode("utf-8"))
 
+    def _serve_recorded_request_body(self):
+        echo_path = self.path[len("/recorded-request-body") :]
+        body = recorded_request_bodies.get(echo_path)
+        if body is None:
+            self.send_error(404, f"No recorded request at {echo_path}")
+            return
+        self.send_response(200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Type", "application/octet-stream")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _serve_recorded_request_count(self):
         echo_path = self.path.partition("?")[0][len("/recorded-request-count") :]
         self.send_response(200)
@@ -665,6 +686,13 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                     break
                 request_body += data
                 remaining -= len(data)
+        if len(request_body) <= MAX_RECORDED_REQUEST_BODY_SIZE:
+            recorded_request_body = bytes(request_body)
+            recorded_request_bodies[self.path] = recorded_request_body
+            recorded_request_bodies[parsed_url.path] = recorded_request_body
+        else:
+            recorded_request_bodies.pop(self.path, None)
+            recorded_request_bodies.pop(parsed_url.path, None)
 
         is_revalidation_request = "If-Modified-Since" in self.headers
         send_not_modified = is_revalidation_request and "X-Ladybird-Respond-With-Not-Modified" in self.headers
