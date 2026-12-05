@@ -90,11 +90,6 @@ Optional<u64> JsonObject::get_u64(StringView key) const
     return get_integer<u64>(key);
 }
 
-Optional<FlatPtr> JsonObject::get_addr(StringView key) const
-{
-    return get_integer<FlatPtr>(key);
-}
-
 Optional<bool> JsonObject::get_bool(StringView key) const
 {
     auto maybe_value = get(key);

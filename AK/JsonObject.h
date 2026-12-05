@@ -61,7 +61,6 @@ public:
     Optional<u32> get_u32(StringView key) const;
     Optional<i64> get_i64(StringView key) const;
     Optional<u64> get_u64(StringView key) const;
-    Optional<FlatPtr> get_addr(StringView key) const;
     Optional<bool> get_bool(StringView key) const;
 
     Optional<String const&> get_string(StringView key) const;

@@ -55,12 +55,6 @@ ALWAYS_INLINE constexpr T convert_between_host_and_big_endian(T value)
 }
 
 template<typename T>
-ALWAYS_INLINE T convert_between_host_and_network_endian(T value)
-{
-    return convert_between_host_and_big_endian(value);
-}
-
-template<typename T>
 class [[gnu::packed]] LittleEndian {
 public:
     constexpr LittleEndian() = default;

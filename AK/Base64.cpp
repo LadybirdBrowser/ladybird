@@ -180,19 +180,9 @@ ErrorOr<size_t, InvalidBase64> decode_base64_into(StringView input, ByteBuffer& 
     return decode_base64_into_buffer(input, output, last_chunk_handling, simdutf::base64_default);
 }
 
-ErrorOr<size_t, InvalidBase64> decode_base64url_into(StringView input, ByteBuffer& output, LastChunkHandling last_chunk_handling)
-{
-    return decode_base64_into_buffer(input, output, last_chunk_handling, simdutf::base64_url);
-}
-
 ErrorOr<size_t, InvalidBase64> decode_base64_into(Utf16View input, ByteBuffer& output, LastChunkHandling last_chunk_handling)
 {
     return decode_base64_into_buffer(input, output, last_chunk_handling, simdutf::base64_default);
-}
-
-ErrorOr<size_t, InvalidBase64> decode_base64url_into(Utf16View input, ByteBuffer& output, LastChunkHandling last_chunk_handling)
-{
-    return decode_base64_into_buffer(input, output, last_chunk_handling, simdutf::base64_url);
 }
 
 ErrorOr<size_t, InvalidBase64> decode_base64_into(StringView input, Bytes& output, LastChunkHandling last_chunk_handling)

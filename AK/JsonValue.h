@@ -86,26 +86,10 @@ public:
     Optional<i32> get_i32() const { return get_integer<i32>(); }
     Optional<i64> get_i64() const { return get_integer<i64>(); }
 
-    Optional<unsigned> get_uint() const { return get_integer<unsigned>(); }
     Optional<u32> get_u32() const { return get_integer<u32>(); }
     Optional<u64> get_u64() const { return get_integer<u64>(); }
     Optional<float> get_float_with_precision_loss() const { return get_number_with_precision_loss<float>(); }
     Optional<double> get_double_with_precision_loss() const { return get_number_with_precision_loss<double>(); }
-
-    Optional<FlatPtr> get_addr() const
-    {
-        // Note: This makes the lambda dependent on the template parameter, which is necessary
-        //       for the `if constexpr` to not evaluate both branches.
-        auto fn = [&]<typename T>() -> Optional<T> {
-            if constexpr (IsSame<T, u64>) {
-                return get_u64();
-            } else {
-                return get_u32();
-            }
-        };
-
-        return fn.operator()<FlatPtr>();
-    }
 
     Optional<bool> get_bool() const
     {
