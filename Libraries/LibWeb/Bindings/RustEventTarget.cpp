@@ -188,10 +188,10 @@ void web_bindings_remove_event_listener_without_options(DOM::EventTarget*, Reado
 DOM::Event* web_bindings_create_event(void* realm, ReadonlyBytes type, bool bubbles, bool cancelable, bool composed);
 RustEvent* web_bindings_create_rust_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed);
 void web_bindings_set_event_owner(RustEvent*, u16 interface_name, RustInterfaceCell* owner);
-RustUIEvent* web_bindings_create_rust_ui_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, JSObject* view, i32 detail, RustUIEvent::Kind);
+RustUIEvent* web_bindings_create_rust_ui_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail, RustUIEvent::Kind);
 void web_bindings_set_ui_event_owner(RustUIEvent*, u16 interface_name, RustInterfaceCell* owner, RustUIEvent::Which);
-void web_bindings_ui_event_set_view(RustUIEvent*, JSObject* view);
-void web_bindings_ui_event_set_view_and_detail(RustUIEvent*, JSObject* view, i32 detail);
+void web_bindings_ui_event_set_view(RustUIEvent*, HTML::WindowProxy* view);
+void web_bindings_ui_event_set_view_and_detail(RustUIEvent*, HTML::WindowProxy* view, i32 detail);
 void web_bindings_event_set_target(DOM::Event*, DOM::EventTarget* target);
 DOM::EventTarget* web_bindings_event_related_target(DOM::Event*);
 void web_bindings_event_set_related_target(DOM::Event*, JSObject* related_target);
@@ -290,14 +290,14 @@ void web_bindings_set_event_owner(RustEvent* event, u16 interface_name, RustInte
     event->set_owner(static_cast<InterfaceName>(interface_name), *owner);
 }
 
-RustUIEvent* web_bindings_create_rust_ui_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, JSObject* view, i32 detail, RustUIEvent::Kind kind)
+RustUIEvent* web_bindings_create_rust_ui_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail, RustUIEvent::Kind kind)
 {
     auto& js_realm = *static_cast<JS::Realm*>(realm);
     UIEvents::UIEventInit event_init;
     event_init.bubbles = bubbles;
     event_init.cancelable = cancelable;
     event_init.composed = composed;
-    event_init.view = view ? HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(view)) : nullptr;
+    event_init.view = view;
     event_init.detail = detail;
     auto type_string = Utf16String::from_raw(type);
     return RustUIEvent::create(Utf16FlyString::from_utf16(type_string.utf16_view()), event_init, HighResolutionTime::current_high_resolution_time(js_realm.global_object()), kind).ptr();
@@ -308,12 +308,12 @@ void web_bindings_set_ui_event_owner(RustUIEvent* event, u16 interface_name, Rus
     event->set_owner(static_cast<InterfaceName>(interface_name), *owner, which);
 }
 
-void web_bindings_ui_event_set_view(RustUIEvent* event, JSObject* view)
+void web_bindings_ui_event_set_view(RustUIEvent* event, HTML::WindowProxy* view)
 {
-    event->set_view(view ? HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(view)) : nullptr);
+    event->set_view(view);
 }
 
-void web_bindings_ui_event_set_view_and_detail(RustUIEvent* event, JSObject* view, i32 detail)
+void web_bindings_ui_event_set_view_and_detail(RustUIEvent* event, HTML::WindowProxy* view, i32 detail)
 {
     web_bindings_ui_event_set_view(event, view);
     event->set_detail(detail);
@@ -400,30 +400,24 @@ DOM::EventTarget* web_bindings_event_retarget_against_current_target(DOM::Event*
 // Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/dom_event_target.rs.
 extern "C" {
 
-DOM::EventTarget* web_bindings_window_of_window_proxy(JSObject* object);
-DOM::EventTarget* web_bindings_window_or_remote_window_of_window_proxy(JSObject* object, HTML::RemoteWindow** remote_window);
+DOM::EventTarget* web_bindings_window_of_window_proxy(HTML::WindowProxy&);
+DOM::EventTarget* web_bindings_window_or_remote_window_of_window_proxy(HTML::WindowProxy&, HTML::RemoteWindow** remote_window);
 void web_bindings_append_event_listener(DOM::EventTarget*, size_t type, JSObject* callback, bool capture, bool passive, bool once, DOM::AbortSignal* signal);
 }
 
-DOM::EventTarget* web_bindings_window_of_window_proxy(JSObject* object)
+DOM::EventTarget* web_bindings_window_of_window_proxy(HTML::WindowProxy& window_proxy)
 {
-    auto* window_proxy = HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(object));
-    if (!window_proxy)
-        return nullptr;
-    return window_proxy->window().ptr();
+    return window_proxy.window().ptr();
 }
 
-DOM::EventTarget* web_bindings_window_or_remote_window_of_window_proxy(JSObject* object, HTML::RemoteWindow** remote_window)
+DOM::EventTarget* web_bindings_window_or_remote_window_of_window_proxy(HTML::WindowProxy& window_proxy, HTML::RemoteWindow** remote_window)
 {
     *remote_window = nullptr;
-    auto* window_proxy = HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(object));
-    if (!window_proxy)
-        return nullptr;
-    if (auto remote = window_proxy->remote_window()) {
+    if (auto remote = window_proxy.remote_window()) {
         *remote_window = remote.ptr();
         return nullptr;
     }
-    return window_proxy->window().ptr();
+    return window_proxy.window().ptr();
 }
 
 void web_bindings_append_event_listener(DOM::EventTarget* target, size_t type, JSObject* callback, bool capture, bool passive, bool once, DOM::AbortSignal* signal)

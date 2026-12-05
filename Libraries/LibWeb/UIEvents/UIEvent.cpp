@@ -55,7 +55,7 @@ extern "C" {
 // Called by Bindings/Rust/src/ui_events/ui_event.rs.
 WEB_API JSObject* web_ui_events_ui_event_view(UIEvent*);
 WEB_API u32 web_ui_events_ui_event_which(UIEvent*);
-WEB_API void web_ui_events_ui_event_init(UIEvent*, FlatPtr type, bool bubbles, bool cancelable, JSObject* view, i32 detail);
+WEB_API void web_ui_events_ui_event_init(UIEvent*, FlatPtr type, bool bubbles, bool cancelable, HTML::WindowProxy* view, i32 detail);
 
 JSObject* web_ui_events_ui_event_view(UIEvent* event)
 {
@@ -68,9 +68,9 @@ u32 web_ui_events_ui_event_which(UIEvent* event)
     return event->which();
 }
 
-void web_ui_events_ui_event_init(UIEvent* event, FlatPtr type, bool bubbles, bool cancelable, JSObject* view, i32 detail)
+void web_ui_events_ui_event_init(UIEvent* event, FlatPtr type, bool bubbles, bool cancelable, HTML::WindowProxy* view, i32 detail)
 {
-    event->initialize_ui_event(Utf16FlyString { Utf16String::from_raw(type) }, bubbles, cancelable, view ? HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(view)) : nullptr, detail);
+    event->initialize_ui_event(Utf16FlyString { Utf16String::from_raw(type) }, bubbles, cancelable, view, detail);
 }
 }
 
@@ -81,9 +81,9 @@ namespace Web::UIEvents {
 extern "C" {
 
 // Called by the Rust bindings of UIEvent, see Bindings/Rust/src/ui_events/ui_event.rs, which lend the type.
-WEB_API UIEvent* web_ui_events_ui_event_create_for_constructor(JS::Realm*, FlatPtr type, bool bubbles, bool cancelable, bool composed, JSObject* view, i32 detail);
+WEB_API UIEvent* web_ui_events_ui_event_create_for_constructor(JS::Realm*, FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail);
 
-UIEvent* web_ui_events_ui_event_create_for_constructor(JS::Realm* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, JSObject* view, i32 detail)
+UIEvent* web_ui_events_ui_event_create_for_constructor(JS::Realm* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail)
 {
     auto type_string = Utf16String::from_raw(type);
     auto time_stamp = HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(realm->global_object()));
@@ -92,7 +92,7 @@ UIEvent* web_ui_events_ui_event_create_for_constructor(JS::Realm* realm, FlatPtr
     event_init.cancelable = cancelable;
     event_init.composed = composed;
     event_init.detail = detail;
-    event_init.view = view ? HTML::WindowProxy::from_object(*JS::HostABI::object_from_abi(view)) : nullptr;
+    event_init.view = view;
     auto event = UIEvent::create(Utf16FlyString::from_utf16(type_string.utf16_view()), event_init, time_stamp);
     // https://dom.spec.whatwg.org/#dom-event-istrusted
     // When an event is created the attribute must be initialized to false.

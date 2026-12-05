@@ -17,7 +17,7 @@ use libjs_rust::api::{FunctionObject, Gc, Realm, Trace, Value, Vm};
 
 use crate::bindings::CallContext;
 use crate::bindings::callback::CallbackInterface;
-use crate::bindings::conversions::CppInterface;
+use crate::bindings::conversions::{CppInterface, window_proxy_cell};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, cell_from_abi, cell_into_abi};
 use crate::dom::event_handlers::{UncompiledEventHandler, event_handler_idl_attribute_value};
@@ -355,7 +355,7 @@ impl CppEvent {
                 bubbles,
                 cancelable,
                 composed,
-                view.map_or(core::ptr::null_mut(), |view| view.wrapper().as_ptr().cast()),
+                view.map_or(core::ptr::null_mut(), window_proxy_cell),
                 detail,
                 kind,
             ))
@@ -383,10 +383,7 @@ impl CppEvent {
     pub(crate) unsafe fn set_ui_event_view(&self, view: Option<CppInterface>) {
         // SAFETY: The RustUIEvent and the view are live.
         unsafe {
-            web_bindings_ui_event_set_view(
-                self.as_ptr(),
-                view.map_or(core::ptr::null_mut(), |view| view.wrapper().as_ptr().cast()),
-            );
+            web_bindings_ui_event_set_view(self.as_ptr(), view.map_or(core::ptr::null_mut(), window_proxy_cell));
         }
     }
 
@@ -400,7 +397,7 @@ impl CppEvent {
         unsafe {
             web_bindings_ui_event_set_view_and_detail(
                 self.as_ptr(),
-                view.map_or(core::ptr::null_mut(), |view| view.wrapper().as_ptr().cast()),
+                view.map_or(core::ptr::null_mut(), window_proxy_cell),
                 detail,
             );
         }
