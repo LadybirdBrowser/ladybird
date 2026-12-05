@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<script>
+    test(() => {
+        const frame = document.getElementById("frame");
+        const frameWindow = frame.contentWindow;
+
+        println(`window: ${window.window === window}, self: ${window.self === window}, frames: ${window.frames === window}`);
+        println(`top: ${window.top === window}, parent: ${window.parent === window}, opener: ${window.opener}`);
+        println(`closed: ${window.closed}, length: ${window.length}, typeof length: ${typeof window.length}`);
+        println(`location is this document's: ${window.location === document.location}, href ends with the test: ${window.location.href.endsWith("window-cross-origin-member-values.html")}`);
+
+        println(`frame window: ${frameWindow.window === frameWindow}, self: ${frameWindow.self === frameWindow}, frames: ${frameWindow.frames === frameWindow}`);
+        println(`frame top is this window: ${frameWindow.top === window}, parent is this window: ${frameWindow.parent === window}, opener: ${frameWindow.opener}`);
+        println(`frame closed: ${frameWindow.closed}, length: ${frameWindow.length}`);
+        println(`frame location is of the frame's realm: ${frameWindow.location instanceof frameWindow.Location}, same again: ${frameWindow.location === frameWindow.location}`);
+
+        const windowGetter = Object.getOwnPropertyDescriptor(window, "window").get;
+        println(`window getter of this realm on the frame's window: ${windowGetter.call(frameWindow) === frameWindow}`);
+        const locationGetter = Object.getOwnPropertyDescriptor(window, "location").get;
+        println(`location getter of this realm on the frame's window: ${locationGetter.call(frameWindow) === frameWindow.location}`);
+
+        frameWindow.opener = "set by script";
+        println(`opener after setting it: ${frameWindow.opener}`);
+
+        frame.remove();
+        println(`removed frame: closed ${frameWindow.closed}, top ${frameWindow.top}, parent ${frameWindow.parent}, length ${frameWindow.length}`);
+    });
+</script>
