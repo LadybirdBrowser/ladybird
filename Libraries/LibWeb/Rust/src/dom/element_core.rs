@@ -209,9 +209,12 @@ impl Drop for TakenClassNames {
     }
 }
 
+/// The empty string, a short string kept in place, which holds no reference to anything.
 #[inline(always)]
 fn empty_fly_string() -> ak::Utf16FlyString {
-    ak::Utf16FlyString::from_utf8("")
+    // OPTIMIZATION: The default string is the empty one, which is made in place, without the call into AK's crate that
+    //               interning it from UTF-8 makes.
+    ak::Utf16FlyString::default()
 }
 
 /// Appends the class `class`, whose reference passes to the call, to the classes `classes`.
