@@ -277,7 +277,7 @@ fn cancel_when_aborted(
 ///
 /// # Safety
 ///
-/// The pointers are the VM and the cell that the ceremony gave to LibWeb, which kept the cell alive.
+/// The pointer is the cell that the ceremony gave to LibWeb, which kept it alive.
 unsafe fn pending_ceremony<'a>(cell: *mut c_void) -> (&'a Vm, WebIdlPromise, bool) {
     // SAFETY: The caller passes a live PendingCeremony.
     let (vm, ceremony) = unsafe {

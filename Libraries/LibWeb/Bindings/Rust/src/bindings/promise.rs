@@ -41,7 +41,7 @@ unsafe extern "C" {
     fn web_bindings_queue_a_task(task_source: u8, cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
 
     /// Queues a global task on the task source, an HTML::Task::Source, with the global object, that calls the steps with
-    /// the VM and the cell, as HTML::queue_global_task() queues one. The cell lives until then. Returns the task's
+    /// the cell, as HTML::queue_global_task() queues one. The cell lives until then. Returns the task's
     /// HTML::TaskID.
     fn web_bindings_queue_a_global_task(
         global_object: *mut c_void,

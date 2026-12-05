@@ -48,7 +48,7 @@ unsafe extern "C" {
         on_representation: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, u8>),
     ) -> bool;
 
-    /// Calls the steps with the VM, the request and the system clipboard data, a Vector<SystemClipboardItem>, once the UI
+    /// Calls the steps with the request and the system clipboard data, a Vector<SystemClipboardItem>, once the UI
     /// process hands it over.
     fn web_clipboard_request_system_clipboard_data(
         window: *mut c_void,
@@ -667,7 +667,7 @@ fn request_system_clipboard_data<T: EmbedderValue>(
 
 /// # Safety
 ///
-/// The pointers must be the live VM, a live request of the type and a live Vector<SystemClipboardItem>.
+/// The pointers must be a live request of the type and a live Vector<SystemClipboardItem>.
 unsafe fn requested_data_arguments<'a, T: EmbedderValue>(
     request: *mut c_void,
     system_clipboard_data: *const c_void,
