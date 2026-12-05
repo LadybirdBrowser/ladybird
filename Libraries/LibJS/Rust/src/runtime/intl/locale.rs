@@ -89,6 +89,7 @@ impl Locale {
         locale.calendar.replace(source_locale.calendar());
         locale.case_first.replace(source_locale.case_first());
         locale.collation.replace(source_locale.collation());
+        locale.first_day_of_week.replace(source_locale.first_day_of_week());
         locale.hour_cycle.replace(source_locale.hour_cycle());
         locale.numbering_system.replace(source_locale.numbering_system());
         locale.numeric.set(source_locale.numeric());
