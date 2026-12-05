@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    .horizontal {
+        display: flex;
+        overflow-x: scroll;
+        width: 200px;
+        height: 50px;
+    }
+
+    .horizontal > div {
+        flex: none;
+        width: 200px;
+    }
+
+    .vertical {
+        overflow-y: scroll;
+        width: 50px;
+        height: 100px;
+    }
+
+    .vertical > div {
+        height: 100px;
+    }
+</style>
+<div class="horizontal" id="horizontal"><div></div><div></div><div></div><div></div></div>
+<div class="vertical" id="vertical"><div></div><div></div><div></div><div></div></div>
+<script>
+    test(() => {
+        for (const index of [2, 3, 1, 0]) {
+            horizontal.children[index].scrollIntoView({ block: "nearest" });
+            println(`horizontal, item ${index}: scrollLeft = ${horizontal.scrollLeft}`);
+        }
+        for (const index of [2, 3, 1, 0]) {
+            vertical.children[index].scrollIntoView({ block: "nearest" });
+            println(`vertical, item ${index}: scrollTop = ${vertical.scrollTop}`);
+        }
+    });
+</script>

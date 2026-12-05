@@ -1,0 +1,8 @@
+horizontal, item 2: scrollLeft = 400
+horizontal, item 3: scrollLeft = 600
+horizontal, item 1: scrollLeft = 200
+horizontal, item 0: scrollLeft = 0
+vertical, item 2: scrollTop = 200
+vertical, item 3: scrollTop = 300
+vertical, item 1: scrollTop = 100
+vertical, item 0: scrollTop = 0
