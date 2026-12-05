@@ -46,6 +46,7 @@ ErrorOr<void> apply_sandbox(StringView)
     // The driver opens its device files for writing once decoding starts. Landlock limits writes to those.
     policy.allow_filesystem_writes();
     policy.allow_gpu_device_operations();
+    policy.allow_intel_media_driver_ipc();
     policy.allow_executable_memory_mappings();
     policy.allow_writable_executable_memory_mappings();
     TRY(policy.install());
