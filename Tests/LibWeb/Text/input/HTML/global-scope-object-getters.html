@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<script>
+    const names = [
+        ["history", "History"],
+        ["navigation", "Navigation"],
+        ["locationbar", "BarProp"],
+        ["menubar", "BarProp"],
+        ["personalbar", "BarProp"],
+        ["scrollbars", "BarProp"],
+        ["statusbar", "BarProp"],
+        ["toolbar", "BarProp"],
+        ["navigator", "Navigator"],
+        ["cookieStore", "CookieStore"],
+        ["screen", "Screen"],
+        ["visualViewport", "VisualViewport"],
+        ["external", "External"],
+        ["speechSynthesis", "SpeechSynthesis"],
+        ["localStorage", "Storage"],
+        ["sessionStorage", "Storage"],
+        ["crypto", "Crypto"],
+        ["performance", "Performance"],
+        ["indexedDB", "IDBFactory"],
+        ["caches", "CacheStorage"],
+        ["trustedTypes", "TrustedTypePolicyFactory"],
+        ["document", "Document"],
+    ];
+
+    function describe(value) {
+        if (value === null || value === undefined)
+            return String(value);
+        return `${Object.prototype.toString.call(value)}`;
+    }
+
+    test(() => {
+        const frameWindow = document.getElementById("frame").contentWindow;
+        for (const [name, interfaceName] of names) {
+            if (!(name in window)) {
+                println(`${name}: missing`);
+                continue;
+            }
+            const own = window[name];
+            const getter = Object.getOwnPropertyDescriptor(Window.prototype, name)?.get ?? Object.getOwnPropertyDescriptor(window, name)?.get;
+            const fromFrameRealm = getter ? getter.call(frameWindow) : frameWindow[name];
+            println(`${name}: ${describe(own)}, same object again ${own === window[name]}, `
+                + `is the frame's ${fromFrameRealm === frameWindow[name]}, `
+                + `of the frame's realm ${fromFrameRealm instanceof frameWindow[interfaceName]}, `
+                + `not this realm's ${!(fromFrameRealm instanceof window[interfaceName])}`);
+        }
+
+        println(`frameElement: ${describe(window.frameElement)}, frame's frameElement is the iframe ${frameWindow.frameElement === document.getElementById("frame")}`);
+        println(`event of a window that is not handling one: ${describe(frameWindow.event)}`);
+        let eventDuringDispatch;
+        document.body.addEventListener("test", () => { eventDuringDispatch = window.event; }, { once: true });
+        const dispatched = new Event("test");
+        document.body.dispatchEvent(dispatched);
+        println(`event during dispatch is the event: ${eventDuringDispatch === dispatched}`);
+    });
+</script>
