@@ -1,0 +1,35 @@
+Harness status: OK
+
+Found 30 tests
+
+30 Pass
+Pass	Parsed svg and math elements with an id are exposed
+Pass	An element in the null namespace with an id is exposed
+Pass	An element in the SVG namespace with an id is exposed
+Pass	An element in the MathML namespace with an id is exposed
+Pass	An element in a namespace other than HTML, SVG, and MathML with an id is exposed
+Pass	An element in the SVG namespace whose local name is img is exposed by its id
+Pass	Non-HTML elements are included in the HTMLCollection returned for multiple matches
+Pass	Named access for a non-HTML element is updated as it is inserted, changed, and removed
+Pass	An element in the null namespace whose local name is embed is not exposed by its name attribute
+Pass	An element in the null namespace whose local name is form is not exposed by its name attribute
+Pass	An element in the null namespace whose local name is img is not exposed by its name attribute
+Pass	An element in the null namespace whose local name is object is not exposed by its name attribute
+Pass	An element in the SVG namespace whose local name is embed is not exposed by its name attribute
+Pass	An element in the SVG namespace whose local name is form is not exposed by its name attribute
+Pass	An element in the SVG namespace whose local name is img is not exposed by its name attribute
+Pass	An element in the SVG namespace whose local name is object is not exposed by its name attribute
+Pass	An element in the MathML namespace whose local name is embed is not exposed by its name attribute
+Pass	An element in the MathML namespace whose local name is form is not exposed by its name attribute
+Pass	An element in the MathML namespace whose local name is img is not exposed by its name attribute
+Pass	An element in the MathML namespace whose local name is object is not exposed by its name attribute
+Pass	An element in a namespace other than HTML, SVG, and MathML whose local name is embed is not exposed by its name attribute
+Pass	An element in a namespace other than HTML, SVG, and MathML whose local name is form is not exposed by its name attribute
+Pass	An element in a namespace other than HTML, SVG, and MathML whose local name is img is not exposed by its name attribute
+Pass	An element in a namespace other than HTML, SVG, and MathML whose local name is object is not exposed by its name attribute
+Pass	An element in the SVG namespace whose local name is img is not kept exposed by its name attribute
+Pass	An id attribute in a namespace other than null is not exposed
+Pass	A prefixed id attribute is not exposed
+Pass	An xml:id attribute is not exposed
+Pass	A name attribute in a namespace other than null on an img element is not exposed
+Pass	A prefixed name attribute on an img element is not exposed
