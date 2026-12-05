@@ -405,7 +405,7 @@ pub struct Request {
     wire_url: URL_URL,
     method: Vec<u8>,
     request_headers: HeaderList,
-    request_body: Vec<u8>,
+    request_body: Rc<Vec<u8>>,
     reported_request_body_bytes: u64,
     last_request_body_report_time: Option<Instant>,
 
@@ -832,7 +832,7 @@ impl Request {
                 wire_url: parameters.wire_url,
                 method: parameters.method,
                 request_headers: parameters.request_headers,
-                request_body: parameters.request_body,
+                request_body: Rc::new(parameters.request_body),
                 reported_request_body_bytes: 0,
                 last_request_body_report_time: None,
                 include_credentials: parameters.include_credentials,
@@ -2074,7 +2074,7 @@ impl Request {
                 method: self.method.clone(),
                 // Revalidation headers must not leak into the initiating request.
                 request_headers: self.request_headers.clone(),
-                request_body: self.request_body.clone(),
+                request_body: self.request_body.as_ref().clone(),
                 cache_mode: CacheMode::Default,
                 network_isolation_key: Some(network_isolation_key),
                 include_credentials: self.include_credentials,
@@ -2707,8 +2707,7 @@ impl Request {
         let has_body_method = [b"POST".as_slice(), b"PUT", b"PATCH", b"DELETE"].contains(&self.method.as_slice());
         if has_body_method || (!self.request_body.is_empty() && self.method != b"HEAD") {
             if let Some(easy) = &self.easy {
-                // SAFETY: The request keeps its body as it is for as long as it has the handle.
-                unsafe { easy.set_request_body(&self.request_body) };
+                easy.set_request_body(self.request_body.clone());
             }
 
             // CURLOPT_POSTFIELDS automatically sets the Content-Type header. Tell curl to remove it by setting a blank

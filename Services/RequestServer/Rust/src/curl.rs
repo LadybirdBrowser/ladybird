@@ -125,6 +125,9 @@ pub struct Easy {
     lists: RefCell<Vec<StringList>>,
     /// What libcurl hands the handle's SSL context callback, see `set_ssl_context_callback`.
     ssl_context_data: RefCell<Option<Rc<dyn Any>>>,
+    /// The request bodies that the handle was given to send, which libcurl reads where they are. A transfer that has
+    /// started keeps reading the body that it started with, so none is let go of before the handle.
+    request_bodies: RefCell<Vec<Rc<Vec<u8>>>>,
 }
 
 impl Easy {
@@ -136,6 +139,7 @@ impl Easy {
             handle,
             lists: RefCell::default(),
             ssl_context_data: RefCell::default(),
+            request_bodies: RefCell::default(),
         })
     }
 
@@ -236,20 +240,15 @@ impl Easy {
         result
     }
 
-    /// Has the handle send a request body, which libcurl does not copy.
-    ///
-    /// # Safety
-    /// The bytes must stay where they are for as long as the handle lives.
-    pub unsafe fn set_request_body(&self, body: &[u8]) {
-        // SAFETY: The handle is alive. The options take a curl_off_t and a pointer to that many bytes.
+    /// Has the handle send a request body, which the handle keeps, as libcurl does not copy it.
+    pub fn set_request_body(&self, body: Rc<Vec<u8>>) {
+        // SAFETY: The handle is alive. The options take a curl_off_t and a pointer to that many bytes, which are kept
+        //         until the handle is cleaned up.
         unsafe {
-            curl_easy_setopt(
-                self.as_ptr(),
-                CURLOPT_POSTFIELDSIZE_LARGE.number(),
-                body.len() as curl_off_t,
-            );
+            curl_easy_setopt(self.as_ptr(), CURLOPT_POSTFIELDSIZE_LARGE, body.len() as curl_off_t);
             curl_easy_setopt(self.as_ptr(), CURLOPT_POSTFIELDS, body.as_ptr());
         }
+        self.request_bodies.borrow_mut().push(body);
     }
 
     pub fn long_info(&self, info: LongInfo) -> Option<c_long> {
@@ -311,8 +310,8 @@ impl Easy {
 
 impl Drop for Easy {
     fn drop(&mut self) {
-        // NB: libcurl takes the handle out of its multi handle if it is still in one. The lists and the data for the
-        //     SSL context callback go away after the handle, which is the only user of them.
+        // NB: libcurl takes the handle out of its multi handle if it is still in one. The lists, the request bodies and
+        //     the data for the SSL context callback go away after the handle, which is the only user of them.
         // SAFETY: The handle is alive, and nothing uses it after this.
         unsafe { curl_easy_cleanup(self.as_ptr()) };
     }

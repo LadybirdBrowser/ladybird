@@ -157,7 +157,8 @@ pub const CURLOPT_WRITEFUNCTION: c_int = 20011;
 pub const CURLOPT_HEADERFUNCTION: c_int = 20079;
 pub const CURLOPT_SSL_CTX_FUNCTION: c_int = 20108;
 pub const CURLOPT_XFERINFOFUNCTION: c_int = 20219;
-pub const CURLOPT_POSTFIELDSIZE_LARGE: OffsetOption = OffsetOption(30120);
+// NB: This is no `OffsetOption`, as it says how many bytes libcurl reads through the pointer of `CURLOPT_POSTFIELDS`.
+pub const CURLOPT_POSTFIELDSIZE_LARGE: c_int = 30120;
 
 pub const CURLOPT_SSL_OPTIONS: LongOption = LongOption(216);
 pub const CURLOPT_SSL_ENABLE_ALPN: LongOption = LongOption(226);
