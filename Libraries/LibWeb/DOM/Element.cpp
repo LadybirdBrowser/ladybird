@@ -5295,7 +5295,10 @@ Element::TranslationMode Element::translation_mode() const
 
 bool Element::has_auto_directionality() const
 {
-    return dir() == Dir::Auto || (!dir().has_value() && local_name() == HTML::TagNames::bdi);
+    // OPTIMIZATION: The dir attribute state is in the rare data, which is looked up once.
+    if (auto dir = this->dir(); dir.has_value())
+        return dir == Dir::Auto;
+    return local_name() == HTML::TagNames::bdi;
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
