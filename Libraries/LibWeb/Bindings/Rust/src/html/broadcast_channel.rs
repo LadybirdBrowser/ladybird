@@ -289,7 +289,7 @@ impl BroadcastChannel {
         //    * They are eligible for messaging.
         //    * The result of running obtain a storage key for non-storage purposes with their relevant settings object equals sourceStorageKey.
         //    * Their channel name is this's channel name.
-        // 7. Remove source from destinations.
+        // 7. Remove this from destinations.
         let destinations = MarkedVec::new(vm);
         BROADCAST_CHANNELS.with_borrow(|channels| {
             for channel in channels.channels.iter().filter_map(GcWeak::get) {
