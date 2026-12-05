@@ -21,7 +21,7 @@ use libjs_rust::api::{
 use libwasm_engine::runtime::heap::Visitor as StoreVisitor;
 use libwasm_engine::runtime::suspension::{Progress, SuspendedCallSlot};
 use libwasm_engine::runtime::{
-    FunctionAddress, FunctionInstance, HostFunction, HostOutcome, Store, Trap, Value as WasmValue,
+    FunctionAddress, FunctionInstance, HostFunction, HostOutcome, MarkedValues, Store, Trap, Value as WasmValue,
 };
 use libwasm_engine::types::FuncType;
 
@@ -32,7 +32,7 @@ use crate::web_assembly::exported_function::{
     trap_of_throw,
 };
 use crate::web_assembly::values::results_to_js_value;
-use crate::web_assembly::{Agent, EntityRef, WasmValues, throw_of_trap};
+use crate::web_assembly::{Agent, EntityRef, throw_of_trap};
 
 /// What a promising function captures.
 struct PromisingFunction {
@@ -154,15 +154,13 @@ fn evaluate_a_promising_function(
         ty: function.ty.clone(),
         suspended_call: SuspendedCallSlot::default(),
     });
-    // NB: The call's results may refer to new cells, which this cell keeps alive from when the call returns them.
-    let ret = WasmValues::allocate(vm);
 
     // 8. Let (store, result) be the result of func_invoke(store, funcaddr, args).
     let invoke = || {
         agent.run_promising_call(call, || {
             agent
                 .store()
-                .invoke_suspendable(function.function.0, &args.values(), &call.suspended_call)
+                .invoke_suspendable(function.function.0, &args, &call.suspended_call)
         })
     };
     let mut progress = invoke();
@@ -171,8 +169,6 @@ fn evaluate_a_promising_function(
         vm.heap().collect_garbage();
         progress = invoke();
     }
-    // NB: Using the Gc after the call keeps the arguments where the conservative scan finds them until it has returned.
-    core::hint::black_box(args);
 
     // AD-HOC: The store has no stack for another call, which no step allows for. This throws what running out of memory
     //         throws, https://webassembly.github.io/spec/js-api/#out-of-memory
@@ -180,17 +176,12 @@ fn evaluate_a_promising_function(
         return vm.throw_completion(ErrorKind::InternalError, ErrorType::OutOfMemory, &[]);
     };
 
-    carry_on_evaluating(vm, call, progress, ret)
+    carry_on_evaluating(vm, call, progress)
 }
 
 /// The steps of https://webassembly.github.io/js-promise-integration/js-api/#evaluate-a-promising-function that follow
 /// func_invoke.
-fn carry_on_evaluating(
-    vm: &Vm,
-    call: Gc<EmbedderCell<PromisingCall>>,
-    progress: Progress,
-    ret: Gc<EmbedderCell<WasmValues>>,
-) -> ThrowCompletionOr<()> {
+fn carry_on_evaluating(vm: &Vm, call: Gc<EmbedderCell<PromisingCall>>, progress: Progress) -> ThrowCompletionOr<()> {
     let results = &call.ty.results;
 
     // 9. Assert: If control reaches here, we have done waiting for suspended imports.
@@ -208,10 +199,7 @@ fn carry_on_evaluating(
     // 13. Otherwise, if result is of the form throw exnaddr,
     //     1. Reject promise with result.
     // NB: throw_of_trap() throws what an error or an exception throws, which rejects promise.
-    match result {
-        Ok(values) => ret.set(vm, values, results),
-        Err(trap) => return Err(throw_of_trap(vm, trap)),
-    }
+    let result = result.map_err(|trap| throw_of_trap(vm, trap))?;
 
     // 14. Otherwise,
     //     1. Assert: result is a list of WebAssembly values.
@@ -224,9 +212,7 @@ fn carry_on_evaluating(
     //         3. Append ToJSValue(r) to values.
     //         4. Let jsReturnValue be CreateArrayFromList(values).
     // NB: AsyncFunctionStart resolves promise with undefined where the steps return it.
-    let js_return_value = results_to_js_value(vm, &ret.values(), results)?;
-    // NB: Using the Gc after the conversion keeps the results where the conservative scan finds them until it is done.
-    core::hint::black_box(ret);
+    let js_return_value = results_to_js_value(vm, &result, results)?;
 
     //     6. Resolve promise with jsReturnValue.
     resolve_promise(vm, call.promise, js_return_value);
@@ -237,17 +223,12 @@ fn carry_on_evaluating(
 
 /// Resumes the call with what the Suspending function that suspended it returns or throws, and carries on with
 /// evaluating the promising function that started it.
-fn resume(
-    vm: &Vm,
-    call: Gc<EmbedderCell<PromisingCall>>,
-    ret: Gc<EmbedderCell<WasmValues>>,
-    with: Result<Vec<WasmValue>, Trap>,
-) {
+fn resume(vm: &Vm, call: Gc<EmbedderCell<PromisingCall>>, with: Result<MarkedValues, Trap>) {
     let agent = Agent::the(vm);
     let progress = agent.run_promising_call(call, || agent.store().resume(&call.suspended_call, with));
 
     // AsyncFunctionStart rejects the promise with what the runner throws after it has awaited, too.
-    if let Err(throw) = carry_on_evaluating(vm, call, progress, ret) {
+    if let Err(throw) = carry_on_evaluating(vm, call, progress) {
         reject_promise(vm, call.promise, throw.value());
     }
 }
@@ -394,8 +375,6 @@ unsafe impl Trace for AwaitingCall {
 /// Await, where the promise was fulfilled.
 fn carry_on_with_fulfillment(vm: &Vm, awaiting: &AwaitingCall) -> ThrowCompletionOr<Value> {
     let await_result = vm.argument(0);
-    // NB: The cell for the call's results comes first: nothing allocates a cell once awaitResult is converted.
-    let ret = WasmValues::allocate(vm);
 
     //         5. If the entry for async_context in map is not paused then:
     //             1. Perform throw a JavaScript exception with a SuspendError.
@@ -404,7 +383,7 @@ fn carry_on_with_fulfillment(vm: &Vm, awaiting: &AwaitingCall) -> ThrowCompletio
     //         8. Otherwise, return the result of performing coerce a JavaScript return on resultTypes and awaitResult.
     let with =
         coerce_a_javascript_return(vm, await_result, &awaiting.ty.results).map_err(|throw| trap_of_throw(vm, throw));
-    resume(vm, awaiting.call, ret, with);
+    resume(vm, awaiting.call, with);
 
     Ok(Value::UNDEFINED)
 }
@@ -413,7 +392,6 @@ fn carry_on_with_fulfillment(vm: &Vm, awaiting: &AwaitingCall) -> ThrowCompletio
 /// Await, where the promise was rejected.
 fn carry_on_with_rejection(vm: &Vm, awaiting: &AwaitingCall) -> ThrowCompletionOr<Value> {
     let await_result = Throw::new(vm.argument(0));
-    let ret = WasmValues::allocate(vm);
 
     //         5. If the entry for async_context in map is not paused then:
     //             1. Perform throw a JavaScript exception with a SuspendError.
@@ -425,7 +403,7 @@ fn carry_on_with_rejection(vm: &Vm, awaiting: &AwaitingCall) -> ThrowCompletionO
     //             2. Throw with type, payload and opaqueData.
     // AD-HOC: The exception is awaitResult.[[Value]]: ret is the normal completion of the call to func, whose value is
     //         what func returned.
-    resume(vm, awaiting.call, ret, Err(trap_of_throw(vm, await_result)));
+    resume(vm, awaiting.call, Err(trap_of_throw(vm, await_result)));
 
     Ok(Value::UNDEFINED)
 }

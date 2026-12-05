@@ -179,6 +179,7 @@ pub(crate) unsafe extern "C" fn store_root_visit_edges(cell: *mut c_void, visito
     if let Some(Trap::UncaughtException(exception)) = &roots.pending_trap {
         visitor.visit_cell(*exception as *mut u8);
     }
+    roots.marked_lists.trace(&visitor);
     #[cfg(wasm_suspendable_calls)]
     roots
         .running_calls

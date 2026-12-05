@@ -9,7 +9,7 @@
 
 #[cfg(feature = "libgc")]
 use super::heap::Visitor;
-use super::{CANNOT_SUSPEND, FunctionAddress, STACK_RESERVE, Store, Trap, Value, interpreter};
+use super::{CANNOT_SUSPEND, FunctionAddress, MarkedValues, STACK_RESERVE, Store, Trap, Value, interpreter};
 use core::cell::Cell;
 use core::marker::PhantomData;
 
@@ -20,7 +20,7 @@ pub struct NoStack;
 /// How far a suspendable call got.
 pub enum Progress {
     /// The call ended, with its results or the trap that ended it.
-    Finished(Result<Vec<Value>, Trap>),
+    Finished(Result<MarkedValues, Trap>),
     /// A host function suspended the call, which is in the slot it was started or resumed with.
     Suspended,
 }
@@ -55,7 +55,7 @@ impl Store {
     }
 
     /// Panics, since no slot holds a call to resume.
-    pub fn resume(&mut self, _: &SuspendedCallSlot, _: Result<Vec<Value>, Trap>) -> Progress {
+    pub fn resume(&mut self, _: &SuspendedCallSlot, _: Result<MarkedValues, Trap>) -> Progress {
         panic!("the slot holds a suspended call");
     }
 
@@ -81,7 +81,7 @@ impl Store {
         function()
     }
 
-    pub(super) fn suspend(&mut self) -> Result<Vec<Value>, Trap> {
+    pub(super) fn suspend(&mut self) -> Result<MarkedValues, Trap> {
         Err(Trap::Host(CANNOT_SUSPEND.to_string()))
     }
 }

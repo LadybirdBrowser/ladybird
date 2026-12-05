@@ -6,7 +6,7 @@
 
 #![cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", not(windows))))]
 
-use libwasm_engine::runtime::{ExternValue, InstanceAddress, Store, Trap, Value};
+use libwasm_engine::runtime::{ExternValue, InstanceAddress, MarkedValues, Store, Trap, Value};
 use std::sync::Arc;
 
 fn instantiate(store: &mut Store, name: &str) -> InstanceAddress {
@@ -18,7 +18,7 @@ fn instantiate(store: &mut Store, name: &str) -> InstanceAddress {
     store.instantiate(Arc::new(module), &[]).unwrap()
 }
 
-fn call(store: &mut Store, instance: InstanceAddress, name: &str, arguments: &[Value]) -> Result<Vec<Value>, Trap> {
+fn call(store: &mut Store, instance: InstanceAddress, name: &str, arguments: &[Value]) -> Result<MarkedValues, Trap> {
     let Some(ExternValue::Function(function)) = store.instance(instance).export(name) else {
         panic!("no function export {name}");
     };
@@ -31,15 +31,15 @@ fn runs_control_flow_locals_calls_and_memory() {
     let instance = instantiate(&mut store, "basics.wasm");
     assert_eq!(
         call(&mut store, instance, "add", &[Value::I32(40), Value::I32(2)]),
-        Ok(vec![Value::I32(42)])
+        Ok(MarkedValues::without_references(&[Value::I32(42)]))
     );
     assert_eq!(
         call(&mut store, instance, "fib", &[Value::I64(20)]),
-        Ok(vec![Value::I64(6765)])
+        Ok(MarkedValues::without_references(&[Value::I64(6765)]))
     );
     assert_eq!(
         call(&mut store, instance, "sum_to", &[Value::I32(100)]),
-        Ok(vec![Value::I32(5050)])
+        Ok(MarkedValues::without_references(&[Value::I32(5050)]))
     );
     assert_eq!(
         call(
@@ -48,31 +48,41 @@ fn runs_control_flow_locals_calls_and_memory() {
             "store_and_load",
             &[Value::I32(16), Value::I32(0x1234_5678)]
         ),
-        Ok(vec![Value::I32(0x56)])
+        Ok(MarkedValues::without_references(&[Value::I32(0x56)]))
     );
     for (input, output) in [(0, 100), (1, 200), (2, 300), (7, 300)] {
         assert_eq!(
             call(&mut store, instance, "classify", &[Value::I32(input)]),
-            Ok(vec![Value::I32(output)])
+            Ok(MarkedValues::without_references(&[Value::I32(output)]))
         );
     }
-    assert_eq!(call(&mut store, instance, "bump", &[]), Ok(vec![Value::I32(15)]));
-    assert_eq!(call(&mut store, instance, "bump", &[]), Ok(vec![Value::I32(20)]));
+    assert_eq!(
+        call(&mut store, instance, "bump", &[]),
+        Ok(MarkedValues::without_references(&[Value::I32(15)]))
+    );
+    assert_eq!(
+        call(&mut store, instance, "bump", &[]),
+        Ok(MarkedValues::without_references(&[Value::I32(20)]))
+    );
     assert_eq!(
         call(&mut store, instance, "multi", &[]),
-        Ok(vec![Value::I32(1), Value::I64(2), Value::I32(3)])
+        Ok(MarkedValues::without_references(&[
+            Value::I32(1),
+            Value::I64(2),
+            Value::I32(3)
+        ]))
     );
     assert_eq!(
         call(&mut store, instance, "select", &[Value::I32(1)]),
-        Ok(vec![Value::I32(11)])
+        Ok(MarkedValues::without_references(&[Value::I32(11)]))
     );
     assert_eq!(
         call(&mut store, instance, "select", &[Value::I32(0)]),
-        Ok(vec![Value::I32(22)])
+        Ok(MarkedValues::without_references(&[Value::I32(22)]))
     );
     assert_eq!(
         call(&mut store, instance, "drop_in_block", &[]),
-        Ok(vec![Value::I32(3)])
+        Ok(MarkedValues::without_references(&[Value::I32(3)]))
     );
 }
 
@@ -84,7 +94,7 @@ fn recurses_with_frames_larger_than_a_page() {
     // the pages in between.
     assert_eq!(
         call(&mut store, instance, "deep", &[Value::I32(100)]),
-        Ok(vec![Value::I32(101)])
+        Ok(MarkedValues::without_references(&[Value::I32(101)]))
     );
     assert_eq!(
         call(&mut store, instance, "deep", &[Value::I32(1_000_000)]),
@@ -92,7 +102,7 @@ fn recurses_with_frames_larger_than_a_page() {
     );
     assert_eq!(
         call(&mut store, instance, "deep", &[Value::I32(10)]),
-        Ok(vec![Value::I32(11)])
+        Ok(MarkedValues::without_references(&[Value::I32(11)]))
     );
 }
 
@@ -112,7 +122,7 @@ fn traps() {
     // The store still works after a trap.
     assert_eq!(
         call(&mut store, instance, "add", &[Value::I32(1), Value::I32(2)]),
-        Ok(vec![Value::I32(3)])
+        Ok(MarkedValues::without_references(&[Value::I32(3)]))
     );
 }
 
@@ -127,16 +137,16 @@ fn checks_bounds_of_other_memories_and_memory64() {
             "store_other",
             &[Value::I32(100), Value::I32(0x1234)]
         ),
-        Ok(vec![])
+        Ok(MarkedValues::default())
     );
     assert_eq!(
         call(&mut store, instance, "load_other", &[Value::I32(100)]),
-        Ok(vec![Value::I32(0x1234)])
+        Ok(MarkedValues::without_references(&[Value::I32(0x1234)]))
     );
     // The store went to the other memory, not to memory 0.
     assert_eq!(
         call(&mut store, instance, "load_small", &[Value::I32(100)]),
-        Ok(vec![Value::I32(0)])
+        Ok(MarkedValues::without_references(&[Value::I32(0)]))
     );
     assert_eq!(
         call(&mut store, instance, "load_other", &[Value::I32(65533)]),
@@ -144,11 +154,11 @@ fn checks_bounds_of_other_memories_and_memory64() {
     );
     assert_eq!(
         call(&mut store, instance, "store_wide", &[Value::I64(16), Value::I64(-5)]),
-        Ok(vec![])
+        Ok(MarkedValues::default())
     );
     assert_eq!(
         call(&mut store, instance, "load_wide", &[Value::I64(16)]),
-        Ok(vec![Value::I64(-5)])
+        Ok(MarkedValues::without_references(&[Value::I64(-5)]))
     );
     assert_eq!(
         call(&mut store, instance, "load_wide", &[Value::I64(1 << 40)]),
@@ -161,7 +171,7 @@ fn checks_bounds_of_other_memories_and_memory64() {
     );
     assert_eq!(
         call(&mut store, instance, "splat_other", &[Value::I32(100)]),
-        Ok(vec![Value::I32(0x1234)])
+        Ok(MarkedValues::without_references(&[Value::I32(0x1234)]))
     );
     assert_eq!(
         call(&mut store, instance, "splat_other", &[Value::I32(65535)]),
@@ -169,7 +179,7 @@ fn checks_bounds_of_other_memories_and_memory64() {
     );
     assert_eq!(
         call(&mut store, instance, "lane_wide", &[Value::I64(24)]),
-        Ok(vec![Value::I32(-5)])
+        Ok(MarkedValues::without_references(&[Value::I32(-5)]))
     );
     assert_eq!(
         call(&mut store, instance, "lane_wide", &[Value::I64(65533)]),
@@ -177,11 +187,11 @@ fn checks_bounds_of_other_memories_and_memory64() {
     );
     assert_eq!(
         call(&mut store, instance, "grow_wide", &[Value::I64(1)]),
-        Ok(vec![Value::I64(1)])
+        Ok(MarkedValues::without_references(&[Value::I64(1)]))
     );
     assert_eq!(
         call(&mut store, instance, "grow_wide", &[Value::I64(1 << 40)]),
-        Ok(vec![Value::I64(-1)])
+        Ok(MarkedValues::without_references(&[Value::I64(-1)]))
     );
 }
 
@@ -216,11 +226,11 @@ fn catches_exceptions_from_webassembly_and_host_functions() {
         .unwrap();
     assert_eq!(
         call(&mut store, instance, "catch_own", &[Value::I32(7)]),
-        Ok(vec![Value::I32(7)])
+        Ok(MarkedValues::without_references(&[Value::I32(7)]))
     );
     assert_eq!(
         call(&mut store, instance, "catch_host", &[Value::I32(7)]),
-        Ok(vec![Value::I32(14)])
+        Ok(MarkedValues::without_references(&[Value::I32(14)]))
     );
     let Err(Trap::UncaughtException(exception)) = call(&mut store, instance, "uncaught", &[Value::I32(5)]) else {
         panic!("the exception should leave the interpreter");
@@ -242,20 +252,20 @@ fn checks_values_from_the_host_against_function_types() {
             params: vec![],
             results: vec![any],
         },
-        std::rc::Rc::new(|_: &mut Store, _: &[Value]| Ok(vec![Value::I64(0x4141)])),
+        std::rc::Rc::new(|_: &mut Store, _: &[Value]| Ok(MarkedValues::without_references(&[Value::I64(0x4141)]))),
     );
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/host_values.wasm");
     let module = libwasm_engine::compile(&std::fs::read(path).unwrap()).unwrap();
     let instance = store
         .instantiate(Arc::new(module), &[ExternValue::Function(reference)])
         .unwrap();
-    let is_host_trap = |result: Result<Vec<Value>, Trap>| matches!(result, Err(Trap::Host(_)));
+    let is_host_trap = |result: Result<MarkedValues, Trap>| matches!(result, Err(Trap::Host(_)));
     let traps =
         |store: &mut Store, name: &str, arguments: &[Value]| is_host_trap(call(store, instance, name, arguments));
 
     assert_eq!(
         call(&mut store, instance, "is_null", &[Value::Ref(0)]),
-        Ok(vec![Value::I32(1)])
+        Ok(MarkedValues::without_references(&[Value::I32(1)]))
     );
     assert!(traps(&mut store, "is_null", &[Value::I64(0x4141)]));
     assert!(traps(&mut store, "take_non_null", &[Value::Ref(0)]));
@@ -269,12 +279,15 @@ fn checks_values_from_the_host_against_function_types() {
         },
         std::rc::Rc::new(|_: &mut Store, arguments: &[Value]| {
             assert_eq!(arguments.len(), 1);
-            Ok(vec![])
+            Ok(MarkedValues::default())
         }),
     );
     assert!(is_host_trap(store.invoke(takes_an_argument, &[])));
     assert!(is_host_trap(store.invoke(takes_an_argument, &[Value::I64(1)])));
-    assert_eq!(store.invoke(takes_an_argument, &[Value::I32(1)]), Ok(vec![]));
+    assert_eq!(
+        store.invoke(takes_an_argument, &[Value::I32(1)]),
+        Ok(MarkedValues::default())
+    );
 }
 
 #[test]
@@ -289,7 +302,7 @@ fn waits_on_shared_memory() {
             "wait",
             &[Value::I32(0), Value::I32(1), Value::I64(-1)]
         ),
-        Ok(vec![Value::I32(1)])
+        Ok(MarkedValues::without_references(&[Value::I32(1)]))
     );
     // Nobody notifies, so the wait times out after a millisecond.
     assert_eq!(
@@ -299,19 +312,19 @@ fn waits_on_shared_memory() {
             "wait",
             &[Value::I32(0), Value::I32(0), Value::I64(1_000_000)]
         ),
-        Ok(vec![Value::I32(2)])
+        Ok(MarkedValues::without_references(&[Value::I32(2)]))
     );
     assert_eq!(
         call(&mut store, instance, "notify", &[Value::I32(0)]),
-        Ok(vec![Value::I32(0)])
+        Ok(MarkedValues::without_references(&[Value::I32(0)]))
     );
     assert_eq!(
         call(&mut store, instance, "or", &[Value::I32(8), Value::I32(6)]),
-        Ok(vec![Value::I32(0)])
+        Ok(MarkedValues::without_references(&[Value::I32(0)]))
     );
     assert_eq!(
         call(&mut store, instance, "or", &[Value::I32(8), Value::I32(9)]),
-        Ok(vec![Value::I32(6)])
+        Ok(MarkedValues::without_references(&[Value::I32(6)]))
     );
 }
 
@@ -334,7 +347,7 @@ fn wait_traps_in_an_agent_that_cannot_block() {
     }
     assert_eq!(
         call(&mut store, instance, "notify", &[Value::I32(0)]),
-        Ok(vec![Value::I32(0)])
+        Ok(MarkedValues::without_references(&[Value::I32(0)]))
     );
 }
 
@@ -350,12 +363,15 @@ fn active_element_segments_point_nowhere_after_instantiation() {
     assert_eq!(segments[1].length, 2);
     assert_eq!(
         call(&mut store, instance, "call", &[Value::I32(1)]),
-        Ok(vec![Value::I32(7)])
+        Ok(MarkedValues::without_references(&[Value::I32(7)]))
     );
-    assert_eq!(call(&mut store, instance, "init", &[Value::I32(2)]), Ok(vec![]));
+    assert_eq!(
+        call(&mut store, instance, "init", &[Value::I32(2)]),
+        Ok(MarkedValues::default())
+    );
     assert_eq!(
         call(&mut store, instance, "call", &[Value::I32(3)]),
-        Ok(vec![Value::I32(7)])
+        Ok(MarkedValues::without_references(&[Value::I32(7)]))
     );
 }
 
@@ -391,6 +407,7 @@ fn waits_end_with_wakes_from_outside_webassembly() {
             "wait",
             &[Value::I32(8), Value::I32(0), Value::I64(10_000_000_000)],
         )
+        .map(MarkedValues::into_vec)
     });
     let address = receiver.recv().unwrap() + 8;
     let start = std::time::Instant::now();
@@ -443,7 +460,7 @@ fn traps_on_ranges_that_wrap_around() {
     );
     assert_eq!(
         call(&mut store, instance, "fill", &[Value::I64(16), Value::I64(16)]),
-        Ok(vec![])
+        Ok(MarkedValues::default())
     );
 }
 
@@ -525,6 +542,7 @@ fn start_wait(
             "wait",
             &[Value::I32(8), Value::I32(0), Value::I64(timeout)],
         )
+        .map(MarkedValues::into_vec)
     });
     (receiver.recv().unwrap() + 8, waiter)
 }
@@ -572,7 +590,7 @@ fn knows_the_types_of_its_own_identities() {
             params: vec![],
             results: vec![],
         },
-        std::rc::Rc::new(|_: &mut Store, _: &[Value]| Ok(vec![])),
+        std::rc::Rc::new(|_: &mut Store, _: &[Value]| Ok(MarkedValues::default())),
     );
     assert!(store.knows_type(reference_to(0)));
     assert!(!store.knows_type(reference_to(1)));

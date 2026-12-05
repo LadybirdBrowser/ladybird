@@ -20,7 +20,7 @@ mod harness;
 
 use harness::script::{outcome, same_outcome, state_difference};
 use libwasm_engine::module::ImportDescription;
-use libwasm_engine::runtime::{ExternValue, HostCallback, InstanceAddress, MemoryAddress, Store, Value};
+use libwasm_engine::runtime::{ExternValue, HostCallback, InstanceAddress, MarkedValues, MemoryAddress, Store, Value};
 use libwasm_engine::types::ValType;
 use libwasm_engine::wasi::Wasi;
 use std::cell::Cell;
@@ -55,7 +55,7 @@ fn instantiate(module: &Arc<libwasm_engine::Module>, interpreted: bool) -> Optio
                 let (memory, counter, name) = (memory.clone(), counter.clone(), import.name.clone());
                 let callback: HostCallback = Rc::new(move |store: &mut Store, arguments: &[Value]| {
                     let Some(memory) = memory.get() else {
-                        return Ok(vec![Value::I32(8)]);
+                        return Ok(MarkedValues::without_references(&[Value::I32(8)]));
                     };
                     let bytes = store.memory_mut(memory).bytes_mut();
                     let argument = |index: usize| match arguments[index] {
@@ -71,7 +71,7 @@ fn instantiate(module: &Arc<libwasm_engine::Module>, interpreted: bool) -> Optio
                             *byte = offset as u8;
                         }
                     }
-                    Ok(vec![Value::I32(0)])
+                    Ok(MarkedValues::without_references(&[Value::I32(0)]))
                 });
                 store.allocate_host_function(ty, callback)
             }
@@ -79,12 +79,12 @@ fn instantiate(module: &Arc<libwasm_engine::Module>, interpreted: bool) -> Optio
             _ => {
                 let results = ty.results.clone();
                 let calls = Rc::new(Cell::new(0u64));
-                let callback: HostCallback = Rc::new(move |_: &mut Store, _: &[Value]| {
+                let callback: HostCallback = Rc::new(move |store: &mut Store, _: &[Value]| {
                     // NB: A clock that advances more with every call, so that a benchmark that runs until enough
                     //     time has passed, like coremark, stops after a few rounds.
                     calls.set(calls.get() + 1);
                     let now = 100 * calls.get() * calls.get();
-                    Ok(results
+                    let values: Vec<Value> = results
                         .iter()
                         .map(|result| match result {
                             ValType::I32 => Value::I32(now as i32),
@@ -93,7 +93,8 @@ fn instantiate(module: &Arc<libwasm_engine::Module>, interpreted: bool) -> Optio
                             ValType::F64 => Value::F64((now as f64).to_bits()),
                             other => Value::default_for(*other),
                         })
-                        .collect())
+                        .collect();
+                    Ok(MarkedValues::of_types(store, &values, &results))
                 });
                 store.allocate_host_function(ty, callback)
             }

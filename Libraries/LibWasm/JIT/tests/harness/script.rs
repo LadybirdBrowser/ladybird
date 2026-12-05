@@ -9,7 +9,7 @@
 //! interpreter runs everything, and compares results, traps, memories and globals after every call.
 
 use super::{CompiledModule, Outcome, TestBinding, function_index};
-use libwasm_engine::runtime::{ExternValue, InstanceAddress, Store, Trap, Value};
+use libwasm_engine::runtime::{ExternValue, InstanceAddress, MarkedValues, Store, Trap, Value};
 use libwasm_engine::types::{FuncType, GlobalType, Limits, MemoryType, RefType, TableType, ValType};
 use libwasm_jit::Options;
 use serde_json::Value as Json;
@@ -44,9 +44,9 @@ struct LoadedModule {
     diverged: bool,
 }
 
-pub fn outcome(result: Result<Vec<Value>, Trap>) -> Outcome {
+pub fn outcome(result: Result<MarkedValues, Trap>) -> Outcome {
     match result {
-        Ok(values) => Outcome::Values(values),
+        Ok(values) => Outcome::Values(values.into_vec()),
         Err(trap) => Outcome::Trap(trap.code()),
     }
 }
@@ -154,7 +154,8 @@ fn spectest(store: &mut Store) -> HashMap<String, ExternValue> {
         params,
         results: Vec::new(),
     };
-    let nothing: libwasm_engine::runtime::HostCallback = Rc::new(|_: &mut Store, _: &[Value]| Ok(Vec::new()));
+    let nothing: libwasm_engine::runtime::HostCallback =
+        Rc::new(|_: &mut Store, _: &[Value]| Ok(MarkedValues::default()));
     for (name, params) in [
         ("print", vec![]),
         ("print_i32", vec![ValType::I32]),

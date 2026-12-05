@@ -9,7 +9,7 @@
 
 #![cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", not(windows))))]
 
-use libwasm_engine::runtime::{ExternValue, Store, Trap, Value};
+use libwasm_engine::runtime::{ExternValue, MarkedValues, Store, Trap, Value};
 use std::sync::Arc;
 
 #[test]
@@ -28,7 +28,7 @@ fn wait_traps_compiled_in_an_agent_that_cannot_block() {
         // The location holds 0, so a wait for 1 returns at once where the agent can block.
         let result = store.invoke(wait, &[Value::I32(0), Value::I32(1), Value::I64(0)]);
         if can_block {
-            assert_eq!(result, Ok(vec![Value::I32(1)]));
+            assert_eq!(result, Ok(MarkedValues::without_references(&[Value::I32(1)])));
         } else {
             assert!(matches!(result, Err(Trap::Host(_))), "{result:?}");
         }

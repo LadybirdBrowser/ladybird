@@ -33,6 +33,8 @@ pub(super) struct StoreRoots {
     pub(super) pending_trap: Option<super::Trap>,
     #[cfg(wasm_suspendable_calls)]
     pub(super) running_calls: super::suspension::RunningCalls,
+    #[cfg(feature = "libgc")]
+    pub(super) marked_lists: std::rc::Rc<super::marked_values::MarkedLists>,
 }
 
 /// The state the collector traces, in a rooted cell where the store has a LibGC heap.

@@ -15,7 +15,9 @@
 
 #[cfg(feature = "libgc")]
 use super::heap::Visitor;
-use super::{CANNOT_SUSPEND, FunctionAddress, FunctionKind, STACK_RESERVE, Store, Trap, Value, interpreter, jit};
+use super::{
+    CANNOT_SUSPEND, FunctionAddress, FunctionKind, MarkedValues, STACK_RESERVE, Store, Trap, Value, interpreter, jit,
+};
 use crate::abi::EntryRecord;
 use crate::rust_panic::abort_on_panic;
 #[cfg(any(feature = "libgc", test))]
@@ -51,7 +53,7 @@ pub struct NoStack;
 /// How far a suspendable call got.
 pub enum Progress {
     /// The call ended, with its results or the trap that ended it.
-    Finished(Result<Vec<Value>, Trap>),
+    Finished(Result<MarkedValues, Trap>),
     /// A host function suspended the call, which is in the slot it was started or resumed with.
     Suspended,
 }
@@ -206,9 +208,9 @@ struct Call {
     /// stack while it is.
     large_images: jit::LargeImages,
     /// What `Store::resume()` has the host function that suspended the call return.
-    resumed_with: Option<Result<Vec<Value>, Trap>>,
+    resumed_with: Option<Result<MarkedValues, Trap>>,
     /// How the call ended, once it has.
-    outcome: Option<Result<Vec<Value>, Trap>>,
+    outcome: Option<Result<MarkedValues, Trap>>,
 }
 
 /// What follows takes a call by its address. Each needs the call to be live, and says what else it needs.
@@ -442,7 +444,7 @@ impl Store {
     /// in the slot. `with` is what the host function that suspended the call returns to it: its results, or what it
     /// traps with or throws. Where the thread's stack has too little room left for the call's host functions, the
     /// call is abandoned and ends with `Trap::StackExhausted`.
-    pub fn resume(&mut self, slot: &SuspendedCallSlot, with: Result<Vec<Value>, Trap>) -> Progress {
+    pub fn resume(&mut self, slot: &SuspendedCallSlot, with: Result<MarkedValues, Trap>) -> Progress {
         assert!(
             self.suspension.current.is_null(),
             "a suspended call resumes on the thread's stack"
@@ -518,7 +520,7 @@ impl Store {
     }
 
     /// Suspends the call whose stack this runs on, and returns what `resume()` resumes it with.
-    pub(super) fn suspend(&mut self) -> Result<Vec<Value>, Trap> {
+    pub(super) fn suspend(&mut self) -> Result<MarkedValues, Trap> {
         let call = self.suspension.current;
         if call.is_null() {
             return Err(Trap::Host(CANNOT_SUSPEND.to_string()));
@@ -631,7 +633,7 @@ impl Store {
     /// # Safety
     ///
     /// The call must be live, and the one whose stack this runs on.
-    unsafe fn run_function_of(&mut self, call: *mut Call) -> Result<Vec<Value>, Trap> {
+    unsafe fn run_function_of(&mut self, call: *mut Call) -> Result<MarkedValues, Trap> {
         // SAFETY: The caller keeps the contract. The function lives in a cell of the heap, not in the store.
         let (address, function) = unsafe { ((*call).function, (*call).function.get()) };
         // SAFETY: The arguments and slots are the call's, which nothing else uses while it is in progress.
@@ -641,7 +643,8 @@ impl Store {
             return self.call_host(address, arguments);
         }
         self.invoke_slots(address, argument_slots, result_slots)?;
-        Ok(Value::from_operand_slots(&function.ty.results, result_slots))
+        let types = &function.ty.results;
+        Ok(MarkedValues::from_operand_slots(self, types, result_slots))
     }
 }
 
@@ -752,7 +755,10 @@ mod tests {
                 function_type(1),
                 Rc::new(move |store: &mut Store, arguments: &[Value]| {
                     let plain = plain_in_host.borrow().clone();
-                    Ok(vec![Value::I32(plain(store, i32_of(&arguments[0])))])
+                    Ok(MarkedValues::without_references(&[Value::I32(plain(
+                        store,
+                        i32_of(&arguments[0]),
+                    ))]))
                 }),
             );
 
@@ -828,7 +834,7 @@ mod tests {
         }
 
         /// Calls the function `name` as a call that nothing can suspend.
-        fn call(&mut self, name: &str, arguments: &[i32]) -> Result<Vec<Value>, Trap> {
+        fn call(&mut self, name: &str, arguments: &[i32]) -> Result<MarkedValues, Trap> {
             let function = self.function(name);
             let arguments: Vec<Value> = arguments.iter().map(|&argument| Value::I32(argument)).collect();
             self.store.invoke(function, &arguments)
@@ -857,13 +863,13 @@ mod tests {
 
     /// What a call that returns `value` comes to.
     #[expect(clippy::unnecessary_wraps, reason = "the tests compare this with what calls came to")]
-    fn returned(value: i32) -> Result<Vec<Value>, Trap> {
-        Ok(vec![Value::I32(value)])
+    fn returned(value: i32) -> Result<MarkedValues, Trap> {
+        Ok(MarkedValues::without_references(&[Value::I32(value)]))
     }
 
     /// How far a call got, with its slot while it is suspended. Each call that a test starts has a slot of its own.
     enum ProgressInOwnSlot {
-        Finished(Result<Vec<Value>, Trap>),
+        Finished(Result<MarkedValues, Trap>),
         Suspended(SuspendedCallSlot),
     }
 
@@ -877,7 +883,11 @@ mod tests {
         Ok(with_its_slot(progress, slot))
     }
 
-    fn resume_in_slot(store: &mut Store, slot: SuspendedCallSlot, with: Result<Vec<Value>, Trap>) -> ProgressInOwnSlot {
+    fn resume_in_slot(
+        store: &mut Store,
+        slot: SuspendedCallSlot,
+        with: Result<MarkedValues, Trap>,
+    ) -> ProgressInOwnSlot {
         let progress = store.resume(&slot, with);
         with_its_slot(progress, slot)
     }
@@ -906,7 +916,7 @@ mod tests {
         }
     }
 
-    fn finished(progress: ProgressInOwnSlot) -> Result<Vec<Value>, Trap> {
+    fn finished(progress: ProgressInOwnSlot) -> Result<MarkedValues, Trap> {
         match progress {
             ProgressInOwnSlot::Finished(outcome) => outcome,
             ProgressInOwnSlot::Suspended(_) => panic!("the call was suspended"),
@@ -1053,7 +1063,11 @@ mod tests {
         let mut fixture = Fixture::new(Tier::Interpreted);
 
         let call = suspended(fixture.start("once", &[0]));
-        let outcome = resume_in_slot(&mut fixture.store, call, Ok(vec![Value::I64(1)]));
+        let outcome = resume_in_slot(
+            &mut fixture.store,
+            call,
+            Ok(MarkedValues::without_references(&[Value::I64(1)])),
+        );
 
         let mismatch = "a host function returned results that do not match its type";
         assert_eq!(finished(outcome), Err(Trap::Host(mismatch.to_string())));
@@ -1841,7 +1855,11 @@ mod tests {
             assert_eq!(words as usize + count * size_of::<usize>(), top, "{tier:?}");
             assert!(has_word(words, count, KEPT), "{tier:?}");
             let outcome = finished(resume_in_slot(&mut fixture.store, call, returned(0)));
-            assert_eq!(outcome, Ok(vec![Value::I64(KEPT)]), "{tier:?}");
+            assert_eq!(
+                outcome,
+                Ok(MarkedValues::without_references(&[Value::I64(KEPT)])),
+                "{tier:?}"
+            );
         }
     }
 
@@ -1931,13 +1949,13 @@ mod tests {
             },
             Rc::new(move |_: &mut Store, _: &[Value]| {
                 *from_the_host_function_in_host.borrow_mut() = functions_of_frames();
-                Ok(vec![])
+                Ok(MarkedValues::default())
             }),
         );
 
         let progress = start_in_own_slot(&mut store, host_function, &[]).unwrap();
         let from_here = functions_of_frames();
-        assert_eq!(finished(progress), Ok(vec![]));
+        assert_eq!(finished(progress), Ok(MarkedValues::default()));
 
         // A walk from here has the frame of `functions_of_frames()` and then those of this test and its callers.
         let callers = &from_here[1..];

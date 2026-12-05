@@ -217,11 +217,11 @@ fn selects_and_branches_on_flags_run_the_same_compiled() {
                 for a in INPUTS {
                     for b in INPUTS {
                         let arguments = [Value::I64(a), Value::I64(b)];
-                        let expected = interpreted.invoke(reference, &arguments).unwrap();
+                        let expected = interpreted.invoke(reference, &arguments).unwrap().into_vec();
                         let actual = if let Some((compiled, binding)) = compiled.as_ref().zip(binding.as_mut()) {
                             binding.call(&mut jit, compiled, index, &arguments)
                         } else {
-                            Outcome::Values(jit.invoke(function, &arguments).unwrap())
+                            Outcome::Values(jit.invoke(function, &arguments).unwrap().into_vec())
                         };
                         assert_eq!(
                             actual,

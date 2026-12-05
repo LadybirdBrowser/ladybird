@@ -14,14 +14,14 @@ use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
-    Attribute, DeferGc, EmbedderCell, ErrorKind, ErrorType, FunctionObject, Gc, MarkedVec, Must, NativeFunction,
-    Object, PrimitiveString, PropertyAttributes, PropertyKey, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor,
-    Vm, call, get_iterator_from_method_impl, iterator_to_list,
+    Attribute, DeferGc, ErrorKind, ErrorType, FunctionObject, Gc, MarkedVec, Must, NativeFunction, Object,
+    PrimitiveString, PropertyAttributes, PropertyKey, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm, call,
+    get_iterator_from_method_impl, iterator_to_list,
 };
 use libwasm_engine::runtime::heap::Visitor as StoreVisitor;
 use libwasm_engine::runtime::{
-    FunctionAddress, FunctionInstance, FunctionKind, HostCallback, HostFunction, HostOutcome, Store, Trap,
-    Value as WasmValue,
+    FunctionAddress, FunctionInstance, FunctionKind, HostCallback, HostFunction, HostOutcome, MarkedValues, Store,
+    Trap, Value as WasmValue,
 };
 use libwasm_engine::types::{FuncType, ValType};
 
@@ -29,7 +29,7 @@ use crate::web_assembly::exception::Exception;
 use crate::web_assembly::values::{
     EXTERNREF, matches_v128_or_exnref, results_to_js_value, to_js_value, to_webassembly_value,
 };
-use crate::web_assembly::{Agent, EntityRef, WasmValues, host_object, set_host_object, throw_of_trap};
+use crate::web_assembly::{Agent, EntityRef, host_object, set_host_object, throw_of_trap};
 
 /// The internal slots of an Exported Function: its [[FunctionAddress]], and the type of its function.
 struct ExportedFunction {
@@ -119,7 +119,7 @@ pub(crate) fn create_exported_function(vm: &Vm, realm: Gc<Realm>, function: Func
 
 /// Steps 4 to 7 of https://webassembly.github.io/spec/js-api/#call-an-exported-function: the arguments of the running
 /// native function as WebAssembly values of the parameter types.
-pub(crate) fn coerce_javascript_arguments(vm: &Vm, ty: &FuncType) -> ThrowCompletionOr<Gc<EmbedderCell<WasmValues>>> {
+pub(crate) fn coerce_javascript_arguments(vm: &Vm, ty: &FuncType) -> ThrowCompletionOr<MarkedValues> {
     let FuncType {
         params: parameters,
         results,
@@ -135,9 +135,7 @@ pub(crate) fn coerce_javascript_arguments(vm: &Vm, ty: &FuncType) -> ThrowComple
     }
 
     // 5. Let args be « ».
-    // NB: The converted arguments may refer to new cells, which the cell of the arguments keeps alive during the call.
-    let args = WasmValues::allocate(vm);
-    let arg_traces = WasmValues::traces_of(vm, parameters);
+    let mut args = MarkedValues::new(Agent::the(vm).store());
 
     // 6. Let i be 0.
     // 7. For each t of parameters,
@@ -148,7 +146,7 @@ pub(crate) fn coerce_javascript_arguments(vm: &Vm, ty: &FuncType) -> ThrowComple
 
         // 3. Append ? ToWebAssemblyValue(arg, t) to args.
         let arg = to_webassembly_value(vm, arg, t)?;
-        args.push(arg, arg_traces[i]);
+        args.push(arg, Agent::the(vm).store().trace_of(t));
 
         // 4. Set i to i + 1.
     }
@@ -194,23 +192,15 @@ fn call_an_exported_function(vm: &Vm, function: &ExportedFunction) -> ThrowCompl
 
     let args = coerce_javascript_arguments(vm, &function.ty)?;
 
-    // NB: The results may refer to new cells, which the cell of the results keeps alive from when the call returns them.
-    let ret = WasmValues::allocate(vm);
-
     // 8. Let (store, ret) be the result of func_invoke(store, funcaddr, args).
     // 9. Set the surrounding agent's associated store to store.
-    let result = Agent::the(vm).store().invoke(function.function.0, &args.values());
-    // NB: Using the Gc after the call keeps the arguments where the conservative scan finds them until it has returned.
-    core::hint::black_box(args);
+    let result = Agent::the(vm).store().invoke(function.function.0, &args);
 
     // 10. If ret is error, throw an exception. This exception should be a WebAssembly RuntimeError exception, unless
     //     otherwise indicated by the WebAssembly error mapping.
     // 11. If ret is of the form exception exnaddr, then
     // NB: throw_of_trap() throws what an error or an exception throws.
-    match result {
-        Ok(values) => ret.set(vm, values, results),
-        Err(trap) => return Err(throw_of_trap(vm, trap)),
-    }
+    let ret = result.map_err(|trap| throw_of_trap(vm, trap))?;
 
     // 12. Let outArity be the size of ret.
     // 13. If outArity is 0, return undefined.
@@ -220,10 +210,7 @@ fn call_an_exported_function(vm: &Vm, function: &ExportedFunction) -> ThrowCompl
     //     2. For each r of ret,
     //         1. Append ToJSValue(r) to values.
     //     3. Return CreateArrayFromList(values).
-    let result = results_to_js_value(vm, &ret.values(), results);
-    // NB: Using the Gc after the conversion keeps the results where the conservative scan finds them until it is done.
-    core::hint::black_box(ret);
-    result
+    results_to_js_value(vm, &ret, results)
 }
 
 /// The steps of a host function that a JavaScript function becomes, and the index of the host function.
@@ -293,7 +280,7 @@ fn run_a_host_function(
     functype: &FuncType,
     arguments: &[WasmValue],
     use_stack_arguments: bool,
-) -> ThrowCompletionOr<Vec<WasmValue>> {
+) -> ThrowCompletionOr<MarkedValues> {
     let ret = call_with_webassembly_arguments(vm, function, functype, arguments, use_stack_arguments)?;
     coerce_a_javascript_return(vm, ret, &functype.results)
 }
@@ -352,27 +339,19 @@ pub(crate) fn call_with_webassembly_arguments(
 }
 
 /// Steps 6 to 9 of https://webassembly.github.io/spec/js-api/#run-a-host-function: the values of the result types
-/// that what a function returned stands for. Nothing keeps their cells alive, so the engine has to get them before
-/// anything allocates a cell.
-pub(crate) fn coerce_a_javascript_return(
-    vm: &Vm,
-    ret: Value,
-    results: &[ValType],
-) -> ThrowCompletionOr<Vec<WasmValue>> {
+/// that what a function returned stands for.
+pub(crate) fn coerce_a_javascript_return(vm: &Vm, ret: Value, results: &[ValType]) -> ThrowCompletionOr<MarkedValues> {
     // 6. Let resultsSize be results's size.
     // 7. If resultsSize is 0, return « ».
     if results.is_empty() {
-        return Ok(Vec::new());
+        return Ok(MarkedValues::default());
     }
 
     // 8. Otherwise, if resultsSize is 1, return « ? ToWebAssemblyValue(ret, results[0]) ».
     if results.len() == 1 {
-        return Ok(vec![to_webassembly_value(vm, ret, results[0])?]);
+        let value = to_webassembly_value(vm, ret, results[0])?;
+        return Ok(MarkedValues::of_types(Agent::the(vm).store(), &[value], results));
     }
-
-    // NB: Converting subsequent results can collect garbage, so keep earlier reference results in a traced cell.
-    let converted = WasmValues::allocate(vm);
-    let result_traces = WasmValues::traces_of(vm, results);
 
     // 9. Otherwise,
     {
@@ -393,6 +372,8 @@ pub(crate) fn coerce_a_javascript_return(
         let values = iterator_to_list(vm, &iterator)?;
 
         // 4. Let wasmValues be a new, empty list.
+        let mut wasm_values = MarkedValues::new(Agent::the(vm).store());
+
         // 5. If values's size is not resultsSize, throw a TypeError exception.
         if values.len() != results.len() {
             return vm.throw_completion_with_message(
@@ -412,12 +393,12 @@ pub(crate) fn coerce_a_javascript_return(
                 values.get(index).expect("the list has a value per result"),
                 result_type,
             )?;
-            converted.push(value, result_traces[index]);
+            wasm_values.push(value, Agent::the(vm).store().trace_of(result_type));
         }
 
         // 7. Return wasmValues.
+        Ok(wasm_values)
     }
-    Ok(converted.take())
 }
 
 /// https://webassembly.github.io/spec/js-api/#create-a-host-function

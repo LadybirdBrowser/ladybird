@@ -7,7 +7,7 @@
 //! The `wasi_snapshot_preview1` interface, for running WASI commands outside of a browser. Its functions are host
 //! functions of a store, which work on the memory `set_memory()` names, and only exist on Unix hosts.
 
-use crate::runtime::{FunctionAddress, MemoryAddress, Store, Trap, Value};
+use crate::runtime::{FunctionAddress, MarkedValues, MemoryAddress, Store, Trap, Value};
 use crate::types::{FuncType, ValType};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -148,7 +148,7 @@ impl Wasi {
         ))
     }
 
-    fn call(&self, store: &mut Store, name: &str, arguments: &[Value]) -> Result<Vec<Value>, Trap> {
+    fn call(&self, store: &mut Store, name: &str, arguments: &[Value]) -> Result<MarkedValues, Trap> {
         let argument = |index: usize| -> u64 {
             match arguments[index] {
                 Value::I32(value) => u64::from(value as u32),
@@ -162,14 +162,14 @@ impl Wasi {
             return Err(Trap::Host(format!("exit:{code}")));
         }
         let Some(memory) = self.memory.get() else {
-            return Ok(vec![Value::I32(i32::from(ERRNO_FAULT))]);
+            return Ok(MarkedValues::without_references(&[Value::I32(i32::from(ERRNO_FAULT))]));
         };
         let mut memory = Memory(store.memory_mut(memory).bytes_mut());
         let errno = match self.dispatch(&mut memory, name, &argument) {
             Ok(()) => ERRNO_SUCCESS,
             Err(errno) => errno,
         };
-        Ok(vec![Value::I32(i32::from(errno))])
+        Ok(MarkedValues::without_references(&[Value::I32(i32::from(errno))]))
     }
 
     fn descriptor(&self, fd: u32) -> Option<Descriptor> {

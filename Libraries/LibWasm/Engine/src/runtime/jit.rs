@@ -998,7 +998,7 @@ mod native {
 
         #[test]
         fn traps_inside_one_entry_free_their_large_images() {
-            use crate::runtime::{ExternValue, FunctionAddress, Store, Value};
+            use crate::runtime::{ExternValue, FunctionAddress, MarkedValues, Store, Value};
             use std::cell::Cell;
             use std::rc::Rc;
             if !crate::runtime::jit::enabled() {
@@ -1022,7 +1022,7 @@ mod native {
                     for _ in 0..1_000_000 {
                         assert!(store.invoke(wide, &arguments).is_err());
                     }
-                    Ok(Vec::new())
+                    Ok(MarkedValues::default())
                 }),
             );
             let instance = store
@@ -1047,7 +1047,7 @@ mod native {
 
         #[test]
         fn tail_calls_across_tiers_keep_the_stack_bounded() {
-            use crate::runtime::{ExternValue, Store, Value};
+            use crate::runtime::{ExternValue, MarkedValues, Store, Value};
             if !crate::runtime::jit::enabled() {
                 return;
             }
@@ -1067,13 +1067,16 @@ mod native {
                 super::CompileState::Compiled
             );
             unsafe { odd.get_mut() }.header.tier_up_budget = u32::MAX;
-            assert_eq!(store.invoke(even, &[Value::I64(1_000_000)]), Ok(vec![Value::I64(44)]));
+            assert_eq!(
+                store.invoke(even, &[Value::I64(1_000_000)]),
+                Ok(MarkedValues::without_references(&[Value::I64(44)]))
+            );
             assert_ne!(unsafe { odd.get() }.header.kind, crate::abi::FUNCTION_KIND_COMPILED);
         }
 
         #[test]
         fn tail_calls_from_compiled_code_pass_more_arguments_to_the_interpreter() {
-            use crate::runtime::{ExternValue, Store, Value};
+            use crate::runtime::{ExternValue, MarkedValues, Store, Value};
             if !crate::runtime::jit::enabled() {
                 return;
             }
@@ -1091,12 +1094,15 @@ mod native {
                 super::CompileState::Compiled
             );
             unsafe { many.get_mut() }.header.tier_up_budget = u32::MAX;
-            assert_eq!(store.invoke(few, &[Value::I64(5)]), Ok(vec![Value::I64(5039)]));
+            assert_eq!(
+                store.invoke(few, &[Value::I64(5)]),
+                Ok(MarkedValues::without_references(&[Value::I64(5039)]))
+            );
         }
 
         #[test]
         fn frames_continued_compiled_at_a_loop_tail_call_the_interpreter() {
-            use crate::runtime::{ExternValue, FunctionKind, Store, Value};
+            use crate::runtime::{ExternValue, FunctionKind, MarkedValues, Store, Value};
             if !crate::runtime::jit::enabled() {
                 return;
             }
@@ -1119,12 +1125,15 @@ mod native {
             let key = jit.key(module, *index, Some(body.code.start));
             assert_eq!(jit.compile(key, super::Compile::Now), super::CompileState::Compiled);
             unsafe { loops.get_mut() }.header.tier_up_budget = crate::abi::TIER_UP_CALL_COST;
-            assert_eq!(store.invoke(loops, &[Value::I64(3)]), Ok(vec![Value::I64(6039)]));
+            assert_eq!(
+                store.invoke(loops, &[Value::I64(3)]),
+                Ok(MarkedValues::without_references(&[Value::I64(6039)]))
+            );
         }
 
         #[test]
         fn interpreted_handlers_catch_exceptions_of_compiled_callees_that_called_the_host() {
-            use crate::runtime::{ExternValue, Store, Value};
+            use crate::runtime::{ExternValue, MarkedValues, Store, Value};
             use std::rc::Rc;
             if !crate::runtime::jit::enabled() {
                 return;
@@ -1137,7 +1146,7 @@ mod native {
                     params: Vec::new(),
                     results: Vec::new(),
                 },
-                Rc::new(|_: &mut Store, _: &[Value]| Ok(Vec::new())),
+                Rc::new(|_: &mut Store, _: &[Value]| Ok(MarkedValues::default())),
             );
             let instance = store
                 .instantiate(module, &[ExternValue::Function(host)])
@@ -1154,7 +1163,10 @@ mod native {
                 super::CompileState::Compiled
             );
             unsafe { catches.get_mut() }.header.tier_up_budget = u32::MAX;
-            assert_eq!(store.invoke(catches, &[]), Ok(vec![Value::I32(42)]));
+            assert_eq!(
+                store.invoke(catches, &[]),
+                Ok(MarkedValues::without_references(&[Value::I32(42)]))
+            );
         }
 
         #[test]
