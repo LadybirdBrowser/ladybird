@@ -288,7 +288,7 @@ fn clone_an_option_into_a_selectedcontent(main_thread: &mut MainThread<'_>, opti
 pub(crate) fn maybe_clone_an_option_into_selectedcontent(main_thread: &mut MainThread<'_>, option: NodeRef) {
     // To maybe clone an option into selectedcontent, given an option option:
 
-    // 1. Let select be option's option element nearest ancestor select.
+    // 1. Let select be option's nearest ancestor select.
     // NB: The cached nearest ancestor select element is the option element nearest ancestor select of a connected
     //     option, as its insertion steps set it.
     let select = option::cached_nearest_ancestor_select(option);

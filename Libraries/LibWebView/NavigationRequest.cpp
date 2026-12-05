@@ -143,7 +143,7 @@ ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_
         return Error::from_string_literal("The UI process has no record of the fetch client");
 
     // 3. Let request be a new request, with
-    //    url: entry's URL
+    //    URL: entry's URL
     //    client: sourceSnapshotParams's fetch client
     //    destination: "document"
     //    credentials mode: "include"

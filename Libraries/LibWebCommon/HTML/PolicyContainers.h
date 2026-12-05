@@ -43,7 +43,7 @@ struct WEBCOMMON_API PolicyContainer final : public AtomicRefCounted<PolicyConta
     SRI::IntegrityPolicy integrity_policy {};
 
     // https://html.spec.whatwg.org/multipage/browsers.html#policy-container-report-only-integrity-policy
-    // A report only integrity policy, which is an integrity policy, initially a new integrity policy.
+    // A report-only integrity policy, which is an integrity policy, initially a new integrity policy.
     SRI::IntegrityPolicy report_only_integrity_policy {};
 
     // https://wicg.github.io/scroll-to-text-fragment/#document-policy-integration

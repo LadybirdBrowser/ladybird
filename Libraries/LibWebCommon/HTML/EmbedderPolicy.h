@@ -32,7 +32,7 @@ struct EmbedderPolicy {
     EmbedderPolicyValue value { EmbedderPolicyValue::UnsafeNone };
 
     // https://html.spec.whatwg.org/multipage/browsers.html#embedder-policy-report-only-value
-    // A report only value, which is an embedder policy value, initially "unsafe-none".
+    // A report-only value, which is an embedder policy value, initially "unsafe-none".
     EmbedderPolicyValue report_only_value { EmbedderPolicyValue::UnsafeNone };
 
     // https://html.spec.whatwg.org/multipage/browsers.html#embedder-policy-reporting-endpoint
@@ -40,7 +40,7 @@ struct EmbedderPolicy {
     Utf16String reporting_endpoint;
 
     // https://html.spec.whatwg.org/multipage/browsers.html#embedder-policy-report-only-reporting-endpoint
-    // A report only reporting endpoint string, initially the empty string.
+    // A report-only reporting endpoint string, initially the empty string.
     Utf16String report_only_reporting_endpoint;
 };
 
