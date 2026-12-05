@@ -877,11 +877,23 @@ pub fn to_utf16_fly_string(string: &Utf16String) -> Utf16FlyString {
 
 /// Concatenates views into a new string, with one byte per code unit when every view has it.
 pub fn concatenate(views: &[Utf16View<'_>]) -> Utf16String {
-    let length = views.iter().map(|view| view.length_in_code_units()).sum();
-    if views.iter().all(|view| !matches!(view, Utf16View::Utf16(_))) {
+    // OPTIMIZATION: The length of the result and whether it is ASCII or Latin-1 are found in one pass over the views
+    //               rather than three, which adds up for ropes of many pieces.
+    let mut length = 0;
+    let mut is_one_byte = true;
+    let mut is_ascii = true;
+    for view in views {
+        length += view.length_in_code_units();
+        match view {
+            Utf16View::Ascii(_) => {}
+            Utf16View::Latin1(units) => is_ascii = is_ascii && units.is_ascii(),
+            Utf16View::Utf16(_) => is_one_byte = false,
+        }
+    }
+    if is_one_byte {
         return Utf16String::from_latin1_concatenation(
             length,
-            views.iter().all(|view| view.is_ascii()),
+            is_ascii,
             views.iter().map(|view| match view {
                 Utf16View::Ascii(units) | Utf16View::Latin1(units) => *units,
                 Utf16View::Utf16(_) => unreachable!("every view has one byte per code unit"),
