@@ -7,7 +7,7 @@
 //! Name resolution. This drives LibDNS's resolver, which tells us what to connect to, what to send, and which names
 //! to hand to the system resolver.
 
-use core::ffi::{c_int, c_long, c_void};
+use core::ffi::{c_int, c_long};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -27,7 +27,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::curl::{self, Multi};
+use crate::curl::{self, Easy, Multi, StringList};
 use crate::curl_sys::*;
 use crate::server::Server;
 use crate::socket::{self, Socket, WatchedSocket};
@@ -66,8 +66,7 @@ type LookupOutcome = Result<Arc<LookupResult>, String>;
 
 /// A TCP connection to the DNS server, with TLS or without, that libcurl makes and that DNS is then spoken over.
 struct Stream {
-    easy: *mut CURL,
-    resolve_list: Cell<*mut curl_slist>,
+    easy: Easy,
     pending_write: RefCell<Vec<u8>>,
     is_connected: Cell<bool>,
     is_closed: Cell<bool>,
@@ -82,16 +81,7 @@ impl Stream {
         let mut pending_write = self.pending_write.borrow_mut();
         let mut offset = 0;
         while offset < pending_write.len() {
-            let mut sent = 0;
-            // SAFETY: The easy handle is alive, and the bytes that are passed are those of the buffer.
-            let result = unsafe {
-                curl_easy_send(
-                    self.easy,
-                    pending_write[offset..].as_ptr().cast(),
-                    pending_write.len() - offset,
-                    &raw mut sent,
-                )
-            };
+            let (result, sent) = self.easy.send(&pending_write[offset..]);
             if result != CURLE_OK && result != CURLE_AGAIN {
                 ak::warnln!("DNS: Sending to the DNS server failed: {}", curl::error_string(result));
                 return false;
@@ -114,11 +104,6 @@ impl Drop for Stream {
     fn drop(&mut self) {
         if let Some(io_task) = self.io_task.borrow_mut().take() {
             io_task.abort();
-        }
-        // SAFETY: The handle is alive and in no multi handle, and nothing uses it or its list after this.
-        unsafe {
-            curl_easy_cleanup(self.easy);
-            curl_slist_free_all(self.resolve_list.get());
         }
     }
 }
@@ -450,7 +435,7 @@ impl Resolver {
             Some(Connection::Stream(stream)) => {
                 stream.is_closed.set(true);
                 if let Some(multi) = &*self.stream_multi.borrow() {
-                    multi.remove(stream.easy);
+                    multi.remove(&stream.easy);
                 }
                 if let Some(io_task) = stream.io_task.borrow_mut().take() {
                     io_task.abort();
@@ -536,20 +521,7 @@ impl Resolver {
 
         let multi = self.stream_multi().ok_or_else(|| SETUP_FAILED.to_owned())?;
 
-        // SAFETY: libcurl was initialized before the service started.
-        let easy = unsafe { curl_easy_init() };
-        if easy.is_null() {
-            return Err(SETUP_FAILED.to_owned());
-        }
-        let stream = Rc::new(Stream {
-            easy,
-            resolve_list: Cell::new(std::ptr::null_mut()),
-            pending_write: RefCell::default(),
-            is_connected: Cell::new(false),
-            is_closed: Cell::new(false),
-            has_more_to_write: Notify::new(),
-            io_task: RefCell::default(),
-        });
+        let easy = Easy::new().ok_or_else(|| SETUP_FAILED.to_owned())?;
 
         // NB: Every option matters, such as the one that keeps a proxy out of the way, so failing to set one is fatal.
         let check = |result: c_int| {
@@ -559,15 +531,8 @@ impl Resolver {
                 Err(SETUP_FAILED.to_owned())
             }
         };
-        let set_string = |option, string: &str| {
-            let string = CString::new(string).map_err(|_| SETUP_FAILED.to_owned())?;
-            // SAFETY: The easy handle is alive, and the option takes a string, which libcurl copies.
-            check(unsafe { curl_easy_setopt(easy, option, string.as_ptr()) })
-        };
-        let set_long = |option, value: c_long| {
-            // SAFETY: The easy handle is alive, and the option takes a long.
-            check(unsafe { curl_easy_setopt(easy, option, value) })
-        };
+        let set_string = |option, string: &str| check(easy.set_string(option, string.as_bytes()));
+        let set_long = |option, value: c_long| check(easy.set_long(option, value));
 
         // An IPv6 address goes in brackets, in a URL and in a CURLOPT_RESOLVE entry alike.
         let ip_address = match address.ip() {
@@ -594,17 +559,12 @@ impl Resolver {
 
             set_string(CURLOPT_URL, &format!("https://{host}:{}/", address.port()))?;
 
-            let resolve_entry =
-                CString::new(format!("{host}:{}:{ip_address}", address.port())).map_err(|_| SETUP_FAILED.to_owned())?;
-            // SAFETY: libcurl copies the string, and returns a new list that holds it.
-            let resolve_list = unsafe { curl_slist_append(std::ptr::null_mut(), resolve_entry.as_ptr()) };
-            if resolve_list.is_null() {
+            let mut resolve_list = StringList::new();
+            resolve_list.append(format!("{host}:{}:{ip_address}", address.port()));
+            if resolve_list.is_empty() {
                 return Err(SETUP_FAILED.to_owned());
             }
-            // NB: The stream frees the list along with the easy handle, which is the only user of the list.
-            stream.resolve_list.set(resolve_list);
-            // SAFETY: The easy handle is alive, and the option takes a list, which the stream keeps alive.
-            check(unsafe { curl_easy_setopt(easy, CURLOPT_RESOLVE, resolve_list) })?;
+            check(easy.set_list(CURLOPT_RESOLVE, resolve_list))?;
 
             set_string(CURLOPT_PROTOCOLS_STR, "https")?;
             // The server speaks DNS, not HTTP, so offer no HTTP protocols through ALPN.
@@ -613,16 +573,10 @@ impl Resolver {
             if let Some(server) = self.server.upgrade()
                 && let Some(certificate_path) = &server.options.certificate_path
             {
-                // SAFETY: The easy handle is alive, and the option takes a string, which libcurl copies.
-                check(unsafe { curl_easy_setopt(easy, CURLOPT_CAINFO, certificate_path.as_ptr()) })?;
+                check(easy.set_string(CURLOPT_CAINFO, certificate_path.to_bytes()))?;
             }
             set_long(CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA)?;
-            let configure_ssl_context: curl_ssl_ctx_callback = tls::configure_ssl_context;
-            // SAFETY: The easy handle is alive. The option takes a function with this signature, which is handed no
-            //         collector, as none is set for it.
-            check(unsafe { curl_easy_setopt(easy, CURLOPT_SSL_CTX_FUNCTION, configure_ssl_context) })?;
-            // SAFETY: The easy handle is alive.
-            check(unsafe { tls::configure_tls_handshake(easy) })?;
+            check(tls::configure_tls_without_certificate_verification(&easy))?;
         } else {
             set_string(CURLOPT_URL, &format!("http://{ip_address}:{}/", address.port()))?;
             set_string(CURLOPT_PROTOCOLS_STR, "http")?;
@@ -635,10 +589,18 @@ impl Resolver {
         // The DNS server is what the user chose to talk to, never something a proxy should see.
         set_string(CURLOPT_PROXY, "")?;
 
+        let stream = Rc::new(Stream {
+            easy,
+            pending_write: RefCell::default(),
+            is_connected: Cell::new(false),
+            is_closed: Cell::new(false),
+            has_more_to_write: Notify::new(),
+            io_task: RefCell::default(),
+        });
+        multi.add(&stream.easy);
         self.connections
             .borrow_mut()
             .insert(connection, Connection::Stream(stream));
-        multi.add(easy);
         Ok(())
     }
 
@@ -650,7 +612,7 @@ impl Resolver {
             .borrow()
             .iter()
             .find_map(|(&connection, candidate)| match candidate {
-                Connection::Stream(stream) if stream.easy == easy => Some((connection, stream.clone())),
+                Connection::Stream(stream) if stream.easy.as_ptr() == easy => Some((connection, stream.clone())),
                 _ => None,
             });
         let Some((connection, stream)) = found else {
@@ -670,15 +632,8 @@ impl Resolver {
             return fail(CONNECT_FAILED);
         }
 
-        let mut socket: curl_socket_t = CURL_SOCKET_BAD;
-        // SAFETY: The easy handle is alive, and the info is written as a socket.
-        let info_result = unsafe { curl_easy_getinfo(easy, CURLINFO_ACTIVESOCKET, &raw mut socket) };
-        if info_result != CURLE_OK || socket == CURL_SOCKET_BAD {
-            return fail(CONNECT_FAILED);
-        }
         // NB: The stream's I/O task waits on its own duplicate of the connection's socket.
-        // SAFETY: libcurl has the socket open for as long as the easy handle is connected.
-        let Ok(socket) = (unsafe { socket::duplicate_raw(socket) }) else {
+        let Some(socket) = stream.easy.duplicate_active_socket() else {
             return fail(CONNECT_FAILED);
         };
 
@@ -714,16 +669,7 @@ impl Resolver {
             // which would include any cached data."
             loop {
                 let mut buffer = [0u8; 16384];
-                let mut byte_count = 0;
-                // SAFETY: The easy handle is alive, as the task holds the stream, and the buffer is as long as is said.
-                let result = unsafe {
-                    curl_easy_recv(
-                        stream.easy,
-                        buffer.as_mut_ptr().cast::<c_void>(),
-                        buffer.len(),
-                        &raw mut byte_count,
-                    )
-                };
+                let (result, byte_count) = stream.easy.receive(&mut buffer);
                 if result == CURLE_AGAIN {
                     break;
                 }

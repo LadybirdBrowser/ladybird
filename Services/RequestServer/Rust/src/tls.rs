@@ -6,7 +6,7 @@
 
 //! What the service offers in its TLS handshakes, and how it has libcurl verify the certificates of servers.
 
-use core::ffi::{CStr, c_int, c_long, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use std::ffi::CString;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::aia::{AiaCollector, apply_aia_verification};
 use crate::certificate_exceptions::has_any_certificate_exception;
+use crate::curl::{self, Easy};
 use crate::curl_sys::*;
 use crate::openssl_sys::*;
 
@@ -158,16 +159,12 @@ fn openssl_version_from_curl_ssl_version(ssl_version: &str) -> Option<&str> {
 }
 
 fn openssl_version_used_by_curl() -> Option<&'static str> {
-    // SAFETY: libcurl gives a description of itself that lives as long as the process, as do the strings in it.
-    let ssl_version = unsafe {
-        let version_info = curl_version_info(CURLVERSION_NOW);
-        assert!(!version_info.is_null());
-        let ssl_version = (*version_info).ssl_version;
-        if ssl_version.is_null() {
-            return None;
-        }
-        CStr::from_ptr(ssl_version)
-    };
+    let ssl_version = curl::version_info().ssl_version;
+    if ssl_version.is_null() {
+        return None;
+    }
+    // SAFETY: The strings in libcurl's description of itself live as long as the process.
+    let ssl_version = unsafe { CStr::from_ptr(ssl_version) };
     openssl_version_from_curl_ssl_version(ssl_version.to_str().ok()?)
 }
 
@@ -205,33 +202,24 @@ fn curl_uses_openssl() -> bool {
 
 /// Sets what the handle offers in its TLS handshakes. `configure_certificate_verification()` does this as well.
 /// Returns a `CURLcode`.
-///
-/// # Safety
-/// `easy` must be a live easy handle.
-pub unsafe fn configure_tls_handshake(easy: *mut CURL) -> c_int {
+pub fn configure_tls_handshake(easy: &Easy) -> c_int {
     // Other TLS backends read these options in a syntax of their own.
     static TLS_BACKEND_IS_OPENSSL: OnceLock<bool> = OnceLock::new();
     if !*TLS_BACKEND_IS_OPENSSL.get_or_init(|| openssl_version_used_by_curl().is_some()) {
         return CURLE_OK;
     }
 
-    static SUPPORTS_HTTPS_PROXIES: OnceLock<bool> = OnceLock::new();
-    let supports_https_proxies = *SUPPORTS_HTTPS_PROXIES.get_or_init(|| {
-        // SAFETY: libcurl gives a description of itself that lives as long as the process.
-        unsafe { (*curl_version_info(CURLVERSION_NOW)).features & CURL_VERSION_HTTPS_PROXY != 0 }
-    });
-    let set_cipher_suites = |option: c_int, proxy_option: c_int, cipher_suites: &CStr| {
+    let supports_https_proxies = curl::version_info().features & CURL_VERSION_HTTPS_PROXY != 0;
+    let set_cipher_suites = |option, proxy_option, cipher_suites: &CStr| {
         // The host's configuration enables none of our cipher suites, so its own list stays.
         if cipher_suites.is_empty() {
             return CURLE_OK;
         }
-        // SAFETY: The caller gave a live easy handle, and the option takes a string, which libcurl copies.
-        let result = unsafe { curl_easy_setopt(easy, option, cipher_suites.as_ptr()) };
+        let result = easy.set_string(option, cipher_suites.to_bytes());
         if result != CURLE_OK || !supports_https_proxies {
             return result;
         }
-        // SAFETY: As above.
-        unsafe { curl_easy_setopt(easy, proxy_option, cipher_suites.as_ptr()) }
+        easy.set_string(proxy_option, cipher_suites.to_bytes())
     };
 
     let cipher_suites = enabled_cipher_suites();
@@ -246,15 +234,21 @@ pub unsafe fn configure_tls_handshake(easy: *mut CURL) -> c_int {
     )
 }
 
+/// Has the handle make its TLS connections our way, short of how it verifies server certificates. Returns a
+/// `CURLcode`.
+pub fn configure_tls_without_certificate_verification(easy: &Easy) -> c_int {
+    // SAFETY: The callback takes a null collector.
+    let result = unsafe { easy.set_ssl_context_callback::<AiaCollector>(configure_ssl_context, None) };
+    if result != CURLE_OK {
+        return result;
+    }
+    configure_tls_handshake(easy)
+}
+
 /// Makes the handle verify server certificates our way: honoring the exceptions the user granted, and recording in
 /// `collector` why a certificate was refused and where its missing issuers can be fetched. Returns a `CURLcode`.
-///
-/// # Safety
-/// `easy` must be a live easy handle, and the collector must stay alive for as long as the handle may start a
-/// connection.
-pub unsafe fn configure_certificate_verification(easy: *mut CURL, collector: &Rc<AiaCollector>) -> c_int {
-    // SAFETY: The caller gave a live easy handle.
-    let result = unsafe { configure_tls_handshake(easy) };
+pub fn configure_certificate_verification(easy: &Easy, collector: &Rc<AiaCollector>) -> c_int {
+    let result = configure_tls_handshake(easy);
     if result != CURLE_OK {
         return result;
     }
@@ -265,22 +259,15 @@ pub unsafe fn configure_certificate_verification(easy: *mut CURL, collector: &Rc
         .checks_host_name
         .set(curl_uses_openssl() && has_any_certificate_exception(&collector.host, collector.port));
 
-    let callback: curl_ssl_ctx_callback = configure_ssl_context;
-    // SAFETY: The caller gave a live easy handle. The first option takes a function with this signature, and the
-    //         second a pointer that libcurl hands that function, which the caller keeps alive for as long as libcurl
-    //         may do so.
-    let result = unsafe { curl_easy_setopt(easy, CURLOPT_SSL_CTX_FUNCTION, callback) };
+    // SAFETY: The callback takes a collector.
+    let result = unsafe { easy.set_ssl_context_callback(configure_ssl_context, Some(collector.clone())) };
     if result != CURLE_OK {
         return result;
     }
-    // SAFETY: As above.
-    let result = unsafe { curl_easy_setopt(easy, CURLOPT_SSL_CTX_DATA, Rc::as_ptr(collector)) };
-    if result != CURLE_OK {
-        return result;
-    }
-    let verify_host: c_long = if collector.checks_host_name.get() { 0 } else { 2 };
-    // SAFETY: The caller gave a live easy handle, and the option takes a long.
-    unsafe { curl_easy_setopt(easy, CURLOPT_SSL_VERIFYHOST, verify_host) }
+    easy.set_long(
+        CURLOPT_SSL_VERIFYHOST,
+        if collector.checks_host_name.get() { 0 } else { 2 },
+    )
 }
 
 /// When asked to use the certificates that Windows trusts, curl opens their stores for writing as well. The system
@@ -322,7 +309,7 @@ unsafe fn trust_certificates_of_system(ssl_context: *mut SSL_CTX) {
                 let certificate = d2i_X509(
                     std::ptr::null_mut(),
                     &raw mut bytes,
-                    encoded_certificate.len() as c_long,
+                    encoded_certificate.len() as core::ffi::c_long,
                 );
                 if certificate.is_null() {
                     ERR_clear_error();
@@ -395,7 +382,7 @@ unsafe extern "C" fn verify_server_certificate_has_subject_alt_name(
 /// # Safety
 /// `ssl_context` must be the live SSL context of libcurl's TLS backend, and `aia_collector` must be null or point
 /// into a live `Rc<AiaCollector>`.
-pub unsafe extern "C" fn configure_ssl_context(
+unsafe extern "C" fn configure_ssl_context(
     _: *mut CURL,
     ssl_context: *mut c_void,
     aia_collector: *mut c_void,

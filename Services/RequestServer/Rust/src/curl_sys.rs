@@ -56,6 +56,39 @@ pub struct curl_version_info_data {
     pub ssl_version: *const c_char,
 }
 
+/// An option of an easy handle, by the type of the value that libcurl reads for it. Only this module can name one, so
+/// an option cannot be given a value of another type.
+macro_rules! typed_numbers {
+    ($($(#[$attribute:meta])* $name:ident),+ $(,)?) => {
+        $(
+            $(#[$attribute])*
+            #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+            pub struct $name(c_int);
+
+            impl $name {
+                pub fn number(self) -> c_int {
+                    self.0
+                }
+            }
+        )+
+    };
+}
+
+typed_numbers! {
+    /// An option that takes a long.
+    LongOption,
+    /// An option that takes a string, which libcurl copies.
+    StringOption,
+    /// An option that takes a string list, which libcurl reads for as long as the handle has it.
+    ListOption,
+    /// An option that takes a `curl_off_t`.
+    OffsetOption,
+    /// An info that libcurl writes as a long.
+    LongInfo,
+    /// An info that libcurl writes as a `curl_off_t`.
+    OffsetInfo,
+}
+
 pub const CURLVERSION_NOW: c_int = 11;
 pub const CURL_VERSION_LIBZ: c_int = 1 << 3;
 pub const CURL_VERSION_HTTPS_PROXY: c_int = 1 << 21;
@@ -70,6 +103,7 @@ pub const CURLE_COULDNT_RESOLVE_PROXY: c_int = 5;
 pub const CURLE_COULDNT_RESOLVE_HOST: c_int = 6;
 pub const CURLE_COULDNT_CONNECT: c_int = 7;
 pub const CURLE_PARTIAL_FILE: c_int = 18;
+pub const CURLE_BAD_FUNCTION_ARGUMENT: c_int = 43;
 pub const CURLE_AGAIN: c_int = 81;
 pub const CURLE_OPERATION_TIMEDOUT: c_int = 28;
 pub const CURLE_SSL_CONNECT_ERROR: c_int = 35;
@@ -81,67 +115,67 @@ pub const CURLE_SSL_CACERT_BADFILE: c_int = 77;
 pub const CURLM_OK: c_int = 0;
 
 pub const CURLOPT_WRITEDATA: c_int = 10001;
-pub const CURLOPT_URL: c_int = 10002;
-pub const CURLOPT_PORT: c_int = 3;
-pub const CURLOPT_TIMEOUT: c_int = 13;
-pub const CURLOPT_LOW_SPEED_LIMIT: c_int = 19;
-pub const CURLOPT_LOW_SPEED_TIME: c_int = 20;
-pub const CURLOPT_HTTP_VERSION: c_int = 84;
-pub const CURLOPT_PIPEWAIT: c_int = 237;
-pub const CURLOPT_WS_OPTIONS: c_int = 320;
+pub const CURLOPT_URL: StringOption = StringOption(10002);
+pub const CURLOPT_PORT: LongOption = LongOption(3);
+pub const CURLOPT_TIMEOUT: LongOption = LongOption(13);
+pub const CURLOPT_LOW_SPEED_LIMIT: LongOption = LongOption(19);
+pub const CURLOPT_LOW_SPEED_TIME: LongOption = LongOption(20);
+pub const CURLOPT_HTTP_VERSION: LongOption = LongOption(84);
+pub const CURLOPT_PIPEWAIT: LongOption = LongOption(237);
+pub const CURLOPT_WS_OPTIONS: LongOption = LongOption(320);
 pub const CURLWS_RAW_MODE: c_long = 1 << 0;
-pub const CURLOPT_CONNECT_TO: c_int = 10243;
-pub const CURLOPT_MAXFILESIZE_LARGE: c_int = 30117;
-pub const CURLOPT_PROXY: c_int = 10004;
+pub const CURLOPT_CONNECT_TO: ListOption = ListOption(10243);
+pub const CURLOPT_MAXFILESIZE_LARGE: OffsetOption = OffsetOption(30117);
+pub const CURLOPT_PROXY: StringOption = StringOption(10004);
 pub const CURLOPT_POSTFIELDS: c_int = 10015;
-pub const CURLOPT_HTTPHEADER: c_int = 10023;
+pub const CURLOPT_HTTPHEADER: ListOption = ListOption(10023);
 pub const CURLOPT_HEADERDATA: c_int = 10029;
-pub const CURLOPT_CUSTOMREQUEST: c_int = 10036;
-pub const CURLOPT_VERBOSE: c_int = 41;
-pub const CURLOPT_NOPROGRESS: c_int = 43;
-pub const CURLOPT_NOBODY: c_int = 44;
-pub const CURLOPT_FOLLOWLOCATION: c_int = 52;
+pub const CURLOPT_CUSTOMREQUEST: StringOption = StringOption(10036);
+pub const CURLOPT_VERBOSE: LongOption = LongOption(41);
+pub const CURLOPT_NOPROGRESS: LongOption = LongOption(43);
+pub const CURLOPT_NOBODY: LongOption = LongOption(44);
+pub const CURLOPT_FOLLOWLOCATION: LongOption = LongOption(52);
 pub const CURLOPT_XFERINFODATA: c_int = 10057;
-pub const CURLOPT_CAINFO: c_int = 10065;
-pub const CURLOPT_CONNECTTIMEOUT: c_int = 78;
-pub const CURLOPT_SSL_VERIFYHOST: c_int = 81;
-pub const CURLOPT_SSL_CIPHER_LIST: c_int = 10083;
-pub const CURLOPT_NOSIGNAL: c_int = 99;
-pub const CURLOPT_ACCEPT_ENCODING: c_int = 10102;
+pub const CURLOPT_CAINFO: StringOption = StringOption(10065);
+pub const CURLOPT_CONNECTTIMEOUT: LongOption = LongOption(78);
+pub const CURLOPT_SSL_VERIFYHOST: LongOption = LongOption(81);
+pub const CURLOPT_SSL_CIPHER_LIST: StringOption = StringOption(10083);
+pub const CURLOPT_NOSIGNAL: LongOption = LongOption(99);
+pub const CURLOPT_ACCEPT_ENCODING: StringOption = StringOption(10102);
 pub const CURLOPT_SSL_CTX_DATA: c_int = 10109;
-pub const CURLOPT_CONNECT_ONLY: c_int = 141;
-pub const CURLOPT_HTTP_CONTENT_DECODING: c_int = 158;
-pub const CURLOPT_RESOLVE: c_int = 10203;
-pub const CURLOPT_PROXY_SSL_CIPHER_LIST: c_int = 10259;
-pub const CURLOPT_SUPPRESS_CONNECT_HEADERS: c_int = 265;
-pub const CURLOPT_TLS13_CIPHERS: c_int = 10276;
-pub const CURLOPT_PROXY_TLS13_CIPHERS: c_int = 10277;
-pub const CURLOPT_DISALLOW_USERNAME_IN_URL: c_int = 278;
-pub const CURLOPT_PROTOCOLS_STR: c_int = 10318;
-pub const CURLOPT_REDIR_PROTOCOLS_STR: c_int = 10319;
+pub const CURLOPT_CONNECT_ONLY: LongOption = LongOption(141);
+pub const CURLOPT_HTTP_CONTENT_DECODING: LongOption = LongOption(158);
+pub const CURLOPT_RESOLVE: ListOption = ListOption(10203);
+pub const CURLOPT_PROXY_SSL_CIPHER_LIST: StringOption = StringOption(10259);
+pub const CURLOPT_SUPPRESS_CONNECT_HEADERS: LongOption = LongOption(265);
+pub const CURLOPT_TLS13_CIPHERS: StringOption = StringOption(10276);
+pub const CURLOPT_PROXY_TLS13_CIPHERS: StringOption = StringOption(10277);
+pub const CURLOPT_DISALLOW_USERNAME_IN_URL: LongOption = LongOption(278);
+pub const CURLOPT_PROTOCOLS_STR: StringOption = StringOption(10318);
+pub const CURLOPT_REDIR_PROTOCOLS_STR: StringOption = StringOption(10319);
 pub const CURLOPT_WRITEFUNCTION: c_int = 20011;
 pub const CURLOPT_HEADERFUNCTION: c_int = 20079;
 pub const CURLOPT_SSL_CTX_FUNCTION: c_int = 20108;
 pub const CURLOPT_XFERINFOFUNCTION: c_int = 20219;
-pub const CURLOPT_POSTFIELDSIZE_LARGE: c_int = 30120;
+pub const CURLOPT_POSTFIELDSIZE_LARGE: OffsetOption = OffsetOption(30120);
 
-pub const CURLOPT_SSL_OPTIONS: c_int = 216;
-pub const CURLOPT_SSL_ENABLE_ALPN: c_int = 226;
+pub const CURLOPT_SSL_OPTIONS: LongOption = LongOption(216);
+pub const CURLOPT_SSL_ENABLE_ALPN: LongOption = LongOption(226);
 pub const CURLSSLOPT_NATIVE_CA: c_long = 1 << 4;
 
 pub const CURLINFO_ACTIVESOCKET: c_int = 0x50_002c;
-pub const CURLINFO_RESPONSE_CODE: c_int = 0x20_0002;
-pub const CURLINFO_HTTP_VERSION: c_int = 0x20_002e;
-pub const CURLINFO_SIZE_UPLOAD_T: c_int = 0x60_0007;
-pub const CURLINFO_SIZE_DOWNLOAD_T: c_int = 0x60_0008;
-pub const CURLINFO_SPEED_DOWNLOAD_T: c_int = 0x60_0009;
-pub const CURLINFO_TOTAL_TIME_T: c_int = 0x60_0032;
-pub const CURLINFO_NAMELOOKUP_TIME_T: c_int = 0x60_0033;
-pub const CURLINFO_CONNECT_TIME_T: c_int = 0x60_0034;
-pub const CURLINFO_PRETRANSFER_TIME_T: c_int = 0x60_0035;
-pub const CURLINFO_STARTTRANSFER_TIME_T: c_int = 0x60_0036;
-pub const CURLINFO_APPCONNECT_TIME_T: c_int = 0x60_0038;
-pub const CURLINFO_QUEUE_TIME_T: c_int = 0x60_0041;
+pub const CURLINFO_RESPONSE_CODE: LongInfo = LongInfo(0x20_0002);
+pub const CURLINFO_HTTP_VERSION: LongInfo = LongInfo(0x20_002e);
+pub const CURLINFO_SIZE_UPLOAD_T: OffsetInfo = OffsetInfo(0x60_0007);
+pub const CURLINFO_SIZE_DOWNLOAD_T: OffsetInfo = OffsetInfo(0x60_0008);
+pub const CURLINFO_SPEED_DOWNLOAD_T: OffsetInfo = OffsetInfo(0x60_0009);
+pub const CURLINFO_TOTAL_TIME_T: OffsetInfo = OffsetInfo(0x60_0032);
+pub const CURLINFO_NAMELOOKUP_TIME_T: OffsetInfo = OffsetInfo(0x60_0033);
+pub const CURLINFO_CONNECT_TIME_T: OffsetInfo = OffsetInfo(0x60_0034);
+pub const CURLINFO_PRETRANSFER_TIME_T: OffsetInfo = OffsetInfo(0x60_0035);
+pub const CURLINFO_STARTTRANSFER_TIME_T: OffsetInfo = OffsetInfo(0x60_0036);
+pub const CURLINFO_APPCONNECT_TIME_T: OffsetInfo = OffsetInfo(0x60_0038);
+pub const CURLINFO_QUEUE_TIME_T: OffsetInfo = OffsetInfo(0x60_0041);
 
 pub const CURL_HTTP_VERSION_1_0: c_long = 1;
 pub const CURL_HTTP_VERSION_1_1: c_long = 2;
