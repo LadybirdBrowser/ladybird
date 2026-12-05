@@ -372,7 +372,7 @@ impl StylePropertyMapReadOnly {
             for object in objects.values().iter() {
                 wrappers.push(object.to_js(cx).expect("an object converts to a JS value"));
             }
-            let array = Array::create_from(cx.vm(), cx.realm(), &wrappers.to_vec());
+            let array = Array::create_from_list(cx.vm(), cx.realm(), &wrappers);
             value_pairs.push(Value::from_object(array.upcast::<Object>()));
         }
 

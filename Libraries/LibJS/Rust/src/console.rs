@@ -315,8 +315,8 @@ impl Console {
 
             // 5. If `finalRows` is not empty, then:
             if !final_rows.is_empty() {
-                let table_rows = Array::create_from(vm, self.realm, &final_rows.to_vec());
-                let table_cols = Array::create_from(vm, self.realm, &final_columns.to_vec());
+                let table_rows = Array::create_from_list(vm, self.realm, &final_rows);
+                let table_cols = Array::create_from_list(vm, self.realm, &final_columns);
 
                 // 5.1. Let `finalData` to be a new map:
                 let final_data = Object::create(vm, self.realm, None);

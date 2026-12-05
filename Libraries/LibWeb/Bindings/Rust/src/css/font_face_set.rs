@@ -630,7 +630,7 @@ impl FontFaceSet {
                 wrappers.push(font_face.wrapper(&cx));
                 promises.push(font_face.load());
             }
-            let font_face_list = Array::create_from(vm, realm, &wrappers.to_vec());
+            let font_face_list = Array::create_from_list(vm, realm, &wrappers);
 
             // 2. Resolve promise with the result of waiting for all of the [[FontStatusPromise]]s of each font face in
             //    the font face list, in order.
