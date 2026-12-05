@@ -1,0 +1,2 @@
+navigate() rejected with TypeError
+unregister(): true

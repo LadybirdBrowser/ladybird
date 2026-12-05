@@ -56,6 +56,7 @@ endpoint WebWorkerClient {
     did_provide_service_worker_client_snapshots(u64 gather_id, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot> snapshots) =|
     did_request_service_worker_match(u64 request_id, Web::HTML::EnvironmentId reserved_client, URL::URL url) =|
     did_request_service_worker_claim(u64 request_id) =|
+    did_request_service_worker_client_navigation(u64 request_id, String client_id, URL::URL url) =|
     did_request_service_worker_fetch_channel(u64 request_id, Web::HTML::EnvironmentId client_id, u64 service_worker_id) =|
     did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId client_id, u64 service_worker_id) =|
 }

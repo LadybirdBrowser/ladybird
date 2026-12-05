@@ -18,6 +18,7 @@
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalNavigable.h>
+#include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ServiceWorkerStore.h>
 #include <LibWebView/WebContentClient.h>
@@ -609,7 +610,7 @@ void ServiceWorkerRegistry::environment_became_execution_ready(Web::HTML::Enviro
         // 2.1.3. If client's execution ready flag is set, queue a task on promise's relevant settings object's
         //        responsible event loop, using the DOM manipulation task source, to run the following steps:
         for (auto const& waiting_get : waiting_gets)
-            registry->service_worker_did_request_clients(waiting_get.agent_id, waiting_get.request_id, waiting_get.client_id, true, true, Web::Bindings::ClientType::All);
+            registry->request_clients(waiting_get.agent_id, waiting_get.request_id, waiting_get.client_id, true, true, Web::Bindings::ClientType::All, waiting_get.is_client_navigation);
     }
 }
 
@@ -625,7 +626,16 @@ void ServiceWorkerRegistry::finish_clients_gets_waiting_for(Web::HTML::Environme
         return true;
     });
     for (auto const& waiting_get : waiting_gets) {
-        if (auto* worker = service_worker_of_agent(waiting_get.agent_id); worker && worker->process)
+        auto* worker = service_worker_of_agent(waiting_get.agent_id);
+        if (!worker || !worker->process)
+            continue;
+
+        // 2.2. Queue a task on promise's relevant settings object's responsible event loop, using the DOM manipulation
+        //      task source, to resolve promise with undefined.
+        // NB: A WindowClient.navigate() whose new document went away before it could be described resolves with null.
+        if (waiting_get.is_client_navigation)
+            worker->process->async_service_worker_client_navigated(waiting_get.request_id, {}, {});
+        else
             worker->process->async_service_worker_clients_matched(waiting_get.request_id, {});
     }
 }
@@ -2703,6 +2713,11 @@ void ServiceWorkerRegistry::service_worker_did_request_claim(Web::HTML::WorkerAg
 
 void ServiceWorkerRegistry::service_worker_did_request_clients(Web::HTML::WorkerAgentId agent_id, ServiceWorkerRequestId request_id, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType type)
 {
+    request_clients(agent_id, request_id, client_id, is_get, include_uncontrolled, type, false);
+}
+
+void ServiceWorkerRegistry::request_clients(Web::HTML::WorkerAgentId agent_id, ServiceWorkerRequestId request_id, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType type, bool is_client_navigation)
+{
     auto* worker = service_worker_of_agent(agent_id);
     if (!worker)
         return;
@@ -2728,7 +2743,7 @@ void ServiceWorkerRegistry::service_worker_did_request_clients(Web::HTML::Worker
             return IterationDecision::Break;
         });
         if (names_a_client_that_is_not_execution_ready) {
-            m_clients_gets_waiting_for_execution_ready.append({ .agent_id = agent_id, .request_id = request_id, .client_id = client_id });
+            m_clients_gets_waiting_for_execution_ready.append({ .agent_id = agent_id, .request_id = request_id, .client_id = client_id, .is_client_navigation = is_client_navigation });
             return;
         }
     }
@@ -2738,6 +2753,7 @@ void ServiceWorkerRegistry::service_worker_did_request_clients(Web::HTML::Worker
         .worker_id = worker->id,
         .request_id = request_id,
         .is_get = is_get,
+        .is_client_navigation = is_client_navigation,
         .clients = {},
         .timeout = {},
     };
@@ -2897,7 +2913,155 @@ void ServiceWorkerRegistry::finish_clients_request(u64 clients_request_id)
     auto worker = m_service_workers.get(request.worker_id);
     if (!worker.has_value() || !(*worker)->process)
         return;
+    if (request.is_client_navigation) {
+        Optional<ServiceWorkerClientSnapshot> window_client;
+        if (!clients.is_empty())
+            window_client = move(clients.first());
+        (*worker)->process->async_service_worker_client_navigated(request.request_id, {}, window_client);
+        return;
+    }
     (*worker)->process->async_service_worker_clients_matched(request.request_id, clients);
+}
+
+// https://w3c.github.io/ServiceWorker/#client-navigate
+void ServiceWorkerRegistry::service_worker_did_request_client_navigation(Web::HTML::WorkerAgentId agent_id, ServiceWorkerRequestId request_id, String const& client_id, URL::URL const& url)
+{
+    auto* worker = service_worker_of_agent(agent_id);
+    if (!worker || !worker->process)
+        return;
+
+    // 4. If this's associated service worker client's active service worker is not this's relevant global object's
+    //    service worker, return a promise rejected with a TypeError.
+    // AD-HOC: Only a client in the partition of the worker's registration can be one the worker has a WindowClient
+    //         object for.
+    auto is_controlled_by_worker = any_of(m_controlled_clients, [&](ControlledClient const& client) {
+        return !ReservedClientLifetime::is_reserved(client.id) && client.id.to_string() == client_id && client.active_service_worker == worker->id;
+    });
+    Optional<ClientNavigation> navigation;
+    if (is_controlled_by_worker) {
+        WebContentClient::for_each_client([&](WebContentClient& client) {
+            if (&client.session() != &m_session)
+                return IterationDecision::Continue;
+            client.for_each_page([&](WebContentPage& page) {
+                page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings, bool has_cross_site_ancestor) {
+                    if (settings.id().to_string() != client_id || partition_of(settings, has_cross_site_ancestor) != worker->partition)
+                        return IterationDecision::Continue;
+                    auto navigable = page.navigable_of_hosted_environment(settings.id());
+                    if (!navigable.has_value())
+                        return IterationDecision::Break;
+                    navigation = ClientNavigation {
+                        .id = ++m_next_client_navigation_id,
+                        .worker_id = worker->id,
+                        .request_id = request_id,
+                        .navigable = navigable->make_weak_ptr(),
+                        .client_process = ServiceWorkerClientConnection { client }.identity(),
+                        .worker_origin = worker->script_url.origin(),
+                        .started_navigation_id = {},
+                    };
+                    client.async_navigate_service_worker_client(page.id(), navigation->id, settings.id(), url);
+                    return IterationDecision::Break;
+                });
+                return navigation.has_value() ? IterationDecision::Break : IterationDecision::Continue;
+            });
+            return navigation.has_value() ? IterationDecision::Break : IterationDecision::Continue;
+        });
+    }
+    if (!navigation.has_value()) {
+        worker->process->async_service_worker_client_navigated(request_id, ServiceWorkerJobError::TypeError, {});
+        return;
+    }
+    m_client_navigations.append(navigation.release_value());
+}
+
+void ServiceWorkerRegistry::client_did_navigate_service_worker_client(u64 navigation_id, ServiceWorkerClientConnection const& provider, Optional<ServiceWorkerJobError> error, Optional<ServiceWorkerClientSnapshot> client, Optional<Utf16String> started_navigation_id)
+{
+    auto navigation = m_client_navigations.find_if([&](auto const& navigation) { return navigation.id == navigation_id; });
+    if (navigation == m_client_navigations.end() || navigation->client_process != provider.identity())
+        return;
+
+    // A navigation that started settles once a new document is the navigable's active document.
+    if (!error.has_value() && !client.has_value()) {
+        navigation->started_navigation_id = move(started_navigation_id);
+        return;
+    }
+    if (error.has_value()) {
+        finish_client_navigation(navigation_id, error, {});
+        return;
+    }
+
+    // A navigation to a fragment is done, and leaves the navigable's active document as it is. This process describes
+    // that document's window client, rather than take the description of the process that hosts it.
+    auto finished_navigation = m_client_navigations.take(navigation.index());
+    resolve_client_navigation(finished_navigation);
+}
+
+void ServiceWorkerRegistry::navigable_did_activate_document(CanonicalNavigable const& navigable, Optional<Utf16String const&> navigation_id)
+{
+    for (auto* registry : live_registries()) {
+        Vector<ClientNavigation> navigations;
+        registry->m_client_navigations.remove_all_matching([&](ClientNavigation& navigation) {
+            if (navigation.navigable && navigation.navigable.ptr() != &navigable)
+                return false;
+
+            // The document is that of another navigation if the client's process has yet to report that this one
+            // started.
+            if (navigation.navigable && !navigation.started_navigation_id.has_value())
+                return false;
+            navigations.append(move(navigation));
+            return true;
+        });
+        for (auto const& navigation : navigations) {
+            // AD-HOC: A navigation that another one superseded is rejected with a TypeError, as in other engines.
+            auto was_superseded = navigation.started_navigation_id.has_value()
+                && (!navigation_id.has_value() || *navigation.started_navigation_id != *navigation_id);
+            auto worker = registry->m_service_workers.get(navigation.worker_id);
+            if (was_superseded && worker.has_value() && (*worker)->process) {
+                (*worker)->process->async_service_worker_client_navigated(navigation.request_id, ServiceWorkerJobError::TypeError, {});
+                continue;
+            }
+            registry->resolve_client_navigation(navigation);
+        }
+    }
+}
+
+// https://w3c.github.io/ServiceWorker/#client-navigate
+void ServiceWorkerRegistry::resolve_client_navigation(ClientNavigation const& navigation)
+{
+    auto worker = m_service_workers.get(navigation.worker_id);
+    if (!worker.has_value() || !(*worker)->process || !(*worker)->agent_id.has_value())
+        return;
+
+    if (!navigation.navigable) {
+        (*worker)->process->async_service_worker_client_navigated(navigation.request_id, ServiceWorkerJobError::TypeError, {});
+        return;
+    }
+    auto const& document = navigation.navigable->active_document();
+
+    // 7.9.1. If browsingContext's Window object's environment settings object's creation URL's origin is not the same
+    //        as the service worker's origin, resolve promise with null and abort these steps.
+    if (!document.creation_url().origin().is_same_origin(navigation.worker_origin)) {
+        (*worker)->process->async_service_worker_client_navigated(navigation.request_id, {}, {});
+        return;
+    }
+
+    // 7.9.2. Let windowClient be the result of running Create Window Client with this's service worker client,
+    //        frameType, visibilityState, focusState, and ancestorOriginsList.
+    // 7.9.3. Resolve promise with windowClient.
+    // NB: The window client is found as Clients.get() finds the client of an id.
+    auto window_id = document.relevant_global_object().relevant_settings_object().id();
+    request_clients(*(*worker)->agent_id, navigation.request_id, window_id.to_string(), true, true, Web::Bindings::ClientType::Window, true);
+}
+
+void ServiceWorkerRegistry::finish_client_navigation(u64 navigation_id, Optional<ServiceWorkerJobError> error, Optional<ServiceWorkerClientSnapshot> const& client)
+{
+    auto index = m_client_navigations.find_first_index_if([&](auto const& navigation) { return navigation.id == navigation_id; });
+    if (!index.has_value())
+        return;
+    auto navigation = m_client_navigations.take(*index);
+    auto worker = m_service_workers.get(navigation.worker_id);
+    if (!worker.has_value() || !(*worker)->process)
+        return;
+    (*worker)->process->async_service_worker_client_navigated(navigation.request_id, error, client);
 }
 
 // https://w3c.github.io/ServiceWorker/#terminate-service-worker
@@ -2934,6 +3098,7 @@ void ServiceWorkerRegistry::service_worker_stopped(ServiceWorkerRecord& worker)
             request.timeout->stop();
         return true;
     });
+    m_client_navigations.remove_all_matching([&](ClientNavigation const& navigation) { return navigation.worker_id == worker.id; });
 
     // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
     // 17.4. If task is discarded, set handleFetchFailed to true.

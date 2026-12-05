@@ -63,4 +63,12 @@ WEB_API void service_worker_claim_finished(ServiceWorkerRequestId, bool succeede
 WEB_API Vector<ServiceWorkerClientSnapshot> service_worker_client_snapshots(Vector<HTML::EnvironmentId> const&);
 WEB_API void navigation_preload_settled(ServiceWorkerRequestId, Optional<ServiceWorkerNavigationPreloadState> const&);
 
+// Resolves the promise of WindowClient.navigate() with null if there is neither an error nor a window client.
+WEB_API void service_worker_client_navigated(ServiceWorkerRequestId, Optional<ServiceWorkerJobError>, Optional<ServiceWorkerClientSnapshot> const&);
+
+// Called with an error to reject the promise with, with the window client to resolve it with, or with the id of the
+// navigation once it started.
+using WindowClientNavigationCallback = GC::Ref<GC::Function<void(Optional<ServiceWorkerJobError>, Optional<ServiceWorkerClientSnapshot>, Optional<Utf16String> started_navigation_id)>>;
+WEB_API void navigate_window_client(HTML::EnvironmentId const&, URL::URL const&, WindowClientNavigationCallback);
+
 }
