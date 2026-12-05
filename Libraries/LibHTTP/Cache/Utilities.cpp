@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Utf16View.h>
-#include <LibHTTP/Cache/DiskCache.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/RustInterop.h>
 #include <LibURL/URL.h>
@@ -28,13 +26,6 @@ static AK::Duration duration_from_ffi(FFI::FfiDuration const& duration)
     return AK::Duration::maybe_from_seconds_and_nanoseconds(duration.seconds, duration.nanoseconds).release_value();
 }
 
-static FFI::FfiCacheDigest digest_to_ffi(CacheDigest const& digest)
-{
-    FFI::FfiCacheDigest ffi_digest;
-    digest.bytes.span().copy_to({ ffi_digest.bytes, sizeof(ffi_digest.bytes) });
-    return ffi_digest;
-}
-
 static CacheDigest digest_from_ffi(FFI::FfiCacheDigest const& digest)
 {
     return CacheDigest::from_bytes({ digest.bytes, sizeof(digest.bytes) }).release_value();
@@ -55,25 +46,9 @@ i64 compute_maximum_disk_cache_size(u64 free_bytes, u64 limit_maximum_disk_cache
     return FFI::http_compute_maximum_disk_cache_size(free_bytes, limit_maximum_disk_cache_size);
 }
 
-i64 compute_maximum_disk_cache_entry_size(i64 maximum_disk_cache_size)
-{
-    return FFI::http_compute_maximum_disk_cache_entry_size(maximum_disk_cache_size);
-}
-
 String serialize_url_for_cache_storage(URL::URL const& url)
 {
     return url.serialize(URL::ExcludeFragment::Yes);
-}
-
-CacheDigest create_cache_key(Utf16View const& partition, StringView url, StringView method)
-{
-    // NB: Hash the code units rather than the string's storage, so the same text always gives the same key.
-    Vector<u16, 256> code_units;
-    code_units.ensure_capacity(partition.length_in_code_units());
-    for (size_t i = 0; i < partition.length_in_code_units(); ++i)
-        code_units.unchecked_append(partition.code_unit_at(i));
-
-    return digest_from_ffi(FFI::http_create_cache_key(code_units.span(), url.bytes(), method.bytes()));
 }
 
 CacheKey create_cache_key(StringView url, StringView method)
@@ -96,18 +71,6 @@ Optional<CacheDigest> create_vary_key(HeaderList const& request_headers, HeaderL
     if (!FFI::http_create_vary_key(lend_to_ffi(request_headers).span(), lend_to_ffi(response_headers).span(), &vary_key))
         return {};
     return digest_from_ffi(vary_key);
-}
-
-LexicalPath path_for_cache_entry(LexicalPath const& cache_directory, CacheDigest const& cache_key, CacheDigest const& vary_key)
-{
-    auto ffi_cache_key = digest_to_ffi(cache_key);
-    auto ffi_vary_key = digest_to_ffi(vary_key);
-
-    ByteString name;
-    FFI::http_cache_entry_file_name(&ffi_cache_key, &ffi_vary_key, &name, [](void* ctx, ReadonlyBytes bytes) {
-        *static_cast<ByteString*>(ctx) = ByteString { bytes };
-    });
-    return cache_directory.append(name);
 }
 
 // https://httpwg.org/specs/rfc9111.html#response.cacheability
@@ -134,12 +97,6 @@ bool is_cacheable(u32 status_code, HeaderList const& headers)
 }
 
 // https://httpwg.org/specs/rfc9111.html#storing.fields
-bool is_header_exempted_from_storage(StringView name)
-{
-    return FFI::http_is_header_exempted_from_storage(name.bytes());
-}
-
-// https://httpwg.org/specs/rfc9111.html#storing.fields
 NonnullRefPtr<HeaderList> remove_connection_specific_fields(HeaderList const& headers)
 {
     auto result = HeaderList::create();
@@ -163,12 +120,6 @@ AK::Duration calculate_age(HeaderList const& headers, UnixDateTime request_time,
         duration_to_ffi(current_time_offset_for_testing)));
 }
 
-// https://httpwg.org/specs/rfc5861.html#n-the-stale-while-revalidate-cache-control-extension
-AK::Duration calculate_stale_while_revalidate_lifetime(HeaderList const& headers, AK::Duration freshness_lifetime)
-{
-    return duration_from_ffi(FFI::http_calculate_stale_while_revalidate_lifetime(lend_to_ffi(headers).span(), duration_to_ffi(freshness_lifetime)));
-}
-
 CacheLifetimeStatus cache_lifetime_status(HeaderList const& request_headers, HeaderList const& response_headers, AK::Duration freshness_lifetime, AK::Duration current_age)
 {
     switch (FFI::http_cache_lifetime_status(lend_to_ffi(request_headers).span(), lend_to_ffi(response_headers).span(), duration_to_ffi(freshness_lifetime), duration_to_ffi(current_age))) {
@@ -184,21 +135,11 @@ CacheLifetimeStatus cache_lifetime_status(HeaderList const& request_headers, Hea
     VERIFY_NOT_REACHED();
 }
 
-// https://httpwg.org/specs/rfc9111.html#validation.sent
-RevalidationAttributes RevalidationAttributes::create(HeaderList const& headers)
-{
-    RevalidationAttributes attributes;
-    attributes.etag = headers.get("ETag"sv);
-    attributes.last_modified = headers.get("Last-Modified"sv);
-
-    return attributes;
-}
-
 // https://httpwg.org/specs/rfc9111.html#storing.fields
 void store_header_and_trailer_fields(HeaderList& stored_headers, HeaderList const& response_headers)
 {
     for (auto const& header : response_headers) {
-        if (!is_header_exempted_from_storage(header.name))
+        if (!FFI::http_is_header_exempted_from_storage(header.name.bytes()))
             stored_headers.append(header);
     }
 }
@@ -232,34 +173,6 @@ Optional<StringView> extract_cache_control_directive(StringView cache_control, S
     if (!value.has_value)
         return {};
     return cache_control.substring_view(value.subrange.offset, value.subrange.length);
-}
-
-Optional<AK::Duration> extract_cache_control_duration_directive(StringView cache_control, StringView directive, Optional<AK::Duration> valueless_fallback)
-{
-    FFI::FfiOptionalDuration ffi_valueless_fallback {
-        .has_value = valueless_fallback.has_value(),
-        .duration = duration_to_ffi(valueless_fallback.value_or({})),
-    };
-
-    auto duration = FFI::http_extract_cache_control_duration_directive(cache_control.bytes(), directive.bytes(), ffi_valueless_fallback);
-    if (!duration.has_value)
-        return {};
-    return duration_from_ffi(duration.duration);
-}
-
-// https://httpwg.org/specs/rfc9111.html#caching.negotiated.responses
-Optional<Vector<ByteString>> normalize_request_vary_header_values(StringView header, HeaderList const& request_headers)
-{
-    Vector<ByteString> values;
-    if (!FFI::http_normalize_request_vary_header_values(header.bytes(), lend_to_ffi(request_headers).span(), &values, append_byte_string_from_ffi))
-        return {};
-    return values;
-}
-
-AK::Duration compute_current_time_offset_for_testing(Optional<DiskCache&> disk_cache, HeaderList const& request_headers)
-{
-    auto is_testing_cache = disk_cache.has_value() && disk_cache->mode() == DiskCache::Mode::Testing;
-    return duration_from_ffi(FFI::http_compute_current_time_offset_for_testing(is_testing_cache, lend_to_ffi(request_headers).span()));
 }
 
 }

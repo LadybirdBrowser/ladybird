@@ -1,7 +1,4 @@
 set(SOURCES
-    Cache/CacheEntry.cpp
-    Cache/CacheIndex.cpp
-    Cache/DiskCache.cpp
     Cache/DiskCacheSettings.cpp
     Cache/MemoryCache.cpp
     Cache/Utilities.cpp
@@ -31,7 +28,7 @@ import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libhttp_rust FEATURES
 target_link_libraries(libhttp_rust INTERFACE OpenSSL::Crypto)
 
 ladybird_lib(LibHTTP http)
-target_link_libraries(LibHTTP PRIVATE LibCore LibCrypto LibDatabase LibFileSystem LibIPC LibRegex LibTextCodec LibUnicode LibURL libhttp_rust)
+target_link_libraries(LibHTTP PRIVATE LibCore LibCrypto LibFileSystem LibIPC LibRegex LibTextCodec LibUnicode LibURL libhttp_rust)
 if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
     # NB: The crate is an implementation detail of this library, and other libraries carry their own copies of it. Keep
     #     its symbols, including its copy of the Rust standard library, out of the dynamic symbol table, as ELF symbol

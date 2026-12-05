@@ -13,9 +13,6 @@
 #include <LibCore/System.h>
 #include <LibDatabase/Database.h>
 #include <LibFileSystem/FileSystem.h>
-#include <LibHTTP/Cache/CacheEntry.h>
-#include <LibHTTP/Cache/CacheRequest.h>
-#include <LibHTTP/Cache/DiskCache.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibHTTP/HeaderList.h>
@@ -272,56 +269,6 @@ TEST_CASE(profile_databases_are_isolated)
         auto database = TRY_OR_FAIL(Database::Database::create(first_profile.paths().data, "History"sv));
         auto history_store = TRY_OR_FAIL(WebView::HistoryStore::create(*database));
         EXPECT(history_store->entry_for_url(url).has_value());
-    }
-
-    remove_test_root();
-}
-
-struct TestCacheRequest final : public HTTP::CacheRequest {
-    virtual bool is_revalidation_request() const override { return false; }
-    virtual void notify_request_unblocked(Badge<HTTP::DiskCache>) override { }
-};
-
-TEST_CASE(profile_caches_are_isolated)
-{
-    remove_test_root();
-    auto first_profile = MUST(WebView::Profile::create({ .name = "first" }, roots()));
-    auto second_profile = MUST(WebView::Profile::create({ .name = "second" }, roots()));
-    auto url = parse_url("https://profile-isolation.example/script.js"sv);
-    auto request_headers = HTTP::HeaderList::create({});
-    auto response_headers = HTTP::HeaderList::create({ { "Cache-Control"sv, "max-age=60"sv } });
-    auto partition = HTTP::NetworkIsolationKey {
-        .top_level_site = "https://profile-isolation.example"_utf16,
-        .frame_site = "https://profile-isolation.example"_utf16,
-    }
-                         .disk_cache_partition()
-                         .release_value();
-
-    TestCacheRequest request;
-    auto has_stored_response = [&](HTTP::DiskCache& cache) {
-        return cache.open_entry(request, partition, url, "GET"sv, *request_headers, HTTP::CacheMode::Default, HTTP::DiskCache::OpenMode::Read)
-            .visit(
-                [](Optional<HTTP::CacheEntryReader&> reader) { return reader.has_value(); },
-                [](HTTP::DiskCache::CacheHasOpenEntry) { return false; });
-    };
-
-    {
-        auto cache = TRY_OR_FAIL(HTTP::DiskCache::create(HTTP::DiskCache::Mode::Normal, LexicalPath { first_profile.paths().cache })).release_value();
-        auto writer = cache.create_entry(request, partition, url, "GET"sv, *request_headers, UnixDateTime::now()).get<Optional<HTTP::CacheEntryWriter&>>();
-        VERIFY(writer.has_value());
-        TRY_OR_FAIL(writer->write_status_and_reason(200, "OK"_string, *request_headers, *response_headers));
-        TRY_OR_FAIL(writer->write_data("first-profile-script"sv.bytes()));
-        TRY_OR_FAIL(writer->flush(request_headers));
-    }
-
-    {
-        auto cache = TRY_OR_FAIL(HTTP::DiskCache::create(HTTP::DiskCache::Mode::Normal, LexicalPath { second_profile.paths().cache })).release_value();
-        EXPECT(!has_stored_response(cache));
-    }
-
-    {
-        auto cache = TRY_OR_FAIL(HTTP::DiskCache::create(HTTP::DiskCache::Mode::Normal, LexicalPath { first_profile.paths().cache })).release_value();
-        EXPECT(has_stored_response(cache));
     }
 
     remove_test_root();
