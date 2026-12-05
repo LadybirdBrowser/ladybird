@@ -114,7 +114,6 @@ struct RustElementObjectHooks {
         auto const& element = probe<T>();
         RustFFI::ElementClassVtables vtables {
             .vtable = vtable_pointer_of(element, element, 0),
-            .aria_mixin = vtable_pointer_of<ARIA::ARIAMixin>(element, element, offsetof(RustFFI::ElementPrefix, aria_mixin_vtable)),
             .animatable = vtable_pointer_of<Animations::Animatable>(element, element, offsetof(RustFFI::ElementPrefix, animatable_vtable)),
             .global_event_handlers = nullptr,
             .form_associated_element = nullptr,

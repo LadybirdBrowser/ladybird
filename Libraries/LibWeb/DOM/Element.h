@@ -725,20 +725,26 @@ public:
     void scroll_into_view(ScrollIntoViewOptions const&, GC::Ptr<WebIDL::Promise>, ScrollIntoViewMode = ScrollIntoViewMode::Always);
 
     // https://www.w3.org/TR/wai-aria-1.2/#ARIAMixin
-#define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute)      \
-    virtual Optional<Utf16String> name() const override; \
-    virtual void set_##name(Optional<Utf16String> const& value) override;
+#define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute) \
+    Optional<Utf16String> name() const;             \
+    void set_##name(Optional<Utf16String> const& value);
     ENUMERATE_ARIA_ATTRIBUTES
 #undef __ENUMERATE_ARIA_ATTRIBUTE
 
-    virtual bool exclude_from_accessibility_tree() const override;
+    // https://www.w3.org/TR/html-aria/#docconformance
+    virtual Optional<ARIA::Role> default_role() const { return {}; }
+
+    // The value of the default ARIA state or property semantics for the given state or property, if the host language
+    // defines one.
+    virtual Optional<Utf16String> default_aria_state_or_property_value(Utf16FlyString const&) const { return {}; }
+
+    // https://www.w3.org/TR/wai-aria-1.2/#tree_exclusion
+    bool exclude_from_accessibility_tree() const;
     bool has_display_contents() const;
     bool is_aria_hidden() const;
 
-    virtual bool include_in_accessibility_tree() const override;
-
-    virtual Element& to_element() override { return *this; }
-    virtual Element const& to_element() const override { return *this; }
+    // https://www.w3.org/TR/wai-aria-1.2/#tree_inclusion
+    bool include_in_accessibility_tree() const;
 
     bool is_hidden(Layout::BegunRead const& read) const;
     bool has_hidden_ancestor(Layout::BegunRead const& read) const;
@@ -968,7 +974,7 @@ protected:
     virtual void finalize() override;
     virtual size_t external_memory_size() const override;
 
-    virtual bool id_reference_exists(Utf16View) const override;
+    bool id_reference_exists(Utf16View) const;
 
     CustomElementState custom_element_state() const { return m_custom_element_state; }
     GC::Ptr<HTML::CustomElementDefinition> custom_element_definition() const;
@@ -1000,9 +1006,10 @@ private:
     friend class SlottableMixin;
     SlottableMixin::RareData* slottable_rare_data();
     SlottableMixin::RareData& ensure_slottable_rare_data();
-    virtual ARIA::ARIAMixin::RareData* aria_rare_data() override;
-    virtual ARIA::ARIAMixin::RareData const* aria_rare_data() const override;
-    virtual ARIA::ARIAMixin::RareData& ensure_aria_rare_data() override;
+    friend class ARIA::ARIAMixin;
+    ARIA::ARIAMixin::RareData* aria_rare_data();
+    ARIA::ARIAMixin::RareData const* aria_rare_data() const;
+    ARIA::ARIAMixin::RareData& ensure_aria_rare_data();
     RareData& ensure_element_rare_data() const;
     RareData* element_rare_data();
     RareData const* element_rare_data() const;

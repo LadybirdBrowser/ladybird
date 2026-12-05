@@ -59,7 +59,7 @@
 namespace Web::HTML {
 
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLImageElement) == 552);
+static_assert(sizeof(HTMLImageElement) == 544);
 #endif
 
 // NB: The steps of an image that finished loading run as a task of their own, in the order the images finished. An image
