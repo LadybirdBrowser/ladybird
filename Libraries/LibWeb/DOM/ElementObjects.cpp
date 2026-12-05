@@ -112,9 +112,13 @@ struct RustElementObjectHooks {
     static RustFFI::ElementClassVtables vtables_of_probe()
     {
         auto const& element = probe<T>();
+        // NB: The Animations::Animatable base of an element holds only its animations, which ElementPrefix keeps in an
+        //     opaque slot.
+        static_assert(sizeof(Animations::Animatable) == sizeof(void*));
+        void const* animatable = static_cast<Animations::Animatable const*>(&element);
+        VERIFY(animatable == reinterpret_cast<u8 const*>(&element) + offsetof(RustFFI::ElementPrefix, animations));
         RustFFI::ElementClassVtables vtables {
             .vtable = vtable_pointer_of(element, element, 0),
-            .animatable = vtable_pointer_of<Animations::Animatable>(element, element, offsetof(RustFFI::ElementPrefix, animatable_vtable)),
             .global_event_handlers = nullptr,
             .form_associated_element = nullptr,
             .probe = &element,

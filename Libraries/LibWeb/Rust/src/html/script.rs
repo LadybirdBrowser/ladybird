@@ -44,7 +44,7 @@ pub struct ScriptCore {
 
 /// Where an HTMLScriptElement keeps its core, in bytes from the start of its cell, which HTMLOrSVGScriptElement.cpp
 /// asserts.
-pub const HTML_SCRIPT_ELEMENT_SCRIPT_CORE_OFFSET: usize = 328;
+pub const HTML_SCRIPT_ELEMENT_SCRIPT_CORE_OFFSET: usize = 320;
 
 /// The core of the HTML script element `element`.
 #[inline(always)]
