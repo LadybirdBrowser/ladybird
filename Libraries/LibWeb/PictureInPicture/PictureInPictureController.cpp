@@ -51,7 +51,7 @@ static void resolve_promise(WebIDL::Promise& promise, GC::Ptr<PictureInPictureWi
     auto& realm = WebIDL::promise_realm(promise);
     HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     if (window)
-        WebIDL::resolve_promise(promise, Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { *window }));
+        WebIDL::resolve_promise(promise, GC::Ref<Bindings::Wrappable> { *window });
     else
         WebIDL::resolve_promise(promise);
 }

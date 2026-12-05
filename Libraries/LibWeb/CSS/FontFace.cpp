@@ -229,7 +229,7 @@ GC::Ref<GC::HeapVector<NonnullRefPtr<FontFaceState>>> FontFaceState::keep_alive_
 
 static void resolve_font_face_promise(JS::Realm& realm, WebIDL::Promise const& promise, FontFaceState& font_face)
 {
-    WebIDL::resolve_promise(promise, Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { font_face.cssom_font_face() }));
+    WebIDL::resolve_promise(realm, promise, GC::Ref<Bindings::Wrappable> { font_face.cssom_font_face() });
 }
 
 // https://drafts.csswg.org/css-font-loading/#font-face-constructor

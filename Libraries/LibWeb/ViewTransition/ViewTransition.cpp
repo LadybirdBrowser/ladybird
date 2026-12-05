@@ -757,7 +757,7 @@ void ViewTransition::skip_the_view_transition(JS::Value reason)
 
     // 8. Resolve transition’s finished promise with the result of reacting to transition’s update callback done promise:
     //    - If the promise was fulfilled, then return undefined.
-    WebIDL::resolve_promise(m_finished_promise, WebIDL::react_to_promise(m_update_callback_done_promise, GC::create_function(GC::Heap::the(), [](JS::Value) -> WebIDL::ExceptionOr<JS::Value> { return JS::js_undefined(); }), nullptr)->promise());
+    WebIDL::resolve_promise(m_finished_promise, *WebIDL::upon_fulfillment(m_update_callback_done_promise, nullptr));
 }
 
 void ViewTransition::skip_the_view_transition(GC::Ref<WebIDL::DOMException> reason)

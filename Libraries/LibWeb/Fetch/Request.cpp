@@ -535,7 +535,7 @@ static GC::Ref<Streams::TransformStream> create_an_identity_transform_stream(JS:
     auto transform_algorithm = GC::create_function(GC::Heap::the(), GC::captures(realm, transform_stream), [](auto& realm, auto& transform_stream, JS::Value chunk) -> GC::Ref<WebIDL::Promise> {
         if (auto result = transform_stream->enqueue(chunk); result.is_error())
             return WebIDL::create_rejected_promise_from_exception(realm, result.release_error());
-        return WebIDL::create_resolved_promise(realm, JS::js_undefined());
+        return WebIDL::create_resolved_promise(realm);
     });
     transform_stream->set_up(realm, transform_algorithm);
 
