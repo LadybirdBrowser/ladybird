@@ -9,6 +9,7 @@
 #include <LibGC/Heap.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Realm.h>
+#include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/WebIDL/ExceptionOrUtils.h>
@@ -27,9 +28,19 @@ void web_webidl_mark_promise_as_handled(Promise const&);
 Promise* web_webidl_get_promise_for_wait_for_all(JS::Realm&, Promise* const* promises, size_t promise_count);
 void web_webidl_wait_for_all(JS::Realm&, Promise* const* promises, size_t promise_count, GC::Function<void()>* success_steps, GC::Function<void()>* failure_steps);
 Promise* web_webidl_react_to_promise(Promise const&, ReactionSteps* on_fulfilled, ReactionSteps* on_rejected);
+void web_webidl_resolve_promise_with_promise(Promise const&, Promise const& value);
+void web_webidl_resolve_promise_with_wrappable(JS::Realm*, Promise const&, GC::Cell* wrappable);
+void web_webidl_resolve_promise_with_rust_interface_object(JS::Realm&, Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell*);
+Promise* web_webidl_create_promise_resolved_with_wrappable(JS::Realm&, GC::Cell* wrappable);
+void web_webidl_reject_promise_with_simple_exception(JS::Realm*, Promise const&, SimpleExceptionType, FlatPtr message);
+Promise* web_webidl_create_promise_rejected_with_simple_exception(JS::Realm&, SimpleExceptionType, FlatPtr message);
+Promise* web_webidl_upon_fulfillment_with_undefined(Promise const&, GC::Function<void()>* steps);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
 bool web_webidl_run_reaction_steps(ReactionSteps&, JS::Realm&, JSValue value, JSValue* result);
+
+// Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
+void web_webidl_run_fulfillment_steps(GC::Function<void()>& steps);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/bindings/promise.rs.
 void web_webidl_run_wait_for_all_steps(GC::Function<void()>& steps);
@@ -62,14 +73,29 @@ GC::Ref<Promise> create_promise_for(HTML::Window const& window)
 }
 
 // https://webidl.spec.whatwg.org/#a-promise-resolved-with
+GC::Ref<Promise> create_resolved_promise(JS::Realm& realm)
+{
+    return create_resolved_promise(realm, JS::js_undefined());
+}
+
 GC::Ref<Promise> create_resolved_promise(JS::Realm& realm, JS::Value value)
 {
     return *web_webidl_create_resolved_promise(realm, JS::HostABI::value_to_abi(value));
 }
 
+GC::Ref<Promise> create_resolved_promise(JS::Realm& realm, GC::Ref<Bindings::Wrappable> wrappable)
+{
+    return *web_webidl_create_promise_resolved_with_wrappable(realm, static_cast<GC::Cell*>(wrappable.ptr()));
+}
+
 GC::Ref<Promise> create_resolved_promise_for(JS::Object const& object, JS::Value value)
 {
     return create_resolved_promise(HTML::relevant_realm(object), value);
+}
+
+GC::Ref<Promise> create_resolved_promise_for(DOM::Node const& node)
+{
+    return create_resolved_promise(HTML::relevant_realm(node));
 }
 
 GC::Ref<Promise> create_resolved_promise_for(DOM::Node const& node, JS::Value value)
@@ -88,6 +114,11 @@ GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, GC::Ref<DOMException>
     return create_rejected_promise(realm, Web::throw_completion(realm, exception).value());
 }
 
+GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, SimpleException exception)
+{
+    return *web_webidl_create_promise_rejected_with_simple_exception(realm, exception.type, move(exception.message).into_raw());
+}
+
 GC::Ref<Promise> create_rejected_promise_for(JS::Object const& object, GC::Ref<DOMException> exception)
 {
     return create_rejected_promise(HTML::relevant_realm(object), exception);
@@ -104,9 +135,34 @@ void resolve_promise(JS::Realm&, Promise const& promise, JS::Value value)
     web_webidl_resolve_promise(promise, JS::HostABI::value_to_abi(value));
 }
 
+void resolve_promise(Promise const& promise)
+{
+    web_webidl_resolve_promise(promise, JS::HostABI::value_to_abi(JS::js_undefined()));
+}
+
 void resolve_promise(Promise const& promise, JS::Value value)
 {
     resolve_promise(promise_realm(promise), promise, value);
+}
+
+void resolve_promise(Promise const& promise, Promise const& value)
+{
+    web_webidl_resolve_promise_with_promise(promise, value);
+}
+
+void resolve_promise(Promise const& promise, GC::Ref<Bindings::Wrappable> wrappable)
+{
+    web_webidl_resolve_promise_with_wrappable(nullptr, promise, static_cast<GC::Cell*>(wrappable.ptr()));
+}
+
+void resolve_promise(JS::Realm& wrapper_realm, Promise const& promise, GC::Ref<Bindings::Wrappable> wrappable)
+{
+    web_webidl_resolve_promise_with_wrappable(&wrapper_realm, promise, static_cast<GC::Cell*>(wrappable.ptr()));
+}
+
+void resolve_promise(JS::Realm& wrapper_realm, Promise const& promise, Bindings::InterfaceName interface_name, Bindings::RustInterfaceCell& object)
+{
+    web_webidl_resolve_promise_with_rust_interface_object(wrapper_realm, promise, interface_name, &object);
 }
 
 // https://webidl.spec.whatwg.org/#reject
@@ -129,6 +185,16 @@ void reject_promise(Promise const& promise, GC::Ref<DOMException> exception)
 {
     auto& realm = promise_realm(promise);
     reject_promise(realm, promise, Web::throw_completion(realm, exception).value());
+}
+
+void reject_promise(Promise const& promise, SimpleException exception)
+{
+    web_webidl_reject_promise_with_simple_exception(nullptr, promise, exception.type, move(exception.message).into_raw());
+}
+
+void reject_promise(JS::Realm& error_realm, Promise const& promise, SimpleException exception)
+{
+    web_webidl_reject_promise_with_simple_exception(&error_realm, promise, exception.type, move(exception.message).into_raw());
 }
 
 // https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled
@@ -159,6 +225,16 @@ GC::Ref<Promise> upon_fulfillment(Promise const& promise, GC::Ref<ReactionSteps>
         // 1. Perform steps with v.
         steps,
         {});
+}
+
+GC::Ref<Promise> upon_fulfillment(Promise const& promise, GC::Ptr<GC::Function<void()>> steps)
+{
+    return *web_webidl_upon_fulfillment_with_undefined(promise, steps.ptr());
+}
+
+void web_webidl_run_fulfillment_steps(GC::Function<void()>& steps)
+{
+    steps.function()();
 }
 
 // https://webidl.spec.whatwg.org/#upon-rejection
