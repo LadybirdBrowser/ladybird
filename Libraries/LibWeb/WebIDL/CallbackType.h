@@ -7,9 +7,9 @@
 
 #pragma once
 
+#include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
 #include <LibGC/Function.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::WebIDL {
@@ -20,8 +20,8 @@ enum class OperationReturnsPromise : u8 {
 };
 
 // https://webidl.spec.whatwg.org/#idl-callback-interface
-class CallbackType final : public JS::Cell {
-    GC_CELL(CallbackType, JS::Cell);
+class CallbackType final : public GC::Cell {
+    GC_CELL(CallbackType, GC::Cell);
     GC_DECLARE_ALLOCATOR(CallbackType);
 
 public:
