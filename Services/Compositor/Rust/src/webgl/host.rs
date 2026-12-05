@@ -61,8 +61,8 @@ pub enum ImageConversionOutcome<P> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
-pub struct VideoFrameCopy {
-    /// The part of the frame to copy, from its top left.
+pub struct ImageCopy {
+    /// The part of the image to copy, from its top left.
     pub source_size: IntSize,
     pub size: IntSize,
     pub target: u32,
@@ -96,7 +96,7 @@ impl MappedMemory for crate::raster_host::SharedMemory {
 pub trait WebGLHost {
     type Pixels: AsRef<[u8]>;
     type VideoFrame;
-    type VideoFrameImage;
+    type Image;
 
     /// The address of a GL function, or null.
     fn gl_proc_address(&self, name: &CStr) -> *const c_void;
@@ -141,13 +141,13 @@ pub trait WebGLHost {
         sink_handle: VideoSinkHandle,
         generation: u64,
     ) -> Option<(Self::VideoFrame, IntSize)>;
-    fn video_frame_image(&self, frame: &Self::VideoFrame) -> Option<Self::VideoFrameImage>;
-    fn copy_video_frame_image_into_bound_texture(
+    fn video_frame_image(&self, frame: &Self::VideoFrame) -> Option<Self::Image>;
+    fn copy_image_into_bound_texture(
         &self,
         client: WebContentClientId,
         canvas_id: CanvasId,
-        image: &Self::VideoFrameImage,
-        copy: VideoFrameCopy,
+        image: &Self::Image,
+        copy: ImageCopy,
     ) -> bool;
     fn convert_image_source(
         &self,
