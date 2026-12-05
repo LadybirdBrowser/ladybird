@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<div id="container"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const markups = [
+            `<input value=x type=checkbox>`,
+            `<input type=checkbox value=x>`,
+            `<input checked type=checkbox>`,
+            `<input type=checkbox checked>`,
+            `<input checked>`,
+            `<input type=text checked value=y>`,
+            `<input value="a\nb" type=checkbox>`,
+            `<input type=checkbox value="a\nb">`,
+            `<input value="a\nb">`,
+            `<input value="a\nb" type=text>`,
+            `<input value=abcdef maxlength=3 required pattern="[0-9]+">`,
+            `<input required>`,
+            `<input required type=checkbox>`,
+            `<input type=checkbox required checked>`,
+            `<input class="toggle" type="checkbox" checked>`,
+            `<input class="edit" value="some title">`,
+            // NB: The fast fragment parser only takes quoted values, so these take it where the cases above take the
+            //     general parser.
+            `<input value="x" type="checkbox">`,
+            `<input type="checkbox" value="x">`,
+            `<input checked type="checkbox">`,
+            `<input type="checkbox" checked>`,
+            `<input type="text" checked value="y">`,
+            `<input value="a\nb" type="checkbox">`,
+            `<input type="checkbox" value="a\nb">`,
+            `<input value="a\nb" type="text">`,
+            `<input value="abcdef" maxlength="3" required pattern="[0-9]+">`,
+            `<input required type="checkbox">`,
+            `<input type="checkbox" required checked>`,
+        ];
+        for (const markup of markups) {
+            container.innerHTML = `<div>${markup}</div>`;
+            const input = container.querySelector("input");
+            println(JSON.stringify(markup));
+            println(`  type=${input.type} value=${JSON.stringify(input.value)} defaultValue=${JSON.stringify(input.defaultValue)}`);
+            println(`  value attribute=${JSON.stringify(input.getAttribute("value"))}`);
+            println(`  checked=${input.checked} defaultChecked=${input.defaultChecked} :checked=${input.matches(":checked")}`);
+            println(`  valid=${input.validity.valid} :invalid=${input.matches(":invalid")} :required=${input.matches(":required")}`);
+            println(`  :read-write=${input.matches(":read-write")} :default=${input.matches(":default")}`);
+        }
+    });
+</script>

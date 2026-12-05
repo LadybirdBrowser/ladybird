@@ -1,0 +1,162 @@
+"<input value=x type=checkbox>"
+  type=checkbox value="x" defaultValue="x"
+  value attribute="x"
+  checked=false defaultChecked=false :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=false :default=false
+"<input type=checkbox value=x>"
+  type=checkbox value="x" defaultValue="x"
+  value attribute="x"
+  checked=false defaultChecked=false :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=false :default=false
+"<input checked type=checkbox>"
+  type=checkbox value="on" defaultValue=""
+  value attribute=null
+  checked=true defaultChecked=true :checked=true
+  valid=true :invalid=false :required=false
+  :read-write=false :default=true
+"<input type=checkbox checked>"
+  type=checkbox value="on" defaultValue=""
+  value attribute=null
+  checked=true defaultChecked=true :checked=true
+  valid=true :invalid=false :required=false
+  :read-write=false :default=true
+"<input checked>"
+  type=text value="" defaultValue=""
+  value attribute=null
+  checked=true defaultChecked=true :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=true :default=false
+"<input type=text checked value=y>"
+  type=text value="y" defaultValue="y"
+  value attribute="y"
+  checked=true defaultChecked=true :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=true :default=false
+"<input value=\"a\nb\" type=checkbox>"
+  type=checkbox value="ab" defaultValue="ab"
+  value attribute="ab"
+  checked=false defaultChecked=false :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=false :default=false
+"<input type=checkbox value=\"a\nb\">"
+  type=checkbox value="a\nb" defaultValue="a\nb"
+  value attribute="a\nb"
+  checked=false defaultChecked=false :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=false :default=false
+"<input value=\"a\nb\">"
+  type=text value="ab" defaultValue="a\nb"
+  value attribute="a\nb"
+  checked=false defaultChecked=false :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=true :default=false
+"<input value=\"a\nb\" type=text>"
+  type=text value="ab" defaultValue="a\nb"
+  value attribute="a\nb"
+  checked=false defaultChecked=false :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=true :default=false
+"<input value=abcdef maxlength=3 required pattern=\"[0-9]+\">"
+  type=text value="abcdef" defaultValue="abcdef"
+  value attribute="abcdef"
+  checked=false defaultChecked=false :checked=false
+  valid=false :invalid=true :required=true
+  :read-write=true :default=false
+"<input required>"
+  type=text value="" defaultValue=""
+  value attribute=null
+  checked=false defaultChecked=false :checked=false
+  valid=false :invalid=true :required=true
+  :read-write=true :default=false
+"<input required type=checkbox>"
+  type=checkbox value="on" defaultValue=""
+  value attribute=null
+  checked=false defaultChecked=false :checked=false
+  valid=false :invalid=true :required=true
+  :read-write=false :default=false
+"<input type=checkbox required checked>"
+  type=checkbox value="on" defaultValue=""
+  value attribute=null
+  checked=true defaultChecked=true :checked=true
+  valid=true :invalid=false :required=true
+  :read-write=false :default=true
+"<input class=\"toggle\" type=\"checkbox\" checked>"
+  type=checkbox value="on" defaultValue=""
+  value attribute=null
+  checked=true defaultChecked=true :checked=true
+  valid=true :invalid=false :required=false
+  :read-write=false :default=true
+"<input class=\"edit\" value=\"some title\">"
+  type=text value="some title" defaultValue="some title"
+  value attribute="some title"
+  checked=false defaultChecked=false :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=true :default=false
+"<input value=\"x\" type=\"checkbox\">"
+  type=checkbox value="x" defaultValue="x"
+  value attribute="x"
+  checked=false defaultChecked=false :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=false :default=false
+"<input type=\"checkbox\" value=\"x\">"
+  type=checkbox value="x" defaultValue="x"
+  value attribute="x"
+  checked=false defaultChecked=false :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=false :default=false
+"<input checked type=\"checkbox\">"
+  type=checkbox value="on" defaultValue=""
+  value attribute=null
+  checked=true defaultChecked=true :checked=true
+  valid=true :invalid=false :required=false
+  :read-write=false :default=true
+"<input type=\"checkbox\" checked>"
+  type=checkbox value="on" defaultValue=""
+  value attribute=null
+  checked=true defaultChecked=true :checked=true
+  valid=true :invalid=false :required=false
+  :read-write=false :default=true
+"<input type=\"text\" checked value=\"y\">"
+  type=text value="y" defaultValue="y"
+  value attribute="y"
+  checked=true defaultChecked=true :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=true :default=false
+"<input value=\"a\nb\" type=\"checkbox\">"
+  type=checkbox value="ab" defaultValue="ab"
+  value attribute="ab"
+  checked=false defaultChecked=false :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=false :default=false
+"<input type=\"checkbox\" value=\"a\nb\">"
+  type=checkbox value="a\nb" defaultValue="a\nb"
+  value attribute="a\nb"
+  checked=false defaultChecked=false :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=false :default=false
+"<input value=\"a\nb\" type=\"text\">"
+  type=text value="ab" defaultValue="a\nb"
+  value attribute="a\nb"
+  checked=false defaultChecked=false :checked=false
+  valid=true :invalid=false :required=false
+  :read-write=true :default=false
+"<input value=\"abcdef\" maxlength=\"3\" required pattern=\"[0-9]+\">"
+  type=text value="abcdef" defaultValue="abcdef"
+  value attribute="abcdef"
+  checked=false defaultChecked=false :checked=false
+  valid=false :invalid=true :required=true
+  :read-write=true :default=false
+"<input required type=\"checkbox\">"
+  type=checkbox value="on" defaultValue=""
+  value attribute=null
+  checked=false defaultChecked=false :checked=false
+  valid=false :invalid=true :required=true
+  :read-write=false :default=false
+"<input type=\"checkbox\" required checked>"
+  type=checkbox value="on" defaultValue=""
+  value attribute=null
+  checked=true defaultChecked=true :checked=true
+  valid=true :invalid=false :required=true
+  :read-write=false :default=true
