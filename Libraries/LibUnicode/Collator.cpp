@@ -26,26 +26,6 @@
 
 namespace Unicode {
 
-Usage usage_from_string(Utf16View usage)
-{
-    if (usage == "sort"sv)
-        return Usage::Sort;
-    if (usage == "search"sv)
-        return Usage::Search;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String usage_to_string(Usage usage)
-{
-    switch (usage) {
-    case Usage::Sort:
-        return "sort"_utf16;
-    case Usage::Search:
-        return "search"_utf16;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 static NonnullOwnPtr<icu::Locale> apply_usage_to_locale(icu::Locale const& locale, Usage usage, Utf16View collation)
 {
     auto result = adopt_own(*locale.clone());
@@ -62,34 +42,6 @@ static NonnullOwnPtr<icu::Locale> apply_usage_to_locale(icu::Locale const& local
 
     verify_icu_success(status);
     return result;
-}
-
-Sensitivity sensitivity_from_string(Utf16View sensitivity)
-{
-    if (sensitivity == "base"sv)
-        return Sensitivity::Base;
-    if (sensitivity == "accent"sv)
-        return Sensitivity::Accent;
-    if (sensitivity == "case"sv)
-        return Sensitivity::Case;
-    if (sensitivity == "variant"sv)
-        return Sensitivity::Variant;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String sensitivity_to_string(Sensitivity sensitivity)
-{
-    switch (sensitivity) {
-    case Sensitivity::Base:
-        return "base"_utf16;
-    case Sensitivity::Accent:
-        return "accent"_utf16;
-    case Sensitivity::Case:
-        return "case"_utf16;
-    case Sensitivity::Variant:
-        return "variant"_utf16;
-    }
-    VERIFY_NOT_REACHED();
 }
 
 static constexpr UColAttributeValue icu_sensitivity(Sensitivity sensitivity)
@@ -127,30 +79,6 @@ static Sensitivity sensitivity_for_collator(icu::Collator const& collator)
     default:
         return Sensitivity::Variant;
     }
-}
-
-CaseFirst case_first_from_string(Utf16View case_first)
-{
-    if (case_first == "upper"sv)
-        return CaseFirst::Upper;
-    if (case_first == "lower"sv)
-        return CaseFirst::Lower;
-    if (case_first == "false"sv)
-        return CaseFirst::False;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String case_first_to_string(CaseFirst case_first)
-{
-    switch (case_first) {
-    case CaseFirst::Upper:
-        return "upper"_utf16;
-    case CaseFirst::Lower:
-        return "lower"_utf16;
-    case CaseFirst::False:
-        return "false"_utf16;
-    }
-    VERIFY_NOT_REACHED();
 }
 
 static constexpr UColAttributeValue icu_case_first(CaseFirst case_first)

@@ -20,8 +20,6 @@ enum class NormalizationForm {
     NFKD,
     NFKC
 };
-NormalizationForm normalization_form_from_string(StringView);
-NormalizationForm normalization_form_from_string(Utf16View);
 
 String normalize(StringView string, NormalizationForm form);
 Utf16String normalize(Utf16View string, NormalizationForm form);

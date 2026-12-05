@@ -648,42 +648,6 @@ bool is_locale_available(StringView locale)
     return available_locales->contains(locale);
 }
 
-Style style_from_string(StringView style)
-{
-    if (style == "narrow"sv)
-        return Style::Narrow;
-    if (style == "short"sv)
-        return Style::Short;
-    if (style == "long"sv)
-        return Style::Long;
-    VERIFY_NOT_REACHED();
-}
-
-Style style_from_string(Utf16View style)
-{
-    if (style == "narrow"sv)
-        return Style::Narrow;
-    if (style == "short"sv)
-        return Style::Short;
-    if (style == "long"sv)
-        return Style::Long;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String style_to_string(Style style)
-{
-    switch (style) {
-    case Style::Narrow:
-        return "narrow"_utf16;
-    case Style::Short:
-        return "short"_utf16;
-    case Style::Long:
-        return "long"_utf16;
-    default:
-        VERIFY_NOT_REACHED();
-    }
-}
-
 static void apply_extensions_to_locale(icu::Locale& locale, icu::Locale const& locale_with_extensions)
 {
     UErrorCode status = U_ZERO_ERROR;

@@ -30,34 +30,6 @@
 
 namespace Unicode {
 
-DateTimeStyle date_time_style_from_string(Utf16View style)
-{
-    if (style == "full"sv)
-        return DateTimeStyle::Full;
-    if (style == "long"sv)
-        return DateTimeStyle::Long;
-    if (style == "medium"sv)
-        return DateTimeStyle::Medium;
-    if (style == "short"sv)
-        return DateTimeStyle::Short;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String date_time_style_to_string(DateTimeStyle style)
-{
-    switch (style) {
-    case DateTimeStyle::Full:
-        return "full"_utf16;
-    case DateTimeStyle::Long:
-        return "long"_utf16;
-    case DateTimeStyle::Medium:
-        return "medium"_utf16;
-    case DateTimeStyle::Short:
-        return "short"_utf16;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 static constexpr icu::DateFormat::EStyle icu_date_time_style(DateTimeStyle style)
 {
     switch (style) {
@@ -69,34 +41,6 @@ static constexpr icu::DateFormat::EStyle icu_date_time_style(DateTimeStyle style
         return icu::DateFormat::EStyle::kMedium;
     case DateTimeStyle::Short:
         return icu::DateFormat::EStyle::kShort;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-HourCycle hour_cycle_from_string(Utf16View hour_cycle)
-{
-    if (hour_cycle == "h11"sv)
-        return HourCycle::H11;
-    if (hour_cycle == "h12"sv)
-        return HourCycle::H12;
-    if (hour_cycle == "h23"sv)
-        return HourCycle::H23;
-    if (hour_cycle == "h24"sv)
-        return HourCycle::H24;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String hour_cycle_to_string(HourCycle hour_cycle)
-{
-    switch (hour_cycle) {
-    case HourCycle::H11:
-        return "h11"_utf16;
-    case HourCycle::H12:
-        return "h12"_utf16;
-    case HourCycle::H23:
-        return "h23"_utf16;
-    case HourCycle::H24:
-        return "h24"_utf16;
     }
     VERIFY_NOT_REACHED();
 }
@@ -146,54 +90,6 @@ static constexpr char icu_hour_cycle(Optional<HourCycle> const& hour_cycle, Opti
         return 'H';
     case HourCycle::H24:
         return 'k';
-    }
-    VERIFY_NOT_REACHED();
-}
-
-CalendarPatternStyle calendar_pattern_style_from_string(Utf16View style)
-{
-    if (style == "narrow"sv)
-        return CalendarPatternStyle::Narrow;
-    if (style == "short"sv)
-        return CalendarPatternStyle::Short;
-    if (style == "long"sv)
-        return CalendarPatternStyle::Long;
-    if (style == "numeric"sv)
-        return CalendarPatternStyle::Numeric;
-    if (style == "2-digit"sv)
-        return CalendarPatternStyle::TwoDigit;
-    if (style == "shortOffset"sv)
-        return CalendarPatternStyle::ShortOffset;
-    if (style == "longOffset"sv)
-        return CalendarPatternStyle::LongOffset;
-    if (style == "shortGeneric"sv)
-        return CalendarPatternStyle::ShortGeneric;
-    if (style == "longGeneric"sv)
-        return CalendarPatternStyle::LongGeneric;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String calendar_pattern_style_to_string(CalendarPatternStyle style)
-{
-    switch (style) {
-    case CalendarPatternStyle::Narrow:
-        return "narrow"_utf16;
-    case CalendarPatternStyle::Short:
-        return "short"_utf16;
-    case CalendarPatternStyle::Long:
-        return "long"_utf16;
-    case CalendarPatternStyle::Numeric:
-        return "numeric"_utf16;
-    case CalendarPatternStyle::TwoDigit:
-        return "2-digit"_utf16;
-    case CalendarPatternStyle::ShortOffset:
-        return "shortOffset"_utf16;
-    case CalendarPatternStyle::LongOffset:
-        return "longOffset"_utf16;
-    case CalendarPatternStyle::ShortGeneric:
-        return "shortGeneric"_utf16;
-    case CalendarPatternStyle::LongGeneric:
-        return "longGeneric"_utf16;
     }
     VERIFY_NOT_REACHED();
 }

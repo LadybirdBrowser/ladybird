@@ -20,9 +20,6 @@ enum class LanguageDisplay {
     Dialect,
 };
 
-LanguageDisplay language_display_from_string(Utf16View language_display);
-Utf16String language_display_to_string(LanguageDisplay language_display);
-
 Optional<Utf16String> language_display_name(StringView locale, StringView language, LanguageDisplay);
 Optional<Utf16String> region_display_name(StringView locale, StringView region);
 Optional<Utf16String> script_display_name(StringView locale, StringView script);

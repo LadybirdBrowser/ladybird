@@ -20,47 +20,6 @@
 
 namespace Unicode {
 
-SegmenterGranularity segmenter_granularity_from_string(StringView segmenter_granularity)
-{
-    if (segmenter_granularity == "grapheme"sv)
-        return SegmenterGranularity::Grapheme;
-    if (segmenter_granularity == "line"sv)
-        return SegmenterGranularity::Line;
-    if (segmenter_granularity == "sentence"sv)
-        return SegmenterGranularity::Sentence;
-    if (segmenter_granularity == "word"sv)
-        return SegmenterGranularity::Word;
-    VERIFY_NOT_REACHED();
-}
-
-SegmenterGranularity segmenter_granularity_from_string(Utf16View segmenter_granularity)
-{
-    if (segmenter_granularity == "grapheme"sv)
-        return SegmenterGranularity::Grapheme;
-    if (segmenter_granularity == "line"sv)
-        return SegmenterGranularity::Line;
-    if (segmenter_granularity == "sentence"sv)
-        return SegmenterGranularity::Sentence;
-    if (segmenter_granularity == "word"sv)
-        return SegmenterGranularity::Word;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String segmenter_granularity_to_string(SegmenterGranularity segmenter_granularity)
-{
-    switch (segmenter_granularity) {
-    case SegmenterGranularity::Grapheme:
-        return "grapheme"_utf16;
-    case SegmenterGranularity::Line:
-        return "line"_utf16;
-    case SegmenterGranularity::Sentence:
-        return "sentence"_utf16;
-    case SegmenterGranularity::Word:
-        return "word"_utf16;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 // Fast path segmenter for ASCII text where every character is its own grapheme.
 // This avoids all ICU overhead for the common case of ASCII-only text.
 class AsciiGraphemeSegmenter : public Segmenter {

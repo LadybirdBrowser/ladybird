@@ -17,8 +17,6 @@ enum class Usage {
     Sort,
     Search,
 };
-Usage usage_from_string(Utf16View);
-Utf16String usage_to_string(Usage);
 
 enum class Sensitivity {
     Base,
@@ -26,16 +24,12 @@ enum class Sensitivity {
     Case,
     Variant,
 };
-Sensitivity sensitivity_from_string(Utf16View);
-Utf16String sensitivity_to_string(Sensitivity);
 
 enum class CaseFirst {
     Upper,
     Lower,
     False,
 };
-CaseFirst case_first_from_string(Utf16View);
-Utf16String case_first_to_string(CaseFirst);
 
 class Collator {
 public:
