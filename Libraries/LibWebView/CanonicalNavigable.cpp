@@ -63,6 +63,15 @@ CanonicalBrowsingContext& CanonicalNavigable::active_browsing_context() const
     return active_document().browsing_context();
 }
 
+static u64 s_next_focus_order { 1 };
+
+void CanonicalNavigable::did_gain_focus()
+{
+    auto focus_order = s_next_focus_order++;
+    for (auto* navigable = this; navigable; navigable = navigable->parent())
+        navigable->m_last_focus_order = focus_order;
+}
+
 static Utf16String generate_a_random_uuid()
 {
     auto uuid = generate_random_uuid();

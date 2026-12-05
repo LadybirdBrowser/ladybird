@@ -6,6 +6,7 @@ It got its activate event again: true
 Its state in the worker: activating
 Registration: true
 updateViaCache: all
+Navigation preload state: {"enabled":true,"headerValue":"custom value"}
 Workers: null, null, activated
 Script URL of the active worker: true
 The worker ran in a new global: true

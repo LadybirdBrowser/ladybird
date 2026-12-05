@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	The navigationPreload attribute must return service worker registration's NavigationPreloadManager object.

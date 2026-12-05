@@ -187,6 +187,7 @@ void web_bindings_event_set_target(DOM::Event*, DOM::EventTarget* target);
 DOM::EventTarget* web_bindings_event_related_target(DOM::Event*);
 void web_bindings_event_set_related_target(DOM::Event*, Wrappable* related_target);
 void web_bindings_event_set_is_trusted(DOM::Event*, bool is_trusted);
+void web_bindings_event_stop_immediate_propagation(DOM::Event*);
 bool web_bindings_dispatch_event(DOM::EventTarget*, DOM::Event*);
 bool web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(DOM::EventTarget*, DOM::Event*);
 bool web_bindings_event_canceled(DOM::Event*);
@@ -317,6 +318,11 @@ void web_bindings_event_set_related_target(DOM::Event* event, Wrappable* related
 void web_bindings_event_set_is_trusted(DOM::Event* event, bool is_trusted)
 {
     event->set_is_trusted(is_trusted);
+}
+
+void web_bindings_event_stop_immediate_propagation(DOM::Event* event)
+{
+    event->stop_immediate_propagation();
 }
 
 bool web_bindings_dispatch_event(DOM::EventTarget* target, DOM::Event* event)

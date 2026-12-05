@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const javascript = { "Content-Type": "text/javascript" };
+        const html = { "Content-Type": "text/html" };
+        const workerBody = "onmessage = () => postMessage('ready');";
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: javascript,
+            body: `self.addEventListener("message", async event => {
+                const clients = await self.clients.matchAll({ includeUncontrolled: true, type: "all" });
+                event.source.postMessage(clients.map(client => ({ url: client.url, type: client.type })));
+            });`,
+        });
+
+        const names = new Map([[location.href, "page"]]);
+        const addFrame = async name => {
+            const url = await server.createEcho("GET", `/${name.replace(" ", "-")}.html`, { status: 200, headers: html, body: "<!DOCTYPE html>" });
+            names.set(url, name);
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            frame.src = url;
+            document.body.append(frame);
+            await loaded;
+            return frame;
+        };
+        const addWorker = async name => {
+            const url = await server.createEcho("GET", `/${name.replace(" ", "-")}.js`, { status: 200, headers: javascript, body: workerBody });
+            names.set(url, name);
+            const worker = new Worker(url);
+            await new Promise(resolve => {
+                worker.onmessage = resolve;
+                worker.postMessage("start");
+            });
+            return worker;
+        };
+
+        const firstWorker = await addWorker("first worker");
+        const firstFrame = await addFrame("first frame");
+        const secondFrame = await addFrame("second frame");
+        const thirdFrame = await addFrame("third frame");
+        const secondWorker = await addWorker("second worker");
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+        const matchAll = async () => {
+            const reply = new Promise(resolve => navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true }));
+            worker.postMessage("");
+            return (await reply).map(client => `${names.get(client.url) ?? client.url} (${client.type})`).join(", ");
+        };
+
+        println(`Before focusing a frame: ${await matchAll()}`);
+        thirdFrame.contentWindow.focus();
+        println(`After focusing the third frame: ${await matchAll()}`);
+        firstFrame.contentWindow.focus();
+        println(`After focusing the first frame: ${await matchAll()}`);
+    });
+</script>

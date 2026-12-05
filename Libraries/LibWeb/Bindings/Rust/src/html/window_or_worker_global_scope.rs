@@ -140,6 +140,7 @@ pub(crate) enum GlobalScopeObject {
     Document = 26,
     ServiceWorkerRegistration = 27,
     ServiceWorker = 28,
+    ServiceWorkerClients = 29,
 }
 
 /// The strings of a Window or a worker global scope that web_html_global_scope_string() reads.

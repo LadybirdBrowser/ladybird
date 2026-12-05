@@ -81,6 +81,14 @@ void CanonicalTraversable::set_has_system_focus(bool has_system_focus, RefPtr<We
 {
     m_has_system_focus = has_system_focus;
 
+    if (has_system_focus) {
+        auto focused_navigable = m_focused_navigable_id.has_value() ? find(*m_focused_navigable_id) : Optional<CanonicalNavigable&> {};
+        if (focused_navigable.has_value())
+            focused_navigable->did_gain_focus();
+        else
+            did_gain_focus();
+    }
+
     // NB: Every page holding part of the tab answers for the traversable's system focus. A page asking for the change
     //     made it when it asked.
     for_each_hosting_page([&](WebContentPage& page) {
@@ -105,6 +113,8 @@ void CanonicalTraversable::set_focused_navigable(CanonicalNavigable& navigable, 
     if (m_focused_navigable_id == navigable.id())
         return;
     m_focused_navigable_id = navigable.id();
+    if (m_has_system_focus)
+        navigable.did_gain_focus();
 
     // The page that moved focus ran the focus update steps for the documents it hosts. The other pages run them for
     // theirs.

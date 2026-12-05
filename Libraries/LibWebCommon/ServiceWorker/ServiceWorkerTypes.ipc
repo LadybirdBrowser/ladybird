@@ -81,6 +81,14 @@ enum Web::ServiceWorker::RunServiceWorkerResult : u8 {
 }
 
 [ExistingCpp]
+enum Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation : u8 {
+    Enable,
+    Disable,
+    SetHeaderValue,
+    GetState,
+}
+
+[ExistingCpp]
 struct Web::ServiceWorker::ServiceWorkerDescriptor {
     u64 id;
     URL::URL script_url;
@@ -118,6 +126,12 @@ struct Web::ServiceWorker::ServiceWorkerJobRequest {
     Web::HTML::WorkerType worker_type;
     Web::ServiceWorker::ServiceWorkerUpdateViaCache update_via_cache;
     bool client_has_dispatched_dom_content_loaded;
+}
+
+[ExistingCpp]
+struct Web::ServiceWorker::ServiceWorkerNavigationPreloadState {
+    bool enabled;
+    ByteString header_value;
 }
 
 [ExistingCpp]

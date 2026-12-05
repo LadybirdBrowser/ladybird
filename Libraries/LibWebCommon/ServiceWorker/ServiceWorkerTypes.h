@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/ByteBuffer.h>
+#include <AK/ByteString.h>
 #include <AK/Optional.h>
 #include <AK/Types.h>
 #include <AK/Variant.h>
@@ -107,6 +108,20 @@ struct ServiceWorkerJobRequest {
 };
 
 using ServiceWorkerJobResult = Variant<ServiceWorkerRegistrationSnapshot, bool, ServiceWorkerJobError>;
+
+// https://w3c.github.io/ServiceWorker/#navigationpreloadmanager
+enum class ServiceWorkerNavigationPreloadOperation : u8 {
+    Enable,
+    Disable,
+    SetHeaderValue,
+    GetState,
+};
+
+// https://w3c.github.io/ServiceWorker/#dictdef-navigationpreloadstate
+struct ServiceWorkerNavigationPreloadState {
+    bool enabled { false };
+    ByteString header_value;
+};
 
 // https://w3c.github.io/ServiceWorker/#dfn-script-resource-map
 struct ServiceWorkerScriptResource {

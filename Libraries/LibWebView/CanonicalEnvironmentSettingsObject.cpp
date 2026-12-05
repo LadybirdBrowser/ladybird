@@ -12,6 +12,14 @@
 
 namespace WebView {
 
+static u64 s_next_creation_order { 1 };
+
+CanonicalEnvironmentSettingsObject::CanonicalEnvironmentSettingsObject(Web::HTML::EnvironmentId id)
+    : m_id(move(id))
+    , m_creation_order(s_next_creation_order++)
+{
+}
+
 CanonicalEnvironmentSettingsObject::~CanonicalEnvironmentSettingsObject()
 {
     ServiceWorkerRegistry::environment_was_discarded(m_id);

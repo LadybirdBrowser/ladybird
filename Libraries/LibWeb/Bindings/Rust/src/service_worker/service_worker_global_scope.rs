@@ -25,6 +25,11 @@ pub(crate) fn cookie_store(this: &DomEventTarget, cx: &mut CallContext) -> WebId
     global_scope_object(this, cx, GlobalScopeObject::ServiceWorkerCookieStore)
 }
 
+/// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-clients
+pub(crate) fn clients(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
+    global_scope_object(this, cx, GlobalScopeObject::ServiceWorkerClients)
+}
+
 /// https://w3c.github.io/ServiceWorker/#service-worker-global-scope-registration
 pub(crate) fn registration(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlResult<Value> {
     global_scope_object(this, cx, GlobalScopeObject::ServiceWorkerRegistration)
