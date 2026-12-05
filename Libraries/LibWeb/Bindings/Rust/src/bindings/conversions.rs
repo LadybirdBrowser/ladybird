@@ -15,11 +15,11 @@ use std::borrow::Cow;
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits, convert_valid_utf16_to_utf8, utf8_length_from_valid_utf16};
 use libjs_rust::api::{
     Array, ArrayBuffer, ArrayBufferOrder, ArrayBufferShared, DataView, ErrorKind, ErrorType, FunctionObject, Gc,
-    IntegrityLevel, MarkedVec, Must, Object, PrimitiveString, PropertyKey, ThrowCompletionOr, Trace, TypedArrayBase,
-    TypedArrayKind, Value, Vm, create_typed_array_on_buffer, get_iterator_from_method_impl, get_view_byte_length,
-    host_class_of, host_data_of, is_typed_array_out_of_bounds, is_view_out_of_bounds, iterator_step_value,
-    make_data_view_with_buffer_witness_record, make_typed_array_with_buffer_witness_record, to_well_formed,
-    typed_array_byte_length,
+    IntegrityLevel, JSCompletion, JSValue, MarkedVec, Must, Object, PrimitiveString, PropertyKey, ThrowCompletionOr,
+    Trace, TypedArrayBase, TypedArrayKind, Value, Vm, completion_into_abi, create_typed_array_on_buffer,
+    get_iterator_from_method_impl, get_view_byte_length, host_class_of, host_data_of, is_typed_array_out_of_bounds,
+    is_view_out_of_bounds, iterator_step_value, make_data_view_with_buffer_witness_record,
+    make_typed_array_with_buffer_witness_record, to_well_formed, typed_array_byte_length,
 };
 
 use crate::ak_format::ak_formatted;
@@ -343,8 +343,7 @@ pub(crate) fn to_unsigned_long(vm: &Vm, value: Value) -> ThrowCompletionOr<u32> 
 }
 
 /// A JS value converted to an integer of the IDL type with [EnforceRange], whose bounds those are: steps 4 to 6 of
-/// https://webidl.spec.whatwg.org/#abstract-opdef-converttoint, which throw the errors that WebIDL::convert_to_int()
-/// of the C++ bindings throws.
+/// https://webidl.spec.whatwg.org/#abstract-opdef-converttoint.
 fn to_integer_enforcing_range(vm: &Vm, value: Value, lower_bound: f64, upper_bound: f64) -> ThrowCompletionOr<f64> {
     // 4. Let x be ? ToNumber(V).
     // 5. If x is −0, then set x to +0.
@@ -1642,4 +1641,146 @@ pub(crate) fn record_to_js<K: Into<Utf16String>, V>(
 
     // 3. Return result.
     Ok(Value::from_object(result))
+}
+
+/// https://webidl.spec.whatwg.org/#abstract-opdef-converttoint
+/// The integer is the result in the bits of a u64, sign-extended for a signed type, which a caller narrows to the type.
+fn convert_to_int(
+    vm: &Vm,
+    value: Value,
+    bit_length: u32,
+    signed: bool,
+    enforce_range: bool,
+    clamp: bool,
+) -> ThrowCompletionOr<u64> {
+    // 1. If bitLength is 64, then:
+    //     1. Let upperBound be 2^53 − 1.
+    //     2. If signedness is "unsigned", then let lowerBound be 0.
+    //     3. Otherwise let lowerBound be −2^53 + 1.
+    // 2. Otherwise, if signedness is "unsigned", then:
+    //     1. Let lowerBound be 0.
+    //     2. Let upperBound be 2^bitLength − 1.
+    // 3. Otherwise:
+    //     1. Let lowerBound be -2^(bitLength − 1).
+    //     2. Let upperBound be 2^(bitLength − 1) − 1.
+    let (lower_bound, upper_bound) = if bit_length == 64 {
+        (if signed { -MAX_SAFE_INTEGER } else { 0.0 }, MAX_SAFE_INTEGER)
+    } else if signed {
+        let half = 2f64.powi(i32::try_from(bit_length - 1).expect("an IDL integer type has at most 64 bits"));
+        (-half, half - 1.0)
+    } else {
+        (
+            0.0,
+            2f64.powi(i32::try_from(bit_length).expect("an IDL integer type has at most 64 bits")) - 1.0,
+        )
+    };
+
+    // NB: The integer that the steps return, in the bits of a u64.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the integer is within the bounds of the type"
+    )]
+    let integer_bits = |x: f64| if x < 0.0 { (x as i64) as u64 } else { x as u64 };
+
+    // 4. Let x be ? ToNumber(V).
+    // 5. If x is −0, then set x to +0.
+    // 6. If the conversion is to an IDL type associated with the [EnforceRange] extended attribute, then:
+    if enforce_range {
+        return Ok(integer_bits(to_integer_enforcing_range(
+            vm,
+            value,
+            lower_bound,
+            upper_bound,
+        )?));
+    }
+
+    // 7. If x is not NaN and the conversion is to an IDL type associated with the [Clamp] extended attribute, then:
+    if clamp {
+        return Ok(integer_bits(to_integer_clamping(vm, value, lower_bound, upper_bound)?));
+    }
+
+    if bit_length == 64 {
+        // 8. to 12. for a bit length of 64.
+        let x = to_integer_modulo_two_to_the_64(vm, value)?;
+        return Ok(x);
+    }
+
+    let x = value.to_double(vm)?;
+
+    // 8. If x is NaN, +0, +∞, or −∞, then return +0.
+    if x.is_nan() || x == 0.0 || x.is_infinite() {
+        return Ok(0);
+    }
+
+    // 9. Set x to IntegerPart(x).
+    let x = x.trunc();
+
+    // 10. Set x to x modulo 2^bitLength.
+    let two_to_the_bit_length = upper_bound - lower_bound + 1.0;
+    let remainder = x % two_to_the_bit_length;
+    let x = if remainder < 0.0 {
+        remainder + two_to_the_bit_length
+    } else {
+        remainder
+    };
+
+    // 11. If signedness is "signed" and x ≥ 2^(bitLength − 1), then return x − 2^(bitLength).
+    if signed && x > upper_bound {
+        return Ok(integer_bits(x - two_to_the_bit_length));
+    }
+
+    // 12. Otherwise, return x.
+    Ok(integer_bits(x))
+}
+
+/// ConvertToInt for the generated C++ bindings, https://webidl.spec.whatwg.org/#abstract-opdef-converttoint, which
+/// writes the integer to `out` in the bits of a u64, sign-extended for a signed type.
+///
+/// # Safety
+///
+/// `value` must be a live value, and `out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_webidl_convert_to_int(
+    value: JSValue,
+    bit_length: u8,
+    signed: bool,
+    enforce_range: bool,
+    clamp: bool,
+    out: *mut u64,
+) -> JSCompletion {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller passes a live value.
+    let value = unsafe { Value::from_raw(value) };
+    let result = convert_to_int(vm, value, u32::from(bit_length), signed, enforce_range, clamp);
+    if let Ok(integer) = result {
+        // SAFETY: The caller passes a writable integer.
+        unsafe { out.write(integer) };
+    }
+    completion_into_abi(result.map(|_| Value::UNDEFINED))
+}
+
+/// A JS value converted to a DOMString or a USVString for the generated C++ bindings,
+/// https://webidl.spec.whatwg.org/#es-DOMString and https://webidl.spec.whatwg.org/#es-USVString, which transfers the
+/// AK::Utf16String to `out`.
+///
+/// # Safety
+///
+/// `value` must be a live value, and `out` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_webidl_to_string(value: JSValue, usv: bool, out: *mut usize) -> JSCompletion {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller passes a live value.
+    let value = unsafe { Value::from_raw(value) };
+    let result = if usv {
+        to_usv_string(vm, value).map(|string| string.0)
+    } else {
+        to_dom_string(vm, value)
+    };
+    let result = result.map(|string| {
+        // SAFETY: The caller passes a writable string, which takes the reference that into_raw() gives up.
+        unsafe { out.write(string.into_raw()) };
+        Value::UNDEFINED
+    });
+    completion_into_abi(result)
 }

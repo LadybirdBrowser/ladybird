@@ -747,7 +747,7 @@ def cpp_core_slot_value(
         return f"static_cast<float>({double})" if FLOATING_POINT_TYPES[name] == "f32" else double
     if name == "ByteString":
         includes.add("AK/StringBuilder.h")
-        # NB: An IDL ByteString is a String of the code points of its bytes in C++, see WebIDL::to_byte_string().
+        # NB: An IDL ByteString is a String of the code points of its bytes in C++.
         return f"""[&] {{
                 StringBuilder builder;
                 for (auto byte : ReadonlyBytes {{ reinterpret_cast<u8 const*>({slot}), static_cast<size_t>(slots[{plus(offset, 1)}]) }})
