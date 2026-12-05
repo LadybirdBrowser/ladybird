@@ -14,32 +14,6 @@
 
 namespace Unicode {
 
-NormalizationForm normalization_form_from_string(StringView form)
-{
-    if (form == "NFD"sv)
-        return NormalizationForm::NFD;
-    if (form == "NFC"sv)
-        return NormalizationForm::NFC;
-    if (form == "NFKD"sv)
-        return NormalizationForm::NFKD;
-    if (form == "NFKC"sv)
-        return NormalizationForm::NFKC;
-    VERIFY_NOT_REACHED();
-}
-
-NormalizationForm normalization_form_from_string(Utf16View form)
-{
-    if (form == u"NFD"sv)
-        return NormalizationForm::NFD;
-    if (form == u"NFC"sv)
-        return NormalizationForm::NFC;
-    if (form == u"NFKD"sv)
-        return NormalizationForm::NFKD;
-    if (form == u"NFKC"sv)
-        return NormalizationForm::NFKC;
-    VERIFY_NOT_REACHED();
-}
-
 static icu::Normalizer2 const* normalizer_for_form(NormalizationForm form, UErrorCode& status)
 {
     switch (form) {

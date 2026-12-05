@@ -24,8 +24,6 @@ enum class DateTimeStyle {
     Medium,
     Short,
 };
-DateTimeStyle date_time_style_from_string(Utf16View);
-Utf16String date_time_style_to_string(DateTimeStyle);
 
 enum class Weekday {
     Sunday,
@@ -43,8 +41,6 @@ enum class HourCycle {
     H23,
     H24,
 };
-HourCycle hour_cycle_from_string(Utf16View hour_cycle);
-Utf16String hour_cycle_to_string(HourCycle hour_cycle);
 Optional<HourCycle> default_hour_cycle(Utf16View locale);
 
 enum class CalendarPatternStyle {
@@ -58,8 +54,6 @@ enum class CalendarPatternStyle {
     ShortGeneric,
     LongGeneric,
 };
-CalendarPatternStyle calendar_pattern_style_from_string(Utf16View style);
-Utf16String calendar_pattern_style_to_string(CalendarPatternStyle style);
 
 struct CalendarPattern {
     enum class Field {

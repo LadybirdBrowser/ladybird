@@ -22,9 +22,6 @@ enum class SegmenterGranularity {
     Sentence,
     Word,
 };
-SegmenterGranularity segmenter_granularity_from_string(StringView);
-SegmenterGranularity segmenter_granularity_from_string(Utf16View);
-Utf16String segmenter_granularity_to_string(SegmenterGranularity);
 
 class Segmenter {
 public:

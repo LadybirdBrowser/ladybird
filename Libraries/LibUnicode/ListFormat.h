@@ -18,9 +18,6 @@ enum class ListFormatType {
     Disjunction,
     Unit,
 };
-ListFormatType list_format_type_from_string(StringView);
-ListFormatType list_format_type_from_string(Utf16View);
-Utf16String list_format_type_to_string(ListFormatType);
 
 class ListFormat {
 public:

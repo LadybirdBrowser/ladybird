@@ -189,10 +189,6 @@ Utf16String canonicalize_unicode_extension_values(StringView key, Utf16View valu
 Utf16View default_locale();
 bool is_locale_available(StringView locale);
 
-Style style_from_string(StringView style);
-Style style_from_string(Utf16View style);
-Utf16String style_to_string(Style style);
-
 Optional<Utf16String> add_likely_subtags(Utf16View);
 Optional<Utf16String> remove_likely_subtags(Utf16View);
 

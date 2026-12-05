@@ -24,9 +24,6 @@ enum class NumberFormatStyle {
     Currency,
     Unit,
 };
-NumberFormatStyle number_format_style_from_string(StringView);
-NumberFormatStyle number_format_style_from_string(Utf16View);
-Utf16String number_format_style_to_string(NumberFormatStyle);
 
 enum class SignDisplay {
     Auto,
@@ -35,9 +32,6 @@ enum class SignDisplay {
     ExceptZero,
     Negative,
 };
-SignDisplay sign_display_from_string(StringView);
-SignDisplay sign_display_from_string(Utf16View);
-Utf16String sign_display_to_string(SignDisplay);
 
 enum class Notation {
     Standard,
@@ -45,17 +39,11 @@ enum class Notation {
     Engineering,
     Compact,
 };
-Notation notation_from_string(StringView);
-Notation notation_from_string(Utf16View);
-Utf16String notation_to_string(Notation);
 
 enum class CompactDisplay {
     Short,
     Long,
 };
-CompactDisplay compact_display_from_string(StringView);
-CompactDisplay compact_display_from_string(Utf16View);
-Utf16String compact_display_to_string(CompactDisplay);
 
 enum class Grouping {
     Always,
@@ -63,8 +51,6 @@ enum class Grouping {
     Min2,
     False,
 };
-Grouping grouping_from_string(StringView);
-Utf16String grouping_to_string(Grouping);
 
 enum class CurrencyDisplay {
     Code,
@@ -72,17 +58,11 @@ enum class CurrencyDisplay {
     NarrowSymbol,
     Name,
 };
-CurrencyDisplay currency_display_from_string(StringView);
-CurrencyDisplay currency_display_from_string(Utf16View);
-Utf16String currency_display_to_string(CurrencyDisplay);
 
 enum class CurrencySign {
     Standard,
     Accounting,
 };
-CurrencySign currency_sign_from_string(StringView);
-CurrencySign currency_sign_from_string(Utf16View);
-Utf16String currency_sign_to_string(CurrencySign);
 
 struct DisplayOptions {
     NumberFormatStyle style { NumberFormatStyle::Decimal };
@@ -107,8 +87,6 @@ enum class RoundingType {
     MorePrecision,
     LessPrecision,
 };
-RoundingType rounding_type_from_string(StringView);
-Utf16String rounding_type_to_string(RoundingType);
 
 enum class RoundingMode {
     Ceil,
@@ -121,17 +99,11 @@ enum class RoundingMode {
     HalfTrunc,
     Trunc,
 };
-RoundingMode rounding_mode_from_string(StringView);
-RoundingMode rounding_mode_from_string(Utf16View);
-Utf16String rounding_mode_to_string(RoundingMode);
 
 enum class TrailingZeroDisplay {
     Auto,
     StripIfInteger,
 };
-TrailingZeroDisplay trailing_zero_display_from_string(StringView);
-TrailingZeroDisplay trailing_zero_display_from_string(Utf16View);
-Utf16String trailing_zero_display_to_string(TrailingZeroDisplay);
 
 struct RoundingOptions {
     RoundingType type { RoundingType::MorePrecision };

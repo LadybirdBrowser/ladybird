@@ -12,41 +12,6 @@
 
 namespace Unicode {
 
-ListFormatType list_format_type_from_string(StringView list_format_type)
-{
-    if (list_format_type == "conjunction"sv)
-        return ListFormatType::Conjunction;
-    if (list_format_type == "disjunction"sv)
-        return ListFormatType::Disjunction;
-    if (list_format_type == "unit"sv)
-        return ListFormatType::Unit;
-    VERIFY_NOT_REACHED();
-}
-
-ListFormatType list_format_type_from_string(Utf16View list_format_type)
-{
-    if (list_format_type == "conjunction"sv)
-        return ListFormatType::Conjunction;
-    if (list_format_type == "disjunction"sv)
-        return ListFormatType::Disjunction;
-    if (list_format_type == "unit"sv)
-        return ListFormatType::Unit;
-    VERIFY_NOT_REACHED();
-}
-
-Utf16String list_format_type_to_string(ListFormatType list_format_type)
-{
-    switch (list_format_type) {
-    case ListFormatType::Conjunction:
-        return "conjunction"_utf16;
-    case ListFormatType::Disjunction:
-        return "disjunction"_utf16;
-    case ListFormatType::Unit:
-        return "unit"_utf16;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 static constexpr UListFormatterType icu_list_format_type(ListFormatType type)
 {
     switch (type) {
