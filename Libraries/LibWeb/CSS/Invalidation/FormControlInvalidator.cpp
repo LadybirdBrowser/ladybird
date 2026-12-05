@@ -82,6 +82,12 @@ void invalidate_style_after_validity_change(DOM::Element& element)
     if (!element.is_connected())
         return;
 
+    // OPTIMIZATION: A connected fieldset element tells its node document that it has one as it connects, which it does
+    //               before the insertion steps reach its descendants, so the ancestors of an element in a document
+    //               without one hold no fieldset element.
+    if (!element.document().has_form_or_fieldset_element())
+        return;
+
     auto* subtree_insertion_scope = element.document().subtree_insertion_scope();
     for (auto ancestor = element.parent_element(); ancestor; ancestor = ancestor->parent_element()) {
         if (subtree_insertion_scope && ancestor.ptr() == &subtree_insertion_scope->parent()) {
