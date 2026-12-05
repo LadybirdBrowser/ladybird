@@ -9,12 +9,13 @@
 #pragma once
 
 #include <LibGC/Ptr.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/History.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::HTML {
+
+struct StorageSerializationRecord;
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-history-interface
 // The state of History and its algorithms are in Bindings/Rust/src/html/history.rs.
@@ -33,8 +34,11 @@ public:
     void set_length(u64);
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-state
-    JS::Value state() const;
-    void set_state(JS::Value);
+    void set_state_to_null();
+
+    // Steps 2 and 3 of https://html.spec.whatwg.org/multipage/browsing-the-web.html#restore-the-history-object-state,
+    // which deserialize the state in targetRealm, the relevant realm of the document.
+    void restore_state(StorageSerializationRecord const& classic_history_api_state, DOM::Document const&);
 };
 
 }
