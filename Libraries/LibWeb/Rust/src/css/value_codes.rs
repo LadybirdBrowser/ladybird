@@ -37,9 +37,6 @@ pub(crate) const VALUE_TYPE_URL: u8 = 42;
 
 // The `CSS::ColorStyleValue::ColorType` discriminants.
 pub(crate) const COLOR_TYPE_RGB: u8 = 0;
-pub(crate) const COLOR_TYPE_A98_RGB: u8 = 1;
-pub(crate) const COLOR_TYPE_DISPLAY_P3: u8 = 2;
-pub(crate) const COLOR_TYPE_DISPLAY_P3_LINEAR: u8 = 3;
 pub(crate) const COLOR_TYPE_HSL: u8 = 4;
 pub(crate) const COLOR_TYPE_HWB: u8 = 5;
 pub(crate) const COLOR_TYPE_LAB: u8 = 6;
@@ -47,11 +44,6 @@ pub(crate) const COLOR_TYPE_LCH: u8 = 7;
 pub(crate) const COLOR_TYPE_OKLAB: u8 = 8;
 pub(crate) const COLOR_TYPE_OKLCH: u8 = 9;
 pub(crate) const COLOR_TYPE_SRGB: u8 = 10;
-pub(crate) const COLOR_TYPE_SRGB_LINEAR: u8 = 11;
-pub(crate) const COLOR_TYPE_PROPHOTO_RGB: u8 = 12;
-pub(crate) const COLOR_TYPE_REC2020: u8 = 13;
-pub(crate) const COLOR_TYPE_XYZ_D50: u8 = 14;
-pub(crate) const COLOR_TYPE_XYZ_D65: u8 = 15;
 
 // The `CSS::ColorSyntax` discriminants.
 pub(crate) const COLOR_SYNTAX_LEGACY: u8 = 0;

@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use crate::animations::keyframes::KeyframeValue;
+use crate::css::color_interpolation::{carry_forward_missing_components, substitute_missing_components};
 use crate::css::custom_properties::CustomPropertyValueToFinalize;
 use crate::css::easing::{Easing, FfiEasingDescriptor, FfiLinearEasingPoint};
 use crate::css::property_metadata::{property_animation_type, property_numeric_ranges};
@@ -2228,19 +2229,6 @@ fn retained_computed_center_position() -> RetainedStyleValueData {
     ))))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ColorComponentCategory {
-    Red,
-    Green,
-    Blue,
-    Lightness,
-    OpponentA,
-    OpponentB,
-    Colorfulness,
-    Hue,
-    NotAnalogous,
-}
-
 #[derive(Clone, Copy)]
 struct NativeColor {
     color_type: u8,
@@ -2343,122 +2331,10 @@ fn native_color_components(value: &StyleValueData) -> Option<NativeColor> {
     })
 }
 
-fn color_component_categories(color_type: u8) -> [ColorComponentCategory; 3] {
-    use ColorComponentCategory::*;
-    match color_type {
-        COLOR_TYPE_HSL => [Hue, Colorfulness, Lightness],
-        COLOR_TYPE_HWB => [Hue, NotAnalogous, NotAnalogous],
-        COLOR_TYPE_LAB | COLOR_TYPE_OKLAB => [Lightness, OpponentA, OpponentB],
-        COLOR_TYPE_LCH | COLOR_TYPE_OKLCH => [Lightness, Colorfulness, Hue],
-        COLOR_TYPE_RGB
-        | COLOR_TYPE_A98_RGB
-        | COLOR_TYPE_DISPLAY_P3
-        | COLOR_TYPE_DISPLAY_P3_LINEAR
-        | COLOR_TYPE_SRGB
-        | COLOR_TYPE_SRGB_LINEAR
-        | COLOR_TYPE_PROPHOTO_RGB
-        | COLOR_TYPE_REC2020
-        | COLOR_TYPE_XYZ_D50
-        | COLOR_TYPE_XYZ_D65 => [Red, Green, Blue],
-        _ => [NotAnalogous, NotAnalogous, NotAnalogous],
-    }
-}
-
-// https://drafts.csswg.org/css-color-4/#interpolation-missing
-// Carry forward missing components from the input color space to the interpolation color space.
-// A missing component is carried forward if it has an analogous component in the target space.
-// Additionally, if ALL components of an analogous set are missing, they are all carried forward.
-fn carry_forward_missing_components(
-    source_missing: [bool; 4],
-    source_categories: [ColorComponentCategory; 3],
-    target_categories: [ColorComponentCategory; 3],
-) -> [bool; 4] {
-    let mut result = [false; 4];
-
-    // Same-space: all components map to themselves, including NotAnalogous ones (e.g. HWB W/B).
-    if source_categories == target_categories {
-        result = source_missing;
-        return result;
-    }
-
-    // Carry forward individual analogous components
-    for target_index in 0..3 {
-        if target_categories[target_index] == ColorComponentCategory::NotAnalogous {
-            continue;
-        }
-        for source_index in 0..3 {
-            if source_missing[source_index] && source_categories[source_index] == target_categories[target_index] {
-                result[target_index] = true;
-                break;
-            }
-        }
-    }
-
-    // If every component of an analogous set is missing in the source, carry forward as a set.
-    // The analogous set consists of the components that remain after removing individually analogous ones.
-    let mut all_non_analogous_missing = true;
-    let mut has_non_analogous = false;
-    for source_index in 0..3 {
-        let is_individually_analogous = source_categories[source_index] != ColorComponentCategory::NotAnalogous
-            && target_categories.contains(&source_categories[source_index]);
-        if !is_individually_analogous {
-            has_non_analogous = true;
-            if !source_missing[source_index] {
-                all_non_analogous_missing = false;
-            }
-        }
-    }
-    if has_non_analogous && all_non_analogous_missing {
-        for target_index in 0..3 {
-            let is_individually_analogous = target_categories[target_index] != ColorComponentCategory::NotAnalogous
-                && source_categories.contains(&target_categories[target_index]);
-            if !is_individually_analogous {
-                result[target_index] = true;
-            }
-        }
-    }
-
-    // Alpha is always analogous to itself.
-    result[3] = source_missing[3];
-    result
-}
-
-fn substitute_missing_components(
-    from_components: &mut [f32; 4],
-    to_components: &mut [f32; 4],
-    from_missing: [bool; 4],
-    to_missing: [bool; 4],
-) {
-    for index in 0..3 {
-        if from_missing[index] && !to_missing[index] {
-            from_components[index] = to_components[index];
-        } else if to_missing[index] && !from_missing[index] {
-            to_components[index] = from_components[index];
-        }
-    }
-
-    if from_missing[3] && !to_missing[3] {
-        from_components[3] = to_components[3];
-    } else if to_missing[3] && !from_missing[3] {
-        to_components[3] = from_components[3];
-    } else if from_missing[3] && to_missing[3] {
-        from_components[3] = 1.0;
-        to_components[3] = 1.0;
-    }
-}
-
 fn legacy_srgb_components(value: &StyleValueData) -> Option<([f32; 4], [bool; 4])> {
     let color = native_color_components(value)?;
     let components = crate::css::color_conversion::legacy_color_to_srgb(color.color_type, color.components)?;
-    let missing = carry_forward_missing_components(
-        color.missing,
-        color_component_categories(color.color_type),
-        [
-            ColorComponentCategory::Red,
-            ColorComponentCategory::Green,
-            ColorComponentCategory::Blue,
-        ],
-    );
+    let missing = carry_forward_missing_components(color.missing, color.color_type, COLOR_TYPE_SRGB);
     Some((components, missing))
 }
 
@@ -2496,14 +2372,8 @@ fn combine_modern_color(
     //    below.
     let mut from_components = crate::css::color_conversion::to_oklab(from.color_type, from.components)?;
     let mut to_components = crate::css::color_conversion::to_oklab(to.color_type, to.components)?;
-    let target_categories = color_component_categories(COLOR_TYPE_OKLAB);
-    let from_missing = carry_forward_missing_components(
-        from.missing,
-        color_component_categories(from.color_type),
-        target_categories,
-    );
-    let to_missing =
-        carry_forward_missing_components(to.missing, color_component_categories(to.color_type), target_categories);
+    let from_missing = carry_forward_missing_components(from.missing, from.color_type, COLOR_TYPE_OKLAB);
+    let to_missing = carry_forward_missing_components(to.missing, to.color_type, COLOR_TYPE_OKLAB);
 
     // 4. (if required) re-inserting carried forward values in the converted colors
     substitute_missing_components(&mut from_components, &mut to_components, from_missing, to_missing);
