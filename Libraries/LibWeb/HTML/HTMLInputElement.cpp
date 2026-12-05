@@ -76,7 +76,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) == 408);
+static_assert(sizeof(HTMLInputElement) == 400);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -127,9 +127,9 @@ HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
     static_assert(offsetof(HTMLInputElement, m_text_control_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*));
     static_assert(offsetof(HTMLInputElement, m_text_node) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*) + sizeof(DOM::RustFFI::TextControlCore));
-    // NB: libweb_rust finds the RadioButtonGroupMembership of the element after the pointer to the text node and the
-    //     ImageProvider base, see Rust/src/html/radio_button_group.rs.
-    static_assert(offsetof(HTMLInputElement, m_radio_button_group_membership) == offsetof(HTMLInputElement, m_text_node) + 2 * sizeof(void*));
+    // NB: libweb_rust finds the RadioButtonGroupMembership of the element right after the pointer to the text node, see
+    //     Rust/src/html/radio_button_group.rs.
+    static_assert(offsetof(HTMLInputElement, m_radio_button_group_membership) == offsetof(HTMLInputElement, m_text_node) + sizeof(void*));
 #pragma GCC diagnostic pop
 }
 
@@ -164,6 +164,7 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
         visitor.visit(state->slider_thumb_container);
         visitor.visit(state->slider_thumb);
         visitor.visit(state->slider_ticks_element);
+        state->image_button_image_provider.visit_edges(visitor);
         visitor.visit(state->image_button_alt_text_node);
         visitor.visit(state->resource_request);
         visitor.visit(state->color_well_element);
@@ -188,8 +189,13 @@ HTMLInputElement::TextInputParts& HTMLInputElement::ensure_text_input_parts()
 HTMLInputElement::TypeSpecificState& HTMLInputElement::ensure_type_specific_state()
 {
     if (!m_type_specific_state)
-        m_type_specific_state = make<TypeSpecificState>();
+        m_type_specific_state = make<TypeSpecificState>(*this);
     return *m_type_specific_state;
+}
+
+Layout::ImageProvider const& HTMLInputElement::image_button_image_provider() const
+{
+    return const_cast<HTMLInputElement&>(*this).ensure_type_specific_state().image_button_image_provider;
 }
 
 void HTMLInputElement::adopted_from(DOM::Document& old_document)
@@ -223,7 +229,7 @@ CSS::ElementBoxKind HTMLInputElement::box_kind() const
     // NOTE: Image inputs are `appearance: none` per the default UA style, but they still need an image box, or no
     //       image will get loaded.
     case TypeAttributeState::ImageButton:
-        if (renders_as_alt_text() && !get_attribute_value(HTML::AttributeNames::alt).is_empty())
+        if (image_button_renders_as_alt_text() && !get_attribute_value(HTML::AttributeNames::alt).is_empty())
             return CSS::ElementBoxKind::FromDisplay;
         return CSS::ElementBoxKind::Image;
     case TypeAttributeState::SubmitButton:
@@ -1087,7 +1093,7 @@ void HTMLInputElement::create_shadow_tree_if_needed()
         create_button_input_shadow_tree();
         break;
     case TypeAttributeState::ImageButton:
-        if (renders_as_alt_text() && !get_attribute_value(HTML::AttributeNames::alt).is_empty())
+        if (image_button_renders_as_alt_text() && !get_attribute_value(HTML::AttributeNames::alt).is_empty())
             create_image_button_alt_text_shadow_tree();
         break;
     case TypeAttributeState::Color:
@@ -1182,7 +1188,7 @@ void HTMLInputElement::update_image_button_alt_text_shadow_tree()
         return;
 
     auto alt_text = get_attribute_value(HTML::AttributeNames::alt);
-    if (type_state() != TypeAttributeState::ImageButton || !renders_as_alt_text() || alt_text.is_empty()) {
+    if (type_state() != TypeAttributeState::ImageButton || !image_button_renders_as_alt_text() || alt_text.is_empty()) {
         remove_image_button_alt_text_shadow_tree();
         return;
     }
@@ -2557,8 +2563,8 @@ WebIDL::UnsignedLong HTMLInputElement::height() const
     // If an image is available, then set naturalDimensions to the result of applying the default sizing algorithm
     // with that image's natural width, natural height, and natural aspect ratio, if any, using a default object size
     // of 300 by 150.
-    if (is_image_available())
-        return CSS::run_default_sizing_algorithm({}, {}, { intrinsic_width(), intrinsic_height(), intrinsic_aspect_ratio() }, { 300, 150 }).height().to_int();
+    if (auto data = image_data())
+        return CSS::run_default_sizing_algorithm({}, {}, { data->intrinsic_width(), data->intrinsic_height(), data->intrinsic_aspect_ratio() }, { 300, 150 }).height().to_int();
 
     return 0;
 }
@@ -2595,8 +2601,8 @@ WebIDL::UnsignedLong HTMLInputElement::width() const
     // If an image is available, then set naturalDimensions to the result of applying the default sizing algorithm
     // with that image's natural width, natural height, and natural aspect ratio, if any, using a default object size
     // of 300 by 150.
-    if (is_image_available())
-        return CSS::run_default_sizing_algorithm({}, {}, { intrinsic_width(), intrinsic_height(), intrinsic_aspect_ratio() }, { 300, 150 }).width().to_int();
+    if (auto data = image_data())
+        return CSS::run_default_sizing_algorithm({}, {}, { data->intrinsic_width(), data->intrinsic_height(), data->intrinsic_aspect_ratio() }, { 300, 150 }).width().to_int();
 
     return 0;
 }

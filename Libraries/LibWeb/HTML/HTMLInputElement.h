@@ -64,8 +64,7 @@ extern "C" WEB_API Array<u32, DOM::RustFFI::INPUT_TYPE_STATE_COUNT> const ladybi
 
 class WEB_API HTMLInputElement final
     : public HTMLElement
-    , public FormAssociatedTextControlElement
-    , public Layout::ImageProvider {
+    , public FormAssociatedTextControlElement {
     WEB_WRAPPABLE(HTMLInputElement, HTMLElement);
 
 public:
@@ -262,6 +261,9 @@ public:
     virtual bool uses_button_layout() const override { return has_type_fact(DOM::RustFFI::INPUT_FACT_USES_BUTTON_LAYOUT); }
     bool is_allowed_to_be_readonly() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_READONLY_APPLIES); }
 
+    // NB: What the image box of an image button shows.
+    Layout::ImageProvider const& image_button_image_provider() const;
+
 private:
     explicit HTMLInputElement(DOM::RustMadePrefix);
 
@@ -289,9 +291,6 @@ private:
     // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):dimension-attributes
     virtual bool supports_dimension_attributes() const override { return type_state() == TypeAttributeState::ImageButton; }
 
-    // ^Layout::ImageProvider
-    virtual bool is_image_pending() const override;
-    virtual GC::Ptr<HTML::DecodedImageData> decoded_image_data() const override { return image_data(); }
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void adopted_from(DOM::Document&) override;
 
@@ -369,10 +368,33 @@ private:
     i32 date_time_field_minimum(DateTimeField::Kind) const;
     i32 date_time_field_maximum(DateTimeField::Kind) const;
 
+    // OPTIMIZATION: An image button provides the image of its image box through this object, which lives in the type
+    //               specific state, so that no other input pays for a pointer to a table of virtual functions.
+    class ImageButtonImageProvider final : public Layout::ImageProvider {
+    public:
+        explicit ImageButtonImageProvider(HTMLInputElement const& input)
+            : m_input(input)
+        {
+        }
+
+        virtual bool is_image_pending() const override { return m_input->is_image_pending(); }
+        virtual GC::Ptr<HTML::DecodedImageData> decoded_image_data() const override { return m_input->image_data(); }
+
+        void visit_edges(GC::Cell::Visitor& visitor) const { visitor.visit(m_input); }
+
+    private:
+        GC::Ref<HTMLInputElement const> m_input;
+    };
+
     // OPTIMIZATION: The state that only inputs of some types need lives outside the element, which allocates it the
     //               first time it needs it and keeps it until it dies, so that every input is a smaller cell.
     struct TypeSpecificState {
         AK_ALLOC_WITH_KMALLOC;
+
+        explicit TypeSpecificState(HTMLInputElement const& input)
+            : image_button_image_provider(input)
+        {
+        }
 
         // The fields of a date or time input.
         GC::Ptr<DOM::Element> date_time_fields_container;
@@ -392,6 +414,7 @@ private:
         Vector<double> slider_tick_positions;
 
         // The state of an image button.
+        ImageButtonImageProvider image_button_image_provider;
         GC::Ptr<DOM::Text> image_button_alt_text_node;
         GC::Ptr<SharedResourceRequest> resource_request;
         SelectedCoordinate selected_coordinate;
@@ -425,6 +448,9 @@ private:
     void commit_slider_change();
 
     GC::Ptr<DecodedImageData> image_data() const;
+    bool is_image_pending() const;
+    // https://html.spec.whatwg.org/multipage/rendering.html#images-3
+    bool image_button_renders_as_alt_text() const { return !image_data() && !is_image_pending(); }
 
     Optional<regex::ECMAScriptRegex> compiled_pattern_regular_expression() const;
 
