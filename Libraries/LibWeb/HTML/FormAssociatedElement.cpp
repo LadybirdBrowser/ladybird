@@ -310,6 +310,38 @@ void FormAssociatedTextControlElement::run_text_control_step(DOM::RustFFI::TextC
     VERIFY_NOT_REACHED();
 }
 
+void FormAssociatedTextControlElement::user_interacted_with_web_authentication_field()
+{
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS, true);
+    if (!DOM::RustFFI::rust_html_autocomplete_credential_type_is_webauthn(&text_control_to_html_element()))
+        return;
+    auto& document = text_control_to_html_element().document();
+    document.page().client().page_did_focus_web_authentication_field(document.id());
+}
+
+void FormAssociatedTextControlElement::web_authentication_field_received_focus(FocusTrigger trigger)
+{
+    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS, false);
+    // NB: Only on focus that the user gave with the pointer or the keyboard. A page can focus a control in many ways
+    //     without the user, such as with autofocus, with a fragment or with the activation of a label.
+    if (trigger == FocusTrigger::Click || trigger == FocusTrigger::Key)
+        user_interacted_with_web_authentication_field();
+}
+
+void FormAssociatedTextControlElement::conditional_web_authentication_request_started()
+{
+    // NB: A page can start its request when the user is already in the control, such as from the focus event. The
+    //     browser process heard of the focus before it had a request to offer credentials for, so it hears again.
+    if (has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS))
+        user_interacted_with_web_authentication_field();
+}
+
+void FormAssociatedTextControlElement::user_typed_in_web_authentication_field()
+{
+    if (!has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS))
+        user_interacted_with_web_authentication_field();
+}
+
 Optional<CSSPixels> FormAssociatedTextControlElement::line_move_inline_coordinate() const
 {
     if (!has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE))

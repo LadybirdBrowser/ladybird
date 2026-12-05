@@ -33,7 +33,6 @@ use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::input_state::non_negative_attribute;
 use crate::html::presentational_hints::has_attribute;
-use crate::html::select::SELECT_AUTOCOMPLETE_ELEMENT_SIZE;
 use crate::html::text_control::SELECTION_DIRECTION_NONE;
 use crate::html::text_control::SelectionSource;
 use crate::html::text_control::TEXT_AREA_API_VALUE_DIFFERS;
@@ -63,10 +62,9 @@ pub struct TextAreaCore {
 /// base.
 pub const FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE: usize = 40;
 
-/// Where the TextAreaCore of a textarea element starts: after its HTMLElement, FormAssociatedTextControlElement and
-/// AutocompleteElement bases.
-const TEXT_AREA_CORE_OFFSET: usize =
-    HTML_ELEMENT_PAYLOAD_OFFSET + FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE + SELECT_AUTOCOMPLETE_ELEMENT_SIZE;
+/// Where the TextAreaCore of a textarea element starts: right after its HTMLElement and FormAssociatedTextControlElement
+/// bases.
+const TEXT_AREA_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET + FORM_ASSOCIATED_TEXT_CONTROL_ELEMENT_SIZE;
 
 /// The TextAreaCore of `text_area`, a textarea element.
 #[inline(always)]

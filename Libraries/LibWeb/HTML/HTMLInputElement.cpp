@@ -76,7 +76,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) <= 424);
+static_assert(sizeof(HTMLInputElement) == 408);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -128,8 +128,8 @@ HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
     static_assert(offsetof(HTMLInputElement, m_text_control_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*));
     static_assert(offsetof(HTMLInputElement, m_text_node) == sizeof(DOM::RustFFI::HTMLElementPrefix) + sizeof(void*) + sizeof(DOM::RustFFI::TextControlCore));
     // NB: libweb_rust finds the RadioButtonGroupMembership of the element after the pointer to the text node and the
-    //     ImageProvider and AutocompleteElement bases, see Rust/src/html/radio_button_group.rs.
-    static_assert(offsetof(HTMLInputElement, m_radio_button_group_membership) == offsetof(HTMLInputElement, m_text_node) + 4 * sizeof(void*));
+    //     ImageProvider base, see Rust/src/html/radio_button_group.rs.
+    static_assert(offsetof(HTMLInputElement, m_radio_button_group_membership) == offsetof(HTMLInputElement, m_text_node) + 2 * sizeof(void*));
 #pragma GCC diagnostic pop
 }
 
