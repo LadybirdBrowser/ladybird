@@ -1872,10 +1872,11 @@ static void republish_assigned_slots_of(ReadonlySpan<GC::Ref<DOM::Node>> nodes)
         record_slot_assignment_changed(slot);
 }
 
-static void record_element_disconnecting(DOM::Element& element, StyleEngine::PreviousSiblings previous_siblings)
+// `style_engine` is what style_engine_for() answers for the root of the subtree the element departs with, which it
+// answers for every node of that subtree, as they are all connected or all not.
+static void record_element_disconnecting(DOM::Element& element, StyleEngine* style_engine, StyleEngine::PreviousSiblings previous_siblings)
 {
-    auto* style_engine = style_engine_for_identified(element);
-    if (!style_engine)
+    if (!style_engine || element.style_node_id() == no_style_node)
         return;
     auto node = element.style_node_id();
 
@@ -2165,7 +2166,7 @@ void record_subtree_disconnecting(DOM::Node& root)
         if (auto* element = as_if<DOM::Element>(node)) {
             // Children that waited leave with the element, which takes them in again as a whole wherever it arrives.
             element->set_child_style_arrivals_wait(false);
-            record_element_disconnecting(*element, &node == &root ? StyleEngine::PreviousSiblings::Arrived : StyleEngine::PreviousSiblings::Departed);
+            record_element_disconnecting(*element, style_engine, &node == &root ? StyleEngine::PreviousSiblings::Arrived : StyleEngine::PreviousSiblings::Departed);
         } else if (auto* shadow_root = as_if<DOM::ShadowRoot>(node)) {
             shadow_roots.append(*shadow_root);
         } else if (auto* text = as_if<DOM::Text>(node); text && style_engine && text->style_node_id() != no_style_node) {
