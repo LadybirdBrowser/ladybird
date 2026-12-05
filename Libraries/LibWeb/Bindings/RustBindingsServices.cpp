@@ -213,7 +213,6 @@ bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_global_object_of_node_document(void* node);
 size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url);
-JSCompletion web_bindings_perform_a_security_check(void* realm, JSValue platform_object, ReadonlyBytes identifier, u8 type);
 JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception);
 bool web_bindings_extract_an_origin(JSObject* object, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 
@@ -702,15 +701,6 @@ JSObject* web_bindings_create_dom_exception(void* realm, ReadonlyBytes name, Fla
     auto& js_realm = *static_cast<JS::Realm*>(realm);
     auto exception = WebIDL::DOMException::create(Utf16FlyString::from_utf8_without_validation(name), Utf16String::from_raw(message));
     return JS::HostABI::object_to_abi(wrap(host_defined_wrapper_world(js_realm), js_realm, exception).ptr());
-}
-
-JSCompletion web_bindings_perform_a_security_check(void* realm, JSValue platform_object, ReadonlyBytes identifier, u8 type)
-{
-    auto& vm = static_cast<JS::Realm*>(realm)->vm();
-    auto result = HTML::perform_a_security_check(vm, JS::HostABI::value_from_abi(platform_object), Utf16View::from_ascii(StringView { identifier }), static_cast<HTML::SecurityCheckType>(type));
-    if (result.is_error())
-        return JS::HostABI::throw_completion_to_abi(result.error().value());
-    return JS::HostABI::normal_completion_to_abi(JS::HostABI::value_to_abi(JS::js_undefined()));
 }
 
 JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception)

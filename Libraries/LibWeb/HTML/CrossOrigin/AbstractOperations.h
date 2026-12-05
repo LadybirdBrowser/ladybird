@@ -22,14 +22,6 @@ class HostObject;
 
 namespace Web::HTML {
 
-enum class SecurityCheckType {
-    Method,
-    Getter,
-    Setter,
-};
-
-JS::ThrowCompletionOr<void> perform_a_security_check(JS::VM&, JS::Value platform_object, Utf16View const& identifier, SecurityCheckType);
-
 GC::Ptr<RemoteWindow> remote_window_from(JS::Value);
 
 template<typename Callback>
