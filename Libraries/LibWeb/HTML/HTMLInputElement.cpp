@@ -1887,12 +1887,16 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     if (old_state == new_state)
         return;
 
-    auto was_default = SelectorMatching::element_matches_state(*this, CSS::PseudoClass::Default);
-    auto was_read_write = SelectorMatching::element_matches_state(*this, CSS::PseudoClass::ReadWrite);
+    // OPTIMIZATION: An element that cannot record a state change, such as one that is not connected, has no use for
+    //               the states it matched before the change, nor for the ones it matches after it. Only a form owner,
+    //               which restyles its default button as well, takes the :default state the element had.
+    auto can_record_state_changes = CSS::can_record_element_state_change(*this);
+    auto was_default = (can_record_state_changes || form()) && SelectorMatching::element_matches_state(*this, CSS::PseudoClass::Default);
+    auto was_read_write = can_record_state_changes && SelectorMatching::element_matches_state(*this, CSS::PseudoClass::ReadWrite);
     auto was_in_value_mode = has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_VALUE_MODE_VALUE);
     auto is_in_value_mode = has_type_fact(new_state, DOM::RustFFI::INPUT_FACT_VALUE_MODE_VALUE);
 
-    if (has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES) != has_type_fact(new_state, DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES)) {
+    if (can_record_state_changes && has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES) != has_type_fact(new_state, DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES)) {
         CSS::Invalidation::invalidate_style_after_checked_state_change(*this);
     }
 
@@ -1936,11 +1940,15 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     if (auto* form = this->form(); form && (is_submit_button(old_state) || is_submit_button(new_state))) {
         submit_button_state_changed();
         form_default_button_state_maybe_changed(*form, *this, was_default);
-    } else {
+    } else if (can_record_state_changes) {
         CSS::Invalidation::invalidate_style_after_default_state_change(*this, was_default);
     }
-    CSS::Invalidation::invalidate_style_after_read_write_state_change(*this, was_read_write);
-    CSS::Invalidation::invalidate_style_after_focused_element_keyboard_input_change(document());
+    if (can_record_state_changes)
+        CSS::Invalidation::invalidate_style_after_read_write_state_change(*this, was_read_write);
+    // NB: Only the element and the elements in its shadow tree can stop or start supporting keyboard input here, and
+    //     none of them can record a state change while the element is not connected.
+    if (is_connected())
+        CSS::Invalidation::invalidate_style_after_focused_element_keyboard_input_change(document());
     clear_element_reference_pseudo_elements();
     auto should_materialize_shadow_tree = shadow_root() || has_style();
     set_shadow_root(nullptr);
