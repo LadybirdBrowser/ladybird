@@ -647,7 +647,7 @@ impl ContextState {
             // If the target object's direction attribute has the value "rtl": Let direction be 'rtl'.
             CanvasDirection::Rtl => true,
             // If the target object's direction attribute has the value "inherit":
-            // 1. Let sourceObject be object's font style source object.
+            // 1. Let sourceObject be target's font style source object.
             // 2. If sourceObject is a canvas element, then let direction be sourceObject's directionality.
             // 3. Otherwise:
             //    1. Assert: sourceObject is an OffscreenCanvas object.
