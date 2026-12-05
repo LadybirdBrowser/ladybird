@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Messages from ServiceWorker to Client only received after DOMContentLoaded event.
+Pass	Messages from ServiceWorker to Client only received after calling startMessages().
+Pass	Messages from ServiceWorker to Client only received after setting onmessage.
+Pass	Microtasks run before dispatching messages after calling startMessages().
+Pass	Microtasks run before dispatching messages after setting onmessage.

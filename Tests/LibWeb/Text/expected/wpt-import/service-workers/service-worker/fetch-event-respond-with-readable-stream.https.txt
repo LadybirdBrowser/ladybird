@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 10 tests
+
+10 Pass
+Pass	Subresource built from a ReadableStream
+Pass	Main resource built from a ReadableStream
+Pass	Subresource built from a ReadableStream - delayed
+Pass	Main resource built from a ReadableStream - delayed
+Pass	Subresource built from a ReadableStream - fetch stream
+Pass	Main resource built from a ReadableStream - fetch stream
+Pass	Cancellation in the page should be observable in the service worker with nonempty stream
+Pass	Abort in the page should be observable in the service worker with nonempty stream
+Pass	Cancellation in the page should be observable in the service worker with empty stream
+Pass	Abort in the page should be observable in the service worker with empty stream

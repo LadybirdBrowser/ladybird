@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Services workers under different top-level sites are partitioned.
+Pass	Services workers with cross-site ancestors are partitioned.

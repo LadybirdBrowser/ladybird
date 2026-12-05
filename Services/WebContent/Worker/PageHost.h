@@ -58,6 +58,7 @@ public:
     virtual void page_did_request_service_worker_clients(Web::ServiceWorker::ServiceWorkerRequestId, String client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType) override;
     virtual Web::HubWillReply page_did_request_service_worker_match(Web::ServiceWorker::ServiceWorkerRequestId, Web::HTML::EnvironmentId const& reserved_client, URL::URL const&) override;
     virtual void page_did_request_service_worker_claim(Web::ServiceWorker::ServiceWorkerRequestId) override;
+    virtual Web::HubWillReply page_did_request_service_worker_fetch_channel(Web::ServiceWorker::ServiceWorkerRequestId, Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId) override;
     virtual void request_file(Web::FileRequest) override;
     virtual Web::FileSystem::Response page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const&, Web::FileSystem::Request const&) override;
     virtual URL::BlobURLEntry::Token page_did_add_blob_url_entry(Web::HTML::EnvironmentSettingsObject const&, Utf16String const& url, Web::FileAPI::SerializedBlobURLEntry const&) override;
@@ -78,7 +79,7 @@ public:
     virtual void request_frame() override { }
     virtual double maximum_frames_per_second() const override { return m_maximum_frames_per_second; }
     void set_maximum_frames_per_second(double maximum_frames_per_second) { m_maximum_frames_per_second = maximum_frames_per_second; }
-    void did_finish_loading_worker_script(bool worker_is_secure_context);
+    void did_finish_loading_worker_script(bool worker_is_secure_context, Optional<URL::URL> creation_url);
     void did_fail_loading_worker_script();
     void did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult, Vector<String> event_types_to_handle);
     void did_finish_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent, bool succeeded);

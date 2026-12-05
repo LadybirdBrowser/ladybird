@@ -29,6 +29,7 @@ HTTP::HeaderList* web_fetch_response_header_list(ResponseView*);
 u8 web_fetch_response_type(ResponseView*);
 bool web_fetch_response_redirected(ResponseView*);
 Infrastructure::Body* web_fetch_response_body(ResponseView*);
+Infrastructure::Body* web_fetch_response_unsafe_body(ResponseView*);
 ResponseView* web_fetch_response_clone(HTML::EnvironmentSettingsObject*, ResponseView*);
 }
 
@@ -101,6 +102,11 @@ bool web_fetch_response_redirected(ResponseView* response)
 Infrastructure::Body* web_fetch_response_body(ResponseView* response)
 {
     return response->body().ptr();
+}
+
+Infrastructure::Body* web_fetch_response_unsafe_body(ResponseView* response)
+{
+    return response->unsafe_response()->body().ptr();
 }
 
 ResponseView* web_fetch_response_clone(HTML::EnvironmentSettingsObject* settings_object, ResponseView* response)

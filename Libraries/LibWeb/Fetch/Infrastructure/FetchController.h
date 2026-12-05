@@ -131,6 +131,8 @@ public:
     void stop_request();
     void set_stop_steps(GC::Ref<GC::Function<void()>> stop_steps) { m_stop_steps = stop_steps; }
 
+    void set_handle_fetch_cancel_steps(GC::Ptr<GC::Function<void(Optional<HTML::IPCSerializationRecord> const&)>> steps) { m_handle_fetch_cancel_steps = steps; }
+
     void queue_fetch_task(GC::Ref<GC::Function<void()>>);
 
 private:
@@ -203,6 +205,7 @@ private:
 
     // AD-HOC: Run when the fetch is stopped, for whatever was waiting on its response.
     GC::Ptr<GC::Function<void()>> m_stop_steps;
+    GC::Ptr<GC::Function<void(Optional<HTML::IPCSerializationRecord> const&)>> m_handle_fetch_cancel_steps;
 };
 
 class FetchControllerHolder : public GC::Cell {

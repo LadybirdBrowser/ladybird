@@ -9,6 +9,8 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibHTTP/Method.h>
+#include <LibJS/HostClassBuilder.h>
+#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/AbortSignal.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
@@ -26,6 +28,7 @@ using InfrastructureRequest = Infrastructure::Request;
 
 extern "C" {
 // Defined in Bindings/Rust/src/fetch/request.rs.
+Request* web_rust_fetch_request_create(JSVM*, InfrastructureRequest*, u8 guard, DOM::AbortSignal*, Infrastructure::Body*);
 InfrastructureRequest* web_rust_fetch_request_request(Request const*);
 DOM::AbortSignal* web_rust_fetch_request_signal(Request const*);
 Infrastructure::Body* web_rust_fetch_request_body(Request const*);
@@ -69,6 +72,12 @@ InfrastructureRequest* web_fetch_request_clone(InfrastructureRequest const*);
 bool web_fetch_body_has_source(Infrastructure::Body*);
 Infrastructure::Body* web_fetch_body_create_with_stream(Infrastructure::Body*, Streams::ReadableStream*);
 Infrastructure::Body* web_fetch_body_clone(HTML::EnvironmentSettingsObject*, Infrastructure::Body*);
+}
+
+// https://fetch.spec.whatwg.org/#request-create
+GC::Ref<Request> Request::create(NonnullRefPtr<InfrastructureRequest> request, Headers::Guard guard, GC::Ref<DOM::AbortSignal> signal, GC::Ptr<Infrastructure::Body> body)
+{
+    return *web_rust_fetch_request_create(JS::HostABI::vm_to_abi(JS::VM::the()), &request.leak_ref(), to_underlying(guard), signal.ptr(), body.ptr());
 }
 
 NonnullRefPtr<InfrastructureRequest> Request::request() const

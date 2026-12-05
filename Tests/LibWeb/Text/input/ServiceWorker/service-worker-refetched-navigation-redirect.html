@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/refetch-redirect/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `const responses = [];
+
+            self.addEventListener("fetch", event => {
+                if (event.request.mode !== "navigate")
+                    return;
+                const ownRequest = new URL(event.request.url).searchParams.has("own-request");
+                const request = ownRequest ? new Request(event.request.url, { redirect: "manual" }) : event.request;
+                event.respondWith(fetch(request).then(response => {
+                    responses.push([response.type, response.status, response.redirected, response.headers.has("Location")].join(" "));
+                    return response;
+                }));
+            });
+            self.addEventListener("message", event => event.source.postMessage(responses.splice(0)));`,
+        });
+        const target = await server.createEcho("GET", "/refetch-redirect/target.html", {
+            status: 200,
+            headers: { "Content-Type": "text/plain" },
+            body: "The target of the redirect",
+        });
+        const redirecting = await server.createEcho("GET", "/refetch-redirect/redirecting.html", {
+            status: 302,
+            headers: { Location: target },
+        });
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        for (const [description, url] of [["the event's request", redirecting], ["a request of its own", `${redirecting}?own-request`]]) {
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            frame.src = url;
+            document.body.appendChild(frame);
+            await loaded;
+            println(`The worker fetches ${description}`);
+            println(`The frame shows: ${frame.contentDocument?.body.textContent}`);
+            println(`The frame's document is the redirect's target: ${frame.contentDocument !== null && frame.contentWindow.location.href === target}`);
+
+            const responses = await new Promise(resolve => {
+                navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+                worker.postMessage("report");
+            });
+            println(`The responses that the worker fetched (type, status, redirected, has Location): ${responses.join(", ")}`);
+            frame.remove();
+        }
+
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

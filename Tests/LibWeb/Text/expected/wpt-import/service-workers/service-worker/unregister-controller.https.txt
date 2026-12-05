@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Unregister does not affect existing controller
+Pass	Unregister prevents control of subsequent navigations
+Pass	Unregister prevents new controllee even if registration is still in use

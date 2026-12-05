@@ -84,7 +84,7 @@ NonnullRefPtr<ServiceWorkerScriptFetch> ServiceWorkerScriptFetch::start(Browsing
 
     auto fetch = adopt_ref(*new ServiceWorkerScriptFetch(move(job), move(client), move(on_complete)));
     auto weak_fetch = fetch->make_weak_ptr();
-    fetch->m_fetch = WebView::fetch(session, request, move(network_loader), FetchController::ResponseBody::Delivered,
+    fetch->m_fetch = WebView::fetch(session, request, move(network_loader), FetchController::ResponseBody::Delivered, FetchController::ManualRedirects::NotProcessed,
         {
             .process_response = [weak_fetch](auto response, auto body) {
                 if (auto fetch = weak_fetch.strong_ref())

@@ -70,7 +70,7 @@ public:
 
     virtual void did_close_worker() override;
     virtual void did_close_shared_worker() override;
-    virtual void did_finish_loading_worker_script(bool worker_is_secure_context) override;
+    virtual void did_finish_loading_worker_script(bool worker_is_secure_context, Optional<URL::URL> creation_url) override;
     virtual void did_fail_loading_worker_script() override;
     virtual void did_report_outside_settings_content_security_policy_violation(u64 policy_index, String effective_directive, URL::URL resource) override;
     virtual Messages::WebWorkerClient::DidRequestCookieResponse did_request_cookie(URL::URL, HTTP::Cookie::Source) override;
@@ -99,6 +99,7 @@ public:
     virtual void did_post_message_to_service_worker_client(String client_id, Web::HTML::SerializedTransferRecord message) override;
     virtual void did_request_service_worker_match(u64 request_id, Web::HTML::EnvironmentId reserved_client, URL::URL url) override;
     virtual void did_request_service_worker_claim(u64 request_id) override;
+    virtual void did_request_service_worker_fetch_channel(u64 request_id, Web::HTML::EnvironmentId client_id, u64 service_worker_id) override;
     virtual void did_change_service_worker_pending_events(bool has_pending_events) override;
     virtual void did_respond_to_service_worker_heartbeat(u64 heartbeat_id) override;
     virtual void did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 request_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value) override;

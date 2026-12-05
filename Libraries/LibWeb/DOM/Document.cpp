@@ -7504,7 +7504,9 @@ void Document::make_active()
     }
 
     // 4. Set window's relevant settings object's execution ready flag.
-    HTML::relevant_settings_object(window).execution_ready = true;
+    auto& window_settings = HTML::relevant_settings_object(window);
+    if (!exchange(window_settings.execution_ready, true))
+        page().client().page_did_set_execution_ready_flag(window_settings.id);
 
     if (m_needs_to_call_page_did_load) {
         navigable()->page().client().page_did_finish_loading(navigable()->id(), id());

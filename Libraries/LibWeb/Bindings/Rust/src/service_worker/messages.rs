@@ -35,13 +35,16 @@ use crate::service_worker::extendable_message_event::{
     ClientOrServiceWorkerOrMessagePort, ExtendableMessageEvent, ExtendableMessageEventFields,
     ExtendableMessageEventOrigin,
 };
+use crate::service_worker::fetch_event::time_out_fetch_event;
 use crate::service_worker::service_worker::get_the_service_worker_object;
 use crate::service_worker::window_client::WindowClient;
 use crate::service_worker::{ServiceWorkerDescriptor, exports};
 
 /// Called with the context and whether the worker has pending events, whenever the set of extended events becomes
 /// empty or stops being empty.
-type OnPendingEventsChanged = unsafe extern "C" fn(*mut c_void, bool);
+pub(crate) type OnPendingEventsChanged = unsafe extern "C" fn(*mut c_void, bool);
+
+type OnExtendedEventLeftSet = unsafe extern "C" fn(*mut c_void, u64);
 
 struct ExtendedEvent {
     id: u64,
@@ -55,6 +58,7 @@ struct SetOfExtendedEvents {
     items: RefCell<Vec<ExtendedEvent>>,
     next_id: Cell<u64>,
     on_pending_events_changed: Cell<Option<(*mut c_void, OnPendingEventsChanged)>>,
+    on_extended_event_left_set: Cell<Option<(*mut c_void, OnExtendedEventLeftSet)>>,
 }
 
 thread_local! {
@@ -63,6 +67,7 @@ thread_local! {
             items: RefCell::new(Vec::new()),
             next_id: Cell::new(0),
             on_pending_events_changed: Cell::new(None),
+            on_extended_event_left_set: Cell::new(None),
         }
     };
 }
@@ -70,7 +75,15 @@ thread_local! {
 pub(crate) fn forget_extended_events_of_agent() {
     SET_OF_EXTENDED_EVENTS.with(|set| {
         set.on_pending_events_changed.set(None);
+        set.on_extended_event_left_set.set(None);
         set.items.borrow_mut().clear();
+    });
+}
+
+pub(crate) fn set_on_pending_events_changed(ctx: *mut c_void, on_pending_events_changed: OnPendingEventsChanged) {
+    SET_OF_EXTENDED_EVENTS.with(|set| {
+        set.on_pending_events_changed
+            .set(Some((ctx, on_pending_events_changed)));
     });
 }
 
@@ -85,19 +98,31 @@ fn report_pending_events(has_pending_events: bool) {
 }
 
 fn extended_event_is_not_active(_: &Vm, lifetime: ExtendableEventLifetimeRef) {
-    let became_empty = SET_OF_EXTENDED_EVENTS.with(|set| {
+    let (became_empty, ids, on_extended_event_left_set) = SET_OF_EXTENDED_EVENTS.with(|set| {
         let mut items = set.items.borrow_mut();
         let had_items = !items.is_empty();
+        let ids: Vec<_> = items
+            .iter()
+            .filter(|item| item.lifetime.cell() == lifetime)
+            .map(|item| item.id)
+            .collect();
         items.retain(|item| item.lifetime.cell() != lifetime);
-        had_items && items.is_empty()
+        (had_items && items.is_empty(), ids, set.on_extended_event_left_set.get())
     });
+    if let Some((ctx, on_extended_event_left_set)) = on_extended_event_left_set {
+        for id in ids {
+            // SAFETY: The context and the function are what C++ set, which it keeps for as long as the process runs
+            //         the worker.
+            unsafe { on_extended_event_left_set(ctx, id) };
+        }
+    }
     if became_empty {
         report_pending_events(false);
     }
 }
 
 /// Returns the id of the event if the event is in the set afterwards.
-fn update_service_worker_extended_events_set(vm: &Vm, lifetime: ExtendableEventLifetimeRef) -> Option<u64> {
+pub(crate) fn update_service_worker_extended_events_set(vm: &Vm, lifetime: ExtendableEventLifetimeRef) -> Option<u64> {
     // 1. Assert: event's dispatch flag is unset.
     assert!(!lifetime.dispatch_flag());
 
@@ -276,11 +301,24 @@ pub unsafe extern "C" fn web_rust_service_worker_dispatch_message_event(
             OwnedSerializedTransferRecord::from_raw(record),
         )
     };
-    SET_OF_EXTENDED_EVENTS.with(|set| {
-        set.on_pending_events_changed
-            .set(Some((ctx, on_pending_events_changed)));
-    });
+    set_on_pending_events_changed(ctx, on_pending_events_changed);
     dispatch_message_event(vm, realm, global, source, origin, record).unwrap_or(0)
+}
+
+/// Remembers what to call with the id of each event that leaves the set of extended events.
+///
+/// # Safety
+///
+/// `on_extended_event_left_set` must be callable with `ctx` until the agent goes away.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_service_worker_set_on_extended_event_left_set(
+    ctx: *mut c_void,
+    on_extended_event_left_set: OnExtendedEventLeftSet,
+) {
+    SET_OF_EXTENDED_EVENTS.with(|set| {
+        set.on_extended_event_left_set
+            .set(Some((ctx, on_extended_event_left_set)));
+    });
 }
 
 /// Sets the timed out flag of the event in the set of extended events with the id, if it is still there.
@@ -302,4 +340,5 @@ pub unsafe extern "C" fn web_rust_service_worker_time_out_extended_event(vm: *mu
     if let Some(lifetime) = lifetime {
         ExtendableEventLifetime::time_out(lifetime, vm);
     }
+    time_out_fetch_event(vm, id);
 }

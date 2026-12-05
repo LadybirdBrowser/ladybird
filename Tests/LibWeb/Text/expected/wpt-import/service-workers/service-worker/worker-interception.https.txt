@@ -1,0 +1,21 @@
+Harness status: OK
+
+Found 16 tests
+
+16 Pass
+Pass	Verify a dedicated worker script request gets correct client Ids
+Pass	Verify a dedicated worker script request issued from a uncontrolled document is intercepted by worker's own service worker.
+Pass	Verify an out-of-scope dedicated worker script request issued from a controlled document should not be intercepted by document's service worker.
+Pass	Verify a shared worker script request issued from a uncontrolled document is intercepted by worker's own service worker.
+Pass	Verify a same-origin worker script served by a service worker succeeds in starting a dedicated worker.
+Pass	Verify a same-origin worker script served by a service worker succeeds in starting a shared worker.
+Pass	Verify a cors worker script served by a service worker fails dedicated worker start.
+Pass	Verify a cors worker script served by a service worker fails shared worker start.
+Pass	Verify a no-cors cross-origin worker script served by a service worker fails dedicated worker start.
+Pass	Verify a no-cors cross-origin worker script served by a service worker fails shared worker start.
+Pass	Register a service worker for worker subresource interception tests.
+Pass	Requests on a dedicated worker controlled by a service worker.
+Pass	Requests on a shared worker controlled by a service worker.
+Pass	Requests on a dedicated worker nested in a dedicated worker and controlled by a service worker
+Pass	Requests on a dedicated worker nested in a shared worker and controlled by a service worker
+Pass	Unregister a service worker for subresource interception tests.

@@ -1,0 +1,5 @@
+A response that the worker reads after it responded with it: 8 bytes
+The worker's own read of that response: rejected: TypeError
+A stream of 20000 queued chunks of one byte: 20000 bytes
+A body of 3 MiB and 7 bytes: 3145735 bytes, intact: true
+unregister(): true

@@ -1953,6 +1953,11 @@ void PageClient::page_did_request_service_worker_registrations(Web::HTML::Enviro
     client().async_did_request_service_worker_registrations(m_id, environment_id, request_id);
 }
 
+void PageClient::page_did_set_execution_ready_flag(Web::HTML::EnvironmentId const& environment_id)
+{
+    client().async_did_set_execution_ready_flag(m_id, environment_id);
+}
+
 void PageClient::page_did_dispatch_dom_content_loaded_for_service_worker_jobs(Web::HTML::EnvironmentId const& environment_id)
 {
     client().async_did_dispatch_dom_content_loaded_for_service_worker_jobs(m_id, environment_id);
@@ -1966,6 +1971,12 @@ void PageClient::page_did_request_service_worker_ready(Web::HTML::EnvironmentId 
 void PageClient::page_did_request_navigation_preload(Web::HTML::EnvironmentId const& environment_id, Web::ServiceWorker::ServiceWorkerRequestId request_id, Web::ServiceWorker::ServiceWorkerRegistrationId registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
 {
     client().async_did_request_navigation_preload(m_id, environment_id, request_id, registration_id, operation, header_value);
+}
+
+Web::HubWillReply PageClient::page_did_request_service_worker_fetch_channel(Web::ServiceWorker::ServiceWorkerRequestId request_id, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId service_worker_id)
+{
+    client().async_did_request_service_worker_fetch_channel(m_id, request_id, client_id, service_worker_id);
+    return Web::HubWillReply::Yes;
 }
 
 void PageClient::page_did_post_message_to_service_worker(Web::ServiceWorker::ServiceWorkerClientSnapshot source, Web::ServiceWorker::ServiceWorkerId service_worker_id, Web::HTML::SerializedTransferRecord message)

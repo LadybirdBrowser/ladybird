@@ -520,6 +520,17 @@ void ConnectionFromClient::service_worker_claim_finished(u64 request_id, bool su
     Web::ServiceWorker::service_worker_claim_finished(request_id, succeeded);
 }
 
+void ConnectionFromClient::service_worker_fetch_channel_ready(u64 request_id, bool should_skip_fetch_events, Optional<IPC::TransportHandle> handle)
+{
+    Web::ServiceWorker::service_worker_fetch_channel_ready(request_id, should_skip_fetch_events, move(handle));
+}
+
+void ConnectionFromClient::connect_service_worker_fetch_channel(IPC::TransportHandle handle, Optional<Web::HTML::EnvironmentId> client_id, Optional<Web::HTML::EnvironmentId> script_request_client_id)
+{
+    if (m_service_worker_host)
+        m_service_worker_host->connect_fetch_channel(move(handle), move(client_id), move(script_request_client_id));
+}
+
 void ConnectionFromClient::rtc_transform_init(u64 transform_id, Web::HTML::SerializedTransferRecord options_record)
 {
     if (!m_worker_host || !m_worker_host->script_has_run()) {

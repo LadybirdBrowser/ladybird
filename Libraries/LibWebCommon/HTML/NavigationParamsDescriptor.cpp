@@ -55,6 +55,23 @@ ErrorOr<Web::HTML::NavigationResponseBodyHandle> decode(Decoder& decoder)
 }
 
 template<>
+ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationResponseBodyStream const& stream)
+{
+    TRY(encoder.encode(stream.bytes_read));
+    TRY(encoder.encode(stream.channel));
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::NavigationResponseBodyStream> decode(Decoder& decoder)
+{
+    return Web::HTML::NavigationResponseBodyStream {
+        .bytes_read = TRY(decoder.decode<ByteBuffer>()),
+        .channel = TRY(decoder.decode<IPC::TransportHandle>()),
+    };
+}
+
+template<>
 ErrorOr<void> encode(Encoder& encoder, Web::Fetch::Infrastructure::ConnectionTimingInfo const& timing_info)
 {
     TRY(encoder.encode(timing_info.domain_lookup_start_time));

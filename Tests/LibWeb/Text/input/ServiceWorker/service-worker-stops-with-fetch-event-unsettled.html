@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // The worker requests one of these when it has run a fetch event once, so that the worker that runs again, and
+        // this page, can tell from the server's request count.
+        const ranURLs = {};
+        for (const id of ["subresource", "navigation"]) {
+            ranURLs[id] = await server.createEcho("GET", `/unsettled/ran-${id}`, {
+                status: 200,
+                headers: { "Content-Type": "text/plain" },
+                body: "ran",
+            });
+        }
+        const ranCountURLs = Object.fromEntries(Object.entries(ranURLs).map(([id, url]) => [id, server.recordedRequestCountURL(url)]));
+        const script = await server.createEcho("GET", "/unsettled/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `const ranURLs = ${JSON.stringify(ranURLs)};
+            const ranCountURLs = ${JSON.stringify(ranCountURLs)};
+            self.addEventListener("fetch", event => {
+                const id = new URL(event.request.url).searchParams.get("unsettled");
+                if (!id)
+                    return;
+                event.respondWith((async () => {
+                    const ranCount = await (await fetch(ranCountURLs[id])).json();
+                    if (ranCount > 0)
+                        return new Response("The worker responded when it ran again");
+                    await fetch(ranURLs[id]);
+                    return new Promise(() => { });
+                })());
+            });`,
+        });
+        const frameURL = await server.createEcho("GET", "/unsettled/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html><body>The page from the network</body>",
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const loadFrame = url => {
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => frame.addEventListener("load", () => resolve(frame), { once: true }));
+            frame.src = url;
+            document.body.appendChild(frame);
+            return loaded;
+        };
+
+        const frame = await loadFrame(frameURL);
+        println(`The frame is controlled: ${frame.contentWindow.navigator.serviceWorker.controller !== null}`);
+        const fetched = frame.contentWindow.fetch("/unsettled/data.txt?unsettled=subresource")
+            .then(response => response.text(), error => `rejected with ${error.name}`);
+        await server.waitForRequest(ranURLs.subresource);
+        internals.terminateServiceWorker(worker);
+        println(`A fetch whose event was unsettled when the worker stopped: ${await fetched}`);
+
+        const navigated = loadFrame(`${frameURL}?unsettled=navigation`);
+        await server.waitForRequest(ranURLs.navigation);
+        internals.terminateServiceWorker(worker);
+        const navigatedFrame = await navigated;
+        println(`A navigation whose event was unsettled when the worker stopped: ${navigatedFrame.contentDocument.body.textContent}`);
+        println(`Its document is controlled: ${navigatedFrame.contentWindow.navigator.serviceWorker.controller !== null}`);
+
+        frame.remove();
+        navigatedFrame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

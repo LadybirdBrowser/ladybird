@@ -132,7 +132,6 @@ struct Web::ServiceWorker::ServiceWorkerJobRequest {
 struct Web::ServiceWorker::ServiceWorkerControllerMatch {
     Web::ServiceWorker::ServiceWorkerDescriptor active_worker;
     Web::ServiceWorker::ServiceWorkerRegistrationSnapshot registration;
-    bool handles_fetch_events;
 }
 
 [ExistingCpp]
@@ -159,4 +158,5 @@ struct Web::ServiceWorker::ServiceWorkerStartRequest {
     bool has_cross_site_ancestor;
     Optional<URL::Origin> top_level_origin;
     Vector<Web::ServiceWorker::ServiceWorkerScriptResource> script_resources;
+    u64 extendable_event_timeout_ms;
 }

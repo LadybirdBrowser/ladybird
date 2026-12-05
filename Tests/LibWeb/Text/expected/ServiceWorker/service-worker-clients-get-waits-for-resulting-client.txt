@@ -1,0 +1,3 @@
+Resulting client of the navigation that creates a window: window nested, URL is the request's: true, id is resultingClientId: true
+The new window's fetches have its resultingClientId as their clientId: true
+unregister(): true

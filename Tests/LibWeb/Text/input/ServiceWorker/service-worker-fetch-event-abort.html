@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `const reasons = [];
+            let reportReasons = null;
+            self.addEventListener("fetch", event => {
+                const url = new URL(event.request.url);
+                const kind = url.searchParams.get("kind");
+                if (kind === "never") {
+                    const signal = event.request.signal;
+                    signal.addEventListener("abort", () => {
+                        const reason = signal.reason;
+                        reasons.push(reason instanceof DOMException ? "DOMException " + reason.name : typeof reason + " " + JSON.stringify(reason));
+                        if (reportReasons)
+                            reportReasons();
+                    });
+                    event.respondWith(new Promise(() => {}));
+                } else if (kind === "reasons") {
+                    const expected = Number(url.searchParams.get("count"));
+                    event.respondWith(new Promise(resolve => {
+                        reportReasons = () => {
+                            if (reasons.length >= expected)
+                                resolve(new Response(reasons.join("; ")));
+                        };
+                        reportReasons();
+                    }));
+                }
+            });`,
+        });
+        const frameURL = await server.createEcho("GET", "/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html><p>In scope</p>",
+        });
+        const dataURL = await server.echoURL("/data.txt");
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        await loaded;
+        const frameWindow = frame.contentWindow;
+
+        const abortedFetch = async abort => {
+            const controller = new frameWindow.AbortController();
+            const fetched = frameWindow.fetch(`${dataURL}?kind=never`, { signal: controller.signal });
+            // The worker has the fetch event once it has handled a request that was made after it.
+            await frameWindow.fetch(`${dataURL}?kind=reasons&count=0`);
+            abort(controller);
+            try {
+                await fetched;
+                return "fulfilled";
+            } catch (error) {
+                return error instanceof frameWindow.DOMException ? `DOMException ${error.name}` : `${typeof error} ${JSON.stringify(error)}`;
+            }
+        };
+        println(`fetch() aborted without a reason rejects with: ${await abortedFetch(controller => controller.abort())}`);
+        println(`fetch() aborted with a reason rejects with: ${await abortedFetch(controller => controller.abort({ why: "stop" }))}`);
+        const reasons = await (await frameWindow.fetch(`${dataURL}?kind=reasons&count=2`)).text();
+        println(`Abort reasons of the requests of the fetch events: ${reasons}`);
+
+        frame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

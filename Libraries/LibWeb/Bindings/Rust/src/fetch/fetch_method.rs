@@ -86,8 +86,9 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, request_o
     }
 
     // 5. Let globalObject be request’s client’s global object.
-    // FIXME: 6. If globalObject is a ServiceWorkerGlobalScope object, then set request’s service-workers mode to "none".
-    // NB: Only step 6 reads globalObject.
+    // 6. If globalObject is a ServiceWorkerGlobalScope object, then set request’s service-workers mode to "none".
+    // NB: web_fetch_fetch_for_fetch_method() runs steps 5 and 6 before it calls fetch, as LibWeb's C++ code holds the
+    //     request.
 
     // 7. Let responseObject be null.
     // 8. Let relevantRealm be this’s relevant Realm.
@@ -179,10 +180,14 @@ pub unsafe extern "C" fn web_rust_fetch_method_process_response(
         if response.aborted() {
             // 1. Let deserializedError be the result of deserialize a serialized abort reason given controller’s
             //    serialized abort reason and relevantRealm.
-            let deserialized_error = Root::new(
-                vm,
-                deserialize_a_serialized_abort_reason(vm, relevant_realm, fetch_call.controller()),
-            );
+            // SAFETY: The controller is live, and holds the record, which nothing can replace while it is deserialized.
+            let deserialized_error = Root::new(vm, unsafe {
+                deserialize_a_serialized_abort_reason(
+                    vm,
+                    relevant_realm,
+                    web_fetch_controller_serialized_abort_reason(fetch_call.controller().as_ptr()),
+                )
+            });
 
             // 2. Abort the fetch() call with p, request, responseObject, and deserializedError.
             abort_the_fetch_call(
@@ -218,7 +223,15 @@ pub unsafe extern "C" fn web_rust_fetch_method_process_response(
 }
 
 /// https://fetch.spec.whatwg.org/#deserialize-a-serialized-abort-reason
-fn deserialize_a_serialized_abort_reason(vm: &Vm, realm: Gc<Realm>, controller: &CppFetchController) -> Value {
+///
+/// # Safety
+///
+/// `abort_reason` must be null or an HTML::IPCSerializationRecord that stays live and unchanged for the call.
+pub(crate) unsafe fn deserialize_a_serialized_abort_reason(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    abort_reason: *const c_void,
+) -> Value {
     // 1. Let fallbackError be an "AbortError" DOMException.
     let fallback_error = exception_value(
         vm,
@@ -234,12 +247,10 @@ fn deserialize_a_serialized_abort_reason(vm: &Vm, realm: Gc<Realm>, controller: 
 
     // 3. If abortReason is non-null, then set deserializedError to StructuredDeserialize(abortReason, realm).
     //    If that threw an exception or returned undefined, then set deserializedError to fallbackError.
-    // SAFETY: The controller is live.
-    let abort_reason = unsafe { web_fetch_controller_serialized_abort_reason(controller.as_ptr()) };
     if !abort_reason.is_null() {
         let result: WebIdlResult<Value> = {
             let cx = CallContext::new(vm, realm);
-            // SAFETY: The controller holds the record, and nothing can replace it while it is deserialized.
+            // SAFETY: Guaranteed by the caller.
             unsafe { structured_deserialize_ipc_record(&cx, abort_reason) }
         };
         if let Ok(value) = result

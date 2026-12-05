@@ -8,6 +8,8 @@
 #include <LibFetch/Fetch/Engine/EngineCommand.h>
 #include <LibFetch/Fetch/Engine/EngineEvent.h>
 #include <LibFetch/Fetch/Fetching/NetworkObserverHooks.h>
+#include <LibFetch/Fetch/Infrastructure/FetchControlBlock.h>
+#include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/WebDriver/BiDiNetwork.h>
@@ -265,7 +267,8 @@ TEST_CASE(events_round_trip_their_payloads)
         },
     });
     auto request_for_service_worker = Web::Fetch::Infrastructure::Request::create();
-    events.append(Event::HandleFetch { .continuation_id = ContinuationId(22), .request = request_for_service_worker });
+    auto fetch_params_of_handle_fetch = Web::Fetch::Infrastructure::FetchParams::create({}, Web::Fetch::Infrastructure::FetchControlBlock::create(), Web::Fetch::Infrastructure::Request::create(), Web::Fetch::Infrastructure::FetchTimingInfo::create(), make_ref_counted<Web::LoaderConfigSnapshot>(Web::LoaderConfig { .user_agent = {}, .site_compatibility = make_ref_counted<Web::SharedSiteCompatibilityData>(Web::SiteCompatibilityData {}), .preferred_languages = {} }));
+    events.append(Event::HandleFetch { .continuation_id = ContinuationId(22), .request = request_for_service_worker, .fetch_params = fetch_params_of_handle_fetch });
     events.append(Event::FetchEnded {});
 
     Vector<u64> seen_handle_fetch_offers;
@@ -426,6 +429,7 @@ TEST_CASE(events_round_trip_their_payloads)
             },
             [&](Event::HandleFetch const& offer) {
                 EXPECT_EQ(offer.request.ptr(), request_for_service_worker.ptr());
+                EXPECT_EQ(offer.fetch_params.ptr(), fetch_params_of_handle_fetch.ptr());
                 seen_handle_fetch_offers.append(offer.continuation_id.value());
             },
             [&](Event::FetchEnded const&) { seen_fetch_end = true; });

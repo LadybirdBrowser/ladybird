@@ -103,10 +103,6 @@ using ServiceWorkerJobResult = Variant<ServiceWorkerRegistrationSnapshot, bool, 
 struct ServiceWorkerControllerMatch {
     ServiceWorkerDescriptor active_worker;
     ServiceWorkerRegistrationSnapshot registration;
-
-    // https://w3c.github.io/ServiceWorker/#dfn-set-of-event-types-to-handle
-    // Whether the active worker's set of event types to handle contains "fetch".
-    bool handles_fetch_events { false };
 };
 
 // https://w3c.github.io/ServiceWorker/#navigationpreloadmanager
@@ -145,6 +141,8 @@ struct ServiceWorkerStartRequest {
 
     // https://w3c.github.io/ServiceWorker/#dfn-script-resource-map
     Vector<ServiceWorkerScriptResource> script_resources;
+
+    u64 extendable_event_timeout_ms { 0 };
 };
 
 }

@@ -4,33 +4,55 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/NeverDestroyed.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibGC/Heap.h>
+#include <LibHTTP/HeaderList.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/ServiceWorkerGlobalScope.h>
 #include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/WrapperWorld.h>
+#include <LibWeb/DOM/AbortController.h>
+#include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
+#include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
+#include <LibWeb/Fetch/Request.h>
+#include <LibWeb/Fetch/Response.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/PolicyContainerFromFetchResponse.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Scripting/WorkerEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/WorkerDebugConsoleClient.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
+#include <LibWeb/Streams/ReadableStreamDefaultReader.h>
+#include <LibWeb/WebIDL/DOMException.h>
+#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <WebContent/Worker/PageHost.h>
+#include <WebContent/Worker/ServiceWorkerFetchConnection.h>
 #include <WebContent/Worker/ServiceWorkerHost.h>
+#include <WebContent/Worker/ServiceWorkerResponseBodySource.h>
 
 namespace WebWorker {
+
+static WeakPtr<ServiceWorkerHost>& fetch_event_host()
+{
+    // A worker's thread runs one service worker.
+    static thread_local NeverDestroyed<WeakPtr<ServiceWorkerHost>> host;
+    return *host;
+}
 
 ServiceWorkerHost::ServiceWorkerHost(Web::ServiceWorker::ServiceWorkerStartRequest request)
     : m_request(move(request))
 {
+    fetch_event_host() = make_weak_ptr();
 }
 
 ServiceWorkerHost::~ServiceWorkerHost() = default;
@@ -84,6 +106,17 @@ void ServiceWorkerHost::run_closing_steps()
         timer->stop();
     m_extended_event_deadline_timers.clear();
 
+    // The channels of clients and of response bodies close with the worker, whose thread watches their sockets.
+    for (auto& fetch_event : m_fetch_events) {
+        if (fetch_event->response_body)
+            fetch_event->response_body->stop();
+    }
+    m_fetch_events.clear();
+    fetch_event_host() = nullptr;
+    auto fetch_connections = move(m_fetch_connections);
+    for (auto& connection : fetch_connections)
+        connection->shutdown();
+
     // The roots have to go before the heap does.
     m_page = nullptr;
     m_global_scope = nullptr;
@@ -115,6 +148,10 @@ void ServiceWorkerHost::set_up_service_worker_global_scope(GC::Ref<Web::Page> pa
     auto realm_execution_context = Web::Bindings::create_a_new_javascript_realm(Web::HTML::CrossOriginIsolationMode::None, global);
     auto worker_global_scope = GC::Ref { as<Web::ServiceWorker::ServiceWorkerGlobalScope>(Web::Bindings::global_of_realm_execution_context(realm_execution_context)) };
     m_global_scope = worker_global_scope;
+
+    Web::ServiceWorker::set_on_extended_event_left_set(this, [](void* ctx, u64 event_id) {
+        static_cast<ServiceWorkerHost*>(ctx)->extended_event_did_end(event_id);
+    });
 
     // 4. Set workerGlobalScope's url to serviceWorker's script url.
     // AD-HOC: This is set before the settings object, whose API base URL and creation URL are the global object's url.
@@ -285,13 +322,19 @@ void ServiceWorkerHost::run_service_worker(GC::Ref<Web::Page> page, GC::Ref<Web:
     // 10. Wait for serviceWorker to be running, or for startFailed to be true.
     // 11. If startFailed is true, then return failure.
     // 12. Return serviceWorker's start status.
+    m_is_running = true;
     host.did_run_service_worker(evaluation_status_is_normal ? Web::ServiceWorker::RunServiceWorkerResult::NormalCompletion : Web::ServiceWorker::RunServiceWorkerResult::AbruptCompletion, move(event_types_to_handle));
+    dispatch_waiting_fetch_events();
 }
 
 void ServiceWorkerHost::service_worker_state_changed(Web::ServiceWorker::ServiceWorkerDescriptor const& worker)
 {
     if (m_global_scope)
         m_global_scope->service_worker_state_changed(worker);
+    if (worker.id != m_request.worker.id)
+        return;
+    m_request.worker.state = worker.state;
+    dispatch_waiting_fetch_events();
 }
 
 void ServiceWorkerHost::registration_state_changed(Web::ServiceWorker::ServiceWorkerRegistrationId registration_id, Web::ServiceWorker::ServiceWorkerRegistrationSlot target, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> const& source)
@@ -328,8 +371,34 @@ void ServiceWorkerHost::dispatch_message_event(Web::ServiceWorker::ServiceWorker
     }));
 }
 
+void ServiceWorkerHost::extended_event_did_end(u64 event_id)
+{
+    auto timer = m_extended_event_deadline_timers.get(event_id);
+    if (!timer.has_value())
+        return;
+    (*timer)->stop();
+
+    // An event that timed out ends from its timer's handler, which the timer outlives.
+    Core::deferred_invoke([protected_this = NonnullRefPtr { *this }, event_id] {
+        protected_this->m_extended_event_deadline_timers.remove(event_id);
+    });
+}
+
 void ServiceWorkerHost::pending_events_changed(bool has_pending_events)
 {
+    m_has_active_extended_events = has_pending_events;
+    report_pending_events();
+}
+
+// https://w3c.github.io/ServiceWorker/#service-worker-has-no-pending-events
+void ServiceWorkerHost::report_pending_events()
+{
+    // AD-HOC: A worker that still delivers the body of a response is treated as one that has a pending event, so that
+    //         it is not stopped, or replaced by a waiting worker, before the body's reader has all of it.
+    auto has_pending_events = m_has_active_extended_events || any_of(m_fetch_events, [](auto const& fetch_event) { return fetch_event->response_body; });
+    if (has_pending_events == m_reported_pending_events || !m_page)
+        return;
+    m_reported_pending_events = has_pending_events;
     as<PageHost>(m_page->client()).did_change_service_worker_pending_events(has_pending_events);
 }
 
@@ -372,6 +441,298 @@ void ServiceWorkerHost::skip_waiting_finished(Web::ServiceWorker::ServiceWorkerR
 {
     if (m_global_scope)
         m_global_scope->skip_waiting_finished(request_id);
+}
+
+void ServiceWorkerHost::connect_fetch_channel(IPC::TransportHandle handle, Optional<Web::HTML::EnvironmentId> client, Optional<Web::HTML::EnvironmentId> script_request_client)
+{
+    auto transport = handle.create_transport();
+    if (transport.is_error()) {
+        dbgln("Unable to take up a service worker fetch channel: {}", transport.error());
+        return;
+    }
+    m_fetch_connections.append(ServiceWorkerFetchConnection::construct(transport.release_value(), *this, move(client), move(script_request_client)));
+}
+
+void ServiceWorkerHost::fetch_connection_closed(ServiceWorkerFetchConnection& connection)
+{
+    Vector<u64> dispatch_ids;
+    for (auto const& fetch_event : m_fetch_events) {
+        if (fetch_event->connection.ptr() == &connection)
+            dispatch_ids.append(fetch_event->dispatch_id);
+    }
+    for (auto dispatch_id : dispatch_ids) {
+        if (auto* fetch_event = fetch_event_with_dispatch_id(dispatch_id))
+            abort_fetch_event(*fetch_event, {});
+    }
+
+    // The connection is closing, so it is let go once it has.
+    Core::deferred_invoke([protected_this = NonnullRefPtr { *this }, connection = NonnullRefPtr { connection }] {
+        protected_this->m_fetch_connections.remove_all_matching([&](auto const& fetch_connection) { return fetch_connection == connection; });
+    });
+}
+
+ServiceWorkerHost::FetchEventInFlight* ServiceWorkerHost::fetch_event_in_flight(ServiceWorkerFetchConnection const& connection, Web::ServiceWorker::FetchEventId fetch_id)
+{
+    for (auto& fetch_event : m_fetch_events) {
+        if (fetch_event->connection.ptr() == &connection && fetch_event->fetch_id == fetch_id)
+            return fetch_event.ptr();
+    }
+    return nullptr;
+}
+
+ServiceWorkerHost::FetchEventInFlight* ServiceWorkerHost::fetch_event_with_dispatch_id(u64 dispatch_id)
+{
+    for (auto& fetch_event : m_fetch_events) {
+        if (fetch_event->dispatch_id == dispatch_id)
+            return fetch_event.ptr();
+    }
+    return nullptr;
+}
+
+void ServiceWorkerHost::forget_fetch_event(FetchEventInFlight const& fetch_event)
+{
+    m_fetch_events.remove_first_matching([&](auto const& in_flight) { return in_flight.ptr() == &fetch_event; });
+    report_pending_events();
+}
+
+// https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+void ServiceWorkerHost::abort_fetch_event(FetchEventInFlight& fetch_event, Optional<ByteBuffer> const& serialized_abort_reason)
+{
+    auto abort_controller = move(fetch_event.abort_controller);
+    auto response_body = move(fetch_event.response_body);
+    forget_fetch_event(fetch_event);
+
+    // https://w3c.github.io/ServiceWorker/#fetch-event-respondwith
+    // 10.2.5.3. Let cancelAlgorithm be an action that cancels reader.
+    // NB: The channel of the body can still be open, so it is not the close of that channel that cancels reader.
+    if (response_body)
+        response_body->stop_and_cancel_stream();
+    if (!abort_controller || !m_settings_object)
+        return;
+
+    // 17.4.20. If fetchController state is "terminated" or "aborted", then:
+    // 1. Let deserializedError be the result of deserialize a serialized abort reason given fetchController's
+    //    serialized abort reason and workerRealm.
+    // 2. Queue a task to signal abort on abortController with deserializedError.
+    // NB: The task deserializes the abort reason in workerRealm, as nothing else uses the result.
+    Web::HTML::queue_global_task(Web::HTML::Task::Source::HandleFetch, Web::HTML::relevant_settings_object(*m_global_scope), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref<Web::DOM::AbortController> { *abort_controller }, GC::Ref<Web::HTML::EnvironmentSettingsObject> { *m_settings_object }, serialized_abort_reason), [](auto& abort_controller, auto& settings, auto& serialized_abort_reason) {
+        Web::HTML::TemporaryExecutionContext const execution_context { settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        abort_controller->abort_with_serialized_reason(settings, serialized_abort_reason);
+    }));
+}
+
+// https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+bool ServiceWorkerHost::can_dispatch_fetch_events() const
+{
+    // 15. If activeWorker's state is "activating", wait for activeWorker's state to become "activated".
+    // 16. If the result of running the Run Service Worker algorithm with activeWorker is failure, then set
+    //     handleFetchFailed to true.
+    // NB: The Hub runs the worker, which runs once its script has been evaluated.
+    return m_is_running && m_request.worker.state == Web::ServiceWorker::ServiceWorkerState::Activated;
+}
+
+void ServiceWorkerHost::dispatch_fetch_event(ServiceWorkerFetchConnection& connection, Web::ServiceWorker::FetchEventId fetch_id, Web::ServiceWorker::FetchEventRequest request)
+{
+    if (fetch_event_in_flight(connection, fetch_id)) {
+        connection.did_misbehave("A client sent a fetch event twice");
+        return;
+    }
+    auto fetch_event = make<FetchEventInFlight>();
+    fetch_event->connection = connection.make_weak_ptr<ServiceWorkerFetchConnection>();
+    fetch_event->fetch_id = fetch_id;
+    fetch_event->dispatch_id = ++m_next_fetch_dispatch_id;
+    fetch_event->request_waiting_for_dispatch = move(request);
+    auto& in_flight = *fetch_event;
+    m_fetch_events.append(move(fetch_event));
+    if (can_dispatch_fetch_events())
+        run_fetch_event_task(in_flight);
+}
+
+void ServiceWorkerHost::dispatch_waiting_fetch_events()
+{
+    // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+    // 16. If the result of running the Run Service Worker algorithm with activeWorker is failure, then set
+    //     handleFetchFailed to true.
+    // 21. If respondWithEntered is false, then:
+    //     4. Return null.
+    if ((m_settings_object && !m_is_running && !m_lifecycle_event_in_flight.has_value() && m_request.worker.state != Web::ServiceWorker::ServiceWorkerState::Parsed)
+        || m_request.worker.state == Web::ServiceWorker::ServiceWorkerState::Redundant) {
+        m_fetch_events.remove_all_matching([](auto const& fetch_event) {
+            if (!fetch_event->request_waiting_for_dispatch.has_value())
+                return false;
+            if (auto connection = fetch_event->connection.strong_ref())
+                connection->async_fetch_event_settled(fetch_event->fetch_id, Web::ServiceWorker::FetchEventOutcome::Fallback, {}, {});
+            return true;
+        });
+        return;
+    }
+    if (!can_dispatch_fetch_events())
+        return;
+
+    // NB: Running an event's task can forget the event, so each event is looked up when its turn comes.
+    Vector<u64> dispatch_ids;
+    for (auto const& fetch_event : m_fetch_events) {
+        if (fetch_event->request_waiting_for_dispatch.has_value())
+            dispatch_ids.append(fetch_event->dispatch_id);
+    }
+    for (auto dispatch_id : dispatch_ids) {
+        if (auto* fetch_event = fetch_event_with_dispatch_id(dispatch_id); fetch_event && fetch_event->request_waiting_for_dispatch.has_value())
+            run_fetch_event_task(*fetch_event);
+    }
+}
+
+static void fetch_event_settled(void* ctx, u8 outcome, void* response, void* response_body_reader);
+
+void ServiceWorkerHost::run_fetch_event_task(FetchEventInFlight& fetch_event)
+{
+    auto descriptor = fetch_event.request_waiting_for_dispatch.release_value();
+    auto connection = fetch_event.connection.strong_ref();
+    if (!connection) {
+        forget_fetch_event(fetch_event);
+        return;
+    }
+
+    // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+    // 17.4.8. If client is not null, initialize e's clientId attribute to client's id.
+    // 17.4.9. If request is a non-subresource request, request's destination is not "report", and reservedClient is not
+    //         null, initialize e's resultingClientId attribute to reservedClient's id.
+    // NB: The Hub names the clients of the requests that it fetches itself. Any other channel carries the fetch
+    //     events of the client that the Hub set it up for.
+    auto client_id = move(descriptor.client_id);
+    auto resulting_client_id = move(descriptor.resulting_client_id);
+    auto replaces_client_id = move(descriptor.replaces_client_id);
+    auto request = Web::ServiceWorker::request_from(move(descriptor));
+    if (auto const& client = connection->client(); client.has_value()) {
+        client_id = {};
+        resulting_client_id = {};
+        if (request->is_non_subresource_request() && request->destination() != Web::Fetch::Infrastructure::Request::Destination::Report) {
+            resulting_client_id = client->to_string();
+            if (auto const& script_request_client = connection->script_request_client(); script_request_client.has_value())
+                client_id = script_request_client->to_string();
+        } else {
+            client_id = client->to_string();
+        }
+    }
+
+    // 17.4. Queue a task task to run the following substeps:
+    //       The task must use activeWorker's event loop and the handle fetch task source.
+    auto dispatch_id = fetch_event.dispatch_id;
+    Web::HTML::queue_global_task(Web::HTML::Task::Source::HandleFetch, Web::HTML::relevant_settings_object(*m_global_scope), GC::create_function(GC::Heap::the(), GC::captures(NonnullRefPtr { *this }, dispatch_id, request, move(client_id), move(resulting_client_id), move(replaces_client_id)), [](auto& protected_this, auto& dispatch_id, auto& request, auto& client_id, auto& resulting_client_id, auto& replaces_client_id) {
+        auto* fetch_event = protected_this->fetch_event_with_dispatch_id(dispatch_id);
+        if (!fetch_event)
+            return;
+        auto& realm = protected_this->m_settings_object->realm();
+
+        // 2. Let abortController be a new AbortController object with workerRealm.
+        GC::Ref<Web::DOM::AbortController> abort_controller = [&] {
+            Web::HTML::TemporaryExecutionContext const execution_context { realm };
+            return Web::DOM::AbortController::create();
+        }();
+        fetch_event->abort_controller = GC::make_root(abort_controller);
+
+        // 3. Let requestObject be the result of creating a Request object, given request, a new Headers object's guard
+        //    which is "immutable", abortController's signal, and workerRealm.
+        // NB: The request's body crossed into this process as its bytes, which requestObject reads its body from.
+        GC::Ptr<Web::Fetch::Infrastructure::Body> body;
+        if (auto const* fetch_body = request->body().template get_pointer<Web::Fetch::Infrastructure::FetchBody>(); fetch_body && fetch_body->source().has_value()) {
+            Web::HTML::TemporaryExecutionContext const execution_context { realm };
+            body = Web::Fetch::Infrastructure::byte_sequence_as_body(realm, fetch_body->source()->bytes());
+        }
+        auto request_object = [&] {
+            Web::HTML::TemporaryExecutionContext const execution_context { realm };
+            return Web::Fetch::Request::create(request, Web::Fetch::Headers::Guard::Immutable, abort_controller->signal(), body);
+        }();
+
+        // 1. Let e be the result of creating an event with FetchEvent.
+        // [...]
+        // 14. Invoke Update Service Worker Extended Events Set with activeWorker and e.
+        // NB: The service worker's Rust bindings run these substeps, and the steps after the task.
+        auto extended_event_id = Web::ServiceWorker::dispatch_fetch_event(
+            *protected_this->m_global_scope, *request_object,
+            client_id.bytes(), resulting_client_id.bytes(), replaces_client_id.bytes(),
+            bit_cast<void*>(static_cast<FlatPtr>(dispatch_id)), fetch_event_settled,
+            protected_this.ptr(), [](void* ctx, bool has_pending_events) {
+                static_cast<ServiceWorkerHost*>(ctx)->pending_events_changed(has_pending_events);
+            });
+        if (extended_event_id == 0)
+            return;
+
+        auto timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(protected_this->m_request.extendable_event_timeout_ms), [protected_this, extended_event_id] {
+            Web::ServiceWorker::time_out_extended_event(extended_event_id);
+            Core::deferred_invoke([protected_this, extended_event_id] {
+                protected_this->m_extended_event_deadline_timers.remove(extended_event_id);
+            });
+        });
+        timer->start();
+        protected_this->m_extended_event_deadline_timers.set(extended_event_id, move(timer));
+    }));
+}
+
+static void fetch_event_settled(void* ctx, u8 outcome, void* response, void* response_body_reader)
+{
+    auto dispatch_id = static_cast<u64>(bit_cast<FlatPtr>(ctx));
+    if (auto host = fetch_event_host().strong_ref())
+        host->fetch_event_did_settle(dispatch_id, static_cast<Web::ServiceWorker::FetchEventOutcome>(outcome), static_cast<Web::Fetch::Infrastructure::ResponseView*>(response), static_cast<Web::Streams::ReadableStreamDefaultReader*>(response_body_reader));
+}
+
+void ServiceWorkerHost::fetch_event_did_settle(u64 dispatch_id, Web::ServiceWorker::FetchEventOutcome outcome, Web::Fetch::Infrastructure::ResponseView* response, Web::Streams::ReadableStreamDefaultReader* response_body_reader)
+{
+    auto* fetch_event = fetch_event_with_dispatch_id(dispatch_id);
+    if (!fetch_event)
+        return;
+    auto connection = fetch_event->connection.strong_ref();
+    if (!connection) {
+        forget_fetch_event(*fetch_event);
+        return;
+    }
+    VERIFY(response || outcome != Web::ServiceWorker::FetchEventOutcome::Response);
+    if (outcome != Web::ServiceWorker::FetchEventOutcome::Response) {
+        connection->async_fetch_event_settled(fetch_event->fetch_id, outcome, {}, {});
+        forget_fetch_event(*fetch_event);
+        return;
+    }
+
+    // https://w3c.github.io/ServiceWorker/#fetch-event-respondwith
+    // 10.2.4. Let potentialResponse be a copy of response's associated response, except for its body.
+    // NB: The process that sent the fetch event makes potentialResponse from what this says of the response.
+    auto descriptor = Web::ServiceWorker::describe_response(*response->record());
+
+    // 10.2.5. If response's body is non-null, run these substeps:
+    // NB: An opaque filtered response has no body, but the process that sent the fetch event reads the body of its
+    //     internal response.
+    VERIFY((response->unsafe_response()->body() != nullptr) == (response_body_reader != nullptr));
+    if (!response_body_reader) {
+        connection->async_fetch_event_settled(fetch_event->fetch_id, outcome, descriptor, {});
+        forget_fetch_event(*fetch_event);
+        return;
+    }
+
+    auto started = ServiceWorkerResponseBodySource::start(*response_body_reader, [weak_this = make_weak_ptr(), dispatch_id] {
+        auto host = weak_this.strong_ref();
+        if (!host)
+            return;
+
+        // NB: The source can finish from one of its own handlers, so it is let go once that has returned.
+        Core::deferred_invoke([host, dispatch_id] {
+            if (auto* fetch_event = host->fetch_event_with_dispatch_id(dispatch_id))
+                host->forget_fetch_event(*fetch_event);
+        });
+    });
+    if (started.is_error()) {
+        dbgln("Unable to set up the channel of a service worker's response body: {}", started.error());
+        connection->async_fetch_event_settled(fetch_event->fetch_id, Web::ServiceWorker::FetchEventOutcome::NetworkError, {}, {});
+        forget_fetch_event(*fetch_event);
+        return;
+    }
+    fetch_event->response_body = started.value().source;
+    report_pending_events();
+    connection->async_fetch_event_settled(fetch_event->fetch_id, outcome, descriptor, move(started.value().reader_end));
+}
+
+void ServiceWorkerHost::cancel_fetch(ServiceWorkerFetchConnection& connection, Web::ServiceWorker::FetchEventId fetch_id, Optional<ByteBuffer> serialized_abort_reason)
+{
+    if (auto* fetch_event = fetch_event_in_flight(connection, fetch_id))
+        abort_fetch_event(*fetch_event, serialized_abort_reason);
 }
 
 }

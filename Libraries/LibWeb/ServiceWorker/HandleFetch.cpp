@@ -6,7 +6,11 @@
 
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
+#include <LibFetch/Fetch/Infrastructure/FetchParams.h>
+#include <LibFetch/ServiceWorker/FetchEventChannel.h>
+#include <LibFetch/ServiceWorker/ResponseBodyReader.h>
 #include <LibGC/Root.h>
+#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/Page/Page.h>
@@ -20,53 +24,327 @@ struct PendingMatch {
     GC::Root<GC::Function<void(Optional<ServiceWorkerControllerMatch>)>> on_match;
 };
 
+struct PendingFetchEvent {
+    GC::Root<GC::Function<void(RefPtr<Fetch::Infrastructure::Response>)>> on_complete;
+    HTML::EnvironmentId client;
+    ServiceWorkerId service_worker { 0 };
+    NonnullRefPtr<Fetch::Infrastructure::FetchParams const> fetch_params;
+    Optional<FetchEventRequest> request_waiting_for_channel;
+    Optional<FetchEventId> fetch_id;
+    bool was_sent_again { false };
+};
+
+struct ChannelEntry {
+    HTML::EnvironmentId client;
+    ServiceWorkerId service_worker { 0 };
+    RefPtr<FetchEventChannel> channel;
+    Optional<ServiceWorkerRequestId> channel_request;
+};
+
+struct Cancellation : public RefCounted<Cancellation> {
+    GC_HOLDS_NO_CELL_EDGES;
+
+    Optional<u64> fetch_event_id;
+    bool cancelled { false };
+};
+
+struct HandleFetchState {
+    HashMap<ServiceWorkerRequestId, PendingMatch> pending_matches;
+    HashMap<u64, PendingFetchEvent> pending_fetch_events;
+    HashMap<u64, WeakPtr<Fetch::Engine::FetchBodyDeliveryGate::Transport>> response_body_readers;
+    Vector<ChannelEntry> channels;
+    HashTable<ServiceWorkerId> service_workers_to_skip_fetch_events_of;
+    ServiceWorkerRequestId next_request_id { 0 };
+    u64 next_fetch_event_id { 0 };
+};
+
 }
 
-static HashMap<ServiceWorkerRequestId, PendingMatch>& pending_matches()
+static HandleFetchState& handle_fetch_state()
 {
-    // NB: The steps in here are cells of the agent whose fetch waits for a match.
-    static thread_local NeverDestroyed<HashMap<ServiceWorkerRequestId, PendingMatch>> matches;
-    return *matches;
+    static thread_local NeverDestroyed<HandleFetchState> state;
+    return *state;
 }
 
-// NB: A request ID only has to be unique among the requests of its agent, whose connection the answer comes back on.
-static thread_local ServiceWorkerRequestId s_next_match_request_id { 0 };
-
-void forget_pending_matches_of_this_agent()
+void forget_handle_fetch_state_of_this_agent()
 {
-    pending_matches().clear();
+    auto& state = handle_fetch_state();
+    state.pending_matches.clear();
+    state.pending_fetch_events.clear();
+    state.service_workers_to_skip_fetch_events_of.clear();
+
+    auto channels = move(state.channels);
+    for (auto& entry : channels) {
+        if (entry.channel) {
+            entry.channel->on_close = nullptr;
+            entry.channel->close();
+        }
+    }
+}
+
+// https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+static RefPtr<Fetch::Infrastructure::Response> response_from(u64 fetch_event_id, FetchEventResult&& result, NonnullRefPtr<Fetch::Infrastructure::FetchParams const> const& fetch_params)
+{
+    return result.visit(
+        // 21.4. Return null.
+        [](FetchEventFallback) -> RefPtr<Fetch::Infrastructure::Response> { return nullptr; },
+        // 21.1.2. Return networkError.
+        // 22.2. Return networkError.
+        [](FetchEventNetworkError) -> RefPtr<Fetch::Infrastructure::Response> {
+            return Fetch::Infrastructure::Response::network_error("The service worker did not respond to the fetch event with a response"_string);
+        },
+        // 24. Return response.
+        [&](FetchEventResponseWithBody& response_with_body) -> RefPtr<Fetch::Infrastructure::Response> {
+            auto const& descriptor = response_with_body.response;
+
+            if (descriptor.type == Fetch::Infrastructure::Response::Type::Error)
+                return Fetch::Infrastructure::Response::network_error("The service worker responded with a network error"_string);
+            auto internal_response = internal_response_from(descriptor);
+
+            // https://w3c.github.io/ServiceWorker/#fetch-event-respondwith
+            // 10.2.5.7. Set potentialResponse's body to a new body whose stream is newStream.
+            // NB: The service worker's process reads the response's body and delivers its bytes here.
+            if (response_with_body.body.has_value()) {
+                auto reader = ResponseBodyReader::create(*response_with_body.body, fetch_params);
+                if (reader.is_error()) {
+                    dbgln("Unable to take up the channel of a service worker's response body: {}", reader.error());
+                    return Fetch::Infrastructure::Response::network_error("The body of the service worker's response could not be read"_string);
+                }
+                internal_response->set_body(Fetch::Infrastructure::ResponseBody { reader.value()->channel(), {} });
+                reader.value()->set_response(internal_response);
+
+                // 10.2.5.3. Let cancelAlgorithm be an action that cancels reader.
+                // NB: A fetch that is stopped stops the reader of this process, which closes the body's channel. The
+                //     service worker's process then cancels reader.
+                auto& response_body_readers = handle_fetch_state().response_body_readers;
+                response_body_readers.remove_all_matching([](auto const&, auto const& reader) { return !reader; });
+                response_body_readers.set(fetch_event_id, reader.value()->make_weak_ptr());
+            }
+            return response_of_type(descriptor.type, move(internal_response));
+        });
+}
+
+static void complete_fetch_event(u64 fetch_event_id, RefPtr<Fetch::Infrastructure::Response> response)
+{
+    auto pending = handle_fetch_state().pending_fetch_events.take(fetch_event_id);
+    if (pending.has_value())
+        pending->on_complete->function()(move(response));
+}
+
+// https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+static void finish_fetch_events_waiting_for_channel(HTML::EnvironmentId const& client, ServiceWorkerId service_worker)
+{
+    struct WaitingFetchEvent {
+        u64 id { 0 };
+        bool was_sent_before { false };
+    };
+    Vector<WaitingFetchEvent> fetch_events;
+    for (auto const& [fetch_event_id, pending] : handle_fetch_state().pending_fetch_events) {
+        if (pending.client == client && pending.service_worker == service_worker && pending.request_waiting_for_channel.has_value())
+            fetch_events.append({ fetch_event_id, pending.was_sent_again });
+    }
+    for (auto const& fetch_event : fetch_events) {
+        // 16. If the result of running the Run Service Worker algorithm with activeWorker is failure, then set
+        //     handleFetchFailed to true.
+        // 21. If respondWithEntered is false, then:
+        //     4. Return null.
+        // NB: An event that was sent before gets the network error of an event whose service worker stops twice.
+        if (fetch_event.was_sent_before)
+            complete_fetch_event(fetch_event.id, Fetch::Infrastructure::Response::network_error("The service worker could not handle the fetch event"_string));
+        else
+            complete_fetch_event(fetch_event.id, nullptr);
+    }
+}
+
+static void send_fetch_event(FetchEventChannel& channel, u64 fetch_event_id)
+{
+    auto pending = handle_fetch_state().pending_fetch_events.get(fetch_event_id);
+    if (!pending.has_value() || !pending->request_waiting_for_channel.has_value())
+        return;
+
+    // NB: A channel whose transport closed has yet to run its close steps. They ask the Hub for a new channel, which
+    //     the event is then sent on.
+    if (!channel.is_open()) {
+        NonnullRefPtr protect = channel;
+        channel.close();
+        return;
+    }
+
+    // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+    // 22.2. Return networkError.
+    // AD-HOC: An event that is unsettled when the service worker stops is sent again once the service worker runs
+    //         again, as in other engines. It is sent again once only.
+    Function<void(FetchEventRequest)> on_closed_before_settled;
+    if (!pending->was_sent_again) {
+        on_closed_before_settled = [fetch_event_id](FetchEventRequest request) {
+            auto pending = handle_fetch_state().pending_fetch_events.get(fetch_event_id);
+            if (!pending.has_value())
+                return;
+            pending->was_sent_again = true;
+            pending->fetch_id = {};
+            pending->request_waiting_for_channel = move(request);
+        };
+    }
+    pending->fetch_id = channel.dispatch_fetch_event(
+        pending->request_waiting_for_channel.release_value(),
+        [fetch_event_id, fetch_params = pending->fetch_params](FetchEventResult result) {
+            complete_fetch_event(fetch_event_id, response_from(fetch_event_id, move(result), fetch_params));
+        },
+        move(on_closed_before_settled));
+}
+
+static void request_channel(Page& page, HTML::EnvironmentId const& client, ServiceWorkerId service_worker)
+{
+    auto& state = handle_fetch_state();
+    auto channel_request = ++state.next_request_id;
+    state.channels.append(ChannelEntry {
+        .client = client,
+        .service_worker = service_worker,
+        .channel = {},
+        .channel_request = channel_request,
+    });
+    if (page.client().page_did_request_service_worker_fetch_channel(channel_request, client, service_worker) == HubWillReply::No)
+        service_worker_fetch_channel_ready(channel_request, false, {});
+}
+
+static void close_channels_of_departed_clients()
+{
+    Vector<NonnullRefPtr<FetchEventChannel>> channels_to_close;
+    for (auto const& entry : handle_fetch_state().channels) {
+        if (entry.channel && !entry.channel->has_pending_fetch_events() && !HTML::environment_settings_object_with_id(entry.client))
+            channels_to_close.append(*entry.channel);
+    }
+    for (auto& channel : channels_to_close)
+        channel->close();
+}
+
+// https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+// 17.4.20. If fetchController state is "terminated" or "aborted", then:
+// NB: The worker's process is told, and signals abort on abortController.
+static void cancel_fetch_event(u64 fetch_event_id, Optional<HTML::IPCSerializationRecord> const& serialized_abort_reason)
+{
+    // 1. Let deserializedError be the result of deserialize a serialized abort reason given fetchController's
+    //    serialized abort reason and workerRealm.
+    // NB: The worker's process deserializes the reason in workerRealm.
+    auto& state = handle_fetch_state();
+    if (auto reader = state.response_body_readers.take(fetch_event_id); reader.has_value()) {
+        if (auto transport = reader->strong_ref())
+            transport->stop();
+        return;
+    }
+    auto pending = state.pending_fetch_events.take(fetch_event_id);
+    if (!pending.has_value() || !pending->fetch_id.has_value())
+        return;
+    auto entry = state.channels.find_if([&](ChannelEntry const& entry) {
+        return entry.client == pending->client && entry.service_worker == pending->service_worker;
+    });
+    if (entry != state.channels.end() && entry->channel)
+        entry->channel->cancel_fetch(*pending->fetch_id, serialized_abort_reason.map([](auto const& record) { return MUST(ByteBuffer::copy(record.data.span())); }));
+}
+
+// https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+static Optional<u64> create_fetch_event_and_dispatch(Page& page, Fetch::Infrastructure::FetchParams const& fetch_params, NonnullRefPtr<Fetch::Infrastructure::Request> const& request, HTML::EnvironmentId const& client, ServiceWorkerId active_worker, HandleFetchCallback on_complete)
+{
+    auto& state = handle_fetch_state();
+
+    // 1. Let response be null.
+    // 2. Let eventCanceled be false.
+    // 3. Let client be request's client.
+    // 4. Let activeWorker be registration's active worker.
+    // 5. Let eventHandled be null.
+    // 6. Let handleFetchFailed be false.
+    // 7. Let respondWithEntered be false.
+    // 8. Let networkError be a network error.
+    // FIXME: 9. If raceResponse is not null:
+    // FIXME: 10. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
+
+    // 11. If the result of running the Should Skip Event algorithm with "fetch" and activeWorker is true, then:
+    // NB: The Hub holds activeWorker's set of event types to handle, and says so when it is asked for a channel
+    //     to a service worker whose set does not contain "fetch".
+    if (state.service_workers_to_skip_fetch_events_of.contains(active_worker)) {
+        // FIXME: 1. If shouldSoftUpdate is true, then in parallel run the Soft Update algorithm with registration.
+        // 2. Return null.
+        on_complete->function()(nullptr);
+        return {};
+    }
+
+    // FIXME: 12. If activeWorker's all fetch listeners are empty flag is set:
+    // FIXME: 13. If useHighResPerformanceTimers is true, then set useHighResPerformanceTimers to activeWorker's global
+    //            object's cross-origin isolated capability.
+    // FIXME: 14. Let timingInfo's start time be the coarsened shared current time given useHighResPerformanceTimers.
+
+    // 15. If activeWorker's state is "activating", wait for activeWorker's state to become "activated".
+    // 16. If the result of running the Run Service Worker algorithm with activeWorker is failure, then set
+    //     handleFetchFailed to true.
+    // 17. Else:
+    //     1. Set workerRealm to the relevant realm of the activeWorker's global object.
+    //     2. Set eventHandled to a new promise in workerRealm.
+    //     3. If raceResponse is not null, set activeWorker's global object's race response map[request] to
+    //        raceResponse.
+    //     4. Queue a task task to run the following substeps:
+    // 18. Wait for task to have executed or for handleFetchFailed to be true.
+    // NB: The Hub runs the worker, and the worker's process waits for it to be activated and runs the task. That
+    //     process runs the steps that follow too, and says what they return.
+    // FIXME: 19. If shouldSoftUpdate is true, then in parallel run the Soft Update algorithm with registration.
+    close_channels_of_departed_clients();
+
+    auto fetch_event_id = ++state.next_fetch_event_id;
+    state.pending_fetch_events.set(fetch_event_id, PendingFetchEvent {
+                                                       .on_complete = GC::make_root(on_complete),
+                                                       .client = client,
+                                                       .service_worker = active_worker,
+                                                       .fetch_params = fetch_params,
+                                                       .request_waiting_for_channel = describe_request(*request),
+                                                       .fetch_id = {},
+                                                   });
+
+    auto entry = state.channels.find_if([&](ChannelEntry const& entry) {
+        return entry.client == client && entry.service_worker == active_worker;
+    });
+    if (entry != state.channels.end()) {
+        // NB: The events that wait for the channel are sent once the Hub has set it up.
+        if (entry->channel)
+            send_fetch_event(*entry->channel, fetch_event_id);
+        return fetch_event_id;
+    }
+
+    request_channel(page, client, active_worker);
+    return fetch_event_id;
 }
 
 // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
-static void handle_fetch_with_registration(Page&, NonnullRefPtr<Fetch::Infrastructure::Request> const&, ServiceWorkerId, HandleFetchCallback on_complete)
+static Optional<u64> handle_fetch_with_registration(Page& page, Fetch::Infrastructure::FetchParams const& fetch_params, NonnullRefPtr<Fetch::Infrastructure::Request> const& request, HTML::EnvironmentId const& client, ServiceWorkerId active_worker, HandleFetchCallback on_complete)
 {
-    // FIXME: 11. Let activeWorker be registration's active worker.
+    // 11. Let activeWorker be registration's active worker.
     // FIXME: 12. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
     //            - request is a non-subresource request.
     //            - request is a subresource request and registration is stale.
     // FIXME: 13. If activeWorker's list of router rules is not empty:
-    // FIXME: 14. Let responseForAutoPreload be null.
-    // FIXME: 15. If request is a navigation request, request's method is `GET`, registration's active worker's set of
-    //            event types to handle contains fetch, and registration's active worker's all fetch listeners are empty
-    //            flag is not set then:
-    // FIXME: 16. Else, resolve preloadResponse with undefined.
-    // FIXME: 17. Let fetchResult be the result of Create Fetch Event and Dispatch with request, registration,
-    //            useHighResPerformanceTimers, timingInfo, workerRealm, reservedClient, preloadResponse, and
-    //            responseForAutoPreload.
+    // 14. Let responseForAutoPreload be null.
+    // 15. If request is a navigation request, request's method is `GET`, registration's active worker's set of event
+    //     types to handle contains fetch, and registration's active worker's all fetch listeners are empty flag is not
+    //     set then:
+    // NB: The Hub fetches navigation requests.
+    // 16. Else, resolve preloadResponse with undefined.
+    // NB: The worker's process creates the fetch event's preloadResponse.
+
+    // 17. Let fetchResult be the result of Create Fetch Event and Dispatch with request, registration,
+    //     useHighResPerformanceTimers, timingInfo, workerRealm, reservedClient, preloadResponse, and
+    //     responseForAutoPreload.
     // FIXME: 18. If timingInfo's worker final router source is not an empty string:
-    // FIXME: 19. Return fetchResult.
-    on_complete->function()(nullptr);
+    // 19. Return fetchResult.
+    return create_fetch_event_and_dispatch(page, fetch_params, request, client, active_worker, on_complete);
 }
 
 // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
-void handle_fetch(Page& page, NonnullRefPtr<Fetch::Infrastructure::Request> request, HandleFetchCallback on_complete)
+HandleFetchCancelSteps handle_fetch(Page& page, NonnullRefPtr<Fetch::Infrastructure::FetchParams const> fetch_params, NonnullRefPtr<Fetch::Infrastructure::Request> request, HandleFetchCallback on_complete)
 {
     using Destination = Fetch::Infrastructure::Request::Destination;
 
     // AD-HOC: Service workers exist only where their interfaces are exposed, so no registration can match elsewhere.
     if (!HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interfaces()) {
         on_complete->function()(nullptr);
-        return;
+        return {};
     }
 
     // 1. Let registration be null.
@@ -74,7 +352,8 @@ void handle_fetch(Page& page, NonnullRefPtr<Fetch::Infrastructure::Request> requ
     // 3. Let reservedClient be request's reserved client.
     auto reserved_client = request->reserved_client_snapshot();
 
-    // FIXME: 4. Let preloadResponse be a new promise.
+    // 4. Let preloadResponse be a new promise.
+    // NB: The worker's process creates it.
     // 5. Let workerRealm be null.
     // FIXME: 6. Let timingInfo be a new service worker timing info.
 
@@ -100,7 +379,7 @@ void handle_fetch(Page& page, NonnullRefPtr<Fetch::Infrastructure::Request> requ
         //     is fetched here is the environment settings object of a worker, for the worker's script.
         if (!reserved_client->kind.has<Fetch::Infrastructure::SettingsObjectContext>()) {
             on_complete->function()(nullptr);
-            return;
+            return {};
         }
 
         // 5. Let storage key be the result of running obtain a storage key given reservedClient.
@@ -109,9 +388,16 @@ void handle_fetch(Page& page, NonnullRefPtr<Fetch::Infrastructure::Request> requ
         // NB: The Hub holds the registrations, and obtains the storage key from its own record of the worker
         //     whose environment settings object the reserved client is.
         // AD-HOC: This is the request's current URL, so that a registration can match the URL a redirect leads to.
-        auto request_id = ++s_next_match_request_id;
+        auto& state = handle_fetch_state();
+        auto request_id = ++state.next_request_id;
         auto is_report = request->destination() == Destination::Report;
-        auto on_match = GC::create_function(page.heap(), GC::captures(GC::Ref { page }, request, on_complete, reserved_client->id, is_report), [](auto& page, auto& request, auto& on_complete, auto& reserved_client_id, auto& is_report, Optional<ServiceWorkerControllerMatch> match) {
+
+        // NB: Once the registration is known, stopping the fetch cancels its fetch event.
+        auto cancellation = adopt_ref(*new Cancellation);
+        auto on_match = GC::create_function(page.heap(), GC::captures(GC::Ref { page }, fetch_params, request, on_complete, reserved_client->id, is_report, cancellation), [](auto& page, auto& fetch_params, auto& request, auto& on_complete, auto& reserved_client_id, auto& is_report, auto& cancellation, Optional<ServiceWorkerControllerMatch> match) {
+            if (cancellation->cancelled)
+                return;
+
             // 7. If registration is null or registration's active worker is null, return null.
             // AD-HOC: A reserved client that used a registration stops using it here, as a redirect can lead out of
             //         the registration's scope. The Hub recorded the same.
@@ -132,14 +418,20 @@ void handle_fetch(Page& page, NonnullRefPtr<Fetch::Infrastructure::Request> requ
 
             // NOTE: From this point, the service worker client starts to use its active service worker's containing
             //       service worker registration.
-            handle_fetch_with_registration(*page, request, match->active_worker.id, on_complete);
+            cancellation->fetch_event_id = handle_fetch_with_registration(*page, *fetch_params, request, reserved_client_id, match->active_worker.id, on_complete);
         });
-        pending_matches().set(request_id, PendingMatch { GC::make_root(on_match) });
+        state.pending_matches.set(request_id, PendingMatch { GC::make_root(on_match) });
         if (page.client().page_did_request_service_worker_match(request_id, reserved_client->id, request->current_url()) == HubWillReply::No) {
-            pending_matches().remove(request_id);
+            state.pending_matches.remove(request_id);
             on_complete->function()(nullptr);
+            return {};
         }
-        return;
+        return GC::create_function(page.heap(), GC::captures(cancellation, request_id), [](auto& cancellation, auto& request_id, Optional<HTML::IPCSerializationRecord> const& serialized_abort_reason) {
+            cancellation->cancelled = true;
+            handle_fetch_state().pending_matches.remove(request_id);
+            if (cancellation->fetch_event_id.has_value())
+                cancel_fetch_event(*cancellation->fetch_event_id, serialized_abort_reason);
+        });
     }
 
     // 10. Else if request is a subresource request, then:
@@ -151,15 +443,92 @@ void handle_fetch(Page& page, NonnullRefPtr<Fetch::Infrastructure::Request> requ
     VERIFY(request->is_subresource_request());
     auto const& client = request->client_snapshot();
     VERIFY(client && client->active_service_worker.has_value());
-    handle_fetch_with_registration(page, request, *client->active_service_worker, on_complete);
+    auto fetch_event_id = handle_fetch_with_registration(page, *fetch_params, request, client->id, *client->active_service_worker, on_complete);
+    if (!fetch_event_id.has_value())
+        return {};
+    return GC::create_function(page.heap(), GC::captures(*fetch_event_id), [](auto& fetch_event_id, Optional<HTML::IPCSerializationRecord> const& serialized_abort_reason) {
+        cancel_fetch_event(fetch_event_id, serialized_abort_reason);
+    });
 }
 
 void service_worker_match_finished(ServiceWorkerRequestId request_id, Optional<ServiceWorkerControllerMatch> match)
 {
-    auto pending_match = pending_matches().take(request_id);
+    auto pending_match = handle_fetch_state().pending_matches.take(request_id);
     if (!pending_match.has_value())
         return;
     pending_match->on_match->function()(move(match));
+}
+
+void service_worker_fetch_channel_ready(ServiceWorkerRequestId request_id, bool should_skip_fetch_events, Optional<IPC::TransportHandle> handle)
+{
+    auto& state = handle_fetch_state();
+    auto entry = state.channels.find_if([&](ChannelEntry const& entry) { return entry.channel_request == request_id; });
+    if (entry == state.channels.end())
+        return;
+    auto client = entry->client;
+    auto service_worker = entry->service_worker;
+
+    // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+    // 11. If the result of running the Should Skip Event algorithm with "fetch" and activeWorker is true, then:
+    //     2. Return null.
+    if (should_skip_fetch_events) {
+        state.channels.remove(entry.index());
+        state.service_workers_to_skip_fetch_events_of.set(service_worker);
+        Vector<u64> fetch_event_ids;
+        for (auto const& [fetch_event_id, pending] : state.pending_fetch_events) {
+            if (pending.client == client && pending.service_worker == service_worker && pending.request_waiting_for_channel.has_value())
+                fetch_event_ids.append(fetch_event_id);
+        }
+        for (auto fetch_event_id : fetch_event_ids)
+            complete_fetch_event(fetch_event_id, nullptr);
+        return;
+    }
+
+    // 16. If the result of running the Run Service Worker algorithm with activeWorker is failure, then set
+    //     handleFetchFailed to true.
+    // NB: The Hub gives no channel for a worker that could not run.
+    RefPtr<FetchEventChannel> channel;
+    if (handle.has_value()) {
+        if (auto channel_or_error = FetchEventChannel::create(*handle); !channel_or_error.is_error())
+            channel = channel_or_error.release_value();
+    }
+    if (!channel) {
+        state.channels.remove(entry.index());
+        finish_fetch_events_waiting_for_channel(client, service_worker);
+        return;
+    }
+
+    // NB: A channel that closes takes the worker's process with it or was closed by it, so the next fetch event asks
+    //     the Hub for a new one.
+    channel->on_close = [client, service_worker] {
+        auto& state = handle_fetch_state();
+        state.channels.remove_all_matching([&](ChannelEntry const& entry) {
+            return entry.client == client && entry.service_worker == service_worker && entry.channel;
+        });
+
+        auto has_fetch_events_to_send_again = any_of(state.pending_fetch_events, [&](auto const& entry) {
+            return entry.value.client == client && entry.value.service_worker == service_worker && entry.value.request_waiting_for_channel.has_value();
+        });
+        if (!has_fetch_events_to_send_again)
+            return;
+        auto settings = HTML::environment_settings_object_with_id(client);
+        if (!settings) {
+            finish_fetch_events_waiting_for_channel(client, service_worker);
+            return;
+        }
+        request_channel(Bindings::principal_host_defined_page(settings->realm()), client, service_worker);
+    };
+    entry->channel = channel;
+    entry->channel_request = {};
+
+    Vector<u64> fetch_event_ids;
+    for (auto const& [fetch_event_id, pending] : state.pending_fetch_events) {
+        if (pending.client == client && pending.service_worker == service_worker && pending.request_waiting_for_channel.has_value())
+            fetch_event_ids.append(fetch_event_id);
+    }
+    quick_sort(fetch_event_ids);
+    for (auto fetch_event_id : fetch_event_ids)
+        send_fetch_event(*channel, fetch_event_id);
 }
 
 }

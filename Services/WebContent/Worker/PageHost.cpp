@@ -212,9 +212,9 @@ void PageHost::compositor_process_reconnected()
     page().notify_all_canvas_elements_of_lost_backing_storage();
 }
 
-void PageHost::did_finish_loading_worker_script(bool worker_is_secure_context)
+void PageHost::did_finish_loading_worker_script(bool worker_is_secure_context, Optional<URL::URL> creation_url)
 {
-    m_client.async_did_finish_loading_worker_script(worker_is_secure_context);
+    m_client.async_did_finish_loading_worker_script(worker_is_secure_context, move(creation_url));
 }
 
 void PageHost::did_fail_loading_worker_script()
@@ -278,6 +278,12 @@ Web::HubWillReply PageHost::page_did_request_service_worker_match(Web::ServiceWo
 void PageHost::page_did_request_service_worker_claim(Web::ServiceWorker::ServiceWorkerRequestId request_id)
 {
     m_client.async_did_request_service_worker_claim(request_id);
+}
+
+Web::HubWillReply PageHost::page_did_request_service_worker_fetch_channel(Web::ServiceWorker::ServiceWorkerRequestId request_id, Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId service_worker_id)
+{
+    m_client.async_did_request_service_worker_fetch_channel(request_id, client, service_worker_id);
+    return Web::HubWillReply::Yes;
 }
 
 void PageHost::did_change_service_worker_pending_events(bool has_pending_events)

@@ -105,6 +105,7 @@ struct ViolationReport {
 struct HandleFetch {
     ContinuationId continuation_id;
     NonnullRefPtr<Infrastructure::Request> request;
+    NonnullRefPtr<Infrastructure::FetchParams const> fetch_params;
 };
 
 // The fetch's last event: its engine will send nothing more for it.

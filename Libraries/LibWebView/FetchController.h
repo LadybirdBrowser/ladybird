@@ -97,8 +97,8 @@ class WEBVIEW_API FetchController
 public:
     struct FetchAlgorithms {
         // https://fetch.spec.whatwg.org/#process-response
-        // Runs for each response, including a manual redirect, which the navigation answers with
-        // process_the_next_manual_redirect(), accept_redirect_as_final() or abandon_redirect().
+        // Runs for each response, including a manual redirect that the fetch's owner processes, which it answers
+        // with process_the_next_manual_redirect(), accept_redirect_as_final() or abandon_redirect().
         Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Web::Fetch::Engine::LocalBodyPresentation)> process_response;
         // A violation of a policy that main fetch checks the request or its response against.
         Function<void(Web::ContentSecurityPolicy::RequestViolation)> on_violation;
@@ -114,9 +114,14 @@ public:
         Delivered,
     };
 
+    enum class ManualRedirects : u8 {
+        Processed,
+        NotProcessed,
+    };
+
     ~FetchController();
 
-    friend WEBVIEW_API NonnullRefPtr<FetchController> fetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<NetworkLoader>, ResponseBody, FetchAlgorithms);
+    friend WEBVIEW_API NonnullRefPtr<FetchController> fetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<NetworkLoader>, ResponseBody, ManualRedirects, FetchAlgorithms);
 
     Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info() const { return m_fetch_params->timing_info(); }
     Optional<Web::FileAPI::SerializedBlobURLEntry> const& blob_url_entry() const { return m_fetch_params->blob_url_entry(); }
@@ -154,6 +159,6 @@ private:
 };
 
 // https://fetch.spec.whatwg.org/#concept-fetch
-WEBVIEW_API NonnullRefPtr<FetchController> fetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<NetworkLoader>, FetchController::ResponseBody, FetchController::FetchAlgorithms);
+WEBVIEW_API NonnullRefPtr<FetchController> fetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<NetworkLoader>, FetchController::ResponseBody, FetchController::ManualRedirects, FetchController::FetchAlgorithms);
 
 }

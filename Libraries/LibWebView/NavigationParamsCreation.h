@@ -16,6 +16,7 @@
 #include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibFetch/ServiceWorker/FetchEventChannel.h>
 #include <LibWebCommon/ContentSecurityPolicy/RemoteViolationDirective.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicyEnforcementResult.h>
@@ -27,6 +28,7 @@
 #include <LibWebView/Forward.h>
 #include <LibWebView/NavigationParams.h>
 #include <LibWebView/OngoingNavigation.h>
+#include <LibWebView/ServiceWorkerNavigationBody.h>
 
 namespace WebView {
 
@@ -90,7 +92,9 @@ private:
     void create_navigation_params_from_a_srcdoc_resource();
     ErrorOr<void> create_navigation_params_by_fetching(RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context);
     void fetch_the_next_response();
+    void cancel_fetch();
     void handle_fetch(NonnullRefPtr<Web::Fetch::Infrastructure::Request> const&, Function<void(RefPtr<Web::Fetch::Infrastructure::Response>)> on_complete);
+    RefPtr<Web::Fetch::Infrastructure::Response> response_from_fetch_event_result(Web::ServiceWorker::FetchEventResult);
     void set_entry_url(URL::URL const&, bool replaces_fragment);
     void continue_after_response();
     bool should_the_request_be_blocked_by_content_security_policy();
@@ -115,6 +119,9 @@ private:
     Web::Fetch::Engine::LocalBodyPresentation m_response_body { Web::Fetch::Engine::NullBody {} };
     Optional<Web::HTML::EnvironmentId> m_reserved_client_id;
     RefPtr<ReservedClientLifetime const> m_reserved_client_lifetime;
+    Optional<u64> m_navigation_fetch_event;
+    RefPtr<ServiceWorkerNavigationBody> m_service_worker_response_body;
+    bool m_service_worker_response_has_a_null_body { false };
     Optional<Web::HTML::OpenerPolicyEnforcementResult> m_coop_enforcement_result;
     RefPtr<Web::HTML::PolicyContainer const> m_response_policy_container;
     Web::HTML::SandboxingFlagSet m_final_sandbox_flags {};

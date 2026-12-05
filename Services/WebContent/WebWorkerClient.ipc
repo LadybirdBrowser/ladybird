@@ -21,7 +21,7 @@ endpoint WebWorkerClient {
 
     did_close_worker() =|
     did_close_shared_worker() => ()
-    did_finish_loading_worker_script(bool worker_is_secure_context) =|
+    did_finish_loading_worker_script(bool worker_is_secure_context, Optional<URL::URL> creation_url) =|
     did_fail_loading_worker_script() =|
     did_report_outside_settings_content_security_policy_violation(u64 policy_index, String effective_directive, URL::URL resource) =|
     did_request_cookie(URL::URL url, HTTP::Cookie::Source source) => (HTTP::Cookie::VersionedCookie cookie)
@@ -54,4 +54,5 @@ endpoint WebWorkerClient {
     did_provide_service_worker_client_snapshots(u64 gather_id, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot> snapshots) =|
     did_request_service_worker_match(u64 request_id, Web::HTML::EnvironmentId reserved_client, URL::URL url) =|
     did_request_service_worker_claim(u64 request_id) =|
+    did_request_service_worker_fetch_channel(u64 request_id, Web::HTML::EnvironmentId client_id, u64 service_worker_id) =|
 }

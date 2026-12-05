@@ -11,7 +11,9 @@ namespace WebWorker {
 class ConnectionFromClient;
 class DedicatedWorkerThreadLink;
 class PageHost;
+class ServiceWorkerFetchConnection;
 class ServiceWorkerHost;
+class ServiceWorkerResponseBodySource;
 class WorkerHost;
 
 }

@@ -1,0 +1,5 @@
+The frame is controlled: true
+A fetch whose event was unsettled when the worker stopped: The worker responded when it ran again
+A navigation whose event was unsettled when the worker stopped: The page from the network
+Its document is controlled: false
+unregister(): true

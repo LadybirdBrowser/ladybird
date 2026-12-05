@@ -294,7 +294,7 @@ private:
     WeakPtr<FetchController> m_fetch;
 };
 
-NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web::Fetch::Infrastructure::Request> request, NonnullRefPtr<NetworkLoader> network_loader, FetchController::ResponseBody response_body, FetchController::FetchAlgorithms algorithms)
+NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web::Fetch::Infrastructure::Request> request, NonnullRefPtr<NetworkLoader> network_loader, FetchController::ResponseBody response_body, FetchController::ManualRedirects manual_redirects, FetchController::FetchAlgorithms algorithms)
 {
     (void)request->ensure_network_observation();
 
@@ -345,6 +345,7 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
     auto fetch_params = Web::Fetch::Infrastructure::FetchParams::create({}, Web::Fetch::Infrastructure::FetchControlBlock::create(), request, move(timing_info), network_loader->loader_config());
     fetch_params->set_cross_origin_isolated_capability(cross_origin_isolated_capability);
     fetch_params->set_has_response_body_transfer_lease(response_body == FetchController::ResponseBody::LeftInRequestServer);
+    fetch_params->set_caller_processes_manual_redirects(manual_redirects == FetchController::ManualRedirects::Processed);
     auto controller = adopt_ref(*new FetchController(session, fetch_params, move(algorithms)));
 
     // 9. If request's body is a byte sequence, then set request's body to request's body as a body.

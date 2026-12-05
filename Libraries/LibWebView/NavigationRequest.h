@@ -37,13 +37,14 @@ public:
 
     Web::HTML::EnvironmentId const& id() const { return m_id; }
 
-    void did_become_window() const { m_became_window = true; }
+    void did_become_window() const;
+
+    // Whether the id is that of a navigation's reserved client that no window's environment settings object has taken
+    // over yet.
+    static bool is_reserved(Web::HTML::EnvironmentId const&);
 
 private:
-    explicit ReservedClientLifetime(Web::HTML::EnvironmentId id)
-        : m_id(move(id))
-    {
-    }
+    explicit ReservedClientLifetime(Web::HTML::EnvironmentId id);
 
     Web::HTML::EnvironmentId m_id;
     mutable bool m_became_window { false };

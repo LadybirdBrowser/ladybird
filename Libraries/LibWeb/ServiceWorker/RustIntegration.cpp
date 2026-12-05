@@ -88,7 +88,9 @@ void web_rust_service_worker_notify_controller_change(JSVM*, void* realm);
 void web_rust_service_worker_dispatch_lifecycle_event(JSVM*, void* realm, DOM::EventTarget* global, u8 kind, void* ctx, void (*on_finished)(void*, bool failed));
 void web_rust_service_worker_time_out_lifecycle_event(JSVM*);
 u64 web_rust_service_worker_dispatch_message_event(JSVM*, void* realm, DOM::EventTarget* global, FfiServiceWorkerClientSnapshot const*, FfiServiceWorkerDescriptor const*, URL::FFI::FfiOrigin const* origin, HTML::SerializedTransferRecord* record, void* ctx, void (*on_pending_events_changed)(void*, bool));
+u64 web_rust_service_worker_dispatch_fetch_event(JSVM*, void* realm, DOM::EventTarget* global, Fetch::Request* request, ReadonlyBytes client_id, ReadonlyBytes resulting_client_id, ReadonlyBytes replaces_client_id, void* ctx, void (*on_settled)(void*, u8 outcome, void* response, void* response_body_reader), void* pending_events_ctx, void (*on_pending_events_changed)(void*, bool));
 void web_rust_service_worker_time_out_extended_event(JSVM*, u64 event_id);
+void web_rust_service_worker_set_on_extended_event_left_set(void* ctx, void (*on_extended_event_left_set)(void*, u64 event_id));
 u64 web_rust_service_worker_id(ServiceWorker const*);
 void web_rust_service_worker_navigation_preload_settled(JSVM*, u64 request_id, bool succeeded, bool enabled, ReadonlyBytes header_value);
 void web_rust_service_worker_clients_matched(JSVM*, u64 request_id, ReadonlySpan<FfiServiceWorkerClientSnapshot>);
@@ -476,9 +478,20 @@ u64 dispatch_message_event(ServiceWorkerGlobalScope& global, ServiceWorkerMessag
     return event_id;
 }
 
+u64 dispatch_fetch_event(ServiceWorkerGlobalScope& global, Fetch::Request& request, ReadonlyBytes client_id, ReadonlyBytes resulting_client_id, ReadonlyBytes replaces_client_id, void* ctx, void (*on_settled)(void*, u8 outcome, void* response, void* response_body_reader), void* pending_events_ctx, void (*on_pending_events_changed)(void*, bool))
+{
+    auto& realm = HTML::relevant_realm(global);
+    return web_rust_service_worker_dispatch_fetch_event(JS::HostABI::vm_to_abi(realm.vm()), &realm, &global, &request, client_id, resulting_client_id, replaces_client_id, ctx, on_settled, pending_events_ctx, on_pending_events_changed);
+}
+
 void time_out_extended_event(u64 event_id)
 {
     web_rust_service_worker_time_out_extended_event(JS::HostABI::vm_to_abi(JS::VM::the()), event_id);
+}
+
+void set_on_extended_event_left_set(void* ctx, void (*on_extended_event_left_set)(void*, u64 event_id))
+{
+    web_rust_service_worker_set_on_extended_event_left_set(ctx, on_extended_event_left_set);
 }
 
 ServiceWorkerId service_worker_id(ServiceWorker const& worker)

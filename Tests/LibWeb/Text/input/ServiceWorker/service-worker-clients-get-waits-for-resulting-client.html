@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `const lookups = [];
+            let lastResultingClientId = null;
+            self.addEventListener("fetch", event => {
+                const url = new URL(event.request.url);
+                if (url.searchParams.get("kind") === "whoami") {
+                    event.respondWith(new Response(String(event.clientId === lastResultingClientId)));
+                    return;
+                }
+                if (url.searchParams.get("kind") !== "page")
+                    return;
+                const resultingClientId = event.resultingClientId;
+                lastResultingClientId = resultingClientId;
+                const lookup = clients.get(resultingClientId).then(client => client
+                    ? client.type + " " + client.frameType + ", URL is the request's: " + (client.url === event.request.url) + ", id is resultingClientId: " + (client.id === resultingClientId)
+                    : String(client));
+                lookups.push(lookup);
+                event.waitUntil(lookup);
+                event.respondWith(new Response("<!DOCTYPE html><p>Page</p>", { headers: { "Content-Type": "text/html" } }));
+            });
+            self.addEventListener("message", event => {
+                event.waitUntil(Promise.all(lookups).then(results => event.source.postMessage(results)));
+            });`,
+        });
+        const frameURL = await server.echoURL("/frame.html");
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const frame = document.createElement("iframe");
+        const navigate = async url => {
+            const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            frame.src = url;
+            if (!frame.isConnected)
+                document.body.appendChild(frame);
+            await loaded;
+        };
+
+        await navigate(`${frameURL}?kind=page&first`);
+        await navigate(`${frameURL}?kind=page&second`);
+
+        const results = await new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+            worker.postMessage("report");
+        });
+        println(`Resulting client of the navigation that creates a window: ${results[1]}`);
+        println(`The new window's fetches have its resultingClientId as their clientId: ${await (await frame.contentWindow.fetch(`${frameURL}?kind=whoami`)).text()}`);
+
+        frame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

@@ -43,10 +43,26 @@ set(SOURCES
     Loader/LocalResources.cpp
     MixedContent/AbstractOperations.cpp
     ReferrerPolicy/AbstractOperations.cpp
+    ServiceWorker/FetchEventChannel.cpp
+    ServiceWorker/FetchEventTypes.cpp
+    ServiceWorker/ResponseBodyReader.cpp
     SRI/IntegrityPolicy.cpp
     SRI/SRI.cpp
     UpgradeInsecureRequests/AbstractOperations.cpp
     WebDriver/BiDiNetwork.cpp
+)
+
+compile_ipc(ServiceWorker/FetchEventTypes.ipc ServiceWorker/FetchEventTypesCodecs.h)
+compile_ipc(ServiceWorker/ServiceWorkerFetchClient.ipc ServiceWorker/ServiceWorkerFetchClientEndpoint.h)
+compile_ipc(ServiceWorker/ServiceWorkerFetchServer.ipc ServiceWorker/ServiceWorkerFetchServerEndpoint.h)
+compile_ipc(ServiceWorker/ServiceWorkerResponseBodySink.ipc ServiceWorker/ServiceWorkerResponseBodySinkEndpoint.h)
+compile_ipc(ServiceWorker/ServiceWorkerResponseBodySource.ipc ServiceWorker/ServiceWorkerResponseBodySourceEndpoint.h)
+
+set(GENERATED_SOURCES
+    ServiceWorker/ServiceWorkerFetchClientEndpoint.h
+    ServiceWorker/ServiceWorkerFetchServerEndpoint.h
+    ServiceWorker/ServiceWorkerResponseBodySinkEndpoint.h
+    ServiceWorker/ServiceWorkerResponseBodySourceEndpoint.h
 )
 
 ladybird_lib(LibFetch fetch EXPLICIT_SYMBOL_EXPORT)

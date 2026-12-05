@@ -552,6 +552,11 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
         if (navigation_params.reserved_environment.has_value())
             existing_environment_id = navigation_params.reserved_environment->id;
         window->set_up_a_window_environment_settings_object(move(existing_environment_id), top_level_creation_url);
+
+        // https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
+        // 4. Set window's relevant settings object's execution ready flag.
+        // NB: The process that creates the document sets the flag once it has made the document active.
+        window->relevant_settings_object().set_execution_ready_flag(false);
         window_initialization = Web::HTML::NewWindow {
             .has_reserved_environment = navigation_params.reserved_environment.has_value(),
             .top_level_creation_url = move(top_level_creation_url),

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `const globalToken = String(Math.random());
+            self.addEventListener("fetch", event => {
+                if (new URL(event.request.url).searchParams.get("kind") === "token")
+                    event.respondWith(new Response(globalToken));
+            });`,
+        });
+        const frameURL = await server.createEcho("GET", "/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html><p>In scope</p>",
+        });
+        const dataURL = await server.echoURL("/data.txt");
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        await loaded;
+        const token = async () => (await frame.contentWindow.fetch(`${dataURL}?kind=token`)).text();
+
+        const before = await token();
+        println(`unregister() while the frame uses the registration: ${await registration.unregister()}`);
+
+        internals.terminateServiceWorker(worker);
+        const after = await token();
+        println(`The worker handled a fetch after it stopped: ${after.length > 0 && after !== before}`);
+
+        frame.remove();
+        await waitForCondition(() => worker.state === "redundant");
+        println(`The worker's state once the frame is gone: ${worker.state}`);
+    });
+</script>
