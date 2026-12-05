@@ -6059,6 +6059,12 @@ impl<'pass> BlockFormattingContext<'pass> {
             metrics.margin_bottom(),
             self.facts(node).has_quirky_block_end_margin(),
         );
+        // NB: A band holds the place of a float with the block-start margins that were pending above it when the band
+        //     was made. The margins the contents of this child left only count from here on, so the bands of the
+        //     floats it brought back are made again.
+        if !entry.floats_placed_by_contents.is_empty() {
+            self.rebuild_float_bands();
+        }
         ReusedInFlowChild {
             content_offset,
             margin_box_block_end: content_offset.y
