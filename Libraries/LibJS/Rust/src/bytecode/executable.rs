@@ -352,18 +352,6 @@ fn insert_megamorphic_entry(data: &MegamorphicData, entry: &PropertyLookupCacheE
     primary_entry.set(*entry);
 }
 
-/// The entries of a cache that may hold a shape, copied out by PropertyLookupCache::entries_for_shape().
-pub struct PropertyLookupCacheEntries {
-    entries: [PropertyLookupCacheEntryData; MAX_NUMBER_OF_SHAPES_TO_REMEMBER],
-    count: usize,
-}
-
-impl PropertyLookupCacheEntries {
-    pub fn as_slice(&self) -> &[PropertyLookupCacheEntryData] {
-        &self.entries[..self.count]
-    }
-}
-
 // Represents one tiered inline cache used for property lookups. The tier is in the low bits of the data pointer.
 impl PropertyLookupCache {
     pub fn new() -> Self {
@@ -488,26 +476,9 @@ impl PropertyLookupCache {
         &[]
     }
 
-    fn copy_entries(entries: &[PropertyLookupCacheEntry]) -> PropertyLookupCacheEntries {
-        let mut copied = PropertyLookupCacheEntries {
-            entries: [PropertyLookupCacheEntryData::default(); MAX_NUMBER_OF_SHAPES_TO_REMEMBER],
-            count: entries.len(),
-        };
-        for (copy, entry) in copied.entries.iter_mut().zip(entries) {
-            *copy = entry.get();
-        }
-        copied
-    }
-
     /// The entries that may be for `shape` and `key` (see PropertyLookupCacheEntry::key; 0 for named accesses).
     /// Callers check each entry's shape and key. A megamorphic cache finds the one for the shape and key and moves it
-    /// first, where the interpreter looks.
-    pub fn entries_for_shape(&self, shape: Gc<Shape>, key: u64) -> PropertyLookupCacheEntries {
-        Self::copy_entries(self.entry_slots_for_shape(shape, key))
-    }
-
-    /// entries_for_shape() in place, for the cache-only fast paths. The entries must not be held across anything that
-    /// may update the cache.
+    /// first, where the interpreter looks. The entries must not be held across anything that may update the cache.
     #[inline]
     pub fn entry_slots_for_shape(&self, shape: Gc<Shape>, key: u64) -> &[PropertyLookupCacheEntry] {
         let Some(data) = self.megamorphic_data() else {

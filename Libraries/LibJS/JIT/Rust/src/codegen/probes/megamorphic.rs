@@ -5,7 +5,7 @@
  */
 
 //! Inline lookups in the hash tables of megamorphic property lookup caches,
-//! like `PropertyLookupCache::entries_for_shape()`: the entry for a shape
+//! like `PropertyLookupCache::entry_slots_for_shape()`: the entry for a shape
 //! (and, for keyed accesses, a key) is in the primary table at the top bits
 //! of their 32-bit Fibonacci hash, or in the secondary table at the next
 //! bits.

@@ -14,6 +14,8 @@ use crate::bytecode::executable::{
 };
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::function_object::FunctionObject;
+use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::call_function_object;
 use crate::runtime::class_field_definition::ClassElementName;
@@ -519,6 +521,13 @@ pub fn throw_if_nullish_put_base(
     throw_null_or_undefined_property_access(vm, base, get_base_identifier(), property_name)
 }
 
+/// What a hit in the cache of a put does, see put_by_property_key().
+enum CachedPut {
+    CallSetter(Gc<FunctionObject>),
+    WriteOwnProperty(u32),
+    AddOwnProperty(Gc<Shape>, u32),
+}
+
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub fn put_by_property_key(
@@ -569,7 +578,11 @@ pub fn put_by_property_key(
             };
             let from_shape = ShapeKey::of(from_shape);
             if let Some(caches) = caches {
-                for cache in caches.entries_for_shape(object.shape(), cache_key).as_slice() {
+                // NB: The entries are read where they are, and the put they lead to is done after the last look at
+                //     them, since a setter may change the cache.
+                let mut cached_put = None;
+                for entry in caches.entry_slots_for_shape(object.shape(), cache_key) {
+                    let cache = entry.get();
                     // NB: Only the caches of keyed accesses have keys, and named accesses pass a constant 0.
                     if cache_key != 0 && cache.key != cache_key {
                         continue;
@@ -591,13 +604,8 @@ pub fn put_by_property_key(
                                     let Some(setter) = value_in_prototype.as_accessor().setter() else {
                                         continue;
                                     };
-                                    call_function_object(
-                                        vm,
-                                        setter,
-                                        accessor_this_value(&setter, this_value),
-                                        &[value],
-                                    )?;
-                                    return Ok(());
+                                    cached_put = Some(CachedPut::CallSetter(setter));
+                                    break;
                                 }
                             }
                         }
@@ -611,14 +619,14 @@ pub fn put_by_property_key(
                                 let Some(setter) = value_in_object.as_accessor().setter() else {
                                     continue;
                                 };
-                                call_function_object(vm, setter, accessor_this_value(&setter, this_value), &[value])?;
-                                return Ok(());
+                                cached_put = Some(CachedPut::CallSetter(setter));
+                                break;
                             }
                             if !cache.writes_data_property {
                                 continue;
                             }
-                            object.put_direct_from_cache(cache.property_offset, value);
-                            return Ok(());
+                            cached_put = Some(CachedPut::WriteOwnProperty(cache.property_offset));
+                            break;
                         }
                         PropertyLookupCacheEntryType::AddOwnProperty => {
                             // OPTIMIZATION: If the object's shape is the same as the one cached before adding the new property, we can
@@ -640,15 +648,30 @@ pub fn put_by_property_key(
                             {
                                 continue;
                             }
-                            object.unsafe_set_shape(new_shape);
-                            object.initialize_direct(cache.property_offset, value);
-                            return Ok(());
+                            cached_put = Some(CachedPut::AddOwnProperty(new_shape, cache.property_offset));
+                            break;
                         }
                         PropertyLookupCacheEntryType::GetOwnProperty
                         | PropertyLookupCacheEntryType::GetPropertyInPrototypeChain
                         | PropertyLookupCacheEntryType::GetMissingProperty
                         | PropertyLookupCacheEntryType::MissingOwnProperty => {}
                     }
+                }
+                match cached_put {
+                    Some(CachedPut::CallSetter(setter)) => {
+                        call_function_object(vm, setter, accessor_this_value(&setter, this_value), &[value])?;
+                        return Ok(());
+                    }
+                    Some(CachedPut::WriteOwnProperty(property_offset)) => {
+                        object.put_direct_from_cache(property_offset, value);
+                        return Ok(());
+                    }
+                    Some(CachedPut::AddOwnProperty(new_shape, property_offset)) => {
+                        object.unsafe_set_shape(new_shape);
+                        object.initialize_direct(property_offset, value);
+                        return Ok(());
+                    }
+                    None => {}
                 }
             }
 
@@ -744,7 +767,10 @@ pub fn put_by_property_key(
         }
         PutKind::Own => {
             if let Some(caches) = caches {
-                for cache in caches.entries_for_shape(object.shape(), cache_key).as_slice() {
+                // NB: The entries are read where they are, and the property is added after the last look at them.
+                let mut cached_addition = None;
+                for entry in caches.entry_slots_for_shape(object.shape(), cache_key) {
+                    let cache = entry.get();
                     // NB: Only the caches of keyed accesses have keys, and named accesses pass a constant 0.
                     if cache_key != 0 && cache.key != cache_key {
                         continue;
@@ -763,10 +789,14 @@ pub fn put_by_property_key(
                         let Some(new_shape) = cache.new_shape else {
                             continue;
                         };
-                        object.unsafe_set_shape(new_shape);
-                        object.initialize_direct(cache.property_offset, value);
-                        return Ok(());
+                        cached_addition = Some((new_shape, cache.property_offset));
+                        break;
                     }
+                }
+                if let Some((new_shape, property_offset)) = cached_addition {
+                    object.unsafe_set_shape(new_shape);
+                    object.initialize_direct(property_offset, value);
+                    return Ok(());
                 }
             }
 
