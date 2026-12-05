@@ -71,9 +71,6 @@ public:
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
     virtual bool is_mutable() const override;
 
-    GC::Ptr<DOM::Element> placeholder_element() { return m_placeholder_element; }
-    GC::Ptr<DOM::Element const> placeholder_element() const { return m_placeholder_element; }
-
     Optional<Utf16String> placeholder_value() const;
 
 private:
@@ -89,6 +86,7 @@ private:
     virtual i32 default_tab_index_value() const override;
 
     void create_shadow_tree_if_needed();
+    void create_placeholder_element_if_needed();
 
     void handle_maxlength_attribute();
 
