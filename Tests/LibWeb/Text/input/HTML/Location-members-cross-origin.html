@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function test(description, callback) {
+        try {
+            println(`${description}: ${callback()}`);
+        } catch (e) {
+            println(`${description}: ${e.name}, from this realm: ${e instanceof DOMException}`);
+        }
+    }
+
+    function createCrossOriginFrame(name, onload) {
+        return httpTestServer().createEcho("GET", `/Location-members-cross-origin-${name}-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>`,
+        }).then(url => {
+            const crossOriginURL = new URL(url);
+            crossOriginURL.hostname = uniqueLocalhostHostname(`Location-members-cross-origin-${name}`);
+            const iframe = document.createElement("iframe");
+            iframe.onload = () => {
+                iframe.onload = null;
+                onload(iframe);
+            };
+            iframe.src = crossOriginURL.href;
+            document.body.appendChild(iframe);
+        });
+    }
+
+    asyncTest(async done => {
+        const hrefGetter = Object.getOwnPropertyDescriptor(location, "href").get;
+        const hrefSetter = Object.getOwnPropertyDescriptor(location, "href").set;
+        const hashSetter = Object.getOwnPropertyDescriptor(location, "hash").set;
+
+        test("same-origin href ends with the test", () => location.href.endsWith("Location-members-cross-origin.html"));
+        test("same-origin ancestorOrigins length", () => location.ancestorOrigins.length);
+        test("same-origin invalid href", () => { location.href = "http://[invalid"; });
+
+        await new Promise(resolve => createCrossOriginFrame("getters", iframe => {
+            const crossOriginLocation = iframe.contentWindow.location;
+            test("cross-origin href getter", () => hrefGetter.call(crossOriginLocation));
+            test("cross-origin pathname", () => crossOriginLocation.pathname);
+            test("cross-origin ancestorOrigins", () => crossOriginLocation.ancestorOrigins);
+            test("cross-origin hash setter", () => hashSetter.call(crossOriginLocation, "x"));
+            test("cross-origin assign", () => crossOriginLocation.assign("about:blank"));
+            test("cross-origin reload", () => crossOriginLocation.reload());
+            test("cross-origin invalid href", () => { crossOriginLocation.href = "http://[invalid"; });
+            test("cross-origin invalid replace", () => crossOriginLocation.replace("http://[invalid"));
+            resolve();
+        }));
+
+        await new Promise(resolve => createCrossOriginFrame("setter", iframe => {
+            iframe.onload = () => {
+                test("navigated by the cross-origin href setter", () => iframe.contentDocument.URL);
+                resolve();
+            };
+            test("cross-origin href setter", () => hrefSetter.call(iframe.contentWindow.location, "about:blank"));
+        }));
+
+        done();
+    });
+</script>

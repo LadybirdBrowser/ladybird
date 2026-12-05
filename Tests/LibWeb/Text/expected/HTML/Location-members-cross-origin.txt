@@ -1,0 +1,13 @@
+same-origin href ends with the test: true
+same-origin ancestorOrigins length: 0
+same-origin invalid href: SyntaxError, from this realm: true
+cross-origin href getter: SecurityError, from this realm: true
+cross-origin pathname: SecurityError, from this realm: true
+cross-origin ancestorOrigins: SecurityError, from this realm: true
+cross-origin hash setter: SecurityError, from this realm: true
+cross-origin assign: SecurityError, from this realm: true
+cross-origin reload: SecurityError, from this realm: true
+cross-origin invalid href: SyntaxError, from this realm: true
+cross-origin invalid replace: SyntaxError, from this realm: true
+cross-origin href setter: undefined
+navigated by the cross-origin href setter: about:blank
