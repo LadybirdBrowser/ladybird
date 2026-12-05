@@ -30,7 +30,7 @@ static ImageProvider const* image_provider_for_element(DOM::Element const& eleme
     if (auto const* image = as_if<HTML::HTMLImageElement>(element))
         return image;
     if (auto const* input = as_if<HTML::HTMLInputElement>(element))
-        return input;
+        return &input->image_button_image_provider();
     if (auto const* embed = as_if<HTML::HTMLEmbedElement>(element))
         return embed;
     if (auto const* object = as_if<HTML::HTMLObjectElement>(element))

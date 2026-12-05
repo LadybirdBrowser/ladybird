@@ -48,9 +48,9 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// Where the RadioButtonGroupMembership of an input element starts: as the first member of HTMLInputElement, after its
-/// FormAssociatedTextControlElement base, which ends with the pointer to the text node, and its ImageProvider base.
-const INPUT_RADIO_BUTTON_GROUP_MEMBERSHIP_OFFSET: usize = TEXT_CONTROL_TEXT_NODE_OFFSET + 2 * size_of::<usize>();
+/// Where the RadioButtonGroupMembership of an input element starts: as the first member of HTMLInputElement, right
+/// after its FormAssociatedTextControlElement base, which ends with the pointer to the text node.
+const INPUT_RADIO_BUTTON_GROUP_MEMBERSHIP_OFFSET: usize = TEXT_CONTROL_TEXT_NODE_OFFSET + size_of::<usize>();
 
 /// The radio button group an input element is registered with, which C++ visits.
 #[repr(C)]

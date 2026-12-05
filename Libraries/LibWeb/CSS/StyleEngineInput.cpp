@@ -1531,7 +1531,7 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
     if (auto const* input = as_if<HTML::HTMLInputElement>(element)) {
         // An image button's box is an image box, which no size attribute sizes.
         if (input->type_state() == HTML::HTMLInputElement::TypeAttributeState::ImageButton) {
-            set_image_natural_size_input(style_engine, node, *input);
+            set_image_natural_size_input(style_engine, node, input->image_button_image_provider());
             return;
         }
         if (input->type_state() == HTML::HTMLInputElement::TypeAttributeState::Range) {
