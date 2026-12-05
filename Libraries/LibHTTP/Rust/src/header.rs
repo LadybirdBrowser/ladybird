@@ -426,10 +426,13 @@ pub fn parse_single_range_header_value(value: &[u8], allow_whitespace: bool) -> 
     // 8. Let rangeStart be the result of collecting a sequence of code points that are ASCII digits, from data given position.
     let range_start = collect_while(&mut data, |byte| byte.is_ascii_digit());
 
+    // NB: A number that does not fit is the largest one that does, so that it stays a number.
+    let interpret_as_decimal_number =
+        |digits: &[u8]| (!digits.is_empty()).then(|| parse_ascii_digits::<u64>(digits, 10).unwrap_or(u64::MAX));
+
     // 9. Let rangeStartValue be rangeStart, interpreted as decimal number, if rangeStart is not the empty string;
     //    otherwise null.
-    // NB: A number that does not fit is null too.
-    let range_start_value = parse_ascii_digits::<u64>(range_start, 10);
+    let range_start_value = interpret_as_decimal_number(range_start);
 
     // 10. If allowWhitespace is true, collect a sequence of code points that are HTTP tab or space, from data given position.
     skip_whitespace(&mut data);
@@ -447,11 +450,17 @@ pub fn parse_single_range_header_value(value: &[u8], allow_whitespace: bool) -> 
     let range_end = collect_while(&mut data, |byte| byte.is_ascii_digit());
 
     // 15. Let rangeEndValue be rangeEnd, interpreted as decimal number, if rangeEnd is not the empty string; otherwise null.
-    let range_end_value = parse_ascii_digits::<u64>(range_end, 10);
+    let range_end_value = interpret_as_decimal_number(range_end);
 
     // 16. If position is not past the end of data, then return failure.
     if !data.is_empty() {
         return None;
+    }
+
+    // NB: The digits are compared, as two numbers that do not fit are no longer apart once interpreted.
+    fn significant_digits(digits: &[u8]) -> (usize, &[u8]) {
+        let leading_zero_count = digits.iter().take_while(|&&digit| digit == b'0').count();
+        (digits.len() - leading_zero_count, &digits[leading_zero_count..])
     }
 
     match (range_start_value, range_end_value) {
@@ -459,7 +468,7 @@ pub fn parse_single_range_header_value(value: &[u8], allow_whitespace: bool) -> 
         (None, None) => None,
         // 18. If rangeStartValue and rangeEndValue are numbers, and rangeStartValue is greater than rangeEndValue, then
         //     return failure.
-        (Some(start), Some(end)) if start > end => None,
+        (Some(_), Some(_)) if significant_digits(range_start) > significant_digits(range_end) => None,
         // 19. Return (rangeStartValue, rangeEndValue).
         (start, end) => Some(RangeHeaderValue { start, end }),
     }
@@ -578,7 +587,19 @@ mod tests {
         );
         assert_eq!(
             parse_single_range_header_value(b"bytes=99999999999999999999-5", false),
-            range(None, Some(5))
+            None
+        );
+        assert_eq!(
+            parse_single_range_header_value(b"bytes=5-99999999999999999999", false),
+            range(Some(5), Some(u64::MAX))
+        );
+        assert_eq!(
+            parse_single_range_header_value(b"bytes=18446744073709551617-18446744073709551616", false),
+            None
+        );
+        assert_eq!(
+            parse_single_range_header_value(b"bytes=007-10", false),
+            range(Some(7), Some(10))
         );
         assert_eq!(build_content_range(0, 9, 100), b"bytes 0-9/100");
     }

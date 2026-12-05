@@ -57,6 +57,14 @@ fn parse_single_byte_content_range_as_values(string: &[u8]) -> Option<ContentRan
         complete_length => Some(parse_ascii_digits::<u64>(complete_length, 10)?),
     };
 
+    // https://httpwg.org/specs/rfc9110.html#field.content-range
+    // A Content-Range field value is invalid if it contains a range-resp that has a last-pos value less than its
+    // first-pos value, or a complete-length value less than or equal to its last-pos value.
+    if last_byte_pos < first_byte_pos || complete_length.is_some_and(|complete_length| complete_length <= last_byte_pos)
+    {
+        return None;
+    }
+
     Some(ContentRangeValues {
         first_byte_pos,
         last_byte_pos,
@@ -209,7 +217,7 @@ pub trait HeaderListView {
         // 1. If response’s header list does not contain `Content-Range`, then return failure.
         // 2. Let contentRangeValue be the value of the first header whose name is a byte-case-insensitive match for
         //    `Content-Range` in response’s header list.
-        let content_range_value = self.get(b"Content-Range")?;
+        let content_range_value = self.values_of(b"Content-Range").next()?;
 
         // 3. If parsing contentRangeValue per single byte content-range fails, then return failure.
         // 4. Let firstBytePos be the portion of contentRangeValue named first-byte-pos when parsed as single byte
@@ -222,7 +230,7 @@ pub trait HeaderListView {
         //    parsed as an integer.
         // 8. Return firstBytePos, lastBytePos, and completeLength.
         // NB: The variables above are converted to integers as part of the single byte content-range parsing algorithm.
-        parse_single_byte_content_range_as_values(&content_range_value)
+        parse_single_byte_content_range_as_values(content_range_value)
     }
 
     /// The name of each header as first spelled, without the names that only differ from an earlier one by ASCII case.
@@ -495,10 +503,20 @@ mod tests {
             "bytes 0-9/100 ",
             "bytes 0-9/",
             "items 0-9/1",
+            "bytes 9-0/100",
+            "bytes 0-9/9",
         ] {
             assert_eq!(range(invalid), None, "{invalid}");
         }
         assert_eq!(list(&[]).extract_content_range_values(), None);
+
+        let first_of_two = list(&[("Content-Range", "bytes 0-9/100"), ("Content-Range", "bytes 10-19/100")]);
+        assert_eq!(
+            first_of_two
+                .extract_content_range_values()
+                .map(|values| values.last_byte_pos),
+            Some(9)
+        );
     }
 
     #[test]
