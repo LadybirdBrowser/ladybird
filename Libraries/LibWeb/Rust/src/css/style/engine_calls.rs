@@ -1581,6 +1581,8 @@ pub(crate) unsafe fn decide_transitions(
             .then(|| StyleNodeID::from_raw(input.target_node))
             .flatten(),
     };
+    let mut on_actions =
+        |actions: &[FfiTransitionAction]| on_actions(&decision.actions_for_rendering(actions, existing));
     if decision.element.is_some()
         && host.answer_decided_transition_step(input.target_node, &decision, existing, &mut on_actions)
     {

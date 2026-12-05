@@ -1,0 +1,1 @@
+block, transitions: display, opacity

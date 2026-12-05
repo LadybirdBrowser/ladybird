@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+#target {
+    transition: display 100s steps(1, start) allow-discrete, opacity 100s;
+}
+#target.hidden {
+    display: none;
+    opacity: 0.5;
+}
+</style>
+<div id="target"></div>
+<script>
+asyncTest(async done => {
+    await animationFrame();
+    target.className = "hidden";
+    println(`display: ${getComputedStyle(target).display}, transitions: ${target.getAnimations().length}`);
+    done();
+});
+</script>
