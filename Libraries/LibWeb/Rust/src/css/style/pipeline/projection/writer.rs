@@ -197,6 +197,9 @@ impl ProjectionWriter {
         }
         for &node in &self.written.nodes {
             let slot = node.element_slot();
+            if self.published.get(slot) == self.rows.get(slot) && self.shadows.get(slot).is_none_or(Option::is_none) {
+                continue;
+            }
             if chain.contains(&(slot as u32)) {
                 return true;
             }

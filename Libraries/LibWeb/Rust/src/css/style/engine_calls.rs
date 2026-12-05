@@ -1203,6 +1203,7 @@ pub extern "C" fn style_engine_has_pending_transaction(host: &DocumentHost, read
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_unpublished_writes_may_affect_chain(
     host: &DocumentHost,
+    read: &BegunRead,
     chain: *const u32,
     chain_len: usize,
 ) -> bool {
@@ -1213,7 +1214,9 @@ pub unsafe extern "C" fn style_engine_unpublished_writes_may_affect_chain(
         return true;
     }
     let Some(facts) = host.known_engine_facts_ignoring_unpublished_writes() else {
-        return true;
+        return with_engine(read, host, |engine| {
+            engine.has_pending_transaction() || engine.has_deferred_element_style_inputs()
+        });
     };
     if facts.has_pending_style_update || facts.has_deferred_element_style_inputs {
         return true;
