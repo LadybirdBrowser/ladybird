@@ -1,0 +1,6 @@
+window: TypeError: Cannot add private elements to window or location object, has field: false
+location: TypeError: Cannot add private elements to window or location object, has field: false
+iframe window: TypeError: Cannot add private elements to window or location object, has field: false
+iframe location: TypeError: Cannot add private elements to window or location object, has field: false
+document: stamped, has field: true
+plain object: stamped, has field: true

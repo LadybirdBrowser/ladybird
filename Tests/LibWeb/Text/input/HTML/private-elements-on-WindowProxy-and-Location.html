@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<iframe></iframe>
+<script src="../include.js"></script>
+<script>
+    class Base {
+        constructor(object) {
+            return object;
+        }
+    }
+    class Stamper extends Base {
+        #field = 1;
+        static has(object) {
+            return #field in object;
+        }
+    }
+
+    function tryStamp(name, object) {
+        try {
+            new Stamper(object);
+            println(`${name}: stamped, has field: ${Stamper.has(object)}`);
+        } catch (e) {
+            println(`${name}: ${e.name}: ${e.message}, has field: ${Stamper.has(object)}`);
+        }
+    }
+
+    test(() => {
+        tryStamp("window", window);
+        tryStamp("location", location);
+        tryStamp("iframe window", frames[0]);
+        tryStamp("iframe location", frames[0].location);
+        tryStamp("document", document);
+        tryStamp("plain object", {});
+    });
+</script>
