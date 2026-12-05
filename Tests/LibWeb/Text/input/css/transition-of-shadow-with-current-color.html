@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<style>
+    div {
+        width: 50px;
+        height: 50px;
+        color: black;
+        transition: all 1s linear;
+    }
+    #box-shadow {
+        box-shadow: 8px 8px currentColor;
+    }
+    #box-shadow.changed {
+        box-shadow: 4px 4px currentColor;
+    }
+    #text-shadow {
+        text-shadow: 8px 8px currentColor;
+    }
+    #text-shadow.changed {
+        text-shadow: 4px 4px currentColor;
+    }
+    #color-only {
+        box-shadow: 4px 4px currentColor;
+        transition-property: box-shadow;
+    }
+    #color-only.changed {
+        color: rgb(255, 0, 0);
+    }
+</style>
+<div id="box-shadow">x</div>
+<div id="text-shadow">x</div>
+<div id="color-only">x</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const elements = ["box-shadow", "text-shadow", "color-only"].map(id => document.getElementById(id));
+        for (const element of elements)
+            getComputedStyle(element).boxShadow;
+        for (const element of elements)
+            element.classList.add("changed");
+        const animations = elements.map(element => element.getAnimations());
+        for (const element of elements) {
+            const animations = element.getAnimations();
+            for (const animation of animations)
+                animation.currentTime = 500;
+        }
+        println(`box-shadow transitions: ${getComputedStyle(elements[0]).boxShadow}`);
+        println(`text-shadow transitions: ${getComputedStyle(elements[1]).textShadow}`);
+        println(`a change of color alone starts no transition: ${elements[2].getAnimations().length} ${getComputedStyle(elements[2]).boxShadow}`);
+    });
+</script>

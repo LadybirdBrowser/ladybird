@@ -142,6 +142,10 @@
     "inherited": false,
     "initial": "horizontal",
     "requires-computation": "never",
+    "valid-identifiers": [
+      "block-axis>vertical",
+      "inline-axis>horizontal"
+    ],
     "valid-types": [
       "webkit-box-orient"
     ]
