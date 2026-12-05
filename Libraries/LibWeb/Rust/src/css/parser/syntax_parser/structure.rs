@@ -1087,7 +1087,11 @@ impl<'a, U: Unit> Core<'a, U> {
             ]
             .iter()
             .any(|property| self.stream.name_is(name, property)),
-            RuleContext::AtContainer | RuleContext::AtLayer | RuleContext::AtMedia | RuleContext::AtSupports => self
+            RuleContext::AtContainer
+            | RuleContext::AtLayer
+            | RuleContext::AtMedia
+            | RuleContext::AtStartingStyle
+            | RuleContext::AtSupports => self
                 .rule_context
                 .iter()
                 .any(|context| matches!(context, RuleContext::Style | RuleContext::AtFunction)),
@@ -1107,9 +1111,13 @@ impl<'a, U: Unit> Core<'a, U> {
                 | RuleContext::Margin
                 | RuleContext::AtPositionTry,
             ) => true,
-            Some(RuleContext::AtContainer | RuleContext::AtLayer | RuleContext::AtMedia | RuleContext::AtSupports) => {
-                self.rule_context.contains(&RuleContext::Style)
-            }
+            Some(
+                RuleContext::AtContainer
+                | RuleContext::AtLayer
+                | RuleContext::AtMedia
+                | RuleContext::AtStartingStyle
+                | RuleContext::AtSupports,
+            ) => self.rule_context.contains(&RuleContext::Style),
             _ => false,
         }
     }
@@ -1123,9 +1131,16 @@ impl<'a, U: Unit> Core<'a, U> {
             return !is_margin_rule_name(name) && !is_font_feature_value_rule_name(name);
         }
         if self.rule_context.contains(&RuleContext::Style) {
-            return [b"container".as_slice(), b"layer", b"media", b"scope", b"supports"]
-                .iter()
-                .any(|expected| equals_ascii_case_insensitive(name, expected));
+            return [
+                b"container".as_slice(),
+                b"layer",
+                b"media",
+                b"scope",
+                b"starting-style",
+                b"supports",
+            ]
+            .iter()
+            .any(|expected| equals_ascii_case_insensitive(name, expected));
         }
         if self.rule_context.contains(&RuleContext::AtFunction) {
             return [b"container".as_slice(), b"media", b"supports"]
@@ -1137,6 +1152,7 @@ impl<'a, U: Unit> Core<'a, U> {
             | RuleContext::AtLayer
             | RuleContext::AtMedia
             | RuleContext::AtScope
+            | RuleContext::AtStartingStyle
             | RuleContext::AtSupports => {
                 !equals_ascii_case_insensitive(name, b"import")
                     && !equals_ascii_case_insensitive(name, b"namespace")
@@ -1157,6 +1173,7 @@ impl<'a, U: Unit> Core<'a, U> {
                     | RuleContext::AtLayer
                     | RuleContext::AtMedia
                     | RuleContext::AtScope
+                    | RuleContext::AtStartingStyle
                     | RuleContext::AtSupports
                     | RuleContext::AtKeyframes
             )

@@ -216,6 +216,7 @@ impl<'a> RuleRef<'a> {
             | NativeRuleType::Supports
             | NativeRuleType::Container
             | NativeRuleType::Scope
+            | NativeRuleType::StartingStyle
             | NativeRuleType::LayerBlock => self
                 .visit_children(&mut |child| {
                     if child.change_needs_style_environment_bump() {
@@ -359,6 +360,9 @@ impl<'a> RuleRef<'a> {
             self.evaluate_media(environment)
         } else if self.rule_type() == NativeRuleType::Import {
             self.media_matches()
+        } else if self.rule_type() == NativeRuleType::StartingStyle {
+            // FIXME: Apply the rules inside @starting-style to starting styles.
+            false
         } else {
             true
         }

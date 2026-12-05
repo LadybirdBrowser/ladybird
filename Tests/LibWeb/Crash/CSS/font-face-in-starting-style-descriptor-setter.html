@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<style>
+@starting-style {
+    @font-face {
+        font-family: foo;
+        src: local(nothing);
+    }
+}
+</style>
+<script>
+for (const face of document.fonts)
+    face.style = "italic";
+</script>

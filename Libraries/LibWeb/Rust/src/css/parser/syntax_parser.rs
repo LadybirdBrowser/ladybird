@@ -100,6 +100,7 @@ pub(crate) enum RuleContext {
     AtPage,
     Margin,
     AtPositionTry,
+    AtStartingStyle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,6 +134,7 @@ enum ParsedRuleKind {
     PositionTry,
     Property,
     Scope,
+    StartingStyle,
     Supports,
 }
 
@@ -1148,7 +1150,7 @@ where
         (Rule::At(rule), ParsedRuleKind::PositionTry) => parse_single_name(&rule.prelude, |name| {
             name.starts_with(&[u16::from(b'-'), u16::from(b'-')]) && name.len() > 2
         }),
-        (Rule::At(rule), ParsedRuleKind::FontFace | ParsedRuleKind::Margin) => {
+        (Rule::At(rule), ParsedRuleKind::FontFace | ParsedRuleKind::Margin | ParsedRuleKind::StartingStyle) => {
             if non_whitespace(&rule.prelude).is_empty() {
                 ParsedRulePrelude::Empty
             } else {
@@ -1205,6 +1207,7 @@ fn context_rule_name(context: RuleContext) -> Option<ParserString> {
         RuleContext::AtPage => b"@page",
         RuleContext::Margin => b"@margin",
         RuleContext::AtPositionTry => b"@position-try",
+        RuleContext::AtStartingStyle => b"@starting-style",
     };
     Some(utf16_from_ascii(name))
 }
@@ -1358,6 +1361,8 @@ fn at_rule_kind(name: &[u16]) -> ParsedRuleKind {
         ParsedRuleKind::Property
     } else if equals_ascii_case_insensitive(name, b"scope") {
         ParsedRuleKind::Scope
+    } else if equals_ascii_case_insensitive(name, b"starting-style") {
+        ParsedRuleKind::StartingStyle
     } else if equals_ascii_case_insensitive(name, b"supports") {
         ParsedRuleKind::Supports
     } else {
@@ -1425,6 +1430,8 @@ fn context_for_at_rule(name: &[u16]) -> RuleContext {
         RuleContext::AtProperty
     } else if equals_ascii_case_insensitive(name, b"scope") {
         RuleContext::AtScope
+    } else if equals_ascii_case_insensitive(name, b"starting-style") {
+        RuleContext::AtStartingStyle
     } else if equals_ascii_case_insensitive(name, b"supports") {
         RuleContext::AtSupports
     } else if is_margin_rule_name(name) {
@@ -1592,6 +1599,8 @@ pub enum FfiSyntaxDiagnosticCode {
     MarginMustBeBlock,
     MarginPreludeNotAllowed,
     PositionTryMustBeBlock,
+    StartingStyleMustBeBlock,
+    StartingStylePreludeNotAllowed,
     PositionTryInvalidName,
     InvalidRuleLocation,
     ImportInvalid,
@@ -2189,6 +2198,7 @@ impl ParsedStyleSheet {
             NativeRuleType::Supports => RulePayload::Supports(rule.supports_condition().unwrap().clone()),
             NativeRuleType::Container => RulePayload::Container(rule.container_conditions().unwrap().clone()),
             NativeRuleType::Scope => RulePayload::Scope(RefCell::new(rule.scope_selectors().unwrap().clone())),
+            NativeRuleType::StartingStyle => RulePayload::StartingStyle,
             NativeRuleType::LayerBlock | NativeRuleType::LayerStatement => {
                 RulePayload::LayerNames(rule.layer_names().unwrap().clone())
             }
@@ -2569,6 +2579,15 @@ fn structural_validation_code(
         (Rule::At(rule), ParsedRuleKind::Scope) => (!rule.has_block
             || !matches!(parsed_prelude, ParsedRulePrelude::Scope { .. }))
         .then_some(FfiSyntaxDiagnosticCode::ScopeInvalid),
+        (Rule::At(rule), ParsedRuleKind::StartingStyle) => {
+            if !rule.has_block {
+                Some(FfiSyntaxDiagnosticCode::StartingStyleMustBeBlock)
+            } else if !matches!(parsed_prelude, ParsedRulePrelude::Empty) {
+                Some(FfiSyntaxDiagnosticCode::StartingStylePreludeNotAllowed)
+            } else {
+                None
+            }
+        }
         (Rule::At(_), ParsedRuleKind::FontFeatureValuesRule) => None,
         // NB: `at_rule_kind` never classifies a rule as Qualified or Invalid, and qualified rules
         //     are handled above, so every remaining pair is a classifier bug rather than input.
@@ -2652,6 +2671,7 @@ impl<'a> SyntaxParseBuilder<'a> {
                 | ParsedRuleKind::Media
                 | ParsedRuleKind::Supports
                 | ParsedRuleKind::Scope
+                | ParsedRuleKind::StartingStyle
                 | ParsedRuleKind::Layer
                 | ParsedRuleKind::Function
                 | ParsedRuleKind::Page => {}
@@ -3862,7 +3882,7 @@ pub(crate) fn parse_stylesheet_uncached(
 }
 
 /// Every rule context, at the index of its discriminant.
-const RULE_CONTEXTS: [RuleContext; RuleContext::AtPositionTry as usize + 1] = {
+const RULE_CONTEXTS: [RuleContext; RuleContext::AtStartingStyle as usize + 1] = {
     use RuleContext::*;
     let contexts = [
         Unknown,
@@ -3884,6 +3904,7 @@ const RULE_CONTEXTS: [RuleContext; RuleContext::AtPositionTry as usize + 1] = {
         AtPage,
         Margin,
         AtPositionTry,
+        AtStartingStyle,
     ];
     let mut index = 0;
     while index < contexts.len() {
