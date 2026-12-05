@@ -1028,6 +1028,12 @@ NonnullRefPtr<PendingResponse> scheme_fetch(Infrastructure::FetchParams const& f
             if (!range_start.has_value()) {
                 VERIFY(range_end.has_value());
 
+                // AD-HOC: The steps below go below zero for a suffix that is longer than the blob. Such a suffix selects
+                //         the whole blob, and no suffix selects anything of an empty one.
+                if (full_length == 0)
+                    return PendingResponse::create(fetch_params, Infrastructure::Response::network_error("A suffix range of an empty blob selects nothing"_string));
+                range_end = min(*range_end, full_length);
+
                 // 1. Set rangeStart to fullLength − rangeEnd.
                 range_start = full_length - *range_end;
 

@@ -1,0 +1,2 @@
+206 bytes 0-4/5 "hello"
+empty blob: TypeError
