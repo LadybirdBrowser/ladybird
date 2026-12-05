@@ -6,8 +6,7 @@
 
 //! The event handler processing algorithm,
 //! https://html.spec.whatwg.org/multipage/webappapis.html#the-event-handler-processing-algorithm, which the listener of
-//! every activated event handler runs. Getting the current value of the event handler, which compiles an uncompiled
-//! handler, stays in LibWeb's C++ code.
+//! every activated event handler runs.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -19,6 +18,7 @@ use libjs_rust::api::{
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::interface::InterfaceCell;
+use crate::dom::event_handlers::{UncompiledEventHandler, compile_event_handler};
 use crate::dom::event_listener_invocation::invoke_event_handler;
 use crate::html::before_unload_event::BeforeUnloadEvent;
 use crate::html::error_event::ErrorEvent;
@@ -27,9 +27,21 @@ unsafe extern "C" {
     /// Steps 2 to 5 of the event handler processing algorithm, given the event's currentTarget and type: the current
     /// value of the event handler, a WebIDL::CallbackType, or null if the algorithm returns before it invokes it. Writes
     /// the ErrorEvent that the event is if special error event handling is true, the BeforeUnloadEvent that the event
-    /// is if it is one, and whether the event's type is beforeunload, to the out parameters.
+    /// is if it is one, and whether the event's type is beforeunload, to the out parameters. For an event handler whose
+    /// value is an internal raw uncompiled handler, writes it to `uncompiled_handler` instead, and returns null.
     fn web_dom_current_event_handler_for_event(
         event: *mut c_void,
+        uncompiled_handler: *mut UncompiledEventHandler,
+        special_error_event: *mut *const InterfaceCell,
+        before_unload_event: *mut *const InterfaceCell,
+        is_beforeunload: *mut bool,
+    ) -> *mut c_void;
+
+    /// Steps 4 and 5 of the event handler processing algorithm, given callback, as
+    /// web_dom_current_event_handler_for_event() runs them.
+    fn web_dom_event_handler_callback_for_event(
+        event: *mut c_void,
+        callback: *mut c_void,
         special_error_event: *mut *const InterfaceCell,
         before_unload_event: *mut *const InterfaceCell,
         is_beforeunload: *mut bool,
@@ -66,20 +78,42 @@ fn process_event_handler_for_event(vm: &Vm, event: NonNull<c_void>) -> ThrowComp
     // 5. Let special error event handling be true if event is an ErrorEvent object, event's type is error, and event's
     //    currentTarget implements the WindowOrWorkerGlobalScope mixin. Otherwise, let special error event handling be
     //    false.
+    let mut uncompiled_handler = UncompiledEventHandler::none();
     let mut special_error_event: *const InterfaceCell = core::ptr::null();
     let mut before_unload_event: *const InterfaceCell = core::ptr::null();
     let mut is_beforeunload = false;
     // SAFETY: The event is live, and the out parameters outlive the call.
-    let callback = unsafe {
+    let mut callback = unsafe {
         web_dom_current_event_handler_for_event(
             event.as_ptr(),
+            &raw mut uncompiled_handler,
             &raw mut special_error_event,
             &raw mut before_unload_event,
             &raw mut is_beforeunload,
         )
     };
     if callback.is_null() {
-        return Ok(());
+        if !uncompiled_handler.is_some() {
+            return Ok(());
+        }
+        // NB: Getting the current value of an event handler whose value is an internal raw uncompiled handler
+        //     compiles it, after which steps 3 to 5 run with its new value.
+        let Some(compiled_callback) = compile_event_handler(vm, &uncompiled_handler) else {
+            return Ok(());
+        };
+        // SAFETY: The event and the callback are live, and the out parameters outlive the call.
+        callback = unsafe {
+            web_dom_event_handler_callback_for_event(
+                event.as_ptr(),
+                compiled_callback.as_ptr(),
+                &raw mut special_error_event,
+                &raw mut before_unload_event,
+                &raw mut is_beforeunload,
+            )
+        };
+        if callback.is_null() {
+            return Ok(());
+        }
     }
     // SAFETY: LibWeb returns a live WebIDL::CallbackType.
     let callback = unsafe { CallbackFunction::from_raw(callback) };
@@ -166,13 +200,9 @@ fn value_from_u32(value: u32) -> Value {
     i32::try_from(value).map_or_else(|_| Value::from_f64(f64::from(value)), Value::from_i32)
 }
 
-/// The function of the callback that step 4 of activating an event handler creates, in the realm, for C++.
+/// The function of the callback that step 4 of activating an event handler creates, in the realm.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#activate-an-event-handler
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_create_event_handler_listener_function(vm: &Vm, realm: Gc<Realm>) -> *mut c_void {
-    // 4. Let callback be the result of creating a Web IDL EventListener instance representing a reference to a
-    //    function of one argument that executes the steps of the event handler processing algorithm, given
-    //    eventTarget, name, and its argument.
+pub(crate) fn create_event_handler_listener_function(vm: &Vm, realm: Gc<Realm>) -> Gc<Object> {
     // NB: The listener is eventTarget's and has type name, so the event that it is called with gives both, and the
     //     function needs no captures.
     let function = RawNativeFunction::create(
@@ -184,5 +214,5 @@ pub extern "C" fn web_dom_create_event_handler_listener_function(vm: &Vm, realm:
         None,
         None,
     );
-    function.upcast::<Object>().as_ptr().cast()
+    function.upcast::<Object>()
 }

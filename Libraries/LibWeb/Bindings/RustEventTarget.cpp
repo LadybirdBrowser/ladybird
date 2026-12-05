@@ -179,8 +179,9 @@ void web_bindings_set_event_target_owner(RustEventTarget*, u16 interface_name, R
 void web_bindings_set_event_listener_list_changed_steps(RustEventTarget*, RustEventTarget::EventListenerListChanged);
 bool web_bindings_has_event_listener(DOM::EventTarget*, ReadonlyBytes type);
 bool web_bindings_has_event_listeners(DOM::EventTarget*);
-JSValue web_bindings_event_handler_attribute(RustEventTarget*, ReadonlyBytes name);
-void web_bindings_set_event_handler_attribute(RustEventTarget*, ReadonlyBytes name, JSValue);
+WebIDL::CallbackType* web_bindings_event_handler_attribute(RustEventTarget*, ReadonlyBytes name, DOM::UncompiledEventHandler*);
+void web_bindings_set_event_handler_attribute(RustEventTarget*, ReadonlyBytes name, JSObject* value);
+void* web_bindings_create_callback_function(JSObject* callable, bool returns_promise);
 void web_bindings_add_event_listener(void* realm, DOM::EventTarget*, ReadonlyBytes type, JSObject* callback);
 void web_bindings_add_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
 void web_bindings_remove_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
@@ -234,22 +235,20 @@ bool web_bindings_has_event_listeners(DOM::EventTarget* event_target)
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
-JSValue web_bindings_event_handler_attribute(RustEventTarget* event_target, ReadonlyBytes name)
+// NB: The Rust bindings get the current value of an event handler that this writes to uncompiled_handler.
+WebIDL::CallbackType* web_bindings_event_handler_attribute(RustEventTarget* event_target, ReadonlyBytes name, DOM::UncompiledEventHandler* uncompiled_handler)
 {
-    auto* callback = event_target->event_handler_attribute(Utf16FlyString::from_utf8_without_validation(name));
-    if (!callback)
-        return JS::HostABI::value_to_abi(JS::js_null());
-    return JS::HostABI::value_to_abi(callback->callback.ptr());
+    return event_target->event_handler_attribute(Utf16FlyString::from_utf8_without_validation(name), *uncompiled_handler);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
-void web_bindings_set_event_handler_attribute(RustEventTarget* event_target, ReadonlyBytes name, JSValue raw_value)
+// NB: The Rust bindings pass the value converted to an EventHandler as its object, or null. EventHandler is
+//     [LegacyTreatNonObjectAsNull], so a value that is not an object sets the handler to null.
+void web_bindings_set_event_handler_attribute(RustEventTarget* event_target, ReadonlyBytes name, JSObject* value)
 {
-    // NB: EventHandler is [LegacyTreatNonObjectAsNull], so a value that is not an object sets the handler to null.
-    auto value = JS::HostABI::value_from_abi(raw_value);
     GC::Ptr<WebIDL::CallbackType> callback;
-    if (value.is_object())
-        callback = GC::Heap::the().allocate<WebIDL::CallbackType>(value.as_object(), HTML::incumbent_realm(), WebIDL::OperationReturnsPromise::No);
+    if (value)
+        callback = static_cast<WebIDL::CallbackType*>(web_bindings_create_callback_function(value, false));
     event_target->set_event_handler_attribute(Utf16FlyString::from_utf8_without_validation(name), callback);
 }
 

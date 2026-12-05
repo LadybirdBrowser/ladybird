@@ -35,8 +35,6 @@ struct ParseHTMLUnsafeOptions;
 struct SetHTMLOptions;
 struct SetHTMLUnsafeOptions;
 
-WEB_API GC::Ref<JS::Environment> new_event_handler_object_environment(JS::Realm&, GC::Ref<DOM::EventTarget>, GC::Ref<JS::Environment>);
-WEB_API JS::Realm* callback_realm(WebIDL::CallbackType*);
 WEB_API HTML::Window* window_from_callback(WebIDL::CallbackType&);
 WEB_API DOM::EventTarget* current_target_global(WebIDL::CallbackType&, DOM::Event const&);
 WEB_API DOM::Event* event_from_value(JS::Value);

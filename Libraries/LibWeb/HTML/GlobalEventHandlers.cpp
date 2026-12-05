@@ -53,30 +53,31 @@ static GC::Ptr<DOM::EventTarget> event_handler_owner(DOM::EventTarget& object, U
 extern "C" {
 
 // Called by Bindings/Rust/src/bindings/event_handlers.rs.
-JSValue web_html_event_handler_attribute(DOM::EventTarget*, FlatPtr event_type, EventHandlerOwner);
-void web_html_set_event_handler_attribute(DOM::EventTarget*, FlatPtr event_type, EventHandlerOwner, JSValue);
+WebIDL::CallbackType* web_html_event_handler_attribute(DOM::EventTarget*, FlatPtr event_type, EventHandlerOwner, DOM::UncompiledEventHandler*);
+void web_html_set_event_handler_attribute(DOM::EventTarget*, FlatPtr event_type, EventHandlerOwner, JSObject* value);
 bool web_html_is_event_handler_content_attribute(FlatPtr name);
 
+// Defined in Bindings/RustBindingsServices.cpp.
+void* web_bindings_create_callback_function(JSObject* callable, bool returns_promise);
+
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
-JSValue web_html_event_handler_attribute(DOM::EventTarget* object, FlatPtr raw_event_type, EventHandlerOwner owner)
+// NB: The Rust bindings get the current value of an event handler that this writes to uncompiled_handler.
+WebIDL::CallbackType* web_html_event_handler_attribute(DOM::EventTarget* object, FlatPtr raw_event_type, EventHandlerOwner owner, DOM::UncompiledEventHandler* uncompiled_handler)
 {
     auto event_type = Utf16FlyString::from_raw(raw_event_type);
-    WebIDL::CallbackType* callback = nullptr;
     if (auto event_target = event_handler_owner(*object, event_type, owner))
-        callback = event_target->event_handler_attribute(event_type);
-    if (!callback)
-        return JS::HostABI::value_to_abi(JS::js_null());
-    return JS::HostABI::value_to_abi(callback->callback.ptr());
+        return event_target->event_handler_attribute(event_type, *uncompiled_handler);
+    return nullptr;
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
-void web_html_set_event_handler_attribute(DOM::EventTarget* object, FlatPtr raw_event_type, EventHandlerOwner owner, JSValue raw_value)
+// NB: The Rust bindings pass the value converted to an EventHandler as its object, or null. EventHandler is
+//     [LegacyTreatNonObjectAsNull], so a value that is not an object sets the handler to null.
+void web_html_set_event_handler_attribute(DOM::EventTarget* object, FlatPtr raw_event_type, EventHandlerOwner owner, JSObject* value)
 {
-    // NB: EventHandler is [LegacyTreatNonObjectAsNull], so a value that is not an object sets the handler to null.
-    auto value = JS::HostABI::value_from_abi(raw_value);
     GC::Ptr<WebIDL::CallbackType> callback;
-    if (value.is_object())
-        callback = GC::Heap::the().allocate<WebIDL::CallbackType>(value.as_object(), incumbent_realm(), WebIDL::OperationReturnsPromise::No);
+    if (value)
+        callback = static_cast<WebIDL::CallbackType*>(web_bindings_create_callback_function(value, false));
     if (owner == EventHandlerOwner::DedicatedWorkerGlobalScopeMessage)
         return static_cast<DedicatedWorkerGlobalScope&>(*object).set_onmessage(callback.ptr());
     auto event_type = Utf16FlyString::from_raw(raw_event_type);
