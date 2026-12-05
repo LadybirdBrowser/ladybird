@@ -65,11 +65,6 @@ Core::Handle File::take_handle() const
     return m_attachment.release_handle();
 }
 
-Core::SocketHandle File::take_socket() const
-{
-    return m_attachment.release_socket();
-}
-
 Attachment File::take_attachment() const
 {
     return move(m_attachment);
@@ -151,11 +146,6 @@ int File::take_fd() const
 Core::Handle File::take_handle() const
 {
     return Core::Handle::adopt(take_fd());
-}
-
-Core::SocketHandle File::take_socket() const
-{
-    return Core::SocketHandle::adopt(take_fd());
 }
 
 template<>

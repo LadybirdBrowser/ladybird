@@ -48,7 +48,6 @@ public:
     [[nodiscard]] int take_fd() const;
 #endif
     [[nodiscard]] Core::Handle take_handle() const;
-    [[nodiscard]] Core::SocketHandle take_socket() const;
 
 #if defined(AK_OS_WINDOWS)
     static File adopt_attachment(Attachment);
