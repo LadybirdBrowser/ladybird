@@ -699,10 +699,20 @@ static bool property_needs_layout_for_resolved_value(DOM::AbstractElement abstra
     }
 }
 
+bool CSSStyleProperties::has_valid_cached_transient_pseudo_style(DOM::AbstractElement abstract_element) const
+{
+    if (!m_has_cached_transient_pseudo_style || !abstract_element.pseudo_element().has_value())
+        return false;
+    auto originating_record = abstract_element.element().installed_style().record().value();
+    if (originating_record == 0 || originating_record != m_cached_transient_pseudo_originating_record)
+        return false;
+    return abstract_element.document().style_computer().style_change_generation() == m_cached_transient_pseudo_style_generation;
+}
+
 // Brings style (and, when the property needs it, layout) up to date for computed-style property
 // access, and returns the layout node to read used values from (may be null). An empty Optional
 // means the element cannot expose computed style at all (disconnected, or no browsing context).
-static Optional<Layout::NodeWithStyle*> prepare_computed_style_and_layout_for_property(DOM::AbstractElement abstract_element, PropertyID property_id)
+static Optional<Layout::NodeWithStyle*> prepare_computed_style_and_layout_for_property(DOM::AbstractElement abstract_element, PropertyID property_id, CSSStyleProperties const* style_properties = nullptr)
 {
     if (!element_exposes_computed_style(abstract_element.element()))
         return {};
@@ -715,8 +725,11 @@ static Optional<Layout::NodeWithStyle*> prepare_computed_style_and_layout_for_pr
     // actually depends on layout. update_layout()/update_style() skip display:none subtrees, so
     // the leaf and its inheritance ancestors may still be stale at this point.
     // NB: Only the style record's presence and its display:none-subtree bit matter here, so probe
-    //     those directly instead of materializing a full style record view.
-    auto const& installed_style = abstract_element.installed_style();
+    //     those directly instead of materializing a full style record view. For a synthetic
+    //     pseudo-element without a durable style record, probe the originating element's style.
+    auto const& installed_style = abstract_element.pseudo_element().has_value()
+        ? abstract_element.element().installed_style()
+        : abstract_element.installed_style();
     // NB: An element moved below a display:none element holds the record it had where it stood, and its box until
     //     layout next runs.
     bool const style_is_in_display_none_subtree = installed_style
@@ -727,7 +740,9 @@ static Optional<Layout::NodeWithStyle*> prepare_computed_style_and_layout_for_pr
         abstract_element.document().update_style_for_element(abstract_element);
     else
         abstract_element.document().update_style_for_element(abstract_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
-    ensure_pseudo_element_style_for_cssom(read, abstract_element);
+
+    if (!style_properties || !style_properties->has_valid_cached_transient_pseudo_style(abstract_element))
+        ensure_pseudo_element_style_for_cssom(read, abstract_element);
 
     bool const needs_layout = [&] {
         auto computed_style = abstract_element.computed_style();
@@ -828,7 +843,7 @@ Optional<StyleProperty> CSSStyleProperties::get_direct_property(PropertyNameAndI
         auto abstract_element = *owner_node();
         Layout::ForcedReadScope read { abstract_element.document() };
 
-        auto maybe_layout_node = prepare_computed_style_and_layout_for_property(abstract_element, property_id);
+        auto maybe_layout_node = prepare_computed_style_and_layout_for_property(abstract_element, property_id, this);
         if (!maybe_layout_node.has_value())
             return {};
         auto* layout_node = *maybe_layout_node;
@@ -869,17 +884,31 @@ Optional<StyleProperty> CSSStyleProperties::get_direct_property(PropertyNameAndI
             auto style_record = abstract_element.computed_style();
             RefPtr<ComputedValues const> transient_style;
             if (!style_record) {
-                // A pseudo-element without a box has no durable style: a synthetic one without matching rules, one no
-                // element in the shadow tree backs, or a named view transition one. The style engine derives the one
-                // it would have for this read alone; a read it answers with none has no value.
-                auto& style_computer = abstract_element.document().style_computer();
-                if (auto pseudo_element = abstract_element.pseudo_element(); pseudo_element.has_value()) {
-                    auto highlight_name = abstract_element.is_custom_highlight() ? style_computer.style_engine().intern_atom(abstract_element.highlight_name()) : StyleAtomID {};
-                    if (auto demanded_pseudo_element = StyleEngine::demanded_pseudo_element(*pseudo_element); demanded_pseudo_element.has_value())
-                        transient_style = style_computer.engine_transient_pseudo_element_style(read, abstract_element.element(), *demanded_pseudo_element, highlight_name);
+                if (has_valid_cached_transient_pseudo_style(abstract_element)) {
+                    transient_style = m_cached_transient_pseudo_style;
+                } else {
+                    // A pseudo-element without a box has no durable style: a synthetic one without matching rules, one no
+                    // element in the shadow tree backs, or a named view transition one. The style engine derives the one
+                    // it would have for this read alone; a read it answers with none has no value.
+                    auto& style_computer = abstract_element.document().style_computer();
+                    if (auto pseudo_element = abstract_element.pseudo_element(); pseudo_element.has_value()) {
+                        auto highlight_name = abstract_element.is_custom_highlight() ? style_computer.style_engine().intern_atom(abstract_element.highlight_name()) : StyleAtomID {};
+                        if (auto demanded_pseudo_element = StyleEngine::demanded_pseudo_element(*pseudo_element); demanded_pseudo_element.has_value())
+                            transient_style = style_computer.engine_transient_pseudo_element_style(read, abstract_element.element(), *demanded_pseudo_element, highlight_name);
+                        auto originating_record = abstract_element.element().installed_style().record().value();
+                        if (originating_record != 0) {
+                            m_cached_transient_pseudo_style = transient_style;
+                            m_cached_transient_pseudo_originating_record = originating_record;
+                            m_cached_transient_pseudo_style_generation = style_computer.style_change_generation();
+                            m_has_cached_transient_pseudo_style = true;
+                        }
+                    }
                 }
                 if (!transient_style)
                     return {};
+            } else if (m_has_cached_transient_pseudo_style) {
+                m_has_cached_transient_pseudo_style = false;
+                m_cached_transient_pseudo_style = nullptr;
             }
             auto const* computed_values = style_record ? &*style_record : transient_style.ptr();
             VERIFY(computed_values);
@@ -980,7 +1009,7 @@ Optional<Utf16String> CSSStyleProperties::serialized_computed_value_from_stored_
         return {};
     auto abstract_element = *owner_node();
 
-    auto maybe_layout_node = prepare_computed_style_and_layout_for_property(abstract_element, property_id);
+    auto maybe_layout_node = prepare_computed_style_and_layout_for_property(abstract_element, property_id, this);
     if (!maybe_layout_node.has_value())
         return {};
     auto* layout_node = *maybe_layout_node;

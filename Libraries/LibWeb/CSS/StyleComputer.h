@@ -93,8 +93,13 @@ public:
 
     void begin_style_update() const;
     void end_style_update() const;
-    void begin_inheritance_chain_read() const { ++m_inheritance_chain_read_depth; }
+    void begin_inheritance_chain_read() const
+    {
+        ++m_inheritance_chain_read_depth;
+        ++m_style_change_generation;
+    }
     void end_inheritance_chain_read() const { --m_inheritance_chain_read_depth; }
+    [[nodiscard]] u64 style_change_generation() const { return m_style_change_generation; }
 
     // Has the engine compose each element's sampled overlay over the record the element installed, which it was sampled
     // on, compare it with that record and publish it, in one call of the engine, answering each at the same index of
@@ -326,6 +331,7 @@ private:
     CSSPixelRect m_viewport_rect;
 
     mutable StyleEngine m_style_engine;
+    mutable u64 m_style_change_generation { 0 };
     mutable u32 m_style_record_view_epoch_depth { 0 };
     u32 m_style_installation_depth { 0 };
     u64 m_subtree_style_generation { 0 };

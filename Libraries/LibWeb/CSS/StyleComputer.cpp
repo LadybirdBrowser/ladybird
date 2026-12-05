@@ -127,6 +127,7 @@ StyleComputer::StyleComputer(DOM::Document& document)
 void StyleComputer::begin_style_update() const
 {
     ++m_style_update_depth;
+    ++m_style_change_generation;
 }
 
 void StyleComputer::end_style_update() const
