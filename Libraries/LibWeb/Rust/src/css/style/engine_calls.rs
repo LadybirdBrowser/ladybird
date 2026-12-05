@@ -513,7 +513,16 @@ pub extern "C" fn style_engine_stage_element_declaration_delta(
     host: &DocumentHost,
     delta: &FfiElementDeclarationDelta,
 ) {
-    host.engine_memo().unpublished.borrow_mut().declarations.push(*delta);
+    let mut unpublished = host.engine_memo().unpublished.borrow_mut();
+    if let Some(last) = unpublished.declarations.last()
+        && last.node == delta.node
+        && last.new_block == 1
+        && delta.old_block == 1
+        && delta.new_block == 1
+    {
+        return;
+    }
+    unpublished.declarations.push(*delta);
 }
 
 /// Whether the host wrote anything of its elements it has not published yet.
@@ -1195,19 +1204,22 @@ pub unsafe extern "C" fn style_engine_unpublished_writes_may_affect_chain(
     if keys.reached_by_any_arrival || !keys.names.is_empty() || !keys.states.is_empty() {
         return true;
     }
-    let Some(facts) = host.known_engine_facts() else {
+    let Some(facts) = host.known_engine_facts_ignoring_unpublished_writes() else {
         return true;
     };
-    if facts.has_pending_style_update {
+    if facts.has_pending_style_update || facts.has_deferred_element_style_inputs {
         return true;
     }
     let memo = host.engine_memo();
     let unpublished = memo.unpublished.borrow();
-    if !unpublished.backing_elements.is_empty() || !unpublished.declarations.is_empty() {
+    if !unpublished.backing_elements.is_empty() {
         return true;
     }
     // SAFETY: Guaranteed by the caller.
     let chain = unsafe { borrow(chain, chain_len) };
+    if unpublished.declarations.iter().any(|delta| chain.contains(&delta.node)) {
+        return true;
+    }
     memo.projection.borrow().unpublished_writes_may_affect_chain(chain)
 }
 

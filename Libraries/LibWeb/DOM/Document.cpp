@@ -918,6 +918,16 @@ void Document::synchronize_dirty_style_attributes()
     }
 }
 
+bool Document::has_dirty_style_attributes_to_report() const
+{
+    if (!m_elements_with_dirty_svg_presentation_attribute_style.is_empty())
+        return true;
+    if (m_elements_with_dirty_style_attributes.is_empty())
+        return false;
+    auto& style_engine = const_cast<Document&>(*this).style_computer().style_engine();
+    return !style_engine.attribute_is_known_unread(style_engine.intern_attribute_name(HTML::AttributeNames::style, {}));
+}
+
 bool Document::has_unreported_style_attributes_to_report() const
 {
     if (m_elements_with_unreported_style_attributes.is_empty())
