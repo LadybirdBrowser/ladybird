@@ -19,7 +19,6 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/FontCascadeList.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/ComputedValues.h>
@@ -145,7 +144,7 @@ static_assert(sizeof(Gfx::IntRect) == 4 * sizeof(int));
 extern "C" {
 
 // Defined in Bindings/Rust/src/canvas_2d/exports.rs. A context is the cell of a context of either kind.
-void* web_canvas_2d_context_create(JSVM*, ContextCreationArguments const*);
+void* web_canvas_2d_context_create(ContextCreationArguments const*);
 void* web_canvas_2d_context_canvas_host(void const* context);
 bool web_canvas_2d_context_origin_clean(void const* context);
 void web_canvas_2d_context_set_size(void* context, i32 width, i32 height);
@@ -213,7 +212,7 @@ Canvas2DContextBase& Canvas2DContextBase::create(CanvasHost& canvas_host, GC::Ce
         .color_type = context_attributes.color_type,
         .will_read_frequently = context_attributes.will_read_frequently,
     };
-    return *static_cast<Canvas2DContextBase*>(web_canvas_2d_context_create(JS::HostABI::vm_to_abi(JS::VM::the()), &arguments));
+    return *static_cast<Canvas2DContextBase*>(web_canvas_2d_context_create(&arguments));
 }
 
 CanvasHost& Canvas2DContextBase::canvas_host() const

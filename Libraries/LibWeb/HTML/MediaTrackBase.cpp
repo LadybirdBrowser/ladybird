@@ -6,8 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibUnicode/Locale.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/AudioTrackList.h>
@@ -28,22 +26,22 @@ Media::Track const* web_rust_media_track_track_in_playback_manager(void* track);
 void web_rust_media_track_set_id(void* track, FlatPtr id);
 
 // Defined in Bindings/Rust/src/html/audio_track.rs and video_track.rs.
-void* web_rust_audio_track_create(JSVM*, GC::Cell* media_element, Media::Track* track, FlatPtr id, u8 kind, FlatPtr label, FlatPtr language);
+void* web_rust_audio_track_create(GC::Cell* media_element, Media::Track* track, FlatPtr id, u8 kind, FlatPtr label, FlatPtr language);
 bool web_rust_audio_track_enabled(void* track);
-void web_rust_audio_track_set_enabled(JSVM*, void* track, bool);
-void* web_rust_video_track_create(JSVM*, GC::Cell* media_element, Media::Track* track, FlatPtr id, u8 kind, FlatPtr label, FlatPtr language);
+void web_rust_audio_track_set_enabled(void* track, bool);
+void* web_rust_video_track_create(GC::Cell* media_element, Media::Track* track, FlatPtr id, u8 kind, FlatPtr label, FlatPtr language);
 bool web_rust_video_track_selected(void* track);
-void web_rust_video_track_set_selected(JSVM*, void* track, bool);
-void web_rust_video_track_unselect_the_other_tracks_in_the_media_element(JSVM*, void* track, void* media_element_video_tracks);
+void web_rust_video_track_set_selected(void* track, bool);
+void web_rust_video_track_unselect_the_other_tracks_in_the_media_element(void* track, void* media_element_video_tracks);
 
 // Defined in Bindings/Rust/src/html/audio_track_list.rs and video_track_list.rs.
-#define WEB_RUST_TRACK_LIST_FUNCTIONS(snake_name)                                   \
-    void* web_rust_##snake_name##_list_create(JSVM*, GC::Cell* media_element);      \
-    GC::Cell* web_rust_##snake_name##_list_event_target(void* list);                \
-    void web_rust_##snake_name##_list_add_track(JSVM*, void* list, void* track);    \
-    bool web_rust_##snake_name##_list_remove_track(JSVM*, void* list, void* track); \
-    void web_rust_##snake_name##_list_remove_all_tracks(JSVM*, void* list);         \
-    size_t web_rust_##snake_name##_list_length(void* list);                         \
+#define WEB_RUST_TRACK_LIST_FUNCTIONS(snake_name)                            \
+    void* web_rust_##snake_name##_list_create(GC::Cell* media_element);      \
+    GC::Cell* web_rust_##snake_name##_list_event_target(void* list);         \
+    void web_rust_##snake_name##_list_add_track(void* list, void* track);    \
+    bool web_rust_##snake_name##_list_remove_track(void* list, void* track); \
+    void web_rust_##snake_name##_list_remove_all_tracks(void* list);         \
+    size_t web_rust_##snake_name##_list_length(void* list);                  \
     void* web_rust_##snake_name##_list_item(void* list, size_t index);
 WEB_RUST_TRACK_LIST_FUNCTIONS(audio_track)
 WEB_RUST_TRACK_LIST_FUNCTIONS(video_track)
@@ -64,13 +62,8 @@ static void* to_abi(Bindings::RustInterfaceCell const* cell)
     return const_cast<Bindings::RustInterfaceCell*>(cell);
 }
 
-static JSVM* vm_abi()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
-}
-
 template<typename Track>
-static GC::Ref<Track> create_track(void* (*create)(JSVM*, GC::Cell*, Media::Track*, FlatPtr, u8, FlatPtr, FlatPtr), GC::Ref<HTMLMediaElement> media_element, Media::Track const& track)
+static GC::Ref<Track> create_track(void* (*create)(GC::Cell*, Media::Track*, FlatPtr, u8, FlatPtr, FlatPtr), GC::Ref<HTMLMediaElement> media_element, Media::Track const& track)
 {
     auto id = Utf16String::number(track.identifier());
 
@@ -103,7 +96,7 @@ static GC::Ref<Track> create_track(void* (*create)(JSVM*, GC::Cell*, Media::Trac
     }();
 
     // NB: The track owns the copy of the Media::Track, and frees it with web_media_track_destroy().
-    return *static_cast<Track*>(create(vm_abi(), media_element.ptr(), new Media::Track(track), id.raw_identity(), to_underlying(track.kind()), track.label().raw_identity(), language.raw_identity()));
+    return *static_cast<Track*>(create(media_element.ptr(), new Media::Track(track), id.raw_identity(), to_underlying(track.kind()), track.label().raw_identity(), language.raw_identity()));
 }
 
 HTMLMediaElement& MediaTrackBase::media_element() const
@@ -133,7 +126,7 @@ bool AudioTrack::enabled() const
 
 void AudioTrack::set_enabled(bool enabled)
 {
-    web_rust_audio_track_set_enabled(vm_abi(), to_abi(this), enabled);
+    web_rust_audio_track_set_enabled(to_abi(this), enabled);
 }
 
 GC::Ref<VideoTrack> VideoTrack::create(GC::Ref<HTMLMediaElement> media_element, Media::Track const& track)
@@ -148,42 +141,42 @@ bool VideoTrack::selected() const
 
 void VideoTrack::set_selected(bool selected)
 {
-    web_rust_video_track_set_selected(vm_abi(), to_abi(this), selected);
+    web_rust_video_track_set_selected(to_abi(this), selected);
 }
 
 void VideoTrack::unselect_the_other_tracks_in_the_media_element(VideoTrackList& media_element_video_tracks)
 {
-    web_rust_video_track_unselect_the_other_tracks_in_the_media_element(vm_abi(), to_abi(this), to_abi(&media_element_video_tracks));
+    web_rust_video_track_unselect_the_other_tracks_in_the_media_element(to_abi(this), to_abi(&media_element_video_tracks));
 }
 
-#define WEB_RUST_TRACK_LIST_SHELL(Name, snake_name)                                                           \
-    GC::Ref<Name##List> Name##List::create(GC::Ptr<HTMLMediaElement> media_element)                           \
-    {                                                                                                         \
-        return *static_cast<Name##List*>(web_rust_##snake_name##_list_create(vm_abi(), media_element.ptr())); \
-    }                                                                                                         \
-    GC::Ref<DOM::EventTarget> Name##List::event_target() const                                                \
-    {                                                                                                         \
-        return static_cast<DOM::EventTarget&>(*web_rust_##snake_name##_list_event_target(to_abi(this)));      \
-    }                                                                                                         \
-    void Name##List::add_track(GC::Ref<Name> track)                                                           \
-    {                                                                                                         \
-        web_rust_##snake_name##_list_add_track(vm_abi(), to_abi(this), track.ptr());                          \
-    }                                                                                                         \
-    bool Name##List::remove_track(Name& track)                                                                \
-    {                                                                                                         \
-        return web_rust_##snake_name##_list_remove_track(vm_abi(), to_abi(this), &track);                     \
-    }                                                                                                         \
-    void Name##List::remove_all_tracks()                                                                      \
-    {                                                                                                         \
-        web_rust_##snake_name##_list_remove_all_tracks(vm_abi(), to_abi(this));                               \
-    }                                                                                                         \
-    size_t Name##List::length() const                                                                         \
-    {                                                                                                         \
-        return web_rust_##snake_name##_list_length(to_abi(this));                                             \
-    }                                                                                                         \
-    GC::Ref<Name> Name##List::item(size_t index) const                                                        \
-    {                                                                                                         \
-        return *static_cast<Name*>(web_rust_##snake_name##_list_item(to_abi(this), index));                   \
+#define WEB_RUST_TRACK_LIST_SHELL(Name, snake_name)                                                      \
+    GC::Ref<Name##List> Name##List::create(GC::Ptr<HTMLMediaElement> media_element)                      \
+    {                                                                                                    \
+        return *static_cast<Name##List*>(web_rust_##snake_name##_list_create(media_element.ptr()));      \
+    }                                                                                                    \
+    GC::Ref<DOM::EventTarget> Name##List::event_target() const                                           \
+    {                                                                                                    \
+        return static_cast<DOM::EventTarget&>(*web_rust_##snake_name##_list_event_target(to_abi(this))); \
+    }                                                                                                    \
+    void Name##List::add_track(GC::Ref<Name> track)                                                      \
+    {                                                                                                    \
+        web_rust_##snake_name##_list_add_track(to_abi(this), track.ptr());                               \
+    }                                                                                                    \
+    bool Name##List::remove_track(Name& track)                                                           \
+    {                                                                                                    \
+        return web_rust_##snake_name##_list_remove_track(to_abi(this), &track);                          \
+    }                                                                                                    \
+    void Name##List::remove_all_tracks()                                                                 \
+    {                                                                                                    \
+        web_rust_##snake_name##_list_remove_all_tracks(to_abi(this));                                    \
+    }                                                                                                    \
+    size_t Name##List::length() const                                                                    \
+    {                                                                                                    \
+        return web_rust_##snake_name##_list_length(to_abi(this));                                        \
+    }                                                                                                    \
+    GC::Ref<Name> Name##List::item(size_t index) const                                                   \
+    {                                                                                                    \
+        return *static_cast<Name*>(web_rust_##snake_name##_list_item(to_abi(this), index));              \
     }
 WEB_RUST_TRACK_LIST_SHELL(AudioTrack, audio_track)
 WEB_RUST_TRACK_LIST_SHELL(VideoTrack, video_track)

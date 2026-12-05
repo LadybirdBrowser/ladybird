@@ -81,7 +81,6 @@ impl PageTransitionEvent {
 /// The Event of a new trusted PageTransitionEvent in the realm, for the implementation to fire.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_page_transition_event_create(
-    vm: &Vm,
     realm: Gc<Realm>,
     r#type: LentUtf16FlyString<'_>,
     bubbles: bool,
@@ -89,6 +88,8 @@ pub extern "C" fn web_rust_page_transition_event_create(
     composed: bool,
     persisted: bool,
 ) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let event_init = PageTransitionEventInit {
         parent: EventInit {
             bubbles,

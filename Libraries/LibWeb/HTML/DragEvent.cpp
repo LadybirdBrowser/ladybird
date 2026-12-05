@@ -5,8 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/DragEvent.h>
@@ -15,7 +13,7 @@ namespace Web::HTML {
 
 extern "C" {
 
-void web_rust_initialize_drag_event(JSVM*, DOM::Event const*, UIEvents::MouseEventData const*, RustDragDataStore const*, size_t current_drag_operation);
+void web_rust_initialize_drag_event(DOM::Event const*, UIEvents::MouseEventData const*, RustDragDataStore const*, size_t current_drag_operation);
 void web_rust_finish_drag_event(Bindings::RustInterfaceCell const*);
 FlatPtr web_rust_drag_event_drop_effect(Bindings::RustInterfaceCell const*);
 FlatPtr web_rust_drag_event_operation(Bindings::RustInterfaceCell const*);
@@ -25,7 +23,7 @@ GC::Ref<DOM::Event> create_drag_event(Utf16FlyString const& name, UIEvents::Mous
 {
     auto event = UIEvents::create_event_for_mouse_event(name, options, time_stamp);
     auto data = UIEvents::mouse_event_data(options, page_x, page_y, offset_x, offset_y);
-    web_rust_initialize_drag_event(JS::HostABI::vm_to_abi(JS::VM::the()), event.ptr(), &data, store.rust_store(), current_drag_operation.raw_identity());
+    web_rust_initialize_drag_event(event.ptr(), &data, store.rust_store(), current_drag_operation.raw_identity());
     return event;
 }
 
@@ -33,7 +31,7 @@ GC::Ref<DOM::Event> create_drag_event_for_create_event(HighResolutionTime::DOMHi
 {
     auto event = UIEvents::create_event_for_mouse_event(Utf16FlyString {}, {}, time_stamp);
     UIEvents::MouseEventData data;
-    web_rust_initialize_drag_event(JS::HostABI::vm_to_abi(JS::VM::the()), event.ptr(), &data, nullptr, "none"_utf16_fly_string.raw_identity());
+    web_rust_initialize_drag_event(event.ptr(), &data, nullptr, "none"_utf16_fly_string.raw_identity());
     return event;
 }
 

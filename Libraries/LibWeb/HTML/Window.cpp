@@ -1379,7 +1379,7 @@ Optional<Utf16String> Window::prompt(Optional<Utf16String> const& message, Optio
 }
 
 extern "C" {
-void web_window_queue_posted_message(JSVM*, Window*, SerializedTransferRecord*, URL::FFI::FfiOrigin const* target_origin, URL::FFI::FfiOrigin const* source_origin, WindowProxy* source);
+void web_window_queue_posted_message(Window*, SerializedTransferRecord*, URL::FFI::FfiOrigin const* target_origin, URL::FFI::FfiOrigin const* source_origin, WindowProxy* source);
 EnvironmentSettingsObject* web_window_post_message_incumbent_settings();
 void web_window_post_message_settings_origin(EnvironmentSettingsObject*, void*, void (*)(void*, URL::FFI::FfiOrigin const*));
 WindowProxy* web_window_post_message_source(EnvironmentSettingsObject*);
@@ -1431,7 +1431,7 @@ void Window::queue_posted_message(SerializedTransferRecord record, Variant<Utf16
 {
     URL::RustIntegration::lend_origin_to_ffi(source_origin, [&](auto const& source_origin) {
         auto queue = [&](URL::FFI::FfiOrigin const* target) {
-            web_window_queue_posted_message(JS::HostABI::vm_to_abi(vm()), this, &record, target, &source_origin, source.ptr());
+            web_window_queue_posted_message(this, &record, target, &source_origin, source.ptr());
         };
         if (target_origin.has<URL::Origin>())
             URL::RustIntegration::lend_origin_to_ffi(target_origin.get<URL::Origin>(), [&](auto const& target) { queue(&target); });

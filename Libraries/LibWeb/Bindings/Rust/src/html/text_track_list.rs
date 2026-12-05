@@ -466,10 +466,8 @@ fn ordering_of(less: bool, greater: bool) -> core::cmp::Ordering {
 
 /// Creates a TextTrackList, which is the list of text tracks of the media element if one is given.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_create(
-    vm: &Vm,
-    media_element: Option<&LentCppCell<cpp_class::Cell>>,
-) -> *mut c_void {
+pub extern "C" fn web_rust_text_track_list_create(media_element: Option<&LentCppCell<cpp_class::Cell>>) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(TextTrackList::create(vm, media_element.map(CppCell::from_lent)))
 }
 
@@ -480,7 +478,8 @@ pub extern "C" fn web_rust_text_track_list_event_target(list: &InterfaceCell) ->
 
 // https://html.spec.whatwg.org/multipage/media.html#time-marches-on
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_time_marches_on(vm: &Vm, list: &InterfaceCell, reason: TimeMarchesOnReason) {
+pub extern "C" fn web_rust_text_track_list_time_marches_on(list: &InterfaceCell, reason: TimeMarchesOnReason) {
+    let vm = list.vm();
     list.implementation::<TextTrackList>().time_marches_on(vm, reason);
 }
 

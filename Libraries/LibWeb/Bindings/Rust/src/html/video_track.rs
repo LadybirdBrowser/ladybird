@@ -210,7 +210,6 @@ impl VideoTrack {
 /// and the language.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_video_track_create(
-    vm: &Vm,
     media_element: &LentCppCell<cpp_class::Cell>,
     track_in_playback_manager: NonNull<c_void>,
     id: LentUtf16String<'_>,
@@ -218,6 +217,7 @@ pub extern "C" fn web_rust_video_track_create(
     label: LentUtf16String<'_>,
     language: LentUtf16String<'_>,
 ) -> *mut c_void {
+    let vm = media_element.vm();
     let base = MediaTrackBase::new(
         CppCell::from_lent(media_element),
         track_in_playback_manager,
@@ -242,17 +242,18 @@ pub extern "C" fn web_rust_video_track_selected(track: &InterfaceCell) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_video_track_set_selected(vm: &Vm, track: &InterfaceCell, selected: bool) {
+pub extern "C" fn web_rust_video_track_set_selected(track: &InterfaceCell, selected: bool) {
+    let vm = track.vm();
     track.implementation::<VideoTrack>().set_selected_value(vm, selected);
 }
 
 /// Unselects the other tracks in the media element's list of video tracks, the list, where the track is selected.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_video_track_unselect_the_other_tracks_in_the_media_element(
-    vm: &Vm,
     track: &InterfaceCell,
     media_element_tracks: &InterfaceCell,
 ) {
+    let vm = track.vm();
     track
         .implementation::<VideoTrack>()
         .unselect_the_other_tracks_in_the_media_element(vm, &media_element_tracks.object::<VideoTrackList>());

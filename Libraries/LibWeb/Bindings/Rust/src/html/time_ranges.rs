@@ -74,7 +74,8 @@ impl TimeRanges {
 /// # Safety
 /// `ranges` points to `count` ranges.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_time_ranges_create(vm: &Vm, ranges: *const TimeRange, count: usize) -> *mut c_void {
+pub unsafe extern "C" fn web_rust_time_ranges_create(ranges: *const TimeRange, count: usize) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller passes `count` ranges at `ranges`.
     let ranges: Box<[TimeRange]> = unsafe { ak::slice_from_raw_parts(ranges, count) }.into();
     cell_into_abi(allocate(vm, |_| TimeRanges { ranges }))

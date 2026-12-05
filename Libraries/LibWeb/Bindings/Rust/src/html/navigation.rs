@@ -2279,7 +2279,8 @@ impl Navigation {
 
 /// A new Navigation, the navigation API of the Window.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_create(vm: &Vm, window: &LentCppCell<cpp_class::Window>) -> *mut c_void {
+pub extern "C" fn web_rust_navigation_create(window: &LentCppCell<cpp_class::Window>) -> *mut c_void {
+    let vm = window.vm();
     cell_into_abi(Navigation::create(vm, CppWindow::from_lent(window)))
 }
 
@@ -2326,7 +2327,8 @@ pub extern "C" fn web_rust_navigation_clear_ongoing_navigation(navigation: &Inte
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_abort_the_ongoing_navigation(vm: &Vm, navigation: &InterfaceCell) {
+pub extern "C" fn web_rust_navigation_abort_the_ongoing_navigation(navigation: &InterfaceCell) {
+    let vm = navigation.vm();
     navigation.object::<Navigation>().abort_the_ongoing_navigation(vm, None);
 }
 
@@ -2360,11 +2362,11 @@ pub extern "C" fn web_rust_navigation_set_was_initial_about_blank_opened(navigat
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_navigation_fire_a_traverse_navigate_event(
-    vm: &Vm,
     navigation: &InterfaceCell,
     destination_she: *mut c_void,
     user_involvement: u8,
 ) -> bool {
+    let vm = navigation.vm();
     // SAFETY: LibWeb passes a live session history entry.
     let destination_she = unsafe { SessionHistoryEntry::from_raw(destination_she) };
     navigation.object::<Navigation>().fire_a_traverse_navigate_event(
@@ -2377,7 +2379,6 @@ pub extern "C" fn web_rust_navigation_fire_a_traverse_navigate_event(
 #[allow(clippy::too_many_arguments, reason = "C++ passes each parameter of the algorithm")]
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_navigation_fire_a_push_replace_reload_navigate_event(
-    vm: &Vm,
     navigation: &InterfaceCell,
     navigation_type: u8,
     destination_url: &RustUrl,
@@ -2391,6 +2392,7 @@ pub extern "C" fn web_rust_navigation_fire_a_push_replace_reload_navigate_event(
     classic_history_api_state: ak::Span<'_, u8>,
     api_method_tracker: *mut c_void,
 ) -> bool {
+    let vm = navigation.vm();
     // SAFETY: LibWeb lends a URL for the call.
     let destination_url = unsafe { destination_url.to_url() };
     // SAFETY: LibWeb passes the cell of a live FormData, or null.
@@ -2415,13 +2417,13 @@ pub extern "C" fn web_rust_navigation_fire_a_push_replace_reload_navigate_event(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_navigation_fire_a_download_request_navigate_event(
-    vm: &Vm,
     navigation: &InterfaceCell,
     destination_url: &RustUrl,
     user_involvement: u8,
     source_element: Option<&LentCppCell<cpp_class::Element>>,
     filename: crate::bindings::lent_string::LentUtf16String<'_>,
 ) -> bool {
+    let vm = navigation.vm();
     // SAFETY: LibWeb lends a URL for the call.
     let destination_url = unsafe { destination_url.to_url() };
     navigation
@@ -2437,11 +2439,11 @@ pub extern "C" fn web_rust_navigation_fire_a_download_request_navigate_event(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_navigation_initialize_the_navigation_api_entries_for_a_new_document(
-    vm: &Vm,
     navigation: &InterfaceCell,
     new_shes: ak::Span<'_, *mut c_void>,
     initial_she: *mut c_void,
 ) {
+    let vm = navigation.vm();
     // SAFETY: LibWeb passes a live session history entry.
     let initial_she = unsafe { SessionHistoryEntry::from_raw(initial_she) };
     navigation
@@ -2451,11 +2453,11 @@ pub extern "C" fn web_rust_navigation_initialize_the_navigation_api_entries_for_
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_navigation_initialize_the_navigation_api_entries_for_reconstructed_session_history(
-    vm: &Vm,
     navigation: &InterfaceCell,
     new_shes: ak::Span<'_, *mut c_void>,
     initial_she: *mut c_void,
 ) {
+    let vm = navigation.vm();
     let navigation = navigation.object::<Navigation>();
     navigation.entry_list.borrow_mut(vm).clear();
     navigation.current_entry_index.set(-1);
@@ -2466,11 +2468,11 @@ pub extern "C" fn web_rust_navigation_initialize_the_navigation_api_entries_for_
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_navigation_update_the_navigation_api_entries_for_a_same_document_navigation(
-    vm: &Vm,
     navigation: &InterfaceCell,
     destination_she: *mut c_void,
     navigation_type: u8,
 ) {
+    let vm = navigation.vm();
     // SAFETY: LibWeb passes a live session history entry.
     let destination_she = unsafe { SessionHistoryEntry::from_raw(destination_she) };
     navigation
@@ -2484,12 +2486,12 @@ pub extern "C" fn web_rust_navigation_update_the_navigation_api_entries_for_a_sa
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_navigation_update_the_activation(
-    vm: &Vm,
     navigation: &InterfaceCell,
     previous_entry_for_activation: *mut c_void,
     navigation_type: u8,
     previous_entry_for_activation_document_is_initial_about_blank: bool,
 ) {
+    let vm = navigation.vm();
     // SAFETY: LibWeb passes a live session history entry.
     let previous_entry_for_activation = unsafe { SessionHistoryEntry::from_raw(previous_entry_for_activation) };
     navigation.object::<Navigation>().update_the_activation(
@@ -2503,11 +2505,8 @@ pub extern "C" fn web_rust_navigation_update_the_activation(
 /// The steps of performing a navigation API traversal for when its traversal finds no target entry, or one that is
 /// the navigable's active session history entry.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_traversal_rejected(
-    vm: &Vm,
-    navigation: &InterfaceCell,
-    api_method_tracker: *mut c_void,
-) {
+pub extern "C" fn web_rust_navigation_traversal_rejected(navigation: &InterfaceCell, api_method_tracker: *mut c_void) {
+    let vm = navigation.vm();
     let navigation = navigation.object::<Navigation>();
     // SAFETY: LibWeb passes a live tracker.
     let api_method_tracker = unsafe { tracker_from_abi(api_method_tracker) }.expect("LibWeb passes a tracker");
@@ -2542,11 +2541,11 @@ pub extern "C" fn web_rust_navigation_traversal_rejected(
 /// an HTML::HistoryStepResult.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_navigation_traversal_completed(
-    vm: &Vm,
     navigation: &InterfaceCell,
     api_method_tracker: *mut c_void,
     result: u8,
 ) {
+    let vm = navigation.vm();
     const INITIATOR_DISALLOWED: u8 = 0;
     const CANCELED_BY_BEFORE_UNLOAD: u8 = 1;
 

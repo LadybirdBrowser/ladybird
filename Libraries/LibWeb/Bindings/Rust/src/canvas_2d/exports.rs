@@ -51,10 +51,8 @@ fn with_context<R>(context: &InterfaceCell, function: impl FnOnce(&ContextState)
 ///
 /// The pointers of the arguments are what [`ContextCreationArguments`] describes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_canvas_2d_context_create(
-    vm: &libjs_rust::api::Vm,
-    arguments: &ContextCreationArguments,
-) -> *mut c_void {
+pub unsafe extern "C" fn web_canvas_2d_context_create(arguments: &ContextCreationArguments) -> *mut c_void {
+    let vm = libjs_rust::api::Vm::of_this_thread();
     let canvas = Canvas {
         cell: NonNull::new(arguments.canvas).expect("C++ passes the canvas"),
         host: NonNull::new(arguments.canvas_host).expect("C++ passes the canvas"),

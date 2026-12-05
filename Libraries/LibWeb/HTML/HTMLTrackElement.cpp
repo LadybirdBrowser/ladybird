@@ -48,10 +48,10 @@ enum class TrackElementEvent : u8 {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/text_track.rs.
-void web_rust_html_track_element_attribute_changed(JSVM*, void* track, TrackElementAttribute, FlatPtr value);
-void web_rust_html_track_element_inserted(JSVM*, void* track, void* parent_text_tracks);
-void web_rust_html_track_element_parent_changed(JSVM*, void* track, void* old_text_tracks, void* new_text_tracks);
-void web_rust_html_track_element_process_response(JSVM*, void* track, u64 src_generation, bool succeeded, u8 const* body, size_t length);
+void web_rust_html_track_element_attribute_changed(void* track, TrackElementAttribute, FlatPtr value);
+void web_rust_html_track_element_inserted(void* track, void* parent_text_tracks);
+void web_rust_html_track_element_parent_changed(void* track, void* old_text_tracks, void* new_text_tracks);
+void web_rust_html_track_element_process_response(void* track, u64 src_generation, bool succeeded, u8 const* body, size_t length);
 
 // Declared in Bindings/Rust/src/html/text_track.rs.
 bool web_html_track_element_parent_is_media_element(HTMLTrackElement&);
@@ -96,7 +96,7 @@ void HTMLTrackElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
 
     // https://html.spec.whatwg.org/multipage/media.html#sourcing-out-of-band-text-tracks
     auto attribute_changed = [&](TrackElementAttribute attribute) {
-        web_rust_html_track_element_attribute_changed(vm_abi(), m_track.ptr(), attribute, value.has_value() ? value->raw_identity() : 0);
+        web_rust_html_track_element_attribute_changed(m_track.ptr(), attribute, value.has_value() ? value->raw_identity() : 0);
     };
     if (name.equals_ignoring_ascii_case(HTML::AttributeNames::kind))
         attribute_changed(TrackElementAttribute::Kind);
@@ -120,7 +120,7 @@ static void* text_tracks_of_media_element(DOM::Node* node)
 void HTMLTrackElement::inserted()
 {
     HTMLElement::inserted();
-    web_rust_html_track_element_inserted(vm_abi(), m_track.ptr(), text_tracks_of_media_element(parent()));
+    web_rust_html_track_element_inserted(m_track.ptr(), text_tracks_of_media_element(parent()));
 }
 
 void HTMLTrackElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root)
@@ -142,7 +142,7 @@ void HTMLTrackElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> o
 // https://html.spec.whatwg.org/multipage/media.html#sourcing-out-of-band-text-tracks
 void HTMLTrackElement::parent_changed(GC::Ptr<Node> old_parent)
 {
-    web_rust_html_track_element_parent_changed(vm_abi(), m_track.ptr(), text_tracks_of_media_element(old_parent.ptr()), text_tracks_of_media_element(parent()));
+    web_rust_html_track_element_parent_changed(m_track.ptr(), text_tracks_of_media_element(old_parent.ptr()), text_tracks_of_media_element(parent()));
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#start-the-track-processing-model
@@ -173,7 +173,7 @@ void HTMLTrackElement::fetch_the_track_url(Utf16String const& url, u64 src_gener
     fetch_algorithms_input.process_response_consume_body = GC::create_function(GC::Heap::the(), GC::captures(*this, src_generation), [](auto& self, auto& src_generation, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes body_bytes) {
         auto failed = !response->url().has_value() || body_bytes.template has<Empty>() || body_bytes.template has<Fetch::Infrastructure::FetchAlgorithms::ConsumeBodyFailureTag>() || !Fetch::Infrastructure::is_ok_status(response->status()) || response->is_network_error();
         ReadonlyBytes body = failed ? ReadonlyBytes {} : body_bytes.template get<Core::ImmutableBytes>().bytes();
-        web_rust_html_track_element_process_response(vm_abi(), self.m_track.ptr(), src_generation, !failed, body.data(), body.size());
+        web_rust_html_track_element_process_response(self.m_track.ptr(), src_generation, !failed, body.data(), body.size());
     });
 
     // 4. Fetch request.
