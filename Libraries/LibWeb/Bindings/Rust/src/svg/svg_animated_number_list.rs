@@ -45,10 +45,10 @@ impl SVGAnimatedNumberList {
 /// `element` must be a live SVGElement.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_svg_animated_number_list_create(
-    vm: &Vm,
     element: *mut c_void,
     reflected_attribute: Utf16String,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live element.
     let element = unsafe { CppElement::from_raw(element) };
     let reflected_attribute = Utf16FlyString::from_utf16_string(&reflected_attribute);
@@ -63,7 +63,8 @@ pub unsafe extern "C" fn web_rust_svg_animated_number_list_create(
 
 /// https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_animated_number_list_synchronize(vm: &Vm, animated_list: &InterfaceCell) {
+pub extern "C" fn web_rust_svg_animated_number_list_synchronize(animated_list: &InterfaceCell) {
+    let vm = animated_list.vm();
     let animated_list = animated_list.implementation::<SVGAnimatedNumberList>();
     SVGNumberList::synchronize(&animated_list.base_val, vm);
     SVGNumberList::synchronize(&animated_list.anim_val, vm);

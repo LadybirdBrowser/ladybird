@@ -41,7 +41,8 @@ impl SVGAnimatedAngle {
 ///
 /// `element` must be a live SVGMarkerElement.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_svg_animated_angle_create_for_orient(vm: &Vm, element: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn web_rust_svg_animated_angle_create_for_orient(element: *mut c_void) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let name = Utf16FlyString::from_utf8("orient");
     // SAFETY: The caller passes a live element.
     let element = unsafe { CppElement::from_raw(element) };

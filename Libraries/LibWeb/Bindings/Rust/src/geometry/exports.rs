@@ -31,22 +31,26 @@ fn matrix_from_abi(cell: &InterfaceCell) -> &DOMMatrixReadOnly {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_dom_point_read_only_create(vm: &Vm, x: f64, y: f64, z: f64, w: f64) -> *mut c_void {
+pub extern "C" fn web_dom_point_read_only_create(x: f64, y: f64, z: f64, w: f64) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |_| DOMPointReadOnly::new(x, y, z, w)))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_dom_point_create(vm: &Vm, x: f64, y: f64, z: f64, w: f64) -> *mut c_void {
+pub extern "C" fn web_dom_point_create(x: f64, y: f64, z: f64, w: f64) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |_| DOMPoint::new(x, y, z, w)))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_dom_rect_read_only_create(vm: &Vm, x: f64, y: f64, width: f64, height: f64) -> *mut c_void {
+pub extern "C" fn web_dom_rect_read_only_create(x: f64, y: f64, width: f64, height: f64) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |_| DOMRectReadOnly::new(x, y, width, height)))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_dom_rect_create(vm: &Vm, x: f64, y: f64, width: f64, height: f64) -> *mut c_void {
+pub extern "C" fn web_dom_rect_create(x: f64, y: f64, width: f64, height: f64) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |_| DOMRect::new(x, y, width, height)))
 }
 
@@ -58,7 +62,8 @@ pub extern "C" fn web_dom_rect_set(rect: &InterfaceCell, x: f64, y: f64, width: 
 
 /// A new DOMRectList of new DOMRects, whose x, y, width and height are the groups of four values of `rects`.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_dom_rect_list_create(vm: &Vm, rects: ak::Span<'_, [f64; 4]>) -> *mut c_void {
+pub extern "C" fn web_dom_rect_list_create(rects: ak::Span<'_, [f64; 4]>) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // NB: Creating a rectangle can collect, so the rectangles created before it are kept in a MarkedVec until the
     //     list holds them.
     let created = MarkedVec::with_capacity(vm, rects.as_slice().len());
@@ -70,7 +75,8 @@ pub extern "C" fn web_dom_rect_list_create(vm: &Vm, rects: ak::Span<'_, [f64; 4]
 
 /// A new DOMMatrix whose elements m11, m12, m13, m14, m21, ..., m44 are the values, in that order.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_dom_matrix_create(vm: &Vm, elements: &[f64; 16], is_2d: bool) -> *mut c_void {
+pub extern "C" fn web_dom_matrix_create(elements: &[f64; 16], is_2d: bool) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let matrix = DOMMatrixReadOnly::new(Matrix4::from_column_major(*elements), is_2d);
     cell_into_abi(allocate(vm, |_| DOMMatrix::from_read_only(matrix)))
 }

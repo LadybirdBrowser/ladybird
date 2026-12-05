@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/SVG/SVGAnimatedNumberList.h>
 #include <LibWeb/SVG/SVGElement.h>
 
@@ -12,19 +11,19 @@ namespace Web::SVG {
 
 extern "C" {
 // Defined in Bindings/Rust/src/svg/svg_animated_number_list.rs.
-SVGAnimatedNumberList* web_rust_svg_animated_number_list_create(JSVM*, SVGElement*, size_t reflected_attribute);
-void web_rust_svg_animated_number_list_synchronize(JSVM*, SVGAnimatedNumberList*);
+SVGAnimatedNumberList* web_rust_svg_animated_number_list_create(SVGElement*, size_t reflected_attribute);
+void web_rust_svg_animated_number_list_synchronize(SVGAnimatedNumberList*);
 void web_rust_svg_animated_number_list_for_each_base_val_value(SVGAnimatedNumberList const*, void* context, void (*callback)(void*, float));
 }
 
 GC::Ref<SVGAnimatedNumberList> SVGAnimatedNumberList::create(SVGElement& element, Utf16FlyString const& reflected_attribute)
 {
-    return *web_rust_svg_animated_number_list_create(JS::HostABI::vm_to_abi(JS::VM::the()), &element, reflected_attribute.to_utf16_string().into_raw());
+    return *web_rust_svg_animated_number_list_create(&element, reflected_attribute.to_utf16_string().into_raw());
 }
 
 void SVGAnimatedNumberList::synchronize()
 {
-    web_rust_svg_animated_number_list_synchronize(JS::HostABI::vm_to_abi(JS::VM::the()), this);
+    web_rust_svg_animated_number_list_synchronize(this);
 }
 
 Vector<float> SVGAnimatedNumberList::base_val_values() const
