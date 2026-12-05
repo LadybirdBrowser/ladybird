@@ -812,8 +812,6 @@ fn parse_options(arguments: &[String]) -> Result<Options, String> {
                 let text = value(name)?;
                 options.timeout_in_seconds = text.parse().map_err(|_| format!("Invalid value for {name}: {text}"))?;
             }
-            // The runtime has no debug logging to enable, so this is accepted and does nothing.
-            "-d" | "--debug" => {}
             "--disable-core-dump" => options.disable_core_dumping = true,
             _ => return Err(format!("Unknown option {argument}")),
         }
