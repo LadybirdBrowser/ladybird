@@ -1,0 +1,12 @@
+keys: ["url","resolve"]
+prototype: null
+url is this document: true
+resolve: function resolve 1 true true true
+same object twice: true
+relative: true
+mapped: true
+absolute: https://example.com/a.js
+to string: https://example.com/b.js
+bare: TypeError true Failed to resolve non relative module specifier 'bare' from an import map.
+blocked/x: TypeError true Import resolution of 'blocked/' was blocked by a null entry.
+detached: true
