@@ -141,6 +141,8 @@ pub trait WebGLHost {
         sink_handle: VideoSinkHandle,
         generation: u64,
     ) -> Option<(Self::VideoFrame, IntSize)>;
+    /// The content of the canvas of a 2D context of the client, with its size.
+    fn canvas_2d_image(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<(Self::Image, IntSize)>;
     fn video_frame_image(&self, frame: &Self::VideoFrame) -> Option<Self::Image>;
     fn copy_image_into_bound_texture(
         &self,

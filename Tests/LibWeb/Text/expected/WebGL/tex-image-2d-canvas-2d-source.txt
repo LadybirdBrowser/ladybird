@@ -1,0 +1,16 @@
+webgl opaque: 255,0,0,255 0,0,255,255
+webgl flipY: 0,0,255,255 255,0,0,255
+webgl RGB: 255,0,0,255 0,0,255,255
+webgl uploaded after drawing: 0,255,0,255 0,255,0,255
+webgl translucent: 255,0,0,128 0,0,255,64
+webgl translucent, premultiplied: 128,0,0,128 0,0,64,64
+webgl texSubImage2D: 255,255,0,255 255,255,0,255
+webgl getError: 0
+webgl2 opaque: 255,0,0,255 0,0,255,255
+webgl2 flipY: 0,0,255,255 255,0,0,255
+webgl2 RGB: 255,0,0,255 0,0,255,255
+webgl2 uploaded after drawing: 0,255,0,255 0,255,0,255
+webgl2 translucent: 255,0,0,128 0,0,255,64
+webgl2 translucent, premultiplied: 128,0,0,128 0,0,64,64
+webgl2 texSubImage2D: 255,255,0,255 255,255,0,255
+webgl2 getError: 0

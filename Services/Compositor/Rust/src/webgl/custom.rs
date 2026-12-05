@@ -239,6 +239,13 @@ pub fn clear_buffer_to_default_values(gl: &GlFunctions, webgl2: bool, alpha: boo
     }
 }
 
+/// A source that a texture upload can copy on the GPU: a video frame, whose image is only made once the copy is known to
+/// be possible, or an image.
+enum GpuCopySource<H: WebGLHost> {
+    VideoFrame(H::VideoFrame),
+    Image(H::Image),
+}
+
 /// The pixels of an image as a texture upload takes them, or the negative size that GL is to reject.
 struct ConvertedImage<P> {
     pixels: Option<P>,
@@ -676,12 +683,12 @@ impl<H: WebGLHost> Replayer<'_, H> {
     }
 
     /// Defines the level of the texture with the call that an upload of pixels would make, so that WebGL sees the same
-    /// errors, and copies the frame into it on the GPU. False where the frame has to be uploaded as pixels instead.
-    fn define_texture_image_from_video_frame(
+    /// errors, and copies the source into it on the GPU. False where the source has to be uploaded as pixels instead.
+    fn define_texture_image_on_the_gpu(
         &mut self,
         command: &commands::TexImage2DFromBitmap,
-        frame: &H::VideoFrame,
-        frame_size: IntSize,
+        source: GpuCopySource<H>,
+        source_size: IntSize,
     ) -> bool {
         if !self
             .host
@@ -694,8 +701,8 @@ impl<H: WebGLHost> Replayer<'_, H> {
         if !self.uploads_the_whole_source(command.has_explicit_destination_size) {
             return false;
         }
-        let size = frame_size;
-        let Some(image) = self.host.video_frame_image(frame) else {
+        let size = source_size;
+        let Some((image, _frame)) = self.image_of(source) else {
             return false;
         };
 
@@ -721,7 +728,7 @@ impl<H: WebGLHost> Replayer<'_, H> {
             return true;
         }
         let copy = ImageCopy {
-            source_size: frame_size,
+            source_size,
             size,
             target: command.target,
             level: command.level,
@@ -740,11 +747,11 @@ impl<H: WebGLHost> Replayer<'_, H> {
         true
     }
 
-    fn update_texture_image_from_video_frame(
+    fn update_texture_image_on_the_gpu(
         &mut self,
         command: &commands::TexSubImage2DFromBitmap,
-        frame: &H::VideoFrame,
-        frame_size: IntSize,
+        source: GpuCopySource<H>,
+        source_size: IntSize,
     ) -> bool {
         if !self
             .host
@@ -757,8 +764,8 @@ impl<H: WebGLHost> Replayer<'_, H> {
         if !self.uploads_the_whole_source(command.has_explicit_destination_size) {
             return false;
         }
-        let size = frame_size;
-        let Some(image) = self.host.video_frame_image(frame) else {
+        let size = source_size;
+        let Some((image, _frame)) = self.image_of(source) else {
             return false;
         };
 
@@ -784,7 +791,7 @@ impl<H: WebGLHost> Replayer<'_, H> {
             return true;
         }
         let copy = ImageCopy {
-            source_size: frame_size,
+            source_size,
             size,
             target: command.target,
             level: command.level,
@@ -804,22 +811,36 @@ impl<H: WebGLHost> Replayer<'_, H> {
         true
     }
 
-    fn held_video_frame_of(&self, source: ImageSource) -> Option<(H::VideoFrame, IntSize)> {
-        let ImageSource::HeldVideoFrame {
-            sink_handle,
-            generation,
-        } = source
-        else {
-            return None;
-        };
-        self.host.held_video_frame(self.client, sink_handle, generation)
+    fn gpu_copy_source_of(&self, source: ImageSource) -> Option<(GpuCopySource<H>, IntSize)> {
+        match source {
+            ImageSource::RegisteredImageFrame(_) => None,
+            ImageSource::HeldVideoFrame {
+                sink_handle,
+                generation,
+            } => self
+                .host
+                .held_video_frame(self.client, sink_handle, generation)
+                .map(|(frame, size)| (GpuCopySource::VideoFrame(frame), size)),
+            ImageSource::Canvas2D(canvas_id) => self
+                .host
+                .canvas_2d_image(self.client, canvas_id)
+                .map(|(image, size)| (GpuCopySource::Image(image), size)),
+        }
+    }
+
+    /// The image to copy, and the video frame that it shows, which has to stay held until the copy is made.
+    fn image_of(&self, source: GpuCopySource<H>) -> Option<(H::Image, Option<H::VideoFrame>)> {
+        match source {
+            GpuCopySource::VideoFrame(frame) => Some((self.host.video_frame_image(&frame)?, Some(frame))),
+            GpuCopySource::Image(image) => Some((image, None)),
+        }
     }
 
     pub(super) fn tex_image2d_from_bitmap(&mut self, payload: &[u8]) -> Result<(), ReplayError> {
         let command: commands::TexImage2DFromBitmap = decode(payload)?;
         let source = self.image_source_at(command.bitmap_index)?;
-        if let Some((frame, frame_size)) = self.held_video_frame_of(source)
-            && self.define_texture_image_from_video_frame(&command, &frame, frame_size)
+        if let Some((copy_source, source_size)) = self.gpu_copy_source_of(source)
+            && self.define_texture_image_on_the_gpu(&command, copy_source, source_size)
         {
             return Ok(());
         }
@@ -851,8 +872,8 @@ impl<H: WebGLHost> Replayer<'_, H> {
     pub(super) fn tex_sub_image2d_from_bitmap(&mut self, payload: &[u8]) -> Result<(), ReplayError> {
         let command: commands::TexSubImage2DFromBitmap = decode(payload)?;
         let source = self.image_source_at(command.bitmap_index)?;
-        if let Some((frame, frame_size)) = self.held_video_frame_of(source)
-            && self.update_texture_image_from_video_frame(&command, &frame, frame_size)
+        if let Some((copy_source, source_size)) = self.gpu_copy_source_of(source)
+            && self.update_texture_image_on_the_gpu(&command, copy_source, source_size)
         {
             return Ok(());
         }

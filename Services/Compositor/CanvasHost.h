@@ -79,6 +79,7 @@ public:
     RustFFI::FfiImageConversionOutcome convert_image_for_webgl_upload(RustFFI::FfiImageSource, Compositing::RegisteredImageFrames const&, Gfx::ExportFormat, int export_flags, Optional<Gfx::IntSize> target_size, Gfx::BitmapExportResult& out_pixels) const;
     // The pixels come back in the color space.
     Optional<Gfx::IntSize> read_back_canvas_2d_pixels(Compositing::CanvasId, Gfx::IntRect, Gfx::AlphaType, Gfx::ColorSpace const&, Bytes pixels);
+    RefPtr<Gfx::PaintingSurface> canvas_2d_surface(Compositing::CanvasId) const;
     RefPtr<Gfx::PaintingSurface> presented_surface(Compositing::CanvasId);
 
     void forget_video_sink(Media::VideoSinkHandle);

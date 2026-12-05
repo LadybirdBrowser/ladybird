@@ -28,6 +28,12 @@ pub(crate) trait Transport {
     type Frame;
     type DrawingBufferPixels;
 
+    /// Whether the frame shows content that can change after the command that names it, such as a canvas that is drawn
+    /// to later, so the command has to be sent right away.
+    fn frame_shows_live_content(_frame: &Self::Frame) -> bool {
+        false
+    }
+
     fn create_shared_memory(&self, size: usize) -> Option<Self::SharedMemory>;
 
     fn canvas_id(&self) -> Option<u64>;

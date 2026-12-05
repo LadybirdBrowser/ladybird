@@ -11,8 +11,10 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
+#include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/HTML/Canvas/CanvasHost.h>
+#include <LibWeb/HTML/CanvasRenderingContext2D.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
@@ -50,6 +52,7 @@ DOM::EventTarget* web_webgl_canvas_event_target(void* canvas_host);
 void web_webgl_canvas_bitmap_size(void* canvas_host, i32* out_width, i32* out_height);
 bool web_webgl_expose_experimental_interfaces();
 Gfx::DecodedImageFrame* web_webgl_texture_image_frame(void* source, TexImageSourceKind);
+bool web_webgl_texture_canvas_2d_source(void* source, TexImageSourceKind, u64* out_canvas_id);
 }
 
 static void* cell_of(WebGLRenderingContextBase const& context)
@@ -118,6 +121,31 @@ void web_webgl_canvas_bitmap_size(void* canvas_host, i32* out_width, i32* out_he
 bool web_webgl_expose_experimental_interfaces()
 {
     return HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interfaces();
+}
+
+// The canvas id of a canvas whose 2D context a texture upload can copy in the Compositor, with every command drawn on it
+// so far sent there. False where the upload takes the canvas's frame instead.
+bool web_webgl_texture_canvas_2d_source(void* source, TexImageSourceKind source_kind, u64* out_canvas_id)
+{
+    if (source_kind != TexImageSourceKind::HTMLCanvasElement)
+        return false;
+    auto& canvas = as<HTML::HTMLCanvasElement>(*static_cast<GC::Cell*>(source));
+    auto context = canvas.canvas_rendering_context_2d();
+    if (canvas.is_placeholder() || !context || canvas.bitmap_size_for_canvas().is_empty())
+        return false;
+    // The frame of a canvas in another color space is converted to sRGB, which the copy doesn't do.
+    if (context->color_space() != Bindings::PredefinedColorSpace::Srgb)
+        return false;
+    auto& page = canvas.document().page();
+    if (!page.has_compositor_host())
+        return false;
+    context->ensure_backing_storage();
+    auto canvas_id = canvas.canvas_id();
+    if (!canvas_id.has_value())
+        return false;
+    page.compositor_host().flush_canvas_2d_stream();
+    *out_canvas_id = canvas_id->value();
+    return true;
 }
 
 // The frame that a texture upload from an image or a canvas takes, allocated with new, or null.

@@ -9,14 +9,14 @@
 
 use libipc_rust::wire::{Decode, Encode};
 
-use crate::display_list::commands::{ImageFrameResourceId, VideoSinkHandle};
+use crate::display_list::commands::{CanvasId, ImageFrameResourceId, VideoSinkHandle};
 
 pub mod texture_upload;
 pub mod vocabulary;
 pub mod wire;
 
-/// What an upload of an image to a texture takes the pixels of: an image frame that WebContent registered, or a frame of
-/// a video that the Compositor holds for it.
+/// What an upload of an image to a texture takes the pixels of: an image frame that WebContent registered, a frame of a
+/// video that the Compositor holds for it, or the canvas of a 2D context, as its commands so far have drawn it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum ImageSource {
     RegisteredImageFrame(ImageFrameResourceId),
@@ -24,6 +24,7 @@ pub enum ImageSource {
         sink_handle: VideoSinkHandle,
         generation: u64,
     },
+    Canvas2D(CanvasId),
 }
 
 /// The `u64` that the replayer stores the sequence number of the last executed flush in is at the start of the shared

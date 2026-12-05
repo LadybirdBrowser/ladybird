@@ -1000,7 +1000,8 @@ bool OpenGLContext::copy_image_into_bound_texture([[maybe_unused]] SkImage const
     eglMakeCurrent(m_impl->display, EGL_NO_SURFACE, EGL_NO_SURFACE, m_impl->context);
     GLint destination_texture = 0;
     glGetIntegerv(destination_binding.value(), &destination_texture);
-    glCopySubTextureCHROMIUM(upload_color_buffer.texture, 0, target, destination_texture, level, xoffset, yoffset, 0, 0, size.width(), size.height(), flip_y, premultiply_alpha, GL_FALSE);
+    // The upload buffer holds premultiplied colors, as every Skia surface does.
+    glCopySubTextureCHROMIUM(upload_color_buffer.texture, 0, target, destination_texture, level, xoffset, yoffset, 0, 0, size.width(), size.height(), flip_y, GL_FALSE, !premultiply_alpha);
     m_impl->upload_copy_fence = eglCreateSync(m_impl->display, EGL_SYNC_FENCE, nullptr);
     glFlush();
     return true;
