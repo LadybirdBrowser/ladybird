@@ -2415,6 +2415,8 @@ pub enum ImageRequestStep {
     SetRequestCurrentUrl,
     /// Whether the current pixel density of the current request is the number, as 1 or 0.
     CurrentPixelDensityIs,
+    /// Sets the current pixel density of the request to the number.
+    SetRequestCurrentPixelDensity,
     /// Whether the request was aborted, as 1 or 0.
     RequestWasAborted,
     /// Whether the request is available or fetching, as 1 or 0.

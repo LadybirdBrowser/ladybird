@@ -193,6 +193,18 @@ impl Image<'_> {
         );
     }
 
+    fn set_current_pixel_density(self, main_thread: &mut MainThread<'_>, request: ImageRequestHandle, density: f64) {
+        hooks::image_request_step(
+            main_thread,
+            self.img,
+            ImageRequestStep::SetRequestCurrentPixelDensity,
+            Some(request),
+            0,
+            density,
+            None,
+        );
+    }
+
     fn clear_load_event_delayer(self, main_thread: &mut MainThread<'_>) {
         self.step(main_thread, ImageRequestStep::ClearLoadEventDelayer);
     }
@@ -340,8 +352,9 @@ fn update_the_image_data_once_fully_active(
     source_set::update_the_source_set(main_thread, image.img);
 
     // 3. FIXME: If the user agent cannot support images, or its support for images has been disabled, then abort the
-    //           image request for the current request and the pending request, set the current request's state to
-    //           unavailable, set the pending request to null, and return.
+    //           image request for the current request and the pending request, set element's last selected source to
+    //           null, set the current request's state to unavailable, set the current request's current pixel density
+    //           to 1, set the pending request to null, and return.
 
     // 4. Let previousURL be the current request's current URL.
     let current_request = image.current_request(main_thread);
@@ -361,9 +374,6 @@ fn update_the_image_data_once_fully_active(
         selected_source = Some(src);
     }
 
-    // 7. Set element's last selected source to selected source.
-    image.core.set_last_selected_source(selected_source.as_ref());
-
     // INTEROP: When the element has no source, its image stops being available right away, rather than only when the
     //          microtask below breaks the current request. So, for example, a canvas does not draw the old image in
     //          the meantime.
@@ -374,52 +384,54 @@ fn update_the_image_data_once_fully_active(
         image.set_state(main_thread, current_request, IMAGE_REQUEST_STATE_UNAVAILABLE);
     }
 
-    // 8. If selected source is not null, then:
+    // 7. If selected source is not null:
     if let Some(selected_source) = &selected_source {
-        // 1. Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to
+        // 1. Set element's last selected source to selected source.
+        image.core.set_last_selected_source(Some(selected_source));
+
+        // 2. Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to
         //    element's node document.
-        // 2. If urlString is failure, then abort this inner set of steps.
+        // 3. If urlString is failure, then abort this inner set of steps.
         if let Some(url_string) = image.encoding_parse_and_serialize_url(main_thread, selected_source) {
-            // 3. Let key be a tuple consisting of urlString, element's crossorigin attribute's mode, and, if that mode
+            // 4. Let key be a tuple consisting of urlString, element's crossorigin attribute's mode, and, if that mode
             //    is not No CORS, element's node document's origin.
-            // 4. If the list of available images contains an entry for key, then:
+            // 5. If the list of available images contains an entry for key:
             //    1. Set the ignore higher-layer caching flag for that entry.
             //    2. Abort the image request for the current request and the pending request.
             //    3. Set the pending request to null.
-            //    4. Set the current request to a new image request whose image data is that of the entry and whose
-            //       state is completely available.
+            //    4. Set the current request to a new image request whose image data is that of the entry, whose state
+            //       is completely available, and whose current pixel density is selected pixel density.
             //    5. Prepare the current request for presentation given element.
-            //    6. Set the current request's current pixel density to selected pixel density.
             // AD-HOC: Invalidate synchronously here. The image data is already available, so a paint taken before
             //         the task below runs must still reflect it (otherwise, reftest screenshots can capture the old
             //         image).
             if image.string_step(main_thread, ImageRequestStep::UseAvailableImage, None, &url_string, 1.0) != 0 {
-                // 7. Queue an element task on the DOM manipulation task source given element and the following steps:
+                // 6. Queue an element task on the DOM manipulation task source given element and the following steps:
                 let mut state = continuation_state(update_the_image_data_count, flags);
                 state.url = raw(&url_string);
                 state.previous_url = raw(&previous_url);
                 image.queue(main_thread, ImageContinuation::AvailableImageTask, &state);
 
-                // 8. Abort the update the image data algorithm.
+                // 7. Abort the update the image data algorithm.
                 return;
             }
         }
     }
 
-    // 9. Queue a microtask to perform the rest of this algorithm, allowing the task that invoked this algorithm to
+    // 8. Queue a microtask to perform the rest of this algorithm, allowing the task that invoked this algorithm to
     //    continue.
     let mut state = continuation_state(update_the_image_data_count, flags);
     state.previous_url = raw(&previous_url);
     image.queue(main_thread, ImageContinuation::RestOfUpdateTheImageData, &state);
 }
 
-/// The steps of the task that step 8.4.7 of "update the image data" queues, which also finish presenting an image
+/// The steps of the task that step 7.5.6 of "update the image data" queues, which also finish presenting an image
 /// that the rest of the algorithm finds in the list of available images.
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
 fn available_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) {
     // AD-HOC: If another instance of this algorithm was started after this one, let that newer instance fire the load
     //         event instead of firing one per instance. The spec only has this guard in the microtask continuation
-    //         below (step 10: "Only the last instance takes effect, to avoid multiple requests when, for example, the
+    //         below (step 9: "Only the last instance takes effect, to avoid multiple requests when, for example, the
     //         src, srcset, and crossorigin attributes are all set in succession."), but relevant mutations (e.g.
     //         setting src and then inserting into a picture) can also invoke this algorithm several times in the same
     //         script block, and the major engines coalesce those updates into a single load event.
@@ -451,11 +463,11 @@ fn available_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, stat
     }
 }
 
-/// Steps 10 and on of "update the image data", which run in a microtask.
+/// Steps 9 and on of "update the image data", which run in a microtask.
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
 fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) {
-    // 10. If another instance of this algorithm for element was started after this instance (even if it aborted and is
-    //     no longer running), then return.
+    // 9. If another instance of this algorithm for element was started after this instance (even if it aborted and is
+    //    no longer running), then return.
     if state.update_the_image_data_count != image.core.update_the_image_data_count.get() {
         return;
     }
@@ -469,26 +481,18 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
 
     let previous_url = state_string(state.previous_url);
 
-    // 11. Let selected be the result of selecting an image source given element.
+    // 10. Let selected be the result of selecting an image source given element.
     let selected = select_an_image_source(main_thread, image.img);
 
-    // AD-HOC: Record the selected source for elements that use srcset or picture. The spec only sets
-    //         https://html.spec.whatwg.org/multipage/images.html#last-selected-source in step 7, leaving it null for
-    //         such elements, which would make every environment change reselect and refetch the same URL and fire a
-    //         spurious load event, since "react to environment changes" only returns early when the newly selected
-    //         source matches the last selected source. Blink likewise records the selected candidate URL at selection
-    //         time and deliberately skips same-candidate updates on environment changes to avoid spurious downloads.
-    //         Spec issue: https://github.com/whatwg/html/issues/4646
-    if let Some((selected_source, _)) = &selected {
-        image.core.set_last_selected_source(Some(selected_source));
-    }
-
-    // 12. If selected is null:
+    // 11. If selected is null:
     let Some((selected_source, pixel_density)) = selected else {
-        // 1. Set the current request's state to broken, abort the image request for the current request and the
-        //    pending request, and set the pending request to null.
+        // 1. Set element's last selected source to null, set the current request's state to broken, set the current
+        //    request's current pixel density to 1, abort the image request for the current request and the pending
+        //    request, and set the pending request to null.
+        image.core.set_last_selected_source(None);
         let current_request = image.current_request(main_thread);
         image.set_state(main_thread, current_request, IMAGE_REQUEST_STATE_BROKEN);
+        image.set_current_pixel_density(main_thread, current_request, 1.0);
         image.step(main_thread, ImageRequestStep::AbortCurrentAndPendingRequests);
         image.step(
             main_thread,
@@ -512,7 +516,10 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         return;
     };
 
-    // 13. Set selected source to selected[0] and selected pixel density to selected[1].
+    // 12. Set selected source to selected[0] and selected pixel density to selected[1].
+
+    // 13. Set element's last selected source to selected source.
+    image.core.set_last_selected_source(Some(&selected_source));
 
     // 14. Let urlString be the result of encoding-parsing-and-serializing a URL given selected source, relative to
     //     element's node document.
@@ -525,9 +532,11 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
             ImageRequestStep::StopDelayingTheLoadEventForAbortedRequests,
         );
 
-        // 2. Set the current request's state to broken.
+        // 2. Set the current request's state to broken, and set the current request's current pixel density to
+        //    selected pixel density.
         let current_request = image.current_request(main_thread);
         image.set_state(main_thread, current_request, IMAGE_REQUEST_STATE_BROKEN);
+        image.set_current_pixel_density(main_thread, current_request, pixel_density);
 
         // 3. Set the pending request to null.
         image.step(main_thread, ImageRequestStep::ClearPendingRequest);
@@ -547,8 +556,8 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         return;
     };
 
-    // INTEROP: The cache shortcut in step 8 cannot handle responsive images because their source is not selected until
-    //          step 11. Reuse an already decoded selected source here so that replacing an img element does not make
+    // INTEROP: The cache shortcut in step 7 cannot handle responsive images because their source is not selected until
+    //          step 10. Reuse an already decoded selected source here so that replacing an img element does not make
     //          the image disappear while the higher-layer cache processes the same resource again.
     if image.string_step(
         main_thread,
@@ -565,11 +574,12 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         return;
     }
 
-    // 16. If the pending request is not null and urlString is the same as the pending request's current URL, then
-    //     return.
+    // 16. If the pending request is not null and urlString is the same as the pending request's current URL, then set
+    //     the pending request's current pixel density to selected pixel density and return.
     if let Some(pending_request) = image.pending_request(main_thread)
         && url_string == image.current_url(main_thread, pending_request)
     {
+        image.set_current_pixel_density(main_thread, pending_request, pixel_density);
         // NB: Retire the superseded lazy continuation and recreate it below for this update.
         if image.step(main_thread, ImageRequestStep::RunLazyLoadResumptionSteps) == 0 {
             return;
@@ -585,7 +595,16 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         // 1. Abort the image request for the pending request.
         image.step(main_thread, ImageRequestStep::AbortPendingRequest);
 
-        // 2. If restart animation is set, then queue an element task on the DOM manipulation task source given element
+        // 2. Set the pending request to null.
+        image.step(main_thread, ImageRequestStep::ClearPendingRequest);
+
+        // 3. Set the current request's current pixel density to selected pixel density.
+        image.set_current_pixel_density(main_thread, current_request, pixel_density);
+
+        // 4. Update element's presentation appropriately.
+        image.step(main_thread, ImageRequestStep::ImageDataChanged);
+
+        // 5. If restart animation is set, then queue an element task on the DOM manipulation task source given element
         //    to restart the animation.
         if state.has(IMAGE_CONTINUATION_RESTART_ANIMATIONS) {
             image.queue(
@@ -595,17 +614,19 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
             );
         }
 
-        // 3. Return.
+        // 6. Return.
         return;
     }
 
-    // 18. If the pending request is not null, then abort the image request for the pending request.
+    // 18. Abort the image request for the pending request and set the pending request to null.
     image.step(main_thread, ImageRequestStep::AbortPendingRequest);
+    image.step(main_thread, ImageRequestStep::ClearPendingRequest);
 
     // AD-HOC: At this point we start deviating from the spec in order to allow sharing ImageRequest between multiple
     //         image elements (as well as CSS background-images, etc.)
 
-    // 19. Set image request to a new image request whose current URL is urlString.
+    // 19. Let image request be a new image request whose current URL is urlString and whose current pixel density is
+    //     selected pixel density.
     let image_request = ImageRequestHandle::from_raw(image.string_step(
         main_thread,
         ImageRequestStep::CreateImageRequest,
@@ -731,7 +752,7 @@ fn retire_lazy_load_continuation(main_thread: &mut MainThread<'_>, image: Image<
     );
 }
 
-/// The steps of the task that step 12.2 of "update the image data" queues.
+/// The steps of the task that step 11.2 of "update the image data" queues.
 fn no_selected_source_task(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) {
     // AD-HOC: Bail out if the document became inactive (e.g. iframe removed or navigated) between when this task was
     //         queued and when it runs.
@@ -899,9 +920,12 @@ fn fetch_failed(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &Imag
     // abort the image request for the current request and the pending request,
     image.step(main_thread, ImageRequestStep::AbortCurrentAndPendingRequests);
 
-    // upgrade the pending request to the current request if image request is the pending request,
+    // upgrade the pending request to the current request if image request is the pending request and otherwise set the
+    // pending request to null,
     if Some(image_request) == image.pending_request(main_thread) {
         upgrade_pending_request_to_current_request(main_thread, image);
+    } else {
+        image.step(main_thread, ImageRequestStep::ClearPendingRequest);
     }
 
     // AD-HOC: The element may have been rendering as blank space while the load was pending; now that the current
@@ -947,8 +971,8 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
         return;
     };
 
-    // 6. ⌛ If selected source and selected pixel density are the same as the element's last selected source and
-    //       current pixel density, then return.
+    // 6. ⌛ If selected source and selected pixel density are the same as the element's last selected source and the
+    //       element's current request's current pixel density, then return.
     if image.core.last_selected_source_is(&selected_source)
         && hooks::image_request_step(
             main_thread,
@@ -977,7 +1001,8 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     //        origin.
     let cors_attribute_state = image.core.cors_setting.get();
 
-    // 13. ⌛ Let image request be a new image request whose current URL is urlString
+    // 13. ⌛ Let image request be a new image request whose current URL is urlString and whose current pixel density
+    //        is selected pixel density.
     let image_request = ImageRequestHandle::from_raw(image.string_step(
         main_thread,
         ImageRequestStep::CreateImageRequestForEnvironment,
@@ -994,7 +1019,10 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
 
     // 16. Let finishUpdate be the following steps:
     // NB: environment_image_task() is finishUpdate.
-    let mut state = continuation_state(0, IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET);
+    let mut state = continuation_state(
+        image.core.update_the_image_data_count.get(),
+        IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET,
+    );
     state.image_request = image_request.as_raw();
     state.set_document(Some(image.img.document()));
     state.url = raw(&url_string);
@@ -1024,11 +1052,15 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     //     4. Set request's referrer policy to the current state of the element's referrerpolicy attribute.
     //     FIXME: 5. Set request's priority to the current state of the element's fetchpriority attribute.
     //     6. Fetch request, with processResponse set to the following steps given response response:
-    //        1. If response's unsafe response is a network error or if the image format is unsupported (as determined
-    //           by applying the image sniffing rules, again as mentioned earlier), or if the user agent is able to
-    //           determine that image request's image is corrupted in some fatal way such that the image dimensions
-    //           cannot be obtained, or if the resource type is multipart/x-mixed-replace, then set the pending request
-    //           to null and return.
+    //        1. If any of the following are true:
+    //           - response's unsafe response is a network error;
+    //           - the image format is unsupported (as determined by applying the image sniffing rules, again as
+    //             mentioned earlier);
+    //           - the user agent is able to determine that image request's image is corrupted in some fatal way such
+    //             that the image dimensions cannot be obtained; or
+    //           - the resource type is multipart/x-mixed-replace,
+    //           then queue an element task on the DOM manipulation task source given the img element to set the
+    //           pending request to null if image request is the img element's pending request, and return.
     // NB: C++ creates the request, adds the callbacks for these steps and fetches the image. Its callback for a fetch
     //     that succeeds continues with EnvironmentFetchSucceeded in a task of its own.
     image.queue(main_thread, ImageContinuation::FetchTheImageForEnvironment, &state);
@@ -1056,26 +1088,25 @@ fn environment_fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_
 /// The finishUpdate steps of "react to changes in the environment".
 /// https://html.spec.whatwg.org/multipage/images.html#img-environment-changes
 fn environment_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) {
-    // 1. FIXME: If the img element has experienced relevant mutations since this algorithm started, then set the
-    //           pending request to null and abort these steps.
-    // AD-HOC: Check if we have a pending request still, otherwise we will crash when upgrading the request. This will
-    //         happen if the image has experienced mutations, but since the pending request may be set by another task
-    //         soon after it is cleared, this check is probably not sufficient.
-    if image.pending_request(main_thread).is_none() {
-        return;
-    }
-
     let image_request = state
         .image_request()
         .expect("an environment change has its image request");
 
-    // 2. Set the img element's last selected source to selected source and the img element's current pixel density to
-    //    selected pixel density.
-    image
-        .core
-        .set_last_selected_source(Some(&state_string(state.selected_source)));
+    // 1. If image request is not the img element's pending request, then return.
+    if image.pending_request(main_thread) != Some(image_request) {
+        return;
+    }
 
-    // 3. Set the image request's state to completely available.
+    // 2. If the img element has not experienced relevant mutations since this algorithm started, then set the img
+    //    element's last selected source to selected source.
+    // NB: The relevant mutations handled here update the image data, which changes its update count.
+    if state.update_the_image_data_count == image.core.update_the_image_data_count.get() {
+        image
+            .core
+            .set_last_selected_source(Some(&state_string(state.selected_source)));
+    }
+
+    // 3. Set image request's state to completely available.
     image.set_state(main_thread, image_request, IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE);
 
     // 4. Add the image to the list of available images using the key key, with the ignore higher-layer caching flag

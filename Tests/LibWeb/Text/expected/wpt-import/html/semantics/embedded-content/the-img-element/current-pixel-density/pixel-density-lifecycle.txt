@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 15 tests
 
-10 Pass
-5 Fail
+12 Pass
+3 Fail
 Pass	Repeated naturalWidth and naturalHeight reads do not mutate EXIF density-corrected dimensions
 Pass	Switching from an EXIF density-corrected image to a non-EXIF image resets preferred density-corrected dimensions
 Pass	Switching from an EXIF density-corrected image to an available non-EXIF image resets dimensions synchronously
@@ -14,8 +14,8 @@ Fail	Updating selected pixel density via source x-descriptor while same-URL curr
 Fail	Updating selected pixel density via sizes while same-URL w-descriptor current request is partially available updates natural dimensions
 Fail	Re-selecting a partially available current request drops the pending request
 Pass	Starting a 2x pending request does not change naturalWidth of the active current request while waiting for the response
-Fail	Updating selected pixel density for an in-flight pending request with the same URL updates natural dimensions on swap
+Pass	Updating selected pixel density for an in-flight pending request with the same URL updates natural dimensions on swap
 Pass	Environment change does not re-fetch an already loaded 2x srcset candidate
 Pass	Environment change does not re-fetch a broken 2x srcset candidate
 Pass	A relevant mutation that keeps the selected source during an environment-change fetch doesn't discard that fetch
-Fail	An environment-change fetch aborted by a mutation of an img whose current request is broken doesn't stay pending
+Pass	An environment-change fetch aborted by a mutation of an img whose current request is broken doesn't stay pending
