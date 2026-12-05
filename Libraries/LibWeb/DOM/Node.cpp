@@ -1453,7 +1453,10 @@ void Node::inserted()
         // A text or comment node connects no element, so no tree delta carries it. It still decides
         // whether its parent is empty, and `:empty` is about the parent.
         auto const* text = as_if<Text>(*this);
-        CSS::record_element_emptiness_changed(*parent, *this, false, text && !text->data().is_empty());
+        // OPTIMIZATION: Only a parent with a style node records it, which a parent that has just connected with this
+        //               node does not have yet.
+        if (parent->style_node_id() != 0)
+            CSS::record_element_emptiness_changed(*parent, *this, false, text && !text->data().is_empty());
 
         // A dir=auto ancestor resolves its direction from the text under it, and this text is now
         // part of that answer.
