@@ -76,7 +76,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) <= 496);
+static_assert(sizeof(HTMLInputElement) <= 464);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -162,18 +162,18 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
         visitor.visit(state->slider_ticks_element);
         visitor.visit(state->image_button_alt_text_node);
         visitor.visit(state->resource_request);
+        visitor.visit(state->color_well_element);
+        visitor.visit(state->file_button);
+        visitor.visit(state->file_label);
+        visitor.visit(state->selected_files);
     }
     visitor.visit(m_placeholder_element);
     visitor.visit(m_search_clear_button);
     visitor.visit(m_placeholder_text_node);
     visitor.visit(m_up_button_element);
     visitor.visit(m_down_button_element);
-    visitor.visit(m_color_well_element);
-    visitor.visit(m_file_button);
-    visitor.visit(m_file_label);
     visitor.visit(m_radio_button_group_membership.legacy_pre_activation_behavior_checked_element_in_group);
     visitor.visit(m_radio_button_group_membership.scope);
-    visitor.visit(m_selected_files);
 }
 
 HTMLInputElement::TypeSpecificState& HTMLInputElement::ensure_type_specific_state()
@@ -327,7 +327,10 @@ Optional<regex::ECMAScriptRegex> HTMLInputElement::compiled_pattern_regular_expr
 //     of its line, which keeps the name's extension in view.
 bool HTMLInputElement::should_apply_middle_ellipsis() const
 {
-    return type_state() == TypeAttributeState::FileUpload && (!m_selected_files || m_selected_files->length() <= 1);
+    if (type_state() != TypeAttributeState::FileUpload)
+        return false;
+    auto const* state = m_type_specific_state.ptr();
+    return !state || !state->selected_files || state->selected_files->length() <= 1;
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#dom-input-files
@@ -339,9 +342,10 @@ GC::Ptr<FileAPI::FileList> HTMLInputElement::files()
     if (type_state() != TypeAttributeState::FileUpload)
         return nullptr;
 
-    if (!m_selected_files)
-        m_selected_files = FileAPI::FileList::create();
-    return m_selected_files;
+    auto& state = ensure_type_specific_state();
+    if (!state.selected_files)
+        state.selected_files = FileAPI::FileList::create();
+    return state.selected_files;
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#dom-input-files
@@ -352,7 +356,7 @@ void HTMLInputElement::set_files(GC::Ptr<FileAPI::FileList> files)
         return;
 
     // 2. Replace the element's selected files with the given value.
-    m_selected_files = files;
+    ensure_type_specific_state().selected_files = files;
     update_file_input_shadow_tree();
 }
 
@@ -697,11 +701,12 @@ void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, Multi
     auto multiple = has_attribute(HTML::AttributeNames::multiple);
 
     // 1. Update element's selected files so that it represents the user's selection.
-    if (m_selected_files && multiple && multiple_handling == MultipleHandling::Append) {
+    auto& state = ensure_type_specific_state();
+    if (state.selected_files && multiple && multiple_handling == MultipleHandling::Append) {
         for (size_t i = 0; i < files->length(); ++i)
-            m_selected_files->add_file(*files->item(i));
+            state.selected_files->add_file(*files->item(i));
     } else {
-        m_selected_files = files;
+        state.selected_files = files;
     }
 
     update_file_input_shadow_tree();
@@ -755,11 +760,12 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return false;
     case DOM::RustFFI::InputStep::EmptySelectedFiles:
-        if (m_selected_files)
-            m_selected_files = FileAPI::FileList::create();
+        if (auto* state = m_type_specific_state.ptr(); state && state->selected_files)
+            state->selected_files = FileAPI::FileList::create();
         return false;
     case DOM::RustFFI::InputStep::ClearSelectedFiles:
-        m_selected_files = nullptr;
+        if (auto* state = m_type_specific_state.ptr())
+            state->selected_files = nullptr;
         update_file_input_shadow_tree();
         return false;
     case DOM::RustFFI::InputStep::ShowValueSetByScript: {
@@ -824,8 +830,8 @@ Utf16String HTMLInputElement::input_string(DOM::RustFFI::InputString string, Utf
     case DOM::RustFFI::InputString::UpdateColorWellControlColor:
         return update_a_color_well_control_color(value);
     case DOM::RustFFI::InputString::Filename:
-        if (m_selected_files && m_selected_files->item(0))
-            return Utf16String::formatted("C:\\fakepath\\{}", m_selected_files->item(0)->name());
+        if (auto const* state = m_type_specific_state.ptr(); state && state->selected_files && state->selected_files->item(0))
+            return Utf16String::formatted("C:\\fakepath\\{}", state->selected_files->item(0)->name());
         return {};
     }
     VERIFY_NOT_REACHED();
@@ -1385,18 +1391,20 @@ void HTMLInputElement::create_color_input_shadow_tree()
     MUST(shadow_root->append_child(swatch_wrapper));
     swatch_wrapper->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::WebkitColorSwatchWrapper);
 
-    m_color_well_element = DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML).release_value_but_fixme_should_propagate_errors();
-    MUST(m_color_well_element->style()->set_property(CSS::PropertyID::BackgroundColor, color.utf16_view()));
-    MUST(swatch_wrapper->append_child(*m_color_well_element));
-    m_color_well_element->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::ColorSwatch);
+    auto& state = ensure_type_specific_state();
+    state.color_well_element = DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML).release_value_but_fixme_should_propagate_errors();
+    MUST(state.color_well_element->style()->set_property(CSS::PropertyID::BackgroundColor, color.utf16_view()));
+    MUST(swatch_wrapper->append_child(*state.color_well_element));
+    state.color_well_element->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::ColorSwatch);
 }
 
 void HTMLInputElement::update_color_well_element()
 {
-    if (!m_color_well_element)
+    auto* state = m_type_specific_state.ptr();
+    if (!state || !state->color_well_element)
         return;
 
-    MUST(m_color_well_element->style()->set_property(CSS::PropertyID::BackgroundColor, m_text_control_core.value.utf16_view()));
+    MUST(state->color_well_element->style()->set_property(CSS::PropertyID::BackgroundColor, m_text_control_core.value.utf16_view()));
 }
 
 void HTMLInputElement::create_file_input_shadow_tree()
@@ -1405,21 +1413,22 @@ void HTMLInputElement::create_file_input_shadow_tree()
     shadow_root->set_user_agent_internal(true);
     set_shadow_root(shadow_root);
 
-    m_file_button = DOM::create_element(document(), HTML::TagNames::button, Namespace::HTML).release_value_but_fixme_should_propagate_errors();
-    MUST(shadow_root->append_child(*m_file_button));
-    m_file_button->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::FileSelectorButton);
+    auto& state = ensure_type_specific_state();
+    state.file_button = DOM::create_element(document(), HTML::TagNames::button, Namespace::HTML).release_value_but_fixme_should_propagate_errors();
+    MUST(shadow_root->append_child(*state.file_button));
+    state.file_button->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::FileSelectorButton);
 
-    m_file_label = DOM::create_element(document(), HTML::TagNames::label, Namespace::HTML).release_value_but_fixme_should_propagate_errors();
-    m_file_label->set_attribute_value(HTML::AttributeNames::style, "padding-left: 4px;"_utf16);
+    state.file_label = DOM::create_element(document(), HTML::TagNames::label, Namespace::HTML).release_value_but_fixme_should_propagate_errors();
+    state.file_label->set_attribute_value(HTML::AttributeNames::style, "padding-left: 4px;"_utf16);
 
     auto on_button_click_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
         self.show_the_picker_if_applicable();
     }));
-    m_file_button->add_event_listener(UIEvents::EventNames::click, DOM::IDLEventListener::create(on_button_click_callback), {});
+    state.file_button->add_event_listener(UIEvents::EventNames::click, DOM::IDLEventListener::create(on_button_click_callback), {});
 
     update_file_input_shadow_tree();
 
-    MUST(shadow_root->append_child(*m_file_label));
+    MUST(shadow_root->append_child(*state.file_label));
 }
 
 // NB: A file name can hold line breaks, which would start new lines in the label that shows it on one line. The label
@@ -1446,19 +1455,20 @@ static Utf16String file_name_for_label(Utf16String const& name)
 
 void HTMLInputElement::update_file_input_shadow_tree()
 {
-    if (!m_file_button || !m_file_label)
+    auto* state = m_type_specific_state.ptr();
+    if (!state || !state->file_button || !state->file_label)
         return;
 
     auto files_label = has_attribute(HTML::AttributeNames::multiple) ? "files"sv : "file"sv;
-    m_file_button->string_replace_all(Utf16String::formatted("Select {}...", files_label));
+    state->file_button->string_replace_all(Utf16String::formatted("Select {}...", files_label));
 
-    if (m_selected_files && m_selected_files->length() > 0) {
-        if (m_selected_files->length() == 1)
-            m_file_label->string_replace_all(file_name_for_label(m_selected_files->item(0)->name()));
+    if (state->selected_files && state->selected_files->length() > 0) {
+        if (state->selected_files->length() == 1)
+            state->file_label->string_replace_all(file_name_for_label(state->selected_files->item(0)->name()));
         else
-            m_file_label->string_replace_all(Utf16String::formatted("{} files selected.", m_selected_files->length()));
+            state->file_label->string_replace_all(Utf16String::formatted("{} files selected.", state->selected_files->length()));
     } else {
-        m_file_label->string_replace_all(Utf16String::formatted("No {} selected.", files_label));
+        state->file_label->string_replace_all(Utf16String::formatted("No {} selected.", files_label));
     }
 
     CSS::record_element_replaced_content_input(*this);

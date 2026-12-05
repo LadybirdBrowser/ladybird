@@ -391,6 +391,15 @@ private:
         SelectedCoordinate selected_coordinate;
         Optional<DOM::DocumentLoadEventDelayer> load_event_delayer;
         Utf16String last_src_value;
+
+        // The part of the shadow tree of a color input that shows its color.
+        GC::Ptr<DOM::Element> color_well_element;
+
+        // The parts of the shadow tree of a file input, and its selected files.
+        GC::Ptr<DOM::Element> file_button;
+        GC::Ptr<DOM::Element> file_label;
+        // https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
+        GC::Ptr<FileAPI::FileList> selected_files;
     };
     TypeSpecificState& ensure_type_specific_state();
     OwnPtr<TypeSpecificState> m_type_specific_state;
@@ -400,11 +409,8 @@ private:
     GC::Ptr<DOM::Element> m_down_button_element;
 
     void update_color_well_element();
-    GC::Ptr<DOM::Element> m_color_well_element;
 
     void update_file_input_shadow_tree();
-    GC::Ptr<DOM::Element> m_file_button;
-    GC::Ptr<DOM::Element> m_file_label;
 
     void update_slider_shadow_tree_elements();
     void update_slider_ticks();
@@ -416,9 +422,6 @@ private:
     Optional<regex::ECMAScriptRegex> compiled_pattern_regular_expression() const;
 
     Optional<GC::Ref<HTMLDataListElement const>> suggestions_source_element() const;
-
-    // https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
-    GC::Ptr<FileAPI::FileList> m_selected_files;
 
     bool m_has_uncommitted_changes { false };
 
