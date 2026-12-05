@@ -3718,7 +3718,7 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
         report_download_finished(0, nullptr, "Navigation response is no longer available for download"sv);
         return;
     }
-    auto download_id = file_downloader.adopt_download(client().is_private(), response_url, destination.release_value(), Web::response_content_length(*header_list), body->same_site_context, body->transfer_lease.source_client_id, body->transfer_lease.source_request_id, body->owner_client_id, move(report_download_finished));
+    auto download_id = file_downloader.adopt_download(client().is_private(), response_url, destination.release_value(), Web::response_content_length(*header_list), body->same_site_context, body->transfer_lease.source_client_id, body->transfer_lease.source_request_id, body->owner_client_id, FileDownloader::MayIssueOwnRequests::Yes, move(report_download_finished));
     // NB: A download that failed before adopting the response body leaves the loader to stop it.
     if (is_download_in_progress(file_downloader, download_id))
         loader.did_hand_response_body_to_a_download();

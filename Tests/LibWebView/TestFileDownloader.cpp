@@ -566,7 +566,7 @@ void expect_leased_request_is_torn_down_when_transferred_after_finishing(TestHtt
     VERIFY(delivered_size == expected_body_size);
 }
 
-ByteString run_adopted_cross_site_download(TestHttpServer& server, StringView destination_directory, ByteBuffer const& body)
+ByteString run_adopted_cross_site_download(TestHttpServer& server, StringView destination_directory, StringView destination_name, ByteBuffer const& body, WebView::FileDownloader::MayIssueOwnRequests may_issue_own_requests)
 {
     auto& request_client = *MUST(WebView::Application::request_server_client());
     auto url = URL::Parser::basic_parse(ByteString::formatted("http://127.0.0.1:{}/file", server.port()));
@@ -598,8 +598,8 @@ ByteString run_adopted_cross_site_download(TestHttpServer& server, StringView de
     Core::EventLoop::current().spin_until([&] { return received_headers; });
 
     DownloadWatcher watcher;
-    auto destination = LexicalPath::join(destination_directory, "adopted-cross-site.bin"sv);
-    auto download_id = WebView::Application::the().file_downloader().adopt_download(WebView::IsPrivate::No, *url, destination, body.size(), cross_site_navigation, request_client.request_server_client_id(), request->id(), request_client.request_server_client_id());
+    auto destination = LexicalPath::join(destination_directory, destination_name);
+    auto download_id = WebView::Application::the().file_downloader().adopt_download(WebView::IsPrivate::No, *url, destination, body.size(), cross_site_navigation, request_client.request_server_client_id(), request->id(), request_client.request_server_client_id(), may_issue_own_requests);
     watcher.watch(download_id);
 
     Core::EventLoop::current().spin_until([&] { return watcher.is_finished(); });
@@ -821,7 +821,7 @@ TEST_CASE(file_downloader)
     {
         TestHttpServer server { body, RangeSupport::Yes };
 
-        auto path = run_adopted_cross_site_download(server, test_directory, body);
+        auto path = run_adopted_cross_site_download(server, test_directory, "adopted-cross-site.bin"sv, body, WebView::FileDownloader::MayIssueOwnRequests::Yes);
         expect_file_matches(path, body.bytes());
 
         // Requests the downloader makes itself send what the cross-site navigation sent.
@@ -830,6 +830,17 @@ TEST_CASE(file_downloader)
         VERIFY(!server.range_requests().is_empty());
         for (auto const& cookies : request_cookies)
             VERIFY(cookies == "lax=1"sv);
+    }
+
+    {
+        TestHttpServer server { body, RangeSupport::Yes };
+
+        auto path = run_adopted_cross_site_download(server, test_directory, "adopted-without-own-requests.bin"sv, body, WebView::FileDownloader::MayIssueOwnRequests::No);
+        expect_file_matches(path, body.bytes());
+
+        outln("adopted without own requests: {} requests, {} of them ranged", server.request_count(), server.range_requests().size());
+        VERIFY(server.request_count() == 1);
+        VERIFY(server.range_requests().is_empty());
     }
 
     {
