@@ -158,7 +158,7 @@ Compositor::CompositorHost const& Page::compositor_host() const
     return *compositor_host;
 }
 
-void Page::visit_edges(JS::Cell::Visitor& visitor)
+void Page::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     if (m_context_menu_request.has_value())

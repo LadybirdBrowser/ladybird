@@ -49,7 +49,7 @@ GC::Ref<FetchController> FetchController::create(FetchControllerRegistry& regist
     return GC::Heap::the().allocate<FetchController>(registry);
 }
 
-void FetchController::visit_edges(JS::Cell::Visitor& visitor)
+void FetchController::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_realm);
@@ -302,7 +302,7 @@ GC::Ref<FetchControllerHolder> FetchControllerHolder::create()
     return GC::Heap::the().allocate<FetchControllerHolder>();
 }
 
-void FetchControllerHolder::visit_edges(JS::Cell::Visitor& visitor)
+void FetchControllerHolder::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_controller);

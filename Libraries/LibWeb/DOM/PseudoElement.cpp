@@ -34,7 +34,7 @@ SyntheticPseudoElement::SyntheticPseudoElement(CSS::PseudoElement type, GC::Ref<
 }
 SyntheticPseudoElement::~SyntheticPseudoElement() = default;
 
-void SyntheticPseudoElement::visit_edges(JS::Cell::Visitor& visitor)
+void SyntheticPseudoElement::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
 
@@ -160,7 +160,7 @@ SyntheticPseudoElementTreeNode::SyntheticPseudoElementTreeNode(CSS::PseudoElemen
 }
 SyntheticPseudoElementTreeNode::~SyntheticPseudoElementTreeNode() = default;
 
-void SyntheticPseudoElementTreeNode::visit_edges(JS::Cell::Visitor& visitor)
+void SyntheticPseudoElementTreeNode::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     TreeNode::visit_edges(visitor);
@@ -191,7 +191,7 @@ void ElementReferencePseudoElement::update_animated_properties(Badge<Web::Animat
     m_referenced_element->update_animated_properties_for_abstract_element(badge, abstract_element, effect, context);
 }
 
-void ElementReferencePseudoElement::visit_edges(JS::Cell::Visitor& visitor)
+void ElementReferencePseudoElement::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_referenced_element);

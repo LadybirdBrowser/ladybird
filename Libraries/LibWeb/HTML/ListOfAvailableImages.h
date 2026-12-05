@@ -8,8 +8,8 @@
 
 #include <AK/HashMap.h>
 #include <AK/Utf16String.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Function.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Forward.h>
@@ -18,8 +18,8 @@
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
-class ListOfAvailableImages : public JS::Cell {
-    GC_CELL(ListOfAvailableImages, JS::Cell);
+class ListOfAvailableImages : public GC::Cell {
+    GC_CELL(ListOfAvailableImages, GC::Cell);
     GC_DECLARE_ALLOCATOR(ListOfAvailableImages);
 
 public:
@@ -61,7 +61,7 @@ public:
     [[nodiscard]] Entry* get(Key const&);
     size_t size() const { return m_images.size(); }
 
-    void visit_edges(JS::Cell::Visitor& visitor) override;
+    void visit_edges(GC::Cell::Visitor& visitor) override;
 
 private:
     HashMap<Key, NonnullOwnPtr<Entry>> m_images;

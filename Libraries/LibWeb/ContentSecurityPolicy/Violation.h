@@ -7,8 +7,8 @@
 #pragma once
 
 #include <AK/Utf16String.h>
+#include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/ContentSecurityPolicy/Policy.h>
@@ -25,8 +25,8 @@ namespace Web::ContentSecurityPolicy {
 // https://w3c.github.io/webappsec-csp/#violation
 // A violation represents an action or resource which goes against the set of policy objects associated with a global
 // object.
-class Violation final : public JS::Cell {
-    GC_CELL(Violation, JS::Cell);
+class Violation final : public GC::Cell {
+    GC_CELL(Violation, GC::Cell);
     GC_DECLARE_ALLOCATOR(Violation);
 
 public:

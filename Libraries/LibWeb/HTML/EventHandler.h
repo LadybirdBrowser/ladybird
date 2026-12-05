@@ -8,14 +8,14 @@
 
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
+#include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::HTML {
 
-class EventHandler final : public JS::Cell {
-    GC_CELL(EventHandler, JS::Cell);
+class EventHandler final : public GC::Cell {
+    GC_CELL(EventHandler, GC::Cell);
     GC_DECLARE_ALLOCATOR(EventHandler);
 
 public:

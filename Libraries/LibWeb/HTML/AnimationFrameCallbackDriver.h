@@ -9,16 +9,16 @@
 #pragma once
 
 #include <AK/HashMap.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Export.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::HTML {
 
-class WEB_API AnimationFrameCallbackDriver final : public JS::Cell {
-    GC_CELL(AnimationFrameCallbackDriver, JS::Cell);
+class WEB_API AnimationFrameCallbackDriver final : public GC::Cell {
+    GC_CELL(AnimationFrameCallbackDriver, GC::Cell);
     GC_DECLARE_ALLOCATOR(AnimationFrameCallbackDriver);
 
     using Callback = GC::Ref<GC::Function<void(double)>>;

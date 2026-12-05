@@ -7,8 +7,8 @@
 #pragma once
 
 #include <AK/ByteBuffer.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Function.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibJS/Runtime/Value.h>
 #include <LibWeb/Bindings/ReadableStreamDefaultReader.h>
 #include <LibWeb/Bindings/RustInterface.h>
@@ -19,8 +19,8 @@
 namespace Web::Streams {
 
 // https://streams.spec.whatwg.org/#read-request
-class WEB_API ReadRequest : public JS::Cell {
-    GC_CELL(ReadRequest, JS::Cell);
+class WEB_API ReadRequest : public GC::Cell {
+    GC_CELL(ReadRequest, GC::Cell);
 
 public:
     virtual ~ReadRequest() override = default;

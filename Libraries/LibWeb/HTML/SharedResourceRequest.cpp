@@ -117,7 +117,7 @@ void SharedResourceRequest::remove_from_document()
         shared_resource_requests.remove(it);
 }
 
-void SharedResourceRequest::visit_edges(JS::Cell::Visitor& visitor)
+void SharedResourceRequest::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_fetch_controller);

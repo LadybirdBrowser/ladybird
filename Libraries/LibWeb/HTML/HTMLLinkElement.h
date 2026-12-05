@@ -70,8 +70,8 @@ public:
 
 private:
     // https://html.spec.whatwg.org/multipage/semantics.html#link-processing-options
-    struct LinkProcessingOptions final : public JS::Cell {
-        GC_CELL(LinkProcessingOptions, JS::Cell);
+    struct LinkProcessingOptions final : public GC::Cell {
+        GC_CELL(LinkProcessingOptions, GC::Cell);
         GC_DECLARE_ALLOCATOR(LinkProcessingOptions);
 
         LinkProcessingOptions(

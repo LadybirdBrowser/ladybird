@@ -50,7 +50,7 @@ FetchAlgorithms::FetchAlgorithms(
 {
 }
 
-void FetchAlgorithms::visit_edges(JS::Cell::Visitor& visitor)
+void FetchAlgorithms::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_process_request_body_chunk_length);

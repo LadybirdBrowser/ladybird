@@ -63,7 +63,7 @@ Job::Job(Job::Type type, StorageAPI::StorageKey storage_key, URL::URL scope_url,
 
 Job::~Job() = default;
 
-void Job::visit_edges(JS::Cell::Visitor& visitor)
+void Job::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
 
@@ -157,8 +157,8 @@ static void register_(JS::VM& vm, GC::Ref<Job> job)
 }
 
 // Used to share internal Update algorithm state b/w fetch callbacks
-class UpdateAlgorithmState : public JS::Cell {
-    GC_CELL(UpdateAlgorithmState, JS::Cell);
+class UpdateAlgorithmState : public GC::Cell {
+    GC_CELL(UpdateAlgorithmState, GC::Cell);
     GC_DECLARE_ALLOCATOR(UpdateAlgorithmState);
 
 public:
@@ -181,7 +181,7 @@ private:
     {
     }
 
-    virtual void visit_edges(JS::Cell::Visitor& visitor) override
+    virtual void visit_edges(GC::Cell::Visitor& visitor) override
     {
         Base::visit_edges(visitor);
         visitor.visit(m_map);
@@ -211,8 +211,8 @@ struct ProcessResponseCompletionResult : RefCounted<ProcessResponseCompletionRes
 
 // The consume-body steps of one of a job's script fetches. They run once: when the fetch consumes its body, or when it
 // is stopped.
-class ScriptFetchConsumeBody : public JS::Cell {
-    GC_CELL(ScriptFetchConsumeBody, JS::Cell);
+class ScriptFetchConsumeBody : public GC::Cell {
+    GC_CELL(ScriptFetchConsumeBody, GC::Cell);
     GC_DECLARE_ALLOCATOR(ScriptFetchConsumeBody);
 
 public:
@@ -235,7 +235,7 @@ private:
     {
     }
 
-    virtual void visit_edges(JS::Cell::Visitor& visitor) override
+    virtual void visit_edges(GC::Cell::Visitor& visitor) override
     {
         Base::visit_edges(visitor);
         visitor.visit(m_steps);

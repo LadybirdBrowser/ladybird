@@ -7,17 +7,17 @@
 #pragma once
 
 #include <AK/Array.h>
+#include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/DOM/InputEventsTarget.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::DOM {
 
 class EditingHostManager
-    : public JS::Cell
+    : public GC::Cell
     , public InputEventsTarget {
-    GC_CELL(EditingHostManager, JS::Cell);
+    GC_CELL(EditingHostManager, GC::Cell);
     GC_DECLARE_ALLOCATOR(EditingHostManager);
 
 public:
@@ -62,7 +62,7 @@ public:
 private:
     EditingHostManager(GC::Ref<Document>);
 
-    virtual GC::Ref<JS::Cell> as_cell() override { return *this; }
+    virtual GC::Ref<GC::Cell> as_cell() override { return *this; }
 
     GC::Ptr<Selection::Selection> get_selection_for_navigation(CollapseSelection) const;
 

@@ -39,7 +39,7 @@ u32 ListOfAvailableImages::Key::hash() const
     });
 }
 
-void ListOfAvailableImages::visit_edges(JS::Cell::Visitor& visitor)
+void ListOfAvailableImages::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     for (auto& it : m_images)

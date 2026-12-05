@@ -36,7 +36,7 @@ ImageRequest::~ImageRequest()
 {
 }
 
-void ImageRequest::visit_edges(JS::Cell::Visitor& visitor)
+void ImageRequest::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_shared_resource_request);

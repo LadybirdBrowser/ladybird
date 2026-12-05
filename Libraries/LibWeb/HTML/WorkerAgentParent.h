@@ -25,8 +25,8 @@ struct WorkerOptions {
 };
 
 // FIXME: Figure out a better naming convention for this type of parent/child process pattern.
-class WorkerAgentParent : public JS::Cell {
-    GC_CELL(WorkerAgentParent, JS::Cell);
+class WorkerAgentParent : public GC::Cell {
+    GC_CELL(WorkerAgentParent, GC::Cell);
     GC_DECLARE_ALLOCATOR(WorkerAgentParent);
 
 public:

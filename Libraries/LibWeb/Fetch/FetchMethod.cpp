@@ -40,11 +40,11 @@ void web_fetch_fetch(void* realm, WebIDL::Promise*, Request*);
 
 static void abort_fetch(WebIDL::Promise const&, GC::Ref<Request>, GC::Ptr<Response>, JS::Value error);
 
-struct ResponseObjectHolder final : public JS::Cell {
-    GC_CELL(ResponseObjectHolder, JS::Cell);
+struct ResponseObjectHolder final : public GC::Cell {
+    GC_CELL(ResponseObjectHolder, GC::Cell);
     GC_DECLARE_ALLOCATOR(ResponseObjectHolder);
 
-    virtual void visit_edges(JS::Cell::Visitor& visitor) override
+    virtual void visit_edges(GC::Cell::Visitor& visitor) override
     {
         Base::visit_edges(visitor);
         visitor.visit(response_object);

@@ -11,10 +11,10 @@
 #include <AK/Utf16View.h>
 #include <LibFetch/Fetch/Engine/BodyIntent.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Forward.h>
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -49,8 +49,8 @@ WEB_API PreloadKey create_a_preload_key(Fetch::Infrastructure::Request const&);
 Variant<Empty, Optional<Fetch::Infrastructure::Request::Destination>> translate_a_preload_destination(Utf16View destination);
 
 // https://html.spec.whatwg.org/multipage/links.html#preload-entry
-class WEB_API PreloadEntry final : public JS::Cell {
-    GC_CELL(PreloadEntry, JS::Cell);
+class WEB_API PreloadEntry final : public GC::Cell {
+    GC_CELL(PreloadEntry, GC::Cell);
     GC_DECLARE_ALLOCATOR(PreloadEntry);
 
 public:

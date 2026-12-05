@@ -8,12 +8,12 @@
 
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Weak.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/ScalingMode.h>
 #include <LibGfx/Size.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/Painting/ImagePaint.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
@@ -22,8 +22,8 @@
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/images.html#img-req-data
-class DecodedImageData : public JS::Cell {
-    GC_CELL(DecodedImageData, JS::Cell);
+class DecodedImageData : public GC::Cell {
+    GC_CELL(DecodedImageData, GC::Cell);
     friend class Web::Internals::Internals;
 
 public:

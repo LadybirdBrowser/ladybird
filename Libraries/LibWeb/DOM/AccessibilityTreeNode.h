@@ -9,16 +9,16 @@
 #include <AK/JsonObjectSerializer.h>
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Vector.h>
+#include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/Forward.h>
 
 namespace Web::DOM {
 
-class AccessibilityTreeNode final : public JS::Cell {
-    GC_CELL(AccessibilityTreeNode, JS::Cell);
+class AccessibilityTreeNode final : public GC::Cell {
+    GC_CELL(AccessibilityTreeNode, GC::Cell);
     GC_DECLARE_ALLOCATOR(AccessibilityTreeNode);
 
 public:

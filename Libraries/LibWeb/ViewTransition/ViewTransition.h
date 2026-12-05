@@ -51,8 +51,8 @@ class ReplacedNamedViewTransitionPseudoElement
 };
 
 // https://drafts.csswg.org/css-view-transitions-1/#captured-element
-struct CapturedElement : public JS::Cell {
-    GC_CELL(CapturedElement, JS::Cell)
+struct CapturedElement : public GC::Cell {
+    GC_CELL(CapturedElement, GC::Cell)
     GC_DECLARE_ALLOCATOR(CapturedElement);
 
     Optional<Gfx::DecodedImageFrame> old_image {};
@@ -74,7 +74,7 @@ struct CapturedElement : public JS::Cell {
     GC::Ptr<CSS::CSSStyleRule> image_animation_name_rule {};
 
 private:
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
 };
 
 // https://drafts.csswg.org/css-view-transitions-1/#callbackdef-viewtransitionupdatecallback

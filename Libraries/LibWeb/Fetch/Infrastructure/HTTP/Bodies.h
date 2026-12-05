@@ -26,8 +26,8 @@ namespace Web::Fetch::Infrastructure {
 static constexpr size_t MAX_SNIFF_BYTES = 1445;
 
 // https://fetch.spec.whatwg.org/#concept-body
-class WEB_API Body final : public JS::Cell {
-    GC_CELL(Body, JS::Cell);
+class WEB_API Body final : public GC::Cell {
+    GC_CELL(Body, GC::Cell);
     GC_DECLARE_ALLOCATOR(Body);
 
 public:
@@ -78,7 +78,7 @@ public:
     GC::Ref<Streams::ReadableStreamDefaultReader> incrementally_read(ProcessBodyChunkCallback process_body_chunk, ProcessEndOfBodyCallback process_end_of_body, ProcessBodyErrorCallback process_body_error, TaskDestination);
     void incrementally_read_loop(Streams::ReadableStreamDefaultReader& reader, TaskDestination, ProcessBodyChunkCallback process_body_chunk, ProcessEndOfBodyCallback process_end_of_body, ProcessBodyErrorCallback process_body_error);
 
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
 
 private:
     struct NeverSniffed { };

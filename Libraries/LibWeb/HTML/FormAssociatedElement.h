@@ -263,7 +263,7 @@ protected:
     GC::Ptr<DOM::Text> m_text_node;
 
 private:
-    virtual GC::Ref<JS::Cell> as_cell() override;
+    virtual GC::Ref<GC::Cell> as_cell() override;
 
     TextAffinity selection_end_affinity() const { return static_cast<TextAffinity>(m_text_control_core.selection_end_affinity); }
     Optional<CSSPixels> line_move_inline_coordinate() const;
