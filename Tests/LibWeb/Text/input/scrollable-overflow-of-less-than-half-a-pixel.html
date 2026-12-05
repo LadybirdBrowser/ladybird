@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+
+    .scroller {
+        width: 300px;
+        height: 150px;
+        overflow: auto;
+    }
+
+    .scroller.fractional {
+        width: 299.6px;
+        height: 149.6px;
+    }
+
+    .scroller.rtl {
+        direction: rtl;
+    }
+
+    .scroller.zoomed {
+        zoom: 0.5;
+    }
+
+    .child {
+        background: blue;
+    }
+</style>
+<div id="container"></div>
+<script>
+    test(() => {
+        const cases = [
+            ["", "0.3"],
+            ["", "0.5"],
+            ["", "0.7"],
+            ["fractional", "0.5"],
+            ["fractional", "0.7"],
+            ["fractional", "0.99"],
+            ["rtl", "0.3"],
+            ["rtl", "0.7"],
+            ["zoomed", "0.3"],
+            ["zoomed", "0.75"],
+        ];
+        for (const [kind, extra] of cases) {
+            const scroller = document.createElement("div");
+            scroller.className = `scroller ${kind}`;
+            const child = document.createElement("div");
+            child.className = "child";
+            child.style.width = `calc(100% + ${extra}px)`;
+            child.style.height = `calc(100% + ${extra}px)`;
+            scroller.append(child);
+            container.append(scroller);
+
+            scroller.scrollLeft = kind === "rtl" ? -50 : 50;
+            scroller.scrollTop = 50;
+            println(`${kind || "whole"} +${extra}px: scrollWidth - clientWidth = ${scroller.scrollWidth - scroller.clientWidth}, scrollHeight - clientHeight = ${scroller.scrollHeight - scroller.clientHeight}, scrolls horizontally: ${scroller.scrollLeft !== 0}, scrolls vertically: ${scroller.scrollTop !== 0}`);
+            scroller.remove();
+        }
+    });
+</script>
