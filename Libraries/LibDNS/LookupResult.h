@@ -58,15 +58,6 @@ public:
         return addresses;
     }
 
-    bool has_cached_addresses() const
-    {
-        return any_of(m_records, [](auto const& record) { return record.address.has_value(); });
-    }
-
-    // Whether DNSSEC validation was attempted, with the result being Secure or Insecure.
-    bool was_dnssec_validated() const { return m_security_status.has_value(); }
-    bool is_dnssec_validated() const { return m_security_status == SecurityStatus::Secure; }
-
 private:
     ByteString m_name;
     Vector<Record> m_records;
