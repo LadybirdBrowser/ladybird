@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use ak::Utf16String;
 use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, Realm, Trace, Visitor, Vm};
 
+use super::buffer_source::{NumberList, list_bytes};
 use super::canvas::{Canvas, TexImageSourceKind, texture_image_frame};
 use super::constants::{
     GL_BROWSER_DEFAULT_WEBGL, GL_BYTE, GL_CONTEXT_LOST_WEBGL, GL_FLOAT, GL_HALF_FLOAT, GL_INT, GL_INT_2_10_10_10_REV,
@@ -649,6 +650,32 @@ impl ContextState {
             self.set_error(GL_INVALID_OPERATION);
         }
         handle
+    }
+
+    pub(crate) fn set_uniform_values<L: NumberList>(
+        &self,
+        location: Option<Ref<WebGLUniformLocation>>,
+        list: &L,
+        src_offset: u64,
+        src_length: u32,
+        group_size: usize,
+        send: impl FnOnce(&Proxy<RemoteContext>, i32, i32, &[u8]),
+    ) {
+        let Some(location) = location else {
+            return;
+        };
+        let Some(location_handle) = self.uniform_location_handle(location) else {
+            return;
+        };
+        let Ok(values) = list_bytes(list, src_offset, src_length) else {
+            self.set_error(GL_INVALID_VALUE);
+            return;
+        };
+        let Some(count) = values.gl_count_of_whole_groups_of(group_size) else {
+            self.set_error(GL_INVALID_VALUE);
+            return;
+        };
+        send(&self.proxy, location_handle, count, values.as_bytes());
     }
 
     pub(crate) fn element_array_buffer_binding(&self) -> Option<Ref<WebGLBuffer>> {

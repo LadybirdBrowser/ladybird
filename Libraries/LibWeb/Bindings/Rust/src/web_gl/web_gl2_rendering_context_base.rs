@@ -11,8 +11,7 @@ use libjs_rust::api::{Array, Gc, MarkedVec, TypedArrayBase, Value, Vm};
 
 use super::buffer_kind::BufferKind;
 use super::buffer_source::{
-    copy_of_first_numbers, destination_bytes_of_get_buffer_sub_data, list_bytes, numbers_from_offset, source_bytes,
-    write_checked,
+    copy_of_first_numbers, destination_bytes_of_get_buffer_sub_data, numbers_from_offset, source_bytes, write_checked,
 };
 use super::constants::{
     GL_ANY_SAMPLES_PASSED, GL_ANY_SAMPLES_PASSED_CONSERVATIVE, GL_ARRAY_BUFFER, GL_COLOR, GL_COPY_READ_BUFFER,
@@ -30,6 +29,7 @@ use super::constants::{
     GL_WAIT_FAILED,
 };
 use super::gl_string::{utf8_bytes, utf16_string_from_gl_string};
+use super::proxy::recorder::Proxy;
 use super::proxy::recorder::bytes_of;
 use super::state::{
     Binding, RenderingContext, VertexArrayBinding, VertexAttribPointerKind, VertexAttribValueType, WebGL2,
@@ -652,18 +652,7 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
-        let Some(location_handle) = self.uniform_location_handle(location) else {
-            return Ok(());
-        };
-        let Ok(values) = list_bytes(&data, src_offset, src_length) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy
-            .uniform1uiv(location_handle, values.gl_count(), values.as_bytes());
+        self.set_uniform_values(location, &data, src_offset, src_length, 1, Proxy::uniform1uiv);
         Ok(())
     }
 
@@ -675,21 +664,7 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
-        let Some(location_handle) = self.uniform_location_handle(location) else {
-            return Ok(());
-        };
-        let Ok(values) = list_bytes(&data, src_offset, src_length) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Some(count) = values.gl_count_of_whole_groups_of(2) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy.uniform2uiv(location_handle, count, values.as_bytes());
+        self.set_uniform_values(location, &data, src_offset, src_length, 2, Proxy::uniform2uiv);
         Ok(())
     }
 
@@ -701,21 +676,7 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
-        let Some(location_handle) = self.uniform_location_handle(location) else {
-            return Ok(());
-        };
-        let Ok(values) = list_bytes(&data, src_offset, src_length) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Some(count) = values.gl_count_of_whole_groups_of(3) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy.uniform3uiv(location_handle, count, values.as_bytes());
+        self.set_uniform_values(location, &data, src_offset, src_length, 3, Proxy::uniform3uiv);
         Ok(())
     }
 
@@ -727,21 +688,7 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
-        let Some(location_handle) = self.uniform_location_handle(location) else {
-            return Ok(());
-        };
-        let Ok(values) = list_bytes(&data, src_offset, src_length) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Some(count) = values.gl_count_of_whole_groups_of(4) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy.uniform4uiv(location_handle, count, values.as_bytes());
+        self.set_uniform_values(location, &data, src_offset, src_length, 4, Proxy::uniform4uiv);
         Ok(())
     }
 
@@ -754,23 +701,16 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
-        let Some(location_handle) = self.uniform_location_handle(location) else {
-            return Ok(());
-        };
-        const MATRIX_SIZE: usize = 3 * 2;
-        let Ok(values) = list_bytes(&data, src_offset, src_length) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Some(count) = values.gl_count_of_whole_groups_of(MATRIX_SIZE) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy
-            .uniform_matrix3x2fv(location_handle, count, transpose, values.as_bytes());
+        self.set_uniform_values(
+            location,
+            &data,
+            src_offset,
+            src_length,
+            3 * 2,
+            |proxy, location, count, values| {
+                proxy.uniform_matrix3x2fv(location, count, transpose, values);
+            },
+        );
         Ok(())
     }
 
@@ -783,23 +723,16 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
-        let Some(location_handle) = self.uniform_location_handle(location) else {
-            return Ok(());
-        };
-        const MATRIX_SIZE: usize = 4 * 2;
-        let Ok(values) = list_bytes(&data, src_offset, src_length) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Some(count) = values.gl_count_of_whole_groups_of(MATRIX_SIZE) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy
-            .uniform_matrix4x2fv(location_handle, count, transpose, values.as_bytes());
+        self.set_uniform_values(
+            location,
+            &data,
+            src_offset,
+            src_length,
+            4 * 2,
+            |proxy, location, count, values| {
+                proxy.uniform_matrix4x2fv(location, count, transpose, values);
+            },
+        );
         Ok(())
     }
 
@@ -812,23 +745,16 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
-        let Some(location_handle) = self.uniform_location_handle(location) else {
-            return Ok(());
-        };
-        const MATRIX_SIZE: usize = 2 * 3;
-        let Ok(values) = list_bytes(&data, src_offset, src_length) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Some(count) = values.gl_count_of_whole_groups_of(MATRIX_SIZE) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy
-            .uniform_matrix2x3fv(location_handle, count, transpose, values.as_bytes());
+        self.set_uniform_values(
+            location,
+            &data,
+            src_offset,
+            src_length,
+            2 * 3,
+            |proxy, location, count, values| {
+                proxy.uniform_matrix2x3fv(location, count, transpose, values);
+            },
+        );
         Ok(())
     }
 
@@ -841,23 +767,16 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
-        let Some(location_handle) = self.uniform_location_handle(location) else {
-            return Ok(());
-        };
-        const MATRIX_SIZE: usize = 4 * 3;
-        let Ok(values) = list_bytes(&data, src_offset, src_length) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Some(count) = values.gl_count_of_whole_groups_of(MATRIX_SIZE) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy
-            .uniform_matrix4x3fv(location_handle, count, transpose, values.as_bytes());
+        self.set_uniform_values(
+            location,
+            &data,
+            src_offset,
+            src_length,
+            4 * 3,
+            |proxy, location, count, values| {
+                proxy.uniform_matrix4x3fv(location, count, transpose, values);
+            },
+        );
         Ok(())
     }
 
@@ -870,23 +789,16 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
-        let Some(location_handle) = self.uniform_location_handle(location) else {
-            return Ok(());
-        };
-        const MATRIX_SIZE: usize = 2 * 4;
-        let Ok(values) = list_bytes(&data, src_offset, src_length) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Some(count) = values.gl_count_of_whole_groups_of(MATRIX_SIZE) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy
-            .uniform_matrix2x4fv(location_handle, count, transpose, values.as_bytes());
+        self.set_uniform_values(
+            location,
+            &data,
+            src_offset,
+            src_length,
+            2 * 4,
+            |proxy, location, count, values| {
+                proxy.uniform_matrix2x4fv(location, count, transpose, values);
+            },
+        );
         Ok(())
     }
 
@@ -899,23 +811,16 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         src_length: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
-        let Some(location_handle) = self.uniform_location_handle(location) else {
-            return Ok(());
-        };
-        const MATRIX_SIZE: usize = 3 * 4;
-        let Ok(values) = list_bytes(&data, src_offset, src_length) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Some(count) = values.gl_count_of_whole_groups_of(MATRIX_SIZE) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy
-            .uniform_matrix3x4fv(location_handle, count, transpose, values.as_bytes());
+        self.set_uniform_values(
+            location,
+            &data,
+            src_offset,
+            src_length,
+            3 * 4,
+            |proxy, location, count, values| {
+                proxy.uniform_matrix3x4fv(location, count, transpose, values);
+            },
+        );
         Ok(())
     }
 
