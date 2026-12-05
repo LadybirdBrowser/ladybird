@@ -3,6 +3,7 @@ members = [
     "AK/Rust",
     "Libraries/LibCompositing/Rust",
     "Libraries/LibCompress/Rust",
+    "Libraries/LibCore/Rust",
     "Libraries/LibCrypto/Rust",
     "Libraries/LibDNS/Rust",
     "Libraries/LibFetch/ContentBlocker/Rust",
