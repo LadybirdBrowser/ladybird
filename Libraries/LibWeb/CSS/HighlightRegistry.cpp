@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/RootVector.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/CSS/HighlightRegistry.h>
@@ -22,11 +21,11 @@ namespace Web::CSS {
 extern "C" {
 
 // Defined in Bindings/Rust/src/css/exports.rs.
-void* web_highlight_registry_create(JSVM*, void* document);
+void* web_highlight_registry_create(void* document);
 bool web_highlight_registry_has_highlights(void* registry);
 bool web_highlight_registry_has_ranges(void* registry);
 bool web_highlight_registry_contains_range(void* registry, void* range);
-void web_highlight_registry_for_each_highlight_in_stacking_order(JSVM*, void* registry, void* context, void (*callback)(void* context, FlatPtr name, void* const* ranges, size_t range_count));
+void web_highlight_registry_for_each_highlight_in_stacking_order(void* registry, void* context, void (*callback)(void* context, FlatPtr name, void* const* ranges, size_t range_count));
 
 // Declared in Bindings/Rust/src/css/highlight.rs and Bindings/Rust/src/css/highlight_registry.rs.
 void* web_css_abstract_range_of_wrapper(void* wrapper);
@@ -39,7 +38,7 @@ void web_css_highlight_registry_invalidate_custom_highlights(void* document);
 
 GC::Ref<HighlightRegistry> HighlightRegistry::create(DOM::Document& document)
 {
-    auto* registry = web_highlight_registry_create(JS::HostABI::vm_to_abi(JS::VM::the()), static_cast<GC::Cell*>(&document));
+    auto* registry = web_highlight_registry_create(static_cast<GC::Cell*>(&document));
     return GC::Ref { *static_cast<HighlightRegistry*>(registry) };
 }
 
@@ -69,7 +68,7 @@ void HighlightRegistry::for_each_highlight_in_stacking_order(Function<void(Utf16
             ranges.unchecked_append(*static_cast<DOM::AbstractRange*>(static_cast<GC::Cell*>(raw_ranges[i])));
         callback(name, ranges.span());
     };
-    web_highlight_registry_for_each_highlight_in_stacking_order(JS::HostABI::vm_to_abi(JS::VM::the()), this, const_cast<void*>(static_cast<void const*>(&callback)), trampoline);
+    web_highlight_registry_for_each_highlight_in_stacking_order(this, const_cast<void*>(static_cast<void const*>(&callback)), trampoline);
 }
 
 bool HighlightRegistry::range_is_paintable(DOM::Document const& document, DOM::AbstractRange const& range)

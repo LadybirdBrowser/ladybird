@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/CSS/CSSPositionTryDescriptors.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
 
@@ -23,11 +22,11 @@ CSSPositionTryDescriptors::CSSPositionTryDescriptors(RustDeclarationBlock declar
 {
 }
 
-extern "C" void web_css_position_try_descriptors_create(void* vm, void* declaration);
+extern "C" void web_css_position_try_descriptors_create(void* declaration);
 
 void CSSPositionTryDescriptors::create_owner()
 {
-    web_css_position_try_descriptors_create(JS::HostABI::vm_to_abi(JS::VM::the()), static_cast<GC::Cell*>(this));
+    web_css_position_try_descriptors_create(static_cast<GC::Cell*>(this));
 }
 
 // https://drafts.csswg.org/css-anchor-position-1/#accepted-position-try-properties

@@ -14,8 +14,6 @@
 #include <LibFetch/ReferrerPolicy/AbstractOperations.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/CSS/CSSImportRule.h>
 #include <LibWeb/CSS/CSSStyleSheet.h>
 #include <LibWeb/CSS/Fetch.h>
@@ -34,7 +32,7 @@ namespace Web::CSS {
 using Parser::ValueParserFFI::NativeRule;
 
 // NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/exports.rs.
-extern "C" void* web_css_import_rule_create(void* vm, NativeRule const* rule, void* import, void* sheet);
+extern "C" void* web_css_import_rule_create(NativeRule const* rule, void* import, void* sheet);
 
 // NB: What the implementation of CSSImportRule in Rust asks of the C++ code of LibWeb.
 extern "C" {
@@ -160,7 +158,7 @@ CSSImportRule& StyleSheetImport::cssom_rule() const
         auto import = StyleSheetImportCell::create(const_cast<StyleSheetImport&>(*this));
         auto* sheet = parent_style_sheet();
         // NB: The new object tells this import that it is its rule.
-        web_css_import_rule_create(JS::HostABI::vm_to_abi(JS::VM::the()), native_rule().handle(), static_cast<GC::Cell*>(import.ptr()), sheet ? &sheet->cssom_sheet() : nullptr);
+        web_css_import_rule_create(native_rule().handle(), static_cast<GC::Cell*>(import.ptr()), sheet ? &sheet->cssom_sheet() : nullptr);
     }
     return *m_cssom_rule;
 }

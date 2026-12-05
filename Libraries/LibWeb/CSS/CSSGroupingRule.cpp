@@ -5,8 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/CSS/CSSGroupingRule.h>
 #include <LibWeb/CSS/CSSRuleList.h>
 #include <LibWeb/CSS/Parser/Parser.h>
@@ -18,7 +16,7 @@ namespace Web::CSS {
 using Parser::ValueParserFFI::NativeRule;
 
 // NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/exports.rs.
-extern "C" void* web_css_rule_child_rules(void* vm, void* rule);
+extern "C" void* web_css_rule_child_rules(void* rule);
 
 // NB: What the implementation of CSSGroupingRule in Rust asks of the C++ code of LibWeb.
 extern "C" {
@@ -29,7 +27,7 @@ void web_css_grouping_rule_removed(void* rule, NativeRule const* removed);
 
 CSSRuleList& CSSGroupingRule::css_rules() const
 {
-    return *static_cast<CSSRuleList*>(web_css_rule_child_rules(JS::HostABI::vm_to_abi(JS::VM::the()), const_cast<CSSGroupingRule*>(this)));
+    return *static_cast<CSSRuleList*>(web_css_rule_child_rules(const_cast<CSSGroupingRule*>(this)));
 }
 
 static CSSRule& rule_from_cell(void* cell)
