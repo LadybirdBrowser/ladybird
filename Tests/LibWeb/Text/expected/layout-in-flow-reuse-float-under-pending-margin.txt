@@ -1,0 +1,3 @@
+first layout: right-float 81, left-float 136, clear 152, later 152
+after a later text changes: right-float 81, left-float 119, clear 136, later 136
+a new copy of the same tree: right-float 81, left-float 136, clear 152, later 152
