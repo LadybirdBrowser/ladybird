@@ -654,11 +654,6 @@ void LocationEdit::update_completion_title()
     update_trailing_item_positions();
 }
 
-QAction* LocationEdit::trailing_action() const
-{
-    return m_trailing_action_button->defaultAction();
-}
-
 void LocationEdit::set_translate_action(QAction* action)
 {
     if (m_translate_action == action)
