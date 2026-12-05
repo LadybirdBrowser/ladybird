@@ -353,32 +353,6 @@ pub unsafe extern "C" fn js_object_has_own_property(
     completion_into_abi(object.has_own_property(vm, key))
 }
 
-/// DefinePropertyOrThrow(O, P, desc), with an unused payload. The descriptor must be present, and the runtime writes
-/// it back, which reports the offset of a new property. Borrows the key. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_object_define_property_or_throw(
-    vm: *mut JSVM,
-    object: *mut JSObject,
-    key: *const JSPropertyKey,
-    descriptor: *mut JSPropertyDescriptor,
-) -> JSCompletion {
-    // SAFETY: See the module documentation.
-    let (vm, object, key) = unsafe {
-        (
-            vm_from_abi(vm),
-            cell_from_abi::<JSObject>(object),
-            property_key_from_abi(key),
-        )
-    };
-    // SAFETY: As above, the descriptor is valid.
-    let mut property_descriptor =
-        unsafe { property_descriptor_from_abi(&*descriptor) }.expect("the descriptor is present");
-    let result = object.define_property_or_throw(vm, key, &mut property_descriptor);
-    // SAFETY: As above.
-    unsafe { descriptor.write(property_descriptor_to_abi(Some(&property_descriptor))) };
-    completion_into_abi(result)
-}
-
 /// CreateDataProperty(O, P, V). Borrows the key. Main thread only.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn js_object_create_data_property(
@@ -428,26 +402,6 @@ pub unsafe extern "C" fn js_object_set_integrity_level(
     // SAFETY: See the module documentation.
     let (vm, object) = unsafe { (vm_from_abi(vm), cell_from_abi::<JSObject>(object)) };
     completion_into_abi(object.set_integrity_level(vm, integrity_level_from_abi(level)))
-}
-
-/// SetImmutablePrototype(O, V), whose payload is whether the prototype is now `prototype`, which may be null. An
-/// exotic object with an immutable prototype, such as Location, calls it from its set_prototype_of hook. Main thread
-/// only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_object_set_immutable_prototype(
-    vm: *mut JSVM,
-    object: *mut JSObject,
-    prototype: *mut JSObject,
-) -> JSCompletion {
-    // SAFETY: See the module documentation.
-    let (vm, object, prototype) = unsafe {
-        (
-            vm_from_abi(vm),
-            cell_from_abi::<JSObject>(object),
-            optional_cell_from_abi::<JSObject>(prototype),
-        )
-    };
-    completion_into_abi(object.set_immutable_prototype(vm, prototype))
 }
 
 /// EnumerableOwnProperties(O, kind), with kind a JS_PROPERTY_KIND_* value: appends to the sink, in order, the key, the
@@ -1134,37 +1088,6 @@ pub unsafe extern "C" fn js_object_ordinary_get(
     ))
 }
 
-/// OrdinarySet ( O, P, V, Receiver ), which takes its cache metadata and phase like js_object_internal_set(). Borrows
-/// the key. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_object_ordinary_set(
-    vm: *mut JSVM,
-    object: *mut JSObject,
-    key: *const JSPropertyKey,
-    value: JSValue,
-    receiver: JSValue,
-    cache_metadata: *mut JSSetCacheMetadata,
-    phase: u8,
-) -> JSCompletion {
-    // SAFETY: See the module documentation.
-    let (vm, object, key, cache_metadata) = unsafe {
-        (
-            vm_from_abi(vm),
-            cell_from_abi::<JSObject>(object),
-            property_key_from_abi(key),
-            set_cache_metadata_from_abi(cache_metadata),
-        )
-    };
-    completion_into_abi(object.ordinary_set(
-        vm,
-        key,
-        Value::from_bits(value),
-        Value::from_bits(receiver),
-        cache_metadata,
-        lookup_phase_from_abi(phase),
-    ))
-}
-
 /// OrdinarySetWithOwnDescriptor ( O, P, V, Receiver, ownDesc ), where ownDesc is absent when the pointer is null or
 /// JS_PD_PRESENT is clear. Takes its cache metadata and phase like js_object_internal_set(). Borrows the key. Main
 /// thread only.
@@ -1198,24 +1121,6 @@ pub unsafe extern "C" fn js_object_ordinary_set_with_own_descriptor(
         cache_metadata,
         lookup_phase_from_abi(phase),
     ))
-}
-
-/// OrdinaryDelete ( O, P ). Borrows the key. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_object_ordinary_delete(
-    vm: *mut JSVM,
-    object: *mut JSObject,
-    key: *const JSPropertyKey,
-) -> JSCompletion {
-    // SAFETY: See the module documentation.
-    let (vm, object, key) = unsafe {
-        (
-            vm_from_abi(vm),
-            cell_from_abi::<JSObject>(object),
-            property_key_from_abi(key),
-        )
-    };
-    completion_into_abi(object.ordinary_delete(vm, key))
 }
 
 /// OrdinaryOwnPropertyKeys ( O ), which appends to the sink like js_object_internal_own_property_keys(). Main thread

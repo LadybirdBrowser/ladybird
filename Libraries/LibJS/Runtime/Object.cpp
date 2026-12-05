@@ -77,15 +77,6 @@ ThrowCompletionOr<bool> Object::create_data_property_or_throw(PropertyKey const&
     return completion_from_abi<bool>(js_object_create_data_property_or_throw(vm_of(*this), object_to_abi(*this), property_key_to_abi(property_key), value_to_abi(value)));
 }
 
-// 7.3.9 DefinePropertyOrThrow ( O, P, desc ), https://tc39.es/ecma262/#sec-definepropertyorthrow
-ThrowCompletionOr<void> Object::define_property_or_throw(PropertyKey const& property_key, PropertyDescriptor& property_descriptor)
-{
-    auto abi_descriptor = property_descriptor_to_abi(property_descriptor);
-    auto completion = js_object_define_property_or_throw(vm_of(*this), object_to_abi(*this), property_key_to_abi(property_key), &abi_descriptor);
-    update_property_descriptor_from_abi(property_descriptor, abi_descriptor);
-    return completion_from_abi<void>(completion);
-}
-
 // 7.3.12 HasProperty ( O, P ), https://tc39.es/ecma262/#sec-hasproperty
 ThrowCompletionOr<bool> Object::has_property(PropertyKey const& property_key) const
 {
@@ -210,16 +201,6 @@ ThrowCompletionOr<Value> Object::ordinary_get(PropertyKey const& property_key, V
     return completion_from_abi<Value>(js_object_ordinary_get(vm_of(*this), object_to_abi(*this), property_key_to_abi(property_key), value_to_abi(receiver), get_cache_metadata_to_abi(cacheable_metadata), lookup_phase_to_abi(phase)));
 }
 
-ThrowCompletionOr<bool> Object::ordinary_set(PropertyKey const& property_key, Value value, Value receiver, CacheableSetPropertyMetadata* cacheable_metadata, PropertyLookupPhase phase)
-{
-    return completion_from_abi<bool>(js_object_ordinary_set(vm_of(*this), object_to_abi(*this), property_key_to_abi(property_key), value_to_abi(value), value_to_abi(receiver), set_cache_metadata_to_abi(cacheable_metadata), lookup_phase_to_abi(phase)));
-}
-
-ThrowCompletionOr<bool> Object::ordinary_delete(PropertyKey const& property_key)
-{
-    return completion_from_abi<bool>(js_object_ordinary_delete(vm_of(*this), object_to_abi(*this), property_key_to_abi(property_key)));
-}
-
 ThrowCompletionOr<GC::RootVector<Value>> Object::ordinary_own_property_keys() const
 {
     return collect_values_from_abi([&](JSValueSink* sink) {
@@ -237,12 +218,6 @@ ThrowCompletionOr<bool> Object::ordinary_set_with_own_descriptor(PropertyKey con
 {
     auto abi_own_descriptor = optional_property_descriptor_to_abi(own_descriptor);
     return completion_from_abi<bool>(js_object_ordinary_set_with_own_descriptor(vm_of(*this), object_to_abi(*this), property_key_to_abi(property_key), value_to_abi(value), value_to_abi(receiver), &abi_own_descriptor, set_cache_metadata_to_abi(cacheable_metadata), lookup_phase_to_abi(phase)));
-}
-
-// 10.4.7.2 SetImmutablePrototype ( O, V ), https://tc39.es/ecma262/#sec-set-immutable-prototype
-ThrowCompletionOr<bool> Object::set_immutable_prototype(Object* prototype)
-{
-    return completion_from_abi<bool>(js_object_set_immutable_prototype(vm_of(*this), object_to_abi(*this), optional_object_to_abi(prototype)));
 }
 
 // 14.7.5.9 EnumerateObjectProperties ( O ), https://tc39.es/ecma262/#sec-enumerate-object-properties
@@ -327,17 +302,6 @@ void Object::define_native_function(Realm& realm, PropertyKey const& property_ke
 void Object::define_native_accessor(Realm& realm, PropertyKey const& property_key, NativeFunctionPointer getter, NativeFunctionPointer setter, PropertyAttributes attributes)
 {
     js_object_define_native_accessor(vm_of(*this), object_to_abi(*this), cell_to_abi<JSRealm>(realm), property_key_to_abi(property_key), getter ? native_function_to_abi(getter) : nullptr, setter ? native_function_to_abi(setter) : nullptr, attributes.bits());
-}
-
-void Object::define_native_accessor(Realm& realm, PropertyKey const& property_key, GC::Ptr<GC::Function<ThrowCompletionOr<Value>(VM&)>> getter, GC::Ptr<GC::Function<ThrowCompletionOr<Value>(VM&)>> setter, PropertyAttributes attributes)
-{
-    GC::Ptr<FunctionObject> getter_function;
-    if (getter)
-        getter_function = NativeFunction::create(realm, *getter, 0, property_key, &realm, "get"sv);
-    GC::Ptr<FunctionObject> setter_function;
-    if (setter)
-        setter_function = NativeFunction::create(realm, *setter, 1, property_key, &realm, "set"sv);
-    define_direct_accessor(property_key, getter_function, setter_function, attributes);
 }
 
 bool Object::is_weak_map() const
