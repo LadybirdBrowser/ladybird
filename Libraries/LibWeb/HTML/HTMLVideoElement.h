@@ -73,6 +73,8 @@ public:
     void cancel_video_frame_callback(WebIDL::UnsignedLong handle);
     bool has_video_frame_request_callbacks() const { return !m_list_of_video_frame_request_callbacks.is_empty(); }
     void run_the_video_frame_request_callbacks(HighResolutionTime::DOMHighResTimeStamp now);
+    // NB: Whether a callback being run is at the index, and its callback, which is null if it was canceled.
+    bool running_video_frame_request_callback(size_t index, GC::Ptr<WebIDL::CallbackType>& callback) const;
     virtual void request_rendering_update_for_video_frame_callbacks() override;
 
 private:
