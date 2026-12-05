@@ -1576,6 +1576,36 @@ static void insert_node_for_parser(DOM::Node& parent, DOM::Node& node, DOM::Node
 
 namespace {
 
+// OPTIMIZATION: Markup repeats some attribute values and texts that are too long for a short string, such as a type, a
+//               class or a title that is both the text of a label and the value of an input. The last few such strings
+//               made from Latin-1 input are kept, and one that holds the same code units is shared instead of
+//               allocating another.
+class RecentLongStrings {
+public:
+    template<typename CodeUnit, typename MakeString>
+    Utf16String find_or_make(ReadonlySpan<CodeUnit> code_units, MakeString&& make_string)
+    {
+        if constexpr (sizeof(CodeUnit) == 1) {
+            if (code_units.size() > AK::Detail::MAX_SHORT_STRING_BYTE_COUNT) {
+                for (auto const& string : m_strings) {
+                    auto view = string.utf16_view();
+                    if (view.has_latin1_storage() && view.latin1_span() == code_units)
+                        return string;
+                }
+                auto string = make_string();
+                m_strings[m_next_index] = string;
+                m_next_index = (m_next_index + 1) % m_strings.size();
+                return string;
+            }
+        }
+        return make_string();
+    }
+
+private:
+    Array<Utf16String, 8> m_strings;
+    size_t m_next_index { 0 };
+};
+
 // What the scanner of the fragment fast path made of some markup: the operations that build its nodes. The markup
 // has to stay where it is for as long as this is around, since the operations refer to ranges of it.
 class ScannedFragment {
@@ -1620,6 +1650,7 @@ public:
         };
 
         auto& whitespace_strings = newline_then_spaces_strings();
+        RecentLongStrings recent_long_strings;
 
         // OPTIMIZATION: Markup repeats a few tag names, so the element interface for each one is found once.
         struct KnownTag {
@@ -1676,7 +1707,7 @@ public:
                     for (auto const& attribute : attributes.slice(operation.start, operation.length)) {
                         auto is_ascii = attribute.value_is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No;
                         auto value = with_code_units(attribute.value_start, attribute.value_length, [&](auto code_units) {
-                            return utf16_string_from_span(code_units, is_ascii);
+                            return recent_long_strings.find_or_make(code_units, [&] { return utf16_string_from_span(code_units, is_ascii); });
                         });
                         element->append_attribute(qualified_attribute_name(attribute), move(value));
                     }
@@ -1694,8 +1725,10 @@ public:
                 break;
             case RustFfiHtmlFragmentOperationKind::AppendText: {
                 auto is_ascii = operation.is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No;
-                auto data = with_code_units(operation.start, operation.length, [&](auto code_units) {
-                    return text_node_data_from_span(whitespace_strings, code_units, is_ascii);
+                auto data = with_code_units(operation.start, operation.length, [&](auto code_units) -> Utf16String {
+                    if (is_newline_then_spaces(code_units))
+                        return newline_then_spaces_string(whitespace_strings, code_units.size());
+                    return recent_long_strings.find_or_make(code_units, [&] { return utf16_string_from_span(code_units, is_ascii); });
                 });
                 append(DOM::Text::create(document, move(data)));
                 break;
