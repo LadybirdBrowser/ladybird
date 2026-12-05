@@ -20,6 +20,13 @@ unsafe extern "C" {
     static web_bindings_location_wrapper_host_class: *const JSHostClass;
 }
 
+/// Whether the object is a wrapper of a Location object, which is what implementing Location means for an object.
+pub(crate) fn is_location_wrapper(object: Gc<Object>) -> bool {
+    // SAFETY: LibWeb defines the host class, which lives for as long as the program runs.
+    let host_class = unsafe { &*web_bindings_location_wrapper_host_class };
+    is_host_instance_of(&object, host_class)
+}
+
 /// When the security check of a member of Location runs.
 #[derive(Clone, Copy)]
 pub(crate) enum SecurityCheck {
