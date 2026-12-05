@@ -1626,7 +1626,11 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
     if (auto* window = HTML::window_from_global_object(HTML::relevant_global_object(*this)); window && &window->associated_document() == this)
         window->erase_all_event_listeners_and_handlers();
 
-    // 11. Replace all with null within document, without firing any mutation events.
+    // 11. If document has an active parser, then abort that parser.
+    if (auto parser = active_parser())
+        parser->abort();
+
+    // 12. Replace all with null within document, without firing any mutation events.
     replace_all(nullptr);
 
     // https://w3c.github.io/editing/docs/execCommand/#state-override
@@ -1638,7 +1642,7 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
     reset_command_state_overrides();
     reset_command_value_overrides();
 
-    // 12. If document is fully active, then:
+    // 13. If document is fully active, then:
     if (is_fully_active()) {
         // 1. Let newURL be a copy of entryDocument's URL.
         auto new_url = entry_document.url();
@@ -1655,15 +1659,15 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
     if (is_initial_about_blank())
         HTML::relevant_window(*this).navigation()->set_was_initial_about_blank_opened();
 
-    // 13. Set document's is initial about:blank to false.
+    // 14. Set document's is initial about:blank to false.
     set_is_initial_about_blank(false);
 
-    // 14. If document's iframe load in progress flag is set, then set document's mute iframe load flag.
+    // 15. If document's iframe load in progress flag is set, then set document's mute iframe load flag.
     // AD-HOC: Other engines only skip the load of a document opened during its iframe load, so opening it again
     //         later unmutes it. See https://github.com/whatwg/html/issues/4292
     set_mute_iframe_load(iframe_load_in_progress());
 
-    // 15. Set document to no-quirks mode.
+    // 16. Set document to no-quirks mode.
     set_quirks_mode(QuirksMode::No);
 
     // INTEROP: The HTML Standard says the document open steps do not affect whether a Document is ready for post-load
@@ -1701,21 +1705,21 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
     m_pending_parsing_blocking_script = nullptr;
     m_scripts_to_execute_when_parsing_has_finished.clear();
 
-    // 16. Create an HTML parser whose allow declarative shadow roots is document's allow declarative shadow roots, and
+    // 17. Create an HTML parser whose allow declarative shadow roots is document's allow declarative shadow roots, and
     //     associate it with document. This is a script-created parser (meaning that it can be closed by the document.open()
     //     and document.close() methods, and that the tokenizer will wait for an explicit call to document.close() before
     //     emitting an end-of-file token). The encoding confidence is irrelevant.
     m_parser = HTML::HTMLParser::create_for_scripting(*this);
     m_parser->set_allow_declarative_shadow_roots(allow_declarative_shadow_roots());
 
-    // 17. Set the insertion point to point at just before the end of the input stream (which at this point will be empty).
+    // 18. Set the insertion point to point at just before the end of the input stream (which at this point will be empty).
     m_parser->tokenizer().update_insertion_point();
 
     // FIXME: Preserve the parser's inherited allow declarative shadow roots value; the document open steps do not
     //        override it.
     m_parser->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
 
-    // 18. Update the current document readiness of document to "loading".
+    // 19. Update the current document readiness of document to "loading".
     update_readiness(HTML::DocumentReadyState::Loading);
 
     // INTEROP: The HTML Standard leaves the during-loading navigation ID for WebDriver BiDi null for the contents that
@@ -1723,7 +1727,7 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
     if (WebDriver::BiDi::is_active())
         m_navigation_id = Utf16String::from_utf8(Crypto::generate_random_uuid());
 
-    // 19. Return document.
+    // 20. Return document.
     return this;
 }
 
@@ -6620,8 +6624,8 @@ void Document::abort()
         // 1. Set document's active parser was aborted to true.
         m_active_parser_was_aborted = true;
 
-        // 2. Abort that parser.
-        parser->abort();
+        // 2. Abort that parser with updateReadiness set to true.
+        parser->abort(HTML::HTMLParser::UpdateReadiness::Yes);
 
         // 3. Make document unsalvageable given document and "parser-aborted".
         make_unsalvageable("parser-aborted"_utf16);
