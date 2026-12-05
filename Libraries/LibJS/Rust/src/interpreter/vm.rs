@@ -2129,7 +2129,7 @@ impl Vm {
             .timeout_jobs
     }
 
-    pub(crate) fn is_running_promise_jobs(&self) -> bool {
+    pub fn is_running_promise_jobs(&self) -> bool {
         self.running_promise_jobs.get()
     }
 

@@ -13,14 +13,13 @@
 // libedit.
 struct JSLineEditor;
 
-// The js, test262-runner and test-js-runtime tools are written in the runtime. These are how their C++ mains reach
-// them, as LibJS hides the runtime's own symbols.
+// The js and test262-runner tools are written in the runtime. These are how their C++ mains reach them, as LibJS hides
+// the runtime's own symbols.
 namespace JS {
 
 JS_API int js_main(int argc, char** argv, JSLineEditor const* line_editor);
 #if !defined(AK_OS_WINDOWS)
 JS_API int test262_runner_main(int argc, char** argv);
 #endif
-JS_API int test_js_runtime_main(int argc, char** argv);
 
 }

@@ -21,7 +21,8 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CRATE = "libjs_rust"
 API_MODULE = "api"
 
-EXEMPT_PATHS = ("Libraries/LibJS/",)
+# The runtime, and the runners of its tests, which reach into its internals.
+EXEMPT_PATHS = ("Libraries/LibJS/", "Libraries/LibTest/Rust/", "Tests/LibJS/Rust/")
 
 CHECKED_SUFFIXES = {".rs", ".py"}
 

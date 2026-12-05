@@ -67,9 +67,13 @@ ALLOWED = {
 # is still checked below, for the threads that share it.
 IN_ONE_LIBRARY = {
     "libjs_rust": (
-        {"libweb_bindings_rust"},
-        "a dependency of libweb_bindings_rust alone, whose archive LibWeb's library links; standalone JavaScript "
-        "tools link the crate independently, and no process uses both (Libraries/LibJS/CMakeLists.txt)",
+        {"libtest_rust", "libweb_bindings_rust", "test_js_runtime"},
+        "a dependency of libweb_bindings_rust, whose archive LibWeb's library links, and of the crates of standalone "
+        "programs, each of which links one of its own; no process uses two (Libraries/LibJS/CMakeLists.txt)",
+    ),
+    "libtest_rust": (
+        {"test_js_runtime"},
+        "a dependency of the crates of the JavaScript test programs, each of which links one of its own",
     ),
     "libweb_rust": (
         {"libweb_bindings_rust"},

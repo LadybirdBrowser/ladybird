@@ -1,4 +1,5 @@
-ladybird_utility(test-js-runtime SOURCES test-js-runtime.cpp LIBS LibJSStandalone LibMain)
+import_js_runtime_program_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME test_js_runtime)
+ladybird_utility(test-js-runtime SOURCES test-js-runtime.cpp LIBS test_js_runtime_libraries LibMain)
 
 ladybird_test(TestVMThreads.cpp LibJS LIBS LibJSStandalone LibGC LibThreading)
 

@@ -1,0 +1,27 @@
+[package]
+name = "test_js_runtime"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib"]
+
+[features]
+# The features of the LibJS runtime, which this crate builds for the test program.
+default = ["jit"]
+allocator = ["libjs_rust/allocator"]
+jit = ["libjs_rust/jit"]
+address-sanitizer = ["libjs_rust/address-sanitizer"]
+thread-sanitizer = ["libjs_rust/thread-sanitizer"]
+
+# After changing dependencies, regenerate the Flatpak sources:
+#   python3 Meta/CMake/flatpak/generate-cargo-sources.py
+[dependencies]
+ak = { path = "../../../AK/Rust" }
+libc = "0.2"
+libjs_rust = { path = "../../../Libraries/LibJS/Rust", default-features = false }
+libtest_rust = { path = "../../../Libraries/LibTest/Rust" }
+rustc-demangle = "0.1"
+
+[lints]
+workspace = true
