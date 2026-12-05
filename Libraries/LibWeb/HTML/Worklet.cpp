@@ -97,7 +97,7 @@ GC::Ref<WebIDL::Promise> Worklet::add_module(Utf16String const& module_url, Bind
             // 5. Run a module script given script. (This runs inside the worklet's own realm; Script::run
             //    enters the script's settings object's realm execution context.)
             // NB: Running the script reports any exception it throws, which does not reject promise.
-            (void)module_script.run();
+            module_script.run();
 
             // 6. Queue a global task on the networking task source given workletInstance's relevant global object to
             //    perform the following steps:

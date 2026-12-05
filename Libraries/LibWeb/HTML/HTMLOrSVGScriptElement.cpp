@@ -278,7 +278,7 @@ bool HTMLOrSVGScriptElement::rust_script_step(DOM::Node* node, DOM::RustFFI::Scr
         VERIFY(as<DOM::Document>(*other).current_script() == nullptr);
 
         // 2. Run the module script given by el's result.
-        (void)as<ModuleScript>(*self.m_result.get<GC::Ref<Script>>()).run();
+        as<ModuleScript>(*self.m_result.get<GC::Ref<Script>>()).run();
         return false;
     case Step::RegisterImportMap: {
         HTML::TemporaryExecutionContext execution_context { as<DOM::Document>(*other).relevant_settings_object() };
