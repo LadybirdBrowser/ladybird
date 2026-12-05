@@ -1539,10 +1539,14 @@ pub async fn run(control: Transport, options: Options) {
                 let Some(message) = taken_messages.entry(None).or_default().next(&server.control) else {
                     break;
                 };
-                if let Some(message) = decode_message(&server.control, message, request_server_control::Message::decode)
-                {
-                    server.handle_control_message(message);
-                }
+                let Some(message) = decode_message(&server.control, message, request_server_control::Message::decode)
+                else {
+                    // NB: The connection is closed over a message that cannot be read, so the ones after it are not
+                    //     acted on either.
+                    taken_messages.remove(&None);
+                    break;
+                };
+                server.handle_control_message(message);
             }
             if arrival.is_over {
                 taken_messages.remove(&None);

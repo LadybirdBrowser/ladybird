@@ -362,10 +362,11 @@ defines the macro to 1. For RequestServer,
 `wire-debug` cargo feature, which sets the `REQUESTSERVER_WIRE_DEBUG`
 constant in `src/debug.rs`. With the feature off, the logging code is
 still type-checked but compiles away. The crate's unit tests can be run
-with the logging on like this:
+with the logging on like this. They link the C++ libraries of a build
+directory, which they find from a target directory inside it:
 
 ```
-cargo test -p requestserver_service --lib --features requestserver_service/wire-debug -- --nocapture
+CARGO_TARGET_DIR=Build/release/cargo/tests cargo test -p requestserver_service --lib --features requestserver_service/wire-debug -- --nocapture
 ```
 
 The `REQUESTSERVER_DEBUG` and `CURL_DEBUG` macros map to the
