@@ -43,7 +43,6 @@
 #include <LibJS/Runtime/ExecutionContext.h>
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibJS/Runtime/FunctionKind.h>
-#include <LibJS/Runtime/InterpreterStack.h>
 #include <LibJS/Runtime/ModuleRequest.h>
 #include <LibJS/Runtime/Promise.h>
 #include <LibJS/Runtime/PromiseJob.h>
@@ -352,8 +351,6 @@ public:
     Value argument(size_t index) const { return running_execution_context().argument(index); }
     Value this_value() const { return running_execution_context().this_value.value(); }
 
-    InterpreterStack& interpreter_stack() { return m_interpreter_stack; }
-
     // Ends the synchronous run of code during which the targets of the WeakRefs it dereferenced stay alive.
     void finish_execution_generation();
 
@@ -448,7 +445,6 @@ public:
     [[nodiscard]] Optional<SourceRange> innermost_source_range() const;
 
 private:
-    friend class InterpreterStack;
     friend struct HostHookThunks;
 
     enum class WellKnownSymbol : u8 {
@@ -528,7 +524,6 @@ private:
 
     mutable u32 m_reference_count { 1 };
     GC::Heap* m_heap { nullptr };
-    InterpreterStack m_interpreter_stack { *this };
     ErrorMessages m_error_messages;
     OwnPtr<Agent> m_agent;
 };

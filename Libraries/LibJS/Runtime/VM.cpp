@@ -524,20 +524,4 @@ ScriptOrModule VM::get_active_script_or_module() const
     return script_or_module;
 }
 
-void* InterpreterStack::top() const
-{
-    static_assert(JS_LAYOUT_VM_INTERPRETER_STACK_TOP_SIZE == sizeof(void*));
-    return m_vm.engine_head_field<void*>(JS_LAYOUT_VM_INTERPRETER_STACK_TOP_OFFSET);
-}
-
-ExecutionContext* InterpreterStack::allocate(u32 registers_and_locals_count, ReadonlySpan<Value> constants, u32 arguments_count)
-{
-    return execution_context_from_abi(js_execution_context_interpreter_stack_allocate(vm_abi(m_vm), registers_and_locals_count, constants.size(), arguments_count));
-}
-
-void InterpreterStack::deallocate(void* mark)
-{
-    js_execution_context_interpreter_stack_deallocate(vm_abi(m_vm), mark);
-}
-
 }

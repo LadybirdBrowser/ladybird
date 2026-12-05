@@ -18,7 +18,6 @@
 //!
 //! Every function here must be called on the thread that runs the VM.
 
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libgc_api::capi::GCVisitor;
@@ -125,44 +124,6 @@ pub unsafe extern "C" fn js_execution_context_visit(
     let mut visitor = unsafe { Visitor::from_raw(visitor) };
     // SAFETY: The caller passes a live execution context.
     unsafe { execution_context.as_ref() }.trace(&mut visitor);
-}
-
-/// InterpreterStack::allocate(): an execution context on the interpreter stack with room for
-/// `registers_and_locals_count` registers and locals, `constant_count` constants and `argument_count` arguments, or
-/// null if the stack is full. The context lives until js_execution_context_interpreter_stack_deallocate() is passed a
-/// mark taken before it was allocated. Its argument slots are uninitialized, and the caller fills them before the
-/// context is pushed.
-///
-/// # Safety
-///
-/// `vm` must be a live VM. Must be called on the thread that runs the VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_execution_context_interpreter_stack_allocate(
-    vm: *mut JSVM,
-    registers_and_locals_count: u32,
-    constant_count: u32,
-    argument_count: u32,
-) -> *mut JSExecutionContext {
-    // SAFETY: The caller passes a live VM.
-    let vm = unsafe { vm_from_abi(vm) };
-    execution_context_to_abi(vm.interpreter_stack().allocate(
-        registers_and_locals_count,
-        constant_count,
-        argument_count,
-    ))
-}
-
-/// InterpreterStack::deallocate(): frees every context allocated on the interpreter stack since `mark` was taken.
-///
-/// # Safety
-///
-/// `vm` must be a live VM, and `mark` a mark of the interpreter stack taken since, with none of the contexts it frees
-/// on an execution context stack. Must be called on the thread that runs the VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_execution_context_interpreter_stack_deallocate(vm: *mut JSVM, mark: *mut c_void) {
-    // SAFETY: The caller passes a live VM.
-    let vm = unsafe { vm_from_abi(vm) };
-    vm.interpreter_stack().deallocate(mark.cast());
 }
 
 /// VM::push_execution_context(): pushes `execution_context` onto the execution context stack, which makes it the
