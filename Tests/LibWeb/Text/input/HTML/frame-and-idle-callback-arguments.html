@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<script>
+    asyncTest(async done => {
+        const frameWindow = document.getElementById("frame").contentWindow;
+        frameWindow.receivedArguments = [];
+
+        await new Promise(resolve => {
+            requestAnimationFrame(now => {
+                println(`animation frame callback: typeof now ${typeof now}, positive ${now > 0}`);
+                resolve();
+            });
+        });
+
+        await new Promise(resolve => {
+            requestIdleCallback(deadline => {
+                println(`idle callback: deadline is an IdleDeadline ${deadline instanceof IdleDeadline}, didTimeout is a boolean ${typeof deadline.didTimeout === "boolean"}`);
+                resolve();
+            }, { timeout: 0 });
+        });
+
+        const frameIdleCallback = new frameWindow.Function("deadline", "receivedArguments.push(deadline); throw new Error('thrown by the idle callback');");
+        const frameAnimationFrameCallback = new frameWindow.Function("now", "receivedArguments.push(now); throw new Error('thrown by the animation frame callback');");
+
+        await new Promise(resolve => {
+            requestIdleCallback(frameIdleCallback, { timeout: 0 });
+            requestIdleCallback(() => resolve(), { timeout: 0 });
+        });
+        const deadline = frameWindow.receivedArguments[0];
+        println(`frame idle callback: deadline of the frame's realm ${deadline instanceof frameWindow.IdleDeadline}, not this realm's ${!(deadline instanceof IdleDeadline)}`);
+
+        await new Promise(resolve => {
+            requestAnimationFrame(frameAnimationFrameCallback);
+            requestAnimationFrame(() => resolve());
+        });
+        println(`frame animation frame callback: typeof now ${typeof frameWindow.receivedArguments[1]}`);
+        done();
+    });
+</script>
