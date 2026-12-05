@@ -376,6 +376,14 @@ private:
         size_t active_date_time_field { 0 };
         u8 date_time_field_typed_digits { 0 };
         bool date_time_fields_show_seconds { false };
+
+        // The parts of the shadow tree of a range input.
+        GC::Ptr<DOM::Element> slider_runnable_track;
+        GC::Ptr<DOM::Element> slider_progress_element;
+        GC::Ptr<DOM::Element> slider_thumb_container;
+        GC::Ptr<DOM::Element> slider_thumb;
+        GC::Ptr<DOM::Element> slider_ticks_element;
+        Vector<double> slider_tick_positions;
     };
     TypeSpecificState& ensure_type_specific_state();
     OwnPtr<TypeSpecificState> m_type_specific_state;
@@ -394,12 +402,6 @@ private:
 
     void update_slider_shadow_tree_elements();
     void update_slider_ticks();
-    GC::Ptr<DOM::Element> m_slider_runnable_track;
-    GC::Ptr<DOM::Element> m_slider_progress_element;
-    GC::Ptr<DOM::Element> m_slider_thumb_container;
-    GC::Ptr<DOM::Element> m_slider_thumb;
-    GC::Ptr<DOM::Element> m_slider_ticks_element;
-    Vector<double> m_slider_tick_positions;
     void slider_value_did_change(CommitChange);
     void commit_slider_change();
 

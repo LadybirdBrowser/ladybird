@@ -76,7 +76,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) <= 616);
+static_assert(sizeof(HTMLInputElement) <= 552);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -155,6 +155,11 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
         visitor.visit(state->date_time_fields_container);
         for (auto const& field : state->date_time_fields)
             visitor.visit(field.element);
+        visitor.visit(state->slider_runnable_track);
+        visitor.visit(state->slider_progress_element);
+        visitor.visit(state->slider_thumb_container);
+        visitor.visit(state->slider_thumb);
+        visitor.visit(state->slider_ticks_element);
     }
     visitor.visit(m_image_button_alt_text_node);
     visitor.visit(m_placeholder_element);
@@ -168,11 +173,6 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_radio_button_group_membership.legacy_pre_activation_behavior_checked_element_in_group);
     visitor.visit(m_radio_button_group_membership.scope);
     visitor.visit(m_selected_files);
-    visitor.visit(m_slider_runnable_track);
-    visitor.visit(m_slider_progress_element);
-    visitor.visit(m_slider_thumb_container);
-    visitor.visit(m_slider_thumb);
-    visitor.visit(m_slider_ticks_element);
     visitor.visit(m_resource_request);
 }
 
@@ -1504,25 +1504,26 @@ void HTMLInputElement::create_range_input_shadow_tree()
     MUST(slider_container->style()->set_property(CSS::PropertyID::Height, "100%"_utf16));
     MUST(shadow_root->append_child(*slider_container));
 
-    m_slider_runnable_track = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    MUST(slider_container->append_child(*m_slider_runnable_track));
-    m_slider_runnable_track->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderTrack);
+    auto& state = ensure_type_specific_state();
+    state.slider_runnable_track = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
+    MUST(slider_container->append_child(*state.slider_runnable_track));
+    state.slider_runnable_track->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderTrack);
 
-    m_slider_progress_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    MUST(m_slider_runnable_track->append_child(*m_slider_progress_element));
-    m_slider_progress_element->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderFill);
+    state.slider_progress_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
+    MUST(state.slider_runnable_track->append_child(*state.slider_progress_element));
+    state.slider_progress_element->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderFill);
 
     // Keep the thumb's positioning grid inside the track so pages can style the track's display.
-    m_slider_thumb_container = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    m_slider_thumb_container->set_attribute_value(HTML::AttributeNames::style, "display: grid; grid-template-rows: minmax(0, 1fr); inline-size: 100%; block-size: 100%; align-items: inherit;"_utf16);
-    MUST(m_slider_runnable_track->append_child(*m_slider_thumb_container));
+    state.slider_thumb_container = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
+    state.slider_thumb_container->set_attribute_value(HTML::AttributeNames::style, "display: grid; grid-template-rows: minmax(0, 1fr); inline-size: 100%; block-size: 100%; align-items: inherit;"_utf16);
+    MUST(state.slider_runnable_track->append_child(*state.slider_thumb_container));
 
-    m_slider_thumb = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    MUST(m_slider_thumb_container->append_child(*m_slider_thumb));
-    m_slider_thumb->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderThumb);
+    state.slider_thumb = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
+    MUST(state.slider_thumb_container->append_child(*state.slider_thumb));
+    state.slider_thumb->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderThumb);
 
-    m_slider_ticks_element = nullptr;
-    m_slider_tick_positions.clear();
+    state.slider_ticks_element = nullptr;
+    state.slider_tick_positions.clear();
     update_slider_shadow_tree_elements();
 }
 
@@ -1566,9 +1567,10 @@ bool HTMLInputElement::handle_range_key(UIEvents::KeyCode key, u32 modifiers)
 
 void HTMLInputElement::set_slider_value_from_position(CSSPixelPoint viewport_position)
 {
-    if (type_state() != TypeAttributeState::Range || !m_slider_runnable_track || !m_slider_thumb)
+    auto const* state = m_type_specific_state.ptr();
+    if (type_state() != TypeAttributeState::Range || !state || !state->slider_runnable_track || !state->slider_thumb)
         return;
-    auto fraction = slider_fraction_at_position(*m_slider_runnable_track, *m_slider_thumb, viewport_position);
+    auto fraction = slider_fraction_at_position(*state->slider_runnable_track, *state->slider_thumb, viewport_position);
     if (!fraction.has_value())
         return;
     double minimum = *min();
@@ -1650,29 +1652,30 @@ void HTMLInputElement::update_slider_shadow_tree_elements()
     auto style = computed_style();
     bool const is_native = !style || style->appearance() != CSS::Appearance::None;
 
-    if (m_slider_runnable_track) {
+    auto* state = m_type_specific_state.ptr();
+    if (state && state->slider_runnable_track) {
         // The thumb occupies the middle column. The two outer columns share its travel along the inline axis.
         auto columns = Utf16String::formatted("minmax(0, {}fr) auto minmax(0, {}fr)", position, 100 - position);
-        MUST(m_slider_thumb_container->style()->set_property(CSS::PropertyID::GridTemplateColumns, columns.utf16_view()));
-        MUST(m_slider_runnable_track->style()->set_property(CSS::PropertyID::BorderRadius, is_native ? u"2px"sv : u"0"sv));
+        MUST(state->slider_thumb_container->style()->set_property(CSS::PropertyID::GridTemplateColumns, columns.utf16_view()));
+        MUST(state->slider_runnable_track->style()->set_property(CSS::PropertyID::BorderRadius, is_native ? u"2px"sv : u"0"sv));
         // NB: A slider with `appearance: none` draws no band for its track, and its track wraps the thumb, so that a
         //     thumb of any size sits in the middle of the slider. An author who sizes the track positions the thumb
         //     on it themselves.
-        MUST(m_slider_runnable_track->style()->set_property(CSS::PropertyID::AlignItems, is_native ? u"center"sv : u"start"sv));
+        MUST(state->slider_runnable_track->style()->set_property(CSS::PropertyID::AlignItems, is_native ? u"center"sv : u"start"sv));
         if (is_native) {
-            (void)MUST(m_slider_runnable_track->style()->remove_property(CSS::PropertyID::BlockSize));
-            (void)MUST(m_slider_runnable_track->style()->remove_property(CSS::PropertyID::BackgroundColor));
+            (void)MUST(state->slider_runnable_track->style()->remove_property(CSS::PropertyID::BlockSize));
+            (void)MUST(state->slider_runnable_track->style()->remove_property(CSS::PropertyID::BackgroundColor));
         } else {
-            MUST(m_slider_runnable_track->style()->set_property(CSS::PropertyID::BlockSize, "auto"_utf16));
-            MUST(m_slider_runnable_track->style()->set_property(CSS::PropertyID::BackgroundColor, "transparent"_utf16));
+            MUST(state->slider_runnable_track->style()->set_property(CSS::PropertyID::BlockSize, "auto"_utf16));
+            MUST(state->slider_runnable_track->style()->set_property(CSS::PropertyID::BackgroundColor, "transparent"_utf16));
         }
     }
 
-    if (m_slider_progress_element) {
+    if (state && state->slider_progress_element) {
         auto inline_size = Utf16String::formatted("calc({}% + {}px)", position, thumb_width / 2 - thumb_offset);
-        MUST(m_slider_progress_element->style()->set_property(CSS::PropertyID::InlineSize, inline_size.utf16_view()));
+        MUST(state->slider_progress_element->style()->set_property(CSS::PropertyID::InlineSize, inline_size.utf16_view()));
         auto fill_color = is_native ? (enabled() ? u"AccentColor"sv : u"GrayText"sv) : u"transparent"sv;
-        MUST(m_slider_progress_element->style()->set_property(CSS::PropertyID::BackgroundColor, fill_color));
+        MUST(state->slider_progress_element->style()->set_property(CSS::PropertyID::BackgroundColor, fill_color));
     }
 
     update_slider_ticks();
@@ -1682,7 +1685,8 @@ void HTMLInputElement::update_slider_shadow_tree_elements()
 //     positions the center of its thumb takes for them.
 void HTMLInputElement::update_slider_ticks()
 {
-    if (!m_slider_runnable_track)
+    auto* state = m_type_specific_state.ptr();
+    if (!state || !state->slider_runnable_track)
         return;
 
     Vector<double> positions;
@@ -1703,29 +1707,29 @@ void HTMLInputElement::update_slider_ticks()
         }
     }
 
-    if (positions == m_slider_tick_positions)
+    if (positions == state->slider_tick_positions)
         return;
-    m_slider_tick_positions = move(positions);
+    state->slider_tick_positions = move(positions);
 
-    if (m_slider_tick_positions.is_empty()) {
-        if (m_slider_ticks_element)
-            m_slider_ticks_element->remove();
-        m_slider_ticks_element = nullptr;
+    if (state->slider_tick_positions.is_empty()) {
+        if (state->slider_ticks_element)
+            state->slider_ticks_element->remove();
+        state->slider_ticks_element = nullptr;
         return;
     }
-    if (!m_slider_ticks_element) {
-        m_slider_ticks_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-        m_slider_ticks_element->set_attribute_value(HTML::AttributeNames::style, "position: absolute; inset-inline: 0; inset-block-start: calc(100% + 2px); block-size: 4px; pointer-events: none;"_utf16);
+    if (!state->slider_ticks_element) {
+        state->slider_ticks_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
+        state->slider_ticks_element->set_attribute_value(HTML::AttributeNames::style, "position: absolute; inset-inline: 0; inset-block-start: calc(100% + 2px); block-size: 4px; pointer-events: none;"_utf16);
         // NB: The ticks go before the thumb in tree order, so the thumb paints over them.
-        m_slider_runnable_track->insert_before(*m_slider_ticks_element, m_slider_thumb_container);
+        state->slider_runnable_track->insert_before(*state->slider_ticks_element, state->slider_thumb_container);
     }
 
     static constexpr double thumb_width = 16;
-    m_slider_ticks_element->replace_all(nullptr);
-    for (auto position : m_slider_tick_positions) {
+    state->slider_ticks_element->replace_all(nullptr);
+    for (auto position : state->slider_tick_positions) {
         auto tick = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
         tick->set_attribute_value(HTML::AttributeNames::style, Utf16String::formatted("position: absolute; inset-inline-start: calc({}% + {}px); inline-size: 1px; block-size: 100%; background-color: color-mix(in srgb, CanvasText 40%, transparent);", position, thumb_width / 2 - thumb_width * position / 100 - 0.5));
-        MUST(m_slider_ticks_element->append_child(tick));
+        MUST(state->slider_ticks_element->append_child(tick));
     }
 }
 
