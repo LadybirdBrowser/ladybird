@@ -24,6 +24,5 @@ WEBCOMMON_API Utf16String strip_and_collapse_whitespace(Utf16View string);
 WEBCOMMON_API Utf16String strip_and_collapse_whitespace(Utf16String const& string);
 WEBCOMMON_API bool is_code_unit_prefix(Utf16View potential_prefix, Utf16View input);
 WEBCOMMON_API ErrorOr<Utf16String> convert_to_scalar_value_string(Utf16View string);
-WEBCOMMON_API bool code_unit_less_than(Utf16View a, Utf16View b);
 
 }

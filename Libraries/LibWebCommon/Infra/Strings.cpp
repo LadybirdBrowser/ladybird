@@ -146,10 +146,4 @@ ErrorOr<Utf16String> convert_to_scalar_value_string(Utf16View string)
     return scalar_value_builder.to_string();
 }
 
-// https://infra.spec.whatwg.org/#code-unit-less-than
-bool code_unit_less_than(Utf16View a, Utf16View b)
-{
-    return a.is_code_unit_less_than(b);
-}
-
 }

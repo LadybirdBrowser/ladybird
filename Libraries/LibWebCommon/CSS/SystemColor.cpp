@@ -13,43 +13,6 @@ Color accent_color(PreferredColorScheme)
     return Color(61, 174, 233);
 }
 
-Color accent_color_text(PreferredColorScheme)
-{
-    return Color(0, 0, 0);
-}
-
-Color active_text(PreferredColorScheme scheme)
-{
-    if (scheme == PreferredColorScheme::Dark) {
-        return Color(213, 97, 82);
-    }
-    return Color(255, 0, 0);
-}
-
-Color button_border(PreferredColorScheme scheme)
-{
-    if (scheme == PreferredColorScheme::Dark) {
-        return Color(255, 255, 255);
-    }
-    return Color(0, 0, 0);
-}
-
-Color button_face(PreferredColorScheme scheme)
-{
-    if (scheme == PreferredColorScheme::Dark) {
-        return Color(107, 107, 107);
-    }
-    return Color(239, 239, 239);
-}
-
-Color button_text(PreferredColorScheme scheme)
-{
-    if (scheme == PreferredColorScheme::Dark) {
-        return Color(255, 255, 255);
-    }
-    return Color(0, 0, 0);
-}
-
 // NB: The dark canvas is the page color of Ladybird's own pages, --page in ladybird.css.
 Color canvas(PreferredColorScheme scheme)
 {
@@ -65,27 +28,6 @@ Color canvas_text(PreferredColorScheme scheme)
         return Color(255, 255, 255);
     }
     return Color(0, 0, 0);
-}
-
-Color field(PreferredColorScheme scheme)
-{
-    if (scheme == PreferredColorScheme::Dark) {
-        return Color(59, 59, 59);
-    }
-    return Color(255, 255, 255);
-}
-
-Color field_text(PreferredColorScheme scheme)
-{
-    if (scheme == PreferredColorScheme::Dark) {
-        return Color(255, 255, 255);
-    }
-    return Color(0, 0, 0);
-}
-
-Color gray_text(PreferredColorScheme)
-{
-    return Color(128, 128, 128);
 }
 
 Color transform_selection_background_color(Color color, PreferredColorScheme scheme)
@@ -126,32 +68,11 @@ Color transform_selection_background_color(Color color, PreferredColorScheme sch
     return result;
 }
 
-Color highlight(PreferredColorScheme)
-{
-    return Color(61, 174, 233, 128);
-}
-
 Color inactive_highlight(PreferredColorScheme scheme)
 {
     if (scheme == PreferredColorScheme::Dark)
         return Color(0x60, 0x60, 0x60);
     return Color(0xd4, 0xd4, 0xd4);
-}
-
-Color highlight_text(PreferredColorScheme scheme)
-{
-    if (scheme == PreferredColorScheme::Dark) {
-        return Color(20, 20, 20);
-    }
-    return Color(255, 255, 255);
-}
-
-Color link_text(PreferredColorScheme scheme)
-{
-    if (scheme == PreferredColorScheme::Dark) {
-        return Color(100, 149, 237);
-    }
-    return Color(0, 0, 238);
 }
 
 Color mark(PreferredColorScheme)
@@ -162,27 +83,6 @@ Color mark(PreferredColorScheme)
 Color mark_text(PreferredColorScheme)
 {
     return Color(0, 0, 0);
-}
-
-Color selected_item(PreferredColorScheme)
-{
-    return Color(61, 174, 233);
-}
-
-Color selected_item_text(PreferredColorScheme scheme)
-{
-    if (scheme == PreferredColorScheme::Dark) {
-        return Color(20, 20, 20);
-    }
-    return Color(255, 255, 255);
-}
-
-Color visited_text(PreferredColorScheme scheme)
-{
-    if (scheme == PreferredColorScheme::Dark) {
-        return Color(156, 113, 212);
-    }
-    return Color(85, 26, 139);
 }
 
 }
