@@ -71,8 +71,6 @@ unsafe extern "C" {
         context: *mut c_void,
         append: unsafe extern "C" fn(*mut c_void, *mut c_void),
     );
-    fn web_dom_node_adopted_style_sheets(node: *mut c_void) -> Value;
-    fn web_dom_node_set_adopted_style_sheets(exception: *mut HookException, node: *mut c_void, value: Value) -> bool;
     fn web_dom_parent_node_move_before(
         exception: *mut HookException,
         parent: *mut c_void,
@@ -155,19 +153,16 @@ pub(crate) fn states_set(this: &DomNode) -> Ref<CustomStateSet> {
 
 /// https://drafts.csswg.org/cssom/#dom-documentorshadowroot-adoptedstylesheets
 pub(crate) fn adopted_style_sheets(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Value> {
-    // SAFETY: The node is a live document or shadow root.
-    Ok(unsafe { web_dom_node_adopted_style_sheets(this.as_ptr()) })
+    Ok(super::adopted_style_sheets::adopted_style_sheets(this.as_ptr()))
 }
 
 /// https://drafts.csswg.org/cssom/#dom-documentorshadowroot-adoptedstylesheets
 pub(crate) fn set_adopted_style_sheets(this: &DomNode, cx: &mut CallContext, value: Value) -> WebIdlResult<()> {
-    let mut exception = HookException::new();
-    // SAFETY: The slot holds no exception, the node is a live document or shadow root, and the value is live for the
-    //         call.
-    if !unsafe { web_dom_node_set_adopted_style_sheets(&raw mut exception, this.as_ptr(), value) } {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    Ok(())
+    Ok(super::adopted_style_sheets::set_adopted_style_sheets(
+        cx.vm(),
+        this.as_ptr(),
+        value,
+    )?)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-documentorshadowroot-activeelement

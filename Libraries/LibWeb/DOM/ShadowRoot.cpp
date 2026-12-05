@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibJS/Runtime/Iterator.h>
 #include <LibWeb/Bindings/Sanitizer.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleSheetList.h>
@@ -237,7 +236,7 @@ void ShadowRoot::visit_edges(Visitor& visitor)
     visitor.visit(m_custom_element_registry);
 }
 
-GC::Ref<WebIDL::ObservableArray> ShadowRoot::adopted_style_sheets() const
+GC::Ref<GC::ForeignCell> ShadowRoot::adopted_style_sheets() const
 {
     if (!m_adopted_style_sheets)
         m_adopted_style_sheets = create_adopted_style_sheets_list(const_cast<ShadowRoot&>(*this));
@@ -417,27 +416,6 @@ WebIDL::ExceptionOr<void> prepend_html_unsafe(DOM::ShadowRoot& shadow_root, Vari
 GC::Ref<CSS::StyleSheetList> style_sheets(DOM::ShadowRoot& shadow_root)
 {
     return shadow_root.style_sheets();
-}
-
-JS::Value adopted_style_sheets(DOM::ShadowRoot& shadow_root)
-{
-    return DOM::AdoptedStyleSheetsAccess::adopted_style_sheets(shadow_root)->array_object();
-}
-
-WebIDL::ExceptionOr<void> set_adopted_style_sheets(DOM::ShadowRoot& shadow_root, JS::Value new_value)
-{
-    auto adopted_style_sheets = DOM::AdoptedStyleSheetsAccess::adopted_style_sheets(shadow_root);
-    adopted_style_sheets->clear();
-
-    auto iterator_record = TRY(JS::get_iterator(shadow_root.vm(), new_value, JS::IteratorHint::Sync));
-    while (true) {
-        auto next = TRY(JS::iterator_step_value(shadow_root.vm(), iterator_record));
-        if (!next.has_value())
-            break;
-        TRY(adopted_style_sheets->append(*next));
-    }
-
-    return {};
 }
 
 }

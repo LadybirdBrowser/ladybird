@@ -44,8 +44,6 @@ WEB_API GC::Ptr<JS::Object> current_target_wrapper(JS::Realm&, DOM::Event const&
 
 WEB_API JS::Value document(JS::Realm&, GC::Ref<DOM::Document>);
 WEB_API GC::Ref<CSS::StyleSheetList> style_sheets(DOM::Document&);
-WEB_API JS::Value adopted_style_sheets(DOM::Document&);
-WEB_API WebIDL::ExceptionOr<void> set_adopted_style_sheets(DOM::Document&, JS::Value);
 WEB_API WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html_unsafe(JS::Realm&, TrustedTypes::TrustedHTMLOrString const&, Variant<ParseHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);
 WEB_API WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html(JS::Object&, Utf16String const&, SetHTMLOptions const&);
 inline WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html(JS::Realm& realm, Utf16String const& html, SetHTMLOptions const& options)
@@ -63,8 +61,6 @@ WEB_API WebIDL::ExceptionOr<void> set_html_unsafe(DOM::ShadowRoot&, Variant<GC::
 WEB_API WebIDL::ExceptionOr<void> append_html_unsafe(DOM::ShadowRoot&, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);
 WEB_API WebIDL::ExceptionOr<void> prepend_html_unsafe(DOM::ShadowRoot&, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);
 WEB_API GC::Ref<CSS::StyleSheetList> style_sheets(DOM::ShadowRoot&);
-WEB_API JS::Value adopted_style_sheets(DOM::ShadowRoot&);
-WEB_API WebIDL::ExceptionOr<void> set_adopted_style_sheets(DOM::ShadowRoot&, JS::Value);
 
 WEB_API WebIDL::ExceptionOr<void> before_html_unsafe(DOM::Node&, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);
 WEB_API WebIDL::ExceptionOr<void> after_html_unsafe(DOM::Node&, Variant<GC::Ref<TrustedTypes::TrustedHTML>, Utf16String> const& html, Variant<SetHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const&);

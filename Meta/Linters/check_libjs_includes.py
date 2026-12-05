@@ -48,7 +48,6 @@ ALLOWED_HEADERS = {
     "LibJS/Runtime/FunctionObject.h",
     "LibJS/Runtime/GlobalEnvironment.h",
     "LibJS/Runtime/GlobalObject.h",
-    "LibJS/Runtime/HostArray.h",
     "LibJS/Runtime/HostFunction.h",
     "LibJS/Runtime/HostModule.h",
     "LibJS/Runtime/HostObject.h",

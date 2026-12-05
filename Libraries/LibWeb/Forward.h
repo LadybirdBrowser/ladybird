@@ -1127,7 +1127,6 @@ namespace Web::WebIDL {
 
 class CallbackType;
 class DOMException;
-class ObservableArray;
 
 template<typename ValueType>
 class ExceptionOr;

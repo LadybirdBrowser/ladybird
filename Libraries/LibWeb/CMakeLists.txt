@@ -714,7 +714,6 @@ set(SOURCES
     WebIDL/AbstractOperations.cpp
     WebIDL/CallbackType.cpp
     WebIDL/DOMException.cpp
-    WebIDL/ObservableArray.cpp
     WebIDL/Promise.cpp
     WebIDL/QuotaExceededError.cpp
     WebRTC/RTCCertificate.cpp
