@@ -96,76 +96,74 @@ enum Category {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#determine-a-field's-category
-fn determine_a_field_category(field: Utf16StringUnits<'_>) -> Option<(Category, usize)> {
-    const TABLE: &[(&str, usize, Category)] = &[
-        ("off", 1, Category::Off),
-        ("on", 1, Category::Automatic),
-        ("name", 3, Category::Normal),
-        ("honorific-prefix", 3, Category::Normal),
-        ("given-name", 3, Category::Normal),
-        ("additional-name", 3, Category::Normal),
-        ("family-name", 3, Category::Normal),
-        ("honorific-suffix", 3, Category::Normal),
-        ("nickname", 3, Category::Normal),
-        ("organization-title", 3, Category::Normal),
-        ("username", 3, Category::Normal),
-        ("new-password", 3, Category::Normal),
-        ("current-password", 3, Category::Normal),
-        ("one-time-code", 3, Category::Normal),
-        ("organization", 3, Category::Normal),
-        ("street-address", 3, Category::Normal),
-        ("address-line1", 3, Category::Normal),
-        ("address-line2", 3, Category::Normal),
-        ("address-line3", 3, Category::Normal),
-        ("address-level4", 3, Category::Normal),
-        ("address-level3", 3, Category::Normal),
-        ("address-level2", 3, Category::Normal),
-        ("address-level1", 3, Category::Normal),
-        ("country", 3, Category::Normal),
-        ("country-name", 3, Category::Normal),
-        ("postal-code", 3, Category::Normal),
-        ("cc-name", 3, Category::Normal),
-        ("cc-given-name", 3, Category::Normal),
-        ("cc-additional-name", 3, Category::Normal),
-        ("cc-family-name", 3, Category::Normal),
-        ("cc-number", 3, Category::Normal),
-        ("cc-exp", 3, Category::Normal),
-        ("cc-exp-month", 3, Category::Normal),
-        ("cc-exp-year", 3, Category::Normal),
-        ("cc-csc", 3, Category::Normal),
-        ("cc-type", 3, Category::Normal),
-        ("transaction-currency", 3, Category::Normal),
-        ("transaction-amount", 3, Category::Normal),
-        ("language", 3, Category::Normal),
-        ("bday", 3, Category::Normal),
-        ("bday-day", 3, Category::Normal),
-        ("bday-month", 3, Category::Normal),
-        ("bday-year", 3, Category::Normal),
-        ("sex", 3, Category::Normal),
-        ("url", 3, Category::Normal),
-        ("photo", 3, Category::Normal),
-        ("tel", 4, Category::Contact),
-        ("tel-country-code", 4, Category::Contact),
-        ("tel-national", 4, Category::Contact),
-        ("tel-area-code", 4, Category::Contact),
-        ("tel-local", 4, Category::Contact),
-        ("tel-local-prefix", 4, Category::Contact),
-        ("tel-local-suffix", 4, Category::Contact),
-        ("tel-extension", 4, Category::Contact),
-        ("email", 4, Category::Contact),
-        ("impp", 4, Category::Contact),
-        ("webauthn", 5, Category::Credential),
+fn determine_a_field_category(field: Utf16StringUnits<'_>) -> Option<Category> {
+    const TABLE: &[(&str, Category)] = &[
+        ("off", Category::Off),
+        ("on", Category::Automatic),
+        ("name", Category::Normal),
+        ("honorific-prefix", Category::Normal),
+        ("given-name", Category::Normal),
+        ("additional-name", Category::Normal),
+        ("family-name", Category::Normal),
+        ("honorific-suffix", Category::Normal),
+        ("nickname", Category::Normal),
+        ("organization-title", Category::Normal),
+        ("username", Category::Normal),
+        ("new-password", Category::Normal),
+        ("current-password", Category::Normal),
+        ("one-time-code", Category::Normal),
+        ("organization", Category::Normal),
+        ("street-address", Category::Normal),
+        ("address-line1", Category::Normal),
+        ("address-line2", Category::Normal),
+        ("address-line3", Category::Normal),
+        ("address-level4", Category::Normal),
+        ("address-level3", Category::Normal),
+        ("address-level2", Category::Normal),
+        ("address-level1", Category::Normal),
+        ("country", Category::Normal),
+        ("country-name", Category::Normal),
+        ("postal-code", Category::Normal),
+        ("cc-name", Category::Normal),
+        ("cc-given-name", Category::Normal),
+        ("cc-additional-name", Category::Normal),
+        ("cc-family-name", Category::Normal),
+        ("cc-number", Category::Normal),
+        ("cc-exp", Category::Normal),
+        ("cc-exp-month", Category::Normal),
+        ("cc-exp-year", Category::Normal),
+        ("cc-csc", Category::Normal),
+        ("cc-type", Category::Normal),
+        ("transaction-currency", Category::Normal),
+        ("transaction-amount", Category::Normal),
+        ("language", Category::Normal),
+        ("bday", Category::Normal),
+        ("bday-day", Category::Normal),
+        ("bday-month", Category::Normal),
+        ("bday-year", Category::Normal),
+        ("sex", Category::Normal),
+        ("url", Category::Normal),
+        ("photo", Category::Normal),
+        ("tel", Category::Contact),
+        ("tel-country-code", Category::Contact),
+        ("tel-national", Category::Contact),
+        ("tel-area-code", Category::Contact),
+        ("tel-local", Category::Contact),
+        ("tel-local-prefix", Category::Contact),
+        ("tel-local-suffix", Category::Contact),
+        ("tel-extension", Category::Contact),
+        ("email", Category::Contact),
+        ("impp", Category::Contact),
+        ("webauthn", Category::Credential),
     ];
 
     // 1. If the field is not an ASCII case-insensitive match for one of the tokens given in the first column of the
-    //    following table, return the pair (null, null).
-    // 2. Otherwise, let maximum tokens and category be the values of the cells in the second and third columns of that
-    //    row respectively.
-    // 3. Return the pair (category, maximum tokens).
+    //    following table, then return null.
+    // 2. Return the value of the cell in the second column of that row.
     TABLE
         .iter()
-        .find(|(token, _, _)| equals_ignoring_case(field, token))
-        .map(|&(_, maximum_tokens, category)| (category, maximum_tokens))
+        .find(|(token, _)| equals_ignoring_case(field, token))
+        .map(|&(_, category)| category)
 }
 
 /// The one of `strings` that `token` is an ASCII case-insensitive match for, if any.
@@ -185,10 +183,10 @@ struct AutofillDetails {
 }
 
 impl AutofillDetails {
-    /// 32. Default: Set the element's IDL-exposed autofill value to the empty string, and its autofill hint set and
+    /// 31. Default: Set the element's IDL-exposed autofill value to the empty string, and its autofill hint set and
     ///     autofill scope to empty.
     fn default() -> Self {
-        // NB: Steps 33 to 35 set the autofill field name, which nothing reads, so they are not run.
+        // NB: Steps 32 to 34 set the autofill field name, which nothing reads, so they are not run.
         Self {
             value: Vec::new(),
             credential_type_is_webauthn: false,
@@ -221,26 +219,23 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
     // 5. Let field be the indexth token in tokens.
     let field = tokens[index];
 
-    // 6. Set the category, maximum tokens pair to the result of determining a field's category given field.
+    // 6. Let category be the result of determining a field's category given field.
     // 7. If category is null, then jump to the step labeled default.
-    let Some((mut category, mut maximum_tokens)) = determine_a_field_category(field) else {
+    let Some(mut category) = determine_a_field_category(field) else {
         return AutofillDetails::default();
     };
 
-    // 8. If the number of tokens in tokens is greater than maximum tokens, then jump to the step labeled default.
-    if tokens.len() > maximum_tokens {
+    // 8. If category is Off or Automatic, and either tokens's size is greater than 1 or the element's autocomplete
+    //    attribute is wearing the autofill anchor mantle, then jump to the step labeled default.
+    if matches!(category, Category::Off | Category::Automatic)
+        && (tokens.len() > 1 || wears_the_autofill_anchor_mantle(element))
+    {
         return AutofillDetails::default();
     }
 
-    // 9. If category is Off or Automatic but the element's autocomplete attribute is wearing the autofill anchor
-    //    mantle, then jump to the step labeled default.
-    if matches!(category, Category::Off | Category::Automatic) && wears_the_autofill_anchor_mantle(element) {
-        return AutofillDetails::default();
-    }
-
-    // 10. If category is Off, set the element's autofill field name to the string "off", set its autofill hint set to
-    //     empty, and set its IDL-exposed autofill value to the string "off". Then, return.
-    // 11. If category is Automatic, set the element's autofill field name to the string "on", set its autofill hint
+    // 9. If category is Off, set the element's autofill field name to the string "off", set its autofill hint set to
+    //    empty, and set its IDL-exposed autofill value to the string "off". Then, return.
+    // 10. If category is Automatic, set the element's autofill field name to the string "on", set its autofill hint
     //     set to empty, and set its IDL-exposed autofill value to the string "on". Then, return.
     let keyword = match category {
         Category::Off => Some("off"),
@@ -254,31 +249,31 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
         };
     }
 
-    // 12. Let scope tokens be an empty list.
-    // 13. Let hint tokens be an empty set.
+    // 11. Let scope tokens be an empty list.
+    // 12. Let hint tokens be an empty set.
     // NB: Nothing reads the autofill scope or the autofill hint set, see above.
 
-    // 14. Let credential type be null.
+    // 13. Let credential type be null.
     let mut credential_type_is_webauthn = false;
 
-    // 15. Let IDL value have the same value as field.
+    // 14. Let IDL value have the same value as field.
     // AD-HOC: Lowercasing is not mentioned in the spec, but required to pass all WPT tests.
     let mut idl_value = Vec::new();
     prepend_token(&mut idl_value, field, true);
     idl_value.pop();
 
-    // 26. Done: Set the element's autofill hint set to hint tokens.
-    // 27. Set the element's non-autofill credential type to credential type.
-    // 28. Set the element's autofill scope to scope tokens.
-    // 29. Set the element's autofill field name to field.
-    // 30. Set the element's IDL-exposed autofill value to IDL value.
-    // 31. Return.
+    // 25. Done: Set the element's autofill hint set to hint tokens.
+    // 26. Set the element's non-autofill credential type to credential type.
+    // 27. Set the element's autofill scope to scope tokens.
+    // 28. Set the element's autofill field name to field.
+    // 29. Set the element's IDL-exposed autofill value to IDL value.
+    // 30. Return.
     let done = |idl_value: Vec<u16>, credential_type_is_webauthn: bool| AutofillDetails {
         value: idl_value,
         credential_type_is_webauthn,
     };
 
-    // 16. If category is Credential and the indexth token in tokens is an ASCII case-insensitive match for "webauthn",
+    // 15. If category is Credential and the indexth token in tokens is an ASCII case-insensitive match for "webauthn",
     //     then run the substeps that follow:
     if category == Category::Credential && equals_ignoring_case(tokens[index], "webauthn") {
         // 1. Set credential type to "webauthn".
@@ -292,34 +287,27 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
         // 3. Decrement index by one.
         index -= 1;
 
-        // 4. Set the category, maximum tokens pair to the result of determining a field's category given the indexth
-        //    token in tokens.
+        // 4. Set category to the result of determining a field's category given the indexth token in tokens.
         // 5. If category is not Normal and category is not Contact, then jump to the step labeled default.
         match determine_a_field_category(tokens[index]) {
-            Some(pair @ (Category::Normal | Category::Contact, _)) => (category, maximum_tokens) = pair,
+            Some(new_category @ (Category::Normal | Category::Contact)) => category = new_category,
             _ => return AutofillDetails::default(),
         }
 
-        // 6. If index is greater than maximum tokens minus one (i.e. if the number of remaining tokens is greater than
-        //    maximum tokens), then jump to the step labeled default.
-        if index > maximum_tokens - 1 {
-            return AutofillDetails::default();
-        }
-
-        // 7. Set IDL value to the concatenation of the indexth token in tokens, a U+0020 SPACE character, and the
+        // 6. Set IDL value to the concatenation of the indexth token in tokens, a U+0020 SPACE character, and the
         //    previous value of IDL value.
         prepend_token(&mut idl_value, tokens[index], false);
     }
 
-    // 17. If the indexth token in tokens is the first entry, then skip to the step labeled done.
+    // 16. If the indexth token in tokens is the first entry, then skip to the step labeled done.
     if index == 0 {
         return done(idl_value, credential_type_is_webauthn);
     }
 
-    // 18. Decrement index by one.
+    // 17. Decrement index by one.
     index -= 1;
 
-    // 19. If category is Contact and the indexth token in tokens is an ASCII case-insensitive match for one of the
+    // 18. If category is Contact and the indexth token in tokens is an ASCII case-insensitive match for one of the
     //     strings in the following list, then run the substeps that follow:
     let contact = match category {
         Category::Contact => canonicalized(tokens[index], &["home", "work", "mobile", "fax", "pager"]),
@@ -342,7 +330,7 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
         index -= 1;
     }
 
-    // 20. If the indexth token in tokens is an ASCII case-insensitive match for one of the strings in the following
+    // 19. If the indexth token in tokens is an ASCII case-insensitive match for one of the strings in the following
     //     list, then run the substeps that follow:
     if let Some(mode) = canonicalized(tokens[index], &["shipping", "billing"]) {
         // 1. Let mode be the matching string from the list above.
@@ -360,21 +348,21 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
         index -= 1;
     }
 
-    // 21. If the indexth entry in tokens is not the first entry, then jump to the step labeled default.
+    // 20. If the indexth entry in tokens is not the first entry, then jump to the step labeled default.
     if index != 0 {
         return AutofillDetails::default();
     }
 
-    // 22. If the first eight characters of the indexth token in tokens are not an ASCII case-insensitive match for the
+    // 21. If the first eight characters of the indexth token in tokens are not an ASCII case-insensitive match for the
     //     string "section-", then jump to the step labeled default.
     let token = tokens[index];
     if length_of(token) < 8 || !equals_ignoring_case(units_slice(token, 0, 8), "section-") {
         return AutofillDetails::default();
     }
 
-    // 23. Let section be the indexth token in tokens, converted to ASCII lowercase.
-    // 24. Insert section at the start of scope tokens.
-    // 25. Let IDL value be the concatenation of section, a U+0020 SPACE character, and the previous value of IDL value.
+    // 22. Let section be the indexth token in tokens, converted to ASCII lowercase.
+    // 23. Insert section at the start of scope tokens.
+    // 24. Let IDL value be the concatenation of section, a U+0020 SPACE character, and the previous value of IDL value.
     prepend_token(&mut idl_value, token, true);
 
     done(idl_value, credential_type_is_webauthn)
