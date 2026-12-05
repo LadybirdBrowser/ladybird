@@ -31,6 +31,21 @@ GC::Ref<T> allocate_element(Document& document, QualifiedName const& qualified_n
 WEB_API ErrorOr<FixedArray<Utf16FlyString>> valid_local_names_for_given_html_element_interface(StringView html_element_interface_name);
 bool is_unknown_html_element(Utf16FlyString const& tag_name);
 
+// What making an HTML element with a given local name takes: its name and the class of its element interface.
+struct HTMLElementInterface {
+    QualifiedName qualified_name;
+    NodeClassId class_id;
+};
+
+// The element interface for `local_name` in the HTML namespace.
+// NB: A caller that makes many elements with the same name finds this once, and then makes each element from it.
+WEB_API HTMLElementInterface html_element_interface_for(Utf16FlyString const& local_name);
+
+// https://dom.spec.whatwg.org/#concept-create-element
+// NB: This is "create an element" for an element in the HTML namespace without a prefix or an is value, whose local
+//     name is not a valid custom element name, so that no custom element definition applies to it.
+WEB_API GC::Ref<Element> create_uncustomized_html_element(Document&, HTMLElementInterface const&, GC::Ptr<HTML::CustomElementRegistry>);
+
 struct Default { };
 
 WEB_API WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Document&, Utf16FlyString local_name, Optional<Utf16FlyString> namespace_, Optional<Utf16FlyString> prefix = {}, Optional<Utf16FlyString> is = Optional<Utf16FlyString> {}, bool synchronous_custom_elements_flag = false, Variant<GC::Ptr<HTML::CustomElementRegistry>, Default> registry = Default {});
