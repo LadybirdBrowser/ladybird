@@ -920,14 +920,22 @@ impl MutableDeclarationBlock {
         }
         let declares_transition =
             !self.declares_transitions && crate::css::property_metadata::property_defines_a_css_transition(property_id);
-        let reads_attr = !self.reads_attributes && crate::css::style::value_reads_attributes(&declaration.value);
+        let new_reads_attributes = crate::css::style::value_reads_attributes(&declaration.value);
         let updated = self.builder.set_declaration(declaration);
         if updated {
             if property_is_shorthand(property_id) {
                 self.has_shorthand = true;
             }
             self.declares_transitions |= declares_transition;
-            self.reads_attributes |= reads_attr;
+            if new_reads_attributes {
+                self.reads_attributes = true;
+            } else if self.reads_attributes {
+                self.reads_attributes = self
+                    .builder
+                    .properties
+                    .iter()
+                    .any(|property| crate::css::style::value_reads_attributes(&property.value));
+            }
         }
         updated
     }
@@ -972,7 +980,7 @@ impl MutableDeclarationBlock {
         else {
             return false;
         };
-        self.builder.properties.remove(index);
+        let removed = self.builder.properties.remove(index);
         Self::clear_bit(&mut self.present_properties, property_id);
         if self.has_shorthand {
             if property_is_shorthand(property_id) {
@@ -985,6 +993,19 @@ impl MutableDeclarationBlock {
                 self.drop_shorthands_no_longer_pending_in(property_id);
             }
         }
+        if self.declares_transitions && crate::css::property_metadata::property_defines_a_css_transition(property_id) {
+            self.declares_transitions =
+                self.builder.properties.iter().any(|property| {
+                    crate::css::property_metadata::property_defines_a_css_transition(property.property_id)
+                });
+        }
+        if self.reads_attributes && crate::css::style::value_reads_attributes(&removed.value) {
+            self.reads_attributes = self
+                .builder
+                .properties
+                .iter()
+                .any(|property| crate::css::style::value_reads_attributes(&property.value));
+        }
         true
     }
 
@@ -993,7 +1014,8 @@ impl MutableDeclarationBlock {
     }
 
     fn heap_bytes(&self) -> usize {
-        self.builder
+        let mut size = self
+            .builder
             .properties
             .capacity()
             .saturating_mul(size_of::<DeclaredProperty>())
@@ -1002,7 +1024,11 @@ impl MutableDeclarationBlock {
                     .custom_properties
                     .capacity()
                     .saturating_mul(size_of::<CustomProperty>()),
-            )
+            );
+        for property in &self.builder.custom_properties {
+            size = size.saturating_add(size_of_val(property.name.units()));
+        }
+        size
     }
 
     fn finish(self) -> SharedDeclarationBlock {
@@ -1204,6 +1230,14 @@ impl DeclarationBlock {
     }
 
     pub(crate) fn remove(&mut self, property_id: u16) -> bool {
+        if let DeclarationBlockState::Immutable(data) = &*self.state.borrow()
+            && !data
+                .properties()
+                .iter()
+                .any(|property| property.property_id == property_id)
+        {
+            return false;
+        }
         self.mutate_indexed(|data| data.remove_property(property_id))
     }
 
@@ -1528,6 +1562,14 @@ pub unsafe extern "C" fn rust_declaration_block_set_custom(
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_declaration_block_remove_custom(block: &mut DeclarationBlock, name: FfiUtf16View) -> bool {
     let name = name.to_utf16().unwrap();
+    if let DeclarationBlockState::Immutable(data) = &*block.state.borrow()
+        && !data
+            .custom_properties()
+            .iter()
+            .any(|property| property.name.units() == name)
+    {
+        return false;
+    }
     block.mutate_indexed(|data| {
         let Some(index) = data
             .builder
