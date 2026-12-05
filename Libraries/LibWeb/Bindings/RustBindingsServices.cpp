@@ -65,20 +65,6 @@ GC::Ref<JS::HostObject> wrap_rust_interface_object(WrapperWorld& wrapper_world, 
 constexpr JSHostClass web_bindings_rust_interface_wrapper_host_class = JS::make_host_class(JS_HOST_CLASS_OBJECT, "RustInterface"sv,
     nullptr, nullptr, nullptr, JS_HOST_CLASS_IS_PLATFORM_OBJECT);
 
-bool rust_interface_object_implements_interface(JS::Object const& object, StringView interface_name)
-{
-    auto const* wrapper = as_if<JS::HostObject>(object);
-    if (!wrapper || !JS::host_data_of(object))
-        return false;
-    // NB: The host class of an interface's wrappers is named after it, and chains through the parent interfaces'
-    //     classes up to the class of every Rust interface, or else to that of a C++ interface it inherits from.
-    for (auto const* host_class = &wrapper->host_class(); host_class && host_class != &web_bindings_rust_interface_wrapper_host_class; host_class = host_class->parent) {
-        if (StringView { host_class->name, host_class->name_length } == interface_name)
-            return true;
-    }
-    return false;
-}
-
 extern "C" {
 
 void* web_bindings_wrapper_world(void* realm, bool* is_main_world);
