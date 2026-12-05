@@ -3508,6 +3508,11 @@ void Internals::force_parallel_layout()
     Layout::RustFFI::render_state_force_parallel_layout(window().associated_document().layout_node_arena().host());
 }
 
+void Internals::verify_reused_layouts()
+{
+    Layout::RustFFI::render_state_verify_reused_layouts(window().associated_document().layout_node_arena().host());
+}
+
 // The bytes of the objects script sees of an animation and of its associated effect, beside their records. Defined in
 // Bindings/Rust/src/animations/animation.rs.
 extern "C" size_t web_animation_object_memory_size(Animations::RustFFI::AnimationCell const*);

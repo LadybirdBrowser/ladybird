@@ -1,0 +1,40 @@
+<!doctype html>
+<style>
+    .item {
+        height: 10px;
+    }
+</style>
+<body>
+    <script src="../../include.js"></script>
+    <script>
+        // A container keeps what it hands its block-level children, and memos of them, while it lays them out. Once its
+        // children are replaced by text, neither those nor the fragments of the removed children may stay around. The
+        // layout memory of a container laid out several times before is compared against one laid out once.
+        function memosAfterReplacingChildren(layoutsBeforeReplacing) {
+            const container = document.createElement("div");
+            container.innerHTML = "<div class=item>x</div>".repeat(500);
+            document.body.appendChild(container);
+            for (let i = 0; i < layoutsBeforeReplacing; ++i) {
+                container.style.width = i % 2 ? "" : "201px";
+                document.body.getBoundingClientRect();
+            }
+            container.textContent = "text";
+            document.body.getBoundingClientRect();
+            container.style.width = "202px";
+            document.body.getBoundingClientRect();
+            const memos = internals.layoutMemoryReport().owners.memos;
+            container.remove();
+            document.body.getBoundingClientRect();
+            return memos;
+        }
+
+        test(() => {
+            // Settle what the first layouts of the document leave behind.
+            memosAfterReplacingChildren(1);
+            const laidOutOnce = memosAfterReplacingChildren(1);
+            const laidOutThrice = memosAfterReplacingChildren(3);
+            const difference = laidOutThrice - laidOutOnce;
+            println(`memos left by earlier layouts: ${difference <= 1024 ? "none" : `${difference} bytes`}`);
+        });
+    </script>
+</body>

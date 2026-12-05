@@ -491,6 +491,10 @@ interface Internals {
     // however little of it there is, so that tests of a few dozen elements reach every parallel path. It lasts for the
     // life of the document.
     undefined forceParallelLayout();
+    // Makes the layouts of the document lay out and place again each clean box they would reuse the stored layout of,
+    // and check that the reuse would have given the same, as debug builds always do. It lasts for the life of the
+    // document.
+    undefined verifyReusedLayouts();
     // What the style engine and the style updates of the document counted and measured, for the style update capture
     // tools. Tests do not read it: traces and dumps say what the engine did.
     [ImplementedIn=Rust] object styleEngineCounters();

@@ -116,7 +116,7 @@ pub(super) struct InFlowBlockEntry {
 /// The in-flow block layouts kept for one slot: the latest one, and the one whose fragment the box committed, which a
 /// later layout whose result is not committed must not displace.
 #[derive(Clone, Default)]
-struct InFlowBlockSlot {
+pub(super) struct InFlowBlockSlot {
     latest: Option<std::sync::Arc<InFlowBlockEntry>>,
     committed: Option<std::sync::Arc<InFlowBlockEntry>>,
 }
@@ -175,6 +175,21 @@ impl InFlowBlockCacheStore {
                 })
                 .cloned()
         })
+    }
+
+    /// The layout stored last for the box in `slot`.
+    pub(super) fn latest(&self, slot: u32) -> Option<std::sync::Arc<InFlowBlockEntry>> {
+        self.entries.with_row(slot as usize, |slot| slot?.latest.clone())
+    }
+
+    /// The layouts stored for the box in `slot`, which a check of their reuse puts back once it laid the box out again.
+    pub(super) fn kept_entries(&self, slot: u32) -> InFlowBlockSlot {
+        self.entries
+            .with_row(slot as usize, |slot| slot.cloned().unwrap_or_default())
+    }
+
+    pub(super) fn put_back_entries(&self, slot: u32, entries: InFlowBlockSlot) {
+        self.entries.with_row_mut(slot as usize, |slot| *slot = entries);
     }
 
     /// Stores `entry`, keeping the entry that placed the box's committed fragment, `committed_identity`.

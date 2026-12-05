@@ -1,0 +1,68 @@
+<!doctype html>
+<script src="include.js"></script>
+<script src="work-test.js"></script>
+<style>
+    body {
+        margin: 0;
+        font: 10px/10px SerenitySans;
+    }
+    #list {
+        width: 200px;
+    }
+    .r {
+        height: 10px;
+    }
+</style>
+<div id="list"></div>
+<script>
+    // Removes every other row of a long list after it was laid out warm, then puts a new row after every row left, so
+    // that the walk over the rows meets removed rows and new rows between the rows it reuses.
+    test(() => {
+        const list = document.getElementById("list");
+        list.innerHTML = "<div class=r>x</div>".repeat(2000);
+        list.offsetHeight;
+        list.style.width = "201px";
+        list.offsetHeight;
+        list.style.width = "";
+        list.offsetHeight;
+
+        const report = (label, work) => {
+            const result = internals.compareLayoutTreeWithFullRebuild();
+            println(
+                `${label}: ${list.children.length} rows, reused ${work.count({ event: "reuse in-flow subtree" })}, last row top ${list.lastElementChild.offsetTop - list.offsetTop}, ${result.matches ? "matches a full rebuild" : "DIFFERS from a full rebuild"}`
+            );
+        };
+
+        report(
+            "every other row removed",
+            layoutWork(() => {
+                [...list.children].forEach((row, index) => {
+                    if (index % 2) row.remove();
+                });
+            })
+        );
+        // Comparing with a full rebuild tears the layout tree down, so the list is laid out twice more to warm it again.
+        list.style.width = "201px";
+        list.offsetHeight;
+        list.style.width = "";
+        list.offsetHeight;
+        report(
+            "a row put after every row",
+            layoutWork(() => {
+                for (const row of [...list.children]) {
+                    const added = document.createElement("div");
+                    added.className = "r";
+                    row.after(added);
+                }
+            })
+        );
+        report(
+            "every other row removed again",
+            layoutWork(() => {
+                [...list.children].forEach((row, index) => {
+                    if (index % 2) row.remove();
+                });
+            })
+        );
+    });
+</script>

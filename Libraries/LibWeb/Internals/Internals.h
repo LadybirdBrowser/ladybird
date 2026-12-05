@@ -364,6 +364,7 @@ public:
     JsonObject compare_layout_tree_with_full_rebuild();
     void request_full_layout_tree_update();
     void force_parallel_layout();
+    void verify_reused_layouts();
     JsonObject style_engine_counters();
     JsonObject style_memory_report();
     JsonObject layout_memory_report();

@@ -34,6 +34,8 @@ pub(crate) enum LayoutChange {
     SetNeedsFullLayoutTreeUpdate,
     /// See [`LayoutNodeArena::forces_parallel_layout`].
     ForceParallelLayout,
+    /// See [`LayoutNodeArena::verifies_reused_layouts`].
+    VerifyReusedLayouts,
     /// Loads filled faces into the font cascades of these addresses in place, so the styles naming them stay as they
     /// are: the boxes whose text renders in one of them lay out again.
     RelayoutUsersOfFontLists {
@@ -190,9 +192,10 @@ impl LayoutChange {
     pub(crate) fn row_write(&self) -> crate::render_state::RowWrite {
         use crate::render_state::RowWrite;
         match self {
-            Self::InvalidateSearchableText | Self::RecordLastSuccessfulPositionOptions | Self::ForceParallelLayout => {
-                RowWrite::None
-            }
+            Self::InvalidateSearchableText
+            | Self::RecordLastSuccessfulPositionOptions
+            | Self::ForceParallelLayout
+            | Self::VerifyReusedLayouts => RowWrite::None,
             Self::StyleNodeChanged { .. } => RowWrite::Identities,
             Self::SetNodeFlag { flag, .. } if *flag as u32 & NodeFlag::IDENTITY != 0 => RowWrite::Identities,
             Self::SetNodeStyle { .. } => RowWrite::NamedStyles,
@@ -272,6 +275,7 @@ impl LayoutChange {
             } => arena.mark_element_for_relayout_after_style_change(element, rebuilds_layout_tree),
             Self::SetNeedsFullLayoutTreeUpdate => arena.set_needs_full_layout_tree_update(true),
             Self::ForceParallelLayout => arena.force_parallel_layout(),
+            Self::VerifyReusedLayouts => arena.verify_reused_layouts(),
             Self::RelayoutUsersOfFontLists { font_lists } => arena.relayout_users_of_font_lists(&font_lists),
             Self::MarkBox { target, marks } => marks.apply(arena, target),
             Self::ApplyLayoutTreeUpdateMark { node, mark } => arena.apply_layout_tree_update_mark(node, mark),
@@ -554,6 +558,12 @@ pub extern "C" fn render_state_set_needs_full_layout_tree_update(host: &Document
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_force_parallel_layout(host: &DocumentHost) {
     queue(host, LayoutChange::ForceParallelLayout);
+}
+
+/// See [`LayoutNodeArena::verifies_reused_layouts`].
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_verify_reused_layouts(host: &DocumentHost) {
+    queue(host, LayoutChange::VerifyReusedLayouts);
 }
 
 #[unsafe(no_mangle)]

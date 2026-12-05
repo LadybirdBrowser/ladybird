@@ -223,7 +223,9 @@ const layoutTraceLines = (() => {
 //   rebuild, create         the box whose subtree a build rebuilt, and a box it created
 //   layout                  `partial`
 //   run                     `formattingContext`, `action`, `cache`
-//   reuse in-flow subtree
+//   reuse in-flow subtree   a clean block-level box its flow placed from its stored layout; where reuse is verified
+//                           (debug builds, internals.verifyReusedLayouts()), the box is laid out to check the reuse
+//                           and this event stands in for that work in the trace
 //   measure                 `size` ("min-content inline", ...), `cache`, `from` ("items", "flex items",
 //                           "grid tracks", "children", "columns", "replaced content", "orthogonal flow",
 //                           "math layout")

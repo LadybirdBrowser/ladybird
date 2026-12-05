@@ -894,6 +894,15 @@ impl BlockMarginState {
             .joins_enclosing_group = true;
     }
 
+    /// These contents, with the margins they collapsed into a top margin group kept apart from an enclosing one.
+    fn joining_no_enclosing_group(&self) -> Self {
+        let mut contents = self.clone();
+        if let Some(group) = contents.top_margin_group.as_mut() {
+            group.joins_enclosing_group = false;
+        }
+        contents
+    }
+
     /// These contents with `own_top_margin_group`, the group they collapsed into their own block-start margin once it
     /// was resolved, where they have one.
     fn with_own_top_margin_group(self, own_top_margin_group: Option<TopMarginGroup>) -> Self {
@@ -928,6 +937,14 @@ enum InFlowReuse {
         containing_block_position_in_root: FfiCssPixelPoint,
         lowest_column_content_block_end_before_child: Option<CssPixels>,
     },
+}
+
+/// What reusing the stored layout of an in-flow child gives, which a check compares with laying the child out.
+struct PredictedReuse {
+    content_offset: FfiCssPixelPoint,
+    flow_after: CssPixels,
+    margin_state_after: BlockMarginState,
+    collapses_through: bool,
 }
 
 /// An in-flow child placed from a stored layout or a layout made ahead.
@@ -1137,7 +1154,7 @@ pub(crate) struct FloatInReach {
     inline_intrusion_from_box: CssPixels,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct FloatingBox {
     box_: Node,
     side: FloatSide,
@@ -4608,7 +4625,8 @@ impl<'pass> BlockFormattingContext<'pass> {
         ) {
             return Some(placed_child);
         }
-        let mut in_flow_reuse = match self.probe_in_flow_reuse(
+        let mut reuse_to_check = None;
+        let mut in_flow_reuse = self.probe_in_flow_reuse(
             node,
             block_container.node,
             block_container_inline_size,
@@ -4616,7 +4634,25 @@ impl<'pass> BlockFormattingContext<'pass> {
             containing_line_box_fragment,
             containing_block_position_in_root,
             continuation.is_some(),
-        ) {
+        );
+        if let InFlowReuse::Hit { entry, .. } = &in_flow_reuse
+            && self.run.fragmentainer.is_none()
+            && self.verifies_reused_layouts()
+            && let Some(predicted) = self.predicted_reuse(node, entry, containing_block_position_in_root)
+        {
+            // NB: The child is laid out and placed again, and what that gives is checked against the reuse. The store
+            //     then keeps what it kept before, as it does where the child is reused.
+            let entry = entry.clone();
+            let kept = self
+                .run
+                .pass
+                .in_flow_block_cache_store()
+                .map(|store| store.kept_entries(node.slot_index()));
+            in_flow_reuse =
+                self.in_flow_reuse_storing_layout(entry.key.clone(), entry.validity, containing_block_position_in_root);
+            reuse_to_check = Some((entry, predicted, kept, self.run.pass.layout_trace().line_count()));
+        }
+        let mut in_flow_reuse = match in_flow_reuse {
             InFlowReuse::Hit { entry, fragment } => {
                 let in_open_top_margin_group = self.margin_state().has_open_top_margin_group();
                 let reused = self.reuse_in_flow_child(
@@ -4752,7 +4788,152 @@ impl<'pass> BlockFormattingContext<'pass> {
                 top_margins_before_child: top_margins_before_child.filter(|_| !introduced_clearance),
             },
         );
-        Some(self.place_laid_out_block_level_box(sized_child, unplaced, in_flow_reuse, interrupted_inline_content))
+        let laid_out =
+            self.place_laid_out_block_level_box(sized_child, unplaced, in_flow_reuse, interrupted_inline_content);
+        if let Some((entry, predicted, kept, trace_line_count)) = reuse_to_check {
+            self.check_reuse(node, &entry, &predicted, &laid_out);
+            if let (Some(store), Some(kept)) = (self.run.pass.in_flow_block_cache_store(), kept) {
+                store.put_back_entries(node.slot_index(), kept);
+            }
+            if let Some(line_count) = trace_line_count {
+                self.run.pass.layout_trace().forget_lines_since(line_count);
+            }
+            self.run.pass.layout_trace().reused_in_flow_subtree(node);
+        }
+        Some(laid_out)
+    }
+
+    /// Whether the flow lays out and places again each clean child whose stored layout it would reuse, and checks that
+    /// the reuse would have given the same: debug builds always do, and tests can ask for it.
+    fn verifies_reused_layouts(&self) -> bool {
+        cfg!(debug_assertions) || self.run.pass.arena().verifies_reused_layouts()
+    }
+
+    /// What reusing `entry`, the stored layout of `node`, at the next position in this flow gives, where placing it
+    /// there introduces no clearance.
+    fn predicted_reuse(
+        &self,
+        node: Node,
+        entry: &in_flow_block_cache::InFlowBlockEntry,
+        containing_block_position_in_root: FfiCssPixelPoint,
+    ) -> Option<PredictedReuse> {
+        if !self.floats.borrow().is_empty()
+            && self
+                .position_past_floats_cleared_by_stored_layout(node, entry, containing_block_position_in_root)
+                .is_some()
+        {
+            return None;
+        }
+        let cells = &entry.cells;
+        let mut margin_state = self.margin_state().clone();
+        let mut margins_left_by_contents = entry.margins_left_by_contents.clone();
+        let block_start_margin = collapse_block_start_margin_of_reused_child(
+            &mut margin_state,
+            cells,
+            self.facts(node).has_quirky_block_start_margin(),
+            &mut margins_left_by_contents,
+            false,
+        );
+        let content_offset = FfiCssPixelPoint {
+            x: entry.content_inline_offset,
+            y: self.flow_position() + block_start_margin + cells.border_box_top(false),
+        };
+        let collapses_through = entry.margins_collapse_through_without_clearance;
+        margin_state.collapse_margins_after_block_level_box(
+            Some(&margins_left_by_contents),
+            collapses_through,
+            false,
+            cells.margin_bottom(),
+            self.facts(node).has_quirky_block_end_margin(),
+        );
+        Some(PredictedReuse {
+            content_offset,
+            flow_after: if collapses_through {
+                self.flow_position()
+            } else {
+                content_offset.y
+                    + cells.content_block_size()
+                    + cells.border_box_bottom(cells.uses_collapsing_borders_model())
+            },
+            margin_state_after: margin_state,
+            collapses_through,
+        })
+    }
+
+    /// Checks that laying out and placing `node` again, as `laid_out`, gave what reusing its stored layout `entry` was
+    /// predicted to give, and stored the same layout again.
+    fn check_reuse(
+        &self,
+        node: Node,
+        entry: &std::sync::Arc<in_flow_block_cache::InFlowBlockEntry>,
+        predicted: &PredictedReuse,
+        laid_out: &LaidOutBlockLevelBox,
+    ) {
+        assert_eq!(
+            laid_out.content_offset,
+            Some(predicted.content_offset),
+            "the reuse of {node:?} places it elsewhere than laying it out does"
+        );
+        assert_eq!(
+            laid_out.collapses_through, predicted.collapses_through,
+            "the reuse of {node:?} lets margins collapse through it otherwise than laying it out does"
+        );
+        assert_eq!(
+            self.flow_position(),
+            predicted.flow_after,
+            "the reuse of {node:?} moves the flow elsewhere than laying it out does"
+        );
+        assert_eq!(
+            *self.margin_state(),
+            predicted.margin_state_after,
+            "the reuse of {node:?} leaves other margins than laying it out does"
+        );
+        let stored = self
+            .run
+            .pass
+            .in_flow_block_cache_store()
+            .and_then(|store| store.latest(node.slot_index()));
+        let stored = stored
+            .filter(|stored| !std::sync::Arc::ptr_eq(stored, entry))
+            .unwrap_or_else(|| panic!("laying out {node:?} again stores no layout for its reuse"));
+        let differs = [
+            ("key", stored.key == entry.key),
+            ("cells", stored.cells == entry.cells),
+            ("baselines", stored.baselines == entry.baselines),
+            (
+                "inline offset",
+                stored.content_inline_offset == entry.content_inline_offset,
+            ),
+            (
+                "margins",
+                // NB: Whether the contents joined an open top margin group is decided anew where the child is placed.
+                stored.margins_left_by_contents.joining_no_enclosing_group()
+                    == entry.margins_left_by_contents.joining_no_enclosing_group(),
+            ),
+            (
+                "floats",
+                stored.floats_placed_by_contents == entry.floats_placed_by_contents,
+            ),
+            (
+                "marker line",
+                stored.outgoing_outside_marker_line == entry.outgoing_outside_marker_line,
+            ),
+            (
+                "percentage dependency",
+                stored.depends_on_percentage_block_size == entry.depends_on_percentage_block_size,
+            ),
+            (
+                "collapse through",
+                stored.margins_collapse_through_without_clearance == entry.margins_collapse_through_without_clearance,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(what, same)| (!same).then_some(what))
+        .collect::<Vec<_>>();
+        assert!(
+            differs.is_empty(),
+            "laying out {node:?} again stores another layout than the one its reuse would take: {differs:?}"
+        );
     }
 
     /// Lays out `sized_child`, a block-level box of this flow with a formatting context of its own, where `placement`

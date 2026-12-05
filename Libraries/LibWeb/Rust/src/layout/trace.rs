@@ -260,6 +260,20 @@ impl<'a> LayoutTraceTarget<'a> {
         Self(None)
     }
 
+    /// How many lines the trace holds so far, where it records.
+    pub(super) fn line_count(self) -> Option<usize> {
+        self.0?.state().as_ref().map(|trace| trace.lines.len())
+    }
+
+    /// Forgets the lines traced since the trace held `count` of them, as for work done only to check other work.
+    pub(super) fn forget_lines_since(self, count: usize) {
+        if let Some(trace) = self.0
+            && let Some(trace) = trace.state().as_mut()
+        {
+            trace.lines.truncate(count);
+        }
+    }
+
     fn scope(
         self,
         prefix: &'static str,
