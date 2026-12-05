@@ -218,8 +218,9 @@ pub(crate) fn parse_response(buffered_data: &[u8], connection: &ConnectionInfo, 
     }
 
     let mut upgrade = None;
-    let mut connection_header = None;
+    let mut has_upgrade_token = false;
     let mut accept = None;
+    let mut has_conflicting_accept = false;
     let mut subprotocol = None;
     for line in lines {
         let Some(colon) = line.iter().position(|&byte| byte == b':') else {
@@ -231,9 +232,9 @@ pub(crate) fn parse_response(buffered_data: &[u8], connection: &ConnectionInfo, 
         if name.eq_ignore_ascii_case(b"Upgrade") {
             upgrade.get_or_insert(value);
         } else if name.eq_ignore_ascii_case(b"Connection") {
-            connection_header.get_or_insert(value);
+            has_upgrade_token |= contains_header_token(value, b"Upgrade");
         } else if name.eq_ignore_ascii_case(b"Sec-WebSocket-Accept") {
-            accept.get_or_insert(value);
+            has_conflicting_accept |= *accept.get_or_insert(value) != value;
         } else if name.eq_ignore_ascii_case(b"Sec-WebSocket-Extensions") {
             // 5. If the response includes a |Sec-WebSocket-Extensions| header field and this header field indicates
             //    the use of an extension that was not present in the client's handshake (the server has indicated an
@@ -274,7 +275,7 @@ pub(crate) fn parse_response(buffered_data: &[u8], connection: &ConnectionInfo, 
     // 3. If the response lacks a |Connection| header field or the |Connection| header field doesn't contain a token
     //    that is an ASCII case-insensitive match for the value "Upgrade", the client MUST _Fail the WebSocket
     //    Connection_.
-    if !connection_header.is_some_and(|connection_header| contains_header_token(connection_header, b"Upgrade")) {
+    if !has_upgrade_token {
         return Response::Rejected("Server HTTP Handshake has no |Connection| header with the token 'Upgrade'");
     }
 
@@ -282,7 +283,7 @@ pub(crate) fn parse_response(buffered_data: &[u8], connection: &ConnectionInfo, 
     //    other than the base64-encoded SHA-1 of the concatenation of the |Sec-WebSocket-Key| (as a string, not
     //    base64-decoded) with the string "258EAFA5-E914-47DA-95CA-C5AB0DC85B11" but ignoring any leading and trailing
     //    whitespace, the client MUST _Fail the WebSocket Connection_.
-    if accept != Some(accept_for_key(key).as_bytes()) {
+    if has_conflicting_accept || accept != Some(accept_for_key(key).as_bytes()) {
         return Response::Rejected(
             "Server HTTP Handshake has no |Sec-WebSocket-Accept| header with the expected value",
         );

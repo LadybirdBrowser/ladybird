@@ -486,6 +486,7 @@ fn sent_payloads_of_every_length_are_masked_with_the_whole_key() {
         websocket.take_outgoing_bytes();
         websocket.send(&Message::new(payload.clone(), false));
         let frame = websocket.take_outgoing_bytes();
+        assert_eq!(frame[1] & 0x80, 0x80);
         let (key, masked) = frame[2..].split_at(4);
         let unmasked: Vec<u8> = masked
             .iter()
