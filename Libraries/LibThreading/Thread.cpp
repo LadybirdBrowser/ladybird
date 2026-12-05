@@ -6,6 +6,10 @@
 
 #include <LibThreading/Thread.h>
 
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#endif
+
 namespace Threading {
 
 Thread::Thread(Function<intptr_t()> action, StringView thread_name)
@@ -96,6 +100,9 @@ ErrorOr<void> Thread::try_start()
                 pthread_set_name_np(pthread_self(), thread_name.characters());
 #elif defined(AK_OS_NETBSD)
                 pthread_setname_np(pthread_self(), "%s", const_cast<char*>(thread_name.characters()));
+#elif defined(AK_OS_WINDOWS)
+                if (auto description = to_wide_string(self->thread_name()); !description.is_error())
+                    SetThreadDescription(GetCurrentThread(), description.value().data());
 #else
                 pthread_setname_np(pthread_self(), thread_name.characters());
 #endif
