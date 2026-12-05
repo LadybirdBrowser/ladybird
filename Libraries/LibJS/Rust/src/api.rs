@@ -37,7 +37,9 @@ pub use crate::gc::shared_memory::{
 };
 pub use crate::gc::weak::GcWeak;
 pub use crate::interpreter::execution_context::OwnedExecutionContext;
-pub use crate::interpreter::vm::{TypeErrorRealmScope, Vm};
+pub use crate::interpreter::vm::{
+    HandledByHost, TypeErrorRealmScope, Vm, default_host_grow_shared_array_buffer, default_host_resize_array_buffer,
+};
 pub use crate::layout::cell::{CellHeader, CellKind, Gc};
 pub use crate::layout::environment::{Environment, GlobalEnvironment};
 pub use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
