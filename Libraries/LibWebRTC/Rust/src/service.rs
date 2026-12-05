@@ -30,6 +30,7 @@ use webrtc::ice::url::{ProtoType, SchemeType, Url};
 use webrtc::ice_transport::ice_server::RTCIceServer;
 use webrtc::peer_connection::RTCPeerConnection;
 use webrtc::peer_connection::configuration::RTCConfiguration;
+use webrtc::peer_connection::offer_answer_options::RTCOfferOptions;
 use webrtc::peer_connection::policy::ice_transport_policy::RTCIceTransportPolicy;
 use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
 use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
@@ -691,13 +692,7 @@ async fn dispatch(state: &Arc<State>, message: Message) -> Result<()> {
         }
         Message::CreateOffer(req) => {
             let event = match find_pc(state, req.pc_id).await {
-                Some(pc) => match pc
-                    .create_offer(Some(webrtc::peer_connection::offer_answer_options::RTCOfferOptions {
-                        ice_restart: req.ice_restart,
-                        ..Default::default()
-                    }))
-                    .await
-                {
+                Some(pc) => match create_offer(&pc, req.ice_restart).await {
                     Ok(d) => Client::OnCreateOfferResult {
                         pc_id: req.pc_id,
                         request_id: req.request_id,
@@ -1461,6 +1456,21 @@ fn same_format_parameters(first: &str, second: &str) -> bool {
         parameters
     }
     parameters(first) == parameters(second)
+}
+
+async fn create_offer(pc: &RTCPeerConnection, ice_restart: bool) -> webrtc::error::Result<RTCSessionDescription> {
+    let options = |ice_restart| {
+        Some(RTCOfferOptions {
+            ice_restart,
+            ..Default::default()
+        })
+    };
+    match pc.create_offer(options(ice_restart)).await {
+        // A connection gets its ICE agent with its first offer or answer, and the agent starts out with new
+        // credentials, which is all that an ICE restart asks for.
+        Err(webrtc::Error::ErrICEAgentNotExist) if ice_restart => pc.create_offer(options(false)).await,
+        result => result,
+    }
 }
 
 async fn find_pc(state: &Arc<State>, pc_id: u64) -> Option<Arc<RTCPeerConnection>> {
