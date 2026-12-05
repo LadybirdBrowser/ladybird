@@ -1,0 +1,13 @@
+Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
+  BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 96 0+0+0] [BFC] children: not-inline
+    BlockContainer <body> at [8,8] [8+0+0 784 0+0+8] [8+0+0 80 0+0+8] children: not-inline
+      Box <div.c> at [20,20] flex-container(row) [0+2+10 90 10+2+0] [0+2+10 56 10+2+0] [FFC] children: not-inline
+        BlockContainer <div> at [80,20] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [50,20] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [20,20] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [-10,20] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [-40,20] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [-70,20] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+
+SC for Viewport<#document> [0,0 800x600] (z-index: auto)
+ SC for BlockContainer<HTML> [0,0 800x96] (z-index: auto)

@@ -1,0 +1,27 @@
+Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
+  BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 427 0+0+0] [BFC] children: not-inline
+    BlockContainer <body> at [8,8] [8+0+0 784 0+0+8] [8+0+0 411 0+0+8] children: not-inline
+      Box <div.c> at [13,13] flex-container(column) [0+2+3 774 3+2+0] [0+2+3 90 3+2+0] [FFC] children: not-inline
+        BlockContainer <div> at [13,13] flex-item [0+0+0 30 0+0+0] [0+0+0 22.5 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [13,35.5] flex-item [0+0+0 30 0+0+0] [0+0+0 22.5 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [13,58] flex-item [0+0+0 30 0+0+0] [0+0+0 22.5 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [13,80.5] flex-item [0+0+0 30 0+0+0] [0+0+0 22.5 0+0+0] [BFC] children: not-inline
+      Box <div.c> at [13,113] flex-container(column) [0+2+3 774 3+2+0] [0+2+3 70 3+2+0] [FFC] children: not-inline
+        BlockContainer <div> at [13,113] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [13,143] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [400,113] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [400,143] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+      Box <div.c> at [13,193] flex-container(column) [0+2+3 774 3+2+0] [0+2+3 141 3+2+0] [FFC] children: not-inline
+        BlockContainer <div> at [13,193] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [13,230] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [13,267] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [13,304] flex-item [0+0+0 30 0+0+0] [0+0+0 30 0+0+0] [BFC] children: not-inline
+      Box <div> at [8,339] flex-container(row) [0+0+0 784 0+0+0] [0+0+0 80 0+0+0] [FFC] children: not-inline
+        Box <div.c> at [13,344] flex-container(column) flex-item [0+2+3 30 3+2+0] [0+2+3 70 3+2+0] [FFC] children: not-inline
+          BlockContainer <div> at [13,344] flex-item [0+0+0 30 0+0+0] [0+0+0 12.25 0+0+0] [BFC] children: not-inline
+          BlockContainer <div> at [13,363.25] flex-item [0+0+0 30 0+0+0] [0+0+0 12.25 0+0+0] [BFC] children: not-inline
+          BlockContainer <div> at [13,382.5] flex-item [0+0+0 30 0+0+0] [0+0+0 12.25 0+0+0] [BFC] children: not-inline
+          BlockContainer <div> at [13,401.75] flex-item [0+0+0 30 0+0+0] [0+0+0 12.25 0+0+0] [BFC] children: not-inline
+
+SC for Viewport<#document> [0,0 800x600] (z-index: auto)
+ SC for BlockContainer<HTML> [0,0 800x427] (z-index: auto)
