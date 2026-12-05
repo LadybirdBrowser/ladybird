@@ -18,9 +18,9 @@ use std::sync::Arc;
 /// https://drafts.csswg.org/css-transitions-2/#defining-before-change-style
 /// Per transition target, by element and then pseudo-element kind, the before-change style its transitions are decided
 /// against for the rest of the style stabilization epoch: the first record named for the target, which the baseline
-/// holds until the epoch commits. The host follows every baseline it records for the engine, the commit that releases
-/// them, and every identity a transaction releases, as the engine drops a retired node's baselines, so it knows each
-/// without asking.
+/// holds until the epoch commits, or none where the target held no style. The host follows every baseline it records
+/// for the engine, the commit that releases them, and every identity a transaction releases, as the engine drops a
+/// retired node's baselines, so it knows each without asking.
 #[derive(Clone, Default)]
 pub(crate) struct TransitionBaselines {
     /// Shared with a fork until either side writes it.
@@ -28,7 +28,7 @@ pub(crate) struct TransitionBaselines {
 }
 
 /// The baseline of a transition target, by its pseudo-element kind.
-type TargetBaseline = (u8, Arc<Record>);
+type TargetBaseline = (u8, Option<Arc<Record>>);
 
 impl TransitionBaselines {
     /// The bytes the baselines hold on the heap.
@@ -38,22 +38,23 @@ impl TransitionBaselines {
     }
 
     /// Keeps `record` as the target's baseline where it has none.
-    fn insert(&mut self, node: StyleNodeID, pseudo_kind: u8, record: &Arc<Record>) {
+    fn insert(&mut self, node: StyleNodeID, pseudo_kind: u8, record: Option<&Arc<Record>>) {
         if self.get(node, pseudo_kind).is_some() {
             return;
         }
         self.baselines
             .entry(node)
             .or_default()
-            .push((pseudo_kind, record.clone()));
+            .push((pseudo_kind, record.cloned()));
     }
 
-    /// The baseline of the target, or none before a pass has recorded one.
-    pub(crate) fn get(&self, node: StyleNodeID, pseudo_kind: u8) -> Option<&Arc<Record>> {
+    /// The baseline of the target, which holds no record where the target held no style, or none before a pass has
+    /// recorded one.
+    pub(crate) fn get(&self, node: StyleNodeID, pseudo_kind: u8) -> Option<Option<&Arc<Record>>> {
         self.baselines
             .get(&node)
             .and_then(|baselines| baselines.iter().find(|(kind, _)| *kind == pseudo_kind))
-            .map(|(_, record)| record)
+            .map(|(_, record)| record.as_ref())
     }
 
     /// Lets go of the baselines of `node`'s element and pseudo-elements.
@@ -69,8 +70,8 @@ impl TransitionBaselines {
             StyleChange::RecordTransitionBaseline {
                 node: Some(node),
                 pseudo_kind,
-                style_record: Some(ref record),
-            } => self.insert(node, pseudo_kind, record),
+                ref style_record,
+            } => self.insert(node, pseudo_kind, style_record.record()),
             StyleChange::ReleaseTransitionBaselines if !self.baselines.is_empty() => {
                 self.baselines = Default::default();
             }
@@ -98,15 +99,20 @@ pub(crate) enum InheritedAnimatedValue<'a> {
 impl RetainedState {
     /// Style, layout or animation feedback can give a target a transition in any later pass of
     /// the epoch, and that transition starts from the style the target held before the epoch's
-    /// first pass. The first record named for a target is that style: it is kept until the epoch
-    /// commits.
-    pub(crate) fn record_transition_baseline(&mut self, node: StyleNodeID, pseudo_kind: u8, record: Arc<Record>) {
-        self.transition_baselines.insert(node, pseudo_kind, &record);
+    /// first pass. The first record named for a target is that style, or none where the target held
+    /// no style: it is kept until the epoch commits.
+    pub(crate) fn record_transition_baseline(
+        &mut self,
+        node: StyleNodeID,
+        pseudo_kind: u8,
+        record: Option<Arc<Record>>,
+    ) {
+        self.transition_baselines.insert(node, pseudo_kind, record.as_ref());
     }
 
-    /// The baseline of `node`'s element or pseudo-element of kind `pseudo_kind`, or none before a pass has recorded
-    /// one.
-    pub(crate) fn transition_baseline(&self, node: StyleNodeID, pseudo_kind: u8) -> Option<&Arc<Record>> {
+    /// The baseline of `node`'s element or pseudo-element of kind `pseudo_kind`, which holds no record where the
+    /// target held no style, or none before a pass has recorded one.
+    pub(crate) fn transition_baseline(&self, node: StyleNodeID, pseudo_kind: u8) -> Option<Option<&Arc<Record>>> {
         self.transition_baselines.get(node, pseudo_kind)
     }
 

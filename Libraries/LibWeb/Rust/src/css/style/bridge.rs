@@ -266,6 +266,9 @@ pub struct FfiDocumentStyleComputationInputs {
     /// keeps the inputs.
     pub custom_functions: FfiHostHandle,
     pub custom_function_count: usize,
+    /// Whether a style scope of the document holds a `@starting-style` rule, without which every element's starting
+    /// style is its after-change style.
+    pub has_starting_style_rules: bool,
 }
 
 /// One `@function` rule of a scope (a `StyleScope`'s identity), or, with no function, a scope that
@@ -348,6 +351,7 @@ impl Default for FfiDocumentStyleComputationInputs {
             media_length_resolution_context: FfiHostHandle { address: 0 },
             custom_functions: FfiHostHandle { address: 0 },
             custom_function_count: 0,
+            has_starting_style_rules: false,
         }
     }
 }

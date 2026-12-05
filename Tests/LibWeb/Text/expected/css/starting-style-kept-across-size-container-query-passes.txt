@@ -1,0 +1,7 @@
+container width: 200
+animated: color rgb(255, 0, 0), opacity 0.5, transitions 1
+late: color rgb(0, 0, 0), opacity 0.5, transitions 1
+unmatched: color rgb(255, 0, 0), opacity 1, transitions 0
+hidden: color rgb(255, 0, 0), opacity 1, transitions 0
+inheriting: color rgb(128, 0, 128), opacity 1, transitions 0
+part: color rgb(0, 0, 0), opacity 0.5, transitions 1

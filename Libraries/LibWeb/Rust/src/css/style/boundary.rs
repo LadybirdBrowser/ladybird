@@ -139,6 +139,12 @@ impl Carried for std::sync::Arc<super::pipeline::Record> {
 /// The record a host's element installed, or none, which the change holds a reference to of its own.
 pub(crate) struct HeldHostRecord(Option<std::sync::Arc<super::pipeline::Record>>);
 
+impl HeldHostRecord {
+    pub(crate) fn record(&self) -> Option<&std::sync::Arc<super::pipeline::Record>> {
+        self.0.as_ref()
+    }
+}
+
 impl Carried for HeldHostRecord {
     type Ffi = *const std::ffi::c_void;
     type Held = Self;
@@ -378,9 +384,10 @@ style_boundary! {
             node: StyleNodeID, kind: u8, present: u8, values: [u32; 4]
         } => engine.set_element_replaced_content_input(node, ReplacedContentInput::from_raw(kind, present, values));
         record_transition_baseline => RecordTransitionBaseline {
-            node: StyleNodeID, pseudo_kind: u8, style_record: std::sync::Arc<super::pipeline::Record>
-        };
+            node: StyleNodeID, pseudo_kind: u8, style_record: HeldHostRecord
+        } => engine.record_transition_baseline(node, pseudo_kind, style_record.0);
         release_transition_baselines => ReleaseTransitionBaselines;
+        release_starting_style => ReleaseStartingStyle { node: StyleNodeID };
         begin_style_record_view_epoch => BeginStyleRecordViewEpoch;
         end_style_record_view_epoch => EndStyleRecordViewEpoch;
         set_tree_scope_uses_document_sheets => SetTreeScopeUsesDocumentSheets { tree_scope: TreeScopeID };
@@ -520,12 +527,16 @@ style_boundary! {
 }
 
 impl StyleChange {
-    /// Whether the change only keeps the engine from reclaiming records: it notes the record a pseudo-element holds, or
-    /// begins or ends an epoch of style record views. It changes nothing the paint properties are prepared from.
+    /// Whether the change only keeps the engine from reclaiming records: it notes the record a pseudo-element holds,
+    /// begins or ends an epoch of style record views, or releases an element's starting style. It changes nothing the
+    /// paint properties are prepared from.
     pub(crate) fn only_keeps_records_alive(&self) -> bool {
         matches!(
             self,
-            Self::BeginStyleRecordViewEpoch | Self::EndStyleRecordViewEpoch | Self::SetHeldPseudoStyleRecord { .. }
+            Self::BeginStyleRecordViewEpoch
+                | Self::EndStyleRecordViewEpoch
+                | Self::SetHeldPseudoStyleRecord { .. }
+                | Self::ReleaseStartingStyle { .. }
         )
     }
 

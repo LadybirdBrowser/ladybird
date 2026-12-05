@@ -91,6 +91,10 @@ impl<'a> NativeRuleTargetRef<'a> {
     pub(in crate::css::style) fn containers(&self) -> &'a [Arc<ContainerConditionsData>] {
         self.data.containers()
     }
+
+    pub(in crate::css::style) fn in_starting_style(&self) -> bool {
+        self.data.in_starting_style()
+    }
 }
 
 /// The pool equal pages of native rule targets are shared through.

@@ -1741,8 +1741,9 @@ fn transition_target(owner: FfiOwningElement) -> TransitionTarget {
 /// transitions, whether the document has a last animation frame timestamp, the time of the style change event on the
 /// document timeline, in milliseconds, the generation of the transitions it starts, the store of the animation overlay
 /// of the target's custom properties, or null where it has none, the style engine of `host`, which `read` reads, the
-/// records `before` and `after` the target's style changes between, the target's style node, its pseudo-element kind,
-/// or `u8::MAX`, the slot of the row of the box of its element, and the tree order of the host's elements.
+/// records `before` and `after` the target's style changes between, or a null `before` where the target has no
+/// before-change style to start transitions from, the target's style node, its pseudo-element kind, or `u8::MAX`, the
+/// slot of the row of the box of its element, and the tree order of the host's elements.
 #[repr(C)]
 pub struct FfiTransitionStep {
     pub animations: *mut ElementAnimations,
@@ -1868,7 +1869,7 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
         target_pseudo_kind: step.target_pseudo_kind,
         element_box_slot: step.element_box_slot,
     };
-    let on_actions = |actions: &[FfiTransitionAction]| {
+    let mut on_actions = |actions: &[FfiTransitionAction]| {
         let mut decided: SmallVec<[usize; 4]> = SmallVec::new();
         for action in actions {
             let property = TransitionProperty {
@@ -1941,17 +1942,23 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
             }
         }
     };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        crate::css::style::engine_calls::decide_transitions(
-            &*step.host,
-            &*step.read,
-            step.before,
-            step.after,
-            &input,
-            &existing,
-            on_actions,
-        );
+    // NB: A step without a before-change style starts nothing, and withdraws any transitions proposed by earlier
+    //     passes of the epoch.
+    if step.before.is_null() {
+        on_actions(&[]);
+    } else {
+        // SAFETY: Guaranteed by the caller.
+        unsafe {
+            crate::css::style::engine_calls::decide_transitions(
+                &*step.host,
+                &*step.read,
+                step.before,
+                step.after,
+                &input,
+                &existing,
+                &mut on_actions,
+            );
+        }
     }
 
     // NB: A transition action is provisional until the stabilization epoch commits, but the style published by this

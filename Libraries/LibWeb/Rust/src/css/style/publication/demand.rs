@@ -28,7 +28,10 @@ impl RecordDemand {
         matches!(
             self,
             Self::Element(
-                Element::ElementRead | Element::ElementReadWithoutInlineStyle | Element::ElementReadAgainstParent
+                Element::ElementRead
+                    | Element::ElementReadWithoutInlineStyle
+                    | Element::ElementReadAgainstParent
+                    | Element::ElementStartingStyle
             ) | Self::PseudoElement(Pseudo::ReadOnly, _, _)
         )
     }
@@ -105,6 +108,16 @@ impl RetainedState {
         self.computed_group_sets.pin_style_record(record.raw());
         if let Some(previous) = self.demand_records.insert(target, record) {
             self.computed_group_sets.unpin_style_record(previous.raw());
+        }
+    }
+
+    /// Let go of the starting style of `node` a demand answered, which the host has read.
+    pub(in crate::css::style) fn release_starting_style(&mut self, node: StyleNodeID) {
+        if let Some(record) = self
+            .demand_records
+            .remove(&computed::ComputedStyleTarget::new(node, u8::MAX))
+        {
+            self.computed_group_sets.unpin_style_record(record.raw());
         }
     }
 
