@@ -9,6 +9,7 @@
 #include <AK/Format.h>
 #include <AK/HashTable.h>
 #include <AK/ScopeGuard.h>
+#include <LibGfx/FontCascadeList.h>
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
@@ -844,7 +845,7 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
                 chain_style_ids.append(id.value());
             }
             if (chain_settled
-                && !StyleEngineFFI::style_engine_unpublished_writes_may_affect_chain(style_engine.host(), chain_style_ids.data(), chain_style_ids.size())
+                && !StyleEngineFFI::style_engine_unpublished_writes_may_affect_chain(style_engine.host(), &read, chain_style_ids.data(), chain_style_ids.size())
                 && (!document.descendant_style_arrival_pending() || style_engine.pending_arrivals_cannot_affect_chain(read, chain_style_ids))) {
                 if (mode == StyleUpdateMode::StopAtDisplayNone && target_is_display_none)
                     return false;
@@ -1035,7 +1036,10 @@ bool Document::update_style_for_element(AbstractElement const& abstract_element,
     drain_flown_style_update(read);
     update_highlight_style_observability();
     flush_throttled_animation_style_update_for_node(abstract_element.element());
-    return CSS::update_style_for_element(read, *this, abstract_element, mode);
+    auto result = CSS::update_style_for_element(read, *this, abstract_element, mode);
+    if (Gfx::request_wanted_pending_faces())
+        result = CSS::update_style_for_element(read, *this, abstract_element, mode);
+    return result;
 }
 
 }
