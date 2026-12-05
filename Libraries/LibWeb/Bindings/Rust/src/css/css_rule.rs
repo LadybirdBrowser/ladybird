@@ -37,6 +37,7 @@ use super::css_position_try_rule::CSSPositionTryRule;
 use super::css_property_rule::CSSPropertyRule;
 use super::css_rule_list::CSSRuleList;
 use super::css_scope_rule::CSSScopeRule;
+use super::css_starting_style_rule::CSSStartingStyleRule;
 use super::css_style_rule::CSSStyleRule;
 use super::css_style_sheet::CSSStyleSheet;
 use super::css_supports_rule::CSSSupportsRule;
@@ -247,6 +248,7 @@ pub(crate) enum AnyCSSRule {
     CSSPositionTryRule(Ref<CSSPositionTryRule>),
     CSSPropertyRule(Ref<CSSPropertyRule>),
     CSSScopeRule(Ref<CSSScopeRule>),
+    CSSStartingStyleRule(Ref<CSSStartingStyleRule>),
     CSSStyleRule(Ref<CSSStyleRule>),
     CSSSupportsRule(Ref<CSSSupportsRule>),
 }
@@ -274,6 +276,7 @@ macro_rules! for_each_rule {
             AnyCSSRule::CSSPositionTryRule($object) => $expression,
             AnyCSSRule::CSSPropertyRule($object) => $expression,
             AnyCSSRule::CSSScopeRule($object) => $expression,
+            AnyCSSRule::CSSStartingStyleRule($object) => $expression,
             AnyCSSRule::CSSStyleRule($object) => $expression,
             AnyCSSRule::CSSSupportsRule($object) => $expression,
             AnyCSSRule::CSSRule(_) | AnyCSSRule::CSSGroupingRule(_) | AnyCSSRule::CSSConditionRule(_) => {
@@ -325,6 +328,7 @@ impl AnyCSSRule {
             }
             NativeRuleType::Container => Self::CSSContainerRule(CSSContainerRule::create(vm, rule)),
             NativeRuleType::Scope => Self::CSSScopeRule(CSSScopeRule::create(vm, rule)),
+            NativeRuleType::StartingStyle => Self::CSSStartingStyleRule(CSSStartingStyleRule::create(vm, rule)),
             NativeRuleType::PositionTry => Self::CSSPositionTryRule(CSSPositionTryRule::create(vm, rule)),
         };
         if let Self::CSSImportRule(import) = object {
@@ -348,6 +352,7 @@ impl AnyCSSRule {
             Self::CSSMediaRule(object) => Some(object.grouping_rule()),
             Self::CSSPageRule(object) => Some(object.grouping_rule()),
             Self::CSSScopeRule(object) => Some(object.grouping_rule()),
+            Self::CSSStartingStyleRule(object) => Some(object.grouping_rule()),
             Self::CSSStyleRule(object) => Some(object.grouping_rule()),
             Self::CSSSupportsRule(object) => Some(object.grouping_rule()),
             _ => None,

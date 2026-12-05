@@ -1,0 +1,4 @@
+// https://drafts.csswg.org/css-transitions-2/#the-cssstartingstylerule-interface
+[Exposed=Window, ImplementedIn=Rust]
+interface CSSStartingStyleRule : CSSGroupingRule {
+};

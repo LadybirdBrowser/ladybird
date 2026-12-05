@@ -1,3 +1,12 @@
-Harness status: Error
+Harness status: OK
 
-Found 0 tests
+Found 6 tests
+
+2 Pass
+4 Fail
+Pass	Overridden @starting-style - order of appearance
+Fail	@starting-style with higher specificity
+Pass	Starting style does not inherit from parent starting style
+Fail	Starting style inheriting from parent's after-change style
+Fail	Starting style inheriting from parent's after-change style while parent transitioning
+Fail	Starting style inheriting from parent's after-change style while ancestor is transitioning

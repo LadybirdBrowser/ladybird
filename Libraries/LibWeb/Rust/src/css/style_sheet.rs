@@ -119,6 +119,7 @@ impl NativeStyleSheet {
                     | NativeRuleType::Media
                     | NativeRuleType::Supports
                     | NativeRuleType::Scope
+                    | NativeRuleType::StartingStyle
                     | NativeRuleType::LayerBlock
                     | NativeRuleType::LayerStatement
                     | NativeRuleType::NestedDeclarations
@@ -217,6 +218,7 @@ impl NativeStyleSheet {
                     NativeRuleType::Style
                     | NativeRuleType::Container
                     | NativeRuleType::Scope
+                    | NativeRuleType::StartingStyle
                     | NativeRuleType::Function
                     | NativeRuleType::LayerBlock => true,
                     _ => false,
