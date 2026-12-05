@@ -648,12 +648,12 @@ impl PromiseCallbackFunction {
 /// `arguments` must point to `count` live values.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_webidl_invoke_promise_callback(
-    vm: &Vm,
     callback: &LentCppCell<cpp_class::CallbackType>,
     this_value: Value,
     arguments: *const Value,
     count: usize,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let callback = PromiseCallbackFunction::from_lent(callback);
     // SAFETY: Guaranteed by the caller.
     let arguments = unsafe { ak::slice_from_raw_parts(arguments, count) };
@@ -669,12 +669,12 @@ pub unsafe extern "C" fn web_webidl_invoke_promise_callback(
 /// `callback` must be a callback function, and `arguments` must point to `count` live values.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_webidl_invoke_callback_and_report(
-    vm: &Vm,
     callback: &LentCppCell<cpp_class::CallbackType>,
     this_value: Value,
     arguments: *const Value,
     count: usize,
 ) {
+    let vm = Vm::of_this_thread();
     let callback = CallbackFunction::from_lent(callback);
     // SAFETY: Guaranteed by the caller.
     let arguments = unsafe { ak::slice_from_raw_parts(arguments, count) };
@@ -692,12 +692,12 @@ pub unsafe extern "C" fn web_webidl_invoke_callback_and_report(
 /// `callback` must be a callback function, and `arguments` must point to `count` live values.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_webidl_invoke_callback_and_report_exception_in_realm(
-    vm: &Vm,
     callback: &LentCppCell<cpp_class::CallbackType>,
     arguments: *const Value,
     count: usize,
     realm: Gc<Realm>,
 ) {
+    let vm = Vm::of_this_thread();
     let callback = CallbackFunction::from_lent(callback);
     // SAFETY: Guaranteed by the caller.
     let arguments = unsafe { ak::slice_from_raw_parts(arguments, count) };

@@ -638,7 +638,7 @@ void HTMLVideoElement::run_the_video_frame_request_callbacks(HighResolutionTime:
 
         // 2. Invoke entry with « now, metadata » and "report".
         JS::Value arguments[] { JS::Value(now), metadata };
-        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(realm.vm(), *callback, arguments, 2, realm);
+        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(*callback, arguments, 2, realm);
     }
 }
 

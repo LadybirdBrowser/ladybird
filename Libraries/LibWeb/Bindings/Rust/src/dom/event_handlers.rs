@@ -300,10 +300,10 @@ fn new_object_environment_of(
 /// https://html.spec.whatwg.org/multipage/webappapis.html#activate-an-event-handler
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_create_event_handler_listener_callback(
-    vm: &Vm,
     event_handler_value: *mut c_void,
     settings_object: *mut c_void,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let realm: Gc<Realm> = if event_handler_value.is_null() {
         // SAFETY: LibWeb passes a live settings object where the value is not a callback.
         unsafe { CppEnvironmentSettingsObject::from_raw(settings_object) }.realm()

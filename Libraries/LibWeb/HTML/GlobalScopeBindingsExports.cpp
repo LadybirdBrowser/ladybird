@@ -557,7 +557,7 @@ u32 web_html_window_request_idle_callback(DOM::EventTarget* target, WebIDL::Call
     auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *callback }, GC::Ref { window }), [](GC::Ref<WebIDL::CallbackType>& callback, GC::Ref<Window>& window, GC::Ref<RequestIdleCallback::IdleDeadline> deadline) {
         auto& callback_realm = callback->callback->shape().realm();
         JS::Value arguments[] { wrap(Bindings::host_defined_wrapper_world(callback_realm), callback_realm, deadline) };
-        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(callback->vm(), *callback, arguments, 1, window->principal_realm());
+        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(*callback, arguments, 1, window->principal_realm());
     });
     Optional<u32> options_timeout;
     if (has_timeout)
@@ -587,7 +587,7 @@ bool web_html_global_scope_request_animation_frame(DOM::RustFFI::HookException* 
     //     the process, and with it the window, its document, and everything the document holds.
     auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *callback }), [](GC::Ref<WebIDL::CallbackType>& callback, double now) {
         JS::Value arguments[] { JS::Value(now) };
-        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(callback->vm(), *callback, arguments, 1, callback->callback->shape().realm());
+        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(*callback, arguments, 1, callback->callback->shape().realm());
     });
     *handle = as_window(target).request_animation_frame(handler);
     return true;

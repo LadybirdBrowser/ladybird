@@ -44,12 +44,12 @@ GC::Ref<JS::PrimitiveString> primitive_string_from_string(JS::VM& vm, T&& value)
 extern "C" {
 // Invokes the callback function, whose return type is a promise type, with the arguments, and with callback this value
 // set to the this value unless it is empty. Returns the promise that it returns, or one rejected with what it throws.
-Promise* web_webidl_invoke_promise_callback(JS::VM&, CallbackType&, JS::Value this_value, JS::Value const* arguments, size_t count);
+Promise* web_webidl_invoke_promise_callback(CallbackType&, JS::Value this_value, JS::Value const* arguments, size_t count);
 // Invokes the callback function with the arguments and "report", and with callback this value set to the this value
 // unless it is empty.
-void web_webidl_invoke_callback_and_report(JS::VM&, CallbackType&, JS::Value this_value, JS::Value const* arguments, size_t count);
+void web_webidl_invoke_callback_and_report(CallbackType&, JS::Value this_value, JS::Value const* arguments, size_t count);
 // Invokes the callback function with the arguments, and reports what it throws to the console of the realm.
-void web_webidl_invoke_callback_and_report_exception_in_realm(JS::VM&, CallbackType&, JS::Value const* arguments, size_t count, JS::Realm&);
+void web_webidl_invoke_callback_and_report_exception_in_realm(CallbackType&, JS::Value const* arguments, size_t count, JS::Realm&);
 }
 
 // https://webidl.spec.whatwg.org/#abstract-opdef-integerpart
