@@ -1433,7 +1433,8 @@ void Node::inserted()
 
     // Text an element clones into its shadow tree from its own insertion steps is not covered by a
     // subtree arrival either, so it waits to arrive from here.
-    if (auto* text = as_if<Text>(*this); text && text->style_node_id() == 0)
+    auto* text = as_if<Text>(*this);
+    if (text && text->style_node_id() == 0)
         CSS::record_text_connected(*text);
 
     if (auto* element = as_if<Element>(*this)) {
@@ -1452,7 +1453,6 @@ void Node::inserted()
     } else if (auto* parent = as_if<Element>(parent_node())) {
         // A text or comment node connects no element, so no tree delta carries it. It still decides
         // whether its parent is empty, and `:empty` is about the parent.
-        auto const* text = as_if<Text>(*this);
         // OPTIMIZATION: Only a parent with a style node records it, which a parent that has just connected with this
         //               node does not have yet.
         if (parent->style_node_id() != 0)
