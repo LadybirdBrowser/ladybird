@@ -223,6 +223,16 @@ describe("in- and exports", () => {
         expectModulePassed("./trailing-nul-import-names.mjs");
     });
 
+    test("string module names decode escape sequences", () => {
+        const result = expectModulePassed("./escaped-export-names.mjs");
+        expect(result.A).toBe(1);
+        expect(result["C\nD"]).toBe(2);
+        expect(result["😀"]).toBe(3);
+        expect(result["😀\t"]).toBe(4);
+        expect(result.linecontinuation).toBe(5);
+        expect(result).not.toHaveProperty("x41");
+    });
+
     test("can combine string and default exports", () => {
         expectModulePassed("./string-import-namespace.mjs");
     });
