@@ -886,24 +886,24 @@ NonnullRefPtr<Fetch::Infrastructure::Request> HTMLImageElement::create_image_fet
     VERIFY(url_record.has_value());
 
     // Let request be the result of creating a potential-CORS request given urlString, "image", and the current state of
-    // the element's crossorigin content attribute.
+    // element's crossorigin content attribute.
     auto request = create_potential_CORS_request(*url_record, Fetch::Infrastructure::Request::Destination::Image, cors_setting());
 
-    // Set request's client to the element's node document's relevant settings object.
+    // Set request's client to element's node document's relevant settings object.
     request->set_client(document().relevant_settings_object().address());
 
     // AD-HOC: The spec doesn't set an initiator type for img requests, so they would never report resource timing.
     //         Spec PR: https://github.com/whatwg/html/pull/13101
     request->set_initiator_type(Fetch::Infrastructure::Request::InitiatorType::IMG);
 
-    // If the element uses srcset or picture, set request's initiator to "imageset".
+    // If element uses srcset or picture, set request's initiator to "imageset".
     if (state.flags & DOM::RustFFI::IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET)
         request->set_initiator(Fetch::Infrastructure::Request::Initiator::ImageSet);
 
-    // Set request's referrer policy to the current state of the element's referrerpolicy attribute.
+    // Set request's referrer policy to the current state of element's referrerpolicy attribute.
     request->set_referrer_policy(ReferrerPolicy::from_string(attribute(HTML::AttributeNames::referrerpolicy).value_or({})).value_or(ReferrerPolicy::ReferrerPolicy::EmptyString));
 
-    // Set request's priority to the current state of the element's fetchpriority attribute.
+    // Set request's priority to the current state of element's fetchpriority attribute.
     // FIXME: "React to changes in the environment" does not set the priority yet.
     if (continuation != DOM::RustFFI::ImageContinuation::FetchTheImageForEnvironment)
         request->set_priority(Fetch::Infrastructure::request_priority_from_string(attribute(HTML::AttributeNames::fetchpriority).value_or({})).value_or(Fetch::Infrastructure::Request::Priority::Auto));
