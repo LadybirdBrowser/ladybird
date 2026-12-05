@@ -708,7 +708,12 @@ pub(crate) fn tokenize_for_parser_with_comments(input: TokenizerInput<'_>, comme
         if matches!(token.token_type, TokenType::EndOfFile) {
             break;
         }
-        tokens.push(parser_token(&token, Some(&source), &mut string_storage));
+        let token_source = ParserSource::shared(source.clone(), token.original_source_range.clone());
+        tokens.push(parser_token(&token, token_source, |value| {
+            let start = string_storage.len();
+            string_storage.extend_from_slice(value);
+            ParserString::Pending(start..string_storage.len())
+        }));
     }
     finish_shared_strings(&mut tokens, string_storage);
     tokens
@@ -724,86 +729,28 @@ pub(crate) enum Comments {
     Separating,
 }
 
-pub(crate) fn tokenize_for_parser_without_source<'a>(input: impl Into<TokenizerInput<'a>>) -> SmallParserTokenList {
-    tokenize_for_parser_without_source_internal(input)
-}
-
 pub(crate) type SmallParserTokenList = SmallVec<[ParserToken; 8]>;
 
-fn tokenize_for_parser_without_source_internal<'a>(input: impl Into<TokenizerInput<'a>>) -> SmallParserTokenList {
-    let input = input.into();
+pub(crate) fn tokenize_for_parser_without_source<'a>(input: impl Into<TokenizerInput<'a>>) -> SmallParserTokenList {
     let mut tokens = SmallParserTokenList::new();
-    tokenize(input, |token, _| {
+    tokenize(input.into(), |token, _| {
         if matches!(token.token_type, TokenType::EndOfFile) {
             return;
         }
-        let string = |value: &TokenString| ParserString::Inline(value.clone());
-        let kind = match &token.token_type {
-            TokenType::Ident { value } => {
-                let mut name = string(value);
-                name.intern();
-                ParserTokenKind::Ident(name)
-            }
-            TokenType::Function { name } => ParserTokenKind::Function(string(name)),
-            TokenType::AtKeyword { name } => ParserTokenKind::AtKeyword(string(name)),
-            TokenType::Hash { hash_type, value } => ParserTokenKind::Hash {
-                value: string(value),
-                is_id: *hash_type == CssHashType::Id,
-            },
-            TokenType::String { value } => ParserTokenKind::String(string(value)),
-            TokenType::BadString => ParserTokenKind::BadString,
-            TokenType::Url { value } => ParserTokenKind::Url(string(value)),
-            TokenType::BadUrl => ParserTokenKind::BadUrl,
-            TokenType::Delim { value } => ParserTokenKind::Delim(*value),
-            TokenType::Number { number } => ParserTokenKind::Number {
-                value: number.value,
-                number_type: number.number_type,
-            },
-            TokenType::Percentage { number } => ParserTokenKind::Percentage {
-                value: number.value,
-                number_type: number.number_type,
-            },
-            TokenType::Dimension { number, unit } => ParserTokenKind::Dimension {
-                value: number.value,
-                number_type: number.number_type,
-                unit: string(unit),
-            },
-            TokenType::Whitespace => ParserTokenKind::Whitespace,
-            TokenType::Cdo => ParserTokenKind::Cdo,
-            TokenType::Cdc => ParserTokenKind::Cdc,
-            TokenType::Colon => ParserTokenKind::Colon,
-            TokenType::Semicolon => ParserTokenKind::Semicolon,
-            TokenType::Comma => ParserTokenKind::Comma,
-            TokenType::OpenSquare => ParserTokenKind::OpenSquare,
-            TokenType::CloseSquare => ParserTokenKind::CloseSquare,
-            TokenType::OpenParen => ParserTokenKind::OpenParen,
-            TokenType::CloseParen => ParserTokenKind::CloseParen,
-            TokenType::OpenCurly => ParserTokenKind::OpenCurly,
-            TokenType::CloseCurly => ParserTokenKind::CloseCurly,
-            TokenType::EndOfFile => unreachable!(),
-        };
-        tokens.push(ParserToken {
-            kind,
-            source: ParserSource::Empty,
-            start_position: token.range.start,
-            end_position: token.range.end,
-        });
+        let mut token = parser_token(token, ParserSource::Empty, |value| ParserString::Inline(value.clone()));
+        if let ParserTokenKind::Ident(name) = &mut token.kind {
+            name.intern();
+        }
+        tokens.push(token);
     });
     tokens
 }
 
-// Converts a token, appending its string value to string_storage — which finish_shared_strings() then hands to the
-// tokens converted with it.
 fn parser_token(
     token: &Token,
-    source_storage: Option<&Arc<SourceStorage>>,
-    string_storage: &mut Vec<u16>,
+    source: ParserSource,
+    mut string: impl FnMut(&TokenString) -> ParserString,
 ) -> ParserToken {
-    let mut string = |value: &[u16]| {
-        let start = string_storage.len();
-        string_storage.extend_from_slice(value);
-        ParserString::Pending(start..string_storage.len())
-    };
     let kind = match &token.token_type {
         TokenType::Ident { value } => ParserTokenKind::Ident(string(value)),
         TokenType::Function { name } => ParserTokenKind::Function(string(name)),
@@ -846,10 +793,7 @@ fn parser_token(
     };
     ParserToken {
         kind,
-        source: match source_storage {
-            Some(storage) => ParserSource::shared(storage.clone(), token.original_source_range.clone()),
-            None => ParserSource::Empty,
-        },
+        source,
         start_position: token.range.start,
         end_position: token.range.end,
     }
