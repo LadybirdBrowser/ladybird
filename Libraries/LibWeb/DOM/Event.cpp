@@ -9,12 +9,10 @@
 #include <AK/TypeCasts.h>
 #include <LibGC/Heap.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/Event.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -183,42 +181,6 @@ void Event::init_event(Utf16FlyString const& type, bool bubbles, bool cancelable
     initialize_event(type, bubbles, cancelable);
 }
 
-// https://dom.spec.whatwg.org/#dom-event-composedpath
-Vector<GC::Root<EventTarget>> Event::composed_path() const
-{
-    Vector<GC::Root<EventTarget>> composed_path;
-    RustFFI::rust_dom_event_composed_path(this, &composed_path, [](void* composed_path, EventTarget* target, RustFFI::ComposedPathPosition position) {
-        auto& path = *static_cast<Vector<GC::Root<EventTarget>>*>(composed_path);
-        if (position == RustFFI::ComposedPathPosition::Prepend)
-            path.prepend(target);
-        else
-            path.append(target);
-    });
-    return composed_path;
-}
-
-}
-
-namespace Web::Bindings {
-
-GC::Ptr<JS::Object> current_target_wrapper(JS::Realm& realm, DOM::Event const& event)
-{
-    auto current_target = event.current_target();
-    if (auto* window = as_if<HTML::Window>(current_target.ptr())) {
-        if (auto browsing_context = window->browsing_context())
-            return browsing_context->window_proxy_for(Bindings::host_defined_wrapper_world(realm), realm)->object();
-        return window->window()->object();
-    }
-    return wrap(host_defined_wrapper_world(realm), realm, current_target);
-}
-
-static JS::Value current_target_value(JS::Realm& realm, DOM::Event const& event)
-{
-    if (auto current_target = current_target_wrapper(realm, event))
-        return current_target;
-    return JS::js_null();
-}
-
 }
 
 // NB: The exports for the Rust bindings of Event, declared on the Rust side in
@@ -233,30 +195,17 @@ enum class EventSteps : u8 {
     SetReturnValue,
 };
 
-enum class EventValue : u8 {
-    Target,
+enum class EventWindowValue : u8 {
+    TargetOrComposedPath,
     CurrentTarget,
-    ComposedPath,
 };
 
 extern "C" {
 FlatPtr web_dom_event_type(Event*);
 double web_dom_event_time_stamp(Event*);
 void web_dom_event_steps(Event*, EventSteps, bool value);
-JSValue web_dom_event_value(Event*, JS::Realm*, EventValue);
+JSObject* web_dom_event_window_value(EventTarget&, JS::Realm&, EventWindowValue);
 void web_dom_event_init_event(Event*, FlatPtr type, bool bubbles, bool cancelable);
-}
-
-// NB: An EventTarget as the bindings convert it to a JS value: a Window as its WindowProxy.
-static JS::Value event_target_value(JS::Realm& realm, GC::Ptr<EventTarget> target)
-{
-    if (!target)
-        return JS::js_null();
-    if (auto* window = as_if<HTML::Window>(target.ptr())) {
-        if (auto browsing_context = window->browsing_context())
-            return &browsing_context->window_proxy_for(Bindings::host_defined_wrapper_world(realm), realm)->object();
-    }
-    return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { *target }).ptr();
 }
 
 FlatPtr web_dom_event_type(Event* event)
@@ -291,22 +240,17 @@ void web_dom_event_steps(Event* event, EventSteps which, bool value)
     VERIFY_NOT_REACHED();
 }
 
-JSValue web_dom_event_value(Event* event, JS::Realm* realm, EventValue which)
+// NB: A Window as the bindings convert it to a JS value for an event in the realm: the WindowProxy of its browsing
+//     context. A Window without one is its own wrapper as the target or in the composed path, and the WindowProxy of
+//     its relevant realm as the currentTarget.
+JSObject* web_dom_event_window_value(EventTarget& target, JS::Realm& realm, EventWindowValue which)
 {
-    switch (which) {
-    case EventValue::Target:
-        return JS::HostABI::value_to_abi(event_target_value(*realm, event->target()));
-    case EventValue::CurrentTarget:
-        return JS::HostABI::value_to_abi(Bindings::current_target_value(*realm, *event));
-    case EventValue::ComposedPath: {
-        auto composed_path = event->composed_path();
-        auto array = MUST(JS::Array::create(*realm, composed_path.size()));
-        for (size_t index = 0; index < composed_path.size(); ++index)
-            MUST(array->create_data_property(index, event_target_value(*realm, composed_path[index].ptr())));
-        return JS::HostABI::value_to_abi(array);
-    }
-    }
-    VERIFY_NOT_REACHED();
+    auto& window = as<HTML::Window>(target);
+    if (auto browsing_context = window.browsing_context())
+        return JS::HostABI::object_to_abi(&browsing_context->window_proxy_for(Bindings::host_defined_wrapper_world(realm), realm)->object());
+    if (which == EventWindowValue::CurrentTarget)
+        return JS::HostABI::object_to_abi(&window.window()->object());
+    return JS::HostABI::object_to_abi(Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref<EventTarget> { window }).ptr());
 }
 
 void web_dom_event_init_event(Event* event, FlatPtr type, bool bubbles, bool cancelable)

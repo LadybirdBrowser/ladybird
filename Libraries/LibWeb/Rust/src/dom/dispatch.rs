@@ -13,6 +13,7 @@
 
 use core::cell::UnsafeCell;
 use core::ops::ControlFlow;
+use std::collections::VecDeque;
 
 use super::element_steps;
 use super::element_steps::ActivationBehaviorStep;
@@ -1267,49 +1268,40 @@ pub unsafe extern "C" fn rust_dom_dispatch(
     .as_ptr()
 }
 
-/// Where C++ puts a target of the composed path of an event: before or after the targets it already has.
-#[repr(u8)]
+/// Where a target goes in the composed path of an event: before or after the targets it already has.
 #[derive(Clone, Copy)]
-pub enum ComposedPathPosition {
+enum ComposedPathPosition {
     Prepend,
     Append,
 }
 
-/// Hands each target of the composed path of `event` to `add`, which puts it at `position` in `composed_path`.
+/// The composed path of `event`, whose targets the event keeps alive for as long as it is not dispatched anew.
 /// https://dom.spec.whatwg.org/#dom-event-composedpath
 ///
 /// # Safety
 ///
-/// The event must be live, `add` must not run script or change the event, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_event_composed_path(
-    event: &EventCell,
-    composed_path: *mut core::ffi::c_void,
-    add: unsafe extern "C" fn(
-        composed_path: *mut core::ffi::c_void,
-        target: RawEventTargetRef,
-        position: ComposedPathPosition,
-    ),
-) {
+/// The event must be live, and the call must be made on the main thread.
+pub(crate) unsafe fn event_composed_path(event: &EventCell) -> VecDeque<EventTargetRef> {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     // SAFETY: The event is live.
     let event = unsafe { EventRef::from_cell(event, &main_thread) };
-    // NB: Each target is read from the path anew before it is handed to C++, which keeps it alive in the composed path.
-    let add = |target: EventTargetRef, position: ComposedPathPosition| {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { add(composed_path, target, position) };
+
+    // 1. Let composedPath be an empty list.
+    let mut composed_path = VecDeque::new();
+    let mut add = |target: EventTargetRef, position: ComposedPathPosition| match position {
+        ComposedPathPosition::Prepend => composed_path.push_front(target),
+        ComposedPathPosition::Append => composed_path.push_back(target),
     };
     // SAFETY: The event is alive, which keeps the targets of its path alive.
     let invocation_target = |index: usize| unsafe { event.core().path().items()[index].invocation_target() };
 
-    // 1. Let composedPath be an empty list.
     // 2. Let path be this’s path.
     let path_size = event.core().path().items().len();
 
     // 3. If path is empty, then return composedPath.
     if path_size == 0 {
-        return;
+        return composed_path;
     }
 
     // 4. Let currentTarget be this’s currentTarget attribute value.
@@ -1430,6 +1422,7 @@ pub unsafe extern "C" fn rust_dom_event_composed_path(
     }
 
     // 17. Return composedPath.
+    composed_path
 }
 
 /// The "get the parent" of `target` given an event that is not being dispatched, whose path's first invocation target
