@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<div id="host" data-alpha="a" data-beta="b"></div>
+<form id="form" name="theForm"><input name="first"><input name="action"></form>
+<img id="windowNamed" name="docNamed">
+<script src="../include.js"></script>
+<script>
+    function describe(object, key) {
+        const descriptor = Object.getOwnPropertyDescriptor(object, key);
+        if (!descriptor)
+            return "undefined";
+        const value = descriptor.value;
+        const shown = value instanceof Element ? `<${value.localName}>` : typeof value === "string" ? JSON.stringify(value) : String(value);
+        return `${shown} w=${descriptor.writable} e=${descriptor.enumerable} c=${descriptor.configurable}`;
+    }
+
+    function attempt(label, callback) {
+        try {
+            println(`${label}: ${callback()}`);
+        } catch (e) {
+            println(`${label}: threw ${e.name}`);
+        }
+    }
+
+    test(() => {
+        println("== DOMStringMap");
+        const map = host.dataset;
+        println(`keys: ${Reflect.ownKeys(map).join(",")}`);
+        println(`alpha: ${describe(map, "alpha")}`);
+        map.gamma = 42;
+        println(`set gamma: ${host.getAttribute("data-gamma")}`);
+        attempt("define data", () => Reflect.defineProperty(map, "delta", { value: "d", writable: true, enumerable: true, configurable: true }));
+        println(`delta: ${host.getAttribute("data-delta")}`);
+        attempt("define accessor", () => Reflect.defineProperty(map, "epsilon", { get() { return 1; } }));
+        println(`epsilon: ${host.getAttribute("data-epsilon")}`);
+        attempt("delete alpha", () => delete map.alpha);
+        println(`alpha after delete: ${host.hasAttribute("data-alpha")}`);
+        attempt("delete missing", () => delete map.missing);
+        attempt("preventExtensions", () => Reflect.preventExtensions(map));
+        println(`extensible: ${Object.isExtensible(map)}`);
+        attempt("bad name", () => { map["a-b"] = "x"; return "no throw"; });
+        const receiver = {};
+        attempt("set other receiver", () => Reflect.set(map, "zeta", "z", receiver));
+        println(`zeta: ${host.hasAttribute("data-zeta")} ${receiver.zeta}`);
+        println(`toString shadowed: ${typeof map.toString}`);
+
+        println("== Storage");
+        localStorage.clear();
+        localStorage.setItem("one", "1");
+        localStorage.two = 2;
+        println(`keys: ${Object.keys(localStorage).sort().join(",")}`);
+        println(`one: ${describe(localStorage, "one")}`);
+        println(`getItem shadow: ${typeof localStorage.getItem}`);
+        localStorage.setItem("getItem", "x");
+        println(`getItem after setItem: ${typeof localStorage.getItem} ${describe(localStorage, "getItem")}`);
+        attempt("delete one", () => delete localStorage.one);
+        println(`one after delete: ${localStorage.getItem("one")}`);
+        localStorage.clear();
+
+        println("== HTMLCollection");
+        const forms = document.forms;
+        println(`keys: ${Reflect.ownKeys(forms).join(",")}`);
+        println(`0: ${describe(forms, 0)}`);
+        println(`1: ${describe(forms, 1)}`);
+        println(`theForm: ${describe(forms, "theForm")}`);
+        println(`for-in: ${Object.keys(forms).join(",")}`);
+        attempt("set index", () => Reflect.set(forms, 0, null));
+        attempt("set name", () => Reflect.set(forms, "theForm", null));
+        attempt("define index", () => Reflect.defineProperty(forms, 5, { value: 1 }));
+        attempt("define name", () => Reflect.defineProperty(forms, "theForm", { value: 1 }));
+        attempt("define new name", () => Reflect.defineProperty(forms, "fresh", { value: 1, configurable: true }));
+        println(`fresh: ${describe(forms, "fresh")}`);
+        attempt("delete index", () => delete forms[0]);
+        attempt("delete missing index", () => delete forms[7]);
+        attempt("delete name", () => delete forms.theForm);
+        attempt("delete fresh", () => delete forms.fresh);
+        println(`length in: ${"length" in forms} 0 in: ${0 in forms} 3 in: ${3 in forms}`);
+
+        println("== HTMLFormElement");
+        println(`first: ${describe(form, "first")}`);
+        println(`action overrides: ${form.action instanceof Element}`);
+        println(`0: ${describe(form, 0)}`);
+        println(`keys: ${Reflect.ownKeys(form).filter(key => typeof key === "string").join(",")}`);
+        form.expando = 1;
+        println(`expando: ${describe(form, "expando")}`);
+
+        println("== Document");
+        println(`docNamed: ${describe(document, "docNamed")}`);
+        println(`theForm: ${describe(document, "theForm")}`);
+        println(`has docNamed: ${"docNamed" in document}`);
+        attempt("delete docNamed", () => delete document.docNamed);
+
+        println("== Window");
+        println(`windowNamed: ${window.windowNamed instanceof HTMLImageElement}`);
+        println(`in window: ${"windowNamed" in window}`);
+        println(`own: ${Object.getOwnPropertyDescriptor(window, "windowNamed") === undefined}`);
+
+        println("== Indexed setters");
+        const select = document.createElement("select");
+        select.options[0] = new Option("a");
+        select[1] = new Option("b");
+        println(`options: ${select.length} ${select.options[1].text}`);
+        attempt("define option", () => Reflect.defineProperty(select.options, 2, { value: new Option("c") }));
+        println(`options after define: ${select.length}`);
+        attempt("bad option", () => { select.options[0] = 5; return "no throw"; });
+        println(`options keys: ${Reflect.ownKeys(select.options).filter(key => typeof key === "string").join(",")}`);
+        attempt("delete option", () => delete select.options[0]);
+
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        const list = svg.requiredExtensions;
+        list.appendItem("one");
+        attempt("svg set existing", () => { list[0] = "uno"; return list.getItem(0); });
+        attempt("svg set new", () => { list[3] = "x"; return list.numberOfItems; });
+
+        println("== Indexed only");
+        host.className = "p q";
+        const tokens = host.classList;
+        println(`keys: ${Reflect.ownKeys(tokens).filter(key => typeof key === "string").join(",")}`);
+        println(`0: ${describe(tokens, 0)}`);
+        attempt("set index", () => Reflect.set(tokens, 0, "r"));
+        println(`classes: ${host.className}`);
+        tokens.custom = "c";
+        println(`custom: ${describe(tokens, "custom")}`);
+        attempt("define index", () => Reflect.defineProperty(tokens, 0, { value: "s" }));
+        attempt("preventExtensions", () => Reflect.preventExtensions(tokens));
+
+        println("== NamedNodeMap");
+        const attributes = host.attributes;
+        println(`id: ${describe(attributes, "id") !== "undefined"} enumerable: ${Object.getOwnPropertyDescriptor(attributes, "id").enumerable}`);
+        println(`keys include id: ${Reflect.ownKeys(attributes).includes("id")}`);
+
+        println("== Ordinary wrapper");
+        const div = document.createElement("div");
+        attempt("setPrototypeOf", () => Reflect.setPrototypeOf(div, HTMLSpanElement.prototype));
+        println(`proto: ${Object.getPrototypeOf(div) === HTMLSpanElement.prototype}`);
+        attempt("preventExtensions", () => Reflect.preventExtensions(div));
+        println(`extensible: ${Object.isExtensible(div)}`);
+        attempt("window setPrototypeOf", () => Reflect.setPrototypeOf(window, null));
+    });
+</script>
