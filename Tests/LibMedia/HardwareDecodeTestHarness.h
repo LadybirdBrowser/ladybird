@@ -86,7 +86,7 @@ static inline u32 surface_format_of(Media::VideoSurface const& surface)
 #elif defined(AK_OS_WINDOWS)
     Microsoft::WRL::ComPtr<ID3D12Resource> texture;
     auto* device = Media::D3D12VideoDevice::the()->device();
-    if (FAILED(device->OpenSharedHandle(to_handle(surface.shared_texture_handle().fd()), IID_PPV_ARGS(&texture))))
+    if (FAILED(device->OpenSharedHandle(surface.shared_texture_handle().native(), IID_PPV_ARGS(&texture))))
         return DXGI_FORMAT_UNKNOWN;
     return texture->GetDesc().Format;
 #else

@@ -24,7 +24,7 @@
 #    include <LibGfx/LinuxDmaBufHandle.h>
 #endif
 #ifdef AK_OS_WINDOWS
-#    include <LibIPC/File.h>
+#    include <LibCore/Handle.h>
 #endif
 
 namespace Media {
@@ -71,9 +71,9 @@ public:
     // An NV12 or P010 Direct3D 12 texture, shared through an NT handle. The decoder assigns the ID, since one texture
     // can be shared through any number of handles. The size is the texture's, which can exceed the frames decoded into
     // it.
-    static ErrorOr<NonnullRefPtr<VideoSurface>> create_from_shared_texture(u64 id, IPC::File shared_handle, Gfx::IntSize, u8 bit_depth);
+    static ErrorOr<NonnullRefPtr<VideoSurface>> create_from_shared_texture(u64 id, Core::Handle shared_handle, Gfx::IntSize, u8 bit_depth);
 
-    IPC::File const& shared_texture_handle() const { return m_shared_texture_handle; }
+    Core::Handle const& shared_texture_handle() const { return m_shared_texture_handle; }
     u8 bit_depth() const { return m_bit_depth; }
 #endif
 
@@ -99,7 +99,7 @@ private:
 #endif
 
 #ifdef AK_OS_WINDOWS
-    VideoSurface(u64 id, IPC::File shared_texture_handle, Gfx::IntSize size, u8 bit_depth)
+    VideoSurface(u64 id, Core::Handle shared_texture_handle, Gfx::IntSize size, u8 bit_depth)
         : m_shared_texture_handle(move(shared_texture_handle))
         , m_size(size)
         , m_bit_depth(bit_depth)
@@ -107,7 +107,7 @@ private:
     {
     }
 
-    IPC::File m_shared_texture_handle;
+    Core::Handle m_shared_texture_handle;
     Gfx::IntSize m_size;
     u8 m_bit_depth { 8 };
 #endif

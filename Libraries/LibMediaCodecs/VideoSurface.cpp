@@ -14,6 +14,9 @@
 #ifdef AK_OS_MACOS
 #    include <LibGfx/VideoSurfaceImage.h>
 #endif
+#ifdef AK_OS_WINDOWS
+#    include <LibIPC/File.h>
+#endif
 
 namespace Media {
 
@@ -101,7 +104,7 @@ ErrorOr<NonnullRefPtr<VideoSurface>> VideoSurface::create_from_dma_buf(u64 id, G
 
 #ifdef AK_OS_WINDOWS
 
-ErrorOr<NonnullRefPtr<VideoSurface>> VideoSurface::create_from_shared_texture(u64 id, IPC::File shared_handle, Gfx::IntSize size, u8 bit_depth)
+ErrorOr<NonnullRefPtr<VideoSurface>> VideoSurface::create_from_shared_texture(u64 id, Core::Handle shared_handle, Gfx::IntSize size, u8 bit_depth)
 {
     if (size.is_empty() || bit_depth < 8 || bit_depth > 10)
         return Error::from_string_literal("A shared video texture must be non-empty and hold 8 or 10 bits per sample");
@@ -128,7 +131,7 @@ ErrorOr<void> encode([[maybe_unused]] Encoder& encoder, [[maybe_unused]] Nonnull
     TRY(encoder.encode(surface->id()));
     TRY(encoder.encode(surface->size()));
     TRY(encoder.encode(surface->bit_depth()));
-    TRY(encoder.encode(TRY(surface->shared_texture_handle().clone())));
+    TRY(encoder.encode(IPC::File::adopt_handle(TRY(surface->shared_texture_handle().duplicate()))));
     return {};
 #else
     return Error::from_string_literal("This platform has no video surfaces to encode");
@@ -151,7 +154,7 @@ ErrorOr<NonnullRefPtr<Media::VideoSurface>> decode([[maybe_unused]] Decoder& dec
     auto id = TRY(decoder.decode<u64>());
     auto size = TRY(decoder.decode<Gfx::IntSize>());
     auto bit_depth = TRY(decoder.decode<u8>());
-    auto shared_handle = TRY(decoder.decode<IPC::File>());
+    auto shared_handle = TRY(decoder.decode<IPC::File>()).take_handle();
     return TRY(Media::VideoSurface::create_from_shared_texture(id, move(shared_handle), size, bit_depth));
 #else
     return Error::from_string_literal("This platform has no video surfaces to decode");

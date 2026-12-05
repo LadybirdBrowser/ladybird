@@ -206,7 +206,7 @@ ErrorOr<NonnullRefPtr<VideoSurface>> D3D12VideoDevice::share_texture(ID3D12Resou
 
     auto description = texture.GetDesc();
     Gfx::IntSize size { static_cast<int>(description.Width), static_cast<int>(description.Height) };
-    return VideoSurface::create_from_shared_texture(get_random<u64>(), IPC::File::adopt_handle(Core::Handle::adopt(shared_handle)), size, bit_depth);
+    return VideoSurface::create_from_shared_texture(get_random<u64>(), Core::Handle::adopt(shared_handle), size, bit_depth);
 }
 
 }
