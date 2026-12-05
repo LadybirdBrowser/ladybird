@@ -1,0 +1,10 @@
+whole +0.3px: scrollWidth - clientWidth = 0, scrollHeight - clientHeight = 0, scrolls horizontally: false, scrolls vertically: false
+whole +0.5px: scrollWidth - clientWidth = 1, scrollHeight - clientHeight = 1, scrolls horizontally: true, scrolls vertically: true
+whole +0.7px: scrollWidth - clientWidth = 1, scrollHeight - clientHeight = 1, scrolls horizontally: true, scrolls vertically: true
+fractional +0.5px: scrollWidth - clientWidth = 0, scrollHeight - clientHeight = 0, scrolls horizontally: false, scrolls vertically: false
+fractional +0.7px: scrollWidth - clientWidth = 0, scrollHeight - clientHeight = 0, scrolls horizontally: false, scrolls vertically: false
+fractional +0.99px: scrollWidth - clientWidth = 1, scrollHeight - clientHeight = 1, scrolls horizontally: true, scrolls vertically: true
+rtl +0.3px: scrollWidth - clientWidth = 0, scrollHeight - clientHeight = 0, scrolls horizontally: false, scrolls vertically: false
+rtl +0.7px: scrollWidth - clientWidth = 1, scrollHeight - clientHeight = 1, scrolls horizontally: true, scrolls vertically: true
+zoomed +0.3px: scrollWidth - clientWidth = 0, scrollHeight - clientHeight = 0, scrolls horizontally: false, scrolls vertically: false
+zoomed +0.75px: scrollWidth - clientWidth = 1, scrollHeight - clientHeight = 1, scrolls horizontally: true, scrolls vertically: true

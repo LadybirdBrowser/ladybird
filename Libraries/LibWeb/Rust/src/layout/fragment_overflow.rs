@@ -623,10 +623,44 @@ pub(crate) fn scrollable_overflow_of<'link>(
         has_scrollable_overflow = !own.padding_box.contains_rect(scrollable_overflow_rect) && box_is_scroll_container;
     }
 
+    if box_is_scroll_container {
+        scrollable_overflow_rect = without_overflow_that_rounds_away(
+            scrollable_overflow_rect,
+            own.padding_box,
+            style.map_or(1.0, |style| f64::from(style.effective_zoom())),
+        );
+        has_scrollable_overflow = !own.padding_box.contains_rect(scrollable_overflow_rect);
+    }
+
     FragmentScrollableOverflow {
         rect_relative_to_padding_box: scrollable_overflow_rect,
         has_scrollable_overflow,
     }
+}
+
+/// `overflow` with each edge that passes `scrollport` by too little to change the scroll size, once both are unzoomed
+/// and rounded to whole pixels, pulled back to the scrollport's edge. So, a fraction of a pixel of overflow leaves
+/// nothing to scroll.
+fn without_overflow_that_rounds_away(overflow: CssPixelRect, scrollport: CssPixelRect, zoom: f64) -> CssPixelRect {
+    let rounds_away =
+        |extent: CssPixels, size: CssPixels| extent.scaled(1.0 / zoom).round() <= size.scaled(1.0 / zoom).round();
+    let mut left = overflow.left();
+    let mut right = overflow.right();
+    let mut top = overflow.top();
+    let mut bottom = overflow.bottom();
+    if right > scrollport.right() && rounds_away(right - scrollport.left(), scrollport.width) {
+        right = scrollport.right();
+    }
+    if left < scrollport.left() && rounds_away(scrollport.right() - left, scrollport.width) {
+        left = scrollport.left();
+    }
+    if bottom > scrollport.bottom() && rounds_away(bottom - scrollport.top(), scrollport.height) {
+        bottom = scrollport.bottom();
+    }
+    if top < scrollport.top() && rounds_away(scrollport.bottom() - top, scrollport.height) {
+        top = scrollport.top();
+    }
+    CssPixelRect::new(left, top, right - left, bottom - top)
 }
 
 /// The boxes whose committed links a box other than their containing block holds, by the containing block they were
