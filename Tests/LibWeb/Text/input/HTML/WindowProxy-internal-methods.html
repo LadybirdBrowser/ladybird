@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function describe(value) {
+        if (typeof value === "symbol")
+            return value.toString();
+        if (typeof value === "function")
+            return "function";
+        if (value === null)
+            return "null";
+        if (value === window)
+            return "window";
+        if (typeof value === "object")
+            return "object";
+        return String(value);
+    }
+
+    function describeDescriptor(descriptor) {
+        if (descriptor === undefined)
+            return "undefined";
+        const fields = "value" in descriptor
+            ? [`value=${describe(descriptor.value)}`, `writable=${descriptor.writable}`]
+            : [`get=${describe(descriptor.get)}`, `set=${describe(descriptor.set)}`];
+        return [...fields, `enumerable=${descriptor.enumerable}`, `configurable=${descriptor.configurable}`].join(" ");
+    }
+
+    function test(description, callback) {
+        try {
+            println(`${description}: ${callback()}`);
+        } catch (e) {
+            println(`${description}: ${e.name}`);
+        }
+    }
+
+    function testSameOriginWindowProxy(iframe) {
+        println("Same-origin WindowProxy");
+        test("[[GetPrototypeOf]]", () => Object.getPrototypeOf(window) === Window.prototype);
+        test("[[SetPrototypeOf]] to another object", () => Reflect.setPrototypeOf(window, {}));
+        test("[[IsExtensible]]", () => Reflect.isExtensible(window));
+        test("[[PreventExtensions]]", () => Reflect.preventExtensions(window));
+        test("[[GetOwnProperty]] 0", () => describeDescriptor(Object.getOwnPropertyDescriptor(window, "0")));
+        test("[[GetOwnProperty]] 0 is the child", () => Object.getOwnPropertyDescriptor(window, "0").value === iframe.contentWindow);
+        test("[[GetOwnProperty]] 1", () => describeDescriptor(Object.getOwnPropertyDescriptor(window, "1")));
+        test("[[GetOwnProperty]] self", () => describeDescriptor(Object.getOwnPropertyDescriptor(window, "self")));
+        test("[[DefineOwnProperty]] 0", () => Reflect.defineProperty(window, "0", { value: 1, configurable: true }));
+        test("[[DefineOwnProperty]] 1", () => Reflect.defineProperty(window, "1", { value: 1, configurable: true }));
+        test("[[DefineOwnProperty]] expando", () => Reflect.defineProperty(window, "expando", { value: 1, writable: true, configurable: true }));
+        test("[[Get]] 0 is the child", () => window[0] === iframe.contentWindow);
+        test("[[Get]] 1", () => describe(window[1]));
+        test("[[Get]] expando", () => window.expando);
+        test("[[Set]] 0", () => Reflect.set(window, "0", 1));
+        test("[[Set]] expando", () => Reflect.set(window, "expando", 2) && window.expando);
+        test("[[Delete]] 0", () => Reflect.deleteProperty(window, "0"));
+        test("[[Delete]] 1", () => Reflect.deleteProperty(window, "1"));
+        test("[[Delete]] expando", () => Reflect.deleteProperty(window, "expando"));
+        test("[[OwnPropertyKeys]] starts with the child index", () => Reflect.ownKeys(window)[0]);
+        test("[[OwnPropertyKeys]] has self", () => Reflect.ownKeys(window).includes("self"));
+    }
+
+    function testCrossOriginWindowProxy(crossOriginWindow) {
+        println("Cross-origin WindowProxy");
+        test("[[GetPrototypeOf]]", () => describe(Object.getPrototypeOf(crossOriginWindow)));
+        test("[[SetPrototypeOf]] to null", () => Reflect.setPrototypeOf(crossOriginWindow, null));
+        test("[[SetPrototypeOf]] to another object", () => Reflect.setPrototypeOf(crossOriginWindow, {}));
+        test("[[IsExtensible]]", () => Reflect.isExtensible(crossOriginWindow));
+        test("[[PreventExtensions]]", () => Reflect.preventExtensions(crossOriginWindow));
+        test("[[GetOwnProperty]] 0", () => describeDescriptor(Object.getOwnPropertyDescriptor(crossOriginWindow, "0")));
+        test("[[GetOwnProperty]] 0 is the named child", () => Object.getOwnPropertyDescriptor(crossOriginWindow, "0").value === crossOriginWindow.child);
+        test("[[GetOwnProperty]] 1", () => describeDescriptor(Object.getOwnPropertyDescriptor(crossOriginWindow, "1")));
+        test("[[GetOwnProperty]] child", () => describeDescriptor(Object.getOwnPropertyDescriptor(crossOriginWindow, "child")));
+        test("[[GetOwnProperty]] window", () => describeDescriptor(Object.getOwnPropertyDescriptor(crossOriginWindow, "window")));
+        test("[[GetOwnProperty]] location", () => describeDescriptor(Object.getOwnPropertyDescriptor(crossOriginWindow, "location")));
+        test("[[GetOwnProperty]] focus", () => describeDescriptor(Object.getOwnPropertyDescriptor(crossOriginWindow, "focus")));
+        test("[[GetOwnProperty]] then", () => describeDescriptor(Object.getOwnPropertyDescriptor(crossOriginWindow, "then")));
+        test("[[GetOwnProperty]] @@hasInstance", () => describeDescriptor(Object.getOwnPropertyDescriptor(crossOriginWindow, Symbol.hasInstance)));
+        test("[[GetOwnProperty]] @@iterator", () => describeDescriptor(Object.getOwnPropertyDescriptor(crossOriginWindow, Symbol.iterator)));
+        test("[[GetOwnProperty]] document", () => describeDescriptor(Object.getOwnPropertyDescriptor(crossOriginWindow, "document")));
+        test("[[GetOwnProperty]] fields of window", () => Object.keys(Object.getOwnPropertyDescriptor(crossOriginWindow, "window")).join(", "));
+        test("[[GetOwnProperty]] fields of location", () => Object.keys(Object.getOwnPropertyDescriptor(crossOriginWindow, "location")).join(", "));
+        test("[[GetOwnProperty]] fields of location.href", () => Object.keys(Object.getOwnPropertyDescriptor(crossOriginWindow.location, "href")).join(", "));
+        test("[[GetOwnProperty]] returns the same focus", () => Object.getOwnPropertyDescriptor(crossOriginWindow, "focus").value === crossOriginWindow.focus);
+        test("[[GetOwnProperty]] function name", () => Object.getOwnPropertyDescriptor(crossOriginWindow, "location").set.name);
+        test("[[GetOwnProperty]] function length", () => crossOriginWindow.postMessage.length);
+        test("[[DefineOwnProperty]] expando", () => Reflect.defineProperty(crossOriginWindow, "expando", { value: 1 }));
+        test("[[DefineOwnProperty]] 0", () => Reflect.defineProperty(crossOriginWindow, "0", { value: 1 }));
+        test("[[Get]] 0 is the named child", () => crossOriginWindow[0] === crossOriginWindow.child);
+        test("[[Get]] 1", () => crossOriginWindow[1]);
+        test("[[Get]] self is the window", () => crossOriginWindow.self === crossOriginWindow);
+        test("[[Get]] then", () => describe(crossOriginWindow.then));
+        test("[[Get]] document", () => crossOriginWindow.document);
+        test("[[Get]] location", () => describe(crossOriginWindow.location));
+        test("[[Set]] self", () => Reflect.set(crossOriginWindow, "self", 1));
+        test("[[Set]] name", () => Reflect.set(crossOriginWindow, "name", "x"));
+        test("[[Delete]] self", () => Reflect.deleteProperty(crossOriginWindow, "self"));
+        test("[[Delete]] 0", () => Reflect.deleteProperty(crossOriginWindow, "0"));
+        test("[[OwnPropertyKeys]]", () => Reflect.ownKeys(crossOriginWindow).map(describe).join(", "));
+    }
+
+    asyncTest(async done => {
+        const crossOriginURL = new URL(await httpTestServer().createEcho("GET", `/WindowProxy-internal-methods-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><iframe name="child"></iframe>`,
+        }));
+        crossOriginURL.hostname = uniqueLocalhostHostname("WindowProxy-internal-methods");
+
+        const iframe = document.createElement("iframe");
+        iframe.onload = () => {
+            testSameOriginWindowProxy(iframe);
+            testCrossOriginWindowProxy(iframe.contentWindow);
+            done();
+        };
+        iframe.src = crossOriginURL.href;
+        document.body.appendChild(iframe);
+    });
+</script>

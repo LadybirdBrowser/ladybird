@@ -1,0 +1,58 @@
+Same-origin WindowProxy
+[[GetPrototypeOf]]: true
+[[SetPrototypeOf]] to another object: false
+[[IsExtensible]]: true
+[[PreventExtensions]]: false
+[[GetOwnProperty]] 0: value=object writable=false enumerable=true configurable=true
+[[GetOwnProperty]] 0 is the child: true
+[[GetOwnProperty]] 1: undefined
+[[GetOwnProperty]] self: get=function set=function enumerable=true configurable=true
+[[DefineOwnProperty]] 0: false
+[[DefineOwnProperty]] 1: false
+[[DefineOwnProperty]] expando: true
+[[Get]] 0 is the child: true
+[[Get]] 1: undefined
+[[Get]] expando: 1
+[[Set]] 0: false
+[[Set]] expando: 2
+[[Delete]] 0: false
+[[Delete]] 1: true
+[[Delete]] expando: true
+[[OwnPropertyKeys]] starts with the child index: 0
+[[OwnPropertyKeys]] has self: true
+Cross-origin WindowProxy
+[[GetPrototypeOf]]: null
+[[SetPrototypeOf]] to null: true
+[[SetPrototypeOf]] to another object: false
+[[IsExtensible]]: true
+[[PreventExtensions]]: false
+[[GetOwnProperty]] 0: value=object writable=false enumerable=true configurable=true
+[[GetOwnProperty]] 0 is the named child: true
+[[GetOwnProperty]] 1: SecurityError
+[[GetOwnProperty]] child: value=object writable=false enumerable=false configurable=true
+[[GetOwnProperty]] window: get=function set=undefined enumerable=false configurable=true
+[[GetOwnProperty]] location: get=function set=function enumerable=false configurable=true
+[[GetOwnProperty]] focus: value=function writable=false enumerable=false configurable=true
+[[GetOwnProperty]] then: value=undefined writable=false enumerable=false configurable=true
+[[GetOwnProperty]] @@hasInstance: value=undefined writable=false enumerable=false configurable=true
+[[GetOwnProperty]] @@iterator: SecurityError
+[[GetOwnProperty]] document: SecurityError
+[[GetOwnProperty]] fields of window: get, enumerable, configurable
+[[GetOwnProperty]] fields of location: get, set, enumerable, configurable
+[[GetOwnProperty]] fields of location.href: set, enumerable, configurable
+[[GetOwnProperty]] returns the same focus: true
+[[GetOwnProperty]] function name: set location
+[[GetOwnProperty]] function length: 1
+[[DefineOwnProperty]] expando: SecurityError
+[[DefineOwnProperty]] 0: SecurityError
+[[Get]] 0 is the named child: true
+[[Get]] 1: SecurityError
+[[Get]] self is the window: true
+[[Get]] then: undefined
+[[Get]] document: SecurityError
+[[Get]] location: object
+[[Set]] self: SecurityError
+[[Set]] name: SecurityError
+[[Delete]] self: SecurityError
+[[Delete]] 0: SecurityError
+[[OwnPropertyKeys]]: 0, window, self, location, close, closed, focus, blur, frames, length, top, opener, parent, postMessage, then, Symbol(Symbol.toStringTag), Symbol(Symbol.hasInstance), Symbol(Symbol.isConcatSpreadable)
