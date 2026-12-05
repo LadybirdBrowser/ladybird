@@ -7,6 +7,7 @@
 //! What the build scripts of the workspace's crates share.
 
 use std::env;
+use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -154,4 +155,36 @@ fn place(source: &Path, destination: &Path) {
     #[cfg(not(unix))]
     let placed = fs::copy(source, destination).map(|_| ());
     placed.unwrap_or_else(|error| panic!("Placing {} in {}: {error}", source.display(), destination.display()));
+}
+
+/// Generates the Rust module of each IPC definition, from `(definition, module)` pairs.
+pub fn generate_ipc_rust_modules(
+    definitions: impl IntoIterator<Item = (PathBuf, PathBuf)>,
+) -> Result<(), Box<dyn Error>> {
+    let generator = source_root().join("Meta/Generators/generate_ipc_definitions.py");
+    println!("cargo:rerun-if-changed={}", generator.display());
+    // NB: The generator imports these from Meta/Utils.
+    for module in ["lexer.py", "utils.py"] {
+        println!(
+            "cargo:rerun-if-changed={}",
+            source_root().join("Meta/Utils").join(module).display()
+        );
+    }
+
+    println!("cargo:rerun-if-env-changed=PYTHON");
+    let python = env::var_os("PYTHON").unwrap_or_else(|| if cfg!(windows) { "python" } else { "python3" }.into());
+    for (definition, module) in definitions {
+        println!("cargo:rerun-if-changed={}", definition.display());
+        let status = Command::new(&python)
+            .arg(&generator)
+            .arg("--input")
+            .arg(&definition)
+            .arg("--rust-output")
+            .arg(&module)
+            .status()?;
+        if !status.success() {
+            return Err(format!("IPC generator failed for {}", definition.display()).into());
+        }
+    }
+    Ok(())
 }

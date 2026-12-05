@@ -15,5 +15,8 @@ ak = { path = "../../../AK/Rust" }
 rustc-demangle = "0.1"
 libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
 
+[build-dependencies]
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
+
 [lints]
 workspace = true

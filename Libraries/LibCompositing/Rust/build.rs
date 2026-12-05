@@ -7,7 +7,6 @@
 use std::env;
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 #[path = "generate/webgl_wire.rs"]
 mod webgl_wire;
@@ -237,18 +236,7 @@ fn display_list_payload_alignment(path: &Path) -> Result<String, Box<dyn Error>>
 
 fn generate_ipc_definitions(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let source_dir = manifest_dir.join("../../..");
-    let generator = source_dir.join("Meta/Generators/generate_ipc_definitions.py");
-    println!("cargo:rerun-if-changed={}", generator.display());
-    for module in ["lexer.py", "utils.py"] {
-        println!(
-            "cargo:rerun-if-changed={}",
-            source_dir.join("Meta/Utils").join(module).display()
-        );
-    }
-
-    println!("cargo:rerun-if-env-changed=PYTHON");
-    let python = env::var_os("PYTHON").unwrap_or_else(|| if cfg!(windows) { "python" } else { "python3" }.into());
-    for (definition, generated_file) in [
+    let definitions = [
         (
             "Libraries/LibCompositing/DisplayList/DisplayListProperties.ipc",
             "DisplayListProperties.rs",
@@ -299,21 +287,10 @@ fn generate_ipc_definitions(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             "Services/Compositor/RenderClockServer.ipc",
             "RenderClockServerEndpoint.rs",
         ),
-    ] {
-        let definition = source_dir.join(definition);
-        println!("cargo:rerun-if-changed={}", definition.display());
-        let status = Command::new(&python)
-            .arg(&generator)
-            .arg("--input")
-            .arg(&definition)
-            .arg("--rust-output")
-            .arg(out_dir.join(generated_file))
-            .status()?;
-        if !status.success() {
-            return Err(format!("IPC compiler failed for {}", definition.display()).into());
-        }
-    }
-    Ok(())
+    ];
+    ladybird_build_support::generate_ipc_rust_modules(
+        definitions.map(|(definition, generated_file)| (source_dir.join(definition), out_dir.join(generated_file))),
+    )
 }
 
 /// The vocabulary of the WebGL command stream, which src/webgl/vocabulary.rs includes.
