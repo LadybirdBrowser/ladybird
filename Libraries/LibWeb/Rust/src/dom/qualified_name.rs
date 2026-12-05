@@ -21,6 +21,7 @@ use hashbrown::HashTable;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::OptionalFlyStringField;
+use super::strings::string_hash;
 use super::strings::units_contain_ascii_uppercase;
 use super::strings::units_equal_ascii;
 use crate::stage::MainThread;
@@ -37,6 +38,9 @@ crate::stage::main_thread_ffi_entries!(without_host);
 #[repr(C)]
 pub struct QualifiedNameImpl {
     reference_count: UnsafeCell<u32>,
+    /// The index of the bit of the subtree name filters for the local name, as DOM::Element's name_filter_bit() works
+    /// it out.
+    local_name_filter_bit_index: u32,
     local_name: FlyStringField,
     lowercased_local_name: FlyStringField,
     prefix: OptionalFlyStringField,
@@ -47,6 +51,7 @@ pub struct QualifiedNameImpl {
 
 const _: () = assert!(size_of::<QualifiedNameImpl>() == 56 && align_of::<QualifiedNameImpl>() == 8);
 const _: () = assert!(offset_of!(QualifiedNameImpl, reference_count) == 0);
+const _: () = assert!(offset_of!(QualifiedNameImpl, local_name_filter_bit_index) == 4);
 const _: () = assert!(offset_of!(QualifiedNameImpl, local_name) == 8);
 const _: () = assert!(offset_of!(QualifiedNameImpl, lowercased_local_name) == 16);
 const _: () = assert!(offset_of!(QualifiedNameImpl, prefix) == 24);
@@ -59,6 +64,12 @@ impl QualifiedNameImpl {
     #[inline(always)]
     pub fn local_name(&self) -> &FlyStringField {
         &self.local_name
+    }
+
+    /// The bit of the subtree name filters for the local name, as DOM::Element's name_filter_bit() works it out.
+    #[inline(always)]
+    pub fn local_name_filter_bit(&self) -> u64 {
+        1 << self.local_name_filter_bit_index
     }
 
     /// The namespace, or none for the null namespace.
@@ -300,8 +311,14 @@ unsafe fn make(main_thread: &mut MainThread<'_>, key: Key) -> NonNull<QualifiedN
         }
     };
 
+    // OPTIMIZATION: Each attribute that an element gets adds the bit for its local name to the subtree name filters,
+    //               so the bit is worked out once, as the name is made.
+    // SAFETY: The local name is live.
+    let local_name_filter_bit_index = unsafe { string_hash(local_name.raw_identity()) } % 64;
+
     let parts = Box::new(QualifiedNameImpl {
         reference_count: UnsafeCell::new(1),
+        local_name_filter_bit_index,
         local_name: FlyStringField::from_owned(local_name),
         lowercased_local_name: FlyStringField::from_owned(lowercased_local_name),
         prefix: OptionalFlyStringField::from_owned(prefix),
