@@ -897,12 +897,13 @@ static void collect_aspect_ratio_from_dimension_values(Vector<PresentationalHint
 RequiredInvalidationAfterStyleChange StyleComputer::run_transition_step_for_installed_record(Layout::BegunRead const& read, DOM::AbstractElement abstract_element, InstalledStyle const& before_change_style) const
 {
     auto const installed_style = abstract_element.installed_style();
-    if (!installed_style || !before_change_style)
+    if (!installed_style)
         return {};
     auto& element = abstract_element.element();
     auto pseudo_element = abstract_element.pseudo_element();
 
-    record_transition_baseline_for_later_passes(abstract_element, before_change_style);
+    if (before_change_style)
+        record_transition_baseline_for_later_passes(abstract_element, before_change_style);
 
     // OPTIMIZATION: The transition entries and existing transitions `start_needed_transitions` decides over, plus this
     //               element's own provisional states. With none of them there is nothing to decide, and the
@@ -914,14 +915,58 @@ RequiredInvalidationAfterStyleChange StyleComputer::run_transition_step_for_inst
 
     // A transition starts from the before-change style the epoch keeps, if any, and never from a style under
     // display: none. The installed record may itself be display: none; checking it would skip the discrete transition
-    // into that state.
-    InstalledStyle const baseline { m_transition_baselines_recorded ? StyleEngineFFI::style_engine_transition_baseline(m_style_engine.host(), element.style_node_id().value(), pseudo_element_to_ffi(pseudo_element)) : nullptr };
-    auto const& before_change = baseline ? baseline : before_change_style;
-    if (has_flag(before_change.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
-        return {};
-    if (auto parent = abstract_element.element_to_inherit_style_from(); parent.has_value()) {
-        if (auto parent_style = parent->computed_style(); parent_style && parent_style->in_display_none_subtree())
+    // into that state. An element that held no style has no before-change style, whatever sampling its animations over
+    // the installed record kept, and neither has one that held none before the epoch.
+    InstalledStyle before_change = before_change_style;
+    if (m_transition_baselines_recorded && before_change_style) {
+        bool recorded = false;
+        InstalledStyle baseline { StyleEngineFFI::style_engine_transition_baseline(m_style_engine.host(), element.style_node_id().value(), pseudo_element_to_ffi(pseudo_element), &recorded) };
+        if (recorded)
+            before_change = baseline;
+    }
+
+    // https://drafts.csswg.org/css-transitions-2/#starting-style
+    // If an element does not have a before-change style for a given style change event, the starting style is used
+    // instead of the before-change style to compare with the after-change style to start transitions.
+    bool const starts_from_starting_style = !before_change || has_flag(before_change.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree);
+    if (starts_from_starting_style)
+        before_change = starting_style(read, abstract_element);
+
+    // The engine holds the starting style it answered until the step has read it.
+    bool const holds_starting_style = starts_from_starting_style && before_change;
+    ScopeGuard release_starting_style = [&] {
+        if (holds_starting_style)
+            StyleEngineFFI::style_engine_release_starting_style(m_style_engine.host(), element.style_node_id());
+    };
+
+    auto has_rendered_before_change_style = [&] {
+        if (!before_change)
+            return false;
+        if (auto parent = abstract_element.element_to_inherit_style_from(); parent.has_value()) {
+            if (auto parent_style = parent->computed_style(); parent_style && parent_style->in_display_none_subtree())
+                return false;
+        }
+
+        // The element's animations compose over its starting style as over the after-change style, which they render.
+        // One that sets display over the starting style gives it the display it gives the after-change style.
+        // FIXME: The effects only sample display alike over both styles where they hold the same underlying display
+        //        and, where keyframes substitute against them, custom properties. Sample them over the starting style
+        //        instead of giving up where they do not.
+        auto const installed_view = installed_style.view();
+        if (auto const* overlay = static_cast<ComputedValuesFFI::AnimatedOverlay const*>(installed_view.animated_overlay); starts_from_starting_style && overlay
+            && ComputedValuesFFI::rust_animated_overlay_animates_over_record(overlay, before_change.record_pointer(), to_underlying(PropertyID::Display))) {
+            return (before_change.custom_property_environment() == installed_style.custom_property_environment() || !ComputedValuesFFI::rust_animated_overlay_may_read_custom_properties(overlay))
+                && ComputedValuesFFI::rust_style_records_compute_alike(installed_view.longhand_table_record, before_change.record_pointer(), to_underlying(PropertyID::Display));
+        }
+        return !has_flag(before_change.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree);
+    };
+
+    // An element without a rendered starting style starts no transitions, and the step withdraws any transitions
+    // started from its starting style by an earlier pass of the epoch.
+    if (!has_rendered_before_change_style()) {
+        if (!starts_from_starting_style || !has_provisional_transition_states(abstract_element))
             return {};
+        before_change = {};
     }
 
     begin_style_update();
@@ -1078,6 +1123,28 @@ RefPtr<ComputedStyleWorkingSet> StyleComputer::start_needed_transitions(Layout::
             m_document->clear_needs_animated_style_update();
     }
     return new_style;
+}
+
+// https://drafts.csswg.org/css-transitions-2/#starting-style
+// The starting style is the after-change style with @starting-style rules applied in addition. It inherits from the
+// parent's after-change style, as the after-change style does.
+InstalledStyle StyleComputer::starting_style(Layout::BegunRead const& read, DOM::AbstractElement abstract_element) const
+{
+    // FIXME: Compute the starting style of pseudo-elements.
+    if (abstract_element.pseudo_element().has_value())
+        return {};
+
+    // An element that is not rendered after the change has no starting style.
+    if (has_flag(abstract_element.installed_style().dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
+        return {};
+    if (!m_style_engine.has_starting_style_rules())
+        return {};
+
+    // FIXME: Size container queries inside @starting-style read the containers as the last layout sized them. Where
+    //        this update resizes a container, a later pass of the epoch should start the transitions again from the
+    //        starting style the new size gives.
+    auto answer = m_style_engine.answer_record_demand(read, abstract_element.element().style_node_id(), StyleEngine::RecordDemand::ElementStartingStyle);
+    return InstalledStyle { answer.record.host_record };
 }
 
 bool StyleComputer::has_provisional_transition_states(DOM::AbstractElement abstract_element) const

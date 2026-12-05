@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+#row { display: flex; width: 500px; }
+#container { flex: 1; container-type: inline-size; }
+.wide { width: 300px; flex: none; }
+#source { color: rgb(255, 0, 0); transition: color 100s steps(2, start); }
+#source.moved { color: rgb(0, 0, 255); }
+.target { opacity: 1; }
+.animated { color: rgb(0, 0, 0); transition: opacity 100s steps(2, start); animation: spin 100s; }
+.unmatched, .hidden { color: rgb(0, 0, 0); transition: opacity 100s steps(2, start); }
+.inheriting { transition: color 100s steps(2, start), opacity 100s steps(2, start); }
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(10deg); } }
+@container (max-width: 250px) {
+    .animated, .unmatched, .hidden { color: rgb(255, 0, 0); }
+    .late { transition: opacity 100s steps(2, start); }
+    .inheriting { padding: 1px; }
+    #host::part(late) { transition: opacity 100s steps(2, start); }
+    @starting-style { .hidden { display: none; } }
+}
+@starting-style { .animated, .late, .hidden { opacity: 0; } }
+@container (min-width: 250px) { @starting-style { .unmatched, .inheriting { opacity: 0; } } }
+</style>
+<div id="row"><div id="container"><div id="source"></div><div id="host"></div></div></div>
+<script>
+function insert(className, parent = container) {
+    const target = document.createElement("div");
+    target.className = `target ${className}`;
+    parent.append(target);
+    return target;
+}
+asyncTest(async done => {
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>[part=late] { opacity: 1; } @starting-style { [part=late] { opacity: 0; } }</style>`;
+    container.offsetWidth;
+    await animationFrame();
+    source.classList.add("moved");
+    source.offsetWidth;
+    const targets = ["animated", "late", "unmatched", "hidden"].map(name => [name, insert(name)]);
+    targets.push(["inheriting", insert("inheriting", source)]);
+    const part = document.createElement("div");
+    part.setAttribute("part", "late");
+    root.append(part);
+    targets.push(["part", part]);
+    const wide = document.createElement("div");
+    wide.className = "wide";
+    row.prepend(wide);
+    println(`container width: ${container.offsetWidth}`);
+    for (const [name, element] of targets) {
+        const style = getComputedStyle(element);
+        const transitions = element.getAnimations().filter(animation => animation instanceof CSSTransition).length;
+        println(`${name}: color ${style.color}, opacity ${style.opacity}, transitions ${transitions}`);
+    }
+    done();
+});
+</script>

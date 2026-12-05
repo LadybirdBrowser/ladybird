@@ -131,6 +131,8 @@ pub(crate) struct CompiledRule {
     pub(crate) layer_name: Arc<[u16]>,
     /// The container conditions the rule is inside, innermost first.
     pub(crate) containers: Box<[Arc<ContainerConditionsData>]>,
+    /// Whether the rule is a style rule inside `@starting-style`.
+    pub(crate) in_starting_style: bool,
 }
 
 impl CompiledRule {
@@ -191,6 +193,7 @@ impl CompiledRule {
             self.source_identity,
             self.layer_name,
             self.containers,
+            self.in_starting_style,
         );
     }
 }

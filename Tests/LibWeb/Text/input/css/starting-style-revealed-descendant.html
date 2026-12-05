@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+@keyframes spin {
+    from { rotate: 0deg; }
+    to { rotate: 10deg; }
+}
+.child {
+    transition: opacity 100s steps(2, start);
+    opacity: 1;
+}
+.animated {
+    animation: spin 100s;
+}
+@starting-style {
+    .child {
+        opacity: 0;
+    }
+}
+</style>
+<div id="plain"><div class="child"></div></div>
+<div id="animated"><div class="child animated"></div></div>
+<div id="read"><div class="child animated"></div></div>
+<script>
+asyncTest(async done => {
+    const parents = [plain, animated, read];
+    await animationFrame();
+    await animationFrame();
+    for (const parent of parents) {
+        parent.firstChild.getAnimations().filter(animation => animation instanceof CSSTransition).forEach(transition => transition.finish());
+        parent.style.display = "none";
+    }
+    getComputedStyle(read.firstChild).opacity;
+    await animationFrame();
+    await animationFrame();
+    for (const parent of parents)
+        parent.style.display = "block";
+    await animationFrame();
+    for (const parent of parents)
+        println(`${parent.id}: ${getComputedStyle(parent.firstChild).opacity}`);
+    done();
+});
+</script>

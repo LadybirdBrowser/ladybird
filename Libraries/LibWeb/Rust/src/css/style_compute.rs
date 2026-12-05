@@ -8176,6 +8176,25 @@ pub extern "C" fn rust_style_record_longhand(
         .map_or(std::ptr::null(), |value| value.pointer().cast())
 }
 
+/// Whether the style records `first` and `second` compute `property` to the same value, without their animations.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_style_records_compute_alike(
+    first: &crate::css::style::pipeline::Record,
+    second: &crate::css::style::pipeline::Record,
+    property: u16,
+) -> bool {
+    let value = |record| {
+        Some(
+            crate::css::style::ViewLonghands::of_record(record)
+                .handle(property)?
+                .pointer(),
+        )
+    };
+    value(first)
+        .zip(value(second))
+        .is_some_and(|(first, second)| crate::css::transition::values_equal(first, second))
+}
+
 /// One bit per longhand of the style `record`: whether its value is important.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_style_record_importance_bits(record: &crate::css::style::pipeline::Record) -> *const u8 {

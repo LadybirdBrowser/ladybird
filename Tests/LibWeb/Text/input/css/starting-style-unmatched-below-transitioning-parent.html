@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+#container {
+    font-size: 10px;
+    transition: font-size 100s steps(2, start);
+}
+#container.big {
+    font-size: 30px;
+}
+.child {
+    margin-left: 1em;
+    transition: margin-left 100s steps(2, start);
+}
+@starting-style {
+    .unrelated {
+        opacity: 0;
+    }
+}
+</style>
+<div id="container"></div>
+<script>
+asyncTest(async done => {
+    await animationFrame();
+    container.className = "big";
+    await animationFrame();
+    const child = document.createElement("div");
+    child.className = "child";
+    container.append(child);
+    println(`font-size: ${getComputedStyle(child).fontSize}`);
+    println(`margin-left: ${getComputedStyle(child).marginLeft}`);
+    println(`transitions: ${child.getAnimations().length}`);
+    done();
+});
+</script>

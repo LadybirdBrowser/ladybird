@@ -78,6 +78,7 @@ public:
     void add_rules_from_cache(StyleRuleCache const&);
 
     bool has_functions() const;
+    bool has_starting_style_rules() const;
 
     StyleEngineFFI::StyleRuleCache const* handle() const { return m_cache; }
 

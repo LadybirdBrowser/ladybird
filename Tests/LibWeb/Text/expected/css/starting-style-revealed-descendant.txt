@@ -1,0 +1,3 @@
+plain: 0.5
+animated: 0.5
+read: 0.5

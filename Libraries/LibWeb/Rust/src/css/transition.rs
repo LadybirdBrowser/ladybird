@@ -178,7 +178,7 @@ fn property_values_are_transitionable(
     result.value.is_some()
 }
 
-fn values_equal(first: *const StyleValueData, second: *const StyleValueData) -> bool {
+pub(crate) fn values_equal(first: *const StyleValueData, second: *const StyleValueData) -> bool {
     assert!(!first.is_null());
     assert!(!second.is_null());
     let (first, second) = unsafe { (&*first, &*second) };
@@ -879,9 +879,10 @@ fn transition_values(
 }
 
 impl RowTransitions {
-    /// Whether the before-change style of the step `row` owes is under `display: none`, from which the step starts
-    /// nothing.
-    fn moves_from_display_none(
+    /// Whether the step `row` owes has no before-change style to start transitions from: the host holds no style for
+    /// the element, as below an element it did not display, or held none before the epoch, or the style it moves from
+    /// is under `display: none`.
+    fn moves_from_no_rendered_style(
         engine: &crate::css::style::StyleEngine,
         row: &crate::css::style::bridge::FfiStyleDelta,
     ) -> bool {
@@ -891,6 +892,9 @@ impl RowTransitions {
         if !row.owes_a_transition_step || row.owes_an_animation_plan || row.pseudo_kind != u8::MAX {
             return false;
         }
+        if !engine.host_holds_style(node) || matches!(engine.transition_baseline(node, u8::MAX), Some(None)) {
+            return true;
+        }
         Self::before_change_record(engine, node, row).is_some_and(|before| {
             crate::css::style::StyleRecordView::of_host_record(before).dependency_flags
                 & crate::css::computed_longhand_table::IN_DISPLAY_NONE_SUBTREE
@@ -898,8 +902,8 @@ impl RowTransitions {
         })
     }
 
-    /// The before-change style of the step `row` owes its element `node`: the record the epoch keeps for it, or else
-    /// the record it held.
+    /// The before-change style of the step `row` owes its element `node`: the record the epoch keeps for it, none where
+    /// the element held no style before the epoch, or else the record it held.
     fn before_change_record<'a>(
         engine: &'a crate::css::style::StyleEngine,
         node: crate::css::style::tree::StyleNodeID,
@@ -907,7 +911,7 @@ impl RowTransitions {
     ) -> Option<&'a std::sync::Arc<crate::css::style::pipeline::Record>> {
         engine
             .transition_baseline(node, u8::MAX)
-            .or_else(|| engine.host_record(row.old_style_record))
+            .unwrap_or_else(|| engine.host_record(row.old_style_record))
     }
 
     /// Decides the step `row` owes, with the transform reference box of the element's box where one is known, or
@@ -1477,9 +1481,18 @@ impl HoverTransitions {
         at: f64,
         lane: Option<LaneTransitions<'_>>,
     ) -> Result<Option<Self>, &'static str> {
-        // NB: As the host's step, a move from a style under `display: none` starts no transition, and an element there
-        //     runs none.
-        if RowTransitions::moves_from_display_none(engine, row) {
+        // NB: As the host's step, a move from no style or from one under `display: none` starts no transition, and an
+        //     element there runs none, unless the move renders it and it starts them from its starting style, which
+        //     the host computes.
+        if RowTransitions::moves_from_no_rendered_style(engine, row) {
+            let renders = engine.host_record(row.new_style_record).is_some_and(|after| {
+                crate::css::style::StyleRecordView::of_host_record(after).dependency_flags
+                    & crate::css::computed_longhand_table::IN_DISPLAY_NONE_SUBTREE
+                    == 0
+            });
+            if renders && engine.has_starting_style_rules() {
+                return Err("transitions from a starting style");
+            }
             return Ok(None);
         }
         let decision = RowTransitions::decide(engine, row, reference_box, Some(at), lane)?;

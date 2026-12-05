@@ -283,6 +283,11 @@ pub(super) struct PassContext<'a> {
     /// The font inputs of the document element's record from before the pass, which elements
     /// resolve root-relative lengths against unless the pass styles the document element.
     pub(super) held_root_font: Option<RootFontInputs>,
+    /// The element whose starting style the pass computes, which the rules inside `@starting-style` apply to.
+    /// https://drafts.csswg.org/css-transitions-2/#starting-style
+    pub(super) starting_style_of: Option<StyleNodeID>,
+    /// Whether a rule inside `@starting-style` applies to that element.
+    pub(super) matched_starting_style_rule: std::sync::atomic::AtomicBool,
     /// The font inputs of the document element where the pass styled it, which every element
     /// after it resolves root-relative lengths against.
     pub(super) root_font: std::sync::OnceLock<RootFontInputs>,
@@ -327,6 +332,8 @@ impl<'a> PassContext<'a> {
             cache_audit: super::self_check::Mode::Off,
             traces: false,
             held_root_font,
+            starting_style_of: None,
+            matched_starting_style_rule: Default::default(),
             root_font: Default::default(),
             root_font_moved: Default::default(),
             quirks_body_style: Default::default(),
@@ -1671,6 +1678,11 @@ impl<'a> Scratch<'a> {
                 _ => {
                     let verdict = gate_verdict(context, gate, node, is_pseudo_element);
                     let holds = verdict.matches;
+                    if holds && index.gate(gate).in_starting_style {
+                        context
+                            .matched_starting_style_rule
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
                     reads.get_or_insert_default().add_reads(verdict);
                     last = Some((gate, holds));
                     holds
@@ -2507,7 +2519,17 @@ fn gate_verdict(
     subject: StyleNodeID,
     subject_is_pseudo_element: bool,
 ) -> ContainerVerdict {
-    let conditions = context.index.gate(gate);
+    let gate = context.index.gate(gate);
+    if gate.in_starting_style && (subject_is_pseudo_element || context.starting_style_of != Some(subject)) {
+        return ContainerVerdict::default();
+    }
+    let conditions = &gate.containers[..];
+    if conditions.is_empty() {
+        return ContainerVerdict {
+            matches: true,
+            ..Default::default()
+        };
+    }
     context
         .state
         .container_conditions_verdict_with(

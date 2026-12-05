@@ -32,6 +32,8 @@ struct NativeRuleConditions {
     /// The qualified name of the layer, which every rule of the layer shares.
     layer_name: Arc<[u16]>,
     containers: Box<[Arc<ContainerConditionsData>]>,
+    /// Whether the rule is inside `@starting-style`, which only a starting style computation applies.
+    in_starting_style: bool,
 }
 
 #[derive(Clone, Default)]
@@ -50,6 +52,7 @@ impl PartialEq for NativeRuleTarget {
         *identity == other.identity
             && *source_identity == other.source_identity
             && self.layer_name() == other.layer_name()
+            && self.in_starting_style() == other.in_starting_style()
             && self.containers().len() == other.containers().len()
             && self
                 .containers()
@@ -71,6 +74,7 @@ impl Hash for NativeRuleTarget {
         identity.hash(hasher);
         source_identity.hash(hasher);
         self.layer_name().hash(hasher);
+        self.in_starting_style().hash(hasher);
         for container in self.containers() {
             Arc::as_ptr(container).hash(hasher);
         }
@@ -88,6 +92,12 @@ impl NativeRuleTarget {
         self.conditions
             .as_ref()
             .map_or(&[], |conditions| &conditions.containers)
+    }
+
+    pub fn in_starting_style(&self) -> bool {
+        self.conditions
+            .as_ref()
+            .is_some_and(|conditions| conditions.in_starting_style)
     }
 }
 
@@ -121,7 +131,7 @@ impl RetainedState {
     }
 
     /// Register immutable cascade inputs independently of document-local rule owners, with the container conditions
-    /// the rule is inside, innermost first.
+    /// the rule is inside, innermost first, and whether it is inside `@starting-style`.
     pub(crate) fn register_native_rule(
         &mut self,
         id: RuleID,
@@ -129,6 +139,7 @@ impl RetainedState {
         source_identity: u64,
         layer_name: Arc<[u16]>,
         containers: Box<[Arc<ContainerConditionsData>]>,
+        in_starting_style: bool,
     ) {
         // Whole-sheet replacement can reuse the semantic ID with a new native rule. Retire the
         // old reverse lookup before installing the replacement; detached CSSOM rules keep their
@@ -137,8 +148,13 @@ impl RetainedState {
         let target = NativeRuleTarget {
             identity: NonZeroU64::new(identity).expect("native rule identities are nonzero"),
             source_identity,
-            conditions: (!layer_name.is_empty() || !containers.is_empty())
-                .then(|| Box::new(NativeRuleConditions { layer_name, containers })),
+            conditions: (!layer_name.is_empty() || !containers.is_empty() || in_starting_style).then(|| {
+                Box::new(NativeRuleConditions {
+                    layer_name,
+                    containers,
+                    in_starting_style,
+                })
+            }),
         };
         self.rules.native.identities.insert(identity, id);
         self.rules.native.targets.insert(id, target);
@@ -190,6 +206,7 @@ mod tests {
                 source.identity(),
                 std::sync::Arc::default(),
                 Box::default(),
+                false,
             );
             assert_eq!(engine.native_rule_id(identity), Some(id));
             ids.push(id);
@@ -236,6 +253,7 @@ mod tests {
             source.identity(),
             std::sync::Arc::default(),
             Box::default(),
+            false,
         );
         let mut notifications = Vec::<u32>::new();
         // What the engine does with the host's write: it publishes the edit through the rule that owns the declarations.
@@ -279,6 +297,7 @@ mod tests {
             old_source.identity(),
             std::sync::Arc::default(),
             Box::default(),
+            false,
         );
         engine.register_native_rule(
             id,
@@ -286,6 +305,7 @@ mod tests {
             new_source.identity(),
             std::sync::Arc::default(),
             Box::default(),
+            false,
         );
         assert!(
             !engine

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame" style="width: 100px; height: 100px"></iframe>
+<script>
+asyncTest(async done => {
+    frame.srcdoc = `<!DOCTYPE html>
+<style>
+#target { transition: opacity 100s steps(2, start); opacity: 1; }
+@media (min-width: 200px) { @starting-style { #target { opacity: 0; } } }
+</style>
+<div id="target" style="display: none"></div>`;
+    await new Promise(resolve => (frame.onload = resolve));
+    const target = frame.contentDocument.getElementById("target");
+    const opacityAfterReveal = async () => {
+        target.style.display = "block";
+        await animationFrame();
+        const opacity = frame.contentWindow.getComputedStyle(target).opacity;
+        target.getAnimations().forEach(animation => animation.cancel());
+        target.style.display = "none";
+        await animationFrame();
+        return opacity;
+    };
+    println(`narrow: ${await opacityAfterReveal()}`);
+    frame.style.width = "300px";
+    await animationFrame();
+    await animationFrame();
+    println(`wide: ${await opacityAfterReveal()}`);
+    done();
+});
+</script>

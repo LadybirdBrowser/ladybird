@@ -1,0 +1,2 @@
+narrow: 1
+wide: 0.5

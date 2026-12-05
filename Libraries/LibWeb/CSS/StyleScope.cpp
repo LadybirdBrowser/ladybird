@@ -493,6 +493,11 @@ bool StyleRuleCache::has_functions() const
     return StyleEngineFFI::style_engine_rule_cache_has_functions(m_cache);
 }
 
+bool StyleRuleCache::has_starting_style_rules() const
+{
+    return StyleEngineFFI::style_engine_rule_cache_has_starting_style_rules(m_cache);
+}
+
 void StyleScope::publish_cascade_layer_order(StyleSheetState* pending_attachment)
 {
     Vector<Parser::ValueParserFFI::NativeStyleSheet const*> sheets;
