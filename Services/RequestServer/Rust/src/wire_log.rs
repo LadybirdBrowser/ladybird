@@ -7,11 +7,11 @@
 //! The wire-activity logging of the service, which Documentation/RequestServerWireLogging.md describes line by line.
 //! All of it does nothing unless `REQUESTSERVER_WIRE_DEBUG` is on.
 
-use core::ffi::{c_int, c_long};
+use core::ffi::c_int;
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-use crate::curl;
+use crate::curl::{self, Easy};
 use crate::curl_sys::*;
 use crate::debug::REQUESTSERVER_WIRE_DEBUG;
 use crate::request::RequestType;
@@ -47,34 +47,23 @@ fn milliseconds_between(from: Option<Instant>, to: Option<Instant>) -> i64 {
 }
 
 /// Logs the `wire:` line of a transfer that libcurl is done with.
-///
-/// # Safety
-///
-/// `easy` must be null or an easy handle that is alive.
-pub unsafe fn log_network_activity(
+pub fn log_network_activity(
     url: &str,
     method: &[u8],
-    easy: *mut CURL,
+    easy: Option<&Easy>,
     curl_result_code: c_int,
     is_revalidation: bool,
     kind: RequestType,
 ) {
-    if !REQUESTSERVER_WIRE_DEBUG || easy.is_null() {
+    if !REQUESTSERVER_WIRE_DEBUG {
         return;
     }
+    let Some(easy) = easy else {
+        return;
+    };
 
-    let get_offset = |info| {
-        let mut value: curl_off_t = 0;
-        // SAFETY: The caller passes an easy handle that is alive, and the info is written as a curl_off_t.
-        unsafe { curl_easy_getinfo(easy, info, &raw mut value) };
-        value
-    };
-    let get_long = |info| {
-        let mut value: c_long = 0;
-        // SAFETY: The caller passes an easy handle that is alive, and the info is written as a long.
-        unsafe { curl_easy_getinfo(easy, info, &raw mut value) };
-        value
-    };
+    let get_offset = |info| easy.offset_info(info).unwrap_or(0);
+    let get_long = |info| easy.long_info(info).unwrap_or(0);
 
     let http_status = get_long(CURLINFO_RESPONSE_CODE);
     let http_version = get_long(CURLINFO_HTTP_VERSION);

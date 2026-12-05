@@ -8,8 +8,7 @@
 //! the protocol over libcurl's connection.
 
 use core::ffi::{c_char, c_int, c_long, c_void};
-use std::cell::{Cell, RefCell};
-use std::ffi::CString;
+use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use libhttp_rust::header::Header;
@@ -23,12 +22,12 @@ use tokio::task::JoinHandle;
 
 use crate::aia::AiaCollector;
 use crate::client::Client;
-use crate::curl::{self, Multi};
+use crate::curl::{self, Easy, Multi, StringList};
 use crate::curl_sys::*;
 use crate::ipc_types::{Core_AnonymousBuffer, request_client};
 use crate::request::{port_or_default, url_without_credentials};
 use crate::server::{Server, Transfer};
-use crate::socket::{self, Socket, WatchedSocket};
+use crate::socket::{Socket, WatchedSocket};
 use crate::tls;
 
 const CONNECT_TIMEOUT_IN_SECONDS: c_long = 90;
@@ -58,8 +57,7 @@ pub struct WebSocket {
     client: Weak<Client>,
     server: Rc<Server>,
     multi: Rc<Multi>,
-    easy: Cell<*mut CURL>,
-    string_lists: RefCell<Vec<*mut curl_slist>>,
+    easy: RefCell<Option<Rc<Easy>>>,
     aia_collector: Rc<AiaCollector>,
 
     protocol: RefCell<libwebsocket_rust::WebSocket>,
@@ -203,8 +201,7 @@ impl WebSocket {
             client: Rc::downgrade(client),
             server: server.clone(),
             multi: client.websocket_multi.clone(),
-            easy: Cell::new(std::ptr::null_mut()),
-            string_lists: RefCell::default(),
+            easy: RefCell::default(),
             aia_collector: AiaCollector::new(client.is_private, host.clone(), port),
             protocol: RefCell::new(libwebsocket_rust::WebSocket::new(connection_info)),
             pending_write: RefCell::default(),
@@ -215,40 +212,16 @@ impl WebSocket {
             this: this.clone(),
         });
 
-        // SAFETY: libcurl was initialized before the service started.
-        let easy = unsafe { curl_easy_init() };
-        if easy.is_null() {
+        let Some(easy) = Easy::new() else {
             websocket.fail_later();
             return websocket;
-        }
-        websocket.easy.set(easy);
+        };
 
         let set_long = |option, value: c_long| {
-            // SAFETY: The easy handle is alive, and the option takes a long.
-            unsafe { curl_easy_setopt(easy, option, value) };
+            easy.set_long(option, value);
         };
         let set_string = |option, value: &[u8]| {
-            let Ok(value) = CString::new(value) else {
-                return;
-            };
-            // SAFETY: The easy handle is alive, and the option takes a string, which libcurl copies.
-            unsafe { curl_easy_setopt(easy, option, value.as_ptr()) };
-        };
-        let append = |list: *mut curl_slist, string: &[u8]| {
-            let Ok(string) = CString::new(string) else {
-                return list;
-            };
-            // SAFETY: libcurl copies the string, and returns the list with it appended, or nothing if it has no memory.
-            let appended_list = unsafe { curl_slist_append(list, string.as_ptr()) };
-            if appended_list.is_null() { list } else { appended_list }
-        };
-        let set_list = |option, list: *mut curl_slist| {
-            if list.is_null() {
-                return;
-            }
-            // SAFETY: The easy handle is alive, and the option takes a list, which the WebSocket keeps alive.
-            unsafe { curl_easy_setopt(easy, option, list) };
-            websocket.string_lists.borrow_mut().push(list);
+            easy.set_string(option, value);
         };
 
         set_long(CURLOPT_WS_OPTIONS, CURLWS_RAW_MODE);
@@ -259,16 +232,8 @@ impl WebSocket {
         // NB: libcurl sends the opening handshake but does not validate the server's response, so the response headers
         //     are collected for the protocol to check. A proxy's response to CONNECT is not part of them.
         set_long(CURLOPT_SUPPRESS_CONNECT_HEADERS, 1);
-        // SAFETY: The easy handle is alive, and the options take a callback and a pointer for it. The WebSocket owns the
-        //         handle, so it outlives every call of the callback.
-        unsafe {
-            curl_easy_setopt(
-                easy,
-                CURLOPT_HEADERFUNCTION,
-                on_handshake_response_header as curl_write_callback,
-            );
-            curl_easy_setopt(easy, CURLOPT_HEADERDATA, Rc::as_ptr(&websocket).cast::<c_void>());
-        }
+        // SAFETY: The callback takes the WebSocket, which owns the handle, and so outlives it.
+        unsafe { easy.set_header_callback(on_handshake_response_header, Rc::as_ptr(&websocket).cast()) };
 
         // Prevent curl from sending URL credentials in the handshake.
         set_string(CURLOPT_URL, url_without_credentials(&url).as_bytes());
@@ -283,20 +248,19 @@ impl WebSocket {
         );
 
         if let Some(certificate_path) = &server.options.certificate_path {
-            // SAFETY: The easy handle is alive, and the option takes a string, which libcurl copies.
-            unsafe { curl_easy_setopt(easy, CURLOPT_CAINFO, certificate_path.as_ptr()) };
+            set_string(CURLOPT_CAINFO, certificate_path.to_bytes());
         }
-        // SAFETY: The easy handle is alive, and the WebSocket keeps the collector for as long as it has the handle.
-        if unsafe { tls::configure_certificate_verification(easy, &websocket.aia_collector) } != CURLE_OK {
+        if tls::configure_certificate_verification(&easy, &websocket.aia_collector) != CURLE_OK {
             websocket.fail_later();
             return websocket;
         }
 
-        let mut curl_headers = append(std::ptr::null_mut(), &[b"Origin: ", origin.as_slice()].concat());
+        let mut curl_headers = StringList::new();
+        curl_headers.append([b"Origin: ", origin.as_slice()].concat());
         // NB: libcurl sends this key instead of generating one, so that the protocol can check the server's response
         //     against it.
         let key = websocket.protocol.borrow_mut().opening_handshake_key().to_owned();
-        curl_headers = append(curl_headers, format!("Sec-WebSocket-Key: {key}").as_bytes());
+        curl_headers.append(format!("Sec-WebSocket-Key: {key}"));
         for header in &headers {
             // NB: A header given here replaces the one libcurl would send, and the client must not be able to
             //     override the handshake headers.
@@ -309,33 +273,28 @@ impl WebSocket {
             } else {
                 [header.name.as_slice(), b": ", header.value.as_slice()].concat()
             };
-            curl_headers = append(curl_headers, &header_string);
+            curl_headers.append(header_string);
         }
         if !protocols.is_empty() {
-            curl_headers = append(
-                curl_headers,
-                &[b"Sec-WebSocket-Protocol: ", join(&protocols).as_slice()].concat(),
-            );
+            curl_headers.append([b"Sec-WebSocket-Protocol: ", join(&protocols).as_slice()].concat());
         }
         if !extensions.is_empty() {
-            curl_headers = append(
-                curl_headers,
-                &[b"Sec-WebSocket-Extensions: ", join(&extensions).as_slice()].concat(),
-            );
+            curl_headers.append([b"Sec-WebSocket-Extensions: ", join(&extensions).as_slice()].concat());
         }
-        set_list(CURLOPT_HTTPHEADER, curl_headers);
+        easy.set_list(CURLOPT_HTTPHEADER, curl_headers);
 
-        let mut resolve_list = std::ptr::null_mut();
+        let mut resolve_list = StringList::new();
         for entry in [resolve_entry, server.curl_resolve_entry_for_proxy(proxy.as_ref())]
             .into_iter()
             .flatten()
         {
-            resolve_list = append(resolve_list, entry.as_bytes());
+            resolve_list.append(entry);
         }
-        set_list(CURLOPT_RESOLVE, resolve_list);
+        easy.set_list(CURLOPT_RESOLVE, resolve_list);
 
-        server.register_transfer(easy, Transfer::WebSocket(websocket.this.clone()));
-        websocket.multi.add(easy);
+        server.register_transfer(easy.as_ptr(), Transfer::WebSocket(websocket.this.clone()));
+        websocket.multi.add(&easy);
+        *websocket.easy.borrow_mut() = Some(Rc::new(easy));
         websocket
     }
 
@@ -387,7 +346,7 @@ impl WebSocket {
             .borrow_mut()
             .transport_connected_and_received_handshake_response(&handshake_response);
         self.pump();
-        if self.easy.get().is_null() {
+        if self.easy.borrow().is_none() {
             return;
         }
 
@@ -399,28 +358,20 @@ impl WebSocket {
 
     /// Returns a socket for the connection, if the server accepted the opening handshake.
     fn upgraded_socket(&self) -> Option<Socket> {
-        let easy = self.easy.get();
+        let easy = self.easy()?;
 
         // NB: curl can finish the transfer successfully when the server closes the connection without sending a
         //     response to the opening handshake. Only a 101 response completes the handshake.
-        let mut response_code: c_long = 0;
-        // SAFETY: The easy handle is alive, and the info is written as a long.
-        if unsafe { curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &raw mut response_code) } != CURLE_OK
-            || response_code != 101
-        {
-            return None;
-        }
-
-        let mut socket: curl_socket_t = CURL_SOCKET_BAD;
-        // SAFETY: The easy handle is alive, and the info is written as a socket.
-        if unsafe { curl_easy_getinfo(easy, CURLINFO_ACTIVESOCKET, &raw mut socket) } != CURLE_OK
-            || socket == CURL_SOCKET_BAD
-        {
+        if easy.long_info(CURLINFO_RESPONSE_CODE) != Some(101) {
             return None;
         }
         // NB: The I/O task watches a duplicate of the socket, which stays valid whenever libcurl closes its own.
-        // SAFETY: libcurl has the socket open for as long as the easy handle is connected.
-        unsafe { socket::duplicate_raw(socket) }.ok()
+        easy.duplicate_active_socket()
+    }
+
+    /// The easy handle, while the WebSocket has a connection, or is making one.
+    fn easy(&self) -> Option<Rc<Easy>> {
+        self.easy.borrow().clone()
     }
 
     /// Reads what arrives on the connection, and writes what libcurl did not accept right away.
@@ -478,20 +429,11 @@ impl WebSocket {
         // which would include any cached data."
         let mut buffer = vec![0u8; 65536];
         loop {
-            let easy = self.easy.get();
-            if easy.is_null() {
+            let Some(easy) = self.easy() else {
                 return false;
-            }
-            let mut byte_count = 0;
-            // SAFETY: The easy handle is alive, and the buffer is as long as is said.
-            let result = unsafe {
-                curl_easy_recv(
-                    easy,
-                    buffer.as_mut_ptr().cast::<c_void>(),
-                    buffer.len(),
-                    &raw mut byte_count,
-                )
             };
+            let (result, byte_count) = easy.receive(&mut buffer);
+            drop(easy);
             if result == CURLE_AGAIN {
                 return true;
             }
@@ -517,26 +459,16 @@ impl WebSocket {
 
     /// Writes as much of `pending_write` as the connection accepts. Returns false if the connection failed.
     fn flush_pending_write(&self) -> bool {
-        let easy = self.easy.get();
-        if easy.is_null() {
+        let Some(easy) = self.easy() else {
             return true;
-        }
+        };
 
         let mut written = 0;
         let mut is_working = true;
         {
             let mut pending_write = self.pending_write.borrow_mut();
             while written < pending_write.len() {
-                let mut sent = 0;
-                // SAFETY: The easy handle is alive, and the bytes that are passed are those of the buffer.
-                let result = unsafe {
-                    curl_easy_send(
-                        easy,
-                        pending_write[written..].as_ptr().cast(),
-                        pending_write.len() - written,
-                        &raw mut sent,
-                    )
-                };
+                let (result, sent) = easy.send(&pending_write[written..]);
                 if result != CURLE_OK && result != CURLE_AGAIN {
                     ak::warnln!("Failed to send to WebSocket: {}", curl::error_string(result));
                     is_working = false;
@@ -741,16 +673,9 @@ impl WebSocket {
             io_task.abort();
         }
 
-        let easy = self.easy.replace(std::ptr::null_mut());
-        if !easy.is_null() {
-            self.server.unregister_transfer(easy);
-            self.multi.remove(easy);
-            // SAFETY: The handle is alive and in no multi handle, and nothing uses it after this.
-            unsafe { curl_easy_cleanup(easy) };
-        }
-        for list in self.string_lists.borrow_mut().drain(..) {
-            // SAFETY: The WebSocket made the list, and the handle that used it is gone.
-            unsafe { curl_slist_free_all(list) };
+        if let Some(easy) = self.easy.borrow_mut().take() {
+            self.server.unregister_transfer(easy.as_ptr());
+            self.multi.remove(&easy);
         }
         self.pending_write.borrow_mut().clear();
     }

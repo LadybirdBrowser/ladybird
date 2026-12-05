@@ -4,12 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! A libcurl multi handle driven by the thread's runtime, which watches the sockets and runs the timer that libcurl
-//! asks for.
+//! libcurl's easy handle, and its multi handle driven by the thread's runtime, which watches the sockets and runs the
+//! timer that libcurl asks for.
 
 use core::ffi::{c_int, c_long, c_void};
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::ffi::CString;
+use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -80,6 +83,245 @@ pub fn error_string(result: c_int) -> String {
     unsafe { std::ffi::CStr::from_ptr(curl_easy_strerror(result)) }
         .to_string_lossy()
         .into_owned()
+}
+
+/// A list of strings for an option of an easy handle, which is freed when this goes away.
+pub struct StringList(*mut curl_slist);
+
+impl StringList {
+    pub fn new() -> Self {
+        Self(std::ptr::null_mut())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_null()
+    }
+
+    /// Appends a string, unless it has a NUL byte or libcurl is out of memory.
+    pub fn append(&mut self, string: impl Into<Vec<u8>>) {
+        let Ok(string) = CString::new(string) else {
+            return;
+        };
+        // SAFETY: The list is null or one that libcurl made. libcurl copies the string, and returns the list with it
+        //         appended, or null if it is out of memory, which leaves the list as it was.
+        let appended_list = unsafe { curl_slist_append(self.0, string.as_ptr()) };
+        if !appended_list.is_null() {
+            self.0 = appended_list;
+        }
+    }
+}
+
+impl Drop for StringList {
+    fn drop(&mut self) {
+        // SAFETY: The list is null or one that libcurl made, and nothing uses it after this.
+        unsafe { curl_slist_free_all(self.0) };
+    }
+}
+
+/// An easy handle, which is cleaned up when this goes away.
+pub struct Easy {
+    handle: NonNull<CURL>,
+    /// The lists that options of the handle were given, which libcurl reads for as long as the handle has them.
+    lists: RefCell<Vec<StringList>>,
+    /// What libcurl hands the handle's SSL context callback, see `set_ssl_context_callback`.
+    ssl_context_data: RefCell<Option<Rc<dyn Any>>>,
+}
+
+impl Easy {
+    /// Makes an easy handle, unless libcurl is out of memory.
+    pub fn new() -> Option<Self> {
+        // SAFETY: libcurl was initialized before the service started.
+        let handle = NonNull::new(unsafe { curl_easy_init() })?;
+        Some(Self {
+            handle,
+            lists: RefCell::default(),
+            ssl_context_data: RefCell::default(),
+        })
+    }
+
+    /// The handle itself, which is what libcurl names a finished transfer by.
+    pub fn as_ptr(&self) -> *mut CURL {
+        self.handle.as_ptr()
+    }
+
+    /// Returns a `CURLcode`, as every setter here does.
+    pub fn set_long(&self, option: LongOption, value: c_long) -> c_int {
+        // SAFETY: The handle is alive, and the option takes a long.
+        unsafe { curl_easy_setopt(self.as_ptr(), option.number(), value) }
+    }
+
+    pub fn set_offset(&self, option: OffsetOption, value: curl_off_t) -> c_int {
+        // SAFETY: The handle is alive, and the option takes a curl_off_t.
+        unsafe { curl_easy_setopt(self.as_ptr(), option.number(), value) }
+    }
+
+    pub fn set_string(&self, option: StringOption, string: &[u8]) -> c_int {
+        let Ok(string) = CString::new(string) else {
+            return CURLE_BAD_FUNCTION_ARGUMENT;
+        };
+        // SAFETY: The handle is alive, and the option takes a string, which libcurl copies.
+        unsafe { curl_easy_setopt(self.as_ptr(), option.number(), string.as_ptr()) }
+    }
+
+    /// Sets an option to a list, which the handle keeps for as long as it lives. An empty list sets nothing.
+    pub fn set_list(&self, option: ListOption, list: StringList) -> c_int {
+        if list.is_empty() {
+            return CURLE_OK;
+        }
+        // SAFETY: The handle is alive, and the option takes a list, which is kept until the handle is cleaned up.
+        let result = unsafe { curl_easy_setopt(self.as_ptr(), option.number(), list.0) };
+        self.lists.borrow_mut().push(list);
+        result
+    }
+
+    /// Has libcurl call `callback` with every header line of a response.
+    ///
+    /// # Safety
+    /// `data` must be what `callback` expects, for as long as the handle lives.
+    pub unsafe fn set_header_callback(&self, callback: curl_write_callback, data: *const c_void) {
+        // SAFETY: The handle is alive, and the options take a callback and a pointer for it.
+        unsafe {
+            curl_easy_setopt(self.as_ptr(), CURLOPT_HEADERFUNCTION, callback);
+            curl_easy_setopt(self.as_ptr(), CURLOPT_HEADERDATA, data);
+        }
+    }
+
+    /// Has libcurl call `callback` with what arrives of a response body.
+    ///
+    /// # Safety
+    /// `data` must be what `callback` expects, for as long as the handle lives.
+    pub unsafe fn set_body_callback(&self, callback: curl_write_callback, data: *const c_void) {
+        // SAFETY: The handle is alive, and the options take a callback and a pointer for it.
+        unsafe {
+            curl_easy_setopt(self.as_ptr(), CURLOPT_WRITEFUNCTION, callback);
+            curl_easy_setopt(self.as_ptr(), CURLOPT_WRITEDATA, data);
+        }
+    }
+
+    /// Has libcurl call `callback` with the progress of the transfer.
+    ///
+    /// # Safety
+    /// `data` must be what `callback` expects, for as long as the handle lives.
+    pub unsafe fn set_progress_callback(&self, callback: curl_xferinfo_callback, data: *const c_void) {
+        // SAFETY: The handle is alive, and the options take a callback and a pointer for it.
+        unsafe {
+            curl_easy_setopt(self.as_ptr(), CURLOPT_XFERINFOFUNCTION, callback);
+            curl_easy_setopt(self.as_ptr(), CURLOPT_XFERINFODATA, data);
+        }
+    }
+
+    /// Has libcurl call `callback` with each SSL context that it makes for the handle, and with a pointer to `data`,
+    /// or with null if there is none. The handle keeps the data alive.
+    ///
+    /// # Safety
+    /// `callback` must expect a pointer to a `T`, or null.
+    pub unsafe fn set_ssl_context_callback<T: 'static>(
+        &self,
+        callback: curl_ssl_ctx_callback,
+        data: Option<Rc<T>>,
+    ) -> c_int {
+        let pointer = data.as_ref().map_or(std::ptr::null(), Rc::as_ptr);
+        // SAFETY: The handle is alive, and the options take a callback and a pointer for it.
+        let result = unsafe {
+            let result = curl_easy_setopt(self.as_ptr(), CURLOPT_SSL_CTX_FUNCTION, callback);
+            if result != CURLE_OK {
+                return result;
+            }
+            curl_easy_setopt(self.as_ptr(), CURLOPT_SSL_CTX_DATA, pointer)
+        };
+        // NB: A handle that did not take the pointer still has the one before it, so it keeps the data before it too.
+        if result == CURLE_OK {
+            *self.ssl_context_data.borrow_mut() = data.map(|data| data as Rc<dyn Any>);
+        }
+        result
+    }
+
+    /// Has the handle send a request body, which libcurl does not copy.
+    ///
+    /// # Safety
+    /// The bytes must stay where they are for as long as the handle lives.
+    pub unsafe fn set_request_body(&self, body: &[u8]) {
+        // SAFETY: The handle is alive. The options take a curl_off_t and a pointer to that many bytes.
+        unsafe {
+            curl_easy_setopt(
+                self.as_ptr(),
+                CURLOPT_POSTFIELDSIZE_LARGE.number(),
+                body.len() as curl_off_t,
+            );
+            curl_easy_setopt(self.as_ptr(), CURLOPT_POSTFIELDS, body.as_ptr());
+        }
+    }
+
+    pub fn long_info(&self, info: LongInfo) -> Option<c_long> {
+        let mut value: c_long = 0;
+        // SAFETY: The handle is alive, and the info is written as a long.
+        let result = unsafe { curl_easy_getinfo(self.as_ptr(), info.number(), &raw mut value) };
+        (result == CURLE_OK).then_some(value)
+    }
+
+    pub fn offset_info(&self, info: OffsetInfo) -> Option<curl_off_t> {
+        let mut value: curl_off_t = 0;
+        // SAFETY: The handle is alive, and the info is written as a curl_off_t.
+        let result = unsafe { curl_easy_getinfo(self.as_ptr(), info.number(), &raw mut value) };
+        (result == CURLE_OK).then_some(value)
+    }
+
+    /// Makes another socket for what the handle is connected to, which stays open however long libcurl keeps its own
+    /// open.
+    pub fn duplicate_active_socket(&self) -> Option<Socket> {
+        let mut socket: curl_socket_t = CURL_SOCKET_BAD;
+        // SAFETY: The handle is alive, and the info is written as a socket.
+        let result = unsafe { curl_easy_getinfo(self.as_ptr(), CURLINFO_ACTIVESOCKET, &raw mut socket) };
+        if result != CURLE_OK || socket == CURL_SOCKET_BAD {
+            return None;
+        }
+        // SAFETY: libcurl has the socket open for as long as the handle is connected.
+        unsafe { socket::duplicate_raw(socket) }.ok()
+    }
+
+    /// Lets a paused transfer carry on.
+    pub fn unpause(&self) {
+        // SAFETY: The handle is alive.
+        unsafe { curl_easy_pause(self.as_ptr(), CURLPAUSE_CONT) };
+    }
+
+    /// Sends bytes over the handle's connection. Returns a `CURLcode` and how many bytes libcurl took.
+    pub fn send(&self, bytes: &[u8]) -> (c_int, usize) {
+        let mut sent = 0;
+        // SAFETY: The handle is alive, and the bytes are as many as is said.
+        let result = unsafe { curl_easy_send(self.as_ptr(), bytes.as_ptr().cast(), bytes.len(), &raw mut sent) };
+        (result, sent)
+    }
+
+    /// Receives bytes from the handle's connection. Returns a `CURLcode` and how many bytes libcurl wrote.
+    pub fn receive(&self, buffer: &mut [u8]) -> (c_int, usize) {
+        let mut received = 0;
+        // SAFETY: The handle is alive, and the buffer is as long as is said.
+        let result = unsafe {
+            curl_easy_recv(
+                self.as_ptr(),
+                buffer.as_mut_ptr().cast(),
+                buffer.len(),
+                &raw mut received,
+            )
+        };
+        (result, received)
+    }
+}
+
+impl Drop for Easy {
+    fn drop(&mut self) {
+        // NB: libcurl takes the handle out of its multi handle if it is still in one. The lists and the data for the
+        //     SSL context callback go away after the handle, which is the only user of them.
+        // SAFETY: The handle is alive, and nothing uses it after this.
+        unsafe { curl_easy_cleanup(self.as_ptr()) };
+    }
+}
+
+/// What libcurl says about itself.
+pub fn version_info() -> &'static curl_version_info_data {
+    // SAFETY: libcurl returns a description of itself that lives as long as the process.
+    unsafe { &*curl_version_info(CURLVERSION_NOW) }
 }
 
 impl Multi {
@@ -169,10 +411,10 @@ impl Multi {
         *self.on_done.borrow_mut() = Some(Rc::new(on_done));
     }
 
-    /// Starts the transfer of an easy handle, which must stay alive until it is removed.
-    pub fn add(&self, easy: *mut CURL) {
+    /// Starts the transfer of an easy handle.
+    pub fn add(&self, easy: &Easy) {
         // SAFETY: Both handles are alive.
-        let result = unsafe { curl_multi_add_handle(self.handle, easy) };
+        let result = unsafe { curl_multi_add_handle(self.handle, easy.as_ptr()) };
         assert_eq!(result, CURLM_OK, "libcurl adds an easy handle");
         self.update_watches();
     }
@@ -180,9 +422,9 @@ impl Multi {
     /// Removes an easy handle, whether its transfer is done or not.
     // NB: Neither this nor `add` reports finished transfers, as the caller may be in the middle of handling one. They
     //     are reported the next time libcurl runs.
-    pub fn remove(&self, easy: *mut CURL) {
+    pub fn remove(&self, easy: &Easy) {
         // SAFETY: Both handles are alive.
-        let result = unsafe { curl_multi_remove_handle(self.handle, easy) };
+        let result = unsafe { curl_multi_remove_handle(self.handle, easy.as_ptr()) };
         assert_eq!(result, CURLM_OK, "libcurl removes an easy handle");
         self.update_watches();
     }

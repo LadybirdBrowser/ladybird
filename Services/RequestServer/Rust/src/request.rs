@@ -8,7 +8,6 @@
 
 use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
-use std::ffi::CString;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
@@ -38,7 +37,7 @@ use crate::alternative_services::AlternativeService;
 use crate::byte_queue::ByteQueue;
 use crate::certificate_exceptions::has_any_certificate_exception;
 use crate::client::Client;
-use crate::curl::Multi;
+use crate::curl::{self, Easy, Multi, StringList};
 use crate::curl_sys::*;
 use crate::debug::{CURL_DEBUG, REQUESTSERVER_DEBUG, REQUESTSERVER_WIRE_DEBUG};
 use crate::dns::Resolver;
@@ -381,9 +380,8 @@ pub struct Request {
     sampled_download_bytes: u64,
     sampled_upload_bytes: u64,
 
-    easy: *mut CURL,
+    easy: Option<Rc<Easy>>,
     easy_is_in_multi: bool,
-    string_lists: Vec<*mut curl_slist>,
 
     notify_on_cache_miss: bool,
     informed_client_requires_network: bool,
@@ -536,8 +534,7 @@ fn curl_supports_content_encoding(encoding: &[u8]) -> bool {
         return true;
     }
 
-    // SAFETY: libcurl returns a description of itself that lives as long as the process.
-    let features = unsafe { (*curl_version_info(CURLVERSION_NOW)).features };
+    let features = curl::version_info().features;
     if features & CURL_VERSION_LIBZ != 0 && is_one_of(&[b"deflate", b"gzip", b"x-gzip"]) {
         return true;
     }
@@ -817,9 +814,8 @@ impl Request {
                 performance_generation: server.network_usage.generation(),
                 sampled_download_bytes: 0,
                 sampled_upload_bytes: 0,
-                easy: std::ptr::null_mut(),
+                easy: None,
                 easy_is_in_multi: false,
-                string_lists: Vec::new(),
                 notify_on_cache_miss: parameters.notify_on_cache_miss,
                 informed_client_requires_network: false,
                 informed_client_request_started: false,
@@ -1189,23 +1185,19 @@ impl Request {
         let Some((client_id, page_id)) = self.performance_origin.filter(|_| monitor.is_enabled()) else {
             return;
         };
-        if self.easy.is_null() {
+        let Some(easy) = &self.easy else {
             self.sampled_download_bytes = 0;
             self.sampled_upload_bytes = 0;
             self.performance_generation = monitor.generation();
             return;
-        }
-
-        let mut downloaded: curl_off_t = 0;
-        let mut uploaded: curl_off_t = 0;
-        // SAFETY: The easy handle is alive, and each info is written as a curl_off_t.
-        let is_known = unsafe {
-            curl_easy_getinfo(self.easy, CURLINFO_SIZE_DOWNLOAD_T, &raw mut downloaded) == CURLE_OK
-                && curl_easy_getinfo(self.easy, CURLINFO_SIZE_UPLOAD_T, &raw mut uploaded) == CURLE_OK
         };
-        if !is_known {
+
+        let (Some(downloaded), Some(uploaded)) = (
+            easy.offset_info(CURLINFO_SIZE_DOWNLOAD_T),
+            easy.offset_info(CURLINFO_SIZE_UPLOAD_T),
+        ) else {
             return;
-        }
+        };
         let (Ok(download_bytes), Ok(upload_bytes)) = (u64::try_from(downloaded), u64::try_from(uploaded)) else {
             return;
         };
@@ -1540,18 +1532,31 @@ impl Request {
 
     /// Unpauses the transfer from a task of its own, so that libcurl delivers the response body again.
     fn unpause_transfer_later(&self) {
-        let (this, easy, multi) = (self.this.clone(), self.easy, self.multi.clone());
+        let Some(easy) = self.easy.as_ref().map(Rc::downgrade) else {
+            return;
+        };
+        let (this, multi) = (self.this.clone(), self.multi.clone());
         // NB: libcurl delivers the body from inside the call that unpauses the transfer, so the request must not be
         //     borrowed when that call is made.
         tokio::task::spawn_local(async move {
             let Some(this) = this.upgrade() else {
                 return;
             };
-            if easy.is_null() || this.borrow().easy != easy {
+            // NB: The task only holds on to the handle while it unpauses it, so that the handle, whose callbacks take
+            //     the request, never outlives the request.
+            let Some(easy) = easy.upgrade() else {
+                return;
+            };
+            let has_same_handle = this
+                .borrow()
+                .easy
+                .as_ref()
+                .is_some_and(|current| Rc::ptr_eq(current, &easy));
+            if !has_same_handle {
                 return;
             }
-            // SAFETY: The easy handle is the one that the request has, so it is alive.
-            unsafe { curl_easy_pause(easy, CURLPAUSE_CONT) };
+            easy.unpause();
+            drop(easy);
             drop(this);
             multi.after_libcurl_ran();
         });
@@ -1581,17 +1586,14 @@ impl Request {
         }
 
         if matches!(self.kind, RequestType::Fetch | RequestType::BackgroundRevalidation) {
-            // SAFETY: The easy handle is null or the one that the request has, which is alive.
-            unsafe {
-                wire_log::log_network_activity(
-                    self.url.as_str(),
-                    &self.method,
-                    self.easy,
-                    result_code,
-                    self.is_revalidation_request(),
-                    self.kind,
-                );
-            }
+            wire_log::log_network_activity(
+                self.url.as_str(),
+                &self.method,
+                self.easy.as_deref(),
+                result_code,
+                self.is_revalidation_request(),
+                self.kind,
+            );
             if let Some(wire_stats) = &self.wire_stats {
                 wire_stats.log();
             }
@@ -1801,10 +1803,11 @@ impl Request {
 
         // Retrying before the handshake completes cannot repeat server-side effects.
         if !is_safe_method(&self.method) {
-            let mut handshake_time: curl_off_t = 0;
-            // SAFETY: The easy handle is alive, and the info is written as a curl_off_t.
-            let result = unsafe { curl_easy_getinfo(self.easy, CURLINFO_APPCONNECT_TIME_T, &raw mut handshake_time) };
-            if result != CURLE_OK || handshake_time != 0 {
+            let handshake_time = self
+                .easy
+                .as_ref()
+                .and_then(|easy| easy.offset_info(CURLINFO_APPCONNECT_TIME_T));
+            if handshake_time != Some(0) {
                 return false;
             }
         }
@@ -1884,8 +1887,9 @@ impl Request {
                 )
             })
             .clone();
-        // SAFETY: The easy handle is alive, and the request keeps the collector for as long as it has the handle.
-        let result = unsafe { tls::configure_certificate_verification(self.easy, &aia_collector) };
+        let result = self.easy.as_ref().map_or(CURLE_OK, |easy| {
+            tls::configure_certificate_verification(easy, &aia_collector)
+        });
         if result != CURLE_OK {
             self.curl_result_code = Some(result);
             self.transition_to_state(State::Error);
@@ -2498,50 +2502,36 @@ impl Request {
         }
     }
 
-    /// Sets an option of the easy handle that takes a string. libcurl copies the string.
-    fn set_string_option(&self, option: c_int, string: &[u8]) {
-        let Ok(string) = CString::new(string) else {
-            ak::warnln!("Request: Failed to set curl option {option}: the string has a NUL byte");
-            return;
-        };
-        // SAFETY: The easy handle is alive, and the option takes a string.
-        unsafe { curl_easy_setopt(self.easy, option, string.as_ptr()) };
-    }
-
-    fn set_long_option(&self, option: c_int, value: c_long) {
-        // SAFETY: The easy handle is alive, and the option takes a long.
-        unsafe { curl_easy_setopt(self.easy, option, value) };
-    }
-
-    /// Appends a string to a curl string list, which may be null for an empty list.
-    fn append_to_string_list(list: *mut curl_slist, string: impl Into<Vec<u8>>) -> *mut curl_slist {
-        let Ok(string) = CString::new(string) else {
-            return list;
-        };
-        // SAFETY: libcurl copies the string, and returns the list with it appended, or null if it is out of memory.
-        let appended_list = unsafe { curl_slist_append(list, string.as_ptr()) };
-        if appended_list.is_null() { list } else { appended_list }
-    }
-
-    /// Sets an option of the easy handle that takes a string list, and keeps the list alive for the handle.
-    fn set_string_list_option(&mut self, option: c_int, list: *mut curl_slist) {
-        if list.is_null() {
-            return;
+    /// Sets an option of the easy handle that takes a string.
+    fn set_string_option(&self, option: StringOption, string: &[u8]) {
+        if let Some(easy) = &self.easy
+            && easy.set_string(option, string) != CURLE_OK
+        {
+            ak::warnln!("Request: Failed to set curl option {}", option.number());
         }
-        // SAFETY: The easy handle is alive, and the option takes a list, which the request keeps alive.
-        unsafe { curl_easy_setopt(self.easy, option, list) };
-        self.string_lists.push(list);
+    }
+
+    fn set_long_option(&self, option: LongOption, value: c_long) {
+        if let Some(easy) = &self.easy {
+            easy.set_long(option, value);
+        }
+    }
+
+    fn set_string_list_option(&self, option: ListOption, list: StringList) {
+        if let Some(easy) = &self.easy {
+            easy.set_list(option, list);
+        }
     }
 
     /// Pins the addresses of the request's host (if it was resolved) and of its proxy's host (if that is given by
     /// name), so that curl resolves neither itself.
     fn set_curl_resolve_list(&mut self, host_entry: Option<String>) {
-        let mut resolve_list: *mut curl_slist = std::ptr::null_mut();
+        let mut resolve_list = StringList::new();
         if let Some(host_entry) = host_entry {
-            resolve_list = Self::append_to_string_list(resolve_list, host_entry);
+            resolve_list.append(host_entry);
         }
         if let Some(proxy_entry) = self.server.curl_resolve_entry_for_proxy(self.proxy.as_ref()) {
-            resolve_list = Self::append_to_string_list(resolve_list, proxy_entry);
+            resolve_list.append(proxy_entry);
         }
         self.set_string_list_option(CURLOPT_RESOLVE, resolve_list);
     }
@@ -2555,18 +2545,20 @@ impl Request {
     }
 
     fn add_easy_handle_to_multi(&mut self) {
+        let Some(easy) = self.easy.clone() else {
+            return;
+        };
         self.server
-            .register_transfer(self.easy, Transfer::Request(self.this.clone()));
+            .register_transfer(easy.as_ptr(), Transfer::Request(self.this.clone()));
         self.mark_lifecycle_event(LifecycleEvent::CurlAdded);
-        self.multi.add(self.easy);
+        self.multi.add(&easy);
         self.easy_is_in_multi = true;
     }
 
     /// Creates the easy handle of the request. Returns false if the request failed over it.
     fn create_easy_handle(&mut self) -> bool {
-        // SAFETY: libcurl was initialized before the service started.
-        self.easy = unsafe { curl_easy_init() };
-        if self.easy.is_null() {
+        self.easy = Easy::new().map(Rc::new);
+        if self.easy.is_none() {
             ak::warnln!("Request: Failed to initialize curl easy handle");
             self.transition_to_state(State::Error);
             return false;
@@ -2620,8 +2612,7 @@ impl Request {
         }
 
         if let Some(certificate_path) = &self.server.options.certificate_path {
-            // SAFETY: The easy handle is alive, and the option takes a string, which libcurl copies.
-            unsafe { curl_easy_setopt(self.easy, CURLOPT_CAINFO, certificate_path.as_ptr()) };
+            self.set_string_option(CURLOPT_CAINFO, certificate_path.to_bytes());
         }
 
         // Without explicitly using the OS Native CA cert store on Windows, https requests timeout with
@@ -2709,27 +2700,21 @@ impl Request {
     }
 
     fn set_request_body_and_headers(&mut self) {
-        let mut curl_headers: *mut curl_slist = std::ptr::null_mut();
+        let mut curl_headers = StringList::new();
 
         // Any method can carry a body (WebDAV's PROPFIND and REPORT, e.g.), and the request's headers already announce
         // its length, so hand curl the body whatever the method.
         let has_body_method = [b"POST".as_slice(), b"PUT", b"PATCH", b"DELETE"].contains(&self.method.as_slice());
         if has_body_method || (!self.request_body.is_empty() && self.method != b"HEAD") {
-            // SAFETY: The easy handle is alive. The options take a curl_off_t and a pointer to that many bytes, which
-            //         the request keeps alive for as long as the handle.
-            unsafe {
-                curl_easy_setopt(
-                    self.easy,
-                    CURLOPT_POSTFIELDSIZE_LARGE,
-                    self.request_body.len() as curl_off_t,
-                );
-                curl_easy_setopt(self.easy, CURLOPT_POSTFIELDS, self.request_body.as_ptr());
+            if let Some(easy) = &self.easy {
+                // SAFETY: The request keeps its body as it is for as long as it has the handle.
+                unsafe { easy.set_request_body(&self.request_body) };
             }
 
             // CURLOPT_POSTFIELDS automatically sets the Content-Type header. Tell curl to remove it by setting a blank
             // value if the headers passed in don't contain a content type.
             if !self.request_headers.contains(b"Content-Type") {
-                curl_headers = Self::append_to_string_list(curl_headers, "Content-Type:");
+                curl_headers.append("Content-Type:");
             }
         } else if self.method == b"HEAD" {
             self.set_long_option(CURLOPT_NOBODY, 1);
@@ -2738,7 +2723,7 @@ impl Request {
         // INTEROP: Ask HTTP/1.x servers to keep the connection alive. curl leaves this header out of HTTP/2 and HTTP/3
         //          requests, which have no Connection header.
         if !self.request_headers.contains(b"Connection") {
-            curl_headers = Self::append_to_string_list(curl_headers, "Connection: keep-alive");
+            curl_headers.append("Connection: keep-alive");
         }
 
         // NB: Send each header name once, with the combined value of all headers of that name.
@@ -2755,44 +2740,29 @@ impl Request {
                 header.extend_from_slice(b": ");
                 header.extend_from_slice(&value);
             }
-            curl_headers = Self::append_to_string_list(curl_headers, header);
+            curl_headers.append(header);
         }
 
         self.set_string_list_option(CURLOPT_HTTPHEADER, curl_headers);
     }
 
     fn set_transfer_callbacks(&self) {
-        let this_pointer = self.this.as_ptr().cast_mut().cast::<c_void>();
+        let Some(easy) = &self.easy else {
+            return;
+        };
+        let this_pointer = self.this.as_ptr().cast::<c_void>();
 
-        // SAFETY: The easy handle is alive. The options take a callback and a pointer for it, which is the request
-        //         that owns the handle.
+        // SAFETY: The callbacks take the request, which owns the handle, and so outlives it.
         unsafe {
-            curl_easy_setopt(
-                self.easy,
-                CURLOPT_HEADERFUNCTION,
-                on_header_received as curl_write_callback,
-            );
-            curl_easy_setopt(self.easy, CURLOPT_HEADERDATA, this_pointer);
-            curl_easy_setopt(
-                self.easy,
-                CURLOPT_WRITEFUNCTION,
-                on_data_received as curl_write_callback,
-            );
-            curl_easy_setopt(self.easy, CURLOPT_WRITEDATA, this_pointer);
+            easy.set_header_callback(on_header_received, this_pointer);
+            easy.set_body_callback(on_data_received, this_pointer);
         }
 
         // Progress callbacks report how much of a request body curl has sent.
         if REQUESTSERVER_WIRE_DEBUG || (self.kind == RequestType::Fetch && !self.request_body.is_empty()) {
-            self.set_long_option(CURLOPT_NOPROGRESS, 0);
+            easy.set_long(CURLOPT_NOPROGRESS, 0);
             // SAFETY: As above.
-            unsafe {
-                curl_easy_setopt(
-                    self.easy,
-                    CURLOPT_XFERINFOFUNCTION,
-                    on_transfer_progress as curl_xferinfo_callback,
-                );
-                curl_easy_setopt(self.easy, CURLOPT_XFERINFODATA, this_pointer);
-            }
+            unsafe { easy.set_progress_callback(on_transfer_progress, this_pointer) };
         }
     }
 
@@ -2810,7 +2780,8 @@ impl Request {
                 "{url_host}:{url_port}:{}:{connect_port}",
                 bracket_ipv6_address(&connect_host)
             );
-            let connect_to_list = Self::append_to_string_list(std::ptr::null_mut(), connect_to);
+            let mut connect_to_list = StringList::new();
+            connect_to_list.append(connect_to);
             self.set_string_list_option(CURLOPT_CONNECT_TO, connect_to_list);
         }
 
@@ -2823,7 +2794,8 @@ impl Request {
             && let Some(connect_to) =
                 build_curl_connect_to_entry(addresses, &url_host, url_port, address_selection_hint)
         {
-            let connect_to_list = Self::append_to_string_list(std::ptr::null_mut(), connect_to);
+            let mut connect_to_list = StringList::new();
+            connect_to_list.append(connect_to);
             self.set_string_list_option(CURLOPT_CONNECT_TO, connect_to_list);
         }
     }
@@ -2906,9 +2878,10 @@ impl Request {
         }
 
         if network_error == Requests_NetworkError::Unknown {
-            // SAFETY: libcurl returns a string that lives as long as the process for any result.
-            let message = unsafe { std::ffi::CStr::from_ptr(curl_easy_strerror(curl_result_code)) };
-            ak::warnln!("Request: Unable to map error ({curl_result_code}): {message:?}");
+            ak::warnln!(
+                "Request: Unable to map error ({curl_result_code}): {:?}",
+                curl::error_string(curl_result_code)
+            );
         }
 
         network_error
@@ -2998,30 +2971,25 @@ impl Request {
     }
 
     fn detach_curl_handle_from_multi(&mut self) {
-        if self.easy.is_null() || !self.easy_is_in_multi {
+        if !self.easy_is_in_multi {
             return;
         }
-        self.multi.remove(self.easy);
+        if let Some(easy) = &self.easy {
+            self.multi.remove(easy);
+        }
         self.easy_is_in_multi = false;
     }
 
     fn free_curl_structs(&mut self) {
         self.detach_curl_handle_from_multi();
 
-        if !self.easy.is_null() {
+        if self.easy.is_some() {
             self.sample_network_usage();
             self.sampled_download_bytes = 0;
             self.sampled_upload_bytes = 0;
-
-            self.server.unregister_transfer(self.easy);
-            // SAFETY: The handle is alive and in no multi handle, and nothing uses it after this.
-            unsafe { curl_easy_cleanup(self.easy) };
-            self.easy = std::ptr::null_mut();
         }
-
-        for list in self.string_lists.drain(..) {
-            // SAFETY: The request made the list, and the handle that used it is gone.
-            unsafe { curl_slist_free_all(list) };
+        if let Some(easy) = self.easy.take() {
+            self.server.unregister_transfer(easy.as_ptr());
         }
     }
 
@@ -3359,12 +3327,11 @@ impl Request {
     }
 
     fn acquire_status_code(&self) -> u32 {
-        if self.easy.is_null() {
-            return 0;
-        }
-        let mut http_status_code: c_long = 0;
-        // SAFETY: The easy handle is alive, and the info is written as a long.
-        unsafe { curl_easy_getinfo(self.easy, CURLINFO_RESPONSE_CODE, &raw mut http_status_code) };
+        let http_status_code = self
+            .easy
+            .as_ref()
+            .and_then(|easy| easy.long_info(CURLINFO_RESPONSE_CODE))
+            .unwrap_or(0);
         u32::try_from(http_status_code).unwrap_or(0)
     }
 
@@ -3386,16 +3353,11 @@ impl Request {
         }
 
         // No timing info available for resource substitutions (no curl handle).
-        if self.easy.is_null() {
+        let Some(easy) = &self.easy else {
             return Requests_RequestTimingInfo::default();
-        }
-
-        let get_timing_info = |info| {
-            let mut time_value: curl_off_t = 0;
-            // SAFETY: The easy handle is alive, and the info is written as a curl_off_t.
-            unsafe { curl_easy_getinfo(self.easy, info, &raw mut time_value) };
-            time_value
         };
+
+        let get_timing_info = |info| easy.offset_info(info).unwrap_or(0);
 
         // Every value is measured from the start of this transfer, so they are offsets along one timeline rather than
         // durations to add up.
@@ -3408,9 +3370,7 @@ impl Request {
         let response_end_time = get_timing_info(CURLINFO_TOTAL_TIME_T);
         let encoded_body_size = get_timing_info(CURLINFO_SIZE_DOWNLOAD_T);
 
-        let mut http_version: c_long = 0;
-        // SAFETY: The easy handle is alive, and the info is written as a long.
-        unsafe { curl_easy_getinfo(self.easy, CURLINFO_HTTP_VERSION, &raw mut http_version) };
+        let http_version = easy.long_info(CURLINFO_HTTP_VERSION).unwrap_or(0);
 
         let http_version_alpn_identifier = match http_version {
             CURL_HTTP_VERSION_1_0 => Requests_ALPNHttpVersion::Http1_0,

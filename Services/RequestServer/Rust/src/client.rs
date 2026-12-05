@@ -10,7 +10,6 @@ use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
-use std::ffi::CString;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
@@ -18,7 +17,7 @@ use libipc_rust::transport::Transport;
 use libipc_rust::wire::{ByteString, EndpointMessage, Utf16String};
 
 use crate::aia::{add_fetched_aia_intermediates, mark_aia_url_failed};
-use crate::curl::Multi;
+use crate::curl::{Easy, Multi, StringList};
 use crate::curl_sys::*;
 use crate::debug::REQUESTSERVER_DEBUG;
 use crate::dns::Resolver;
@@ -65,12 +64,12 @@ const AIA_FETCH_TIMEOUT_IN_SECONDS: c_long = 10;
 
 /// A fetch of an intermediate certificate that a server left out of its chain.
 struct AiaFetch {
+    easy: Easy,
     url: String,
     /// What has arrived of the response, which libcurl appends to through a pointer.
     body: Box<RefCell<Vec<u8>>>,
     /// The requests that wait for the certificate.
     request_ids: Vec<u64>,
-    resolve_list: *mut curl_slist,
 }
 
 unsafe extern "C" fn on_aia_body_received(
@@ -539,89 +538,62 @@ impl Client {
             return;
         };
 
-        let Ok(fetch_url) = CString::new(fetch_url) else {
+        let Some(easy) = Easy::new() else {
             return self.retry_requests_after_aia(&waiting);
         };
-        // SAFETY: libcurl was initialized before the service started.
-        let easy = unsafe { curl_easy_init() };
-        if easy.is_null() {
-            return self.retry_requests_after_aia(&waiting);
-        }
+        let body: Box<RefCell<Vec<u8>>> = Box::default();
 
-        let mut fetch = AiaFetch {
-            url,
-            body: Box::default(),
-            request_ids: waiting,
-            resolve_list: std::ptr::null_mut(),
-        };
-
-        let proxy_url = CString::new(proxy.map(Proxy::to_curl_url).unwrap_or_default()).unwrap_or_default();
+        let mut resolve_list = StringList::new();
         for entry in [resolve_entry, server.curl_resolve_entry_for_proxy(proxy)]
             .into_iter()
             .flatten()
         {
-            if let Ok(entry) = CString::new(entry) {
-                // SAFETY: libcurl copies the string, and returns the list with it appended.
-                let appended_list = unsafe { curl_slist_append(fetch.resolve_list, entry.as_ptr()) };
-                if !appended_list.is_null() {
-                    fetch.resolve_list = appended_list;
-                }
-            }
+            resolve_list.append(entry);
         }
 
-        let on_body_received: curl_write_callback = on_aia_body_received;
-        // SAFETY: The easy handle is alive. Each option takes what it is given: a string, which libcurl copies, a long,
-        //         an offset, a callback, a pointer for the callback, which the fetch keeps alive for as long as the
-        //         handle, or a list, which the fetch frees after the handle.
-        unsafe {
-            curl_easy_setopt(easy, CURLOPT_URL, fetch_url.as_ptr());
-            curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, c"http".as_ptr());
-            // curl would resolve a redirect's host itself, bypassing our resolver.
-            curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, c_long::from(0));
-            curl_easy_setopt(easy, CURLOPT_TIMEOUT, AIA_FETCH_TIMEOUT_IN_SECONDS);
-            curl_easy_setopt(easy, CURLOPT_MAXFILESIZE_LARGE, MAX_AIA_RESPONSE_SIZE as curl_off_t);
-            curl_easy_setopt(easy, CURLOPT_NOSIGNAL, c_long::from(1));
-            curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, on_body_received);
-            curl_easy_setopt(easy, CURLOPT_WRITEDATA, &raw const *fetch.body);
-            curl_easy_setopt(easy, CURLOPT_PROXY, proxy_url.as_ptr());
-            if !fetch.resolve_list.is_null() {
-                curl_easy_setopt(easy, CURLOPT_RESOLVE, fetch.resolve_list);
-            }
+        if easy.set_string(CURLOPT_URL, fetch_url.as_bytes()) != CURLE_OK {
+            return self.retry_requests_after_aia(&waiting);
         }
-        // SAFETY: The easy handle is alive.
-        let result = unsafe { tls::configure_tls_handshake(easy) };
+        easy.set_string(CURLOPT_PROTOCOLS_STR, b"http");
+        // curl would resolve a redirect's host itself, bypassing our resolver.
+        easy.set_long(CURLOPT_FOLLOWLOCATION, 0);
+        easy.set_long(CURLOPT_TIMEOUT, AIA_FETCH_TIMEOUT_IN_SECONDS);
+        easy.set_offset(CURLOPT_MAXFILESIZE_LARGE, MAX_AIA_RESPONSE_SIZE as curl_off_t);
+        easy.set_long(CURLOPT_NOSIGNAL, 1);
+        easy.set_string(CURLOPT_PROXY, &proxy.map(Proxy::to_curl_url).unwrap_or_default());
+        easy.set_list(CURLOPT_RESOLVE, resolve_list);
+        // SAFETY: The callback takes the body, which the fetch keeps where it is for as long as it has the handle.
+        unsafe { easy.set_body_callback(on_aia_body_received, (&raw const *body).cast()) };
+        let result = tls::configure_tls_handshake(&easy);
         if result != CURLE_OK {
             ak::warnln!("RequestServer: AIA fetch failed to configure its TLS handshake: {result}");
         }
 
-        self.aia_fetches.borrow_mut().insert(easy, fetch);
-        server.register_transfer(easy, Transfer::AiaFetch(self.this.clone()));
-        self.multi.add(easy);
+        server.register_transfer(easy.as_ptr(), Transfer::AiaFetch(self.this.clone()));
+        self.multi.add(&easy);
+        self.aia_fetches.borrow_mut().insert(
+            easy.as_ptr(),
+            AiaFetch {
+                easy,
+                url,
+                body,
+                request_ids: waiting,
+            },
+        );
     }
 
-    /// Frees what a fetch of an intermediate certificate holds in libcurl.
-    fn free_aia_fetch(&self, server: &Server, easy: *mut CURL, fetch: &AiaFetch) {
-        server.unregister_transfer(easy);
-        self.multi.remove(easy);
-        // SAFETY: The handle is alive and in no multi handle, and nothing uses it after this. curl only reads the
-        //         resolve list while the handle is attached, so the list outlives the handle and is freed after it.
-        unsafe {
-            curl_easy_cleanup(easy);
-            if !fetch.resolve_list.is_null() {
-                curl_slist_free_all(fetch.resolve_list);
-            }
-        }
+    /// Takes a fetch of an intermediate certificate away from libcurl.
+    fn free_aia_fetch(&self, server: &Server, fetch: &AiaFetch) {
+        server.unregister_transfer(fetch.easy.as_ptr());
+        self.multi.remove(&fetch.easy);
     }
 
     pub fn complete_aia_fetch(&self, server: &Server, easy: *mut CURL, result_code: c_int) {
-        let mut response_code: c_long = 0;
-        // SAFETY: The easy handle is alive, and the info is written as a long.
-        unsafe { curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &raw mut response_code) };
-
         let Some(fetch) = self.aia_fetches.borrow_mut().remove(&easy) else {
             return;
         };
-        self.free_aia_fetch(server, easy, &fetch);
+        let response_code = fetch.easy.long_info(CURLINFO_RESPONSE_CODE).unwrap_or(0);
+        self.free_aia_fetch(server, &fetch);
 
         let mut added = false;
         if result_code == CURLE_OK && response_code == 200 {
@@ -651,8 +623,8 @@ impl Client {
     /// Gives up on the fetches of intermediate certificates, which nothing waits for once the client is gone.
     pub fn cancel_aia_fetches(&self, server: &Server) {
         let fetches = std::mem::take(&mut *self.aia_fetches.borrow_mut());
-        for (easy, fetch) in &fetches {
-            self.free_aia_fetch(server, *easy, fetch);
+        for fetch in fetches.values() {
+            self.free_aia_fetch(server, fetch);
         }
         self.pending_aia_lookups.borrow_mut().clear();
     }
