@@ -36,6 +36,7 @@
 #include <LibWebCommon/HTML/UserNavigationInvolvement.h>
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
+#include <LibWebCommon/ServiceWorker/ServiceWorkerDescriptor.h>
 
 namespace Web::HTML {
 
@@ -136,6 +137,9 @@ struct DocumentInitialization {
 
     Variant<ReusedWindow, NewWindow> window;
     EnvironmentId environment_id;
+
+    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-active-service-worker
+    Optional<ServiceWorker::ServiceWorkerDescriptor> active_service_worker;
     bool agent_cluster_is_origin_keyed { false };
     Optional<u64> new_browsing_context_group_id;
 

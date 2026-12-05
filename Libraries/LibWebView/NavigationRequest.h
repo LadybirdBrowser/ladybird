@@ -8,6 +8,7 @@
 
 #include <AK/Error.h>
 #include <AK/NonnullRefPtr.h>
+#include <AK/RefCounted.h>
 #include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibURL/URL.h>
@@ -27,10 +28,32 @@ WEBVIEW_API NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot cons
 // with the context the UI process recorded of it when it admitted the navigation.
 WEBVIEW_API ErrorOr<NonnullRefPtr<Web::Fetch::Infrastructure::Request>> create_a_navigation_request(CanonicalNavigable const&, Web::HTML::NavigationPopulationRequest const&, RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context);
 
+// A navigation's reserved client, from its creation until the environment settings object of a window takes it over.
+// Its environment discarding steps run when nothing holds it any longer before that.
+class WEBVIEW_API ReservedClientLifetime final : public RefCounted<ReservedClientLifetime> {
+public:
+    static NonnullRefPtr<ReservedClientLifetime> create(Web::HTML::EnvironmentId id) { return adopt_ref(*new ReservedClientLifetime(move(id))); }
+    ~ReservedClientLifetime();
+
+    Web::HTML::EnvironmentId const& id() const { return m_id; }
+
+    void did_become_window() const { m_became_window = true; }
+
+private:
+    explicit ReservedClientLifetime(Web::HTML::EnvironmentId id)
+        : m_id(move(id))
+    {
+    }
+
+    Web::HTML::EnvironmentId m_id;
+    mutable bool m_became_window { false };
+};
+
 // A reserved client of a navigation request: the new environment's id, and what fetching reads of it.
 struct NavigationReservedClient {
     Web::HTML::EnvironmentId id;
     NonnullRefPtr<Web::Fetch::Infrastructure::ReservedClientContextSnapshot const> context;
+    NonnullRefPtr<ReservedClientLifetime const> lifetime;
 };
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching

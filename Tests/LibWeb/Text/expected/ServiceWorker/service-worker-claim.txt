@@ -1,0 +1,2 @@
+The state of a controller that the claimed frame first reads after activation: activated
+unregister(): true

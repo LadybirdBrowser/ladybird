@@ -59,6 +59,7 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/Platform/ThreadPoolWork.h>
+#include <LibWeb/ServiceWorker/HandleFetch.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/ExceptionOrUtils.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/KeywordSources.h>
@@ -241,6 +242,9 @@ void shut_down_agent()
         event_queue.process();
     }
     Platform::EventLoopPlugin::set_discard_deferred_invocations_on_this_thread(false);
+
+    // What waits for an answer from the Hub could only go once the replies that came meanwhile were handled.
+    ServiceWorker::forget_pending_matches_of_this_agent();
 
     web_rust_shut_down_agent();
     ResourceLoader::shut_down();

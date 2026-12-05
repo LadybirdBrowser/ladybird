@@ -61,6 +61,9 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
         .time_origin = settings.time_origin,
         .navigable_id = {},
         .top_level_traversable_id = {},
+        .id = settings.id,
+        // A client another process hosts makes no subresource requests here, which alone read this.
+        .active_service_worker = {},
         .referrer_source = referrer_source_of_client(settings),
         .content_blocker_source_url = window ? window->associated_document.url : settings.api_base_url,
         .keepalive_quota_accountant = Infrastructure::KeepaliveQuotaAccountant::create(),

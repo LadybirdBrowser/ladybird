@@ -62,6 +62,13 @@ struct ResolveNetworkInterception {
     NetworkDecision decision;
 };
 
+// The response handle fetch returned for the request the engine offered the fetch's agent, or null.
+struct ResolveHandleFetch {
+    FetchId fetch_id;
+    ContinuationId continuation_id;
+    RefPtr<Infrastructure::Response> response;
+};
+
 struct TransportControl {
     struct StopTransport { };
     struct ReleaseNavigationHold { };
@@ -94,6 +101,7 @@ using EngineCommand = Variant<
     Command::ResolveRedirect,
     Command::PreloadResponseResolved,
     Command::ResolveNetworkInterception,
+    Command::ResolveHandleFetch,
     Command::TransportControl,
     Command::NavigationBodyAdopted,
     Command::AdoptNetworkTransport>;

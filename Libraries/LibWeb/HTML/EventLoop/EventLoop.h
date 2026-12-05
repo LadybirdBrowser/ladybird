@@ -192,6 +192,7 @@ public:
     void unregister_environment_settings_object(Badge<EnvironmentSettingsObject>, EnvironmentSettingsObject&);
     GC::Ptr<EnvironmentSettingsObject> environment_settings_object_at(EnvironmentSettingsObjectAddress) const;
     GC::Ptr<EnvironmentSettingsObject> environment_settings_object_with_id(EnvironmentId const&) const;
+    void for_each_related_environment_settings_object(Function<void(EnvironmentSettingsObject&)> const&) const;
 
     double compute_deadline() const;
 

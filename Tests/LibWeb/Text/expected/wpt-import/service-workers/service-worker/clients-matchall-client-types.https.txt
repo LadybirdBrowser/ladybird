@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Verify matchAll() with window client type
+Pass	Verify matchAll() with {window, sharedworker, worker} client types

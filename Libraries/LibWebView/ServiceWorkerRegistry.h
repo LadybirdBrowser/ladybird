@@ -17,6 +17,7 @@
 #include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
 #include <LibCore/Forward.h>
+#include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/ContentSecurityPolicy/RemoteViolationDirective.h>
@@ -77,6 +78,13 @@ public:
 
     static void environment_was_discarded(Web::HTML::EnvironmentId const&);
 
+    // Handle Fetch's steps 9.5 to 9.8, for the reserved client of a navigation that the Hub fetches, and for
+    // that of a worker's script fetch, which is the worker's own environment. The reserved client then uses the
+    // registration's active worker, until its environment is discarded.
+    Optional<Web::ServiceWorker::ServiceWorkerDescriptor> match_reserved_client_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const&, URL::URL const& url);
+    Optional<Web::ServiceWorker::ServiceWorkerControllerMatch> match_reserved_client_of_worker(ServiceWorkerClientEnvironment const&, URL::URL const& url);
+    static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> reserved_client_became_window(Web::HTML::EnvironmentId const& reserved_client_id, Web::HTML::EnvironmentId const& window_id);
+    static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker_of_client(Web::HTML::EnvironmentId const&);
     void schedule_job(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerJobRequest);
     void get_registration(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, URL::URL client_url);
     void get_registrations(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId);
@@ -93,6 +101,7 @@ public:
     void terminate_service_worker_for_testing(Web::ServiceWorker::ServiceWorkerId, bool kill_process);
 
     void navigation_preload(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation, ByteString header_value);
+    void service_worker_did_request_claim(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId);
     void service_worker_did_request_clients(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType);
     void client_did_provide_service_worker_client_snapshots(u64 query_id, ServiceWorkerClientConnection const& provider, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot>);
 
@@ -178,6 +187,12 @@ private:
 
         RefPtr<Core::Timer> heartbeat_timer;
         Optional<u64> unanswered_heartbeat;
+    };
+
+    // https://w3c.github.io/ServiceWorker/#dfn-service-worker-client
+    struct ControlledClient {
+        Web::HTML::EnvironmentId id;
+        Web::ServiceWorker::ServiceWorkerId active_service_worker { 0 };
     };
 
     struct PartitionTermination {
@@ -280,6 +295,22 @@ private:
         URL::URL creation_url;
     };
 
+    Optional<Web::ServiceWorker::ServiceWorkerControllerMatch> match_reserved_client(Optional<Partition> const&, Web::HTML::EnvironmentId const& reserved_client, URL::URL const& url);
+    bool is_using(ControlledClient const&, Registration const&) const;
+    bool any_service_worker_client_is_using(Registration const&) const;
+    void handle_service_worker_client_unload(Web::HTML::EnvironmentId const&);
+    void notify_controller_change(Web::HTML::EnvironmentId const&, Web::ServiceWorker::ServiceWorkerDescriptor const&);
+
+    struct HostedClient {
+        ServiceWorkerClientConnection connection;
+        CanonicalEnvironmentSettingsObject const& settings;
+        bool has_cross_site_ancestor { false };
+        bool is_window { false };
+        Optional<Web::HTML::AgentType> agent_type;
+    };
+    void for_each_hosted_client(Function<IterationDecision(HostedClient const&)> const&) const;
+    Optional<ServiceWorkerClientConnection> connection_of_client(Web::HTML::EnvironmentId const&) const;
+
     void run_job(RegistrationKey const& job_queue_key);
     void finish_job(RegistrationKey const& job_queue_key, Job&);
     Job* job_in_progress_of(ServiceWorkerRecord const&);
@@ -373,6 +404,8 @@ private:
 
     Vector<OngoingUpdate> m_ongoing_updates;
     Vector<ReadyRequest> m_ready_requests;
+
+    Vector<ControlledClient> m_controlled_clients;
 
     Web::ServiceWorker::ServiceWorkerRegistrationId m_next_registration_id { 0 };
     Web::ServiceWorker::ServiceWorkerId m_next_service_worker_id { 0 };

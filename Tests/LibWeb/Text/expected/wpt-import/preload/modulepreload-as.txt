@@ -1,0 +1,33 @@
+Harness status: OK
+
+Found 28 tests
+
+28 Pass
+Pass	Modulepreload should fire onload with as=""
+Pass	Modulepreload should fire onerror with as="audio"
+Pass	Modulepreload should fire onload with as="audioworklet"
+Pass	Modulepreload should fire onerror with as="document"
+Pass	Modulepreload should fire onerror with as="embed"
+Pass	Modulepreload should fire onerror with as="font"
+Pass	Modulepreload should fire onerror with as="frame"
+Pass	Modulepreload should fire onerror with as="iframe"
+Pass	Modulepreload should fire onerror with as="image"
+Pass	Modulepreload should fire onerror with as="manifest"
+Pass	Modulepreload should fire onerror with as="object"
+Pass	Modulepreload should fire onload with as="paintworklet"
+Pass	Modulepreload should fire onerror with as="report"
+Pass	Modulepreload should fire onload with as="script"
+Pass	Modulepreload should fire onload with as="serviceworker"
+Pass	Modulepreload should fire onload with as="sharedworker"
+Pass	Modulepreload should fire onerror with as="track"
+Pass	Modulepreload should fire onerror with as="video"
+Pass	Modulepreload should fire onerror with as="webidentity"
+Pass	Modulepreload should fire onload with as="worker"
+Pass	Modulepreload should fire onerror with as="xslt"
+Pass	Modulepreload should fire onerror with as="fetch"
+Pass	Modulepreload should fire onload with as="invalid-dest"
+Pass	Modulepreload should fire onerror with as="iMaGe"
+Pass	Modulepreload should fire onload with as="sCrIpT"
+Pass	Modulepreload should fire onload with as="style"
+Pass	Modulepreload should fire onload with as="json"
+Pass	Modulepreload should fire onload with as="text"

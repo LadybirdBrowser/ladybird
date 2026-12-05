@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	ready returns the same Promise object
+Pass	ready returns a Promise object in the context of the related document
+Pass	ready on a controlled document
+Pass	ready on a potential controlled document
+Pass	ready on an iframe whose parent registers a new service worker
+Pass	ready on an iframe that installs a new service worker
+Pass	ready after a longer matched registration registered
+Pass	access ready after it has been resolved
+Pass	resolve ready after unregistering

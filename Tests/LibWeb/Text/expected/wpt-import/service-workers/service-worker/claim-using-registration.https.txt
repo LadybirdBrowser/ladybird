@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Test worker claims client which is using another registration
+Pass	Test for the waiting worker claims a client which is using the same registration

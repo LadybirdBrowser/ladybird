@@ -2070,6 +2070,12 @@ GC::Ptr<EnvironmentSettingsObject> EventLoop::environment_settings_object_with_i
     return nullptr;
 }
 
+void EventLoop::for_each_related_environment_settings_object(Function<void(EnvironmentSettingsObject&)> const& callback) const
+{
+    for (auto const& entry : m_related_environment_settings_objects)
+        callback(*entry.value);
+}
+
 // https://html.spec.whatwg.org/multipage/webappapis.html#same-loop-windows
 Vector<GC::Root<HTML::Window>> EventLoop::same_loop_windows() const
 {

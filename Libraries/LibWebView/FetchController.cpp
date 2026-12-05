@@ -506,6 +506,28 @@ void FetchController::handle_event(Web::Fetch::Engine::EngineEvent event)
             if (m_algorithms.on_transport_activity)
                 m_algorithms.on_transport_activity(activity);
         },
+        [&](Web::Fetch::Engine::Event::HandleFetch& offer) {
+            // https://fetch.spec.whatwg.org/#concept-http-fetch
+            // 3.4. Let fetchResponse be the result of invoking handle fetch for requestForServiceWorker, with
+            //      fetchParams's controller and fetchParams's cross-origin isolated capability.
+            auto resolve = [weak_this = make_weak_ptr(), continuation_id = offer.continuation_id](RefPtr<Web::Fetch::Infrastructure::Response> response) {
+                auto self = weak_this.strong_ref();
+                if (!self || self->m_cancelled)
+                    return;
+                auto session = self->m_session.strong_ref();
+                if (!session)
+                    return;
+                fetch_executor(*session).post(Web::Fetch::Engine::Command::ResolveHandleFetch {
+                    .fetch_id = self->m_fetch_id,
+                    .continuation_id = continuation_id,
+                    .response = move(response),
+                });
+            };
+            if (m_algorithms.handle_fetch)
+                m_algorithms.handle_fetch(move(offer.request), move(resolve));
+            else
+                resolve(nullptr);
+        },
         [&](Web::Fetch::Engine::Event::ViolationReport& report) {
             // NB: Main fetch's response check reports a violation through the engine.
             if (m_algorithms.on_violation)

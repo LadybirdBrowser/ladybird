@@ -26,6 +26,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/NavigationParamsCreation.h>
 #include <LibWebView/NavigationRequest.h>
+#include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ViewImplementation.h>
 
 namespace WebView {
@@ -314,6 +315,7 @@ void NavigationParamsCreation::fetch_the_next_response()
         // 2. Set request's reserved client to null.
         m_request->set_reserved_client_snapshot(nullptr);
         m_reserved_client_id.clear();
+        m_reserved_client_lifetime = nullptr;
 
         // 3. Set commitEarlyHints to null.
         // FIXME: Set commitEarlyHints to null, once processEarlyHintsResponse sets it.
@@ -324,6 +326,7 @@ void NavigationParamsCreation::fetch_the_next_response()
         auto reserved_client = create_a_navigation_reserved_client(m_navigable, m_current_url);
         m_request->set_reserved_client_snapshot(move(reserved_client.context));
         m_reserved_client_id = reserved_client.id;
+        m_reserved_client_lifetime = move(reserved_client.lifetime);
     }
 
     // 3. If the result of should navigation request of type be blocked by Content Security Policy? given request and
@@ -358,6 +361,9 @@ void NavigationParamsCreation::fetch_the_next_response()
                 .on_transport_activity = [weak_this](auto const& activity) {
                     if (auto self = weak_this.strong_ref(); self && !self->m_cancelled)
                         self->report_transport_activity(activity); },
+                .handle_fetch = [weak_this](auto request, auto on_complete) {
+                    if (auto self = weak_this.strong_ref(); self && !self->m_cancelled)
+                        self->handle_fetch(move(request), move(on_complete)); },
             });
     }
     // 6. Otherwise, process the next manual redirect for fetchController.
@@ -368,6 +374,62 @@ void NavigationParamsCreation::fetch_the_next_response()
     // 7. Wait until either response is non-null, or navigable's ongoing navigation changes to no longer equal
     //    navigationId. If the latter condition occurs, then abort fetchController, and return.
     // NB: The owner of the navigation cancels this when its ongoing navigation changes.
+}
+
+// https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+void NavigationParamsCreation::handle_fetch(NonnullRefPtr<Web::Fetch::Infrastructure::Request> const& request, Function<void(RefPtr<Web::Fetch::Infrastructure::Response>)> on_complete)
+{
+    // 1. Let registration be null.
+    // 2. Let client be request's client.
+    // 3. Let reservedClient be request's reserved client.
+    auto const& reserved_client = request->reserved_client_snapshot();
+
+    // FIXME: 4. Let preloadResponse be a new promise.
+    // 5. Let workerRealm be null.
+    // FIXME: 6. Let timingInfo be a new service worker timing info.
+
+    // 7. Assert: request's destination is not "serviceworker".
+    // 8. If request's destination is either "embed" or "object", then:
+    //    1. Return null.
+    // 9. Else if request is a non-subresource request, then:
+    //    1. If reservedClient is not null and is an environment settings object, then:
+    //       1. If reservedClient is not a secure context, return null.
+    //    2. Else:
+    //       1. If request's url is not a potentially trustworthy URL, return null.
+    //    3. If request is a navigation request and the navigation triggering it was initiated with a shift+reload or
+    //       equivalent, return null.
+    //    4. Assert reservedClient is not null.
+    // NB: The fetch engine offers no request that these steps return null for.
+    VERIFY(request->is_navigation_request());
+    VERIFY(reserved_client);
+
+    //    5. Let storage key be the result of running obtain a storage key given reservedClient.
+    //    6. Set registration to the result of running Match Service Worker Registration given storage key and request's
+    //       url.
+    //    7. If registration is null or registration's active worker is null, return null.
+    //    8. If request's destination is not "report", set reservedClient's active service worker to registration's
+    //       active worker.
+    // AD-HOC: This is the request's current URL, so that a registration can match the URL a redirect leads to.
+    auto active_worker = m_session->service_worker_registry->match_reserved_client_of_navigation(*reserved_client, request->current_url());
+    if (!active_worker.has_value()) {
+        on_complete(nullptr);
+        return;
+    }
+
+    // FIXME: 11. Let activeWorker be registration's active worker.
+    // FIXME: 12. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
+    // FIXME: 13. If activeWorker's list of router rules is not empty:
+    // FIXME: 14. Let responseForAutoPreload be null.
+    // FIXME: 15. If request is a navigation request, request's method is `GET`, registration's active worker's set of
+    //            event types to handle contains fetch, and registration's active worker's all fetch listeners are empty
+    //            flag is not set then:
+    // FIXME: 16. Else, resolve preloadResponse with undefined.
+    // FIXME: 17. Let fetchResult be the result of Create Fetch Event and Dispatch with request, registration,
+    //            useHighResPerformanceTimers, timingInfo, workerRealm, reservedClient, preloadResponse, and
+    //            responseForAutoPreload.
+    // FIXME: 18. If timingInfo's worker final router source is not an empty string:
+    // FIXME: 19. Return fetchResult.
+    on_complete(nullptr);
 }
 
 void NavigationParamsCreation::set_entry_url(URL::URL const& url, bool replaces_fragment)
@@ -404,6 +466,7 @@ void NavigationParamsCreation::continue_after_response()
             auto new_reserved_client = create_a_navigation_reserved_client(m_navigable, m_current_url);
             m_request->set_reserved_client_snapshot(move(new_reserved_client.context));
             m_reserved_client_id = new_reserved_client.id;
+            m_reserved_client_lifetime = move(new_reserved_client.lifetime);
         }
     }
 
@@ -787,6 +850,7 @@ void NavigationParamsCreation::finish()
             .top_level_origin = reserved_client.environment.top_level_origin,
             .is_secure_context = reserved_client.is_secure_context == Web::Fetch::Infrastructure::ReservedClientContext::IsSecureContext::Yes,
         },
+        .reserved_environment_lifetime = m_reserved_client_lifetime,
         .origin = *m_response_origin,
         .policy_container = move(result_policy_container),
         .final_sandboxing_flag_set = m_final_sandbox_flags,

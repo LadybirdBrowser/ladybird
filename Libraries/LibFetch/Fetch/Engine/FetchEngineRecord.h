@@ -86,6 +86,10 @@ public:
     };
     [[nodiscard]] NetworkInterceptionAnswerResult resolve_network_interception(ContinuationId, NetworkDecision);
 
+    // A stop, abort or termination of the fetch resumes with a network error.
+    void wait_for_handle_fetch(NonnullRefPtr<Infrastructure::Request>, Function<void(RefPtr<Infrastructure::Response>)> resume);
+    void resolve_handle_fetch(ContinuationId, RefPtr<Infrastructure::Response>);
+
     [[nodiscard]] CorsPreflightId start_cors_preflight();
 
     void report_violation(ContentSecurityPolicy::RequestViolation violation)
@@ -213,6 +217,12 @@ private:
     };
     Optional<NetworkInterception> m_network_interception;
 
+    struct HandleFetchWait {
+        ContinuationId id;
+        Function<void(RefPtr<Infrastructure::Response>)> resume;
+    };
+    Optional<HandleFetchWait> m_handle_fetch_wait;
+
     bool m_stopped { false };
 
     struct MainFetchRunning { };
@@ -308,6 +318,11 @@ public:
     // the agent a fetch id above every start, a continuation id above every offer, or a decision its phase does not
     // take.
     void resolve_network_interception(Command::ResolveNetworkInterception);
+
+    // Resolves the wait for handle fetch that the answer names. Drops an answer for a fetch whose record is gone, or
+    // for a wait that is not open. Reports to the agent a fetch id above every start, or a continuation id above every
+    // offer.
+    void resolve_handle_fetch(Command::ResolveHandleFetch);
 
     // Resolves the preload wait of a started fetch's main fetch. Reports to the agent a fetch id above every start, then,
     // unless the record is gone, a response that is neither a network error nor one whose body is all its bytes, then,

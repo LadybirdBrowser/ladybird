@@ -15,9 +15,11 @@
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironment.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
 #include <LibWebCommon/MixedContent/ProhibitsMixedSecurityContexts.h>
+#include <LibWebCommon/ServiceWorker/ServiceWorkerIds.h>
 
 namespace Web::Fetch::Infrastructure {
 
@@ -85,6 +87,12 @@ struct ClientContext {
     Optional<HTML::CrossProcessId> navigable_id;
     Optional<HTML::CrossProcessId> top_level_traversable_id;
 
+    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-id
+    HTML::EnvironmentId id;
+
+    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-active-service-worker
+    Optional<ServiceWorker::ServiceWorkerId> active_service_worker;
+
     // The URL a "client" referrer is determined from, or none for no referrer.
     Optional<URL::URL> referrer_source;
 
@@ -125,6 +133,9 @@ struct ReservedClientContext {
         TargetBrowsingContext target_browsing_context { TargetBrowsingContext::None };
         Optional<Parent> parent;
     };
+
+    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-id
+    HTML::EnvironmentId id;
 
     HTML::SerializedEnvironment environment;
     IsSecureContext is_secure_context { IsSecureContext::No };

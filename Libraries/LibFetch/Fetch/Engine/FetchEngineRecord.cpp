@@ -68,6 +68,8 @@ void FetchEngineRecord::stop()
         abandon_redirect();
     if (m_network_interception.has_value())
         m_network_interception.release_value().resume(FailFetch {});
+    if (m_handle_fetch_wait.has_value())
+        m_handle_fetch_wait.release_value().resume(Infrastructure::Response::network_error("The fetch was stopped while it waited for a service worker"_string));
     stop_body_transport();
 }
 
@@ -111,6 +113,26 @@ FetchEngineRecord::NetworkInterceptionAnswerResult FetchEngineRecord::resolve_ne
 
     m_network_interception.release_value().resume(move(decision));
     return NetworkInterceptionAnswerResult::Settled;
+}
+
+void FetchEngineRecord::wait_for_handle_fetch(NonnullRefPtr<Infrastructure::Request> request, Function<void(RefPtr<Infrastructure::Response>)> resume)
+{
+    ASSERT(is_on_owner_thread());
+    VERIFY(!m_stopped);
+    VERIFY(!m_handle_fetch_wait.has_value());
+    ContinuationId continuation_id { s_next_continuation_id.fetch_add(1) };
+    if (auto* records = m_records.ptr())
+        records->did_offer_continuation({}, continuation_id);
+    m_handle_fetch_wait = HandleFetchWait { continuation_id, move(resume) };
+    m_event_sink->handle_event(Event::HandleFetch { .continuation_id = continuation_id, .request = move(request) });
+}
+
+void FetchEngineRecord::resolve_handle_fetch(ContinuationId continuation_id, RefPtr<Infrastructure::Response> response)
+{
+    ASSERT(is_on_owner_thread());
+    if (!m_handle_fetch_wait.has_value() || m_handle_fetch_wait->id != continuation_id)
+        return;
+    m_handle_fetch_wait.release_value().resume(move(response));
 }
 
 CorsPreflightId FetchEngineRecord::start_cors_preflight()
@@ -386,11 +408,12 @@ FetchEngineRecords::~FetchEngineRecords()
     //     those continuations, which never run.
     Vector<NonnullRefPtr<FetchEngineRecord>> waiting_records;
     for (auto& [fetch_id, record] : m_records) {
-        if (record->m_network_interception.has_value() || record->m_main_fetch.has<FetchEngineRecord::MainFetchWaitsForPreload>())
+        if (record->m_network_interception.has_value() || record->m_handle_fetch_wait.has_value() || record->m_main_fetch.has<FetchEngineRecord::MainFetchWaitsForPreload>())
             waiting_records.append(*record);
     }
     for (auto& record : waiting_records) {
         record->m_network_interception.clear();
+        record->m_handle_fetch_wait.clear();
         if (auto* waiting_for_preload = record->m_main_fetch.get_pointer<FetchEngineRecord::MainFetchWaitsForPreload>())
             waiting_for_preload->resume = nullptr;
     }
@@ -508,6 +531,25 @@ void FetchEngineRecords::resolve_network_interception(Command::ResolveNetworkInt
         return;
     }
     VERIFY_NOT_REACHED();
+}
+
+void FetchEngineRecords::resolve_handle_fetch(Command::ResolveHandleFetch answer)
+{
+    ASSERT(is_on_owner_thread());
+    if (answer.fetch_id > m_last_started_fetch_id) {
+        m_agent->misbehaved("The agent resolved a wait for handle fetch of a fetch it has not started"sv);
+        return;
+    }
+    if (answer.continuation_id > m_last_offered_continuation_id) {
+        m_agent->misbehaved("The agent resolved a wait for handle fetch that the engine never offered"sv);
+        return;
+    }
+
+    auto found_record = m_records.get(answer.fetch_id);
+    if (!found_record.has_value())
+        return;
+    NonnullRefPtr record = **found_record;
+    record->resolve_handle_fetch(answer.continuation_id, move(answer.response));
 }
 
 void FetchEngineRecords::resolve_preload_wait(FetchId fetch_id, RefPtr<Infrastructure::Response> response)

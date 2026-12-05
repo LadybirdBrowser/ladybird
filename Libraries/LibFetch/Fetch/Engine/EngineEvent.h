@@ -101,6 +101,12 @@ struct ViolationReport {
     ContentSecurityPolicy::RequestViolation violation;
 };
 
+// Asks the fetch's agent to run handle fetch for the request, and to resolve the continuation with what it returns.
+struct HandleFetch {
+    ContinuationId continuation_id;
+    NonnullRefPtr<Infrastructure::Request> request;
+};
+
 // The fetch's last event: its engine will send nothing more for it.
 struct FetchEnded { };
 
@@ -123,6 +129,7 @@ using EngineEvent = Variant<
     Event::TransportActivity,
     Event::FetchNetworkActivity,
     Event::ViolationReport,
+    Event::HandleFetch,
     Event::FetchEnded>;
 
 }
