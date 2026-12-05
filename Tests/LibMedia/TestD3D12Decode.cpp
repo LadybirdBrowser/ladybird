@@ -46,11 +46,7 @@ Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_media_foundatio
 {
     if (!create_process_device())
         return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "No Direct3D 12 device can decode video"sv);
-    auto decoder = TRY(Media::WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder::try_create(codec_id, codec_initialization_data));
-    // A transform that cannot decode into textures decodes in software instead.
-    if (decoder->name() != "Media Foundation (Direct3D 12)"sv)
-        return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "Media Foundation cannot decode the stream into textures"sv);
-    return NonnullOwnPtr<Media::VideoDecoder> { move(decoder) };
+    return NonnullOwnPtr<Media::VideoDecoder> { TRY(Media::WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder::try_create(codec_id, codec_initialization_data, Media::WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder::Mode::Direct3D12)) };
 }
 
 }
