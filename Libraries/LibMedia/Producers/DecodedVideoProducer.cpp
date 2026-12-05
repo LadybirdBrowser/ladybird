@@ -507,11 +507,6 @@ DecodedVideoProducer::ThreadData::WaitResult DecodedVideoProducer::ThreadData::w
     return WaitResult::ExitDecodeLoop;
 }
 
-DecodedVideoProducer::FrameQueue& DecodedVideoProducer::ThreadData::queue()
-{
-    return m_queue;
-}
-
 void DecodedVideoProducer::ThreadData::seek(AK::Duration timestamp, InvalidateHeldData invalidate_held_data)
 {
     auto locker = take_lock();

@@ -108,8 +108,6 @@ private:
         void release_decoder();
         void exit();
 
-        FrameQueue& queue();
-
         VideoProducerOutput peek();
         VideoProducerOutput peek_while_locked();
         void consume();

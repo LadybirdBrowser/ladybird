@@ -582,19 +582,6 @@ bool DecodedAudioProducer::ThreadData::seek_to_resubmit_if_decoder_lost_its_stat
     return true;
 }
 
-bool DecodedAudioProducer::ThreadData::seek_to_replace_decoder_if_it_cannot_decode_the_stream(DecoderError const& error)
-{
-    if (error.category() != DecoderErrorCategory::NotImplemented)
-        return false;
-
-    auto locker = take_lock();
-    record_decoder_fallback_while_locked(error);
-    m_decoder_that_failed_due_to_missing_features = m_decoder_selection;
-    m_decoder.clear();
-    seek_to_resubmit_while_locked();
-    return true;
-}
-
 void DecodedAudioProducer::ThreadData::seek_to_resubmit_while_locked()
 {
     m_seek_reason = SeekReason::DecoderResetNeeded;

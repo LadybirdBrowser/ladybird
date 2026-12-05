@@ -156,15 +156,4 @@ DecoderErrorOr<bool> FFmpegAudioEncoder::write_next_packet(Packet& out)
     }
 }
 
-void FFmpegAudioEncoder::signal_end_of_stream()
-{
-    auto result = m_functions.avcodec_send_frame(m_codec_context, nullptr);
-    VERIFY(result == 0 || result == AVERROR_EOF);
-}
-
-void FFmpegAudioEncoder::flush()
-{
-    m_functions.avcodec_flush_buffers(m_codec_context);
-}
-
 }

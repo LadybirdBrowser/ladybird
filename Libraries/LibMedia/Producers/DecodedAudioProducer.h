@@ -116,7 +116,6 @@ private:
         void handle_seek();
         void resolve_seek(u32 seek_id);
         bool seek_to_resubmit_if_decoder_lost_its_state(DecoderError const&);
-        bool seek_to_replace_decoder_if_it_cannot_decode_the_stream(DecoderError const&);
         void seek_to_resubmit_while_locked();
         void push_data_and_decode_a_block();
 
