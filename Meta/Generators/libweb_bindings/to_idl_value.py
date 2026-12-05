@@ -372,15 +372,37 @@ def convert_to_int(
     includes: GeneratedIncludes,
     extended_attributes: dict[str, str],
 ) -> str:
+    includes.add("LibJS/HostClassBuilder.h")
     includes.add("LibWebCommon/WebIDL/Types.h")
     includes.add("LibWeb/WebIDL/AbstractOperations.h")
 
-    enforce_range = "Yes" if "EnforceRange" in extended_attributes else "No"
-    clamp = "Yes" if "Clamp" in extended_attributes else "No"
-    return (
-        f"WebIDL::convert_to_int<{cpp_type}>(vm, {value_name}, "
-        f"WebIDL::EnforceRange::{enforce_range}, WebIDL::Clamp::{clamp})"
-    )
+    bit_length, is_signed = {
+        "WebIDL::Byte": (8, True),
+        "WebIDL::Octet": (8, False),
+        "WebIDL::Short": (16, True),
+        "WebIDL::UnsignedShort": (16, False),
+        "WebIDL::Long": (32, True),
+        "WebIDL::UnsignedLong": (32, False),
+        "WebIDL::LongLong": (64, True),
+        "WebIDL::UnsignedLongLong": (64, False),
+    }[cpp_type]
+    enforce_range = "true" if "EnforceRange" in extended_attributes else "false"
+    clamp = "true" if "Clamp" in extended_attributes else "false"
+    # NB: The Rust bindings write the integer in the bits of a u64, sign-extended for a signed type.
+    return f"""[&]() -> JS::ThrowCompletionOr<{cpp_type}> {{
+        u64 integer = 0;
+        TRY(JS::HostABI::completion_from_abi<JS::Value>(WebIDL::web_webidl_convert_to_int(JS::HostABI::value_to_abi({value_name}), {bit_length}, {"true" if is_signed else "false"}, {enforce_range}, {clamp}, &integer)));
+        return static_cast<{cpp_type}>(integer);
+    }}()"""
+
+
+def string_to_idl_value(value_name: str, usv: bool) -> str:
+    """The AK::Utf16String of a DOMString or a USVString that a JS value converts to, which the Rust bindings convert."""
+    return f"""[&]() -> JS::ThrowCompletionOr<Utf16String> {{
+            FlatPtr string = 0;
+            TRY(JS::HostABI::completion_from_abi<JS::Value>(WebIDL::web_webidl_to_string(JS::HostABI::value_to_abi({value_name}), {"true" if usv else "false"}, &string)));
+            return Utf16String::adopt_raw(string);
+        }}()"""
 
 
 # 3.2.4.2. octet, https://webidl.spec.whatwg.org/#js-octet
@@ -491,6 +513,7 @@ def dom_string_to_idl_value(
     extended_attributes: Optional[dict[str, str]] = None,
     type_name: str = "DOMString",
 ) -> str:
+    includes.add("LibJS/HostClassBuilder.h")
     includes.add("LibJS/Runtime/Value.h")
     includes.add("LibWeb/WebIDL/AbstractOperations.h")
     cpp_type_name = cpp_type_name_for_string(type_name, extended_attributes)
@@ -501,13 +524,13 @@ def dom_string_to_idl_value(
         return f"""[&]() -> JS::ThrowCompletionOr<{cpp_type_name}> {{
         {cpp_type_name} string;
         if (!{value_name}.is_null())
-            string = TRY(WebIDL::to_utf16_string(vm, {value_name}));
+            string = TRY({string_to_idl_value(value_name, usv=False)});
         return string;
     }}()"""
     # 2. Let x be ? ToString(V).
     # 3. Return the IDL DOMString value that represents the same sequence of code units as the one the JavaScript String value x represents.
     return f"""[&]() -> JS::ThrowCompletionOr<{cpp_type_name}> {{
-        return TRY(WebIDL::to_utf16_string(vm, {value_name}));
+        return TRY({string_to_idl_value(value_name, usv=False)});
     }}()"""
 
 
@@ -518,6 +541,7 @@ def usv_string_to_idl_value(
     extended_attributes: Optional[dict[str, str]] = None,
     type_name: str = "USVString",
 ) -> str:
+    includes.add("LibJS/HostClassBuilder.h")
     includes.add("LibJS/Runtime/Value.h")
     includes.add("LibWeb/WebIDL/AbstractOperations.h")
     cpp_type_name = cpp_type_name_for_string(type_name, extended_attributes)
@@ -527,7 +551,7 @@ def usv_string_to_idl_value(
     # 2. If x contains any lone surrogates, then throw a TypeError.
     # 3. Return the IDL USVString value that represents the same sequence of code units as the one the JavaScript String value x represents.
     return f"""[&]() -> JS::ThrowCompletionOr<{cpp_type_name}> {{
-        return TRY(WebIDL::to_utf16_usv_string(vm, {value_name}));
+        return TRY({string_to_idl_value(value_name, usv=True)});
     }}()"""
 
 

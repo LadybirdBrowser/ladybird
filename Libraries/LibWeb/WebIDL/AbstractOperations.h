@@ -13,9 +13,7 @@
 #include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Forward.h>
-#include <LibJS/Runtime/AbstractOperations.h>
-#include <LibJS/Runtime/FunctionObject.h>
+#include <LibJS/HostObjectABI.h>
 #include <LibJS/Runtime/PrimitiveString.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -25,9 +23,15 @@ namespace Web::WebIDL {
 // NB: The buffer source is an ArrayBuffer, a DataView or a typed array, which the Rust bindings lend.
 WEB_API ErrorOr<ByteBuffer> get_buffer_source_copy(void* buffer_source);
 
-WEB_API JS::ThrowCompletionOr<Utf16String> to_utf16_string(JS::VM&, JS::Value);
-JS::ThrowCompletionOr<Utf16String> to_utf16_usv_string(JS::VM&, JS::Value);
-JS::ThrowCompletionOr<String> to_byte_string(JS::VM&, JS::Value);
+// The conversions of the generated C++ bindings, which the Rust bindings run, in
+// Libraries/LibWeb/Bindings/Rust/src/bindings/conversions.rs.
+extern "C" {
+// https://webidl.spec.whatwg.org/#abstract-opdef-converttoint, which writes the integer to out in the bits of a u64,
+// sign-extended for a signed type.
+JSCompletion web_webidl_convert_to_int(JSValue, u8 bit_length, bool is_signed, bool enforce_range, bool clamp, u64* out);
+// Converts to a DOMString, or to a USVString if usv is true, and transfers its AK::Utf16String to out.
+JSCompletion web_webidl_to_string(JSValue, bool usv, FlatPtr* out);
+}
 
 template<typename T>
 GC::Ref<JS::PrimitiveString> primitive_string_from_string(JS::VM& vm, T&& value)
@@ -51,22 +55,5 @@ void web_webidl_invoke_callback_and_report(CallbackType&, JS::Value this_value, 
 // Invokes the callback function with the arguments, and reports what it throws to the console of the realm.
 void web_webidl_invoke_callback_and_report_exception_in_realm(CallbackType&, JS::Value const* arguments, size_t count, JS::Realm&);
 }
-
-// https://webidl.spec.whatwg.org/#abstract-opdef-integerpart
-double integer_part(double n);
-
-enum class EnforceRange {
-    Yes,
-    No,
-};
-
-enum class Clamp {
-    Yes,
-    No,
-};
-
-// https://webidl.spec.whatwg.org/#abstract-opdef-converttoint
-template<Integral T>
-JS::ThrowCompletionOr<T> convert_to_int(JS::VM& vm, JS::Value, EnforceRange enforce_range = EnforceRange::No, Clamp clamp = Clamp::No);
 
 }
