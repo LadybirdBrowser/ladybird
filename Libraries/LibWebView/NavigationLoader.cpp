@@ -661,7 +661,7 @@ Optional<Web::HTML::NavigationErrorPage> NavigationLoader::check_whether_the_res
     return Web::HTML::NavigationErrorPage { .failed_url = response_url, .message = blocked_with.release_value() };
 }
 
-bool NavigationLoader::acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient> client, RefPtr<Requests::Request> request, HTTP::Cookie::SameSiteContext same_site_context)
+bool NavigationLoader::acquire_response_body_fetched_through(RefPtr<PartitionedRequestServerClient> client, RefPtr<Requests::Request> request, HTTP::Cookie::SameSiteContext same_site_context)
 {
     VERIFY(m_result.has_value());
     VERIFY(!m_response_body_request);

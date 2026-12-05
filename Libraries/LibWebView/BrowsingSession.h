@@ -56,8 +56,7 @@ public:
     OwnPtr<FileSystemStore> file_system_store;
     OwnPtr<HSTSStore> hsts_store;
     OwnPtr<PermissionManager> permission_manager;
-    // Runs the fetches of the navigations that the UI process fetches, once one starts.
-    RefPtr<Web::Fetch::Engine::FetchExecutor> navigation_fetch_executor;
+    RefPtr<Web::Fetch::Engine::FetchExecutor> fetch_executor;
 
     struct CertificateException {
         ByteString host;

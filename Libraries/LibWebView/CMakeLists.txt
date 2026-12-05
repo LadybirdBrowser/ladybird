@@ -36,6 +36,7 @@ set(SOURCES
     DownloadStore.cpp
     ExternalURLHandler.cpp
     FaviconStore.cpp
+    FetchController.cpp
     FileDownloader.cpp
     FileSystemStore.cpp
     FontService.cpp
@@ -51,11 +52,9 @@ set(SOURCES
     ImageDecoderManager.cpp
     LingeringIndicator.cpp
     MediaSessionCoordinator.cpp
-    NavigationFetch.cpp
     NavigationLoader.cpp
     NavigationParamsCreation.cpp
     NavigationRequest.cpp
-    NavigationRequestServerClient.cpp
     Omnibox.cpp
     OmniboxEngagement.cpp
     NotificationAttribution.cpp
@@ -64,6 +63,7 @@ set(SOURCES
     NowPlayingInfo.cpp
     PageBackingStores.cpp
     PageTranslation.cpp
+    PartitionedRequestServerClient.cpp
     PictureInPictureManager.cpp
     PictureInPictureWindow.cpp
     PermissionManager.cpp

@@ -31,8 +31,8 @@
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/NavigationParams.h>
-#include <LibWebView/NavigationRequestServerClient.h>
 #include <LibWebView/OngoingNavigation.h>
+#include <LibWebView/PartitionedRequestServerClient.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/WebContentPage.h>
 #include <time.h>
@@ -90,7 +90,7 @@ public:
     void did_finish_navigation_params_creation(NavigationPopulationResult, Optional<String> webdriver_bidi_context);
     // Takes the response body of a navigation the UI process fetched through the client's request, which hold the body
     // until a host adopts it. The client stays connected while the loader holds the body.
-    [[nodiscard]] bool acquire_response_body_fetched_through(RefPtr<NavigationRequestServerClient>, RefPtr<Requests::Request>, HTTP::Cookie::SameSiteContext);
+    [[nodiscard]] bool acquire_response_body_fetched_through(RefPtr<PartitionedRequestServerClient>, RefPtr<Requests::Request>, HTTP::Cookie::SameSiteContext);
     // The lease of the response body that RequestServer holds, which a download takes over, and the client holding it.
     struct ResponseBodyForDownload {
         Requests::RequestTransferLeaseKey transfer_lease;
@@ -161,7 +161,7 @@ private:
     Optional<WebDriverBiDiResponseEnd> m_webdriver_bidi_response_end;
     Optional<WebDriverBiDiResponseEnd> m_handed_off_webdriver_bidi_response_end;
     RefPtr<Requests::Request> m_response_body_request;
-    RefPtr<NavigationRequestServerClient> m_response_body_client;
+    RefPtr<PartitionedRequestServerClient> m_response_body_client;
     RefPtr<RequestServerInstance> m_response_body_request_server;
     Optional<Requests::RequestTransferLeaseKey> m_response_body_transfer_lease;
     HTTP::Cookie::SameSiteContext m_same_site_context;

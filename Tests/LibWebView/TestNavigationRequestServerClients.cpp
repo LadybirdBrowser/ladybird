@@ -10,7 +10,7 @@
 #include <LibTest/TestCase.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
-#include <LibWebView/NavigationRequestServerClient.h>
+#include <LibWebView/PartitionedRequestServerClient.h>
 #include <LibWebView/RequestServerManager.h>
 
 namespace {
@@ -39,12 +39,12 @@ WebView::NavigationRequestSites sites_of(StringView site)
     return { .top_level_site = Utf16String::from_utf8(site), .frame_site = Utf16String::from_utf8(site) };
 }
 
-NonnullRefPtr<WebView::NavigationRequestServerClient> connect(WebView::BrowsingSession& session, Optional<WebView::NavigationRequestSites> sites, Optional<u64> performance_owner = {})
+NonnullRefPtr<WebView::PartitionedRequestServerClient> connect(WebView::BrowsingSession& session, Optional<WebView::NavigationRequestSites> sites, Optional<u64> performance_owner = {})
 {
-    return MUST(WebView::NavigationRequestServerClient::connect(session, move(sites), performance_owner));
+    return MUST(WebView::PartitionedRequestServerClient::connect(session, move(sites), performance_owner));
 }
 
-NonnullRefPtr<WebView::RequestServerInstance> instance_of(WebView::NavigationRequestServerClient const& client)
+NonnullRefPtr<WebView::RequestServerInstance> instance_of(WebView::PartitionedRequestServerClient const& client)
 {
     auto instance = WebView::RequestServerManager::the().instance_for_client(client.client_id());
     VERIFY(instance);
