@@ -36,6 +36,7 @@ use super::css_property_rule::CSSPropertyRule;
 use super::css_rule::AnyCSSRule;
 use super::css_rule_list::CSSRuleList;
 use super::css_scope_rule::CSSScopeRule;
+use super::css_starting_style_rule::CSSStartingStyleRule;
 use super::css_style_rule::CSSStyleRule;
 use super::css_style_sheet::CSSStyleSheet;
 use super::css_supports_rule::CSSSupportsRule;
@@ -294,6 +295,7 @@ pub(crate) fn rule_from_abi(cell: &InterfaceCell) -> AnyCSSRule {
         CSSSupportsRule,
         CSSContainerRule,
         CSSScopeRule,
+        CSSStartingStyleRule,
         CSSLayerBlockRule,
         CSSLayerStatementRule,
         CSSImportRule,

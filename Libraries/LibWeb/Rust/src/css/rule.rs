@@ -73,6 +73,7 @@ pub enum NativeRuleType {
     Container = 106,
     Scope = 107,
     PositionTry = 108,
+    StartingStyle = 109,
 }
 
 // Borrowed payload handles used when creating or inspecting a document-local
@@ -138,6 +139,7 @@ pub(crate) enum RulePayload {
     Container(Arc<ContainerConditionsData>),
     /// The scope's selectors, which binding the rule's `&` to what encloses it replaces.
     Scope(RefCell<Arc<ScopeSelectors>>),
+    StartingStyle,
 }
 
 // Parsed data remains immutable and thread-shareable. These records are
@@ -1117,6 +1119,7 @@ pub unsafe extern "C" fn rust_rule_payload(rule: &NativeRule) -> FfiRulePayload<
         RulePayload::Function(data) => result.function_signature = Arc::as_ptr(data),
         RulePayload::Container(data) => result.container = Arc::as_ptr(data),
         RulePayload::Scope(data) => result.scope = Arc::as_ptr(&data.borrow()),
+        RulePayload::StartingStyle => {}
     }
     result
 }
