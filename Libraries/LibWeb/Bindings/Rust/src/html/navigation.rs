@@ -38,6 +38,7 @@ use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::abort_controller::AbortController;
 use crate::dom::document::CppDocument;
 use crate::dom::event::EventInit;
+use crate::html::exception_reporting::extract_error_information;
 use crate::html::navigate_event::{InterceptionState, NavigateEvent, NavigateEventFields, dom_exception};
 use crate::html::navigation_activation::NavigationActivation;
 use crate::html::navigation_current_entry_change_event::NavigationCurrentEntryChangeEvent;
@@ -101,7 +102,6 @@ unsafe extern "C" {
         document: *mut c_void,
         element: *mut c_void,
     ) -> bool;
-    fn web_html_navigation_fire_navigateerror(realm: *mut c_void, navigation: *mut c_void, reason: u64);
     fn web_html_navigation_report_navigation_api_state_update(document: *mut c_void, entry: *mut c_void);
     fn web_html_navigation_inform_the_navigation_api_about_aborting_navigation(document: *mut c_void);
 }
@@ -1186,14 +1186,9 @@ impl Navigation {
             // 4. Let errorInfo be the result of extracting error information from reason.
             // 7. Fire an event named navigateerror at navigation using ErrorEvent, with additional attributes initialized
             //    according to errorInfo.
-            // SAFETY: The realm and the Navigation's event target are live.
-            unsafe {
-                web_html_navigation_fire_navigateerror(
-                    realm.as_ptr().cast(),
-                    self.event_target.as_ptr(),
-                    reason.to_raw(),
-                );
-            }
+            let error_info = extract_error_information(vm, reason);
+            let event = error_info.create_error_event(vm, realm, "navigateerror", false);
+            self.event_target.dispatch_event(event.event());
 
             // 8. If navigation's transition is null, then return.
             let Some(transition) = self.transition.get() else {

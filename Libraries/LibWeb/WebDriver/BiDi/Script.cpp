@@ -11,6 +11,7 @@
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
 #include <LibGC/RootVector.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/Error.h>
 #include <LibJS/Runtime/NativeFunction.h>
@@ -826,7 +827,7 @@ void run_webdriver_bidi_preload_scripts(HTML::EnvironmentSettingsObject& environ
         // 12. If function body evaluation status is an abrupt completion, then report an exception given by function
         //     body evaluation status.[[Value]] for exception reporting global.
         if (function_body_evaluation_status.is_abrupt()) {
-            HTML::report_an_exception(exception_reporting_global, function_body_evaluation_status.value());
+            web_html_report_an_exception(JS::HostABI::object_to_abi(&exception_reporting_global), JS::HostABI::value_to_abi(function_body_evaluation_status.value()));
             continue;
         }
 
@@ -839,7 +840,7 @@ void run_webdriver_bidi_preload_scripts(HTML::EnvironmentSettingsObject& environ
             auto error = BindingsGlue::create_preload_type_error(environment_settings);
 
             // 2. Report an exception error for exception reporting global.
-            HTML::report_an_exception(exception_reporting_global, error);
+            web_html_report_an_exception(JS::HostABI::object_to_abi(&exception_reporting_global), JS::HostABI::value_to_abi(error));
             continue;
         }
 
@@ -855,7 +856,7 @@ void run_webdriver_bidi_preload_scripts(HTML::EnvironmentSettingsObject& environ
         // 18. If evaluation status is an abrupt completion, then report an exception given by evaluation
         //     status.[[Value]] for exception reporting global.
         if (evaluation_status.is_error())
-            HTML::report_an_exception(exception_reporting_global, evaluation_status.error_value());
+            web_html_report_an_exception(JS::HostABI::object_to_abi(&exception_reporting_global), JS::HostABI::value_to_abi(evaluation_status.error_value()));
     }
 }
 

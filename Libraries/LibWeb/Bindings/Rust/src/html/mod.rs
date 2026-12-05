@@ -108,6 +108,8 @@ pub(crate) mod error_event;
 #[cfg(not(test))]
 pub(crate) mod event_source;
 #[cfg(not(test))]
+pub(crate) mod exception_reporting;
+#[cfg(not(test))]
 pub(crate) mod exports;
 #[cfg(not(test))]
 pub(crate) mod external;

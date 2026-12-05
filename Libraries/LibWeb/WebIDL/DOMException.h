@@ -108,13 +108,7 @@ WEB_API JS::Completion throw_completion(JS::Realm&, GC::Ref<WebIDL::DOMException
 
 namespace Web::Bindings {
 
-struct DOMExceptionReportDetails {
-    String name;
-    String message;
-};
-
 WEB_API WebIDL::DOMException* dom_exception_from_object(JS::Object&);
-WEB_API Optional<DOMExceptionReportDetails> dom_exception_report_details(JS::Object&);
 
 }
 

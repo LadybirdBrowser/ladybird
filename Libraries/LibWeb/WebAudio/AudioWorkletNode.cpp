@@ -76,9 +76,7 @@ void web_audio_worklet_queue_processor_error(AudioWorkletNode* node, DOM::EventT
     HTML::queue_global_task(HTML::Task::Source::DOMManipulation, global_object,
         GC::create_function(GC::Heap::the(), GC::captures(*node, *target, *global, move(message)), [](AudioWorkletNode&, DOM::EventTarget& target, DOM::EventTarget& global, Utf16String& message) {
             auto& realm = HTML::relevant_realm(HTML::relevant_window_or_worker_global_scope(global));
-            HTML::ErrorInformation error_info;
-            error_info.message = move(message);
-            auto event = HTML::create_error_event(realm, HTML::EventNames::processorerror, {}, error_info);
+            auto event = HTML::create_error_event(realm, HTML::EventNames::processorerror, message);
             target.dispatch_event(event);
         }));
 }

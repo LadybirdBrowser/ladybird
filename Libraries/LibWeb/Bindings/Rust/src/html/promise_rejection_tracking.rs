@@ -11,9 +11,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{
-    Gc, GcWeak, Object, Promise, Realm, RejectionOperation, ScriptOrModule, Value, Vm, wrappable_of,
-};
+use libjs_rust::api::{Gc, GcWeak, Object, Promise, Realm, RejectionOperation, ScriptOrModule, Vm, wrappable_of};
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
@@ -23,15 +21,13 @@ use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::{RealmData, realm_data};
 use crate::dom::event::EventInit;
 use crate::html::environments::realm_execution_context;
+use crate::html::exception_reporting::report_exception_to_console;
 use crate::html::microtask_queue::did_reject_promise_without_handler;
 use crate::html::promise_rejection_event::{PromiseRejectionEvent, PromiseRejectionEventInit};
 
 unsafe extern "C" {
     /// Whether the HTML::ClassicScript's muted errors is true.
     fn web_html_classic_script_has_muted_errors(script: *mut c_void) -> bool;
-
-    /// Reports the exception, the reason of a promise rejection that is not handled, to the console of the realm.
-    fn web_html_report_unhandled_rejection_to_console(realm: *mut c_void, reason: u64);
 }
 
 /// The realm of a settings object, which has the rejected promises lists of the settings object in its data.
@@ -245,14 +241,9 @@ fn fire_unhandled_rejection_events(vm: &Vm, (realm, list): (Gc<Realm>, Vec<Gc<Pr
         // parallel handled and not handled script errors. If a rejection is still not handled after this, then the
         // rejection may be reported to a developer console.
         if not_handled {
-            report_unhandled_rejection_to_console(realm, promise.result());
+            report_exception_to_console(vm, promise.result(), realm, true);
         }
     }
-}
-
-fn report_unhandled_rejection_to_console(realm: Gc<Realm>, reason: Value) {
-    // SAFETY: The realm and the reason are live.
-    unsafe { web_html_report_unhandled_rejection_to_console(realm.as_ptr().cast(), reason.to_raw()) };
 }
 
 /// Notifies about rejected promises given the global object of the settings object, for the microtask checkpoint

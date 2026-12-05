@@ -123,33 +123,25 @@ impl ErrorEvent {
     }
 }
 
-/// The Event of a new trusted ErrorEvent in the realm, for the implementation to fire.
-#[allow(clippy::too_many_arguments, reason = "C++ passes each member of the dictionary")]
+/// The Event of a new trusted ErrorEvent in the realm, with the message, for the implementation to fire.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_error_event_create(
     vm: &Vm,
     realm: Gc<Realm>,
     r#type: LentUtf16FlyString<'_>,
-    bubbles: bool,
-    cancelable: bool,
-    composed: bool,
     message: LentUtf16String<'_>,
-    filename: LentUtf16String<'_>,
-    lineno: u32,
-    colno: u32,
-    error: Value,
 ) -> *mut c_void {
     let event_init = ErrorEventInit {
         parent: EventInit {
-            bubbles,
-            cancelable,
-            composed,
+            bubbles: false,
+            cancelable: false,
+            composed: false,
         },
         message: message.to_utf16_string(),
-        filename: UsvString::from_utf16_string(&filename.to_utf16_string()),
-        lineno,
-        colno,
-        error: Some(error),
+        filename: UsvString::from_utf16_string(&Utf16String::default()),
+        lineno: 0,
+        colno: 0,
+        error: None,
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
     let event = ErrorEvent::create(vm, realm, &r#type, event_init);

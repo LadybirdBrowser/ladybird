@@ -222,7 +222,7 @@ u32 web_html_window_request_idle_callback(DOM::EventTarget*, WebIDL::CallbackTyp
 void web_html_window_cancel_idle_callback(DOM::EventTarget*, u32);
 JSCompletion web_html_global_scope_request_animation_frame(DOM::EventTarget*, bool is_window, WebIDL::CallbackType*);
 JSCompletion web_html_global_scope_cancel_animation_frame(DOM::EventTarget*, bool is_window, u32);
-void web_html_global_scope_report_error(DOM::EventTarget*, bool is_window, JSValue);
+JSObject* web_html_global_scope_relevant_global_object(DOM::EventTarget*, bool is_window);
 JSCompletion web_html_global_scope_btoa(DOM::EventTarget*, bool is_window, FlatPtr data, FlatPtr* result);
 JSCompletion web_html_global_scope_atob(DOM::EventTarget*, bool is_window, FlatPtr data, FlatPtr* result);
 JSCompletion web_html_global_scope_set_timer(DOM::EventTarget*, bool is_window, TimerHandlerKind, FlatPtr string, void* handler, i32 timeout, JSValue const* arguments, size_t argument_count, bool repeat, i32* id);
@@ -600,9 +600,9 @@ JSCompletion web_html_global_scope_cancel_animation_frame(DOM::EventTarget* targ
     return completion_of(vm, JS::js_undefined());
 }
 
-void web_html_global_scope_report_error(DOM::EventTarget* target, bool is_window, JSValue error)
+JSObject* web_html_global_scope_relevant_global_object(DOM::EventTarget* target, bool is_window)
 {
-    as_window_or_worker_global_scope(target, is_window).report_error(JS::HostABI::value_from_abi(error));
+    return JS::HostABI::object_to_abi(&relevant_global_object(as_window_or_worker_global_scope(target, is_window)));
 }
 
 static JSCompletion string_completion(JS::VM& vm, WebIDL::ExceptionOr<Utf16String> result, FlatPtr* out)

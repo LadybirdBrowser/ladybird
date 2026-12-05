@@ -76,6 +76,7 @@ use crate::bindings::promise::{WebIdlPromise, pending_steps, run_pending_steps};
 use crate::bindings::promise::{create_promise, exception_value, promise_realm, reject_promise, resolve_promise};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
+use crate::html::exception_reporting::report_the_exception;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AudioContextState {
@@ -820,7 +821,6 @@ unsafe extern "C" {
         sample_rate: *mut u32,
     );
     fn web_audio_context_decoded_channel(decoded: *mut c_void, channel: u32, samples: *mut ak::Span<'_, f32>);
-    fn web_audio_context_report_exception(realm: *mut c_void, error: u64);
 }
 
 impl BaseAudioContext {
@@ -849,9 +849,7 @@ impl BaseAudioContext {
                 });
                 self.queue_a_media_element_task(vm, state, |vm, state| {
                     if let Err(error) = state.callback.invoke(vm, None, &[state.error]) {
-                        unsafe {
-                            web_audio_context_report_exception(state.realm.as_ptr().cast(), error.value().to_raw());
-                        };
+                        report_the_exception(vm, error.value(), state.realm);
                     }
                 });
             }
@@ -931,7 +929,7 @@ fn queue_decode_error(vm: &Vm, operation: Gc<EmbedderCell<DecodingOperation>>) {
                 }
                 if let Some(callback) = &operation.error_callback {
                     if let Err(error) = callback.invoke(vm, None, &[error]) {
-                        unsafe { web_audio_context_report_exception(realm.as_ptr().cast(), error.value().to_raw()) };
+                        report_the_exception(vm, error.value(), realm);
                     }
                 }
             });
@@ -1002,7 +1000,7 @@ pub(crate) unsafe extern "C" fn web_rust_audio_context_decoded(vm: &Vm, operatio
                 }
                 if let Some(callback) = &operation.success_callback {
                     if let Err(error) = callback.invoke(vm, None, &[value]) {
-                        unsafe { web_audio_context_report_exception(realm.as_ptr().cast(), error.value().to_raw()) };
+                        report_the_exception(vm, error.value(), realm);
                     }
                 }
             });

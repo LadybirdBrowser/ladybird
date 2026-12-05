@@ -5,6 +5,7 @@
  */
 
 #include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/ModuleRequest.h>
 #include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/Scripting/ImportMapParseResult.h>
@@ -64,7 +65,7 @@ void ImportMapParseResult::register_import_map(Window& global)
     // 1. If result's error to rethrow is not null, then report the exception given by result's error to rethrow and return.
     if (m_error_to_rethrow.has_value()) {
         auto completion = WebIDL::exception_to_throw_completion(global.vm(), global.principal_realm(), m_error_to_rethrow.value());
-        HTML::report_exception(completion, global.principal_realm());
+        web_html_report_the_exception(&global.principal_realm(), JS::HostABI::value_to_abi(completion.value()));
         return;
     }
 

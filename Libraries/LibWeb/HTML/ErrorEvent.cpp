@@ -13,13 +13,12 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/error_event.rs.
-DOM::Event* web_rust_error_event_create(JSVM*, void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno, JSValue error);
+DOM::Event* web_rust_error_event_create(JSVM*, void* realm, FlatPtr type, FlatPtr message);
 }
 
-GC::Ref<DOM::Event> create_error_event(JS::Realm& realm, Utf16FlyString const& type, DOM::EventInit const& event_init, ErrorInformation const& error_information)
+GC::Ref<DOM::Event> create_error_event(JS::Realm& realm, Utf16FlyString const& type, Utf16String const& message)
 {
-    return *web_rust_error_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, type.raw_identity(), event_init.bubbles, event_init.cancelable, event_init.composed,
-        error_information.message.raw_identity(), error_information.filename.raw_identity(), static_cast<u32>(error_information.lineno), static_cast<u32>(error_information.colno), JS::HostABI::value_to_abi(error_information.error));
+    return *web_rust_error_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, type.raw_identity(), message.raw_identity());
 }
 
 }

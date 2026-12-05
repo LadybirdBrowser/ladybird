@@ -21,7 +21,7 @@ use crate::html::structured_serialize::reader::StructuredSerializeReader;
 use crate::html::structured_serialize::writer::StructuredSerializeWriter;
 
 unsafe extern "C" {
-    fn web_dom_exception_name_and_message(exception: *mut c_void, name: &mut usize, message: &mut usize);
+    fn web_dom_exception_name_and_message(exception: *mut c_void, name: &mut usize, message: &mut usize) -> bool;
     fn web_dom_exception_create(realm: *mut c_void, name: usize, message: usize) -> *mut c_void;
 }
 
@@ -34,15 +34,22 @@ pub(crate) struct DOMExceptionFields {
 impl DOMExceptionFields {
     /// The fields of the DOMException, or of an object of an interface that inherits from it.
     pub(crate) fn of(exception: Gc<Object>) -> Self {
+        Self::of_if_dom_exception(exception).expect("the object is a DOMException")
+    }
+
+    /// The fields of the object, if it is a DOMException or an object of an interface that inherits from it.
+    pub(crate) fn of_if_dom_exception(object: Gc<Object>) -> Option<Self> {
         let (mut name, mut message) = (0, 0);
-        // SAFETY: The object is a live DOMException.
-        unsafe { web_dom_exception_name_and_message(exception.as_ptr().cast(), &mut name, &mut message) };
+        // SAFETY: The object is live.
+        if !unsafe { web_dom_exception_name_and_message(object.as_ptr().cast(), &mut name, &mut message) } {
+            return None;
+        }
         // SAFETY: LibWeb hands over the strings.
         unsafe {
-            Self {
+            Some(Self {
                 name: Utf16String::from_raw_owned(name),
                 message: Utf16String::from_raw_owned(message),
-            }
+            })
         }
     }
 }

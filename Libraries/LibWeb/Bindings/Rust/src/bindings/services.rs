@@ -53,9 +53,6 @@ unsafe extern "C" {
     /// Whether the realm exposes the [Experimental] member with the name, which is ASCII.
     pub(crate) fn web_bindings_realm_exposes_experimental_member(realm: *mut c_void, name: ak::Span<'_, u8>) -> bool;
 
-    pub(crate) fn web_bindings_report_an_exception(realm: *mut c_void, exception: u64);
-    pub(crate) fn web_bindings_report_an_exception_to_global_object(realm: *mut c_void, exception: u64);
-
     /// Runs the steps with the context while an execution context of the realm is on the stack, as an
     /// HTML::TemporaryExecutionContext puts it there, with callbacks enabled if `callbacks_enabled`.
     pub(crate) fn web_bindings_with_temporary_execution_context(

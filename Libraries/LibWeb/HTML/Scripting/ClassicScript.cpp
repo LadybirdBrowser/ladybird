@@ -11,7 +11,6 @@
 #include <LibJS/ScriptCompilation.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 
 namespace Web::HTML {
 
@@ -186,7 +185,6 @@ void ClassicScript::visit_edges(Cell::Visitor& visitor)
 extern "C" {
 bool web_html_classic_script_has_muted_errors(ClassicScript& script);
 bool web_html_classic_script_for_running(ClassicScript&, EnvironmentSettingsObject** settings_object, JSValue* error_to_rethrow, void** record, bool* muted_errors);
-void web_html_report_an_exception_for_script(Script&, JSValue exception);
 }
 
 // Step 2 of https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script, which checks if we can run
@@ -201,13 +199,6 @@ bool web_html_classic_script_for_running(ClassicScript& script, EnvironmentSetti
     *record = script.script_record().ptr();
     *muted_errors = script.muted_errors() == ClassicScript::MutedErrors::Yes;
     return true;
-}
-
-// Reports the exception for the global object of the script's settings object, with the script as the script that the
-// error comes from.
-void web_html_report_an_exception_for_script(Script& script, JSValue exception)
-{
-    report_an_exception(script.settings_object().global_object(), JS::HostABI::value_from_abi(exception), OmitError::No, &script);
 }
 
 bool web_html_classic_script_has_muted_errors(ClassicScript& script)
