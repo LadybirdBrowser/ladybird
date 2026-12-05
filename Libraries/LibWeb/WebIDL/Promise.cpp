@@ -5,11 +5,9 @@
  */
 
 #include <AK/Function.h>
-#include <AK/TypeCasts.h>
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/PromiseCapability.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
@@ -27,10 +25,14 @@ void web_webidl_resolve_promise(JS::VM&, Promise const&, JSValue value);
 void web_webidl_reject_promise(JS::VM&, Promise const&, JSValue reason);
 void web_webidl_mark_promise_as_handled(JS::VM&, Promise const&);
 Promise* web_webidl_get_promise_for_wait_for_all(JS::VM&, JS::Realm&, Promise* const* promises, size_t promise_count);
+void web_webidl_wait_for_all(JS::VM&, JS::Realm&, Promise* const* promises, size_t promise_count, GC::Function<void()>* success_steps, GC::Function<void()>* failure_steps);
 Promise* web_webidl_react_to_promise(JS::VM&, Promise const&, ReactionSteps* on_fulfilled, ReactionSteps* on_rejected);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
 bool web_webidl_run_reaction_steps(ReactionSteps&, JS::Realm&, JSValue value, JSValue* result);
+
+// Called by Libraries/LibWeb/Bindings/Rust/src/bindings/promise.rs.
+void web_webidl_run_wait_for_all_steps(GC::Function<void()>& steps);
 }
 
 // https://webidl.spec.whatwg.org/#a-new-promise
@@ -195,117 +197,16 @@ void mark_promise_as_handled(Promise const& promise)
     web_webidl_mark_promise_as_handled(JS::VM::the(), promise);
 }
 
-struct WaitForAllResults : JS::Cell {
-    GC_CELL(WaitForAllResults, JS::Cell);
-    GC_DECLARE_ALLOCATOR(WaitForAllResults);
-
-    WaitForAllResults(GC::Ref<GC::Function<void(Vector<JS::Value> const&)>> s, size_t t)
-        : success_steps(s)
-        , total(t)
-    {
-        // 8. Let result be a list containing total null values.
-        result.ensure_capacity(total);
-        for (size_t i = 0; i < total; ++i)
-            result.unchecked_append(JS::js_null());
-    }
-
-    virtual void visit_edges(JS::Cell::Visitor& visitor) override
-    {
-        Base::visit_edges(visitor);
-        visitor.visit(success_steps);
-        visitor.visit(result);
-    }
-
-    GC::Ref<GC::Function<void(Vector<JS::Value> const&)>> success_steps;
-    Vector<JS::Value> result;
-    size_t total = 0;
-    size_t fulfilled_count = 0;
-};
-
-GC_DEFINE_ALLOCATOR(WaitForAllResults);
-
 // https://webidl.spec.whatwg.org/#wait-for-all
-void wait_for_all(JS::Realm& realm, ReadonlySpan<GC::Ref<Promise>> promises, GC::Ref<GC::Function<void(Vector<JS::Value> const&)>> success_steps, GC::Ref<GC::Function<void(JS::Value)>> failure_steps)
+void wait_for_all(JS::Realm& realm, ReadonlySpan<GC::Ref<Promise>> promises, GC::Ref<GC::Function<void()>> success_steps, GC::Ref<GC::Function<void()>> failure_steps)
 {
-    // FIXME: Fix spec typo, fullfilled --> fulfilled
-    // 1. Let fullfilledCount be 0.
-    // Handled later in WaitForAllResults
+    static_assert(sizeof(GC::Ref<Promise>) == sizeof(Promise*));
+    web_webidl_wait_for_all(JS::VM::the(), realm, reinterpret_cast<Promise* const*>(promises.data()), promises.size(), success_steps.ptr(), failure_steps.ptr());
+}
 
-    // 2. Let rejected be false.
-    auto rejected = false;
-
-    // 3. Let rejectionHandlerSteps be the following steps given arg:
-    auto rejection_handler_steps = GC::create_function(realm.heap(), GC::captures(rejected, failure_steps), [](bool& rejected, GC::Ref<GC::Function<void(JS::Value)>>& failure_steps, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
-        // 1. If rejected is true, abort these steps.
-        if (rejected)
-            return JS::js_undefined();
-
-        // 2. Set rejected to true.
-        rejected = true;
-
-        // 3. Perform failureSteps given arg.
-        failure_steps->function()(vm.argument(0));
-
-        return JS::js_undefined();
-    });
-
-    // 4. Let rejectionHandler be CreateBuiltinFunction(rejectionHandlerSteps, 1, "", « »):
-    auto rejection_handler = JS::NativeFunction::create(realm, rejection_handler_steps, 1);
-
-    // 5. Let total be promises’s size.
-    auto total = promises.size();
-
-    // 6. If total is 0, then:
-    if (total == 0) {
-        // 1. Queue a microtask to perform successSteps given « ».
-        HTML::queue_a_microtask(nullptr, GC::create_function(GC::Heap::the(), GC::captures(success_steps), [](auto& success_steps) {
-            success_steps->function()({});
-        }));
-
-        // 2. Return.
-        return;
-    }
-
-    // 7. Let index be 0.
-    auto index = 0;
-
-    // 8. Let result be a list containing total null values.
-    // Handled in WaitForAllResults
-
-    auto results = GC::Heap::the().allocate<WaitForAllResults>(success_steps, total);
-
-    // 9. For each promise of promises:
-    for (auto promise : promises) {
-        // 1. Let promiseIndex be index.
-        auto promise_index = index;
-
-        // FIXME: This should be fulfillmentHandlerSteps
-        // 2. Let fulfillmentHandler be the following steps given arg:
-        auto fulfillment_handler_steps = GC::create_function(realm.heap(), GC::captures(results, promise_index), [](GC::Ref<WaitForAllResults>& results, int& promise_index, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
-            auto arg = vm.argument(0);
-
-            // 1. Set result[promiseIndex] to arg.
-            results->result[promise_index] = arg;
-
-            // 2. Set fullfilledCount to fullfilledCount + 1.
-            ++results->fulfilled_count;
-
-            // 3. If fullfilledCount equals total, then perform successSteps given result.
-            if (results->fulfilled_count == results->total)
-                results->success_steps->function()(results->result);
-
-            return JS::js_undefined();
-        });
-
-        // 3. Let fulfillmentHandler be CreateBuiltinFunction(fulfillmentHandler, 1, "", « »):
-        auto fulfillment_handler = JS::NativeFunction::create(realm, fulfillment_handler_steps, 1);
-
-        // 4. Perform PerformPromiseThen(promise, fulfillmentHandler, rejectionHandler).
-        static_cast<JS::Promise&>(*promise->promise()).perform_then(fulfillment_handler, rejection_handler, nullptr);
-
-        // 5. Set index to index + 1.
-        ++index;
-    }
+void web_webidl_run_wait_for_all_steps(GC::Function<void()>& steps)
+{
+    steps.function()();
 }
 
 // https://webidl.spec.whatwg.org/#waiting-for-all-promise

@@ -1064,10 +1064,7 @@ void Internals::wheel(GC::Ref<WebIDL::Promise> promise, double x, double y, doub
         HTML::TemporaryExecutionContext execution_context { realm };
         WebIDL::resolve_promise(realm, promise);
     });
-    WebIDL::wait_for_all(
-        realm, scroll_promises,
-        GC::create_function(GC::Heap::the(), GC::captures(resolve), [](auto& resolve, Vector<JS::Value> const&) { resolve->function()(); }),
-        GC::create_function(GC::Heap::the(), GC::captures(resolve), [](auto& resolve, JS::Value) { resolve->function()(); }));
+    WebIDL::wait_for_all(realm, scroll_promises, resolve, resolve);
 }
 
 void Internals::wheel(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Bindings::WheelTicks const& ticks, GC::Ref<WebIDL::Promise> promise)

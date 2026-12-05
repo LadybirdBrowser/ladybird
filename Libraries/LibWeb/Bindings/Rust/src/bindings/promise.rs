@@ -18,6 +18,7 @@ use libjs_rust::api::{
     new_promise_capability, safe_promise_resolve,
 };
 
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::microtask_queue::queue_a_microtask_to_call;
@@ -27,6 +28,9 @@ pub(crate) type WebIdlPromise = Gc<PromiseCapability>;
 
 unsafe extern "C" {
     fn web_bindings_deferred_invoke(cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void, *mut c_void));
+
+    /// Performs the steps of a wait for all, a GC::Function<void()>.
+    fn web_webidl_run_wait_for_all_steps(steps: *mut c_void);
 
     /// Calls the steps with the VM and the cell in parallel: later, outside of any task, while an execution context of
     /// the realm is on the stack. The cell lives until then.
@@ -366,27 +370,38 @@ pub(crate) fn get_promise_for_wait_for_all(vm: &Vm, realm: Gc<Realm>, promises: 
     // 1. Let promise be a new promise of type Promise<sequence<T>> in realm.
     let promise = create_promise(vm, realm);
 
+    // NB: Step 8 of waiting for all lets result be a list containing as many null values as there are promises, which
+    //     only these success steps take.
+    let result = Array::create_from(vm, realm, &vec![Value::NULL; promises.len()]);
+
     // 2. Let successSteps be the following steps, given results:
     // 3. Let failureSteps be the following steps, given reason:
     // 4. Wait for all with promises, given successSteps and failureSteps.
-    wait_for_all_with_steps(vm, realm, promises, |_| WaitForAllSteps::SettlePromise(promise));
+    wait_for_all_with_steps(vm, realm, promises, |_| WaitForAllSteps::SettlePromise {
+        promise,
+        result,
+    });
 
     // 5. Return promise.
     promise
 }
 
 /// The success and failure steps of waiting for all of some promises: those of getting a promise to wait for all,
-/// which settle a promise, or those that a caller gives with what they capture.
+/// which settle a promise, with the result that the success steps take, or those that a caller gives with what they
+/// capture, which ignore the result.
 enum WaitForAllSteps {
-    SettlePromise(WebIdlPromise),
+    SettlePromise { promise: WebIdlPromise, result: Gc<Array> },
     Steps(Box<dyn WaitForAllCallbacks>),
 }
 
-// SAFETY: The promise, or what the steps capture, are all the cells this reaches.
+// SAFETY: The promise and the result, or what the steps capture, are all the cells this reaches.
 unsafe impl Trace for WaitForAllSteps {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         match self {
-            Self::SettlePromise(promise) => promise.trace(visitor),
+            Self::SettlePromise { promise, result } => {
+                promise.trace(visitor);
+                result.trace(visitor);
+            }
             Self::Steps(steps) => steps.trace(visitor),
         }
     }
@@ -426,7 +441,6 @@ struct WaitForAll {
     steps: WaitForAllSteps,
     realm: Gc<Realm>,
     rejected: Cell<bool>,
-    result: Gc<Array>,
     #[gc(untraced)]
     total: usize,
     #[gc(untraced)]
@@ -442,20 +456,20 @@ impl EmbedderValue for WaitForAll {
 impl WaitForAll {
     // 2. Let successSteps be the following steps, given results:
     fn success_steps(&self, vm: &Vm) {
-        let promise = match &self.steps {
-            WaitForAllSteps::SettlePromise(promise) => *promise,
+        let (promise, result) = match &self.steps {
+            WaitForAllSteps::SettlePromise { promise, result } => (*promise, *result),
             WaitForAllSteps::Steps(steps) => return steps.success(vm),
         };
         with_temporary_execution_context_and_callbacks(self.realm, || {
             // 1. Resolve promise with results.
-            resolve_promise(vm, promise, Value::from_object(self.result.upcast::<Object>()));
+            resolve_promise(vm, promise, Value::from_object(result.upcast::<Object>()));
         });
     }
 
     // 3. Let failureSteps be the following steps, given reason:
     fn failure_steps(&self, vm: &Vm, reason: Value) {
         let promise = match &self.steps {
-            WaitForAllSteps::SettlePromise(promise) => *promise,
+            WaitForAllSteps::SettlePromise { promise, .. } => *promise,
             WaitForAllSteps::Steps(steps) => return steps.failure(vm, reason),
         };
         with_temporary_execution_context_and_callbacks(self.realm, || {
@@ -485,6 +499,40 @@ pub(crate) fn wait_for_all<C: Trace + Copy + 'static>(
     });
 }
 
+/// The success and failure steps of LibWeb's C++ code, GC::Function<void()> cells, which waiting for all of some
+/// promises performs.
+#[derive(Trace)]
+struct CppWaitForAllSteps {
+    success: CppCell,
+    failure: CppCell,
+}
+
+impl WaitForAllCallbacks for CppWaitForAllSteps {
+    fn success(&self, _: &Vm) {
+        // SAFETY: The steps are a live GC::Function<void()>.
+        unsafe { web_webidl_run_wait_for_all_steps(self.success.as_ptr()) };
+    }
+
+    fn failure(&self, _: &Vm, _: Value) {
+        // SAFETY: The steps are a live GC::Function<void()>.
+        unsafe { web_webidl_run_wait_for_all_steps(self.failure.as_ptr()) };
+    }
+}
+
+/// Waits for all of the promises, https://webidl.spec.whatwg.org/#wait-for-all, then performs the success steps or the
+/// failure steps of LibWeb's C++ code, which take neither the results nor the reason.
+pub(crate) fn wait_for_all_with_cpp_steps(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    promises: &[WebIdlPromise],
+    success: CppCell,
+    failure: CppCell,
+) {
+    wait_for_all_with_steps(vm, realm, promises, |_| {
+        WaitForAllSteps::Steps(Box::new(CppWaitForAllSteps { success, failure }))
+    });
+}
+
 // NB: The steps are made in the allocation of the state, which traces them, so that no collection can happen while
 //     only the heap memory of a box holds what they capture.
 fn wait_for_all_with_steps(
@@ -499,13 +547,13 @@ fn wait_for_all_with_steps(
     // 2. Let rejected be false.
     // 5. Let total be promises’s size.
     // 8. Let result be a list containing total null values.
+    // OPTIMIZATION: Only the success steps of getting a promise to wait for all take the result, so only they keep
+    //               one, see get_promise_for_wait_for_all().
     let total = promises.len();
-    let result = Array::create_from(vm, realm, &vec![Value::NULL; total]);
     let state = WAIT_FOR_ALL_CLASS.allocate(vm, |defer| WaitForAll {
         steps: make_steps(defer),
         realm,
         rejected: Cell::new(false),
-        result,
         total,
         fulfilled_count: Cell::new(0),
     });
@@ -549,10 +597,11 @@ fn wait_for_all_with_steps(
             let (state, promise_index) = *captures;
 
             // 1. Set result[promiseIndex] to arg.
-            state
-                .result
-                .create_data_property(vm, &PropertyKey::from(promise_index), vm.argument(0), None, None)
-                .must();
+            if let WaitForAllSteps::SettlePromise { result, .. } = &state.steps {
+                result
+                    .create_data_property(vm, &PropertyKey::from(promise_index), vm.argument(0), None, None)
+                    .must();
+            }
 
             // 2. Set fullfilledCount to fullfilledCount + 1.
             state.fulfilled_count.set(state.fulfilled_count.get() + 1);
