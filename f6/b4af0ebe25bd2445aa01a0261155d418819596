@@ -1,0 +1,20 @@
+Ladybird now scrolls an element fragment into view again once the
+document’s load event has run, if the viewport hasn’t scrolled since the
+fragment scroll that happened while it loaded.
+
+Run in Chrome 158.0.8127.89, Firefox 151.0 and WebKit 26.5 with
+engine-compare.mjs, a framed page loaded with #target, whose
+DOMContentLoaded handler grows a box above the target by 300px, had the
+target at the top of the frame after load in all three, as it now does
+in Ladybird. Gecko’s PresShell::ScrollToAnchor() does what Ladybird now
+does: It scrolls mLastAnchorScrolledTo into view again only while the
+root scroller’s position is still mLastAnchorScrollPositionY. Chromium
+keeps its ElementFragmentAnchor and calls Invoke() after layouts until
+IsLoadCompleted(), unless DidScroll() saw a user scroll first, and
+WebKit’s LocalFrameView::maintainScrollPositionAtAnchor() holds the
+anchor until a scroll offset is set some other way.
+
+The engines differ when the page’s own script scrolls before load, with
+scrollTo(0, 120) in that handler. Chrome and WebKit still scrolled the
+target to the top, while Firefox kept the script’s scroll, leaving the
+target 180px down. Ladybird does what Firefox does.
