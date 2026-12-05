@@ -411,6 +411,13 @@ pub(super) fn handle_attribute_changes(
 
     // SAFETY: The caller holds a reference to the name's parts.
     let parts = unsafe { name.as_ref() };
+    // OPTIMIZATION: The namespace is read and the local name decoded once, for every step below that acts on them.
+    let has_namespace = parts.namespace().is_some();
+    let local_name = parts.local_name().units();
+    let ascii_local_name_without_namespace = match local_name {
+        Utf16StringUnits::Ascii(ascii) if !has_namespace => Some(ascii),
+        _ => None,
+    };
 
     // 1. Queue a mutation record of "attributes" for element with attribute's local name, attribute's namespace,
     //    oldValue, « », « », null, and null.
@@ -439,10 +446,7 @@ pub(super) fn handle_attribute_changes(
     //     connected element whose ID changes also moves between the entries of its tree's map of elements by ID, see
     //     id_map.rs, and the style engine hears of its new ID. All of these happen before C++ hears of the change,
     //     whose steps for the id only tell the other systems keyed by the ID.
-    if value_changed
-        && parts.namespace().is_none()
-        && matches!(parts.local_name().units(), Utf16StringUnits::Ascii(b"id"))
-    {
+    if value_changed && matches!(ascii_local_name_without_namespace, Some(b"id")) {
         let old_id = set_id(element, new_value);
         if element.is_connected() {
             id_map::element_id_changing(main_thread, element, old_value, new_value);
@@ -463,10 +467,7 @@ pub(super) fn handle_attribute_changes(
     }
     // NB: So do those that keep the element's classes, see set_classes(), after which the style engine hears of each
     //     class that joined or left them.
-    if value_changed
-        && parts.namespace().is_none()
-        && matches!(parts.local_name().units(), Utf16StringUnits::Ascii(b"class"))
-    {
+    if value_changed && matches!(ascii_local_name_without_namespace, Some(b"class")) {
         if style_engine_hears {
             let core = element.element_core().expect("only an element has classes");
             // SAFETY: Nothing borrows the element's classes across the change.
@@ -489,14 +490,14 @@ pub(super) fn handle_attribute_changes(
     let has_own_steps = class_has_steps && has_own_cxx_attribute_change_steps(element);
     if !style_engine_hears
         && !has_own_steps
-        && parts.namespace().is_none()
-        && run_core_attribute_change_steps(element, parts.local_name().units())
+        && ascii_local_name_without_namespace.is_some_and(|ascii| run_core_attribute_change_steps(element, ascii))
     {
         // NB: These were all the attribute change steps for the change.
     } else if has_attribute_change_steps(
         has_own_steps,
         element.class_id().is_a(NodeClassId::HTMLElement),
-        parts,
+        has_namespace,
+        local_name,
         value_changed,
     ) {
         steps |= ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS;
@@ -525,7 +526,7 @@ pub(super) fn handle_attribute_changes(
     }
     // NB: The DOMTokenLists of the reflected IDL attributes of an element that keeps them in its rarer extras follow
     //     the changes to the content attributes they reflect.
-    if parts.namespace().is_none()
+    if !has_namespace
         && element
             .element_core()
             .expect("only an element has attributes")
@@ -533,20 +534,14 @@ pub(super) fn handle_attribute_changes(
             & ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS
             != 0
     {
-        reflected_token_lists::attribute_changed(main_thread, element, parts.local_name().units());
+        reflected_token_lists::attribute_changed(main_thread, element, local_name);
     }
 
     // NB: The attribute change steps of every element that C++ does not run: those of slots and slottables, which
     //     return early where the value stays the same, the collections whose filters read the attribute, and the DOM
     //     tree version.
     if value_changed {
-        let name_steps = match parts.namespace() {
-            None => match parts.local_name().units() {
-                Utf16StringUnits::Ascii(ascii) => local_name_steps(ascii),
-                _ => 0,
-            },
-            Some(_) => 0,
-        };
+        let name_steps = ascii_local_name_without_namespace.map_or(0, local_name_steps);
         if name_steps & LOCAL_NAME_IS_SLOT != 0 {
             slots::run_name_attribute_change_steps(main_thread, element, IsSlotName::No, old_value, new_value);
         } else if name_steps & LOCAL_NAME_IS_NAME != 0 && slots::is_slot(element) {
@@ -561,15 +556,12 @@ pub(super) fn handle_attribute_changes(
 }
 
 /// Answers whether the attribute change steps of every element for a change to its attribute without a namespace whose
-/// local name is `local_name` change only the element's core, which handle_attribute_changes() has already kept. They do
-/// for the element's id, and for its classes where no DOMTokenList reflects them.
+/// local name is the ASCII `local_name` change only the element's core, which handle_attribute_changes() has already
+/// kept. They do for the element's id, and for its classes where no DOMTokenList reflects them.
 #[inline(always)]
-fn run_core_attribute_change_steps(element: NodeRef, local_name: Utf16StringUnits<'_>) -> bool {
-    let Utf16StringUnits::Ascii(ascii) = local_name else {
-        return false;
-    };
+fn run_core_attribute_change_steps(element: NodeRef, local_name: &[u8]) -> bool {
     let core = element.element_core().expect("only an element has attributes");
-    match ascii {
+    match local_name {
         b"id" => true,
         b"class" => core.extra_flags() & ELEMENT_EXTRA_HAS_CLASS_LIST == 0,
         _ => false,
@@ -729,25 +721,26 @@ fn has_own_cxx_attribute_change_steps(element: NodeRef) -> bool {
     element.class_id().cxx_steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0
 }
 
-/// Whether the attribute change steps for a change to the attribute named `name` of an element, which changes its
-/// value where `value_changed` says so, do anything, which they do in C++: those of the element itself where
-/// `has_own_steps` says it has some, and those that every element, and every HTML element where `is_html_element` says
-/// it is one, has for the names they act on.
+/// Whether the attribute change steps for a change to the attribute of an element whose local name is `local_name`, in
+/// a namespace where `has_namespace` says so, which changes its value where `value_changed` says so, do anything, which
+/// they do in C++: those of the element itself where `has_own_steps` says it has some, and those that every element,
+/// and every HTML element where `is_html_element` says it is one, has for the names they act on.
 #[inline(always)]
 fn has_attribute_change_steps(
     has_own_steps: bool,
     is_html_element: bool,
-    name: &QualifiedNameImpl,
+    has_namespace: bool,
+    local_name: Utf16StringUnits<'_>,
     value_changed: bool,
 ) -> bool {
     if has_own_steps {
         return true;
     }
     // NB: Every namespaced attribute's change runs in C++, which xml:lang's needs.
-    if name.namespace().is_some() {
+    if has_namespace {
         return true;
     }
-    has_base_attribute_change_steps(name.local_name().units(), is_html_element, value_changed)
+    has_base_attribute_change_steps(local_name, is_html_element, value_changed)
 }
 
 /// Whether the attribute change steps of every element, or of every HTML element where `is_html_element` says so, do
