@@ -131,6 +131,7 @@ pub use crate::runtime::value::{number_to_ascii_utf16_string, number_to_string, 
 pub use crate::script::Script;
 pub use crate::terminal::escape_for_terminal;
 pub use crate::utf16::{
-    Utf16Display, Utf16StringBuilder, Utf16View, to_well_formed, utf16_formatted, utf16_string_external_memory_size,
+    Utf16Display, Utf16StringBuilder, Utf16View, to_well_formed, utf16_formatted, utf16_from_wtf8,
+    utf16_string_external_memory_size,
 };
 pub use libgc_api::{Trace, Visitor};

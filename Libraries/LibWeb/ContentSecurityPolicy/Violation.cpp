@@ -18,7 +18,6 @@
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Infra/JSON.h>
@@ -246,7 +245,6 @@ ByteBuffer Violation::obtain_the_deprecated_serialization(JS::Realm& realm) cons
     Infra::JSONObject csp_report;
     csp_report.value.set("csp-report"_string, Infra::JSONObject { move(body) });
 
-    HTML::TemporaryExecutionContext execution_context { realm };
     return Infra::serialize_an_infra_value_to_json_bytes(realm, move(csp_report));
 }
 
