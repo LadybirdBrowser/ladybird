@@ -35,15 +35,14 @@ namespace Web::HTML {
 // https://html.spec.whatwg.org/multipage/interaction.html#fire-a-focus-event
 static void fire_a_focus_event(GC::Ptr<DOM::EventTarget> focus_event_target, GC::Ptr<DOM::EventTarget> related_focus_target, Utf16FlyString const& event_name, bool bubbles)
 {
-    // To fire a focus event named e at an element t with a given related target r, fire an event named e at t, using FocusEvent,
-    // with the relatedTarget attribute initialized to r, the view attribute initialized to t's node document's relevant global
-    // object, and the composed flag set.
+    // To fire a focus event named e at an element or a Window object target given a related target relatedTarget:
     UIEvents::UIEventInit focus_event_init {};
     // AD-HOC: support bubbling focus events, used for focusin & focusout.
     //         See: https://github.com/whatwg/html/issues/3514
     focus_event_init.bubbles = bubbles;
     focus_event_init.composed = true;
 
+    // 1. Let view be target if target is a Window object; otherwise target's node document's relevant global object.
     auto& realm = [&]() -> JS::Realm& {
         if (auto* node = as_if<DOM::Node>(focus_event_target.ptr()))
             return node->document().relevant_settings_object().realm();
@@ -55,6 +54,8 @@ static void fire_a_focus_event(GC::Ptr<DOM::EventTarget> focus_event_target, GC:
     auto& global_object = realm.global_object();
     focus_event_init.view = relevant_window(global_object).window();
 
+    // 2. Fire an event named e at target, using FocusEvent, with the relatedTarget attribute initialized to
+    //    relatedTarget, the view attribute initialized to view, and the composed flag set.
     auto focus_event = UIEvents::create_focus_event(event_name, focus_event_init, related_focus_target, HighResolutionTime::current_high_resolution_time(global_object));
     focus_event_target->dispatch_event(focus_event);
 }
