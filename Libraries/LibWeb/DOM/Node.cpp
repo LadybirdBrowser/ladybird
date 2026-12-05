@@ -1598,7 +1598,9 @@ ParentNode* Node::parent_or_shadow_host()
 {
     if (is<ShadowRoot>(*this))
         return static_cast<ShadowRoot&>(*this).host();
-    return as<ParentNode>(parent());
+    // OPTIMIZATION: A node's parent is always a ParentNode, an element, a document or a DocumentFragment, so it is cast
+    //               without reading its class.
+    return static_cast<ParentNode*>(parent());
 }
 
 Element* Node::parent_or_shadow_host_element()
