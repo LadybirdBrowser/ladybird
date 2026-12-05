@@ -190,6 +190,15 @@ test("overlapping v-mode class alternatives fail without exhausting backtracking
     expect("aBcD".match(/^[\q{ab|AB}[c-d]]+$/iv)).toEqual(["aBcD"]);
 });
 
+test("patterns that need tens of millions of backtracking steps still finish", () => {
+    const subject =
+        "\u{1F642}aaaaaaaaBBBaaaaaaaaapbx\u{1F642}\u{1F642}abc\u{1F642}\u{1F642}\u{1F642}\u{1F642}aaaaaaaaaa";
+    expect(subject.match(/(.+[A-Z])(.*)*x/gv)).toEqual(["\u{1F642}aaaaaaaaBBBaaaaaaaaapbx"]);
+
+    const words = "a".repeat(57) + " bbbbbaaaaabbbbbaaaaaaaaaaaa";
+    expect(words.match(/(\S{1,3}){2,}\s(.{2,}?)/gv)).toEqual(["a".repeat(57) + " bb"]);
+});
+
 test("negated unicode property lookbehind keeps backward direction", () => {
     expect("a2".match(/(?<=[^\p{Emoji}])2/v)).toEqual(["2"]);
     expect("{2".match(/(?<=[^\p{Emoji}])2/v)).toEqual(["2"]);
