@@ -893,8 +893,7 @@ NonnullRefPtr<Fetch::Infrastructure::Request> HTMLImageElement::create_image_fet
     // Set request's client to element's node document's relevant settings object.
     request->set_client(document().relevant_settings_object().address());
 
-    // AD-HOC: The spec doesn't set an initiator type for img requests, so they would never report resource timing.
-    //         Spec PR: https://github.com/whatwg/html/pull/13101
+    // Set request's initiator type to "img".
     request->set_initiator_type(Fetch::Infrastructure::Request::InitiatorType::IMG);
 
     // If element uses srcset or picture, set request's initiator to "imageset".
