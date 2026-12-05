@@ -1,0 +1,2 @@
+protocol while connecting: ""
+protocol once open: "actioncable-v1-json"
