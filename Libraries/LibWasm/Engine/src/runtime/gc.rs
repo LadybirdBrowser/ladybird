@@ -12,10 +12,7 @@
 //! bits. An embedder's host values must be the addresses of its cells with bit 1 set, which the collector follows as
 //! it does any other cell.
 
-use super::heap::{
-    CELL_HEADER_SIZE, CellType, Heap, TRACE_FUNCTION, TRACE_NONE, TRACE_REFERENCE, Visitor, forget_host_object,
-    object_size_class, visit_host_object,
-};
+use super::heap::{CELL_HEADER_SIZE, CellType, Heap, TRACE_FUNCTION, TRACE_NONE, TRACE_REFERENCE, object_size_class};
 use super::{Store, TagAddress, Value};
 pub use crate::abi::EXCEPTION_CELL_SIZE;
 use crate::abi::{
@@ -26,8 +23,61 @@ use crate::abi::{
 };
 use crate::types::{CompositeType, HeapType, StorageType, SubType, ValType, struct_layout};
 use core::ffi::c_void;
+#[cfg(feature = "libgc")]
+pub(super) mod tracing;
 
-const STORE_ROOT_STORE_OFFSET: usize = 16;
+/// What the collector traces for as long as the store is alive.
+#[derive(Default)]
+pub(super) struct StoreRoots {
+    pub(super) rtt_pointers: Vec<*const Rtt>,
+    pub(super) pending_trap: Option<super::Trap>,
+    #[cfg(wasm_suspendable_calls)]
+    pub(super) running_calls: super::suspension::RunningCalls,
+}
+
+/// The state the collector traces, in a rooted cell where the store has a LibGC heap.
+pub(super) enum StoreRoot {
+    Standalone(StoreRoots),
+    #[cfg(feature = "libgc")]
+    Gc {
+        data: core::ptr::NonNull<StoreRoots>,
+        _root: libgc_api::ForeignCellRoot,
+    },
+}
+
+impl StoreRoot {
+    pub(super) fn new(heap: &Heap) -> Self {
+        match heap {
+            Heap::Standalone(_) => Self::Standalone(StoreRoots::default()),
+            #[cfg(feature = "libgc")]
+            Heap::Gc(_) => tracing::StoreRootCell::allocate(heap),
+        }
+    }
+}
+
+impl core::ops::Deref for StoreRoot {
+    type Target = StoreRoots;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Standalone(data) => data,
+            #[cfg(feature = "libgc")]
+            // SAFETY: The root keeps the initialized cell alive.
+            Self::Gc { data, .. } => unsafe { data.as_ref() },
+        }
+    }
+}
+
+impl core::ops::DerefMut for StoreRoot {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Standalone(data) => data,
+            #[cfg(feature = "libgc")]
+            // SAFETY: Only this store mutates its cell, on the thread that owns the heap.
+            Self::Gc { data, .. } => unsafe { data.as_mut() },
+        }
+    }
+}
 
 /// The largest data an object can have.
 const MAX_OBJECT_DATA_SIZE: u64 = 1 << 31;
@@ -70,37 +120,13 @@ pub fn storage_kind(storage: StorageType, types: &[SubType]) -> u8 {
     }
 }
 
-/// How the collector follows a field of storage `kind`.
-fn trace_of_storage(kind: u8) -> u8 {
-    match kind {
-        STORAGE_REFERENCE => TRACE_REFERENCE,
-        STORAGE_FUNCTION_REFERENCE => TRACE_FUNCTION,
-        _ => TRACE_NONE,
-    }
-}
-
 fn leak<T>(values: Vec<T>) -> *const T {
     Box::leak(values.into_boxed_slice()).as_ptr()
-}
-
-unsafe fn free<T>(pointer: *const T, length: usize) {
-    if length != 0 {
-        unsafe {
-            drop(Box::from_raw(core::ptr::slice_from_raw_parts_mut(
-                pointer.cast_mut(),
-                length,
-            )));
-        };
-    }
 }
 
 /// The Rtt of a cell that holds one.
 fn rtt_of_cell(cell: *mut u8) -> *mut Rtt {
     cell.wrapping_add(CELL_HEADER_SIZE).cast()
-}
-
-fn cell_of_rtt(rtt: *const Rtt) -> *mut u8 {
-    rtt.cast::<u8>().cast_mut().wrapping_sub(CELL_HEADER_SIZE)
 }
 
 /// Allocate the runtime type of the store type `identity`, whose supertypes have runtime types already.
@@ -151,27 +177,6 @@ pub fn allocate_rtt(store: &Store, identity: u32) -> *const Rtt {
     rtt
 }
 
-pub(super) unsafe extern "C" fn rtt_visit_edges(_: *mut c_void, _: *mut c_void) {}
-
-pub(super) unsafe extern "C" fn rtt_destroy(cell: *mut c_void) {
-    unsafe {
-        let rtt = &*rtt_of_cell(cell.cast());
-        free(rtt.display, rtt.depth as usize + 1);
-        let kind_count = if rtt.kind == RTT_KIND_ARRAY {
-            1
-        } else {
-            rtt.field_count as usize
-        };
-        free(rtt.field_kinds, kind_count);
-        let offset_count = if rtt.kind == RTT_KIND_STRUCT {
-            rtt.field_count as usize
-        } else {
-            0
-        };
-        free(rtt.field_offsets, offset_count);
-    }
-}
-
 /// Allocate a zeroed object of the type `rtt` with `data_size` bytes of data and, for an array, `length` elements.
 /// Returns zero if the data is too large, or if there is no memory for it.
 ///
@@ -216,63 +221,6 @@ pub unsafe fn allocate_object(heap: &Heap, rtt: *const Rtt, data_size: u64, leng
         }
     }
     cell as u64
-}
-
-/// The out-of-line data of an object and its size in words, if it has some.
-unsafe fn out_of_line_data(cell: *const c_void) -> Option<(*mut u64, usize)> {
-    unsafe {
-        let data: *mut u64 = read(cell, OBJECT_DATA_OFFSET);
-        // NB: The object's type may be gone already while the heap is destroyed, so this cannot ask whether it is an
-        //     array. Data outside the heap is never right after the cell header.
-        let data_address = data.cast::<u8>().cast_const();
-        let cell = cell.cast::<u8>();
-        if data_address == cell.add(STRUCT_INLINE_DATA_OFFSET) || data_address == cell.add(ARRAY_INLINE_DATA_OFFSET) {
-            return None;
-        }
-        let block = data.sub(1);
-        Some((block, *block as usize + 1))
-    }
-}
-
-pub(super) unsafe extern "C" fn object_visit_edges(cell: *mut c_void, visitor: *mut c_void) {
-    let visitor = Visitor::new(visitor);
-    unsafe {
-        visit_host_object(cell, &visitor);
-        let rtt: *const Rtt = read(cell, 0);
-        visitor.visit_cell(cell_of_rtt(rtt));
-        let rtt = &*rtt;
-        let data: *const u8 = read(cell, OBJECT_DATA_OFFSET);
-        if rtt.kind == RTT_KIND_STRUCT {
-            for index in 0..rtt.field_count as usize {
-                let trace = trace_of_storage(*rtt.field_kinds.add(index));
-                if trace != TRACE_NONE {
-                    let field = data.add(*rtt.field_offsets.add(index) as usize).cast::<u64>().read();
-                    visitor.visit_value(field, trace);
-                }
-            }
-        } else {
-            let trace = trace_of_storage(*rtt.field_kinds);
-            if trace != TRACE_NONE {
-                let length: u64 = read(cell, OBJECT_LENGTH_OFFSET);
-                for index in 0..length as usize {
-                    visitor.visit_value(data.cast::<u64>().add(index).read(), trace);
-                }
-            }
-        }
-    }
-}
-
-pub(super) unsafe extern "C" fn object_destroy(cell: *mut c_void) {
-    unsafe {
-        forget_host_object(cell);
-        if let Some((block, words)) = out_of_line_data(cell) {
-            free(block, words);
-        }
-    }
-}
-
-pub(super) unsafe extern "C" fn object_external_memory_size(cell: *const c_void) -> usize {
-    unsafe { out_of_line_data(cell).map_or(0, |(_, words)| words * 8) }
 }
 
 /// The number of elements of an array.
@@ -388,63 +336,9 @@ pub fn exception(reference: u64) -> Exception {
     }
 }
 
-pub(super) unsafe extern "C" fn exception_visit_edges(cell: *mut c_void, visitor: *mut c_void) {
-    let visitor = Visitor::new(visitor);
-    unsafe {
-        visit_host_object(cell, &visitor);
-        let payload: *const u64 = read(cell, EXCEPTION_PAYLOAD_OFFSET);
-        let length: u64 = read(cell, EXCEPTION_LENGTH_OFFSET);
-        let kinds: *const u8 = read(cell, EXCEPTION_KINDS_OFFSET);
-        let tag: *const super::TagInstance = read(cell, EXCEPTION_TAG_OFFSET);
-        visitor.visit_cell(TagAddress::from_ptr(tag).cell());
-        for index in 0..length as usize {
-            visitor.visit_value(*payload.add(index), *kinds.add(index));
-        }
-    }
-}
-
-pub(super) unsafe extern "C" fn exception_destroy(cell: *mut c_void) {
-    unsafe {
-        forget_host_object(cell);
-        let length: u64 = read(cell, EXCEPTION_LENGTH_OFFSET);
-        free(read::<*const u64>(cell, EXCEPTION_PAYLOAD_OFFSET), length as usize);
-        free(read::<*const u8>(cell, EXCEPTION_KINDS_OFFSET), length as usize);
-    }
-}
-
-/// Allocate the cell through which the collector reaches what a store refers to.
-pub(crate) fn allocate_store_root(heap: &Heap, store: *const Store) -> *mut u8 {
-    let cell = heap.allocate_cell(CellType::StoreRoot);
-    unsafe { write(cell, STORE_ROOT_STORE_OFFSET, store as u64) };
-    cell
-}
-
-/// Detach a store's root cell from the store, which is going away, so that the collector no longer reaches it.
-pub(crate) fn detach_store_root(cell: *mut u8) {
-    unsafe { write(cell, STORE_ROOT_STORE_OFFSET, 0u64) };
-}
-
-pub(super) unsafe extern "C" fn store_root_destroy(cell: *mut c_void) {
-    unsafe {
-        let store: *mut Store = read(cell, STORE_ROOT_STORE_OFFSET);
-        if let Some(store) = store.as_mut() {
-            store.root_cell = std::ptr::null_mut();
-        }
-    }
-}
-
-pub(super) unsafe extern "C" fn store_root_visit_edges(cell: *mut c_void, visitor: *mut c_void) {
-    unsafe {
-        let store: *const Store = read(cell, STORE_ROOT_STORE_OFFSET);
-        if let Some(store) = store.as_ref() {
-            store.trace(&Visitor::new(visitor));
-        }
-    }
-}
-
 impl Store {
     pub fn rtt(&self, identity: u32) -> &Rtt {
-        unsafe { &*self.rtt_pointers[identity as usize] }
+        unsafe { &*self.roots.rtt_pointers[identity as usize] }
     }
 
     /// Allocate a zeroed object of `data_size` bytes whose type is `rtt`, or return zero if it is too large.
@@ -527,18 +421,6 @@ impl Store {
     /// The exception an exception reference refers to.
     pub fn exception(&self, reference: u64) -> Exception {
         exception(reference)
-    }
-
-    /// Visit what the store keeps: its runtime types, the exception of a trap that is on its way out, and what the
-    /// stacks of its running suspendable calls refer to.
-    pub fn trace(&self, visitor: &Visitor) {
-        for &rtt in &self.rtt_pointers {
-            visitor.visit_cell(cell_of_rtt(rtt));
-        }
-        if let Some(super::Trap::UncaughtException(exception)) = &self.pending_trap {
-            visitor.visit_cell(*exception as *mut u8);
-        }
-        self.trace_running_calls(visitor);
     }
 }
 

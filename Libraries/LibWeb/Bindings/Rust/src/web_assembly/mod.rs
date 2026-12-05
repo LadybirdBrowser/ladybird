@@ -41,19 +41,19 @@ mod promise_integration;
 mod values;
 
 use core::cell::{Cell, OnceCell, RefCell, UnsafeCell};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use libgc_api::ForeignCellRoot;
 use libjs_rust::api::{
     CellRoot, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcWeak, Realm, Throw,
     ThrowCompletionOr, Trace, Value, Visitor, Vm,
 };
 use libwasm_engine::Module as CoreModule;
 use libwasm_engine::runtime::entity::{Entity, Handle};
-use libwasm_engine::runtime::heap::{CellTypeInfo, GcInterface, GcLayout, PrimitiveStorageLayout};
 use libwasm_engine::runtime::{InstantiationError, Store, TagAddress, Trap, Value as WasmValue};
 use libwasm_engine::types::{FuncType, ValType};
 use smallvec::SmallVec;
@@ -69,65 +69,6 @@ use crate::web_assembly::values::{EXTERNREF, ExternValueBox, to_js_value};
 
 // https://webassembly.github.io/spec/js-api/#page-size
 pub(crate) const PAGE_SIZE: u64 = 65536;
-
-unsafe extern "C" {
-    // The functions of Libraries/LibGC/CAPI.h that the engine uses, with the types of its GcInterface.
-    fn gc_get_layout(layout: *mut GcLayout, layout_size: usize);
-    fn gc_allocator_create(
-        type_info: *const CellTypeInfo,
-        name: *const c_char,
-        name_length: usize,
-        foreign_type: *const c_void,
-    ) -> *mut c_void;
-    fn gc_allocator_set_traced_on_owner_thread_only(allocator: *mut c_void);
-    fn gc_heap_allocate_cell(heap: *mut c_void, allocator: *mut c_void) -> *mut c_void;
-    fn gc_heap_defer_gc(heap: *mut c_void);
-    fn gc_heap_undefer_gc(heap: *mut c_void);
-    fn gc_heap_collect_garbage(heap: *mut c_void, collection_type: i32, print_report: bool);
-    fn gc_heap_did_allocate_external_memory(heap: *mut c_void, size: usize);
-    fn gc_root_create(cell: *mut c_void) -> *mut c_void;
-    fn gc_root_destroy(root: *mut c_void);
-    pub(crate) fn gc_visitor_visit_cell(visitor: *mut c_void, cell: *mut c_void);
-    fn gc_visitor_visit_conservatively(visitor: *mut c_void, heap: *const c_void, words: *const usize, count: usize);
-    fn gc_primitive_storage_reserve(
-        size: usize,
-        capacity: usize,
-        zero_fill: bool,
-        guard_size: usize,
-        out_handle: *mut u64,
-        out_layout: *mut PrimitiveStorageLayout,
-    ) -> bool;
-    fn gc_primitive_storage_resize(
-        handle: u64,
-        new_size: usize,
-        zero_fill: bool,
-        out_layout: *mut PrimitiveStorageLayout,
-    ) -> bool;
-    fn gc_primitive_storage_free(handle: u64);
-    fn gc_primitive_storage_data(handle: u64) -> *mut u8;
-}
-
-fn gc_interface(heap: *mut c_void) -> GcInterface {
-    GcInterface {
-        heap,
-        gc_get_layout,
-        gc_allocator_create,
-        gc_allocator_set_traced_on_owner_thread_only,
-        gc_heap_allocate_cell,
-        gc_heap_defer_gc,
-        gc_heap_undefer_gc,
-        gc_heap_collect_garbage,
-        gc_heap_did_allocate_external_memory,
-        gc_root_create,
-        gc_root_destroy,
-        gc_visitor_visit_cell,
-        gc_visitor_visit_conservatively,
-        gc_primitive_storage_reserve,
-        gc_primitive_storage_resize,
-        gc_primitive_storage_free,
-        gc_primitive_storage_data,
-    }
-}
 
 /// An entity of the store, which keeps its cell alive where it is traced.
 pub(crate) struct EntityRef<T>(pub(crate) Handle<T>);
@@ -150,11 +91,9 @@ unsafe impl<T: Entity + 'static> Trace for EntityRef<T> {
 impl<T: Entity + 'static> EntityRef<T> {
     /// Visits the cell by value: the handle is not a slot the collector could rewrite.
     pub(crate) fn visit(&self, visitor: &mut Visitor<'_>) {
-        let Some(raw) = visitor.as_raw() else {
-            return;
-        };
-        // SAFETY: The visitor is live while it traces, and the cell is a cell of its heap.
-        unsafe { gc_visitor_visit_cell(raw.as_ptr().cast(), self.0.cell().cast()) };
+        let cell = NonNull::new(self.0.cell().cast()).expect("an entity has a cell");
+        // SAFETY: The entity lives, so its cell is a live cell of the heap.
+        unsafe { visitor.visit_foreign_cell(cell) };
     }
 }
 
@@ -166,11 +105,9 @@ pub(crate) struct CellReference(pub(crate) u64);
 // SAFETY: The reference is the address of its cell, which this visits.
 unsafe impl Trace for CellReference {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        let Some(raw) = visitor.as_raw() else {
-            return;
-        };
-        // SAFETY: The visitor is live while it traces, and the reference is the address of a cell of its heap.
-        unsafe { gc_visitor_visit_cell(raw.as_ptr().cast(), self.0 as *mut c_void) };
+        let cell = NonNull::new(self.0 as *mut c_void).expect("a reference is the address of a cell");
+        // SAFETY: The reference is the address of a live cell of the heap.
+        unsafe { visitor.visit_foreign_cell(cell) };
     }
 }
 
@@ -240,7 +177,8 @@ unsafe impl Trace for WasmValues {
         let Some(raw) = visitor.as_raw() else {
             return;
         };
-        let wasm_visitor = libwasm_engine::runtime::heap::Visitor::new(raw.as_ptr().cast());
+        // SAFETY: The collector supplied this visitor for the duration of this trace.
+        let wasm_visitor = unsafe { libwasm_engine::runtime::heap::Visitor::new(raw.as_ptr()) };
         let (values, traces) = (self.values.borrow(), self.traces.borrow());
         debug_assert_eq!(values.len(), traces.len());
         for (value, &trace) in values.iter().zip(traces.iter()) {
@@ -255,12 +193,10 @@ unsafe impl Trace for WasmValues {
 /// cells: the boxes of the host value cache, https://webassembly.github.io/spec/js-api/#host-value-cache
 pub(crate) struct Agent {
     vm: NonNull<Vm>,
-    // NB: The store must not move once it is attached to the heap.
-    store: Box<UnsafeCell<Store>>,
+    store: UnsafeCell<Store>,
     // https://webassembly.github.io/spec/js-api/#javascript-exception-tag
     js_tag: TagAddress,
-    // NB: The root of the tag's cell, which lives as long as the agent.
-    _js_tag_root: NonNull<c_void>,
+    _js_tag_root: ForeignCellRoot,
     // NB: The module whose types are the funcTypes of the builtins, https://webassembly.github.io/spec/js-api/#builtins
     builtin_types_module: OnceCell<CompiledModule>,
     // NB: An entry whose box is gone is stale. Stale entries go once there are as many of them as live ones.
@@ -281,15 +217,11 @@ impl Agent {
         if let Some(agent) = AGENT.get() {
             return agent;
         }
-        let store_cell = Box::new(UnsafeCell::new(Store::with_heap(Some(gc_interface(
-            vm.heap().raw().cast(),
-        )))));
-        // SAFETY: Nothing else has the store yet.
-        let store = unsafe { &mut *store_cell.get() };
-        store.attach_to_heap();
+        // SAFETY: The agent drops its store before its VM and heap go away.
+        let mut store = unsafe { Store::with_heap(vm.heap().raw()) };
 
         // NB: An interrupt of the agent's VM has to stop the store's code too.
-        // SAFETY: The word is in the boxed store, which does not move, and shut_down() clears it before the store goes.
+        // SAFETY: The word is in the store's boxed execution context. shut_down() clears it before the store goes.
         unsafe { vm.set_wasm_stack_limit_word(store.stack_limit_word()) };
         store.agent_waiter = Some(vm.agent_waiter().clone());
 
@@ -300,9 +232,9 @@ impl Agent {
             params: vec![EXTERNREF],
             results: Vec::new(),
         });
-        // NB: The tag lives as long as the agent, which roots its cell.
-        // SAFETY: The cell is a live cell of the heap.
-        let js_tag_root = NonNull::new(unsafe { gc_root_create(js_tag.cell().cast()) }).expect("a root is allocated");
+        let js_tag_cell = NonNull::new(js_tag.cell().cast()).expect("a tag has a cell");
+        // SAFETY: The tag was just allocated, so its cell is live.
+        let js_tag_root = unsafe { ForeignCellRoot::new(js_tag_cell) };
 
         // https://webassembly.github.io/spec/js-api/#memory-objects
         // Whenever memory.grow is executed, refresh the memory buffer of the memory's Memory object, if it has one.
@@ -315,7 +247,7 @@ impl Agent {
 
         let agent: &'static Agent = Box::leak(Box::new(Agent {
             vm: NonNull::from(vm),
-            store: store_cell,
+            store: UnsafeCell::new(store),
             js_tag,
             _js_tag_root: js_tag_root,
             builtin_types_module: OnceCell::new(),
@@ -335,8 +267,6 @@ impl Agent {
         };
         // SAFETY: Null is always allowed.
         unsafe { agent.vm().set_wasm_stack_limit_word(std::ptr::null()) };
-        // SAFETY: The root belongs to the agent, which is going away, and the heap it is in is alive.
-        unsafe { gc_root_destroy(agent._js_tag_root.as_ptr()) };
         // SAFETY: the() leaked this box, and AGENT held the only way to reach the agent.
         drop(unsafe { Box::from_raw(std::ptr::from_ref(agent).cast_mut()) });
     }

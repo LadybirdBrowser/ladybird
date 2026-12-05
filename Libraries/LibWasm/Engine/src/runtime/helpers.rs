@@ -109,11 +109,11 @@ unsafe fn call_host(context: *mut ExecutionContext) -> u64 {
                 if unwind(context, store, exception, frame, return_ip - 1) {
                     return 1;
                 }
-                store.pending_trap = Some(Trap::UncaughtException(exception));
+                store.roots.pending_trap = Some(Trap::UncaughtException(exception));
                 0
             }
             Err(trap) => {
-                store.pending_trap = Some(trap);
+                store.roots.pending_trap = Some(trap);
                 0
             }
         }
@@ -134,7 +134,7 @@ unsafe fn allocate(context: *mut ExecutionContext) -> u64 {
         let length = (*context).arguments[2];
         let object = store.allocate_object(rtt, size, length);
         if object == 0 {
-            store.pending_trap = Some(Trap::Host("out of memory".to_string()));
+            store.roots.pending_trap = Some(Trap::Host("out of memory".to_string()));
         }
         object
     }
@@ -165,7 +165,7 @@ unsafe fn throw(context: *mut ExecutionContext) -> u64 {
         if unwind(context, store, exception, frame, pc) {
             return 1;
         }
-        store.pending_trap = Some(Trap::UncaughtException(exception));
+        store.roots.pending_trap = Some(Trap::UncaughtException(exception));
         0
     }
 }
@@ -274,7 +274,7 @@ unsafe fn wait(context: *mut ExecutionContext) -> u64 {
     };
     let store = unsafe { store_of(context) };
     if !store.can_block {
-        store.pending_trap = Some(Trap::Host(
+        store.roots.pending_trap = Some(Trap::Host(
             "memory.atomic.wait in an agent that cannot block".to_string(),
         ));
         return crate::abi::WAIT_CANNOT_BLOCK;
@@ -297,7 +297,7 @@ unsafe fn wait(context: *mut ExecutionContext) -> u64 {
         AtomicWaitResult::NotEqual => 1,
         AtomicWaitResult::TimedOut => 2,
         AtomicWaitResult::Interrupted => {
-            store.pending_trap = Some(Trap::StackExhausted);
+            store.roots.pending_trap = Some(Trap::StackExhausted);
             crate::abi::WAIT_CANNOT_BLOCK
         }
     }

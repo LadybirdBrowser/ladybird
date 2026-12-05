@@ -32,7 +32,7 @@ use crate::web_assembly::exported_function::{
     trap_of_throw,
 };
 use crate::web_assembly::values::results_to_js_value;
-use crate::web_assembly::{Agent, EntityRef, WasmValues, gc_visitor_visit_cell, throw_of_trap};
+use crate::web_assembly::{Agent, EntityRef, WasmValues, throw_of_trap};
 
 /// What a promising function captures.
 struct PromisingFunction {
@@ -82,7 +82,8 @@ unsafe impl Trace for PromisingCall {
         let Some(raw) = visitor.as_raw() else {
             return;
         };
-        let store_visitor = StoreVisitor::new(raw.as_ptr().cast());
+        // SAFETY: The collector supplied this visitor for the duration of this trace.
+        let store_visitor = unsafe { StoreVisitor::new(raw.as_ptr()) };
         // SAFETY: The heap of the call's store is the one this cell is in, which is live while it has cells. The class
         //         has its cells visited on the thread that owns the heap, with the visitor passed on here.
         unsafe { self.suspended_call.trace(&store_visitor) };
@@ -365,8 +366,8 @@ impl HostFunction for SuspendingFunctionSteps {
     }
 
     fn visit_edges(&self, visitor: &StoreVisitor) {
-        // SAFETY: The visitor is live while it visits, and the function is a cell of its heap.
-        unsafe { gc_visitor_visit_cell(visitor.raw(), self.function.as_ptr().cast()) };
+        // SAFETY: The function is a live cell of the heap.
+        unsafe { visitor.visit_foreign_cell(self.function.as_non_null().cast()) };
     }
 
     fn user_data(&self) -> *mut c_void {

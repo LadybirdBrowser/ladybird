@@ -219,7 +219,7 @@ unsafe fn rethrow_in_interpreter(
         if super::helpers::unwind(context, store, exception, frame, pc) {
             return 1;
         }
-        store.pending_trap = Some(Trap::UncaughtException(exception));
+        store.roots.pending_trap = Some(Trap::UncaughtException(exception));
         0
     }
 }
@@ -645,7 +645,7 @@ unsafe fn call_from_native(context: *mut ExecutionContext) -> u64 {
             }
             Err(trap) => {
                 let code = trap.code();
-                store.pending_trap = Some(trap);
+                store.roots.pending_trap = Some(trap);
                 return u64::from(code);
             }
         }

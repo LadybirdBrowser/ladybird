@@ -7,6 +7,7 @@
 //! What stands in for suspension.rs where calls into WebAssembly cannot be suspended: every host function runs on the
 //! stack that calls it, none may suspend its caller, and no suspendable call starts.
 
+#[cfg(feature = "libgc")]
 use super::heap::Visitor;
 use super::{CANNOT_SUSPEND, FunctionAddress, STACK_RESERVE, Store, Trap, Value, interpreter};
 use core::cell::Cell;
@@ -35,6 +36,7 @@ impl SuspendedCallSlot {
     /// # Safety
     ///
     /// This is always safe to call.
+    #[cfg(feature = "libgc")]
     pub unsafe fn trace(&self, _: &Visitor) {}
 
     /// Abandons nothing, since no slot holds a call.
@@ -78,9 +80,6 @@ impl Store {
     pub(super) fn libgc_on_thread_stack<R>(&self, function: impl FnOnce() -> R) -> R {
         function()
     }
-
-    /// Visits nothing, since no call has a stack of its own.
-    pub(super) fn trace_running_calls(&self, _: &Visitor) {}
 
     pub(super) fn suspend(&mut self) -> Result<Vec<Value>, Trap> {
         Err(Trap::Host(CANNOT_SUSPEND.to_string()))

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/CAPI.h>
 #include <LibGC/Heap.h>
 #include <LibWasm/Runtime.h>
 #include <RustFFI.h>
@@ -147,40 +146,9 @@ Optional<FunctionType> Module::function_type(u32 type_index) const
     });
 }
 
-template<typename To, typename From>
-static To function_cast(From function)
-{
-    return reinterpret_cast<To>(function);
-}
-
-static FFI::GcInterface gc_interface(GC::Heap& heap)
-{
-    using Interface = FFI::GcInterface;
-    return {
-        .heap = &heap,
-        .gc_get_layout = function_cast<decltype(Interface::gc_get_layout)>(gc_get_layout),
-        .gc_allocator_create = function_cast<decltype(Interface::gc_allocator_create)>(gc_allocator_create),
-        .gc_allocator_set_traced_on_owner_thread_only = function_cast<decltype(Interface::gc_allocator_set_traced_on_owner_thread_only)>(gc_allocator_set_traced_on_owner_thread_only),
-        .gc_heap_allocate_cell = function_cast<decltype(Interface::gc_heap_allocate_cell)>(gc_heap_allocate_cell),
-        .gc_heap_defer_gc = function_cast<decltype(Interface::gc_heap_defer_gc)>(gc_heap_defer_gc),
-        .gc_heap_undefer_gc = function_cast<decltype(Interface::gc_heap_undefer_gc)>(gc_heap_undefer_gc),
-        .gc_heap_collect_garbage = function_cast<decltype(Interface::gc_heap_collect_garbage)>(gc_heap_collect_garbage),
-        .gc_heap_did_allocate_external_memory = function_cast<decltype(Interface::gc_heap_did_allocate_external_memory)>(gc_heap_did_allocate_external_memory),
-        .gc_root_create = function_cast<decltype(Interface::gc_root_create)>(gc_root_create),
-        .gc_root_destroy = function_cast<decltype(Interface::gc_root_destroy)>(gc_root_destroy),
-        .gc_visitor_visit_cell = function_cast<decltype(Interface::gc_visitor_visit_cell)>(gc_visitor_visit_cell),
-        .gc_visitor_visit_conservatively = function_cast<decltype(Interface::gc_visitor_visit_conservatively)>(gc_visitor_visit_conservatively),
-        .gc_primitive_storage_reserve = function_cast<decltype(Interface::gc_primitive_storage_reserve)>(gc_primitive_storage_reserve),
-        .gc_primitive_storage_resize = function_cast<decltype(Interface::gc_primitive_storage_resize)>(gc_primitive_storage_resize),
-        .gc_primitive_storage_free = gc_primitive_storage_free,
-        .gc_primitive_storage_data = gc_primitive_storage_data,
-    };
-}
-
 Store::Store(GC::Heap& heap)
 {
-    auto interface = gc_interface(heap);
-    m_store = FFI::wasm_store_create(&interface);
+    m_store = FFI::wasm_store_create(&heap);
 }
 
 Store::~Store()

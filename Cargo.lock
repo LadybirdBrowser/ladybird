@@ -2208,6 +2208,7 @@ dependencies = [
  "ladybird_allocator",
  "ladybird_build_support",
  "libc",
+ "libgc_api",
  "libwasm_jit",
  "libwasm_module",
  "rustc-demangle",

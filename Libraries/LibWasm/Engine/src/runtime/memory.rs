@@ -15,6 +15,8 @@
 use super::ranges::RangeSet;
 use crate::abi::MemoryData;
 use crate::types::{AddressType, MemoryType};
+#[cfg(feature = "libgc")]
+use libgc_api::capi::{self, GC_PRIMITIVE_STORAGE_NULL_HANDLE, GCPrimitiveStorageHandle, GCPrimitiveStorageLayout};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
@@ -48,16 +50,8 @@ struct Reservation {
 
 enum Backing {
     Mapping,
-    PrimitiveStorage {
-        handle: u64,
-        resize: unsafe extern "C" fn(
-            handle: u64,
-            new_size: usize,
-            zero_fill: bool,
-            out_layout: *mut super::heap::PrimitiveStorageLayout,
-        ) -> bool,
-        free: unsafe extern "C" fn(handle: u64),
-    },
+    #[cfg(feature = "libgc")]
+    PrimitiveStorage(GCPrimitiveStorageHandle),
 }
 
 impl Reservation {
@@ -79,13 +73,17 @@ impl Reservation {
             return None;
         }
         let size = (capacity + guard_size) as usize;
-        let (base, backing) = match heap.gc() {
-            Some(gc) => {
-                let interface = gc.interface;
-                let mut handle = 0;
-                let mut layout = super::heap::PrimitiveStorageLayout::default();
+        let (base, backing) = match heap {
+            #[cfg(feature = "libgc")]
+            super::heap::Heap::Gc(_) => {
+                let mut handle = GC_PRIMITIVE_STORAGE_NULL_HANDLE;
+                let mut layout = GCPrimitiveStorageLayout {
+                    offset: 0,
+                    size: 0,
+                    capacity: 0,
+                };
                 let reserved = unsafe {
-                    (interface.gc_primitive_storage_reserve)(
+                    capi::gc_primitive_storage_reserve(
                         0,
                         capacity as usize,
                         true,
@@ -97,18 +95,10 @@ impl Reservation {
                 if !reserved {
                     return None;
                 }
-                let data = unsafe { (interface.gc_primitive_storage_data)(handle) };
-                (
-                    data,
-                    // NB: Primitive storage belongs to the process, not to the heap of the interface.
-                    Backing::PrimitiveStorage {
-                        handle,
-                        resize: interface.gc_primitive_storage_resize,
-                        free: interface.gc_primitive_storage_free,
-                    },
-                )
+                let data = unsafe { capi::gc_primitive_storage_data(handle) };
+                (data, Backing::PrimitiveStorage(handle))
             }
-            None => {
+            super::heap::Heap::Standalone(_) => {
                 let base = unsafe { platform::reserve(size) };
                 if base.is_null() {
                     return None;
@@ -141,8 +131,14 @@ impl Reservation {
                 unsafe { platform::commit(start, ((new_pages - pages) * PAGE_SIZE) as usize) }
             }
             // Within the capacity, the storage stays where it is.
-            Backing::PrimitiveStorage { handle, resize, .. } => unsafe {
-                resize(*handle, (new_pages * PAGE_SIZE) as usize, true, core::ptr::null_mut())
+            #[cfg(feature = "libgc")]
+            Backing::PrimitiveStorage(handle) => unsafe {
+                capi::gc_primitive_storage_resize(
+                    *handle,
+                    (new_pages * PAGE_SIZE) as usize,
+                    true,
+                    core::ptr::null_mut(),
+                )
             },
         }
     }
@@ -150,7 +146,8 @@ impl Reservation {
     fn primitive_storage_handle(&self) -> u64 {
         match &self.backing {
             Backing::Mapping => 0,
-            Backing::PrimitiveStorage { handle, .. } => *handle,
+            #[cfg(feature = "libgc")]
+            Backing::PrimitiveStorage(handle) => *handle,
         }
     }
 }
@@ -160,7 +157,8 @@ impl Drop for Reservation {
         RESERVATIONS.remove(self.base as usize);
         match &self.backing {
             Backing::Mapping => unsafe { platform::release(self.base, self.size) },
-            Backing::PrimitiveStorage { handle, free, .. } => unsafe { free(*handle) },
+            #[cfg(feature = "libgc")]
+            Backing::PrimitiveStorage(handle) => unsafe { capi::gc_primitive_storage_free(*handle) },
         }
     }
 }

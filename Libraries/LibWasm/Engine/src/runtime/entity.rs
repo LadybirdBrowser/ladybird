@@ -11,11 +11,18 @@
 //!
 //! The first word of an entity's cell says what it is, so that a handle an embedder passes in can be checked.
 
-use super::heap::{CELL_HEADER_SIZE, CellType, Heap, Visitor, forget_host_object, visit_host_object};
+use super::heap::{CELL_HEADER_SIZE, CellType, Heap, forget_host_object};
 use super::memory::MemoryInstance;
-use super::{FunctionInstance, FunctionKind, GlobalInstance, Instance, TableInstance, TagInstance};
+use super::{FunctionInstance, GlobalInstance, Instance, TableInstance, TagInstance};
+#[cfg(feature = "libgc")]
+use super::{
+    FunctionKind,
+    heap::{Visitor, visit_host_object},
+};
 use core::ffi::c_void;
 use core::ptr::NonNull;
+#[cfg(feature = "libgc")]
+use libgc_api::capi::GCVisitor;
 
 pub const ENTITY_FUNCTION: usize = 0;
 pub const ENTITY_TABLE: usize = 1;
@@ -41,6 +48,7 @@ pub trait Entity: Sized {
     const KIND: usize;
 
     /// Visit the cells the entity refers to.
+    #[cfg(feature = "libgc")]
     fn visit_edges(&self, visitor: &Visitor);
 }
 
@@ -162,10 +170,11 @@ unsafe fn kind_of(cell: *mut c_void) -> usize {
 /// # Safety
 ///
 /// Only LibGC calls this, with a live entity's cell.
-pub unsafe extern "C" fn entity_visit_edges(cell: *mut c_void, visitor: *mut c_void) {
-    unsafe fn visit<T: Entity>(cell: *mut c_void, visitor: *mut c_void) {
+#[cfg(feature = "libgc")]
+pub unsafe extern "C" fn entity_visit_edges(cell: *mut c_void, visitor: *mut GCVisitor) {
+    unsafe fn visit<T: Entity>(cell: *mut c_void, visitor: *mut GCVisitor) {
         let handle = unsafe { Handle::<T>::from_cell(cell) }.expect("the cell is an entity of its kind");
-        unsafe { handle.get() }.visit_edges(&Visitor::new(visitor));
+        unsafe { handle.get().visit_edges(&Visitor::new(visitor)) };
     }
     unsafe {
         visit_host_object(cell, &Visitor::new(visitor));
@@ -212,6 +221,7 @@ pub unsafe extern "C" fn destroy_entity(cell: *mut u8) {
 /// # Safety
 ///
 /// Only LibGC calls this, with an entity's cell that is going away.
+#[cfg(feature = "libgc")]
 pub unsafe extern "C" fn entity_destroy(cell: *mut c_void) {
     unsafe { destroy_entity(cell.cast()) };
 }
@@ -219,6 +229,7 @@ pub unsafe extern "C" fn entity_destroy(cell: *mut c_void) {
 impl Entity for FunctionInstance {
     const KIND: usize = ENTITY_FUNCTION;
 
+    #[cfg(feature = "libgc")]
     fn visit_edges(&self, visitor: &Visitor) {
         match &self.kind {
             FunctionKind::Wasm { instance, .. } => visitor.visit_cell(instance.cell()),
@@ -230,6 +241,7 @@ impl Entity for FunctionInstance {
 impl Entity for TableInstance {
     const KIND: usize = ENTITY_TABLE;
 
+    #[cfg(feature = "libgc")]
     fn visit_edges(&self, visitor: &Visitor) {
         for &element in &self.elements {
             visitor.visit_value(element, self.trace);
@@ -240,12 +252,14 @@ impl Entity for TableInstance {
 impl Entity for MemoryInstance {
     const KIND: usize = ENTITY_MEMORY;
 
+    #[cfg(feature = "libgc")]
     fn visit_edges(&self, _: &Visitor) {}
 }
 
 impl Entity for GlobalInstance {
     const KIND: usize = ENTITY_GLOBAL;
 
+    #[cfg(feature = "libgc")]
     fn visit_edges(&self, visitor: &Visitor) {
         visitor.visit_value(self.value[0], self.trace);
     }
@@ -254,12 +268,14 @@ impl Entity for GlobalInstance {
 impl Entity for TagInstance {
     const KIND: usize = ENTITY_TAG;
 
+    #[cfg(feature = "libgc")]
     fn visit_edges(&self, _: &Visitor) {}
 }
 
 impl Entity for Instance {
     const KIND: usize = ENTITY_INSTANCE;
 
+    #[cfg(feature = "libgc")]
     fn visit_edges(&self, visitor: &Visitor) {
         for function in &self.functions {
             visitor.visit_cell(function.cell());

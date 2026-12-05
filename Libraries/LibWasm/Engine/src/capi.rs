@@ -13,7 +13,7 @@
 
 use crate::module::{ImportDescription, Module};
 use crate::runtime::entity::{Entity, Handle};
-use crate::runtime::heap::{GcInterface, TRACE_NONE, Visitor};
+use crate::runtime::heap::{TRACE_NONE, Visitor};
 use crate::runtime::{ExternValue, HostFunction, HostOutcome, InstantiationError, Store, Trap, Value};
 use crate::types::{AddressType, FuncType, GlobalType, HeapType, Limits, MemoryType, RefType, TableType, ValType};
 use core::ffi::c_void;
@@ -502,20 +502,17 @@ unsafe fn write_function_type(function: &FuncType, parameters: *mut WasmValueTyp
 /// A store, which belongs to the thread that created it.
 pub struct WasmStore(Store);
 
-/// Create a store for the current thread, whose entities, GC objects, and memories live in the LibGC heap and
-/// primitive storage of `interface`. The store keeps no entity alive: its embedder visits or roots the cells of those
-/// it uses (see `WasmExtern`).
+/// Create a store for the current thread, whose entities, GC objects, and memories live in the LibGC heap `heap` and
+/// LibGC's primitive storage. The store keeps no entity alive: its embedder visits or roots the cells of those it uses
+/// (see `WasmExtern`).
 ///
 /// # Safety
 ///
-/// `interface` must hold the functions of LibGC's C interface and a heap of the current thread, which outlives the
-/// store.
+/// `heap` must be a LibGC heap of the current thread, which outlives the store.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wasm_store_create(interface: *const GcInterface) -> *mut WasmStore {
-    let interface = unsafe { *interface };
-    let store = Box::into_raw(Box::new(WasmStore(Store::with_heap(Some(interface)))));
-    unsafe { (*store).0.attach_to_heap() };
-    store
+pub unsafe extern "C" fn wasm_store_create(heap: *mut c_void) -> *mut WasmStore {
+    // SAFETY: The caller keeps the contract.
+    Box::into_raw(Box::new(WasmStore(unsafe { Store::with_heap(heap.cast()) })))
 }
 
 /// # Safety
@@ -661,7 +658,7 @@ impl HostFunction for HostFunctionData {
     }
 
     fn visit_edges(&self, visitor: &Visitor) {
-        unsafe { (self.visit)(self.user_data, visitor.raw()) };
+        unsafe { (self.visit)(self.user_data, visitor.raw().cast()) };
     }
 
     fn user_data(&self) -> *mut c_void {
@@ -962,7 +959,8 @@ pub unsafe extern "C" fn wasm_store_invoke(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wasm_visitor_visit_value(visitor: *mut c_void, value: WasmValue) {
     if value.kind == WasmValueKind::Reference {
-        Visitor::new(visitor).visit_value(value.low, value.trace);
+        // SAFETY: The caller keeps the contract.
+        unsafe { Visitor::new(visitor.cast()) }.visit_value(value.low, value.trace);
     }
 }
 

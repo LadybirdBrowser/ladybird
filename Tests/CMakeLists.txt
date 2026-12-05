@@ -70,6 +70,20 @@ if (NOT WIN32)
                 --target "${RUST_TARGET_TRIPLE}"
                 --all-targets
                 ${rust_test_exclusions}
+                --exclude libwasm_engine
+                --exclude libwasm_jit
+    )
+    # The Wasm engine's tests run it without LibGC, so they build apart from the crates that turn on its libgc feature.
+    set(wasm_engine_test_command
+        "${CMAKE_COMMAND}" -E env
+            ${rust_test_env}
+            "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo/build"
+            "${RUST_CARGO}" test
+                --manifest-path "${LADYBIRD_SOURCE_DIR}/Cargo.toml"
+                --target "${RUST_TARGET_TRIPLE}"
+                --all-targets
+                --package libwasm_engine
+                --package libwasm_jit
     )
     set(flap_test_command
         "${CMAKE_COMMAND}" -E env
@@ -87,6 +101,7 @@ if (NOT WIN32)
 
     add_custom_command(
         COMMAND ${rust_workspace_test_command} --no-run --quiet
+        COMMAND ${wasm_engine_test_command} --no-run --quiet
         COMMAND ${flap_test_command} --no-run --quiet
         COMMAND
             "${Python3_EXECUTABLE}" "${rust_tests_merge_depfiles}"
@@ -116,9 +131,10 @@ if (NOT WIN32)
     endif()
 
     add_test(NAME RustWorkspace COMMAND ${rust_workspace_test_command})
+    add_test(NAME RustWasmEngine COMMAND ${wasm_engine_test_command})
     add_test(NAME Flap COMMAND ${flap_test_command})
     # cargo test already uses every core.
-    set_tests_properties(RustWorkspace Flap PROPERTIES RUN_SERIAL TRUE)
+    set_tests_properties(RustWorkspace RustWasmEngine Flap PROPERTIES RUN_SERIAL TRUE)
 endif()
 
 if (ENABLE_GUI_TARGETS)
