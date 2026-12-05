@@ -739,7 +739,9 @@ void Node::detach_remaining_layout_nodes_for_removal()
     if (!arena)
         return;
     // The nodes' boxes, their pseudo-elements' and their top layer placements, are found by the nodes' StyleNodeIDs.
-    Vector<u32> style_nodes;
+    // OPTIMIZATION: Most removed subtrees are small, and the render state takes a copy of their identities, so they are
+    //               gathered on the stack.
+    Vector<u32, 64> style_nodes;
     for_each_shadow_including_inclusive_descendant([&](Node& node) {
         if (auto style_node = Layout::Node::style_node_of(&node).value())
             style_nodes.append(style_node);
