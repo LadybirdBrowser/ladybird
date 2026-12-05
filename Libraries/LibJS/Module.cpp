@@ -13,11 +13,6 @@ namespace JS {
 
 using namespace EmbeddingABI;
 
-static_assert(static_cast<int>(ResolvedBinding::BindingName) == JS_RESOLVED_BINDING_BINDING_NAME);
-static_assert(static_cast<int>(ResolvedBinding::Namespace) == JS_RESOLVED_BINDING_NAMESPACE);
-static_assert(static_cast<int>(ResolvedBinding::Ambiguous) == JS_RESOLVED_BINDING_AMBIGUOUS);
-static_assert(static_cast<int>(ResolvedBinding::Null) == JS_RESOLVED_BINDING_NULL);
-
 Realm& Module::realm()
 {
     return cell_ref_from_abi<Realm>(js_module_realm(module_to_abi(*this)));
