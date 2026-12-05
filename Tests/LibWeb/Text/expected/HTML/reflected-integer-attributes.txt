@@ -1,3 +1,11 @@
+embed.hspace after setting to -1: 0
+embed.hspace after setting to 20: 20
+embed.hspace after setting to 2147483648: 0
+embed.hspace after setting to 50 with a leading vertical tab: 0
+embed.vspace after setting to -1: 0
+embed.vspace after setting to 20: 20
+embed.vspace after setting to 2147483648: 0
+embed.vspace after setting to 50 with a leading vertical tab: 0
 img.hspace after setting to -1: 0
 img.hspace after setting to 20: 20
 img.hspace after setting to 2147483648: 0
@@ -6,6 +14,14 @@ img.vspace after setting to -1: 0
 img.vspace after setting to 20: 20
 img.vspace after setting to 2147483648: 0
 img.vspace after setting to 50 with a leading vertical tab: 0
+input.hspace after setting to -1: 0
+input.hspace after setting to 20: 20
+input.hspace after setting to 2147483648: 0
+input.hspace after setting to 50 with a leading vertical tab: 0
+input.vspace after setting to -1: 0
+input.vspace after setting to 20: 20
+input.vspace after setting to 2147483648: 0
+input.vspace after setting to 50 with a leading vertical tab: 0
 marquee.hspace after setting to -1: 0
 marquee.hspace after setting to 20: 20
 marquee.hspace after setting to 2147483648: 0

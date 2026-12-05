@@ -76,5 +76,7 @@ interface HTMLInputElement : HTMLElement {
     // Obsolete
     [CEReactions, Reflect] attribute DOMString align;
     [CEReactions, Reflect=usemap] attribute DOMString useMap;
+    [CEReactions, Reflect] attribute unsigned long hspace;
+    [CEReactions, Reflect] attribute unsigned long vspace;
 };
 HTMLInputElement includes PopoverTargetAttributes;
