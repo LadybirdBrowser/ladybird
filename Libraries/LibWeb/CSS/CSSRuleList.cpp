@@ -5,8 +5,6 @@
  */
 
 #include <AK/TypeCasts.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/CSS/CSSGroupingRule.h>
 #include <LibWeb/CSS/CSSRule.h>
 #include <LibWeb/CSS/CSSRuleList.h>
@@ -20,19 +18,14 @@ using Parser::ValueParserFFI::NativeRuleList;
 
 // NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/exports.rs.
 extern "C" {
-void* web_css_rule_list_create(void* vm, NativeRuleList const* rules, void* document);
+void* web_css_rule_list_create(NativeRuleList const* rules, void* document);
 NativeRuleList const* web_css_rule_list_native_rules(void* list);
 size_t web_css_rule_list_length(void* list);
-void* web_css_rule_list_item(void* vm, void* list, size_t index);
+void* web_css_rule_list_item(void* list, size_t index);
 void* web_css_rule_list_existing_rule(void* list, u64 identity);
-void web_css_rule_list_set_parent_style_sheet(void* vm, void* list, void* sheet);
-void web_css_rule_list_set_rules(void* vm, void* list, NativeRuleList const* rules, void* document);
-void web_css_rule_list_remove_rule(void* vm, void* list, size_t index);
-}
-
-static void* vm_abi()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
+void web_css_rule_list_set_parent_style_sheet(void* list, void* sheet);
+void web_css_rule_list_set_rules(void* list, NativeRuleList const* rules, void* document);
+void web_css_rule_list_remove_rule(void* list, size_t index);
 }
 
 static void* document_cell(GC::Ptr<DOM::Document> document)
@@ -42,14 +35,14 @@ static void* document_cell(GC::Ptr<DOM::Document> document)
 
 GC::Ref<CSSRuleList> CSSRuleList::create(RustRuleList const& rules, GC::Ptr<DOM::Document> document)
 {
-    return *static_cast<CSSRuleList*>(web_css_rule_list_create(vm_abi(), rules.handle(), document_cell(document)));
+    return *static_cast<CSSRuleList*>(web_css_rule_list_create(rules.handle(), document_cell(document)));
 }
 
 CSSRule* CSSRuleList::item(size_t index) const
 {
     if (index >= length())
         return nullptr;
-    return static_cast<CSSRule*>(web_css_rule_list_item(vm_abi(), const_cast<CSSRuleList*>(this), index));
+    return static_cast<CSSRule*>(web_css_rule_list_item(const_cast<CSSRuleList*>(this), index));
 }
 
 size_t CSSRuleList::length() const
@@ -69,7 +62,7 @@ CSSRule* CSSRuleList::existing_wrapper(u64 identity) const
 
 void CSSRuleList::set_parent_style_sheet(StyleSheetState* sheet)
 {
-    web_css_rule_list_set_parent_style_sheet(vm_abi(), this, sheet ? &sheet->cssom_sheet() : nullptr);
+    web_css_rule_list_set_parent_style_sheet(this, sheet ? &sheet->cssom_sheet() : nullptr);
 }
 
 CSSRule* CSSRuleList::rule_for_identity(u64 identity) const
@@ -88,7 +81,7 @@ CSSRule* CSSRuleList::rule_for_identity(u64 identity) const
 
 void CSSRuleList::set_rules(Badge<StyleSheetState>, RustRuleList const& rules, GC::Ptr<DOM::Document> document)
 {
-    web_css_rule_list_set_rules(vm_abi(), this, rules.handle(), document_cell(document));
+    web_css_rule_list_set_rules(this, rules.handle(), document_cell(document));
 }
 
 // https://drafts.csswg.org/cssom/#insert-a-css-rule
@@ -110,7 +103,7 @@ WebIDL::ExceptionOr<unsigned> CSSRuleList::insert_a_css_rule(RustRuleList& rules
 
 void CSSRuleList::remove_a_css_rule_without_validation(Badge<StyleSheetState>, u32 index)
 {
-    web_css_rule_list_remove_rule(vm_abi(), this, index);
+    web_css_rule_list_remove_rule(this, index);
 }
 
 }

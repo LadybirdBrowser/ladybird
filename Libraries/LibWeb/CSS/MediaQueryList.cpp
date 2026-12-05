@@ -5,8 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/CSS/MediaQueryList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -16,9 +14,9 @@ namespace Web::CSS {
 extern "C" {
 
 // Defined in Bindings/Rust/src/css/exports.rs.
-void* web_media_query_list_create(JSVM*, void* realm, void* document, Parser::ValueParserFFI::MediaList const*);
+void* web_media_query_list_create(void* realm, void* document, Parser::ValueParserFFI::MediaList const*);
 bool web_media_query_list_has_change_listener(void* list);
-void web_media_query_list_evaluate_and_report_change(JSVM*, void* list);
+void web_media_query_list_evaluate_and_report_change(void* list);
 
 // Declared in Bindings/Rust/src/css/media_query_list.rs.
 bool web_css_media_query_list_evaluate(void* document, Parser::ValueParserFFI::MediaList const*);
@@ -46,7 +44,7 @@ bool web_css_media_query_list_update_container_layout(void* document)
 
 GC::Ref<MediaQueryList> MediaQueryList::create(DOM::Document& document, RustMediaList const& media)
 {
-    auto* list = web_media_query_list_create(JS::HostABI::vm_to_abi(JS::VM::the()), &HTML::relevant_realm(document), static_cast<GC::Cell*>(&document), media.handle());
+    auto* list = web_media_query_list_create(&HTML::relevant_realm(document), static_cast<GC::Cell*>(&document), media.handle());
     return GC::Ref { *static_cast<MediaQueryList*>(list) };
 }
 
@@ -57,7 +55,7 @@ bool MediaQueryList::has_change_listener() const
 
 void MediaQueryList::evaluate_and_report_change()
 {
-    web_media_query_list_evaluate_and_report_change(JS::HostABI::vm_to_abi(JS::VM::the()), this);
+    web_media_query_list_evaluate_and_report_change(this);
 }
 
 }

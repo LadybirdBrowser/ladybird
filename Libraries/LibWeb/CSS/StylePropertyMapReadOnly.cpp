@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/CSS/CSSStyleDeclaration.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
@@ -33,8 +32,8 @@ using StyleValueData = StyleValueFFI::StyleValueData;
 extern "C" {
 
 // Defined in Bindings/Rust/src/css/exports.rs.
-void* web_style_property_map_create(JSVM*, void* declaration);
-void* web_style_property_map_read_only_create(JSVM*, void* element);
+void* web_style_property_map_create(void* declaration);
+void* web_style_property_map_read_only_create(void* element);
 
 // Declared in Bindings/Rust/src/css/style_property_map_read_only.rs.
 bool web_css_style_map_property(FlatPtr name, u16* id, FlatPtr* canonical_name);
@@ -202,13 +201,13 @@ static RefPtr<StyleValue const> get_style_value(Source& source, PropertyNameAndI
 
 GC::Ref<StylePropertyMapReadOnly> StylePropertyMapReadOnly::create_computed_style(DOM::Element& element)
 {
-    auto* map = web_style_property_map_read_only_create(JS::HostABI::vm_to_abi(JS::VM::the()), static_cast<GC::Cell*>(&element));
+    auto* map = web_style_property_map_read_only_create(static_cast<GC::Cell*>(&element));
     return GC::Ref { *static_cast<StylePropertyMapReadOnly*>(map) };
 }
 
 GC::Ref<StylePropertyMap> StylePropertyMap::create(GC::Ref<CSSStyleDeclaration> declaration)
 {
-    auto* map = web_style_property_map_create(JS::HostABI::vm_to_abi(JS::VM::the()), static_cast<GC::Cell*>(declaration.ptr()));
+    auto* map = web_style_property_map_create(static_cast<GC::Cell*>(declaration.ptr()));
     return GC::Ref { *static_cast<StylePropertyMap*>(map) };
 }
 

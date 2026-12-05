@@ -7,7 +7,6 @@
 
 #include <AK/QuickSort.h>
 #include <AK/Utf16StringBuilder.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibWeb/CSS/CSSRule.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
@@ -96,11 +95,11 @@ CSSStyleProperties::CSSStyleProperties(Computed computed, Readonly readonly, Rus
 
 CSSStyleProperties::~CSSStyleProperties() = default;
 
-extern "C" void web_css_style_properties_create(void* vm, void* declaration);
+extern "C" void web_css_style_properties_create(void* declaration);
 
 void CSSStyleProperties::create_owner()
 {
-    web_css_style_properties_create(JS::HostABI::vm_to_abi(JS::VM::the()), static_cast<GC::Cell*>(this));
+    web_css_style_properties_create(static_cast<GC::Cell*>(this));
 }
 
 size_t CSSStyleProperties::external_memory_size() const

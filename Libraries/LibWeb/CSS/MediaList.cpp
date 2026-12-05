@@ -5,8 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/CSS/CSSRule.h>
 #include <LibWeb/CSS/CSSStyleSheet.h>
 #include <LibWeb/CSS/MediaList.h>
@@ -23,9 +21,9 @@ namespace Web::CSS {
 extern "C" {
 
 // Defined in Bindings/Rust/src/css/exports.rs.
-void* web_media_list_create(JSVM*, Parser::ValueParserFFI::MediaList const*);
-void web_media_list_set_associated_style_sheet(JSVM*, void* list, void* sheet);
-void web_media_list_set_associated_rule(JSVM*, void* list, void* rule);
+void* web_media_list_create(Parser::ValueParserFFI::MediaList const*);
+void web_media_list_set_associated_style_sheet(void* list, void* sheet);
+void web_media_list_set_associated_rule(void* list, void* rule);
 Parser::ValueParserFFI::MediaList* web_media_list_share_native_list(void* list);
 
 // Declared in Bindings/Rust/src/css/media_list.rs.
@@ -34,7 +32,7 @@ void web_css_media_list_changed(void* style_sheet, void* rule);
 
 GC::Ref<MediaList> MediaList::create(RustMediaList const& media)
 {
-    return GC::Ref { *static_cast<MediaList*>(web_media_list_create(JS::HostABI::vm_to_abi(JS::VM::the()), media.handle())) };
+    return GC::Ref { *static_cast<MediaList*>(web_media_list_create(media.handle())) };
 }
 
 RustMediaList MediaList::share_native_list() const
@@ -44,12 +42,12 @@ RustMediaList MediaList::share_native_list() const
 
 void MediaList::set_associated_style_sheet(NonnullRefPtr<StyleSheetState> sheet)
 {
-    web_media_list_set_associated_style_sheet(JS::HostABI::vm_to_abi(JS::VM::the()), this, &sheet->cssom_sheet());
+    web_media_list_set_associated_style_sheet(this, &sheet->cssom_sheet());
 }
 
 void MediaList::set_associated_rule(GC::Ref<CSSRule> rule)
 {
-    web_media_list_set_associated_rule(JS::HostABI::vm_to_abi(JS::VM::the()), this, rule.ptr());
+    web_media_list_set_associated_rule(this, rule.ptr());
 }
 
 void web_css_media_list_changed(void* style_sheet_cell, void* rule_cell)

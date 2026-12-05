@@ -151,7 +151,8 @@ impl CSSStyleProperties {
 
 /// A new object that owns the declaration block, which LibWeb created.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_properties_create(vm: &Vm, declaration: &LentCppCell<cpp_class::CSSStyleProperties>) {
+pub extern "C" fn web_css_style_properties_create(declaration: &LentCppCell<cpp_class::CSSStyleProperties>) {
+    let vm = declaration.vm();
     let declaration = CppCell::from_lent(declaration);
     let object = allocate(vm, |_| CSSStyleProperties {
         declaration: CSSStyleDeclaration::new(declaration),

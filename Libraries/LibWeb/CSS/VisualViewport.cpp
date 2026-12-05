@@ -5,8 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/CSS/VisualViewport.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/EventTarget.h>
@@ -48,7 +46,7 @@ static CSSPixelPoint from_ffi(FFIPixelPoint point)
 extern "C" {
 
 // Defined in Bindings/Rust/src/css/exports.rs.
-void* web_visual_viewport_create(JSVM*, void* realm, void* document);
+void* web_visual_viewport_create(void* realm, void* document);
 void* web_visual_viewport_event_target(void* viewport);
 FFIPixelPoint web_visual_viewport_offset(void* viewport);
 double web_visual_viewport_offset_left(void* viewport);
@@ -125,7 +123,7 @@ void VisualViewport::did_change_offset_or_scale(DOM::Document& document)
 
 GC::Ref<VisualViewport> VisualViewport::create(DOM::Document& document)
 {
-    auto* viewport = web_visual_viewport_create(JS::HostABI::vm_to_abi(JS::VM::the()), &HTML::relevant_realm(document), static_cast<GC::Cell*>(&document));
+    auto* viewport = web_visual_viewport_create(&HTML::relevant_realm(document), static_cast<GC::Cell*>(&document));
     return GC::Ref { *static_cast<VisualViewport*>(viewport) };
 }
 

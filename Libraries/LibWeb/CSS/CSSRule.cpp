@@ -6,8 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSDescriptors.h>
@@ -34,11 +32,11 @@ extern "C" {
 NativeRule const* web_css_rule_native(void* rule);
 void* web_css_rule_parent_rule(void* rule);
 void* web_css_rule_parent_style_sheet(void* rule);
-FlatPtr web_css_rule_serialized(void* vm, void* rule);
-void* web_css_rule_declarations(void* vm, void* rule);
-void web_css_font_face_descriptors_create(void* vm, void* descriptors);
-void web_css_page_descriptors_create(void* vm, void* descriptors);
-void web_css_function_descriptors_create(void* vm, void* descriptors);
+FlatPtr web_css_rule_serialized(void* rule);
+void* web_css_rule_declarations(void* rule);
+void web_css_font_face_descriptors_create(void* descriptors);
+void web_css_page_descriptors_create(void* descriptors);
+void web_css_function_descriptors_create(void* descriptors);
 }
 
 // NB: What the implementation of the rules in Rust asks of the C++ code of LibWeb.
@@ -93,19 +91,19 @@ Optional<SourcePosition> CSSRule::source_location() const
 
 Utf16String CSSRule::serialized() const
 {
-    return Utf16String::adopt_raw(web_css_rule_serialized(JS::HostABI::vm_to_abi(JS::VM::the()), const_cast<CSSRule*>(this)));
+    return Utf16String::adopt_raw(web_css_rule_serialized(const_cast<CSSRule*>(this)));
 }
 
 GC::Ref<CSSStyleDeclaration> CSSRule::declarations() const
 {
-    auto* declarations = web_css_rule_declarations(JS::HostABI::vm_to_abi(JS::VM::the()), const_cast<CSSRule*>(this));
+    auto* declarations = web_css_rule_declarations(const_cast<CSSRule*>(this));
     return *static_cast<CSSStyleDeclaration*>(static_cast<GC::Cell*>(declarations));
 }
 
-static GC::Ref<CSSStyleDeclaration> create_rust_descriptors(AtRuleID at_rule, Parser::ValueParserFFI::FfiDescriptorBlock const* block, void (*create_owner)(void* vm, void* descriptors))
+static GC::Ref<CSSStyleDeclaration> create_rust_descriptors(AtRuleID at_rule, Parser::ValueParserFFI::FfiDescriptorBlock const* block, void (*create_owner)(void* descriptors))
 {
     auto descriptors = CSSDescriptors::create(at_rule, RustDescriptorBlock { Parser::ValueParserFFI::rust_descriptor_block_retain(block) });
-    create_owner(JS::HostABI::vm_to_abi(JS::VM::the()), static_cast<GC::Cell*>(descriptors.ptr()));
+    create_owner(static_cast<GC::Cell*>(descriptors.ptr()));
     return descriptors;
 }
 
