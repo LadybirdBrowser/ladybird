@@ -21,28 +21,28 @@ namespace Web::Streams {
 extern "C" {
 
 // Defined in Bindings/Rust/src/streams/exports.rs.
-void* web_rust_readable_stream_create(JSVM*, void* realm);
-void web_rust_readable_stream_set_up_with_byte_reading_support(JSVM*, void* realm, void* stream, PullAlgorithm* pull_algorithm, CancelAlgorithm* cancel_algorithm, double high_water_mark);
+void* web_rust_readable_stream_create(void* realm);
+void web_rust_readable_stream_set_up_with_byte_reading_support(void* realm, void* stream, PullAlgorithm* pull_algorithm, CancelAlgorithm* cancel_algorithm, double high_water_mark);
 u8 web_rust_readable_stream_state(void* stream);
 bool web_rust_readable_stream_is_locked(void* stream);
 bool web_rust_readable_stream_is_disturbed(void* stream);
 bool web_rust_readable_stream_close_requested(void* stream);
 bool web_rust_readable_stream_is_readable_byte_stream(void* stream);
 bool web_rust_readable_stream_desired_size(void* stream, double* desired_size);
-JSCompletion web_rust_readable_stream_enqueue(JSVM*, void* stream, JSValue chunk);
-JSCompletion web_rust_readable_stream_enqueue_native_bytes(JSVM*, void* stream, ReadonlyBytes);
-bool web_rust_readable_stream_current_byob_request_view_byte_length(JSVM*, void* stream, u64* byte_length);
-JSCompletion web_rust_readable_stream_pull_from_bytes(JSVM*, void* stream, ReadonlyBytes);
-void web_rust_readable_stream_close(JSVM*, void* stream);
-void web_rust_readable_stream_error(JSVM*, void* stream, JSValue error);
-void* web_rust_readable_stream_cancel(JSVM*, void* stream, JSValue reason);
-JSCompletion web_rust_readable_stream_tee(JSVM*, void* stream, void** branch1, void** branch2);
-JSCompletion web_rust_readable_stream_get_a_reader(JSVM*, void* stream, void** reader);
-void* web_rust_readable_stream_piped_through(JSVM*, void* stream, void* transform, bool prevent_close, bool prevent_abort, bool prevent_cancel);
-void web_rust_readable_stream_default_reader_read_a_chunk(JSVM*, void* reader, ReadRequest* read_request);
-void web_rust_readable_stream_default_reader_read_all_bytes(JSVM*, void* reader, ReadableStreamDefaultReader::SuccessSteps* success_steps, ReadableStreamDefaultReader::FailureSteps* failure_steps);
-void* web_rust_readable_stream_default_reader_read(JSVM*, void* reader);
-void* web_rust_readable_stream_default_reader_cancel(JSVM*, void* reader, JSValue reason);
+JSCompletion web_rust_readable_stream_enqueue(void* stream, JSValue chunk);
+JSCompletion web_rust_readable_stream_enqueue_native_bytes(void* stream, ReadonlyBytes);
+bool web_rust_readable_stream_current_byob_request_view_byte_length(void* stream, u64* byte_length);
+JSCompletion web_rust_readable_stream_pull_from_bytes(void* stream, ReadonlyBytes);
+void web_rust_readable_stream_close(void* stream);
+void web_rust_readable_stream_error(void* stream, JSValue error);
+void* web_rust_readable_stream_cancel(void* stream, JSValue reason);
+JSCompletion web_rust_readable_stream_tee(void* stream, void** branch1, void** branch2);
+JSCompletion web_rust_readable_stream_get_a_reader(void* stream, void** reader);
+void* web_rust_readable_stream_piped_through(void* stream, void* transform, bool prevent_close, bool prevent_abort, bool prevent_cancel);
+void web_rust_readable_stream_default_reader_read_a_chunk(void* reader, ReadRequest* read_request);
+void web_rust_readable_stream_default_reader_read_all_bytes(void* reader, ReadableStreamDefaultReader::SuccessSteps* success_steps, ReadableStreamDefaultReader::FailureSteps* failure_steps);
+void* web_rust_readable_stream_default_reader_read(void* reader);
+void* web_rust_readable_stream_default_reader_cancel(void* reader, JSValue reason);
 void* web_rust_readable_stream_default_reader_closed_promise_realm(void* reader);
 
 // Called by Bindings/Rust/src/streams.
@@ -54,11 +54,6 @@ void web_streams_read_request_error_steps(ReadRequest*, JSValue error);
 void web_streams_call_bytes_steps(ReadableStreamDefaultReader::SuccessSteps*, ReadonlyBytes);
 void web_streams_call_value_steps(ReadableStreamDefaultReader::FailureSteps*, JSValue);
 void web_streams_complete_rendering_pending_stream(ReadableStream*);
-}
-
-static JSVM* vm_abi()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
 }
 
 static JS::Realm& realm_of(void* realm)
@@ -76,12 +71,12 @@ static WebIDL::ExceptionOr<void> exception_or_void(JSCompletion completion)
 
 GC::Ref<ReadableStream> ReadableStream::create(JS::Realm& realm)
 {
-    return GC::Ref { *static_cast<ReadableStream*>(web_rust_readable_stream_create(vm_abi(), &realm)) };
+    return GC::Ref { *static_cast<ReadableStream*>(web_rust_readable_stream_create(&realm)) };
 }
 
 void ReadableStream::set_up_with_byte_reading_support(JS::Realm& realm, GC::Ptr<PullAlgorithm> pull_algorithm, GC::Ptr<CancelAlgorithm> cancel_algorithm, double high_water_mark)
 {
-    web_rust_readable_stream_set_up_with_byte_reading_support(vm_abi(), &realm, this, pull_algorithm.ptr(), cancel_algorithm.ptr(), high_water_mark);
+    web_rust_readable_stream_set_up_with_byte_reading_support(&realm, this, pull_algorithm.ptr(), cancel_algorithm.ptr(), high_water_mark);
 }
 
 bool ReadableStream::is_readable_byte_stream() const
@@ -129,80 +124,80 @@ Optional<double> ReadableStream::desired_size() const
 
 WebIDL::ExceptionOr<void> ReadableStream::enqueue(JS::Value chunk)
 {
-    return exception_or_void(web_rust_readable_stream_enqueue(vm_abi(), this, JS::HostABI::value_to_abi(chunk)));
+    return exception_or_void(web_rust_readable_stream_enqueue(this, JS::HostABI::value_to_abi(chunk)));
 }
 
 WebIDL::ExceptionOr<void> ReadableStream::enqueue_bytes(ReadonlyBytes bytes)
 {
-    return exception_or_void(web_rust_readable_stream_enqueue_native_bytes(vm_abi(), this, bytes));
+    return exception_or_void(web_rust_readable_stream_enqueue_native_bytes(this, bytes));
 }
 
 Optional<u64> ReadableStream::current_byob_request_view_byte_length()
 {
     u64 byte_length = 0;
-    if (!web_rust_readable_stream_current_byob_request_view_byte_length(vm_abi(), this, &byte_length))
+    if (!web_rust_readable_stream_current_byob_request_view_byte_length(this, &byte_length))
         return {};
     return byte_length;
 }
 
 WebIDL::ExceptionOr<void> ReadableStream::pull_from_bytes(ReadonlyBytes bytes)
 {
-    return exception_or_void(web_rust_readable_stream_pull_from_bytes(vm_abi(), this, bytes));
+    return exception_or_void(web_rust_readable_stream_pull_from_bytes(this, bytes));
 }
 
 void ReadableStream::close()
 {
-    web_rust_readable_stream_close(vm_abi(), this);
+    web_rust_readable_stream_close(this);
 }
 
 void ReadableStream::error(JS::Value error)
 {
-    web_rust_readable_stream_error(vm_abi(), this, JS::HostABI::value_to_abi(error));
+    web_rust_readable_stream_error(this, JS::HostABI::value_to_abi(error));
 }
 
 GC::Ref<WebIDL::Promise> ReadableStream::cancel(JS::Value reason)
 {
-    return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_cancel(vm_abi(), this, JS::HostABI::value_to_abi(reason))) };
+    return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_cancel(this, JS::HostABI::value_to_abi(reason))) };
 }
 
 WebIDL::ExceptionOr<ReadableStreamPair> ReadableStream::tee()
 {
     void* branch1 = nullptr;
     void* branch2 = nullptr;
-    TRY(exception_or_void(web_rust_readable_stream_tee(vm_abi(), this, &branch1, &branch2)));
+    TRY(exception_or_void(web_rust_readable_stream_tee(this, &branch1, &branch2)));
     return ReadableStreamPair { *static_cast<ReadableStream*>(branch1), *static_cast<ReadableStream*>(branch2) };
 }
 
 WebIDL::ExceptionOr<GC::Ref<ReadableStreamDefaultReader>> ReadableStream::get_a_reader()
 {
     void* reader = nullptr;
-    TRY(exception_or_void(web_rust_readable_stream_get_a_reader(vm_abi(), this, &reader)));
+    TRY(exception_or_void(web_rust_readable_stream_get_a_reader(this, &reader)));
     return GC::Ref { *static_cast<ReadableStreamDefaultReader*>(reader) };
 }
 
 GC::Ref<ReadableStream> ReadableStream::piped_through(GC::Ref<TransformStream> transform, bool prevent_close, bool prevent_abort, bool prevent_cancel)
 {
-    return GC::Ref { *static_cast<ReadableStream*>(web_rust_readable_stream_piped_through(vm_abi(), this, transform.ptr(), prevent_close, prevent_abort, prevent_cancel)) };
+    return GC::Ref { *static_cast<ReadableStream*>(web_rust_readable_stream_piped_through(this, transform.ptr(), prevent_close, prevent_abort, prevent_cancel)) };
 }
 
 GC::Ref<WebIDL::Promise> ReadableStreamDefaultReader::read()
 {
-    return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_default_reader_read(vm_abi(), this)) };
+    return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_default_reader_read(this)) };
 }
 
 void ReadableStreamDefaultReader::read_a_chunk(ReadRequest& read_request)
 {
-    web_rust_readable_stream_default_reader_read_a_chunk(vm_abi(), this, &read_request);
+    web_rust_readable_stream_default_reader_read_a_chunk(this, &read_request);
 }
 
 void ReadableStreamDefaultReader::read_all_bytes(GC::Ref<SuccessSteps> success_steps, GC::Ref<FailureSteps> failure_steps)
 {
-    web_rust_readable_stream_default_reader_read_all_bytes(vm_abi(), this, success_steps.ptr(), failure_steps.ptr());
+    web_rust_readable_stream_default_reader_read_all_bytes(this, success_steps.ptr(), failure_steps.ptr());
 }
 
 GC::Ref<WebIDL::Promise> ReadableStreamDefaultReader::cancel(JS::Value reason)
 {
-    return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_default_reader_cancel(vm_abi(), this, JS::HostABI::value_to_abi(reason))) };
+    return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_default_reader_cancel(this, JS::HostABI::value_to_abi(reason))) };
 }
 
 JS::Realm& ReadableStreamDefaultReader::closed_promise_realm() const
