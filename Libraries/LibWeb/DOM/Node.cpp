@@ -2241,16 +2241,6 @@ void Node::set_needs_layout_update(SetNeedsLayoutReason reason)
     mark_box(marks);
 }
 
-void Node::append_child_impl(GC::Ref<Node> node)
-{
-    VERIFY(!node->parent());
-
-    if (!is_child_allowed(*node))
-        return;
-
-    RustFFI::rust_dom_insert_child(this, node.ptr(), nullptr);
-}
-
 void Node::build_accessibility_tree(AccessibilityTreeNode& parent)
 {
     if (is_uninteresting_whitespace_node())
