@@ -12,23 +12,6 @@ namespace Gfx {
 
 // https://drafts.csswg.org/css-color-4/#predefined-sRGB
 // https://drafts.csswg.org/css-color-4/#color-conversion-code
-ColorComponents srgb_to_linear_srgb(ColorComponents const& srgb)
-{
-    auto to_linear = [](float c) {
-        double sign = c < 0 ? -1.0 : 1.0;
-        double absolute = abs(c);
-
-        if (absolute <= 0.04045)
-            return static_cast<float>(c / 12.92);
-
-        return static_cast<float>(sign * AK::pow<double>((absolute + 0.055) / 1.055, 2.4));
-    };
-
-    return { to_linear(srgb[0]), to_linear(srgb[1]), to_linear(srgb[2]), srgb.alpha() };
-}
-
-// https://drafts.csswg.org/css-color-4/#predefined-sRGB
-// https://drafts.csswg.org/css-color-4/#color-conversion-code
 ColorComponents linear_srgb_to_srgb(ColorComponents const& linear)
 {
     auto to_srgb = [](float c) {

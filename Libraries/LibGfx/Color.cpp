@@ -547,11 +547,6 @@ static Color color_from_linear_srgb(ColorComponents const& linear)
         clamp(lroundf(srgb.alpha() * 255.0f), 0, 255));
 }
 
-Color Color::from_linear_srgb(float red, float green, float blue, float alpha)
-{
-    return color_from_linear_srgb({ red, green, blue, alpha });
-}
-
 Color Color::from_xyz50(float x, float y, float z, float alpha)
 {
     auto linear = xyz50_to_linear_srgb({ x, y, z, alpha });
@@ -590,17 +585,7 @@ ErrorOr<void> AK::Formatter<Gfx::Color>::format(FormatBuilder& builder, Gfx::Col
     return Formatter<StringView>::format(builder, value.to_byte_string());
 }
 
-ErrorOr<void> AK::Formatter<Gfx::YUV>::format(FormatBuilder& builder, Gfx::YUV value)
-{
-    return Formatter<FormatString>::format(builder, "{} {} {}"sv, value.y, value.u, value.v);
-}
-
 ErrorOr<void> AK::Formatter<Gfx::HSV>::format(FormatBuilder& builder, Gfx::HSV value)
 {
     return Formatter<FormatString>::format(builder, "{} {} {}"sv, value.hue, value.saturation, value.value);
-}
-
-ErrorOr<void> AK::Formatter<Gfx::Oklab>::format(FormatBuilder& builder, Gfx::Oklab value)
-{
-    return Formatter<FormatString>::format(builder, "{} {} {}"sv, value.L, value.a, value.b);
 }
