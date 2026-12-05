@@ -772,11 +772,14 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
         return false;
     document.ensure_style_engine_tracks_tree();
 
+    bool const element_or_synthetic_pseudo = !abstract_element.pseudo_element().has_value()
+        || CSS::is_synthetic_pseudo_element(*abstract_element.pseudo_element());
+
     // OPTIMIZATION: When nothing style-related is pending anywhere that could affect this document, nothing below
     //               runs a style update, and the scan of the inheritance chain answers the read directly where the
     //               chain has style throughout, or a display:none element stops the read above every element without.
     if (mode != StyleUpdateMode::Normal
-        && !abstract_element.pseudo_element().has_value()
+        && element_or_synthetic_pseudo
         && abstract_element.element().style_node_id() != 0
         && !document_has_style_work_a_read_waits_for(read, document)
         && embedding_document_chain_has_no_pending_style_or_layout_work(document)) {
@@ -795,7 +798,7 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
     // NB: A departure is an unpublished projection write of the departed element and of its sibling neighbors, so a
     //     departure that could move a match in the chain is seen through its old parent or its neighbor there.
     if (mode != StyleUpdateMode::Normal
-        && !abstract_element.pseudo_element().has_value()
+        && element_or_synthetic_pseudo
         && document.has_completed_style_update()
         && !is<DOM::ShadowRoot>(abstract_element.element().root())) {
         auto& style_computer = document.style_computer();
@@ -831,7 +834,7 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
                 }
                 auto display = CSS::display_from_ffi_display(CSS::style_record_group<CSS::ComputedValues::BoxValues>(groups).display);
                 if (display.is_none()) {
-                    if (current == &abstract_element.element()) {
+                    if (current == &abstract_element.element() && !abstract_element.pseudo_element().has_value()) {
                         target_is_display_none = true;
                     } else {
                         chain_settled = false;

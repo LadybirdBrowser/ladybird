@@ -73,6 +73,8 @@ public:
     // Takes `source`'s declarations as they are, sharing them until either side changes.
     void set_declarations_from(CSSStyleProperties const& source);
 
+    bool has_valid_cached_transient_pseudo_style(DOM::AbstractElement) const;
+
 protected:
     CSSStyleProperties(Computed, Readonly, RustDeclarationBlock, Optional<DOM::AbstractElement>);
 
@@ -98,6 +100,10 @@ private:
     mutable GC::Weak<DOM::Document> m_cached_computed_custom_property_document;
     mutable RefPtr<CustomPropertyData const> m_cached_computed_custom_property_data;
     mutable u64 m_cached_custom_property_registration_generation { 0 };
+    mutable RefPtr<ComputedValues const> m_cached_transient_pseudo_style;
+    mutable u64 m_cached_transient_pseudo_originating_record { 0 };
+    mutable u64 m_cached_transient_pseudo_style_generation { 0 };
+    mutable bool m_has_cached_transient_pseudo_style { false };
 };
 
 }
