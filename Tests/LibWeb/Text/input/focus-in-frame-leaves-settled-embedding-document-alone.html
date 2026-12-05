@@ -22,7 +22,8 @@
 
         // Focusing an element in a frame brings the style of its embedding document up to date first. When that
         // document has nothing pending, it starts no style update of its own.
-        document.body.offsetWidth;
+        // A geometry read can answer without running pending layout, so it can't settle the document.
+        internals.updateLayoutForTesting();
         const styleUpdatesOfFocus = [];
         for (let i = 0; i < 10; ++i) {
             label.textContent = `label ${i}`;
