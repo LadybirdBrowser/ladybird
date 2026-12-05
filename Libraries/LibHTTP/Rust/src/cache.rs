@@ -902,7 +902,12 @@ pub fn cache_lifetime_status(
         return revalidation_status(CacheLifetimeStatus::StaleWhileRevalidate);
     }
 
-    CacheLifetimeStatus::Expired
+    // https://httpwg.org/specs/rfc9111.html#validation.model
+    // When a cache has one or more stored responses for a requested URI, but cannot serve any of them (e.g., because
+    // they are not fresh, or one cannot be chosen), it can use the conditional request mechanism in the forwarded
+    // request to give the next inbound server an opportunity to choose a valid stored response to use, updating the
+    // stored metadata in the process, or to replace the stored response(s) with a new response.
+    revalidation_status(CacheLifetimeStatus::MustRevalidate)
 }
 
 // https://httpwg.org/specs/rfc9111.html#validation.sent
@@ -1562,6 +1567,10 @@ mod tests {
 
         assert_eq!(status(&[], &[max_age], 60, 10), CacheLifetimeStatus::Fresh);
         assert_eq!(status(&[], &[max_age], 60, 60), CacheLifetimeStatus::Expired);
+        assert_eq!(
+            status(&[], &[max_age, validator], 60, 60),
+            CacheLifetimeStatus::MustRevalidate
+        );
         assert_eq!(status(&[], &[], 0, 10), CacheLifetimeStatus::Expired);
         assert_eq!(status(&[], &[validator], 0, 10), CacheLifetimeStatus::MustRevalidate);
 
@@ -1626,7 +1635,7 @@ mod tests {
         );
         assert_eq!(
             status(&[], &[stale_while_revalidate, validator], 60, 90),
-            CacheLifetimeStatus::Expired
+            CacheLifetimeStatus::MustRevalidate
         );
         assert_eq!(
             status(
