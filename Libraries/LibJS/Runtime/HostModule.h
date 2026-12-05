@@ -31,14 +31,10 @@ public:
 
     // What the hooks need from the module record to set up and run the module.
     using CyclicModule::get_imported_module;
-    using Module::set_environment;
 };
 
 // The module's host class, or null for a module record that the engine implements.
 JS_API JSHostClass const* host_class_of(Module const&);
-
-// Whether the module's host class is the given one or derives from it through JSHostClass::parent.
-JS_API bool is_host_instance_of(Module const&, JSHostClass const&);
 
 // The module's companion cell if it is exactly a T, like host_data_if() for objects.
 template<typename T>

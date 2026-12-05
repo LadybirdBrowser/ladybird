@@ -18,9 +18,6 @@ namespace JS {
 
 // 16.2.1.5 Cyclic Module Records, https://tc39.es/ecma262/#cyclic-module-record
 class JS_API CyclicModule : public Module {
-public:
-    Vector<ModuleRequest> requested_modules() const;
-
 protected:
     // 16.2.1.7 GetImportedModule ( referrer, request ), https://tc39.es/ecma262/#sec-GetImportedModule
     [[nodiscard]] GC::Ref<Module> get_imported_module(ModuleRequest const& request);
