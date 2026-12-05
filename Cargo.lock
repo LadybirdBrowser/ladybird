@@ -4099,6 +4099,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasm_utility"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "libcore_rust",
+ "libgc_api",
+ "libjs_rust",
+ "libwasm_engine",
+ "rustc-demangle",
+]
+
+[[package]]
 name = "wasmparser"
 version = "0.244.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
