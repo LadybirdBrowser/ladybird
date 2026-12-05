@@ -23,11 +23,13 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call, length_of_array_like};
 use crate::runtime::array::Array;
 use crate::runtime::completion::{Throw, ThrowCompletionOr};
-use crate::runtime::error_data::ErrorData;
+use crate::runtime::error_data::{ErrorData, ErrorDataCell};
 use crate::runtime::object::ShouldThrowExceptions;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::print::{PrintContext, print};
 use crate::runtime::property_key::{PropertyKey, StringMayBeNumber};
+use crate::source_code::SourceCode;
+use crate::source_range::{Position, SourceRange};
 use crate::utf16::{Utf16View, concatenate, to_utf16_fly_string, utf16_from_wtf8};
 
 pub type LogLevel = ConsoleLogLevel;
@@ -726,6 +728,33 @@ impl Console {
         if let Some(client) = self.client.get() {
             client.report_exception(name, message, error_data, in_promise);
         }
+    }
+
+    /// Reports an exception whose source location came from elsewhere, such as another agent. The location becomes its
+    /// console stack frame.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each part of the location is passed on its own"
+    )]
+    pub fn report_exception_with_location(
+        &self,
+        vm: &Vm,
+        name: Utf16View<'_>,
+        message: Utf16View<'_>,
+        filename: Utf16View<'_>,
+        line: u32,
+        column: u32,
+        in_promise: bool,
+    ) {
+        // Error data has to be in a cell, since error_data_into_abi finds its class through its block.
+        let error_data = ErrorDataCell::from_source_range(
+            vm,
+            SourceRange {
+                code: SourceCode::create(filename.to_utf16_string(), Utf16String::default()),
+                start: Position { line, column },
+            },
+        );
+        self.report_exception(name, message, error_data.error_data(), in_promise);
     }
 
     fn value_vector_to_string(&self, vm: &Vm, values: &MarkedVec<'_, Value>) -> ThrowCompletionOr<Utf16String> {
