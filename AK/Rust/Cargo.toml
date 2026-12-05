@@ -13,6 +13,7 @@ libc = "0.2"
 
 [build-dependencies]
 cc = "1"
+ladybird_build_support = { path = "../../Meta/RustBuildSupport" }
 
 [lints]
 workspace = true

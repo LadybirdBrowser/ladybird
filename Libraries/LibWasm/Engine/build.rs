@@ -43,7 +43,6 @@ fn main() {
         .expect("generate the C ABI header");
     bindings.write_to_file(output_directory.join("RustFFI.h"));
 
-    println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
     let architecture = env::var("CARGO_CFG_TARGET_ARCH").expect("CARGO_CFG_TARGET_ARCH");
     let os = env::var("CARGO_CFG_TARGET_OS").expect("CARGO_CFG_TARGET_OS");
     let object_format = match os.as_str() {
@@ -110,7 +109,7 @@ fn main() {
     let mut build = cc::Build::new();
     build.file(&assembly_path);
     if os == "macos"
-        && let Some(deployment_target) = rust_macos_deployment_target()
+        && let Some(deployment_target) = ladybird_build_support::macos_deployment_target()
     {
         build.flag(format!("-mmacosx-version-min={deployment_target}"));
     }
@@ -132,22 +131,4 @@ fn main() {
         build.flag_if_supported("-malign-branch=fused,jcc");
     }
     build.compile("libwasm_interpreter");
-}
-
-/// The minimum macOS version rustc builds the crate's own code for, which the assembled interpreter has to match.
-fn rust_macos_deployment_target() -> Option<String> {
-    if let Ok(target) = env::var("MACOSX_DEPLOYMENT_TARGET") {
-        return Some(target);
-    }
-    let rustc = env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
-    let target = env::var("TARGET").ok()?;
-    let output = std::process::Command::new(rustc)
-        .args(["--print", "deployment-target", "--target", &target])
-        .output()
-        .ok()?;
-    String::from_utf8(output.stdout)
-        .ok()?
-        .trim()
-        .strip_prefix("MACOSX_DEPLOYMENT_TARGET=")
-        .map(str::to_string)
 }

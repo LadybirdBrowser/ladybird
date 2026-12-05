@@ -49,6 +49,7 @@ farm64 = { package = "fARM64", version = "0.0.2", features = ["alloc"] }
 [build-dependencies]
 cc = "1"
 flapc = { path = "../Flap" }
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 libjs_abi = { path = "../ABI" }
 
 [lints]
