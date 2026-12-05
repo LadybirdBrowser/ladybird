@@ -292,7 +292,7 @@ namespace Web::Bindings {{
     if rust_members is not None and rust_members.static_operations:
         for operations_of_set in overload_resolution.operation_overload_sets(rust_members, static=True).values():
             out.write(
-                f'extern "C" void {rust_static_operation_definition_entry_point(interface, operations_of_set[0])}(void* vm, void* realm, void* constructor);\n'
+                f'extern "C" void {rust_static_operation_definition_entry_point(interface, operations_of_set[0])}(void* realm, void* constructor);\n'
             )
         out.write("\n")
 
@@ -312,7 +312,7 @@ namespace Web::Bindings {{
     out.write("}\n\n")
     if cpp_constructors(interface):
         out.write(
-            f'extern "C" JSCompletion {rust_cpp_constructor_entry_point(interface)}(JSVM*, JSObject* constructor, JSObject* new_target);\n\n'
+            f'extern "C" JSCompletion {rust_cpp_constructor_entry_point(interface)}(JSObject* constructor, JSObject* new_target);\n\n'
         )
     out.write(
         f"""JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::construct([[maybe_unused]] JS::HostFunction& constructor, [[maybe_unused]] JS::FunctionObject& new_target)
@@ -323,7 +323,7 @@ namespace Web::Bindings {{
         # NB: The Rust bindings convert the arguments and call the C++ steps, see write_rust_cpp_constructors().
         includes.add("LibJS/HostClassBuilder.h")
         out.write(
-            f"""    auto object = TRY(JS::HostABI::completion_from_abi<JS::Value>({rust_cpp_constructor_entry_point(interface)}(JS::HostABI::vm_to_abi(constructor.vm()), JS::HostABI::object_to_abi(&constructor), JS::HostABI::object_to_abi(&new_target))));
+            f"""    auto object = TRY(JS::HostABI::completion_from_abi<JS::Value>({rust_cpp_constructor_entry_point(interface)}(JS::HostABI::object_to_abi(&constructor), JS::HostABI::object_to_abi(&new_target))));
     return GC::Ref {{ object.as_object() }};
 """
         )
@@ -337,7 +337,7 @@ namespace Web::Bindings {{
 
     if any(is_reflected_in_rust(interface, attribute, context) for attribute in interface.regular_attributes):
         out.write(
-            f'extern "C" void {DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT}(void* vm, void* realm, void* prototype, size_t number);\n\n'
+            f'extern "C" void {DEFINE_REFLECTED_ATTRIBUTE_ENTRY_POINT}(void* realm, void* prototype, size_t number);\n\n'
         )
     if any(is_event_handler_in_rust(interface, attribute, context) for attribute in interface.regular_attributes):
         out.write(DEFINE_EVENT_HANDLER_ATTRIBUTE_DECLARATION)
@@ -356,7 +356,7 @@ namespace Web::Bindings {{
                     )
                 continue
             out.write(
-                f'extern "C" void {rust_member_definition_entry_point(interface, member)}(void* vm, void* realm, void* prototype);\n'
+                f'extern "C" void {rust_member_definition_entry_point(interface, member)}(void* realm, void* prototype);\n'
             )
         out.write("\n")
         write_cpp_getter_export(out, context, includes, interface)

@@ -179,7 +179,7 @@ def define_the_regular_operations(
                 wrap_with_extended_attribute_exposure_checks(
                     includes,
                     operation.extended_attributes,
-                    f"    {rust_member_definition_entry_point(interface, operation)}(&vm, &realm, &object);\n\n",
+                    f"    {rust_member_definition_entry_point(interface, operation)}(&realm, &object);\n\n",
                     f"{interface.name}.{name}",
                 )
             )
@@ -216,7 +216,7 @@ def define_the_static_operations(out: TextIO, includes: GeneratedIncludes, inter
                 wrap_with_extended_attribute_exposure_checks(
                     includes,
                     operation.extended_attributes,
-                    f"    {rust_static_operation_definition_entry_point(interface, operation)}(&vm, &realm, &object);\n\n",
+                    f"    {rust_static_operation_definition_entry_point(interface, operation)}(&realm, &object);\n\n",
                     f"{interface.name}.{name}",
                 )
             )
@@ -288,7 +288,7 @@ def define_the_stringifier(
     if not is_stringifier_implemented_in_rust(interface):
         raise without_rust_bindings(interface, "toString")
     # NB: The Rust bindings define toString() for a stringifier that they implement.
-    definition = f"    {rust_member_definition_entry_point(interface, interface.stringifier)}(&vm, &realm, &object);\n"
+    definition = f"    {rust_member_definition_entry_point(interface, interface.stringifier)}(&realm, &object);\n"
     out.write(
         wrap_with_extended_attribute_exposure_checks(
             includes,

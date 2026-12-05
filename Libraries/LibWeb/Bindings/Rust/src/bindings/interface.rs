@@ -736,21 +736,21 @@ pub(crate) fn prototype_from_new_target(
 }
 
 /// Unwraps the raw arguments that LibWeb's C++ bindings pass the entry points that initialize the interface object and
-/// the interface prototype object, which run before any binding of the interface. The C++ bindings pass the runtime's
-/// VM and cells, as JS::HostABI::vm_to_abi() and object_to_abi() do.
+/// the interface prototype object, which run before any binding of the interface, along with the VM whose heap the
+/// realm lives in. The C++ bindings pass the runtime's cells, as JS::HostABI::object_to_abi() does.
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM, a live realm and a live object.
+/// The pointers must be a live realm and a live object.
 pub(crate) unsafe fn entry_point_arguments<'vm>(
-    vm: *mut c_void,
     realm: *mut c_void,
     object: *mut c_void,
 ) -> (&'vm Vm, Gc<Realm>, Gc<Object>) {
-    let realm = NonNull::new(realm.cast::<Realm>()).expect("C++ passes a realm");
+    // SAFETY: The caller guarantees that the realm is live.
+    let (vm, realm) = unsafe { realm_argument(realm) };
     let object = NonNull::new(object.cast::<Object>()).expect("C++ passes an object");
-    // SAFETY: The caller guarantees that the pointers are live.
-    unsafe { (&*vm.cast::<Vm>(), Gc::from_non_null(realm), Gc::from_non_null(object)) }
+    // SAFETY: The caller guarantees that the object is live.
+    (vm, realm, unsafe { Gc::from_non_null(object) })
 }
 
 /// Unwraps the wrapper that the internal methods of a legacy platform object pass the entry points of its special
@@ -798,15 +798,21 @@ pub(crate) unsafe fn realm_argument<'vm>(realm: *mut c_void) -> (&'vm Vm, Gc<Rea
     }
 }
 
-/// Unwraps the raw arguments that LibWeb's C++ bindings pass the entry point that constructs an object.
+/// Unwraps the raw arguments that LibWeb's C++ bindings pass the entry point that constructs an object, along with the
+/// VM whose heap the new target lives in.
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM and the live new target of a construction.
-pub(crate) unsafe fn construct_arguments<'vm>(vm: *mut c_void, new_target: *mut c_void) -> (&'vm Vm, Gc<Object>) {
+/// The pointer must be the live new target of a construction.
+pub(crate) unsafe fn construct_arguments<'vm>(new_target: *mut c_void) -> (&'vm Vm, Gc<Object>) {
     let new_target = NonNull::new(new_target.cast::<Object>()).expect("a construction has a new target");
-    // SAFETY: The caller guarantees that the pointers are live.
-    unsafe { (&*vm.cast::<Vm>(), Gc::from_non_null(new_target)) }
+    // SAFETY: The caller guarantees that the new target is live.
+    unsafe {
+        (
+            crate::bindings::cpp_cell::vm_of_cell(new_target.as_ptr().cast()),
+            Gc::from_non_null(new_target),
+        )
+    }
 }
 
 /// Gives the interface prototype object its [[Prototype]]: the interface prototype object of the interface that the

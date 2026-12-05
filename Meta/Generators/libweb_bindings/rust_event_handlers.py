@@ -85,11 +85,11 @@ def define_event_handler_attribute_call(interface: Interface, attribute: Attribu
     """The C++ call that defines an event handler IDL attribute on `object`."""
     number = event_handler_attribute_number(interface, attribute, context)
     host_class = f"&{wrapper_host_class_name(interface)}" if checks_host_class(interface, context) else "nullptr"
-    return f"{DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT}(&vm, &realm, &object, {number}, {host_class});"
+    return f"{DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT}(&realm, &object, {number}, {host_class});"
 
 
 DEFINE_EVENT_HANDLER_ATTRIBUTE_DECLARATION = (
-    f'extern "C" void {DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT}(void* vm, void* realm, void* object, size_t number, '
+    f'extern "C" void {DEFINE_EVENT_HANDLER_ATTRIBUTE_ENTRY_POINT}(void* realm, void* object, size_t number, '
     "JSHostClass const* host_class);\n\n"
 )
 

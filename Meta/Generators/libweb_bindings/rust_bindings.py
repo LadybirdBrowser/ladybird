@@ -367,11 +367,11 @@ def write_cpp_implementation(
         includes.add_binding(interface.implemented_name)
         initialize_namespace = rust_entry_point_name(interface, "initialize_namespace")
         out.write(
-            f"""extern "C" void {initialize_namespace}(JSVM*, void* realm, JSObject* object);
+            f"""extern "C" void {initialize_namespace}(void* realm, JSObject* object);
 
 void {interface.namespace_class}::initialize(JS::Realm& realm, JS::Object& object)
 {{
-    {initialize_namespace}(JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::object_to_abi(&object));
+    {initialize_namespace}(&realm, JS::HostABI::object_to_abi(&object));
 }}
 
 """
@@ -417,8 +417,8 @@ void {interface.namespace_class}::initialize(JS::Realm& realm, JS::Object& objec
         f"""extern "C" {{
 
 // The entry points of the Rust bindings of {interface.name}.
-void {initialize_prototype}(JSVM*, void* realm, JSObject* prototype);
-void {initialize_constructor}(JSVM*, void* realm, JSObject* constructor);
+void {initialize_prototype}(void* realm, JSObject* prototype);
+void {initialize_constructor}(void* realm, JSObject* constructor);
 """
     )
     if supports_indexed_properties:
@@ -443,7 +443,7 @@ void {initialize_constructor}(JSVM*, void* realm, JSObject* constructor);
         if named_properties.deleter is not None:
             out.write(f"JSCompletion {delete_value_entry_point(interface)}(JSObject* wrapper, FlatPtr name);\n")
     if interface.constructors:
-        out.write(f"JSCompletion {construct}(JSVM*, JSObject* constructor, JSObject* new_target);\n")
+        out.write(f"JSCompletion {construct}(JSObject* constructor, JSObject* new_target);\n")
     # NB: The hooks of a legacy platform object with indexed properties keep the C++ object that a wrapper owns as its
     #     wrappable alive, so an interface that inherits from one implemented in C++ can have its own indexed
     #     properties, which the wrappers of the branch below read.
@@ -538,12 +538,12 @@ constexpr JSHostClass {wrapper_host_class_symbol(interface)} = JS::make_host_cla
         f"""
 void {interface.prototype_class}::initialize(JS::Realm& realm, JS::Object& object)
 {{
-    {initialize_prototype}(JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::object_to_abi(&object));
+    {initialize_prototype}(&realm, JS::HostABI::object_to_abi(&object));
 }}
 
 void {interface.constructor_class}::initialize(JS::Realm& realm, JS::NativeFunction& object)
 {{
-    {initialize_constructor}(JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::object_to_abi(&object));
+    {initialize_constructor}(&realm, JS::HostABI::object_to_abi(&object));
 }}
 
 JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::construct([[maybe_unused]] JS::HostFunction& constructor, [[maybe_unused]] JS::FunctionObject& new_target)
@@ -552,7 +552,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::constr
     )
     if interface.constructors:
         out.write(
-            f"""    auto object = TRY(JS::HostABI::completion_from_abi<JS::Value>({construct}(JS::HostABI::vm_to_abi(constructor.vm()), JS::HostABI::object_to_abi(&constructor), JS::HostABI::object_to_abi(&new_target))));
+            f"""    auto object = TRY(JS::HostABI::completion_from_abi<JS::Value>({construct}(JS::HostABI::object_to_abi(&constructor), JS::HostABI::object_to_abi(&new_target))));
     return GC::Ref {{ object.as_object() }};
 """
         )
@@ -564,14 +564,14 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::constr
     if rust_members(interface).pair_iterator is not None:
         initialize_iterator_prototype = rust_entry_point_name(interface, "initialize_iterator_prototype")
         out.write(
-            f"""extern "C" void {initialize_iterator_prototype}(JSVM*, void* realm, JSObject* prototype);
+            f"""extern "C" void {initialize_iterator_prototype}(void* realm, JSObject* prototype);
 
 constexpr JSHostClass {iterator_host_class_symbol(interface)} = JS::make_host_class(JS_HOST_CLASS_OBJECT, "{interface.name}Iterator"sv,
     nullptr, nullptr, nullptr, 0);
 
 void {interface.name}IteratorPrototype::initialize(JS::Realm& realm, JS::Object& object)
 {{
-    {initialize_iterator_prototype}(JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::object_to_abi(&object));
+    {initialize_iterator_prototype}(&realm, JS::HostABI::object_to_abi(&object));
 }}
 
 """
@@ -579,14 +579,14 @@ void {interface.name}IteratorPrototype::initialize(JS::Realm& realm, JS::Object&
     if rust_members(interface).async_iterator is not None:
         initialize_async_iterator_prototype = rust_entry_point_name(interface, "initialize_async_iterator_prototype")
         out.write(
-            f"""extern "C" void {initialize_async_iterator_prototype}(JSVM*, void* realm, JSObject* prototype);
+            f"""extern "C" void {initialize_async_iterator_prototype}(void* realm, JSObject* prototype);
 
 constexpr JSHostClass {async_iterator_host_class_symbol(interface)} = JS::make_host_class(JS_HOST_CLASS_OBJECT, "{interface.name}AsyncIterator"sv,
     nullptr, nullptr, nullptr, 0);
 
 void {interface.name}AsyncIteratorPrototype::initialize(JS::Realm& realm, JS::Object& object)
 {{
-    {initialize_async_iterator_prototype}(JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::object_to_abi(&object));
+    {initialize_async_iterator_prototype}(&realm, JS::HostABI::object_to_abi(&object));
 }}
 
 """
@@ -1108,15 +1108,14 @@ def write_rust_pair_iterator(out: TextIO, interface: Interface) -> None:
     ///
     /// # Safety
     ///
-    /// The pointers must be the VM, a realm and the iterator prototype object of the realm.
+    /// The pointers must be a realm and the iterator prototype object of the realm.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn {rust_entry_point_name(interface, "initialize_iterator_prototype")}(
-        vm: *mut c_void,
         realm: *mut c_void,
         prototype: *mut c_void,
     ) {{
         // SAFETY: The caller passes live pointers.
-        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(vm, realm, prototype) }};
+        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(realm, prototype) }};
         define_operation(vm, realm, prototype, "next", raw_native!(iterator_next::<Implementation>), 0);
         define_to_string_tag(vm, prototype, "{interface.name} Iterator");
     }}
@@ -1160,15 +1159,14 @@ def write_rust_async_iterator(out: TextIO, context: GenerationContext, interface
     ///
     /// # Safety
     ///
-    /// The pointers must be the VM, a realm and the asynchronous iterator prototype object of the realm.
+    /// The pointers must be a realm and the asynchronous iterator prototype object of the realm.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn {rust_entry_point_name(interface, "initialize_async_iterator_prototype")}(
-        vm: *mut c_void,
         realm: *mut c_void,
         prototype: *mut c_void,
     ) {{
         // SAFETY: The caller passes live pointers.
-        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(vm, realm, prototype) }};
+        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(realm, prototype) }};
         define_to_string_tag(vm, prototype, "{interface.name} AsyncIterator");
         define_operation(vm, realm, prototype, "next", raw_native!(async_iterator_next::<Implementation>), 0);
 {define_return}    }}
@@ -1572,15 +1570,14 @@ def write_rust_interface(
     ///
     /// # Safety
     ///
-    /// The pointers must be the VM, a realm and the interface prototype object of the realm.
+    /// The pointers must be a realm and the interface prototype object of the realm.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn {rust_entry_point_name(interface, "initialize_prototype")}(
-        vm: *mut c_void,
         realm: *mut c_void,
         prototype: *mut c_void,
     ) {{
         // SAFETY: The caller passes live pointers.
-        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(vm, realm, prototype) }};
+        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(realm, prototype) }};
         set_interface_prototype_object_prototype(vm, realm, prototype, {inherited_interface_name});
 """
     )
@@ -1709,15 +1706,14 @@ def write_rust_interface(
     ///
     /// # Safety
     ///
-    /// The pointers must be the VM, a realm and the interface object of the realm.
+    /// The pointers must be a realm and the interface object of the realm.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn {rust_entry_point_name(interface, "initialize_constructor")}(
-        vm: *mut c_void,
         realm: *mut c_void,
         constructor: *mut c_void,
     ) {{
         // SAFETY: The caller passes live pointers.
-        let (vm, realm, constructor) = unsafe {{ entry_point_arguments(vm, realm, constructor) }};
+        let (vm, realm, constructor) = unsafe {{ entry_point_arguments(realm, constructor) }};
         define_interface_object_properties(vm, realm, constructor, "{interface.name}", {members.constructor_length}, INTERFACE_NAME, {inherited_interface_name});
 """
     )
@@ -1768,15 +1764,14 @@ def write_rust_interface(
     ///
     /// # Safety
     ///
-    /// The pointers must be the VM, the interface object and the new target of a construction.
+    /// The pointers must be the interface object and the new target of a construction.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn {rust_entry_point_name(interface, "construct")}(
-        vm: *mut c_void,
         _constructor: *mut c_void,
         new_target: *mut c_void,
     ) -> RawNativeFunctionResult {{
-        // SAFETY: The caller passes the VM and the new target.
-        let (vm, new_target) = unsafe {{ construct_arguments(vm, new_target) }};
+        // SAFETY: The caller passes the new target.
+        let (vm, new_target) = unsafe {{ construct_arguments(new_target) }};
         RawNativeFunctionResult::from_completion(construct(vm, new_target))
     }}
 """
@@ -1869,15 +1864,14 @@ def write_rust_namespace(out: TextIO, context: GenerationContext, interface: Int
     ///
     /// # Safety
     ///
-    /// The pointers must be the VM, a realm and the namespace object of the realm.
+    /// The pointers must be a realm and the namespace object of the realm.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn {rust_entry_point_name(interface, "initialize_namespace")}(
-        vm: *mut c_void,
         realm: *mut c_void,
         object: *mut c_void,
     ) {{
         // SAFETY: The caller passes live pointers.
-        let (vm, realm, object) = unsafe {{ entry_point_arguments(vm, realm, object) }};
+        let (vm, realm, object) = unsafe {{ entry_point_arguments(realm, object) }};
         // The class string of a namespace object is the namespace's identifier.
         define_to_string_tag(vm, object, "{interface.name}");
 """
@@ -2952,15 +2946,14 @@ def write_rust_cpp_constructors(out: TextIO, context: GenerationContext, interfa
     ///
     /// # Safety
     ///
-    /// The pointers must be the VM, the interface object and the new target of a construction.
+    /// The pointers must be the interface object and the new target of a construction.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn {rust_cpp_constructor_entry_point(interface)}(
-        vm: *mut c_void,
         _constructor: *mut c_void,
         new_target: *mut c_void,
     ) -> RawNativeFunctionResult {{
-        // SAFETY: The caller passes the VM and the new target.
-        let (vm, new_target) = unsafe {{ construct_arguments(vm, new_target) }};
+        // SAFETY: The caller passes the new target.
+        let (vm, new_target) = unsafe {{ construct_arguments(new_target) }};
         RawNativeFunctionResult::from_completion(construct(vm, new_target))
     }}
 """
@@ -3478,15 +3471,14 @@ pub(crate) mod {rust_module_name(interface)} {{
     ///
     /// # Safety
     ///
-    /// The pointers must be the VM, a realm and the interface prototype object of the realm.
+    /// The pointers must be a realm and the interface prototype object of the realm.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn {rust_member_definition_entry_point(interface, attribute.attribute)}(
-        vm: *mut c_void,
         realm: *mut c_void,
         prototype: *mut c_void,
     ) {{
         // SAFETY: The caller passes live pointers.
-        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(vm, realm, prototype) }};
+        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(realm, prototype) }};
         {definition}
     }}
 """
@@ -3499,15 +3491,14 @@ pub(crate) mod {rust_module_name(interface)} {{
     ///
     /// # Safety
     ///
-    /// The pointers must be the VM, a realm and the interface prototype object of the realm.
+    /// The pointers must be a realm and the interface prototype object of the realm.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn {rust_member_definition_entry_point(interface, operation_set.overloads[0].operation)}(
-        vm: *mut c_void,
         realm: *mut c_void,
         prototype: *mut c_void,
     ) {{
         // SAFETY: The caller passes live pointers.
-        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(vm, realm, prototype) }};
+        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(realm, prototype) }};
         {"define_unforgeable_operation" if operation_is_unforgeable(operation_set) else "define_operation"}(vm, realm, prototype, "{operation_set.name}", raw_native!({operation_set.function}), {operation_set.length});
     }}
 """
@@ -3520,15 +3511,14 @@ pub(crate) mod {rust_module_name(interface)} {{
     ///
     /// # Safety
     ///
-    /// The pointers must be the VM, a realm and the interface object of the realm.
+    /// The pointers must be a realm and the interface object of the realm.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn {rust_static_operation_definition_entry_point(interface, operation_set.overloads[0].operation)}(
-        vm: *mut c_void,
         realm: *mut c_void,
         constructor: *mut c_void,
     ) {{
         // SAFETY: The caller passes live pointers.
-        let (vm, realm, constructor) = unsafe {{ entry_point_arguments(vm, realm, constructor) }};
+        let (vm, realm, constructor) = unsafe {{ entry_point_arguments(realm, constructor) }};
         define_operation(vm, realm, constructor, "{operation_set.name}", raw_native!({operation_set.function}), {operation_set.length});
     }}
 """
@@ -3548,15 +3538,14 @@ pub(crate) mod {rust_module_name(interface)} {{
     ///
     /// # Safety
     ///
-    /// The pointers must be the VM, a realm and the interface prototype object of the realm.
+    /// The pointers must be a realm and the interface prototype object of the realm.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn {rust_member_definition_entry_point(interface, rust_members_of_interface.stringifier)}(
-        vm: *mut c_void,
         realm: *mut c_void,
         prototype: *mut c_void,
     ) {{
         // SAFETY: The caller passes live pointers.
-        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(vm, realm, prototype) }};
+        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(realm, prototype) }};
         {"define_unforgeable_operation" if "LegacyUnforgeable" in stringifier_extended_attributes(rust_members_of_interface) else "define_operation"}(vm, realm, prototype, "toString", raw_native!({members.stringifier.function}), 0);
     }}
 """
