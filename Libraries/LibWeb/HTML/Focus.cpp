@@ -756,19 +756,10 @@ void run_unfocusing_steps(GC::Ptr<DOM::Node> old_focus_target)
     if (it == old_chain.end())
         return;
 
-    // 6. If old focus target is not a focusable area, then return.
-    //
-    // The currently focused area, and each Document's designated focused area in its focus chain,
-    // remain focused until the focus update steps run, even if they are no longer eligible to be
-    // focused again.
-    auto old_focus_target_is_designated_focused_area = old_focus_target->document().focused_area().ptr() == old_focus_target.ptr();
-    if (!old_focus_target_is_designated_focused_area && old_focus_target != currently_focused_area && !old_focus_target->is_focusable())
-        return;
-
-    // 7. Let topDocument be old chain's last entry.
+    // 6. Let topDocument be old chain's last entry.
     auto& top_document = as<DOM::Document>(*old_chain.last());
 
-    // 8. If topDocument's node navigable has system focus, then run the focusing steps for topDocument's viewport.
+    // 7. If topDocument's node navigable has system focus, then run the focusing steps for topDocument's viewport.
     if (top_document.navigable()->is_focused()) {
 
         // AD-HOC: Remove top_document from old_chain so step 1 in run_focus_update_steps doesn't cancel the blur.
