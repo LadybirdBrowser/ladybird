@@ -1618,6 +1618,26 @@ public:
                 return MUST(DOM::create_element(document, Utf16FlyString::from_raw(raw_name), Namespace::HTML, {}, {}, false, registry));
             return DOM::create_uncustomized_html_element(document, *interface, registry);
         };
+        // OPTIMIZATION: Markup repeats a few attribute names too, so the qualified name of each one is found once.
+        struct KnownAttributeName {
+            size_t known_name;
+            u32 name_start;
+            u32 name_length;
+            DOM::QualifiedName qualified_name;
+        };
+        Vector<KnownAttributeName, 8> known_attribute_names;
+        auto qualified_attribute_name = [&](RustFfiHtmlFragmentAttribute const& attribute) -> DOM::QualifiedName {
+            for (auto const& known : known_attribute_names) {
+                if (attribute.known_name != 0 ? known.known_name == attribute.known_name : (known.known_name == 0 && names_are_equal(known.name_start, known.name_length, attribute.name_start, attribute.name_length)))
+                    return known.qualified_name;
+            }
+            DOM::QualifiedName qualified_name { attribute_name(attribute), {}, {} };
+            // NB: Markup with more names than this is rare, and its other names are found for each attribute.
+            if (known_attribute_names.size() < 16)
+                known_attribute_names.append({ attribute.known_name, attribute.name_start, attribute.name_length, qualified_name });
+            return qualified_name;
+        };
+
         ReadonlySpan<RustFfiHtmlFragmentOperation> operations { m_scan.operations, m_scan.operation_count };
         ReadonlySpan<RustFfiHtmlFragmentAttribute> attributes { m_scan.attributes, m_scan.attribute_count };
         for (auto const& operation : operations) {
@@ -1632,7 +1652,7 @@ public:
                         auto value = with_code_units(attribute.value_start, attribute.value_length, [&](auto code_units) {
                             return utf16_string_from_span(code_units, is_ascii);
                         });
-                        element->append_attribute(DOM::QualifiedName { attribute_name(attribute), {}, {} }, move(value));
+                        element->append_attribute(qualified_attribute_name(attribute), move(value));
                     }
                 }
                 auto& html_element = as<HTMLElement>(*element);
@@ -1671,6 +1691,15 @@ private:
         if (m_input.has_latin1_storage())
             return callback(m_input.latin1_span().slice(start, length));
         return callback(m_input.utf16_span().slice(start, length));
+    }
+
+    bool names_are_equal(size_t first_start, size_t first_length, size_t second_start, size_t second_length) const
+    {
+        if (first_length != second_length)
+            return false;
+        if (m_input.has_latin1_storage())
+            return m_input.latin1_span().slice(first_start, first_length) == m_input.latin1_span().slice(second_start, second_length);
+        return m_input.utf16_span().slice(first_start, first_length) == m_input.utf16_span().slice(second_start, second_length);
     }
 
     Utf16FlyString attribute_name(RustFfiHtmlFragmentAttribute const& attribute) const
