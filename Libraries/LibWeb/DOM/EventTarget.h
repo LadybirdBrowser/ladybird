@@ -10,7 +10,6 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Vector.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/DOMEventListener.h>
 #include <LibWeb/DOM/RustFFI.h>

@@ -6,7 +6,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/HTML/ErrorEvent.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>

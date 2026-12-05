@@ -6,7 +6,6 @@
  */
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Response.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>

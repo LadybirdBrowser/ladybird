@@ -7,7 +7,6 @@
  */
 
 #include "Animatable.h"
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/AbstractElement.h>
@@ -224,7 +223,7 @@ bool Animatable::has_existing_transitions(Optional<CSS::PseudoElement> pseudo_el
     return m_animations && slot.has_value() && RustFFI::animations_element_animations_count(m_animations, RustFFI::ElementAnimationListKind::Transitions, *slot) != 0;
 }
 
-void Animatable::visit_edges(JS::Cell::Visitor& visitor)
+void Animatable::visit_edges(GC::Cell::Visitor& visitor)
 {
     if (!m_animations)
         return;

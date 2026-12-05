@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/RootVector.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/CSS/HighlightRegistry.h>
 #include <LibWeb/DOM/Document.h>

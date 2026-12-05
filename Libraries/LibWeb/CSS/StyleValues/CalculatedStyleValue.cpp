@@ -8,7 +8,6 @@
  */
 
 #include "CalculatedStyleValue.h"
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/CSS/Enums.h>
 #include <LibWeb/CSS/Percentage.h>
 #include <LibWeb/CSS/PropertyID.h>

@@ -6,7 +6,6 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/String.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Infra/JSON.h>
 
 namespace Web::Infra {

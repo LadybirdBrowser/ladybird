@@ -105,7 +105,7 @@ public:
     bool has_existing_transitions(Optional<CSS::PseudoElement>) const;
 
 protected:
-    void visit_edges(JS::Cell::Visitor&);
+    void visit_edges(GC::Cell::Visitor&);
     // Lets go of the animations as the GC finalizes the element, so that an animation that only the lists held is no
     // longer alive to the host before anything else runs.
     void finalize_animations();

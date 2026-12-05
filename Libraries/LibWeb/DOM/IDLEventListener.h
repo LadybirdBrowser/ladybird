@@ -8,7 +8,6 @@
 #pragma once
 
 #include <LibGC/Cell.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::DOM {

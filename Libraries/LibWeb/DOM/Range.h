@@ -10,7 +10,6 @@
 #pragma once
 
 #include <LibGfx/Rect.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/DOM/AbstractRange.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/Export.h>

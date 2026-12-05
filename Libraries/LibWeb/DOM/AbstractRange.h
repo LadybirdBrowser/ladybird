@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Forward.h>

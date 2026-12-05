@@ -12,7 +12,6 @@
 #include <LibGC/Weak.h>
 #include <LibGC/WeakHashMap.h>
 #include <LibGC/WeakHashSet.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>

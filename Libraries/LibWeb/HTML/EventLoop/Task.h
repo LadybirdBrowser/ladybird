@@ -12,6 +12,7 @@
 #include <AK/kmalloc.h>
 #include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
+#include <LibGC/Weak.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 

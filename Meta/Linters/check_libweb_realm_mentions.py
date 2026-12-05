@@ -42,8 +42,8 @@ ALLOWED_REALM_MENTIONS = {
         "find an animation's relevant global object and wrap elements",
     ),
     "CSS": (
-        7,
-        11,
+        6,
+        10,
         "CSS Typed OM, parser-facing reification, style-value JS materialization, setlike/maplike glue, and wrappers of declaration blocks owned by Rust objects",
     ),
     "Clipboard": (4, 6, "the C++ facades create the Rust objects in a given realm"),
@@ -75,8 +75,8 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "FileAPI": (2, 5, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (
-        60,
-        138,
+        59,
+        137,
         "HTML algorithms still contain structured serialization, including canvas, navigation transfer/reconstruction, worker/worklet, and event realm use; window postMessage glue supplies principal realms and routes remote messages; "
         "the C++ glue of the Rust structured serialization creates platform objects and SharedArrayBuffers in a given realm; "
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
@@ -114,7 +114,7 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "WebDriver": (2, 7, "WebDriver execute/JSON conversion still materializes JS values for automation"),
     "WebGL": (4, 8, "WebGL contexts are created in the realm of their canvas, and their events in it"),
-    "WebLocks": (2, 4, "the C++ glue creates a Rust LockManager and schedules Rust steps in selected realms"),
+    "WebLocks": (1, 3, "the C++ glue creates a Rust LockManager and schedules Rust steps in selected realms"),
     "WebRTC": (
         16,
         26,

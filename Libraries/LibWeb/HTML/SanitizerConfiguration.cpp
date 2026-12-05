@@ -7,8 +7,6 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/StdLibExtras.h>
 #include <AK/Vector.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/Sanitizer.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>

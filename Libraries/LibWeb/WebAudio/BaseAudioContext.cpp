@@ -9,7 +9,6 @@
 
 #include <LibCore/EventLoop.h>
 #include <LibGC/Heap.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibMediaClient/Client.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>

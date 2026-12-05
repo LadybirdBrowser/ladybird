@@ -20,7 +20,6 @@
 #include <LibGC/Function.h>
 #include <LibGC/RootVector.h>
 #include <LibGfx/Rect.h>
-#include <LibJS/Forward.h>
 #include <LibMedia/Forward.h>
 #include <LibMedia/SeekMode.h>
 #include <LibMedia/VideoSinkHandle.h>

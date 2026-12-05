@@ -6,7 +6,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibJS/Runtime/Object.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 

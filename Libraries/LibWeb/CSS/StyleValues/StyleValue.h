@@ -24,7 +24,6 @@
 #include <AK/WeakPtr.h>
 #include <AK/kmalloc.h>
 #include <LibGfx/Color.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibURL/URL.h>
 #include <LibWeb/CSS/CalculationResolutionContext.h>
 #include <LibWeb/CSS/Keyword.h>
