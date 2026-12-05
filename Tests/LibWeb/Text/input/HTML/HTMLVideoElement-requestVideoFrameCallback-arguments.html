@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        internals.setAutoplayPolicy("allow-audio-and-video");
+        const video = document.createElement("video");
+        video.muted = true;
+        video.src = "../../../Assets/red-with-second-in-gray-64x36.webm";
+        document.body.append(video);
+
+        const calls = [];
+        let canceledHandle;
+        await new Promise(resolve => {
+            video.requestVideoFrameCallback(function (now, metadata) {
+                "use strict";
+                calls.push({ now, metadata, thisValue: this, argumentCount: arguments.length });
+                video.cancelVideoFrameCallback(canceledHandle);
+                throw new Error("thrown by the first callback");
+            });
+            canceledHandle = video.requestVideoFrameCallback(() => calls.push("canceled callback ran"));
+            video.requestVideoFrameCallback((now, metadata) => {
+                calls.push({ now, metadata });
+                resolve();
+            });
+        });
+
+        const [first, second] = calls;
+        println(`calls: ${calls.length}, canceled callback ran: ${calls.includes("canceled callback ran")}`);
+        println(`first: this ${first.thisValue}, arguments ${first.argumentCount}, typeof now ${typeof first.now}`);
+        println(`same now and metadata for every callback: ${first.now === second.now && first.metadata === second.metadata}`);
+        const metadata = first.metadata;
+        println(`metadata keys: ${Object.keys(metadata).join(", ")}`);
+        println(`metadata prototype is this realm's Object.prototype: ${Object.getPrototypeOf(metadata) === Object.prototype}`);
+        println(`width ${metadata.width}, height ${metadata.height}, mediaTime ${metadata.mediaTime}, presentedFrames is an integer ${Number.isInteger(metadata.presentedFrames)}`);
+        const descriptor = Object.getOwnPropertyDescriptor(metadata, "width");
+        println(`width is a writable, enumerable, configurable data property: ${descriptor.writable && descriptor.enumerable && descriptor.configurable}`);
+    });
+</script>
