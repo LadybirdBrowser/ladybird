@@ -13,13 +13,14 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{FunctionObject, Gc, Realm, Trace, Value};
+use libjs_rust::api::{FunctionObject, Gc, Realm, Trace, Value, Vm};
 
 use crate::bindings::CallContext;
 use crate::bindings::callback::CallbackInterface;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, cell_from_abi, cell_into_abi};
+use crate::dom::event_handlers::{UncompiledEventHandler, event_handler_idl_attribute_value};
 
 unsafe extern "C" {
     fn web_bindings_create_event_target() -> *mut c_void;
@@ -35,8 +36,12 @@ unsafe extern "C" {
     );
     fn web_bindings_has_event_listener(event_target: *mut c_void, r#type: ak::Span<'_, u8>) -> bool;
     fn web_bindings_has_event_listeners(event_target: *mut c_void) -> bool;
-    fn web_bindings_event_handler_attribute(event_target: *mut c_void, name: ak::Span<'_, u8>) -> u64;
-    fn web_bindings_set_event_handler_attribute(event_target: *mut c_void, name: ak::Span<'_, u8>, value: u64);
+    fn web_bindings_event_handler_attribute(
+        event_target: *mut c_void,
+        name: ak::Span<'_, u8>,
+        uncompiled_handler: *mut UncompiledEventHandler,
+    ) -> *mut c_void;
+    fn web_bindings_set_event_handler_attribute(event_target: *mut c_void, name: ak::Span<'_, u8>, value: *mut c_void);
     fn web_bindings_add_event_listener(
         realm: *mut c_void,
         event_target: *mut c_void,
@@ -490,23 +495,30 @@ fn event_target_of(object: &impl Wrappable) -> *mut c_void {
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
-pub(crate) fn event_handler_attribute(object: &impl Wrappable, event_type: &str) -> Value {
-    // SAFETY: The EventTarget is live, and the name is lent for the call.
-    let value =
-        unsafe { web_bindings_event_handler_attribute(event_target_of(object), ak::Span::new(event_type.as_bytes())) };
-    // SAFETY: LibWeb returns a live value.
-    unsafe { Value::from_raw(value) }
+pub(crate) fn event_handler_attribute(vm: &Vm, object: &impl Wrappable, event_type: &str) -> Value {
+    let mut uncompiled_handler = UncompiledEventHandler::none();
+    // SAFETY: The EventTarget is live, the name is lent for the call, and the out parameter outlives it.
+    let callback = unsafe {
+        web_bindings_event_handler_attribute(
+            event_target_of(object),
+            ak::Span::new(event_type.as_bytes()),
+            &raw mut uncompiled_handler,
+        )
+    };
+    event_handler_idl_attribute_value(vm, callback, &uncompiled_handler)
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
 pub(crate) fn set_event_handler_attribute(object: &impl Wrappable, event_type: &str, value: Value) {
+    // NB: EventHandler is [LegacyTreatNonObjectAsNull], so a value that is not an object sets the handler to null.
+    let value = if value.is_object() {
+        value.as_object().as_ptr().cast()
+    } else {
+        core::ptr::null_mut()
+    };
     // SAFETY: The EventTarget and the value are live, and the name is lent for the call.
     unsafe {
-        web_bindings_set_event_handler_attribute(
-            event_target_of(object),
-            ak::Span::new(event_type.as_bytes()),
-            value.to_raw(),
-        );
+        web_bindings_set_event_handler_attribute(event_target_of(object), ak::Span::new(event_type.as_bytes()), value);
     }
 }
 

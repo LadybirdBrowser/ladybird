@@ -2611,7 +2611,7 @@ def write_rust_event_handler_attribute(out: TextIO, attribute: RustAttribute) ->
     pub(super) fn {attribute.getter_function}(vm: &Vm) -> ThrowCompletionOr<Value> {{
         let (implementation, _) = this_implementation(vm, "{attribute.attribute.name}", SecurityCheckType::Getter)?;
         let object: &Implementation = &implementation;
-        Ok(event_handler_attribute(object, "{attribute.event_type}"))
+        Ok(event_handler_attribute(vm, object, "{attribute.event_type}"))
     }}
 """
     )

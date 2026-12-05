@@ -11,7 +11,8 @@
 //! event_handler_getter() and event_handler_setter() for its number in the table, which the compiler specializes for
 //! the attribute. The C++ bindings define the attribute on its interface prototype object, or on the global object for
 //! a global interface, through web_rust_define_event_handler_attribute(), at its place among the members of the
-//! interface. The event handlers themselves stay in the event handler map of the C++ EventTarget.
+//! interface. The event handlers themselves stay in the event handler map of the C++ EventTarget, and
+//! dom::event_handlers compiles those whose value is uncompiled.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -29,19 +30,27 @@ use crate::bindings::generated::event_handler_attributes::{
     EVENT_HANDLER_ATTRIBUTE_ACCESSORS, EVENT_HANDLER_ATTRIBUTES,
 };
 use crate::bindings::interface::{SecurityCheckType, define_attribute, entry_point_arguments};
+use crate::dom::event_handlers::{UncompiledEventHandler, event_handler_idl_attribute_value};
 
 unsafe extern "C" {
-    /// The event handler IDL attribute's value, null or the callback of the event handler whose name is the interned
-    /// string whose raw word is `event_type`, of the event target that `owner` gives for the object.
-    fn web_html_event_handler_attribute(object: *mut c_void, event_type: usize, owner: EventHandlerOwner) -> u64;
+    /// Steps 1 to 3 of the getter of the event handler IDL attribute, up to getting the current value of the event
+    /// handler whose name is the interned string whose raw word is `event_type`, of the event target that `owner` gives
+    /// for the object: the callback, a WebIDL::CallbackType, or null. Writes an event handler whose value is uncompiled
+    /// to `uncompiled_handler`, and returns null.
+    fn web_html_event_handler_attribute(
+        object: *mut c_void,
+        event_type: usize,
+        owner: EventHandlerOwner,
+        uncompiled_handler: *mut UncompiledEventHandler,
+    ) -> *mut c_void;
 
     /// Sets the event handler whose name is the interned string whose raw word is `event_type`, of the event target
-    /// that `owner` gives for the object, to the value converted to an EventHandler.
+    /// that `owner` gives for the object, to the value converted to an EventHandler, given as its object, or null.
     fn web_html_set_event_handler_attribute(
         object: *mut c_void,
         event_type: usize,
         owner: EventHandlerOwner,
-        value: u64,
+        value: *mut c_void,
     );
 }
 
@@ -200,9 +209,12 @@ pub(crate) fn event_handler_getter<const NUMBER: usize>(vm: &Vm) -> ThrowComplet
     //     [LegacyLenientThis], which the getter does too.
     let object = this_object::<NUMBER>(vm, SecurityCheckType::Getter)?;
     let owner = const { EVENT_HANDLER_ATTRIBUTES[NUMBER].owner };
-    // SAFETY: The object is live, the event type is interned for as long as the program runs, and LibWeb returns a
-    //         live value.
-    Ok(unsafe { Value::from_raw(web_html_event_handler_attribute(object, event_type::<NUMBER>(), owner)) })
+    let mut uncompiled_handler = UncompiledEventHandler::none();
+    // SAFETY: The object is live, the event type is interned for as long as the program runs, and the out parameter
+    //         outlives the call.
+    let callback =
+        unsafe { web_html_event_handler_attribute(object, event_type::<NUMBER>(), owner, &raw mut uncompiled_handler) };
+    Ok(event_handler_idl_attribute_value(vm, callback, &uncompiled_handler))
 }
 
 /// The setter of the event handler IDL attribute of the number.
@@ -234,8 +246,14 @@ pub(crate) fn event_handler_setter<const NUMBER: usize>(vm: &Vm) -> ThrowComplet
         }
     };
     let owner = const { EVENT_HANDLER_ATTRIBUTES[NUMBER].owner };
+    // NB: EventHandler is [LegacyTreatNonObjectAsNull], so a value that is not an object sets the handler to null.
+    let value = if value.is_object() {
+        value.as_object().as_ptr().cast()
+    } else {
+        core::ptr::null_mut()
+    };
     // SAFETY: The object and the value are live, and the event type is interned for as long as the program runs.
-    unsafe { web_html_set_event_handler_attribute(object, event_type::<NUMBER>(), owner, value.to_raw()) };
+    unsafe { web_html_set_event_handler_attribute(object, event_type::<NUMBER>(), owner, value) };
     Ok(Value::UNDEFINED)
 }
 
