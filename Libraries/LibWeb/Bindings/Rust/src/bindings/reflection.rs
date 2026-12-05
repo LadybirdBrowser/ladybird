@@ -1302,17 +1302,16 @@ fn is_ascii_digit(unit: u16) -> bool {
 ///
 /// # Safety
 ///
-/// The pointers must be the VM, a realm and the interface prototype object of the realm, and the number that of a
+/// The pointers must be a realm and the interface prototype object of the realm, and the number that of a
 /// reflected attribute of the interface.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_define_reflected_attribute(
-    vm: *mut c_void,
     realm: *mut c_void,
     prototype: *mut c_void,
     number: usize,
 ) {
     // SAFETY: The caller passes live pointers.
-    let (vm, realm, prototype) = unsafe { entry_point_arguments(vm, realm, prototype) };
+    let (vm, realm, prototype) = unsafe { entry_point_arguments(realm, prototype) };
     let attribute = &REFLECTED_ATTRIBUTES[number];
     if ContentAttribute::short(attribute.content_attribute).is_none() {
         let interned = &INTERNED_CONTENT_ATTRIBUTES[number];

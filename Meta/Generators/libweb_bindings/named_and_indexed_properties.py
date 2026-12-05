@@ -722,7 +722,7 @@ def define_named_special_operation(out: TextIO, interface: Interface, operation:
     """Defines the regular operation of a special operation with an identifier on the interface prototype object."""
     if is_member_implemented_in_rust(operation):
         # NB: The Rust bindings define the native function of an operation that they implement.
-        out.write(f"    {rust_member_definition_entry_point(interface, operation)}(&vm, &realm, &object);\n")
+        out.write(f"    {rust_member_definition_entry_point(interface, operation)}(&realm, &object);\n")
         return
     raise without_rust_bindings(interface, operation.name)
 

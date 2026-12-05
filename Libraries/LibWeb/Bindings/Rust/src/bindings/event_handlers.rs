@@ -262,20 +262,19 @@ pub(crate) fn event_handler_setter<const NUMBER: usize>(vm: &Vm) -> ThrowComplet
 ///
 /// # Safety
 ///
-/// The pointers must be the VM, a realm and the interface prototype object or the global object of the realm, the
+/// The pointers must be a realm and the interface prototype object or the global object of the realm, the
 /// number that of an event handler IDL attribute of the interface, and the host class the wrapper host class of the
 /// interface, which lives for as long as the program runs, where the attribute's receiver is
 /// EventHandlerReceiver::Object.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_define_event_handler_attribute(
-    vm: *mut c_void,
     realm: *mut c_void,
     object: *mut c_void,
     number: usize,
     host_class: *const JSHostClass,
 ) {
     // SAFETY: The caller passes live pointers.
-    let (vm, realm, object) = unsafe { entry_point_arguments(vm, realm, object) };
+    let (vm, realm, object) = unsafe { entry_point_arguments(realm, object) };
     let attribute = &EVENT_HANDLER_ATTRIBUTES[number];
     if let EventHandlerReceiver::Object = attribute.receiver {
         debug_assert!(
