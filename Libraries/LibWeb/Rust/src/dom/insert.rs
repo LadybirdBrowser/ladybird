@@ -177,8 +177,7 @@ fn insert_nodes<I: Inserter>(
         // 1. Adopt node into parent’s node document.
         adopt(main_thread, node, parent.document());
 
-        // AD-HOC: A document leaves out a child it does not allow, as DOM::Document::is_child_allowed() says, where
-        //         the parser appends one.
+        // AD-HOC: A document leaves out a child it does not allow where the parser appends one.
         if child.is_some() || document_allows_child(parent, node) {
             // 2. If child is null, then append node to parent’s children.
             // 3. Otherwise, insert node into parent’s children before child’s index.
