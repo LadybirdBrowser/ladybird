@@ -34,6 +34,7 @@ use crate::html::import_meta::{host_get_import_meta_properties, host_get_support
 use crate::html::module_loading::host_load_imported_module;
 use crate::html::promise_rejection_tracking::host_promise_rejection_tracker;
 use crate::indexed_db::internal::algorithms::cleanup_indexed_database_transactions;
+use crate::web_assembly::memory::{host_grow_shared_array_buffer, host_resize_array_buffer};
 
 unsafe extern "C" {
     /// Runs the steps of a microtask that C++ queued, a GC::Function<void()>, in the decoded SVG document if it is not
@@ -574,6 +575,8 @@ pub extern "C" fn web_html_initialize_agent(
     vm.set_host_load_imported_module(host_load_imported_module);
     vm.set_host_ensure_can_add_private_element(host_ensure_can_add_private_element);
     vm.set_host_get_code_for_eval(host_get_code_for_eval);
+    vm.set_host_resize_array_buffer(host_resize_array_buffer);
+    vm.set_host_grow_shared_array_buffer(host_grow_shared_array_buffer);
 }
 
 /// Queues a microtask whose steps are the GC::Function<void()>, with the document if it is a decoded SVG document, for

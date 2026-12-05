@@ -19,8 +19,6 @@ extern "C" {
 
 // The entry points of the WebAssembly JavaScript Interface, in Libraries/LibWeb/Bindings/Rust/src/web_assembly.
 void* web_rust_web_assembly_create_compile_error(JSVM*, void* realm, FlatPtr message);
-JSCompletion web_rust_web_assembly_host_resize_array_buffer(JSVM*, JSObject* buffer, size_t new_length, bool* handled);
-JSCompletion web_rust_web_assembly_host_grow_shared_array_buffer(JSVM*, JSObject* buffer, size_t new_length, bool* handled);
 JSCompletion web_rust_web_assembly_parse_a_webassembly_module(JSVM*, void* realm, u8 const* bytes, size_t length, u8 const* filename, size_t filename_length, void* host_defined, JSModule** module_record);
 
 // What the WebAssembly JavaScript Interface asks of LibWeb, declared on the Rust side in
@@ -38,26 +36,6 @@ GC::Ref<JS::Object> create_compile_error(JS::Realm& realm, Utf16String const& me
 {
     auto* error = web_rust_web_assembly_create_compile_error(vm_to_abi(realm.vm()), &realm, message.raw_identity());
     return *object_from_abi(static_cast<JSObject*>(error));
-}
-
-static JS::ThrowCompletionOr<JS::HandledByHost> handled_by_host(JSCompletion completion, bool handled)
-{
-    TRY(completion_from_abi<void>(completion));
-    return handled ? JS::HandledByHost::Handled : JS::HandledByHost::Unhandled;
-}
-
-JS::ThrowCompletionOr<JS::HandledByHost> host_resize_array_buffer(JS::VM& vm, JS::ArrayBuffer& buffer, size_t new_length)
-{
-    bool handled = false;
-    auto completion = web_rust_web_assembly_host_resize_array_buffer(vm_to_abi(vm), object_to_abi(&buffer), new_length, &handled);
-    return handled_by_host(completion, handled);
-}
-
-JS::ThrowCompletionOr<JS::HandledByHost> host_grow_shared_array_buffer(JS::VM& vm, JS::ArrayBuffer& buffer, size_t new_length)
-{
-    bool handled = false;
-    auto completion = web_rust_web_assembly_host_grow_shared_array_buffer(vm_to_abi(vm), object_to_abi(&buffer), new_length, &handled);
-    return handled_by_host(completion, handled);
 }
 
 JS::ThrowCompletionOr<GC::Ref<JS::HostModule>> parse_a_webassembly_module(ReadonlyBytes bytes, JS::Realm& realm, StringView filename, GC::Ptr<GC::Cell> host_defined)

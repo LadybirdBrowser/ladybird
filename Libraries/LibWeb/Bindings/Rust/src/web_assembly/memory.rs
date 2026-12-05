@@ -21,8 +21,8 @@ use ak::Utf16String;
 
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, DataBlock, DataBlockStorage, ExternalPrimitiveStorage, ForeignCellSlot, Gc,
-    GcRefCell, IntegrityLevel, MarkedVec, Must, PrimitiveString, RawNativeFunctionResult, Realm, ThrowCompletionOr,
-    Trace, Value, Vm, detach_array_buffer, same_value,
+    GcRefCell, HandledByHost, IntegrityLevel, MarkedVec, Must, PrimitiveString, Realm, ThrowCompletionOr, Trace, Value,
+    Vm, default_host_grow_shared_array_buffer, default_host_resize_array_buffer, detach_array_buffer, same_value,
 };
 use libwasm_engine::runtime::MemoryAddress;
 use libwasm_engine::runtime::memory::{MemoryInstance, SharedMemory};
@@ -522,75 +522,67 @@ fn grow_memory_of_buffer(vm: &Vm, buffer: Gc<ArrayBuffer>, new_length: usize) ->
     Ok(true)
 }
 
-/// HostResizeArrayBuffer(buffer, newLength), https://webassembly.github.io/spec/js-api/#HostResizeArrayBuffer, which
-/// writes whether it handled the buffer.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_web_assembly_host_resize_array_buffer(
+/// HostResizeArrayBuffer(buffer, newLength), https://webassembly.github.io/spec/js-api/#HostResizeArrayBuffer, with
+/// the runtime's own for a buffer that it does not handle.
+pub(crate) fn host_resize_array_buffer(
     vm: &Vm,
-    buffer: Gc<ArrayBuffer>,
+    buffer: &ArrayBuffer,
     new_length: usize,
-    handled: &mut bool,
-) -> RawNativeFunctionResult {
+) -> ThrowCompletionOr<HandledByHost> {
     // 1. If buffer.[[ArrayBufferDetachKey]] is "WebAssembly.Memory",
     //     4. Return handled.
-    // 2. Otherwise, return unhandled.
-    let result = grow_memory_of_buffer(vm, buffer, new_length);
-    if let Ok(was_handled) = result {
-        *handled = was_handled;
+    if grow_memory_of_buffer(vm, Gc::from_ref(buffer), new_length)? {
+        return Ok(HandledByHost::Handled);
     }
-    RawNativeFunctionResult::from_completion(result.map(|_| Value::UNDEFINED))
+
+    // 2. Otherwise, return unhandled.
+    // NB: The runtime's own resizes the buffer then.
+    default_host_resize_array_buffer(vm, buffer, new_length)
 }
 
 /// HostGrowSharedArrayBuffer(buffer, newLength), https://webassembly.github.io/threads/js-api/#abstract-operation-hostgrowsharedarraybuffer,
-/// which writes whether it handled the buffer.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_web_assembly_host_grow_shared_array_buffer(
+/// with the runtime's own for a buffer that it does not handle.
+pub(crate) fn host_grow_shared_array_buffer(
     vm: &Vm,
-    buffer: Gc<ArrayBuffer>,
+    buffer: &ArrayBuffer,
     new_length: usize,
-    handled: &mut bool,
-) -> RawNativeFunctionResult {
+) -> ThrowCompletionOr<HandledByHost> {
     // AD-HOC: If buffer.[[ArrayBufferDetachKey]] is "WebAssembly.Memory",
     let current_byte_length = buffer.byte_length();
-    let result = grow_memory_of_buffer(vm, buffer, new_length).and_then(|was_handled| {
-        if !was_handled {
-            // AD-HOC: Otherwise, return unhandled.
-            return Ok(false);
-        }
-
-        // 4. If newLength < buffer.[[ArrayBufferByteLength]] or newLength > buffer.[[ArrayBufferMaxByteLength]], throw a RangeError exception.
-        // NB: The step cannot throw. Step 3.1.3 threw for a newLength below the byte length, and the buffer's
-        //     [[ArrayBufferMaxByteLength]] is the memory's maximum, past which step 3.1.5 failed to grow.
-        if new_length < current_byte_length {
-            return vm.throw_completion(
-                libjs_rust::api::ErrorKind::RangeError,
-                libjs_rust::api::ErrorType::ByteLengthLessThanPreviousByteLength,
-                &[&new_length, &current_byte_length],
-            );
-        }
-        if new_length > buffer.max_byte_length() {
-            return vm.throw_completion(
-                libjs_rust::api::ErrorKind::RangeError,
-                libjs_rust::api::ErrorType::ByteLengthExceedsMaxByteLength,
-                &[&new_length, &buffer.max_byte_length()],
-            );
-        }
-
-        // FIXME: 5. Let agentRecord be the surrounding agent’s Agent Record.
-        // FIXME: 6. Let isLittleEndian be agentRecord.[[LittleEndian]] .
-        // FIXME: 7. Let event be an implementation defined ReadModifyWriteSharedMemory event, whose [[Order]] is "SeqCst", [[Payload]] is NumericToRawBytes(Bigint, newLength, isLittleEndian), [[Block]] is buffer.[[ArrayBufferByteLengthData]], [[ByteIndex]] is 0, and [[ElementSize]] is 8.
-        // FIXME: 8. Let eventsRecord be the EventsRecord in agentRecord.[[CandidateExecution]].[[EventsRecords]] that corresponds to the surrounding agent’s signifier agentRecord.[[Signifier]].
-        // FIXME: 9. Append event to eventsRecord.[[EventsList]].
-        // NB: Another agent with the memory may have grown it further by now.
-        assert!(buffer.byte_length() >= new_length);
-
-        // 10. Return handled.
-        Ok(true)
-    });
-    if let Ok(was_handled) = result {
-        *handled = was_handled;
+    if !grow_memory_of_buffer(vm, Gc::from_ref(buffer), new_length)? {
+        // AD-HOC: Otherwise, return unhandled.
+        // NB: The runtime's own returns unhandled.
+        return default_host_grow_shared_array_buffer(vm, buffer, new_length);
     }
-    RawNativeFunctionResult::from_completion(result.map(|_| Value::UNDEFINED))
+
+    // 4. If newLength < buffer.[[ArrayBufferByteLength]] or newLength > buffer.[[ArrayBufferMaxByteLength]], throw a RangeError exception.
+    // NB: The step cannot throw. Step 3.1.3 threw for a newLength below the byte length, and the buffer's
+    //     [[ArrayBufferMaxByteLength]] is the memory's maximum, past which step 3.1.5 failed to grow.
+    if new_length < current_byte_length {
+        return vm.throw_completion(
+            libjs_rust::api::ErrorKind::RangeError,
+            libjs_rust::api::ErrorType::ByteLengthLessThanPreviousByteLength,
+            &[&new_length, &current_byte_length],
+        );
+    }
+    if new_length > buffer.max_byte_length() {
+        return vm.throw_completion(
+            libjs_rust::api::ErrorKind::RangeError,
+            libjs_rust::api::ErrorType::ByteLengthExceedsMaxByteLength,
+            &[&new_length, &buffer.max_byte_length()],
+        );
+    }
+
+    // FIXME: 5. Let agentRecord be the surrounding agent’s Agent Record.
+    // FIXME: 6. Let isLittleEndian be agentRecord.[[LittleEndian]] .
+    // FIXME: 7. Let event be an implementation defined ReadModifyWriteSharedMemory event, whose [[Order]] is "SeqCst", [[Payload]] is NumericToRawBytes(Bigint, newLength, isLittleEndian), [[Block]] is buffer.[[ArrayBufferByteLengthData]], [[ByteIndex]] is 0, and [[ElementSize]] is 8.
+    // FIXME: 8. Let eventsRecord be the EventsRecord in agentRecord.[[CandidateExecution]].[[EventsRecords]] that corresponds to the surrounding agent’s signifier agentRecord.[[Signifier]].
+    // FIXME: 9. Append event to eventsRecord.[[EventsList]].
+    // NB: Another agent with the memory may have grown it further by now.
+    assert!(buffer.byte_length() >= new_length);
+
+    // 10. Return handled.
+    Ok(HandledByHost::Handled)
 }
 
 /// The maxsize of a memory buffer: that of a memory type with the maximum, or 65536 × 65536 without one.
