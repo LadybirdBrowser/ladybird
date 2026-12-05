@@ -1,0 +1,11 @@
+When opening a tab’s page fails, Ladybird now shows the tab with its
+crash overlay and a Reload button that tries to open the page again,
+rather than ending the browser. Firefox does the same: Failing to launch
+a content process reaches nsFrameLoader::MaybeNotifyCrashed() with no
+child ID, and TabCrashHandler::onSelectedBrowserCrash() then shows the
+tab-crashed page, which renders in the parent process and restores the
+tab through SessionStore.reviveCrashedTab(); browser_launchFail.js
+tests that. Chromium’s RenderProcessHostImpl::OnProcessLaunchFailed()
+marks the tab crashed (TERMINATION_STATUS_LAUNCH_FAILED), but its
+SadTab::ShouldShow() leaves out launch failures, so it shows no sad tab
+for one. All of that is from reading their sources, not running them.
