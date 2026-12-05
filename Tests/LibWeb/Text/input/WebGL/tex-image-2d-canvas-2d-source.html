@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function textureTexels(gl, texture, width, height) {
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        const pixels = new Uint8Array(width * height * 4);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.deleteFramebuffer(framebuffer);
+        const texels = [];
+        for (let i = 0; i < pixels.length; i += 4) texels.push(`${pixels[i]},${pixels[i + 1]},${pixels[i + 2]},${pixels[i + 3]}`);
+        return texels.join(" ");
+    }
+
+    test(() => {
+        for (const version of ["webgl", "webgl2"]) {
+            const gl = document.createElement("canvas").getContext(version);
+            const canvas = document.createElement("canvas");
+            canvas.width = 1;
+            canvas.height = 2;
+            const context = canvas.getContext("2d");
+
+            function upload(label, { premultiply = false, flipY = false, format = gl.RGBA } = {}) {
+                gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premultiply);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flipY);
+                const texture = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, texture);
+                gl.texImage2D(gl.TEXTURE_2D, 0, format, format, gl.UNSIGNED_BYTE, canvas);
+                return texture;
+            }
+
+            context.fillStyle = "rgb(255, 0, 0)";
+            context.fillRect(0, 0, 1, 1);
+            context.fillStyle = "rgb(0, 0, 255)";
+            context.fillRect(0, 1, 1, 1);
+            const opaque = upload("opaque");
+            const flipped = upload("flipped", { flipY: true });
+            const rgb = upload("rgb", { format: gl.RGB });
+            // Drawing after the upload, in the same task, must not reach the texture, even once another upload sends it.
+            context.fillStyle = "rgb(0, 255, 0)";
+            context.fillRect(0, 0, 1, 2);
+            const green = upload("green");
+            println(`${version} opaque: ${textureTexels(gl, opaque, 1, 2)}`);
+            println(`${version} flipY: ${textureTexels(gl, flipped, 1, 2)}`);
+            println(`${version} RGB: ${textureTexels(gl, rgb, 1, 2)}`);
+            println(`${version} uploaded after drawing: ${textureTexels(gl, green, 1, 2)}`);
+
+            context.clearRect(0, 0, 1, 2);
+            context.fillStyle = "rgba(255, 0, 0, 0.5)";
+            context.fillRect(0, 0, 1, 1);
+            context.fillStyle = "rgba(0, 0, 255, 0.25)";
+            context.fillRect(0, 1, 1, 1);
+            println(`${version} translucent: ${textureTexels(gl, upload("translucent"), 1, 2)}`);
+            println(`${version} translucent, premultiplied: ${textureTexels(gl, upload("translucent", { premultiply: true }), 1, 2)}`);
+
+            const subTexture = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, subTexture);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+            context.fillStyle = "rgb(255, 255, 0)";
+            context.fillRect(0, 0, 1, 2);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+            context.fillStyle = "rgb(0, 255, 255)";
+            context.fillRect(0, 0, 1, 2);
+            println(`${version} texSubImage2D: ${textureTexels(gl, subTexture, 1, 2)}`);
+            println(`${version} getError: ${gl.getError()}`);
+        }
+    });
+</script>

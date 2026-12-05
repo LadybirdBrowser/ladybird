@@ -70,6 +70,7 @@ impl<T: Transport> Proxy<T> {
         if self.is_lost() {
             return;
         }
+        let sends_at_once = T::frame_shows_live_content(&frame);
         let bitmap_index = self.append_pending_frame(frame);
         self.record(&commands::TexImage2DFromBitmap {
             target,
@@ -85,6 +86,9 @@ impl<T: Transport> Proxy<T> {
             premultiply_alpha: upload.premultiply_alpha,
             ..commands::TexImage2DFromBitmap::ZEROED
         });
+        if sends_at_once {
+            self.flush_commands_or_defer();
+        }
     }
 
     #[expect(
@@ -105,6 +109,7 @@ impl<T: Transport> Proxy<T> {
         if self.is_lost() {
             return;
         }
+        let sends_at_once = T::frame_shows_live_content(&frame);
         let bitmap_index = self.append_pending_frame(frame);
         self.record(&commands::TexSubImage2DFromBitmap {
             target,
@@ -121,6 +126,9 @@ impl<T: Transport> Proxy<T> {
             premultiply_alpha: upload.premultiply_alpha,
             ..commands::TexSubImage2DFromBitmap::ZEROED
         });
+        if sends_at_once {
+            self.flush_commands_or_defer();
+        }
     }
 
     #[expect(
@@ -141,6 +149,7 @@ impl<T: Transport> Proxy<T> {
         if self.is_lost() {
             return;
         }
+        let sends_at_once = T::frame_shows_live_content(&frame);
         let bitmap_index = self.append_pending_frame(frame);
         self.record(&commands::TexImage3DFromBitmap {
             target,
@@ -157,6 +166,9 @@ impl<T: Transport> Proxy<T> {
             premultiply_alpha: upload.premultiply_alpha,
             ..commands::TexImage3DFromBitmap::ZEROED
         });
+        if sends_at_once {
+            self.flush_commands_or_defer();
+        }
     }
 
     #[expect(
@@ -179,6 +191,7 @@ impl<T: Transport> Proxy<T> {
         if self.is_lost() {
             return;
         }
+        let sends_at_once = T::frame_shows_live_content(&frame);
         let bitmap_index = self.append_pending_frame(frame);
         self.record(&commands::TexSubImage3DFromBitmap {
             target,
@@ -197,6 +210,9 @@ impl<T: Transport> Proxy<T> {
             premultiply_alpha: upload.premultiply_alpha,
             ..commands::TexSubImage3DFromBitmap::ZEROED
         });
+        if sends_at_once {
+            self.flush_commands_or_defer();
+        }
     }
 
     /// The source is all of `source`, whatever it contains.

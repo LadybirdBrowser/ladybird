@@ -295,7 +295,7 @@ impl<T: Transport> Proxy<T> {
         }
     }
 
-    fn flush_commands_or_defer(&self) {
+    pub(super) fn flush_commands_or_defer(&self) {
         if self.transport_calls_are_deferred.get() {
             self.deferred_flush_is_due.set(true);
         } else {

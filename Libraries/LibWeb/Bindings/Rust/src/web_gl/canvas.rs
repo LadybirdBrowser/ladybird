@@ -40,6 +40,11 @@ unsafe extern "C" {
     fn web_canvas_2d_canvas_relevant_settings_object(canvas_host: *mut c_void) -> *mut c_void;
     safe fn web_webgl_expose_experimental_interfaces() -> bool;
     fn web_webgl_texture_image_frame(source: *mut c_void, source_kind: TexImageSourceKind) -> *mut c_void;
+    fn web_webgl_texture_canvas_2d_source(
+        source: *mut c_void,
+        source_kind: TexImageSourceKind,
+        out_canvas_id: *mut u64,
+    ) -> bool;
 }
 
 /// The canvas of a WebGL context: an HTMLCanvasElement, which is C++, or an OffscreenCanvas.
@@ -147,6 +152,14 @@ impl Canvas {
 
 pub(crate) fn expose_experimental_interfaces() -> bool {
     web_webgl_expose_experimental_interfaces()
+}
+
+pub(crate) fn texture_canvas_2d_source(source: CppInterface, source_kind: TexImageSourceKind) -> Option<u64> {
+    let mut canvas_id = 0;
+    // SAFETY: The source is live and of the interface that the kind names.
+    let is_2d_source =
+        unsafe { web_webgl_texture_canvas_2d_source(source.cell_ptr().as_ptr(), source_kind, &raw mut canvas_id) };
+    is_2d_source.then_some(canvas_id)
 }
 
 pub(crate) fn texture_image_frame(source: CppInterface, source_kind: TexImageSourceKind) -> Option<ImageFrameHandle> {

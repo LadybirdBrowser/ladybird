@@ -1788,6 +1788,17 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             frame->object = make<VideoFrameForRust>(held_frame.release_nonnull()).leak_ptr();
             frame->destroy = [](void* object) { delete static_cast<VideoFrameForRust*>(object); };
             return true; },
+        .canvas_2d_image = [](void* host, u64 client, Compositing::CanvasId canvas_id, RustFFI::FfiCppObject* image, Gfx::IntSize* size) {
+            auto surface = state_of(host).canvas_host_of(WebContentClientId { client }).canvas_2d_surface(canvas_id);
+            if (!surface)
+                return false;
+            auto sk_image = surface->sk_image_snapshot<sk_sp<SkImage>>();
+            if (!sk_image)
+                return false;
+            *size = surface->size();
+            image->object = make<ImageForRust>(move(sk_image)).leak_ptr();
+            image->destroy = [](void* object) { delete static_cast<ImageForRust*>(object); };
+            return true; },
         .video_frame_image = [](void* host, void* frame, RustFFI::FfiCppObject* image) {
             auto sk_image = sk_image_from_video_frame(*static_cast<VideoFrameForRust*>(frame)->frame, state_of(host).m_skia_backend_context);
             if (!sk_image)

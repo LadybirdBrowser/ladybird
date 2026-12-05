@@ -412,6 +412,8 @@ pub struct FfiRasterHost {
     /// written. Answers whether the client holds that frame.
     pub held_video_frame: unsafe extern "C" fn(*mut c_void, u64, u64, u64, *mut FfiCppObject, *mut IntSize) -> bool,
     /// Writes an image of the frame on the GPU, which is null where there cannot be one.
+    /// Arguments: the client, and the canvas of a 2D context. Writes its content as an image, and its size.
+    pub canvas_2d_image: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut FfiCppObject, *mut IntSize) -> bool,
     pub video_frame_image: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut FfiCppObject),
     pub copy_image_into_bound_texture: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut c_void, ImageCopy) -> bool,
     pub convert_image_source_for_webgl: unsafe extern "C" fn(
@@ -427,6 +429,7 @@ pub struct FfiRasterHost {
 #[derive(Clone, Copy)]
 pub struct FfiImageSource {
     pub is_held_video_frame: bool,
+    pub is_canvas_2d: bool,
     pub id: u64,
     pub generation: u64,
 }
@@ -1200,6 +1203,19 @@ impl WebGLHost for RasterHost {
         unsafe { CppObject::adopt(frame) }.map(|frame| (frame, size))
     }
 
+    fn canvas_2d_image(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<(CppObject, IntSize)> {
+        let mut image = FfiCppObject::default();
+        let mut size = IntSize::default();
+        // SAFETY: The host outlives this, and writes the image and its size where it answers true.
+        let has_image =
+            unsafe { (self.0.canvas_2d_image)(self.host(), client.0, canvas_id, &raw mut image, &raw mut size) };
+        if !has_image {
+            return None;
+        }
+        // SAFETY: The host handed the image over.
+        unsafe { CppObject::adopt(image) }.map(|image| (image, size))
+    }
+
     fn video_frame_image(&self, frame: &CppObject) -> Option<CppObject> {
         let mut image = FfiCppObject::default();
         // SAFETY: The host outlives this, the frame is one it made, and it writes an image or null.
@@ -1228,7 +1244,14 @@ impl WebGLHost for RasterHost {
         let source = match source {
             ImageSource::RegisteredImageFrame(id) => FfiImageSource {
                 is_held_video_frame: false,
+                is_canvas_2d: false,
                 id: id.0,
+                generation: 0,
+            },
+            ImageSource::Canvas2D(canvas_id) => FfiImageSource {
+                is_held_video_frame: false,
+                is_canvas_2d: true,
+                id: canvas_id.0,
                 generation: 0,
             },
             ImageSource::HeldVideoFrame {
@@ -1236,6 +1259,7 @@ impl WebGLHost for RasterHost {
                 generation,
             } => FfiImageSource {
                 is_held_video_frame: true,
+                is_canvas_2d: false,
                 id: sink_handle.0,
                 generation,
             },

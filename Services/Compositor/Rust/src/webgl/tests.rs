@@ -932,6 +932,37 @@ fn a_held_video_frame_is_copied_on_the_gpu_where_it_can_be() {
 }
 
 #[test]
+fn a_2d_canvas_is_copied_on_the_gpu_where_it_can_be() {
+    let host = FakeHost::default();
+    let (mut contexts, canvas_id) = contexts_with_one(&host, false);
+    let canvas = [ImageSource::Canvas2D(CanvasId(5))];
+    host.can_copy_images_into_textures.set(true);
+    replay(&mut contexts, &host, canvas_id, &[tex_image(0, GL_RGBA, None)], &canvas).unwrap();
+    assert_eq!(
+        take_calls(),
+        [
+            "host.make_current",
+            "host.canvas_2d_image(5)",
+            "host.can_copy",
+            "glGetString(7939)",
+            "glGetError()",
+            "glGetString(7939)",
+            "glTexImage2DRobustANGLE(3553, 0, 6408, 2, 2, 0, 6408, 5121, 0, \"null\")",
+            "glGetError()",
+            "host.copy(5, 2x2)",
+            "glGetError()",
+        ]
+    );
+
+    host.can_copy_images_into_textures.set(false);
+    *host.conversion.borrow_mut() = Some(ImageConversionOutcome::Failed);
+    replay(&mut contexts, &host, canvas_id, &[tex_image(0, GL_RGBA, None)], &canvas).unwrap();
+    let calls = take_calls();
+    assert_eq!(calls[3], "host.convert(Canvas2D(CanvasId(5)), RGBA8888)");
+    assert_eq!(calls.len(), 4);
+}
+
+#[test]
 fn a_drawing_buffer_that_is_not_preserved_is_cleared_before_the_next_frame() {
     let host = FakeHost::default();
     let (mut contexts, canvas_id) = contexts_with_one(&host, false);

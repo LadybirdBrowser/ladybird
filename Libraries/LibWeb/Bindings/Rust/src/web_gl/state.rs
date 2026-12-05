@@ -16,7 +16,7 @@ use ak::Utf16String;
 use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, Realm, Trace, Visitor, Vm};
 
 use super::buffer_source::{NumberList, list_bytes};
-use super::canvas::{Canvas, TexImageSourceKind, texture_image_frame};
+use super::canvas::{Canvas, TexImageSourceKind, texture_canvas_2d_source, texture_image_frame};
 use super::constants::{
     GL_BROWSER_DEFAULT_WEBGL, GL_BYTE, GL_CONTEXT_LOST_WEBGL, GL_FLOAT, GL_HALF_FLOAT, GL_INT, GL_INT_2_10_10_10_REV,
     GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,
@@ -609,7 +609,13 @@ impl ContextState {
                 .then(|| texture_image_frame(object, TexImageSourceKind::HTMLImageElement).map(Frame::Image))
                 .flatten(),
             TexImageSource::HTMLCanvasElement(object) => format_and_type_upload_images
-                .then(|| texture_image_frame(object, TexImageSourceKind::HTMLCanvasElement).map(Frame::Image))
+                .then(|| {
+                    texture_canvas_2d_source(object, TexImageSourceKind::HTMLCanvasElement)
+                        .map(Frame::Canvas2D)
+                        .or_else(|| {
+                            texture_image_frame(object, TexImageSourceKind::HTMLCanvasElement).map(Frame::Image)
+                        })
+                })
                 .flatten(),
             TexImageSource::OffscreenCanvas(object) => format_and_type_upload_images
                 .then(|| object.get_srgb_frame_from_surface().map(Frame::Image))

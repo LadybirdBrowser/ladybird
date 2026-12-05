@@ -347,7 +347,16 @@ RefPtr<Media::VideoFrame> CanvasHost::held_video_frame(Media::VideoSinkHandle ha
 RustFFI::FfiImageConversionOutcome CanvasHost::convert_image_for_webgl_upload(RustFFI::FfiImageSource source, Compositing::RegisteredImageFrames const& registered_image_frames, Gfx::ExportFormat format, int export_flags, Optional<Gfx::IntSize> target_size, Gfx::BitmapExportResult& out_pixels) const
 {
     Optional<BitmapInColorSpace> bitmap;
-    if (!source.is_held_video_frame) {
+    if (source.is_canvas_2d) {
+        auto surface = canvas_2d_surface(Compositing::CanvasId { source.id });
+        if (!surface)
+            return RustFFI::FfiImageConversionOutcome::Failed;
+        auto canvas_bitmap = Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, surface->size());
+        if (canvas_bitmap.is_error())
+            return RustFFI::FfiImageConversionOutcome::Failed;
+        surface->read_into_bitmap(*canvas_bitmap.value());
+        bitmap = BitmapInColorSpace { canvas_bitmap.release_value(), {} };
+    } else if (!source.is_held_video_frame) {
         auto image_frame = registered_image_frames.image_frame(Compositing::ImageFrameResourceId { source.id });
         if (!image_frame)
             return RustFFI::FfiImageConversionOutcome::UnknownImageFrame;
@@ -427,6 +436,17 @@ RefPtr<Gfx::PaintingSurface> CanvasHost::presented_surface(Compositing::CanvasId
         [](WebGLContext& gl_context) -> RefPtr<Gfx::PaintingSurface> {
             return gl_context->presented_surface();
         });
+}
+
+RefPtr<Gfx::PaintingSurface> CanvasHost::canvas_2d_surface(Compositing::CanvasId canvas_id) const
+{
+    auto it = m_contexts.find(canvas_id);
+    if (it == m_contexts.end())
+        return nullptr;
+    auto const* canvas_context = it->value.get_pointer<Canvas2DContext>();
+    if (!canvas_context)
+        return nullptr;
+    return canvas_context->command_player->surface();
 }
 
 Optional<Gfx::IntSize> CanvasHost::read_back_canvas_2d_pixels(Compositing::CanvasId canvas_id, Gfx::IntRect rect, Gfx::AlphaType alpha_type, Gfx::ColorSpace const& color_space, Bytes pixels)

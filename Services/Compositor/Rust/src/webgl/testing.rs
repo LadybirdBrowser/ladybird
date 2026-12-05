@@ -188,6 +188,11 @@ impl WebGLHost for FakeHost {
         self.held_video_frame_size.get().map(|size| (sink_handle.0, size))
     }
 
+    fn canvas_2d_image(&self, _: WebContentClientId, canvas_id: CanvasId) -> Option<(u64, IntSize)> {
+        record(format!("host.canvas_2d_image({})", canvas_id.0));
+        Some((canvas_id.0, IntSize { width: 2, height: 2 }))
+    }
+
     fn video_frame_image(&self, frame: &u64) -> Option<u64> {
         record(format!("host.video_frame_image({frame})"));
         Some(*frame)
