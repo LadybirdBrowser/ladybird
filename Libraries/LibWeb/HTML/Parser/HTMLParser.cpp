@@ -123,8 +123,15 @@ template<typename CodeUnit>
 static Utf16String utf16_string_from_ascii_code_units(ReadonlySpan<CodeUnit> code_units)
 {
     return Utf16String::create_uninitialized_ascii(code_units.size(), [&](Bytes buffer) {
-        for (size_t i = 0; i < code_units.size(); ++i)
-            buffer[i] = static_cast<u8>(code_units[i]);
+        // OPTIMIZATION: One byte code units are copied as they are, and the others without a bounds check for each one.
+        if constexpr (sizeof(CodeUnit) == 1) {
+            buffer.overwrite(0, code_units.data(), code_units.size());
+        } else {
+            auto const* source = code_units.data();
+            auto* destination = buffer.data();
+            for (size_t i = 0; i < code_units.size(); ++i)
+                destination[i] = static_cast<u8>(source[i]);
+        }
     });
 }
 
