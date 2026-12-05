@@ -430,6 +430,23 @@ impl DataBlock {
         };
     }
 
+    /// Like `copy_to()`, for a destination that may not be initialized yet. Every byte of it is initialized when this
+    /// returns.
+    #[inline]
+    pub fn copy_to_uninitialized(&self, offset: usize, destination: &mut [MaybeUninit<u8>]) {
+        let size = self.size();
+        assert!(offset <= size);
+        assert!(destination.len() <= size - offset);
+        // SAFETY: The block has the bytes, and the destination is a distinct Rust buffer.
+        unsafe {
+            move_bytes(
+                destination.as_mut_ptr().cast::<u8>(),
+                self.data_at_or_null(offset),
+                destination.len(),
+            );
+        };
+    }
+
     #[inline]
     pub fn copy_to_block(
         &self,
@@ -895,6 +912,10 @@ impl ArrayBuffer {
 
     pub fn copy_to(&self, offset: usize, destination: &mut [u8]) {
         self.data_block.borrow().copy_to(offset, destination);
+    }
+
+    pub fn copy_to_uninitialized(&self, offset: usize, destination: &mut [MaybeUninit<u8>]) {
+        self.data_block.borrow().copy_to_uninitialized(offset, destination);
     }
 
     pub fn copy_to_byte_buffer(&self, offset: usize, count: usize) -> Vec<u8> {

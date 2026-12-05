@@ -630,6 +630,42 @@ def cpp_raw_value(idl_type: IDLType, raw: str, context: GenerationContext, what:
     raise UnsupportedByRustBindings(f"{what} has the type {idl_type}, which the C++ steps do not read yet")
 
 
+def holds_buffer_source_copy(idl_type: IDLType, context: GenerationContext) -> bool:
+    """Whether the C++ steps receive a value of the type as a copy of the bytes held by a buffer source, if it is
+    one."""
+    if is_buffer_source(idl_type, context):
+        return True
+    return isinstance(idl_type, IDLUnionType) and any(
+        is_buffer_source(member_type, context) for member_type in union_member_types(idl_type, context)
+    )
+
+
+def cpp_steps_arguments(parameters: List[OperationParameter], context: GenerationContext) -> str:
+    """The arguments that the C++ steps are called with, the variables named after the parameters. NB: A copy of the
+    bytes held by a buffer source moves into the steps, which keep it."""
+    return ", ".join(
+        f"move({idl_identifier_cpp_name(parameter)})"
+        if holds_buffer_source_copy(parameter.type, context)
+        else idl_identifier_cpp_name(parameter)
+        for parameter in parameters
+    )
+
+
+def cpp_steps_union_type(idl_type: IDLUnionType, context: GenerationContext) -> str:
+    """The C++ type of a union that the C++ steps receive, in which a buffer source is a copy of its bytes, or the
+    error of getting it."""
+    member_types = union_member_types(idl_type, context)
+    if not any(is_buffer_source(member_type, context) for member_type in member_types):
+        return cpp_type_for_idl_type(idl_type, context)
+    cpp_types = [
+        "ErrorOr<ByteBuffer>" if is_buffer_source(member_type, context) else cpp_type_for_idl_type(member_type, context)
+        for member_type in member_types
+    ]
+    if idl_type.includes_undefined() or idl_type.includes_nullable_type():
+        cpp_types.append("Empty")
+    return f"Variant<{', '.join(cpp_types)}>"
+
+
 def cpp_core_slot_value(
     idl_type: IDLType,
     offset: Offset,
@@ -642,10 +678,12 @@ def cpp_core_slot_value(
     name = idl_type.name
     slot = f"slots[{offset}]"
     if is_buffer_source(idl_type, context):
-        includes.add("LibWeb/WebIDL/Buffers.h")
-        return f"WebIDL::BufferSource::from_object(*JS::HostABI::object_from_abi(reinterpret_cast<JSObject*>({slot})))"
+        # NB: The C++ steps receive a copy of the bytes held by the buffer source, which they get before any script
+        #     can change the bytes, or the error of getting it, as there may not be enough memory for it.
+        includes.add("LibWeb/WebIDL/AbstractOperations.h")
+        return f"WebIDL::get_buffer_source_copy(reinterpret_cast<void*>({slot}))"
     if isinstance(idl_type, IDLUnionType):
-        union_cpp_type = cpp_type_for_idl_type(idl_type, context)
+        union_cpp_type = cpp_steps_union_type(idl_type, context)
         with in_definition():
             cases = "".join(
                 f"""
@@ -980,11 +1018,11 @@ def write_cpp_steps_export(
                     )
                 )
                 offset += slot_count(value, context, what)
-            arguments = ", ".join(idl_identifier_cpp_name(parameter) for parameter in member.parameters)
+            arguments = cpp_steps_arguments(member.parameters, context)
             if is_constructor:
                 assert isinstance(member, Constructor)
                 lines.append("auto& prototype = *JS::HostABI::object_from_abi(static_cast<JSObject*>(receiver));")
-                lines.extend(cpp_construction_steps(context, includes, interface, member))
+                lines.extend(cpp_construction_steps(context, includes, interface, member, arguments))
             elif is_static:
                 assert isinstance(member, Operation)
                 call = static_operation_call(interface, member, arguments, includes)

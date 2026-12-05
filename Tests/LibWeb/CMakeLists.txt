@@ -43,7 +43,6 @@ set(TEST_SOURCES
     TestStructuredSerializeHardening.cpp
     TestStructuredSerializeSharedArrayBuffer.cpp
     TestStyleEngineBridge.cpp
-    TestWebIDLBuffers.cpp
     TestWindowProxyWorld.cpp
     TestWorldCallback.cpp
     TestWrapperWorld.cpp

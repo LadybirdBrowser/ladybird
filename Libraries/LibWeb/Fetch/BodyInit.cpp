@@ -16,7 +16,6 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
-#include <LibWeb/WebIDL/Buffers.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/XHR/FormData.h>
 
@@ -101,11 +100,6 @@ WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(JS::Realm& realm,
         [&](Core::ImmutableBytes const& bytes) -> WebIDL::ExceptionOr<void> {
             // Set source to object.
             source = bytes;
-            return {};
-        },
-        [&](WebIDL::BufferSourceVariant buffer_source) -> WebIDL::ExceptionOr<void> {
-            // Set source to a copy of the bytes held by object.
-            source = Core::ImmutableBytes::adopt(MUST(WebIDL::get_buffer_source_copy(buffer_source)));
             return {};
         },
         [&](GC::Ref<XHR::FormData> form_data) -> WebIDL::ExceptionOr<void> {
@@ -208,7 +202,9 @@ BodyInitOrReadableBytes body_init_from_abi(BodyInitABI const& object)
     case BodyInitABI::Kind::ReadableStream:
         return GC::Ref { *static_cast<Streams::ReadableStream*>(object.cell) };
     case BodyInitABI::Kind::BufferSource:
-        return WebIDL::BufferSource::from_object(*static_cast<JS::Object*>(object.cell)).downcast<BodyInitOrReadableBytes>();
+        // NB: This is the step of extracting a BufferSource: "Set source to a copy of the bytes held by object." Each
+        //     caller extracts the body right away, before any script can change the bytes.
+        return Core::ImmutableBytes::adopt(MUST(WebIDL::get_buffer_source_copy(object.cell)));
     }
     VERIFY_NOT_REACHED();
 }
