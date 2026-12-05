@@ -3725,7 +3725,7 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
 ///
 /// # Safety
 ///
-/// The pointers must be the VM, a live realm, and the live cell of an object of the interface.
+/// The pointers must be a live realm and the live cell of an object of the interface.
 #[unsafe(no_mangle)]
 """
     # NB: The C++ object that such an object owns is wrapped by the object's interface too.
@@ -3737,7 +3737,6 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
     if not wrapped_interfaces:
         out.write(
             f"""{documentation}pub unsafe extern "C" fn web_rust_bindings_wrap(
-    _vm: *mut core::ffi::c_void,
     _realm: *mut core::ffi::c_void,
     _interface_name: u16,
     _cell: *mut core::ffi::c_void,
@@ -3774,17 +3773,16 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
     arms = "".join(arm(interface) for _, interface in sorted(wrapped_interfaces.items()))
     out.write(
         f"""{documentation}pub unsafe extern "C" fn web_rust_bindings_wrap(
-    vm: *mut core::ffi::c_void,
     realm: *mut core::ffi::c_void,
     interface_name: u16,
     cell: *mut core::ffi::c_void,
 ) -> *mut core::ffi::c_void {{
     use crate::bindings::CallContext;
     #[allow(unused_imports)]
-    use crate::bindings::interface::{{cell_from_abi, cell_if_abi, realm_arguments, wrap}};
+    use crate::bindings::interface::{{cell_from_abi, cell_if_abi, realm_argument, wrap}};
 
-    // SAFETY: The caller passes the VM and a live realm.
-    let (vm, realm) = unsafe {{ realm_arguments(vm, realm) }};
+    // SAFETY: The caller passes a live realm.
+    let (vm, realm) = unsafe {{ realm_argument(realm) }};
     let cx = CallContext::new(vm, realm);
     let wrapper = match interface_name {{
 {arms}        _ => unreachable!("LibWeb's C++ bindings name no other interface that is implemented in Rust"),

@@ -21,7 +21,7 @@
 #include <LibWeb/WebIDL/CallbackType.h>
 
 // Defined by the generated Rust bindings.
-extern "C" JSObject* web_rust_bindings_wrap(JSVM*, void* realm, u16 interface_name, void* cell);
+extern "C" JSObject* web_rust_bindings_wrap(void* realm, u16 interface_name, void* cell);
 
 namespace Web::Bindings {
 
@@ -31,7 +31,7 @@ GC_DEFINE_ALLOCATOR(RustUIEvent);
 
 static GC::Ref<JS::HostObject> wrapper_of_owner(JS::Realm& realm, InterfaceName interface_name, RustInterfaceCell& owner)
 {
-    auto* wrapper = web_rust_bindings_wrap(JS::HostABI::vm_to_abi(realm.vm()), &realm, to_underlying(interface_name), &owner);
+    auto* wrapper = web_rust_bindings_wrap(&realm, to_underlying(interface_name), &owner);
     return as<JS::HostObject>(*JS::HostABI::object_from_abi(wrapper));
 }
 

@@ -212,11 +212,10 @@ fn parse_a_webassembly_module(
 ///
 /// # Safety
 ///
-/// The pointers must be the VM, a live realm, `length` readable bytes, `filename_length` bytes of UTF-8, a live cell
+/// The pointers must be a live realm, `length` readable bytes, `filename_length` bytes of UTF-8, a live cell
 /// or null, and a writable module pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_web_assembly_parse_a_webassembly_module(
-    vm: &Vm,
     realm: Gc<Realm>,
     bytes: *const u8,
     length: usize,
@@ -225,7 +224,9 @@ pub unsafe extern "C" fn web_rust_web_assembly_parse_a_webassembly_module(
     host_defined: *mut c_void,
     module_record: *mut *mut c_void,
 ) -> RawNativeFunctionResult {
-    // SAFETY: The caller passes the VM, a live realm, and the bytes.
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    // SAFETY: The caller passes a live realm and the bytes.
     let (bytes, filename) = unsafe {
         (
             ak::slice_from_raw_parts(bytes, length),

@@ -764,6 +764,22 @@ pub(crate) unsafe fn realm_arguments<'vm>(vm: *mut c_void, realm: *mut c_void) -
     unsafe { (&*vm.cast::<Vm>(), Gc::from_non_null(realm)) }
 }
 
+/// Unwraps the realm that LibWeb's C++ bindings pass an entry point, along with the VM whose heap it lives in.
+///
+/// # Safety
+///
+/// The pointer must be a live realm.
+pub(crate) unsafe fn realm_argument<'vm>(realm: *mut c_void) -> (&'vm Vm, Gc<Realm>) {
+    let realm = NonNull::new(realm.cast::<Realm>()).expect("C++ passes a realm");
+    // SAFETY: The caller guarantees that the realm is live.
+    unsafe {
+        (
+            crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()),
+            Gc::from_non_null(realm),
+        )
+    }
+}
+
 /// Unwraps the raw arguments that LibWeb's C++ bindings pass the entry point that constructs an object.
 ///
 /// # Safety
