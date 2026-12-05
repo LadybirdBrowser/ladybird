@@ -43,6 +43,7 @@ private:
         ContentSizeChangedForContainerQueries,
         NavigableContainerViewportCommitted,
         ListItemCounterValueRendered,
+        ListItemCountersLeftStale,
         SvgResourceReferenced,
         UnstyledElementReached,
         StyleDependsOnSizeContainerQuery,

@@ -1540,6 +1540,7 @@ public:
 
     void schedule_list_item_renumber(Element& list_owner);
     void did_render_list_item_counter_value(Element&);
+    void did_leave_list_item_counters_stale(Element&);
 
     void schedule_scroll_container_resnap() { m_needs_scroll_container_resnap = true; }
     void cancel_scheduled_scroll_container_resnap() { m_needs_scroll_container_resnap = false; }

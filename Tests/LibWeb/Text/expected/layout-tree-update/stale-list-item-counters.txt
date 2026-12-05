@@ -1,0 +1,29 @@
+insert an item first, then show a number: PASS
+insert a list-item div first, then show a number: PASS
+insert an item in the middle, then show a number: PASS
+remove an earlier item, then show a number: PASS
+hide an earlier item, then show a number: PASS
+show a hidden earlier item, then show a number: PASS
+insert into a reversed list, then show a number: PASS
+insert into a list with a start, then show a number: PASS
+set a value on an earlier item, then show a number: PASS
+set counter-increment on an earlier item, then show a number: PASS
+set counter-reset on an earlier item, then show a number: PASS
+insert into a nested list, then show a number: PASS
+insert into an outer list, then show a number after a nested list: PASS
+insert an item first, then show a number on the whole list: PASS
+insert an item first, then show the counter in marker content: PASS
+insert an item first and show a number in one update: PASS
+remove an earlier list-item div, then show a number: PASS
+insert twice with layouts between, then show a number: PASS
+insert a slotted item first in a shadow list, then show a number: PASS
+remove an earlier slotted item in a shadow list, then show a number: PASS
+hide an earlier slotted item in a shadow list, then show a number: PASS
+insert a slotted list-item div first in a shadow list, then show a number: PASS
+insert a slotted item before shadow items, then show a number: PASS
+remove a shadow item before slotted items, then show a number: PASS
+remove an item slotted into a block slot of a numbered shadow list: PASS
+remove an item slotted into a slot of a numbered shadow list: PASS
+insert an item into a block slot of a numbered shadow list: PASS
+remove a host of shadow items from a numbered list: PASS
+remove a slot of items from a numbered shadow list: PASS

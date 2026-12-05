@@ -652,6 +652,27 @@ static void pin_bound_box_style_records_for_detachment(Node& node)
     });
 }
 
+// NB: The items a list holds are those below it in the flat tree, which layout builds lists from: those in the shadow
+//     tree of a host, and those assigned to a slot that has assigned nodes, in place of its own children.
+static bool flat_tree_descendants_hold_list_item(Element const& parent)
+{
+    auto holds_list_item = [](Node const& node) {
+        auto const* element = as_if<Element>(node);
+        if (!element)
+            return false;
+        auto style = element->computed_style();
+        return element->is_html_li_element() || (style && style->display().is_list_item()) || flat_tree_descendants_hold_list_item(*element);
+    };
+    if (auto const* slot = as_if<HTML::HTMLSlotElement>(parent); slot && !HTML::assigned_nodes_internal(*slot).is_empty())
+        return any_of(HTML::assigned_nodes_internal(*slot), [&](auto const& node) { return holds_list_item(*node); });
+    ParentNode const& children_parent = parent.shadow_root() ? static_cast<ParentNode const&>(*parent.shadow_root()) : parent;
+    for (auto const* child = children_parent.first_child(); child; child = child->next_sibling()) {
+        if (holds_list_item(*child))
+            return true;
+    }
+    return false;
+}
+
 bool Node::schedule_list_item_renumber_for_removal()
 {
     auto* element = as_if<Element>(*this);
@@ -667,19 +688,14 @@ bool Node::schedule_list_item_renumber_for_removal()
     }
     // An element in a list that holds list items renumbers the list as removing each of them would.
     bool is_in_list = false;
-    for (auto ancestor = parent_element(); ancestor && !is_in_list; ancestor = ancestor->parent_element())
+    for (auto ancestor = flat_tree_parent_element(); ancestor && !is_in_list; ancestor = ancestor->flat_tree_parent_element())
         is_in_list = ancestor->is_html_ol_ul_menu_element();
     if (!is_in_list)
         return false;
-    bool holds_list_item = false;
-    element->for_each_in_subtree_of_type<Element>([&](Element const& descendant) {
-        auto descendant_style = descendant.computed_style();
-        holds_list_item = descendant.is_html_li_element() || (descendant_style && descendant_style->display().is_list_item());
-        return holds_list_item ? TraversalDecision::Break : TraversalDecision::Continue;
-    });
-    if (holds_list_item)
-        element->schedule_list_item_renumber_for_list_owner();
-    return holds_list_item;
+    if (!flat_tree_descendants_hold_list_item(*element))
+        return false;
+    element->schedule_list_item_renumber_for_list_owner();
+    return true;
 }
 
 void Node::report_removal_to_style_engine(Node& parent)
@@ -2642,8 +2658,12 @@ public:
             facts.holds_a_propagating_state_source = CSS::Invalidation::holds_a_propagating_state_source(*node);
         } else {
             // NB: Every child has the same list owner, so the first child that renumbers it answers for all of them.
-            if (!children_removal->list_owner_renumber_scheduled)
-                children_removal->list_owner_renumber_scheduled = node->schedule_list_item_renumber_for_removal();
+            //     The children of a shadow host are in the lists of the slots they are assigned to, which can differ.
+            if (!children_removal->list_owner_renumber_scheduled) {
+                auto renumbered = node->schedule_list_item_renumber_for_removal();
+                auto* parent_element = as_if<Element>(parent);
+                children_removal->list_owner_renumber_scheduled = renumbered && !(parent_element && parent_element->is_shadow_host());
+            }
             facts.holds_a_propagating_state_source = children_removal->a_child_holds_a_propagating_state_source && CSS::Invalidation::holds_a_propagating_state_source(*node);
         }
 

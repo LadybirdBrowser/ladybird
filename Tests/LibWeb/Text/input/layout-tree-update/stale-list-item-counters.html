@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="fixture"></div>
+<script>
+    // A list whose markers show no number does not count its items again when one comes or goes. When a marker
+    // starts to show a number later, it shows the number a fresh build of the same document shows.
+    const items = (count, tag = "li", attributes = "") =>
+        Array.from({ length: count }, (_, index) => `<${tag} ${attributes}>${index}</${tag}>`).join("");
+    const decimal = element => (element.style.listStyleType = "decimal");
+
+    const cases = [
+        {
+            name: "insert an item first, then show a number",
+            markup: `<ul id="list">${items(4)}</ul>`,
+            steps: [list => list.prepend(document.createElement("li")), list => decimal(list.children[3])],
+        },
+        {
+            name: "insert a list-item div first, then show a number",
+            markup: `<div id="list">${items(8, "div", 'style="display: list-item"')}</div>`,
+            steps: [
+                list => list.prepend(Object.assign(document.createElement("div"), { style: "display: list-item" })),
+                list => list.prepend(Object.assign(document.createElement("div"), { style: "display: list-item" })),
+                list => decimal(list.children[7]),
+            ],
+        },
+        {
+            name: "insert an item in the middle, then show a number",
+            markup: `<ul id="list">${items(4)}</ul>`,
+            steps: [list => list.children[1].before(document.createElement("li")), list => decimal(list.children[4])],
+        },
+        {
+            name: "remove an earlier item, then show a number",
+            markup: `<ul id="list">${items(5)}</ul>`,
+            steps: [list => list.children[0].remove(), list => decimal(list.children[3])],
+        },
+        {
+            name: "hide an earlier item, then show a number",
+            markup: `<ul id="list">${items(5)}</ul>`,
+            steps: [list => (list.children[0].style.display = "none"), list => decimal(list.children[3])],
+        },
+        {
+            name: "show a hidden earlier item, then show a number",
+            markup: `<ul id="list"><li style="display: none">x</li>${items(4)}</ul>`,
+            steps: [list => (list.children[0].style.display = ""), list => decimal(list.children[3])],
+        },
+        {
+            name: "insert into a reversed list, then show a number",
+            markup: `<ol id="list" reversed style="list-style-type: disc">${items(4)}</ol>`,
+            steps: [list => list.prepend(document.createElement("li")), list => decimal(list.children[1])],
+        },
+        {
+            name: "insert into a list with a start, then show a number",
+            markup: `<ol id="list" start="5" style="list-style-type: disc">${items(4)}</ol>`,
+            steps: [list => list.prepend(document.createElement("li")), list => decimal(list.children[3])],
+        },
+        {
+            name: "set a value on an earlier item, then show a number",
+            markup: `<ol id="list" style="list-style-type: disc">${items(4)}</ol>`,
+            steps: [list => list.children[0].setAttribute("value", "10"), list => decimal(list.children[3])],
+        },
+        {
+            name: "set counter-increment on an earlier item, then show a number",
+            markup: `<ul id="list">${items(4)}</ul>`,
+            steps: [
+                list => (list.children[0].style.counterIncrement = "list-item 5"),
+                list => decimal(list.children[3]),
+            ],
+        },
+        {
+            name: "set counter-reset on an earlier item, then show a number",
+            markup: `<ul id="list">${items(4)}</ul>`,
+            steps: [
+                list => (list.children[1].style.counterReset = "list-item 20"),
+                list => decimal(list.children[3]),
+            ],
+        },
+        {
+            name: "insert into a nested list, then show a number",
+            markup: `<ul id="list"><li>a<ul id="nested">${items(4)}</ul></li><li>b</li></ul>`,
+            steps: [
+                list => list.querySelector("#nested").prepend(document.createElement("li")),
+                list => decimal(list.querySelector("#nested").children[3]),
+            ],
+        },
+        {
+            name: "insert into an outer list, then show a number after a nested list",
+            markup: `<ul id="list"><li>a</li><li>b<ul>${items(2)}</ul></li><li>c</li><li>d</li></ul>`,
+            steps: [list => list.prepend(document.createElement("li")), list => decimal(list.children[4])],
+        },
+        {
+            name: "insert an item first, then show a number on the whole list",
+            markup: `<ul id="list">${items(4)}</ul>`,
+            steps: [list => list.prepend(document.createElement("li")), list => decimal(list)],
+        },
+        {
+            name: "insert an item first, then show the counter in marker content",
+            markup: `<style>.shows::marker { content: counter(list-item) ". "; }</style><ul id="list">${items(4)}</ul>`,
+            steps: [list => list.prepend(document.createElement("li")), list => list.children[3].classList.add("shows")],
+        },
+        {
+            name: "insert an item first and show a number in one update",
+            markup: `<ul id="list">${items(4)}</ul>`,
+            steps: [
+                list => {
+                    list.prepend(document.createElement("li"));
+                    decimal(list.children[3]);
+                },
+            ],
+        },
+        {
+            name: "remove an earlier list-item div, then show a number",
+            markup: `<div id="list">${items(5, "div", 'style="display: list-item"')}</div>`,
+            steps: [list => list.children[0].remove(), list => decimal(list.children[3])],
+        },
+        {
+            name: "insert twice with layouts between, then show a number",
+            markup: `<ul id="list">${items(4)}</ul>`,
+            steps: [
+                list => list.prepend(document.createElement("li")),
+                list => list.children[2].after(document.createElement("li")),
+                list => decimal(list.children[5]),
+            ],
+        },
+        {
+            name: "insert a slotted item first in a shadow list, then show a number",
+            markup: `<div id="list">${items(4)}</div>`,
+            shadow: "<ul><slot></slot></ul>",
+            steps: [list => list.prepend(document.createElement("li")), list => decimal(list.children[3])],
+        },
+        {
+            name: "remove an earlier slotted item in a shadow list, then show a number",
+            markup: `<div id="list">${items(5)}</div>`,
+            shadow: "<ul><slot></slot></ul>",
+            steps: [list => list.children[0].remove(), list => decimal(list.children[3])],
+        },
+        {
+            name: "hide an earlier slotted item in a shadow list, then show a number",
+            markup: `<div id="list">${items(5)}</div>`,
+            shadow: "<ul><slot></slot></ul>",
+            steps: [list => (list.children[0].style.display = "none"), list => decimal(list.children[3])],
+        },
+        {
+            name: "insert a slotted list-item div first in a shadow list, then show a number",
+            markup: `<div id="list">${items(4, "div", 'style="display: list-item"')}</div>`,
+            shadow: "<div><slot></slot></div>",
+            steps: [
+                list => list.prepend(Object.assign(document.createElement("div"), { style: "display: list-item" })),
+                list => decimal(list.children[3]),
+            ],
+        },
+        {
+            name: "insert a slotted item before shadow items, then show a number",
+            markup: `<div id="list">${items(2)}</div>`,
+            shadow: "<ul><li>a</li><slot></slot><li>b</li><li>c</li></ul>",
+            steps: [
+                list => list.prepend(document.createElement("li")),
+                list => decimal(list.shadowRoot.querySelector("ul").lastElementChild),
+            ],
+        },
+        {
+            name: "remove a shadow item before slotted items, then show a number",
+            markup: `<div id="list">${items(3)}</div>`,
+            shadow: "<ul><li>a</li><li>b</li><slot></slot></ul>",
+            steps: [list => list.shadowRoot.querySelector("li").remove(), list => decimal(list.children[2])],
+        },
+        {
+            name: "remove an item slotted into a block slot of a numbered shadow list",
+            markup: `<ol><div id="list"><li slot="a">a</li><li slot="b">b</li></div></ol>`,
+            shadow: '<ol><slot name="a" style="display: block"></slot><slot name="b" style="display: block"></slot></ol>',
+            steps: [list => list.children[0].remove()],
+        },
+        {
+            name: "remove an item slotted into a slot of a numbered shadow list",
+            markup: `<ol><div id="list"><li slot="a">a</li><li slot="b">b</li></div></ol>`,
+            shadow: '<ol><slot name="a"></slot><slot name="b"></slot></ol>',
+            steps: [list => list.children[0].remove()],
+        },
+        {
+            name: "insert an item into a block slot of a numbered shadow list",
+            markup: `<ol><div id="list"><li slot="b">b</li></div></ol>`,
+            shadow: '<ol><slot name="a" style="display: block"></slot><slot name="b" style="display: block"></slot></ol>',
+            steps: [list => list.prepend(Object.assign(document.createElement("li"), { slot: "a" }))],
+        },
+        {
+            name: "remove a host of shadow items from a numbered list",
+            markup: `<ol id="list"><div><div id="inner"></div></div><div><li>b</li></div></ol>`,
+            innerShadow: "<li>a</li><li>a</li>",
+            steps: [list => list.querySelector("#inner").remove()],
+        },
+        {
+            name: "remove a slot of items from a numbered shadow list",
+            markup: `<div id="list"><li>a</li><li>a</li></div>`,
+            shadow: "<ol><div><div><slot></slot></div></div><div><li>b</li></div></ol>",
+            steps: [list => list.shadowRoot.querySelector("slot").parentElement.remove()],
+        },
+    ];
+
+    function markerTexts(list) {
+        // NB: The layout tree dump prints the text of a marker box on the first quoted line below it.
+        const texts = [];
+        let inMarker = false;
+        for (const line of internals.dumpLayoutTree(list).split("\n")) {
+            if (line.includes("ListItemMarkerBox")) inMarker = true;
+            else if (inMarker && line.trim().startsWith('"')) {
+                texts.push(line.trim());
+                inMarker = false;
+            }
+        }
+        return texts.join(" ");
+    }
+
+    test(() => {
+        const fixture = document.getElementById("fixture");
+        for (const { name, markup, shadow, innerShadow, steps } of cases) {
+            fixture.innerHTML = markup;
+            if (shadow) fixture.querySelector("#list").attachShadow({ mode: "open" }).innerHTML = shadow;
+            if (innerShadow) fixture.querySelector("#inner").attachShadow({ mode: "open" }).innerHTML = innerShadow;
+            document.body.offsetHeight;
+            for (const step of steps) {
+                step(fixture.querySelector("#list"));
+                document.body.offsetHeight;
+            }
+            const incremental = markerTexts(fixture.querySelector("#list"));
+            // NB: Markup does not hold a shadow root, so a list in one is built fresh by hiding and showing it again.
+            if (shadow || innerShadow) {
+                fixture.style.display = "none";
+                document.body.offsetHeight;
+                fixture.style.display = "";
+            } else {
+                fixture.innerHTML = fixture.innerHTML;
+            }
+            document.body.offsetHeight;
+            const fresh = markerTexts(fixture.querySelector("#list"));
+            println(`${name}: ${incremental === fresh ? "PASS" : `FAIL (${incremental} vs fresh ${fresh})`}`);
+        }
+        fixture.innerHTML = "";
+    });
+</script>

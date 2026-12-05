@@ -1019,7 +1019,9 @@ impl LayoutRoundJob {
         has_stale_list_item_counters: bool,
     ) -> BuildEnd {
         let replaced_viewport = state.arena().layout_root();
-        let built = build.run(state, work);
+        let (built, fresh_dom_roots) = build.run(state, work);
+        // NB: The build may itself leave the counters of a list stale, where a box it builds after them shows one.
+        let has_stale_list_item_counters = has_stale_list_item_counters || built.leaves_list_item_counters_stale();
         // A build of the whole tree resolves every counter again, so no counter it shows is stale, and the document
         // is the root it rebuilt.
         if has_stale_list_item_counters {
@@ -1029,7 +1031,7 @@ impl LayoutRoundJob {
                     is_document: true,
                 }]
             } else {
-                state.arena().pending_rebuilt_dom_roots()
+                fresh_dom_roots
             };
         }
         let end = if built.outcome.needs_another_build_pass {

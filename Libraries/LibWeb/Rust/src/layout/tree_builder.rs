@@ -44,6 +44,9 @@ pub(crate) struct TreeBuilderState {
     /// reached beyond what such a relayout confines.
     rebuilt_subtree_roots: Vec<LayoutNode>,
     layout_tree_update_escaped_rebuild_roots: bool,
+    /// The new boxes whose subtrees the build built whole, holding no box the tree had: what counters they show is
+    /// resolved again. A rebuilt subtree root of a child list planned again may hold kept boxes, which keep theirs.
+    fresh_subtree_roots: Vec<LayoutNode>,
     /// The boxes of the child lists that gained boxes, each with the boxes that went into it.
     child_lists_that_gained_boxes: Vec<(LayoutNode, Vec<LayoutNode>)>,
     /// The boxes whose `::first-letter` is split out again once the build is over, see
@@ -415,6 +418,13 @@ impl TreeBuildAnswer {
             .iter()
             .any(|report| report.kind == crate::layout::commit::FfiCommitMessageKind::ListItemCounterValueRendered)
     }
+
+    /// Whether the build left the `list-item` counter values of some kept boxes as they were, which a change moved.
+    pub(crate) fn leaves_list_item_counters_stale(&self) -> bool {
+        self.reports
+            .iter()
+            .any(|report| report.kind == crate::layout::commit::FfiCommitMessageKind::ListItemCountersLeftStale)
+    }
 }
 
 impl TreeBuildJob {
@@ -432,8 +442,13 @@ impl TreeBuildJob {
 
     /// Runs the build over the arena of `state`. The host calls the walk owes go into `work`, as the
     /// walk, holding no main thread token, can only queue them; what the host hears of the boxes
-    /// nodes gain and lose must be queued already.
-    pub(crate) fn run(self, state: &mut ArenaHandle, work: &OwedHostWork) -> TreeBuildAnswer {
+    /// nodes gain and lose must be queued already. Answers too the nodes of the new boxes whose subtrees the build built
+    /// whole, see `TreeBuilderState::fresh_subtree_roots`.
+    pub(crate) fn run(
+        self,
+        state: &mut ArenaHandle,
+        work: &OwedHostWork,
+    ) -> (TreeBuildAnswer, Vec<crate::painting::host::FfiNodeIdentity>) {
         let host = &mut TreeBuilderHost {
             arena: state.arena_mut(),
             work,
@@ -530,6 +545,13 @@ impl TreeBuildJob {
             );
         }
         arena.set_pending_rebuilt_subtree_roots(live_rebuilt_subtree_roots);
+        // NB: Table fixup can free a fresh root too.
+        let fresh_dom_roots = state
+            .fresh_subtree_roots
+            .iter()
+            .filter(|&&root| arena.slot_is_live(root) && arena.node_is_dom_backed(root))
+            .map(|&root| crate::painting::hit_test::resolve::row_node_identity(arena, root, false))
+            .collect();
         let viewport = arena.layout_root();
         assert!(!viewport.is_invalid(), "a layout tree build places the viewport");
         state.release_pinned_style_records(arena);
@@ -537,12 +559,13 @@ impl TreeBuildJob {
             viewport,
             needs_another_build_pass: state.asks_for_every_box_again || state.reached_unstyled_element,
         };
-        TreeBuildAnswer {
+        let answer = TreeBuildAnswer {
             outcome,
             reports: state.reports,
             built_scroll_containers,
             rebuilt_whole_tree,
-        }
+        };
+        (answer, fresh_dom_roots)
     }
 }
 
