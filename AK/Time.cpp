@@ -511,11 +511,6 @@ UnixDateTime UnixDateTime::now()
     return UnixDateTime { now_time_from_clock(CLOCK_REALTIME) };
 }
 
-UnixDateTime UnixDateTime::now_coarse()
-{
-    return UnixDateTime { now_time_from_clock(CLOCK_REALTIME_COARSE) };
-}
-
 ErrorOr<void> UnixDateTime::to_string_impl(StringBuilder& builder, StringView format, LocalTime local_time) const
 {
     struct tm tm {};

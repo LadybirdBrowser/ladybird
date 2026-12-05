@@ -168,14 +168,6 @@ void AllocatingMemoryStream::pop_head_chunk()
     m_head_read_offset = 0;
 }
 
-ReadonlyBytes AllocatingMemoryStream::peek_some_contiguous() const
-{
-    if (!m_head)
-        return {};
-    auto const end = (m_head.ptr() == m_tail) ? m_tail_write_offset : CHUNK_SIZE;
-    return ReadonlyBytes { m_head->data + m_head_read_offset, end - m_head_read_offset };
-}
-
 ErrorOr<Bytes> AllocatingMemoryStream::read_some(Bytes bytes)
 {
     size_t read_bytes = 0;

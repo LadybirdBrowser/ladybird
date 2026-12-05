@@ -106,8 +106,6 @@ public:
     AllocatingMemoryStream() = default;
     ~AllocatingMemoryStream();
 
-    ReadonlyBytes peek_some_contiguous() const;
-
     virtual ErrorOr<Bytes> read_some(Bytes) override;
     virtual ErrorOr<size_t> write_some(ReadonlyBytes) override;
     virtual ErrorOr<void> discard(size_t) override;

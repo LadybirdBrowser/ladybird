@@ -672,8 +672,6 @@ void warnln(CheckedFormatString<Parameters...>&& fmtstr, Parameters const&... pa
 }
 
 inline void warnln() { warnln(""); }
-
-void set_log_tag_name(char const*);
 #endif // AK_OS_ANDROID
 
 #define outln_if(flag, fmt, ...)       \

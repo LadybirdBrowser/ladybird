@@ -525,7 +525,6 @@ public:
     constexpr Duration operator-(UnixDateTime const& other) const { return m_offset - other.m_offset; }
 
     [[nodiscard]] static UnixDateTime now();
-    [[nodiscard]] static UnixDateTime now_coarse();
 
     constexpr bool operator==(UnixDateTime const& other) const
     {
