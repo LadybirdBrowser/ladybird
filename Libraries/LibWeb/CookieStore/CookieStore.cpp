@@ -7,7 +7,6 @@
 
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibURL/URL.h>
 #include <LibWeb/CookieStore/CookieStore.h>
@@ -41,8 +40,8 @@ struct ParsedCookieABI {
 
 extern "C" {
 // Defined in Bindings/Rust/src/cookie_store/exports.rs.
-void* web_rust_cookie_store_create_cookie_store(JSVM*, void* realm);
-void web_rust_cookie_store_process_cookie_changes(JSVM*, CookieStore*, ReadonlySpan<CookieABI>);
+void* web_rust_cookie_store_create_cookie_store(void* realm);
+void web_rust_cookie_store_process_cookie_changes(CookieStore*, ReadonlySpan<CookieABI>);
 
 // Called by Bindings/Rust/src/cookie_store/cookie_store.rs.
 void web_cookie_store_request_all_cookies(HTML::EnvironmentSettingsObject*, URL::FFI::RustUrl const*, void* ctx, void (*on_cookie)(void*, ReadonlyBytes name, ReadonlyBytes value, bool http_only));
@@ -51,7 +50,7 @@ void web_cookie_store_set_cookie(HTML::EnvironmentSettingsObject*, URL::FFI::Rus
 
 GC::Ref<CookieStore> CookieStore::create(JS::Realm& realm)
 {
-    return *static_cast<CookieStore*>(web_rust_cookie_store_create_cookie_store(JS::HostABI::vm_to_abi(realm.vm()), &realm));
+    return *static_cast<CookieStore*>(web_rust_cookie_store_create_cookie_store(&realm));
 }
 
 void CookieStore::process_cookie_changes(Vector<HTTP::Cookie::Cookie> const& cookies)
@@ -61,7 +60,7 @@ void CookieStore::process_cookie_changes(Vector<HTTP::Cookie::Cookie> const& coo
     for (auto const& cookie : cookies)
         changes.unchecked_append({ cookie.name.bytes(), cookie.value.bytes(), cookie.expiry_time.milliseconds_since_epoch() });
 
-    web_rust_cookie_store_process_cookie_changes(JS::HostABI::vm_to_abi(JS::VM::the()), this, changes);
+    web_rust_cookie_store_process_cookie_changes(this, changes);
 }
 
 static PageClient& page_client(HTML::EnvironmentSettingsObject& settings_object)

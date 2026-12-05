@@ -66,7 +66,8 @@ impl TrustedScriptURL {
 
 /// A new TrustedScriptURL with the data, a raw AK::Utf16String that C++ hands over.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_trusted_types_create_trusted_script_url(vm: &Vm, data: Utf16String) -> *mut c_void {
+pub extern "C" fn web_rust_trusted_types_create_trusted_script_url(data: Utf16String) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(TrustedScriptURL::create(vm, data))
 }
 

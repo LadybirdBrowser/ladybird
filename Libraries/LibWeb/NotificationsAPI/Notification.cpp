@@ -7,8 +7,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/Bitmap.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
@@ -72,12 +70,12 @@ u64 web_rust_notifications_api_id_for_testing(Notification*);
 DOM::Document* web_rust_notifications_api_document(Notification*);
 bool web_rust_notifications_api_is_pending(Notification*);
 void web_rust_notifications_api_icon_bytes_arrived(Notification*);
-void web_rust_notifications_api_icon_fetched(JSVM*, Notification*);
-void web_rust_notifications_api_abandon(JSVM*, Notification*);
-void web_rust_notifications_api_did_show(JSVM*, Notification*);
-void web_rust_notifications_api_did_fail_to_show(JSVM*, Notification*);
-void web_rust_notifications_api_did_click(JSVM*, Notification*);
-void web_rust_notifications_api_did_close(JSVM*, Notification*);
+void web_rust_notifications_api_icon_fetched(Notification*);
+void web_rust_notifications_api_abandon(Notification*);
+void web_rust_notifications_api_did_show(Notification*);
+void web_rust_notifications_api_did_fail_to_show(Notification*);
+void web_rust_notifications_api_did_click(Notification*);
+void web_rust_notifications_api_did_close(Notification*);
 
 u64 web_notifications_api_register_notification(HTML::Window*, Notification*);
 void web_notifications_api_unregister_notification(HTML::Window*, u64 notification_id);
@@ -93,11 +91,6 @@ static_assert(to_underlying(Bindings::NotificationDirection::Auto) == 0);
 static_assert(to_underlying(Bindings::NotificationDirection::Ltr) == 1);
 static_assert(to_underlying(Bindings::NotificationDirection::Rtl) == 2);
 
-static JSVM* the_vm()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
-}
-
 u64 Notification::id_for_testing() const
 {
     return web_rust_notifications_api_id_for_testing(const_cast<Notification*>(this));
@@ -110,27 +103,27 @@ DOM::Document const* Notification::document() const
 
 void Notification::abandon()
 {
-    web_rust_notifications_api_abandon(the_vm(), this);
+    web_rust_notifications_api_abandon(this);
 }
 
 void Notification::did_show()
 {
-    web_rust_notifications_api_did_show(the_vm(), this);
+    web_rust_notifications_api_did_show(this);
 }
 
 void Notification::did_fail_to_show()
 {
-    web_rust_notifications_api_did_fail_to_show(the_vm(), this);
+    web_rust_notifications_api_did_fail_to_show(this);
 }
 
 void Notification::did_click()
 {
-    web_rust_notifications_api_did_click(the_vm(), this);
+    web_rust_notifications_api_did_click(this);
 }
 
 void Notification::did_close(bool)
 {
-    web_rust_notifications_api_did_close(the_vm(), this);
+    web_rust_notifications_api_did_close(this);
 }
 
 u64 web_notifications_api_register_notification(HTML::Window* window, Notification* notification)
@@ -185,7 +178,7 @@ NotificationIcon* web_notifications_api_fetch_icon(Notification* notification, H
         // AD-HOC: The show steps wait on this fetch, so an absent resource is reported as such, rather than left
         //         for the timeout to notice.
         if (!bytes.has<Core::ImmutableBytes>()) {
-            web_rust_notifications_api_icon_fetched(the_vm(), icon->m_notification.ptr());
+            web_rust_notifications_api_icon_fetched(icon->m_notification.ptr());
             return;
         }
 
@@ -219,13 +212,13 @@ NotificationIcon* web_notifications_api_fetch_icon(Notification* notification, H
                 }
             }
             icon->m_resource = move(bitmap);
-            web_rust_notifications_api_icon_fetched(the_vm(), icon->m_notification.ptr());
+            web_rust_notifications_api_icon_fetched(icon->m_notification.ptr());
             return {};
         };
         auto on_decode_failed = [icon = GC::Root(icon)](Error&) {
             if (!web_rust_notifications_api_is_pending(icon->m_notification.ptr()))
                 return;
-            web_rust_notifications_api_icon_fetched(the_vm(), icon->m_notification.ptr());
+            web_rust_notifications_api_icon_fetched(icon->m_notification.ptr());
         };
         (void)Platform::ImageCodecPlugin::the().decode_image(bytes.get<Core::ImmutableBytes>().bytes(), move(on_decoded), move(on_decode_failed));
     });

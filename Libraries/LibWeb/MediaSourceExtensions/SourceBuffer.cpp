@@ -6,8 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
+#include <AK/RefPtr.h>
 #include <LibMedia/MediaSourceExtensions/SourceBufferProcessor.h>
 #include <LibMediaClient/RemotePlaybackManager.h>
 #include <LibMediaClient/RemoteSourceBuffer.h>
@@ -69,12 +68,12 @@ struct InitializationSegmentTracks {
 
 extern "C" {
 // Defined in Bindings/Rust/src/media_source_extensions/source_buffer.rs.
-void web_rust_source_buffer_duration_received(JSVM*, void* source_buffer, double duration);
-void web_rust_source_buffer_first_initialization_segment_received(JSVM*, void* source_buffer, InitializationSegmentTracks const*);
-void web_rust_source_buffer_append_failed(JSVM*, void* source_buffer, u64 append_generation);
-void web_rust_source_buffer_coded_frames_processed(JSVM*, void* source_buffer, double group_end_timestamp);
-void web_rust_source_buffer_append_completed(JSVM*, void* source_buffer, u64 append_generation);
-void web_rust_source_buffer_removal_completed(JSVM*, void* source_buffer);
+void web_rust_source_buffer_duration_received(void* source_buffer, double duration);
+void web_rust_source_buffer_first_initialization_segment_received(void* source_buffer, InitializationSegmentTracks const*);
+void web_rust_source_buffer_append_failed(void* source_buffer, u64 append_generation);
+void web_rust_source_buffer_coded_frames_processed(void* source_buffer, double group_end_timestamp);
+void web_rust_source_buffer_append_completed(void* source_buffer, u64 append_generation);
+void web_rust_source_buffer_removal_completed(void* source_buffer);
 
 // Declared in Bindings/Rust/src/media_source_extensions/source_buffer.rs.
 SourceBufferEngine* web_source_buffer_engine_create(HTML::HTMLMediaElement&, void* source_buffer);
@@ -104,11 +103,6 @@ FlatPtr web_initialization_segment_track_label(InitializationSegmentTracks const
 FlatPtr web_initialization_segment_track_language(InitializationSegmentTracks const&, size_t index);
 }
 
-static JSVM* vm_abi()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
-}
-
 static void clear_callbacks(MediaClient::RemoteSourceBuffer& remote_source_buffer)
 {
     remote_source_buffer.on_duration_received = nullptr;
@@ -126,23 +120,23 @@ SourceBufferEngine* web_source_buffer_engine_create(HTML::HTMLMediaElement& medi
     auto remote_source_buffer = MediaClient::RemoteSourceBuffer::create(media_element.playback_manager());
 
     remote_source_buffer->on_duration_received = [source_buffer](double new_duration) {
-        web_rust_source_buffer_duration_received(vm_abi(), source_buffer, new_duration);
+        web_rust_source_buffer_duration_received(source_buffer, new_duration);
     };
     remote_source_buffer->on_first_initialization_segment_received = [source_buffer](Vector<Media::Track> audio_tracks, Vector<Media::Track> video_tracks, Vector<Media::Track> text_tracks) {
         InitializationSegmentTracks tracks { audio_tracks, video_tracks, text_tracks };
-        web_rust_source_buffer_first_initialization_segment_received(vm_abi(), source_buffer, &tracks);
+        web_rust_source_buffer_first_initialization_segment_received(source_buffer, &tracks);
     };
     remote_source_buffer->on_append_failed = [source_buffer](u64 append_generation) {
-        web_rust_source_buffer_append_failed(vm_abi(), source_buffer, append_generation);
+        web_rust_source_buffer_append_failed(source_buffer, append_generation);
     };
     remote_source_buffer->on_coded_frames_processed = [source_buffer](AK::Duration group_end_timestamp) {
-        web_rust_source_buffer_coded_frames_processed(vm_abi(), source_buffer, group_end_timestamp.to_seconds_f64());
+        web_rust_source_buffer_coded_frames_processed(source_buffer, group_end_timestamp.to_seconds_f64());
     };
     remote_source_buffer->on_append_completed = [source_buffer](u64 append_generation) {
-        web_rust_source_buffer_append_completed(vm_abi(), source_buffer, append_generation);
+        web_rust_source_buffer_append_completed(source_buffer, append_generation);
     };
     remote_source_buffer->on_removal_completed = [source_buffer] {
-        web_rust_source_buffer_removal_completed(vm_abi(), source_buffer);
+        web_rust_source_buffer_removal_completed(source_buffer);
     };
 
     return new SourceBufferEngine { move(remote_source_buffer), {} };

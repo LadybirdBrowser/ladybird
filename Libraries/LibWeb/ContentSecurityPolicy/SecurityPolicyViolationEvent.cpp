@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/ContentSecurityPolicy/SecurityPolicyViolationEvent.h>
 
@@ -32,7 +31,7 @@ struct FfiSecurityPolicyViolationEventInit {
 
 extern "C" {
 // Defined in Bindings/Rust/src/content_security_policy/security_policy_violation_event.rs.
-DOM::Event* web_rust_security_policy_violation_event_create(JSVM*, void* realm, FlatPtr event_name, FfiSecurityPolicyViolationEventInit const*);
+DOM::Event* web_rust_security_policy_violation_event_create(void* realm, FlatPtr event_name, FfiSecurityPolicyViolationEventInit const*);
 }
 
 GC::Ref<DOM::Event> create_security_policy_violation_event(JS::Realm& realm, Utf16FlyString const& event_name, SecurityPolicyViolationEventInit const& event_init)
@@ -54,7 +53,7 @@ GC::Ref<DOM::Event> create_security_policy_violation_event(JS::Realm& realm, Utf
         .line_number = event_init.line_number,
         .column_number = event_init.column_number,
     };
-    return *web_rust_security_policy_violation_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, event_name.raw_identity(), &ffi_event_init);
+    return *web_rust_security_policy_violation_event_create(&realm, event_name.raw_identity(), &ffi_event_init);
 }
 
 }

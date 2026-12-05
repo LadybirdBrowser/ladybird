@@ -21,7 +21,7 @@ struct SystemClipboardRepresentationABI {
 
 extern "C" {
 // Defined in Bindings/Rust/src/clipboard/exports.rs.
-void* web_rust_clipboard_create_clipboard(JSVM*, void* realm);
+void* web_rust_clipboard_create_clipboard(void* realm);
 
 // Called by Bindings/Rust/src/clipboard/clipboard.rs.
 bool web_clipboard_system_clipboard_data_being_pasted(HTML::Window*, void* data, void (*on_item)(void*), void (*on_representation)(void*, ReadonlyBytes, ReadonlyBytes));
@@ -32,7 +32,7 @@ void web_clipboard_insert_clipboard_item(HTML::Window*, ReadonlySpan<SystemClipb
 
 GC::Ref<Clipboard> Clipboard::create(JS::Realm& realm)
 {
-    return *static_cast<Clipboard*>(web_rust_clipboard_create_clipboard(JS::HostABI::vm_to_abi(realm.vm()), &realm));
+    return *static_cast<Clipboard*>(web_rust_clipboard_create_clipboard(&realm));
 }
 
 void web_clipboard_for_each_system_clipboard_item(Vector<SystemClipboardItem> const* system_clipboard_data, void* data, void (*on_item)(void*), void (*on_representation)(void*, ReadonlyBytes, ReadonlyBytes))

@@ -94,7 +94,6 @@ impl PictureInPictureEvent {
 /// The VM, the realm and the window must be live. The type is lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_picture_in_picture_event_create(
-    vm: &Vm,
     realm: Gc<Realm>,
     r#type: LentUtf16FlyString<'_>,
     bubbles: bool,
@@ -102,6 +101,8 @@ pub unsafe extern "C" fn web_rust_picture_in_picture_event_create(
     composed: bool,
     window: *mut c_void,
 ) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let event_init = EventInit {
         bubbles,
         cancelable,

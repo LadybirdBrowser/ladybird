@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/IndexedDB/IndexedDBClient.h>
@@ -14,7 +13,7 @@ namespace Web::IndexedDB {
 extern "C" {
 
 void web_rust_indexed_db_set_client(IndexedDBClient*);
-void web_rust_indexed_db_did_receive_events(JSVM*, u64 client_id, u8 const* bytes, size_t length);
+void web_rust_indexed_db_did_receive_events(u64 client_id, u8 const* bytes, size_t length);
 
 bool web_indexed_db_client_connect(IndexedDBClient*, u64 page_id, HTML::EnvironmentSettingsObject*, u64* client_id);
 void web_indexed_db_client_request(IndexedDBClient*, u64 client_id, u8 const* bytes, size_t length);
@@ -29,7 +28,7 @@ void set_indexed_db_client(IndexedDBClient* client)
 
 void indexed_db_did_receive_events(u64 client_id, ReadonlyBytes events)
 {
-    web_rust_indexed_db_did_receive_events(JS::HostABI::vm_to_abi(JS::VM::the()), client_id, events.data(), events.size());
+    web_rust_indexed_db_did_receive_events(client_id, events.data(), events.size());
 }
 
 bool web_indexed_db_client_connect(IndexedDBClient* client, u64 page_id, HTML::EnvironmentSettingsObject* environment, u64* client_id)

@@ -9,7 +9,7 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::{Gc, Realm, Vm};
+use libjs_rust::api::{Gc, Realm};
 
 use crate::bindings::interface::{InterfaceCell, cell_into_abi};
 use crate::cookie_store::cookie_store::{Cookie, CookieStore};
@@ -23,17 +23,19 @@ pub struct CookieAbi<'a> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_cookie_store_create_cookie_store(vm: &Vm, realm: Gc<Realm>) -> *mut c_void {
+pub extern "C" fn web_rust_cookie_store_create_cookie_store(realm: Gc<Realm>) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     cell_into_abi(CookieStore::create(vm, realm))
 }
 
 /// https://cookiestore.spec.whatwg.org/#process-cookie-changes
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_cookie_store_process_cookie_changes(
-    vm: &Vm,
     cookie_store: &InterfaceCell,
     changes: ak::Span<'_, CookieAbi<'_>>,
 ) {
+    let vm = cookie_store.vm();
     let cookie_store = cookie_store.object::<CookieStore>();
     let changes = changes
         .as_slice()

@@ -4,15 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Geolocation/GeolocationCoordinates.h>
 
 namespace Web::Geolocation {
 
 extern "C" {
 // Defined in Bindings/Rust/src/geolocation/geolocation_coordinates.rs.
-GeolocationCoordinates* web_rust_geolocation_create_geolocation_coordinates(JSVM*, CoordinatesDataAbi const&);
+GeolocationCoordinates* web_rust_geolocation_create_geolocation_coordinates(CoordinatesDataAbi const&);
 }
 
 CoordinatesDataAbi coordinates_data_to_abi(CoordinatesData const& data)
@@ -34,7 +32,7 @@ CoordinatesDataAbi coordinates_data_to_abi(CoordinatesData const& data)
 
 GC::Ref<GeolocationCoordinates> GeolocationCoordinates::create(CoordinatesData const& data)
 {
-    return *web_rust_geolocation_create_geolocation_coordinates(JS::HostABI::vm_to_abi(JS::VM::the()), coordinates_data_to_abi(data));
+    return *web_rust_geolocation_create_geolocation_coordinates(coordinates_data_to_abi(data));
 }
 
 }

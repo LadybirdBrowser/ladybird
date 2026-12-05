@@ -1076,10 +1076,10 @@ impl EmbedderValue for AddAllFetch {
 /// processResponse of a fetch of addAll(), https://w3c.github.io/ServiceWorker/#cache-addAll
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_service_worker_cache_process_response(
-    vm: &Vm,
     fetch: *mut c_void,
     response: &LentCppCell<cpp_class::ResponseView>,
 ) {
+    let vm = response.vm();
     let Some(fetch) = NonNull::new(fetch) else {
         return;
     };

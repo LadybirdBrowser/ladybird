@@ -5,8 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/Geolocation/Geolocation.h>
@@ -33,10 +31,10 @@ struct EmulatedPositionDataAbi {
 
 extern "C" {
 // Defined in Bindings/Rust/src/geolocation/geolocation.rs.
-Geolocation* web_rust_geolocation_create_geolocation(JSVM*, HTML::Window*);
-void web_rust_geolocation_receive_position(JSVM*, GC::Cell* request, GeolocationPositionResultAbi const&);
-void web_rust_geolocation_emulated_position_data_changed(JSVM*, Geolocation*, u32 watch_id);
-void web_rust_geolocation_document_visibility_changed(JSVM*, GC::Cell* wait, bool is_visible);
+Geolocation* web_rust_geolocation_create_geolocation(HTML::Window*);
+void web_rust_geolocation_receive_position(GC::Cell* request, GeolocationPositionResultAbi const&);
+void web_rust_geolocation_emulated_position_data_changed(Geolocation*, u32 watch_id);
+void web_rust_geolocation_document_visibility_changed(GC::Cell* wait, bool is_visible);
 
 u64 web_geolocation_request_position(HTML::Window*, GC::Cell* request, bool is_watch);
 void web_geolocation_cancel_position_request(HTML::Window*, u64 request_id);
@@ -47,14 +45,9 @@ DOM::DocumentObserver* web_geolocation_observe_document_visibility(DOM::Document
 void web_geolocation_stop_observing_document_visibility(DOM::DocumentObserver*);
 }
 
-static JSVM* the_vm()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
-}
-
 GC::Ref<Geolocation> Geolocation::create(HTML::Window& window)
 {
-    return *web_rust_geolocation_create_geolocation(the_vm(), &window);
+    return *web_rust_geolocation_create_geolocation(&window);
 }
 
 u64 web_geolocation_request_position(HTML::Window* window, GC::Cell* request, bool is_watch)
@@ -68,7 +61,7 @@ u64 web_geolocation_request_position(HTML::Window* window, GC::Cell* request, bo
         } else {
             abi.coordinates = coordinates_data_to_abi(result.get<CoordinatesData>());
         }
-        web_rust_geolocation_receive_position(the_vm(), request.ptr(), abi);
+        web_rust_geolocation_receive_position(request.ptr(), abi);
     });
     return document.page().request_geolocation_position(document.id(), position_callback, is_watch ? Page::GeolocationRequestType::Watch : Page::GeolocationRequestType::OneShot);
 }
@@ -95,7 +88,7 @@ void web_geolocation_emulated_position_data(HTML::Window* window, EmulatedPositi
 u64 web_geolocation_register_emulated_position_data_observer(HTML::Window* window, Geolocation* geolocation, u32 watch_id)
 {
     return window->page().register_emulated_position_data_observer(GC::create_function(GC::Heap::the(), GC::captures(*geolocation, watch_id), [](auto& geolocation, auto& watch_id) {
-        web_rust_geolocation_emulated_position_data_changed(the_vm(), &geolocation, watch_id);
+        web_rust_geolocation_emulated_position_data_changed(&geolocation, watch_id);
     }));
 }
 
@@ -108,7 +101,7 @@ DOM::DocumentObserver* web_geolocation_observe_document_visibility(DOM::Document
 {
     auto observer = DOM::DocumentObserver::create(*document);
     observer->set_document_visibility_state_observer(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *wait }), [](auto& wait, HTML::VisibilityState state) {
-        web_rust_geolocation_document_visibility_changed(the_vm(), wait.ptr(), state == HTML::VisibilityState::Visible);
+        web_rust_geolocation_document_visibility_changed(wait.ptr(), state == HTML::VisibilityState::Visible);
     }));
     return observer.ptr();
 }

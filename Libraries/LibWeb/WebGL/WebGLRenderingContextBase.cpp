@@ -52,14 +52,14 @@ enum class TexImageSourceKind : u8 {
 extern "C" {
 
 // Defined in Bindings/Rust/src/web_gl/exports.rs. A context is the cell of a context of either kind.
-void* web_webgl_context_create(JSVM*, ContextCreationArguments const*);
+void* web_webgl_context_create(ContextCreationArguments const*);
 bool web_webgl_context_is_lost(void* context);
 bool web_webgl_context_canvas_id(void* context, u64* out_canvas_id);
 void web_webgl_context_set_size(void* context, i32 width, i32 height);
 void web_webgl_context_present_for_compositing(void* context);
 void web_webgl_context_clear_drawing_buffer(void* context);
 void* web_webgl_context_read_back_drawing_buffer(void* context, i32 x, i32 y, i32 width, i32 height);
-bool web_webgl_context_attributes_from_value(JSVM*, JSValue, ContextAttributes* out_context_attributes, JSValue* out_exception);
+bool web_webgl_context_attributes_from_value(JSValue, ContextAttributes* out_context_attributes, JSValue* out_exception);
 
 // What the Rust implementation asks of LibWeb, declared in Bindings/Rust/src/web_gl/canvas.rs.
 void web_webgl_canvas_did_change_content(void* canvas_host);
@@ -77,11 +77,11 @@ static void* cell_of(WebGLRenderingContextBase const& context)
     return const_cast<WebGLRenderingContextBase*>(&context);
 }
 
-JS::ThrowCompletionOr<ContextAttributes> convert_to_context_attributes(JS::VM& vm, JS::Value value)
+JS::ThrowCompletionOr<ContextAttributes> convert_to_context_attributes(JS::Value value)
 {
     ContextAttributes context_attributes;
     JSValue exception {};
-    if (web_webgl_context_attributes_from_value(JS::HostABI::vm_to_abi(vm), JS::HostABI::value_to_abi(value), &context_attributes, &exception))
+    if (web_webgl_context_attributes_from_value(JS::HostABI::value_to_abi(value), &context_attributes, &exception))
         return JS::throw_completion(JS::HostABI::value_from_abi(exception));
     return context_attributes;
 }
@@ -103,7 +103,7 @@ WebGLRenderingContextBase* WebGLRenderingContextBase::create(JS::Realm& realm, C
         .canvas_is_offscreen = canvas.has<GC::Ref<HTML::OffscreenCanvas>>(),
         .context_attributes = context_attributes,
     };
-    return static_cast<WebGLRenderingContextBase*>(web_webgl_context_create(JS::HostABI::vm_to_abi(realm.vm()), &arguments));
+    return static_cast<WebGLRenderingContextBase*>(web_webgl_context_create(&arguments));
 }
 
 GC::Ptr<WebGLRenderingContext> WebGLRenderingContext::create(JS::Realm& realm, CanvasOwner canvas, ContextAttributes const& context_attributes)

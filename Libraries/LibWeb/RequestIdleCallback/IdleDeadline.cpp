@@ -15,7 +15,7 @@ namespace Web::RequestIdleCallback {
 
 extern "C" {
 // Defined in Bindings/Rust/src/request_idle_callback/idle_deadline.rs.
-void* web_rust_idle_deadline_create(JSVM*, bool did_timeout);
+void* web_rust_idle_deadline_create(bool did_timeout);
 
 // Called by Bindings/Rust/src/request_idle_callback/idle_deadline.rs.
 double web_request_idle_callback_idle_deadline_deadline(JSObject* global_object);
@@ -23,7 +23,7 @@ double web_request_idle_callback_idle_deadline_deadline(JSObject* global_object)
 
 GC::Ref<IdleDeadline> IdleDeadline::create(bool did_timeout)
 {
-    return GC::Ref { *static_cast<IdleDeadline*>(web_rust_idle_deadline_create(JS::HostABI::vm_to_abi(JS::VM::the()), did_timeout)) };
+    return GC::Ref { *static_cast<IdleDeadline*>(web_rust_idle_deadline_create(did_timeout)) };
 }
 
 double web_request_idle_callback_idle_deadline_deadline(JSObject* global_object)

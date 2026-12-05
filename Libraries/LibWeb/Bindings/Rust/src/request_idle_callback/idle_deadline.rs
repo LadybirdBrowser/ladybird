@@ -63,6 +63,7 @@ impl IdleDeadline {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_idle_deadline_create(vm: &Vm, did_timeout: bool) -> *mut c_void {
+pub extern "C" fn web_rust_idle_deadline_create(did_timeout: bool) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |_| IdleDeadline { did_timeout }))
 }

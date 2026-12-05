@@ -197,11 +197,12 @@ impl SecurityPolicyViolationEvent {
 /// The VM and the realm must be live. The type and the strings of the dictionary are lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_security_policy_violation_event_create(
-    vm: &Vm,
     realm: Gc<Realm>,
     r#type: LentUtf16FlyString<'_>,
     event_init: &FfiSecurityPolicyViolationEventInit,
 ) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     // SAFETY: The caller lends each string for the call.
     let string = |raw| unsafe { Utf16String::from_raw_borrowed(raw) };
     let usv_string = |raw| UsvString::from_utf16_string(&string(raw));

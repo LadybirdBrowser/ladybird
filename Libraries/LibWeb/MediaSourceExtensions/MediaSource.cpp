@@ -36,9 +36,9 @@ extern "C" {
 // Defined in Bindings/Rust/src/media_source_extensions/media_source.rs.
 bool web_rust_media_source_ready_state_is_closed(MediaSource const*);
 void web_rust_media_source_set_has_ever_been_attached(MediaSource*);
-void web_rust_media_source_set_assigned_to_media_element(JSVM*, MediaSource*, HTML::HTMLMediaElement*);
-void web_rust_media_source_set_ready_state_to_open_and_fire_sourceopen_event(JSVM*, MediaSource*);
-void web_rust_media_source_detach_from_media_element(JSVM*, MediaSource*);
+void web_rust_media_source_set_assigned_to_media_element(MediaSource*, HTML::HTMLMediaElement*);
+void web_rust_media_source_set_ready_state_to_open_and_fire_sourceopen_event(MediaSource*);
+void web_rust_media_source_detach_from_media_element(MediaSource*);
 
 // Declared in Bindings/Rust/src/media_source_extensions/media_source.rs.
 bool web_media_source_is_type_supported(FlatPtr type);
@@ -72,17 +72,17 @@ void MediaSource::set_has_ever_been_attached()
 
 void MediaSource::set_assigned_to_media_element(HTML::HTMLMediaElement& media_element)
 {
-    web_rust_media_source_set_assigned_to_media_element(vm_abi(), this, &media_element);
+    web_rust_media_source_set_assigned_to_media_element(this, &media_element);
 }
 
 void MediaSource::set_ready_state_to_open_and_fire_sourceopen_event()
 {
-    web_rust_media_source_set_ready_state_to_open_and_fire_sourceopen_event(vm_abi(), this);
+    web_rust_media_source_set_ready_state_to_open_and_fire_sourceopen_event(this);
 }
 
 void MediaSource::detach_from_media_element()
 {
-    web_rust_media_source_detach_from_media_element(vm_abi(), this);
+    web_rust_media_source_detach_from_media_element(this);
 }
 
 void web_media_source_queue_a_media_source_task(HTML::HTMLMediaElement* media_element, GC::Cell* cell, void (*steps)(JSVM*, void*))

@@ -374,7 +374,9 @@ pub(crate) fn get_trusted_type_data_for_attribute(
 
 /// A new TrustedTypePolicyFactory for the global object of the realm.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_trusted_types_create_trusted_type_policy_factory(vm: &Vm, realm: Gc<Realm>) -> *mut c_void {
+pub extern "C" fn web_rust_trusted_types_create_trusted_type_policy_factory(realm: Gc<Realm>) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     cell_into_abi(TrustedTypePolicyFactory::create(vm, realm))
 }
 

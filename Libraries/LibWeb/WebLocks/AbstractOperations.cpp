@@ -25,7 +25,7 @@ void web_locks_queue_notices_task(void (*steps)(JSVM*));
 
 u64 web_rust_web_locks_agent_id();
 void web_rust_web_locks_terminate_remaining_locks_and_requests_of_agent(u64 agent_id);
-void web_rust_web_locks_terminate_remaining_locks_and_requests_of_client(JSVM*, HTML::EnvironmentSettingsObject*);
+void web_rust_web_locks_terminate_remaining_locks_and_requests_of_client(HTML::EnvironmentSettingsObject*);
 }
 
 // https://w3c.github.io/web-locks/#lock-task-queue
@@ -86,7 +86,7 @@ void run_unloading_cleanup_steps(DOM::Document& document)
     if (!window || &window->associated_document() != &document || document.window_is_taken_over_after_unload())
         return;
     auto& environment = HTML::relevant_settings_object(*window);
-    web_rust_web_locks_terminate_remaining_locks_and_requests_of_client(JS::HostABI::vm_to_abi(JS::VM::the()), &environment);
+    web_rust_web_locks_terminate_remaining_locks_and_requests_of_client(&environment);
 }
 
 }

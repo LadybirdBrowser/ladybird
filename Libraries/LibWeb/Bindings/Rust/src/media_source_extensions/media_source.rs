@@ -1048,24 +1048,25 @@ pub extern "C" fn web_rust_media_source_set_has_ever_been_attached(media_source:
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_media_source_set_assigned_to_media_element(
-    vm: &Vm,
     media_source: &InterfaceCell,
     media_element: &crate::bindings::cpp_cell::LentCppCell<crate::bindings::cpp_cell::cpp_class::Cell>,
 ) {
+    let vm = media_source.vm();
     *media_source_of(media_source).media_element_assigned_to.borrow_mut(vm) = Some(CppCell::from_lent(media_element));
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_media_source_set_ready_state_to_open_and_fire_sourceopen_event(
-    vm: &Vm,
     media_source: &InterfaceCell,
 ) {
+    let vm = media_source.vm();
     media_source_of(media_source).set_ready_state_to_open_and_fire_sourceopen_event(vm);
 }
 
 // https://w3c.github.io/media-source/#mediasource-detach
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_source_detach_from_media_element(vm: &Vm, media_source: &InterfaceCell) {
+pub extern "C" fn web_rust_media_source_detach_from_media_element(media_source: &InterfaceCell) {
+    let vm = media_source.vm();
     media_source_of(media_source).detach_from_media_element(vm);
 }
 

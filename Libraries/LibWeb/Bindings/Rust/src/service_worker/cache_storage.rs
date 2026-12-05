@@ -336,7 +336,8 @@ fn allocate_match_lookup(
 
 /// A new CacheStorage, with an empty name to cache map.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_cache_storage_create(vm: &Vm) -> *mut c_void {
+pub extern "C" fn web_rust_service_worker_cache_storage_create() -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |_| CacheStorage {
         name_to_cache_map: GcRefCell::new(NameToCacheMap::default()),
     }))

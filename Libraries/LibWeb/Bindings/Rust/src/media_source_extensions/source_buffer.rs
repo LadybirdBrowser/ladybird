@@ -1364,7 +1364,7 @@ impl SourceBuffer {
 //     clears before it dies.
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_source_buffer_duration_received(_: &Vm, source_buffer: &InterfaceCell, new_duration: f64) {
+pub extern "C" fn web_rust_source_buffer_duration_received(source_buffer: &InterfaceCell, new_duration: f64) {
     let source_buffer = source_buffer.implementation::<SourceBuffer>();
     // https://w3c.github.io/media-source/#sourcebuffer-init-segment-received
     // 1. Update the duration attribute if it currently equals NaN:
@@ -1375,10 +1375,10 @@ pub extern "C" fn web_rust_source_buffer_duration_received(_: &Vm, source_buffer
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_source_buffer_first_initialization_segment_received(
-    vm: &Vm,
     source_buffer: &InterfaceCell,
     tracks: NonNull<c_void>,
 ) {
+    let vm = source_buffer.vm();
     source_buffer
         .implementation::<SourceBuffer>()
         .on_first_initialization_segment_processed(vm, tracks);
@@ -1387,7 +1387,8 @@ pub extern "C" fn web_rust_source_buffer_first_initialization_segment_received(
 // NB: An append that abort_buffer_append_algorithm() abandoned after the media server ran it still reports back; its
 //     outcome is ignored, since abort() and the append error algorithm fire their own events.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_source_buffer_append_failed(vm: &Vm, source_buffer: &InterfaceCell, append_generation: u64) {
+pub extern "C" fn web_rust_source_buffer_append_failed(source_buffer: &InterfaceCell, append_generation: u64) {
+    let vm = source_buffer.vm();
     let source_buffer = source_buffer.implementation::<SourceBuffer>();
     if append_generation != source_buffer.append_generation.get() {
         return;
@@ -1397,7 +1398,6 @@ pub extern "C" fn web_rust_source_buffer_append_failed(vm: &Vm, source_buffer: &
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_source_buffer_coded_frames_processed(
-    _: &Vm,
     source_buffer: &InterfaceCell,
     group_end_timestamp: f64,
 ) {
@@ -1407,11 +1407,8 @@ pub extern "C" fn web_rust_source_buffer_coded_frames_processed(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_source_buffer_append_completed(
-    vm: &Vm,
-    source_buffer: &InterfaceCell,
-    append_generation: u64,
-) {
+pub extern "C" fn web_rust_source_buffer_append_completed(source_buffer: &InterfaceCell, append_generation: u64) {
+    let vm = source_buffer.vm();
     let source_buffer = source_buffer.implementation::<SourceBuffer>();
     if append_generation != source_buffer.append_generation.get() {
         return;
@@ -1420,6 +1417,7 @@ pub extern "C" fn web_rust_source_buffer_append_completed(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_source_buffer_removal_completed(vm: &Vm, source_buffer: &InterfaceCell) {
+pub extern "C" fn web_rust_source_buffer_removal_completed(source_buffer: &InterfaceCell) {
+    let vm = source_buffer.vm();
     source_buffer.implementation::<SourceBuffer>().finish_range_removal(vm);
 }

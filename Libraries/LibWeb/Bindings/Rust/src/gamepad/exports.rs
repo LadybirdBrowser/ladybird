@@ -7,8 +7,6 @@
 //! The entry points through which LibWeb's C++ code runs the Navigator steps of the Gamepad API, declared in
 //! Libraries/LibWeb/Gamepad/NavigatorGamepad.cpp.
 
-use libjs_rust::api::Vm;
-
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::global_object::CppWindow;
 use crate::gamepad::gamepad::{GamepadDescription, GamepadDescriptionAbi, GamepadState, GamepadStateAbi};
@@ -23,10 +21,10 @@ use crate::gamepad::navigator_gamepad::{
 /// The pointers must be the live VM, a live Window and a description that the caller lends for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_gamepad_handle_gamepad_connected(
-    vm: &Vm,
     window: &LentCppCell<cpp_class::Window>,
     description: *const GamepadDescriptionAbi<'_>,
 ) {
+    let vm = window.vm();
     // SAFETY: The caller lends the description.
     let (window, description) = unsafe { (CppWindow::from_lent(window), &*description) };
     handle_gamepad_connected(vm, &window, GamepadDescription::from_abi(description));
@@ -39,10 +37,10 @@ pub unsafe extern "C" fn web_rust_gamepad_handle_gamepad_connected(
 /// The pointers must be the live VM, a live Window and a state that the caller lends for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_gamepad_handle_gamepad_updated(
-    vm: &Vm,
     window: &LentCppCell<cpp_class::Window>,
     state: *const GamepadStateAbi<'_>,
 ) {
+    let vm = window.vm();
     // SAFETY: The caller lends the state.
     let (window, state) = unsafe { (CppWindow::from_lent(window), &*state) };
     handle_gamepad_updated(vm, &window, GamepadState::from_abi(state));
@@ -50,11 +48,8 @@ pub unsafe extern "C" fn web_rust_gamepad_handle_gamepad_updated(
 
 /// https://w3c.github.io/gamepad/#event-gamepaddisconnected
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_gamepad_handle_gamepad_disconnected(
-    vm: &Vm,
-    window: &LentCppCell<cpp_class::Window>,
-    handle: u32,
-) {
+pub extern "C" fn web_rust_gamepad_handle_gamepad_disconnected(window: &LentCppCell<cpp_class::Window>, handle: u32) {
+    let vm = window.vm();
     let window = CppWindow::from_lent(window);
     handle_gamepad_disconnected(vm, &window, handle);
 }
