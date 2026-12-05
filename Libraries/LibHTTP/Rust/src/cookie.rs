@@ -455,39 +455,46 @@ fn on_path_attribute(uri_path: &str, parsed_cookie: &mut ParsedCookie, attribute
 
 // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.1.1
 pub fn parse_cookie_date(date_string: &str) -> Option<UnixDateTime> {
-    fn to_uint(token: &str) -> Option<u32> {
-        parse_ascii_digits::<u32>(token.as_bytes(), 10)
-    }
-
-    fn parse_time(token: &str) -> Option<(u32, u32, u32)> {
-        // NB: Empty parts are skipped, so that "1::2:3" is a time.
-        let mut parts = token.split(':').filter(|part| !part.is_empty());
-        let mut next_part = || to_uint(parts.next().filter(|part| part.len() <= 2)?);
-        let time = (next_part()?, next_part()?, next_part()?);
-        parts.next().is_none().then_some(time)
-    }
-
-    fn parse_day_of_month(token: &str) -> Option<u32> {
-        if token.len() > 2 {
+    // The number that a token starts with, which has between `minimum` and `maximum` digits, and what follows it. That
+    // is what the productions below are made of: a few digits, and then anything that does not start with a digit.
+    fn leading_number(token: &str, minimum: usize, maximum: usize) -> Option<(u32, &str)> {
+        let digit_count = token.bytes().take_while(u8::is_ascii_digit).count();
+        if !(minimum..=maximum).contains(&digit_count) {
             return None;
         }
-        to_uint(token)
+        let (digits, rest) = token.split_at(digit_count);
+        Some((parse_ascii_digits::<u32>(digits.as_bytes(), 10)?, rest))
     }
 
+    // time       = hms-time [ non-digit *OCTET ]
+    // hms-time   = time-field ":" time-field ":" time-field
+    // time-field = 1*2DIGIT
+    fn parse_time(token: &str) -> Option<(u32, u32, u32)> {
+        let (hour, rest) = leading_number(token, 1, 2)?;
+        let (minute, rest) = leading_number(rest.strip_prefix(':')?, 1, 2)?;
+        let (second, _) = leading_number(rest.strip_prefix(':')?, 1, 2)?;
+        Some((hour, minute, second))
+    }
+
+    // day-of-month = 1*2DIGIT [ non-digit *OCTET ]
+    fn parse_day_of_month(token: &str) -> Option<u32> {
+        leading_number(token, 1, 2).map(|(day_of_month, _)| day_of_month)
+    }
+
+    // month = ( "jan" / "feb" / "mar" / "apr" / "may" / "jun" / "jul" / "aug" / "sep" / "oct" / "nov" / "dec" ) *OCTET
     fn parse_month(token: &str) -> Option<u32> {
         const SHORT_MONTH_NAMES: [&str; 12] = [
             "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
         ];
+        let abbreviation = token.as_bytes().get(..3)?;
         (1..)
             .zip(SHORT_MONTH_NAMES)
-            .find_map(|(month, name)| token.eq_ignore_ascii_case(name).then_some(month))
+            .find_map(|(month, name)| abbreviation.eq_ignore_ascii_case(name.as_bytes()).then_some(month))
     }
 
+    // year = 2*4DIGIT [ non-digit *OCTET ]
     fn parse_year(token: &str) -> Option<u32> {
-        if token.len() != 2 && token.len() != 4 {
-            return None;
-        }
-        to_uint(token)
+        leading_number(token, 2, 4).map(|(year, _)| year)
     }
 
     let is_delimiter =
@@ -816,6 +823,10 @@ mod tests {
         assert_eq!(seconds("00:00:00 01 Jan"), None);
         assert_eq!(seconds("00:00 01 Jan 2026"), None);
         assert_eq!(seconds("001:00:00 01 Jan 2026"), None);
+        assert_eq!(seconds("01::02:03 03 Dec 2026"), None);
+        assert_eq!(seconds("01:02:03 3rd December 2026"), Some(1_796_259_723));
+        assert_eq!(seconds("01:02:03GMT 03 Dec 2026AD"), Some(1_796_259_723));
+        assert_eq!(seconds("01:02:03 03 Dec 20260"), None);
         assert_eq!(seconds("01 Jan 2026"), None);
         assert_eq!(seconds(""), None);
     }
