@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<style>
+    .c {
+        display: flex;
+        flex-direction: column;
+        flex-wrap: wrap;
+        box-sizing: border-box;
+        padding: 3px;
+        border: 2px solid black;
+    }
+    .c > div {
+        width: 30px;
+        height: 30px;
+        background: green;
+    }
+</style>
+<div class="c" style="min-height: 100px; max-height: 80px"><div></div><div></div><div></div><div></div></div>
+<div class="c" style="max-height: 80px"><div></div><div></div><div></div><div></div></div>
+<div class="c" style="min-height: min-content; max-height: 80px; gap: 7px"><div></div><div></div><div></div><div></div></div>
+<div style="display: flex; align-items: flex-start">
+    <div class="c" style="max-height: 80px; gap: 7px"><div></div><div></div><div></div><div></div></div>
+</div>
