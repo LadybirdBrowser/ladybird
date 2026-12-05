@@ -1,0 +1,24 @@
+When the SVG document an <embed> or <object> shows is hosted in
+another process, Ladybird now sends its natural size and aspect
+ratio to the container’s process, which sizes the container from
+them, and clears them when that navigable’s active document changes.
+Blink does the same: LayoutSVGRoot::IntrinsicSizingInfoChanged()
+reaches RemoteFrameOwner::NaturalSizingInfoChanged(), which sends
+the size up through FrameWidgetHost::IntrinsicSizingInfoChanged;
+the browser process’s CrossProcessFrameConnector forwards it to
+the parent’s RemoteFrame::IntrinsicSizingInfoOfChildChanged(), and
+LayoutEmbeddedObject::GetNaturalDimensions() reads it. Gecko’s Fission
+does too: SVGOuterSVGFrame::MaybeSendIntrinsicSizeAndRatioToEmbedder()
+sends IntrinsicSizeOrRatioChanged through BrowserParent and
+BrowserBridgeChild to nsObjectLoadingContent, which caches it for
+nsSubDocumentFrame, and sends empty values when the document goes
+away. WebKit reads the size from a local SVG root only (RenderWidget::
+embeddedSVGRoot()), and its site isolation is off by default.
+
+Run on a page that embeds SVGs from localhost into a 127.0.0.1 page:
+Chrome 158 sizes every case 83x83, as Ladybird now does, grows the
+<object> to 83x165 when the SVG’s width and height change, and goes
+back to 83x150 when the SVG navigates to an HTML page. WebKit 26.5 does
+the same, except that it keeps 83x165 after that navigation. Firefox
+151 sizes all four 83x83, but gives an <object> showing an SVG no
+contentWindow, so the later steps didn’t run there.
