@@ -1852,6 +1852,15 @@ impl RegExpPrototype {
             }
         }
 
+        let result_count = native_matches.as_ref().map_or(results.len(), |native_matches| {
+            native_matches.slots.len() / native_matches.slots_per_match
+        });
+
+        // OPTIMIZATION: Without results, steps 13 to 17 put together a copy of S, which S itself can stand in for.
+        if result_count == 0 {
+            return Ok(Value::from_string(string));
+        }
+
         // 13. Let accumulatedResult be the empty String.
         // NB: Most results are about as long as S.
         let mut accumulated_result = Utf16StringBuilder::with_capacity(string.length_in_utf16_code_units());
@@ -1864,9 +1873,6 @@ impl RegExpPrototype {
         let string_view = Utf16View::of_string(&string_data);
 
         // 15. For each element result of results, do
-        let result_count = native_matches.as_ref().map_or(results.len(), |native_matches| {
-            native_matches.slots.len() / native_matches.slots_per_match
-        });
         let captures: MarkedVec<'_, Value> = MarkedVec::new(vm);
         let replacer_args = MarkedVec::new(vm);
         for result_index in 0..result_count {
