@@ -354,8 +354,10 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
                 inclusive_descendant.core().take_awaits_connection_steps();
             }
         }
-        // OPTIMIZATION: The cores tell which nodes the insertion steps have nothing to do for, see steps.rs.
-        if insertion_steps_do_nothing(inclusive_descendant) {
+        // OPTIMIZATION: The cores tell which nodes the insertion steps have nothing to do for, see steps.rs. A node that
+        //               awaits its connection steps is connected, and the insertion steps of a connected node always
+        //               have something to do.
+        if !connects && insertion_steps_do_nothing(inclusive_descendant) {
             return;
         }
         hooks::run_insertion_steps::<I>(main_thread, inclusive_descendant);
