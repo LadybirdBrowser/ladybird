@@ -1145,6 +1145,9 @@ enum ArenaStylePin {
     /// A sample of the row's element's animations a clock tick installed, held until the style the
     /// host installed is restored.
     Sampled,
+    /// The record the row shows, which the host asked to pin while its pin named an earlier one,
+    /// held until the row takes another.
+    PinnedAfterHost,
 }
 
 /// What a sample a clock tick shows in a box samples: the animations the host runs on the box's element, or transitions
@@ -3423,15 +3426,25 @@ impl LayoutNodeArena {
     }
 
     /// Pins `record` for the host's readers of `id`. A row holds at most one such pin; asking again
-    /// while one is held keeps the one it has.
+    /// while one is held keeps the one it has. The arena then holds `record` itself if the row shows
+    /// it: The pin names a record the row showed earlier, and the node's style holds the one shown now
+    /// only while the row is bound to the node.
     pub(crate) fn pin_node_style_record_for_host(&mut self, id: NodeSlotId, record: u64) {
         assert!(record != 0, "a row pinned a null style record for its host");
-        let pinned = &mut self.style_records_pinned_by_host[id.slot_index() as usize];
-        if *pinned != 0 {
+        let index = id.slot_index() as usize;
+        let pinned = self.style_records_pinned_by_host[index];
+        if pinned == 0 {
+            self.style_records_pinned_by_host[index] = record;
+            self.with_style_engine(|engine| engine.pin_layout_style_record(record));
             return;
         }
-        *pinned = record;
-        self.with_style_engine(|engine| engine.pin_layout_style_record(record));
+        if pinned != record
+            && self.style_records[index] == record
+            && self.style_record_pins[index] == ArenaStylePin::None
+        {
+            self.style_record_pins[index] = ArenaStylePin::PinnedAfterHost;
+            self.with_style_engine(|engine| engine.pin_layout_style_record(record));
+        }
     }
 
     /// Releases the pin the host holds on `id`'s style record, if it holds one.
