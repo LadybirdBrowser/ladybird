@@ -1251,6 +1251,8 @@ pub(crate) struct LayoutNodeArena {
     needs_full_layout_tree_update: bool,
     /// See [`Self::forces_parallel_layout`].
     forces_parallel_layout: bool,
+    /// See [`Self::verifies_shifted_layouts`].
+    verifies_shifted_layouts: bool,
     /// How many layouts were committed, full and partial.
     layout_commit_count: u64,
     /// Per slot, which fragment held the box's committed link when a commit last met it.
@@ -1475,6 +1477,7 @@ impl LayoutNodeArena {
             pending_rebuilt_subtree_roots: Vec::new(),
             needs_full_layout_tree_update: (false),
             forces_parallel_layout: false,
+            verifies_shifted_layouts: false,
             layout_commit_count: 0,
             committed_link_holders: ForkVec::default(),
             pass_level_committed_links: Vec::new(),
@@ -3616,6 +3619,16 @@ impl LayoutNodeArena {
 
     pub(crate) fn force_parallel_layout(&mut self) {
         self.forces_parallel_layout = true;
+    }
+
+    /// Whether the layouts of the document check each clean box they move by its shift record against laying it out
+    /// and placing it again, as debug builds always do and `internals.verifyShiftedLayouts()` asks.
+    pub(crate) fn verifies_shifted_layouts(&self) -> bool {
+        self.verifies_shifted_layouts
+    }
+
+    pub(crate) fn verify_shifted_layouts(&mut self) {
+        self.verifies_shifted_layouts = true;
     }
 
     fn style_engine(&self) -> crate::css::style::StyleEngineHandle {

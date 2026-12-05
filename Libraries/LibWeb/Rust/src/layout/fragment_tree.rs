@@ -728,6 +728,7 @@ fn physical_offset(
 
 /// A link the builder holds until the physical size of its containing block is known, with its offset in `frame`, the
 /// frame in which the containing block lays out its contents.
+#[derive(Clone)]
 pub(crate) struct PendingLink {
     fragment: std::sync::Arc<Fragment>,
     offset_in_frame: FfiCssPixelPoint,
@@ -738,6 +739,54 @@ pub(crate) struct PendingLink {
 }
 
 impl PendingLink {
+    /// A link of `fragment` at `offset_in_frame` in `frame`, placed as `placement` says, whose containing block's size
+    /// the builder works out once it attaches the link.
+    pub(crate) fn new(
+        fragment: std::sync::Arc<Fragment>,
+        offset_in_frame: FfiCssPixelPoint,
+        frame: geometry::Frame,
+        placement: LinkPlacement,
+    ) -> Self {
+        Self {
+            fragment,
+            offset_in_frame,
+            frame,
+            placement,
+            containing_block_size: None,
+        }
+    }
+
+    pub(crate) fn fragment(&self) -> &std::sync::Arc<Fragment> {
+        &self.fragment
+    }
+
+    pub(crate) fn offset_in_frame(&self) -> FfiCssPixelPoint {
+        self.offset_in_frame
+    }
+
+    pub(crate) fn frame(&self) -> geometry::Frame {
+        self.frame
+    }
+
+    pub(crate) fn placement(&self) -> &LinkPlacement {
+        &self.placement
+    }
+
+    /// Whether the builder already knows the physical content size of the containing block of the link.
+    pub(crate) fn knows_containing_block_size(&self) -> bool {
+        self.containing_block_size.is_some()
+    }
+
+    /// Whether this link places the same fragment as `other`, or one that holds the same, at the same offset and in
+    /// the same way.
+    pub(crate) fn places_same_as(&self, other: &Self) -> bool {
+        self.fragment.holds_same_as(&other.fragment)
+            && self.offset_in_frame == other.offset_in_frame
+            && self.frame == other.frame
+            && self.placement == other.placement
+            && self.containing_block_size == other.containing_block_size
+    }
+
     fn into_link(self, containing_block_size: FfiCssPixelSize) -> FragmentLink {
         FragmentLink {
             offset: physical_offset(
@@ -859,6 +908,17 @@ impl Fragment {
     /// Whether the fragment holds links of boxes whose containing block is `node`.
     fn holds_links_contained_by(&self, node: crate::layout::node_data::NodeSlotId) -> bool {
         self.outer_links != OuterLinks::None && self.children.iter().any(|link| link.placement.containing_block == node)
+    }
+
+    /// Whether the fragment is `other`, or holds what it holds: the same box properties, with payloads compared by
+    /// value, the same overflow and outer links, and the very lines and child fragments `other` holds, placed the same
+    /// way.
+    pub(crate) fn holds_same_as(&self, other: &Fragment) -> bool {
+        std::ptr::eq(self, other)
+            || (self.has_same_box_properties_comparing_payloads_by_value(other)
+                && self.scrollable_overflow == other.scrollable_overflow
+                && self.outer_links == other.outer_links
+                && self.holds_same_contents_as(other))
     }
 
     /// Whether the fragment holds the very lines and child fragments `previous` holds, placed the same way.
@@ -2833,6 +2893,60 @@ impl RunFragmentBuilder {
             exports_payloads,
             abspos_boxes_placed_with_it: Vec::new(),
         }
+    }
+
+    /// The link the run attached last for `node`, a box placed in `containing_block`, where that is the last link
+    /// attached in its containing block.
+    pub(crate) fn last_link_attached_for(
+        &self,
+        node: crate::layout::node_data::NodeSlotId,
+        containing_block: crate::layout::node_data::NodeSlotId,
+    ) -> Option<PendingLink> {
+        self.with_last_link_attached_for(node, containing_block, |link| link.cloned())
+    }
+
+    /// Whether the link the run attached last for `node`, a box placed in `containing_block`, places `fragment`, where
+    /// that is the last link attached in its containing block.
+    pub(crate) fn last_link_attached_for_places(
+        &self,
+        node: crate::layout::node_data::NodeSlotId,
+        containing_block: crate::layout::node_data::NodeSlotId,
+        fragment: &std::sync::Arc<Fragment>,
+    ) -> bool {
+        self.with_last_link_attached_for(node, containing_block, |link| {
+            link.is_some_and(|link| std::sync::Arc::ptr_eq(&link.fragment, fragment))
+        })
+    }
+
+    fn with_last_link_attached_for<R>(
+        &self,
+        node: crate::layout::node_data::NodeSlotId,
+        containing_block: crate::layout::node_data::NodeSlotId,
+        read: impl FnOnce(Option<&PendingLink>) -> R,
+    ) -> R {
+        let inner = self.inner.borrow();
+        let is_link_of_node = |link: &&PendingLink| link.fragment.node == node;
+        read(
+            inner
+                .pending_fragments
+                .get(&containing_block.slot_index())
+                .and_then(|pending_fragment| pending_fragment.children.last())
+                .filter(is_link_of_node)
+                .or_else(|| inner.top_scope_links.last().filter(is_link_of_node)),
+        )
+    }
+
+    /// Attaches `link`, the link of a box that moved without being laid out or placed again. The box holds nothing that
+    /// goes past it, so the run notes no placement of it.
+    pub(crate) fn attach_shifted_link(&self, pass: &LayoutPass<'_>, link: PendingLink) {
+        let containing_block = link.placement.containing_block;
+        let mut inner = self.inner.borrow_mut();
+        self.attach(
+            pass,
+            &mut inner,
+            link,
+            (!containing_block.is_invalid()).then_some(containing_block),
+        );
     }
 
     /// How many abspos containing block contributions the run has collected so far.

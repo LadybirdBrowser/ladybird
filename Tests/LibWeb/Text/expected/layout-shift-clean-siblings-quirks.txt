@@ -1,0 +1,2 @@
+moved: a percentage height in a formatting context of its own, against a basis above an auto height: shifted [], c height 300, matches a full rebuild
+checked: a percentage height in a formatting context of its own, against a basis above an auto height: shifted [], c height 300, matches a full rebuild

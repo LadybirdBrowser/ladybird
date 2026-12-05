@@ -51,13 +51,13 @@
                           ListItemMarkerBox(anonymous)/block REUSE SUBTREE
                           ListItemMarkerBox(anonymous) MEASURE max-content inline (cache=hit)
                           ListItemMarkerBox(anonymous)/block REUSE SUBTREE
-                          BlockContainer<UL>#disc REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#image REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#rtl REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#inside REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#blocks REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedInline REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedBlocks REUSE IN-FLOW SUBTREE
+                          BlockContainer<UL>#disc SHIFT
+                          BlockContainer<UL>#image SHIFT
+                          BlockContainer<OL>#rtl SHIFT
+                          BlockContainer<OL>#inside SHIFT
+                          BlockContainer<OL>#blocks SHIFT
+                          BlockContainer<OL>#indentedInline SHIFT
+                          BlockContainer<OL>#indentedBlocks SHIFT
                 `,
             },
             {
@@ -72,12 +72,12 @@
                           BlockContainer<OL>#decimal REUSE IN-FLOW SUBTREE
                           ListItemMarkerBox(anonymous) MEASURE max-content inline (cache=hit)
                           ListItemMarkerBox(anonymous)/block REUSE SUBTREE
-                          BlockContainer<UL>#image REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#rtl REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#inside REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#blocks REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedInline REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedBlocks REUSE IN-FLOW SUBTREE
+                          BlockContainer<UL>#image SHIFT
+                          BlockContainer<OL>#rtl SHIFT
+                          BlockContainer<OL>#inside SHIFT
+                          BlockContainer<OL>#blocks SHIFT
+                          BlockContainer<OL>#indentedInline SHIFT
+                          BlockContainer<OL>#indentedBlocks SHIFT
                 `,
             },
             {
@@ -90,14 +90,14 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           BlockContainer<OL>#decimal REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#disc REUSE IN-FLOW SUBTREE
+                          BlockContainer<UL>#disc SHIFT
                           ListItemMarkerBox(anonymous) MEASURE max-content inline (cache=hit)
                           ListItemMarkerBox(anonymous)/block REUSE SUBTREE
-                          BlockContainer<OL>#rtl REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#inside REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#blocks REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedInline REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedBlocks REUSE IN-FLOW SUBTREE
+                          BlockContainer<OL>#rtl SHIFT
+                          BlockContainer<OL>#inside SHIFT
+                          BlockContainer<OL>#blocks SHIFT
+                          BlockContainer<OL>#indentedInline SHIFT
+                          BlockContainer<OL>#indentedBlocks SHIFT
                 `,
             },
             {
@@ -110,14 +110,14 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           BlockContainer<OL>#decimal REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#disc REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#image REUSE IN-FLOW SUBTREE
+                          BlockContainer<UL>#disc SHIFT
+                          BlockContainer<UL>#image SHIFT
                           ListItemMarkerBox(anonymous) MEASURE max-content inline (cache=hit)
                           ListItemMarkerBox(anonymous)/block REUSE SUBTREE
-                          BlockContainer<OL>#inside REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#blocks REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedInline REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedBlocks REUSE IN-FLOW SUBTREE
+                          BlockContainer<OL>#inside SHIFT
+                          BlockContainer<OL>#blocks SHIFT
+                          BlockContainer<OL>#indentedInline SHIFT
+                          BlockContainer<OL>#indentedBlocks SHIFT
                 `,
                 check: equal => {
                     equal(markerInlineOffsets(rtl), "[300]", "RTL marker inline offset");
@@ -133,13 +133,13 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           BlockContainer<OL>#decimal REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#disc REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#image REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#rtl REUSE IN-FLOW SUBTREE
+                          BlockContainer<UL>#disc SHIFT
+                          BlockContainer<UL>#image SHIFT
+                          BlockContainer<OL>#rtl SHIFT
                           ListItemMarkerBox(anonymous)/block REUSE SUBTREE
-                          BlockContainer<OL>#blocks REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedInline REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedBlocks REUSE IN-FLOW SUBTREE
+                          BlockContainer<OL>#blocks SHIFT
+                          BlockContainer<OL>#indentedInline SHIFT
+                          BlockContainer<OL>#indentedBlocks SHIFT
                 `,
             },
             {
@@ -152,14 +152,14 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           BlockContainer<OL>#decimal REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#disc REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#image REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#rtl REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#inside REUSE IN-FLOW SUBTREE
+                          BlockContainer<UL>#disc SHIFT
+                          BlockContainer<UL>#image SHIFT
+                          BlockContainer<OL>#rtl SHIFT
+                          BlockContainer<OL>#inside SHIFT
                           ListItemMarkerBox(anonymous) MEASURE max-content inline (cache=hit)
                           ListItemMarkerBox(anonymous)/block REUSE SUBTREE
-                          BlockContainer<OL>#indentedInline REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedBlocks REUSE IN-FLOW SUBTREE
+                          BlockContainer<OL>#indentedInline SHIFT
+                          BlockContainer<OL>#indentedBlocks SHIFT
                 `,
             },
             {
@@ -172,14 +172,14 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           BlockContainer<OL>#decimal REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#disc REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#image REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#rtl REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#inside REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#blocks REUSE IN-FLOW SUBTREE
+                          BlockContainer<UL>#disc SHIFT
+                          BlockContainer<UL>#image SHIFT
+                          BlockContainer<OL>#rtl SHIFT
+                          BlockContainer<OL>#inside SHIFT
+                          BlockContainer<OL>#blocks SHIFT
                           ListItemMarkerBox(anonymous) MEASURE max-content inline (cache=hit)
                           ListItemMarkerBox(anonymous)/block REUSE SUBTREE
-                          BlockContainer<OL>#indentedBlocks REUSE IN-FLOW SUBTREE
+                          BlockContainer<OL>#indentedBlocks SHIFT
                 `,
             },
             {
@@ -192,12 +192,12 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           BlockContainer<OL>#decimal REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#disc REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#image REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#rtl REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#inside REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#blocks REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedInline REUSE IN-FLOW SUBTREE
+                          BlockContainer<UL>#disc SHIFT
+                          BlockContainer<UL>#image SHIFT
+                          BlockContainer<OL>#rtl SHIFT
+                          BlockContainer<OL>#inside SHIFT
+                          BlockContainer<OL>#blocks SHIFT
+                          BlockContainer<OL>#indentedInline SHIFT
                           ListItemMarkerBox(anonymous) MEASURE max-content inline (cache=miss) FROM ITEMS
                           ListItemMarkerBox(anonymous)/block RUN (cache=miss)
                 `,
@@ -224,13 +224,13 @@
                           ListItemMarkerBox(anonymous)/block RUN (cache=miss)
                           ListItemMarkerBox(anonymous) MEASURE max-content inline (cache=miss) FROM ITEMS
                           ListItemMarkerBox(anonymous)/block RUN (cache=miss)
-                          BlockContainer<UL>#disc REUSE IN-FLOW SUBTREE
-                          BlockContainer<UL>#image REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#rtl REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#inside REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#blocks REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedInline REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedBlocks REUSE IN-FLOW SUBTREE
+                          BlockContainer<UL>#disc SHIFT
+                          BlockContainer<UL>#image SHIFT
+                          BlockContainer<OL>#rtl SHIFT
+                          BlockContainer<OL>#inside SHIFT
+                          BlockContainer<OL>#blocks SHIFT
+                          BlockContainer<OL>#indentedInline SHIFT
+                          BlockContainer<OL>#indentedBlocks SHIFT
                 `,
                 check: equal => {
                     equal(markerTexts(decimal), JSON.stringify(["1. ", "7. "]), "decimal marker texts");
@@ -248,12 +248,12 @@
                           BlockContainer<OL>#decimal REUSE IN-FLOW SUBTREE
                           ListItemMarkerBox(anonymous) MEASURE max-content inline (cache=miss) FROM ITEMS
                           ListItemMarkerBox(anonymous)/block RUN (cache=miss)
-                          BlockContainer<UL>#image REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#rtl REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#inside REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#blocks REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedInline REUSE IN-FLOW SUBTREE
-                          BlockContainer<OL>#indentedBlocks REUSE IN-FLOW SUBTREE
+                          BlockContainer<UL>#image SHIFT
+                          BlockContainer<OL>#rtl SHIFT
+                          BlockContainer<OL>#inside SHIFT
+                          BlockContainer<OL>#blocks SHIFT
+                          BlockContainer<OL>#indentedInline SHIFT
+                          BlockContainer<OL>#indentedBlocks SHIFT
                 `,
             },
         ],

@@ -359,6 +359,7 @@ public:
     GC::Ref<JS::Object> compare_layout_tree_with_full_rebuild();
     void request_full_layout_tree_update();
     void force_parallel_layout();
+    void verify_shifted_layouts();
     GC::Ref<JS::Object> style_engine_counters();
     GC::Ref<JS::Object> style_memory_report();
     GC::Ref<JS::Object> layout_memory_report();

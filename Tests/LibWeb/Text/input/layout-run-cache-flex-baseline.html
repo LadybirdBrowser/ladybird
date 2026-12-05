@@ -29,7 +29,7 @@
                     layout FULL
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
-                          BlockContainer<DIV> REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV> SHIFT
                 `,
                 check: equal => {
                     const after = big.getBoundingClientRect();

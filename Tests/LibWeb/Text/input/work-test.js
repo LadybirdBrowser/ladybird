@@ -198,6 +198,7 @@ const layoutTraceLines = (() => {
             (box, size, cache, from) => ({ event: "measure", box, size, cache, from: from?.toLowerCase() }),
         ],
         [`${box} REUSE IN-FLOW SUBTREE`, box => ({ event: "reuse in-flow subtree", box })],
+        [`${box} SHIFT`, box => ({ event: "shift", box })],
         [
             "build( WHOLE TREE| ESCAPED)?",
             kind => ({ event: "build", wholeTree: kind === " WHOLE TREE", escaped: kind === " ESCAPED" }),
@@ -224,6 +225,7 @@ const layoutTraceLines = (() => {
 //   layout                  `partial`
 //   run                     `formattingContext`, `action`, `cache`
 //   reuse in-flow subtree
+//   shift                   a clean box its container moved by its shift record, without laying it out again
 //   measure                 `size` ("min-content inline", ...), `cache`, `from` ("items", "flex items",
 //                           "grid tracks", "children", "columns", "replaced content", "orthogonal flow",
 //                           "math layout")
