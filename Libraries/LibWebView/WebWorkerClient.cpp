@@ -459,6 +459,12 @@ void WebWorkerClient::did_request_service_worker_fetch_channel(u64 request_id, W
     session->service_worker_registry->connect_fetch_channel(ServiceWorkerClientConnection { *this }, request_id, client_id, service_worker_id);
 }
 
+void WebWorkerClient::did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId client_id, u64 service_worker_id)
+{
+    if (auto session = m_session.strong_ref())
+        session->service_worker_registry->client_did_fetch_subresource(ServiceWorkerClientConnection { *this }, client_id, service_worker_id);
+}
+
 void WebWorkerClient::did_request_service_worker_claim(u64 request_id)
 {
     if (auto* registry = service_worker_registry_of_this_service_worker("did_request_service_worker_claim"sv))
@@ -490,6 +496,18 @@ void WebWorkerClient::did_import_service_worker_script(Web::ServiceWorker::Servi
 {
     if (auto* registry = service_worker_registry_of_this_service_worker("did_import_service_worker_script"sv))
         registry->service_worker_did_import_script(m_agent_id, move(script));
+}
+
+void WebWorkerClient::did_use_service_worker_script(URL::URL url)
+{
+    if (auto* registry = service_worker_registry_of_this_service_worker("did_use_service_worker_script"sv))
+        registry->service_worker_did_use_script(m_agent_id, move(url));
+}
+
+void WebWorkerClient::did_fetch_imported_service_worker_script_from_network()
+{
+    if (auto* registry = service_worker_registry_of_this_service_worker("did_fetch_imported_service_worker_script_from_network"sv))
+        registry->service_worker_did_fetch_imported_script_from_network(m_agent_id);
 }
 
 void WebWorkerClient::did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult result, Vector<String> event_types_to_handle)

@@ -78,6 +78,8 @@ unsafe extern "C" {
         script_url: ak::Span<'_, u8>,
         worker_type: u8,
         update_via_cache: u8,
+        has_registration_id: bool,
+        registration_id: u64,
     );
 
     /// Has the Hub resolve the ready promise of the realm's settings object, which
@@ -625,6 +627,7 @@ fn start_register(
         Some(script_url.serialize(ExcludeFragment::No)),
         worker_type,
         update_via_cache,
+        None,
     );
 }
 
@@ -633,6 +636,7 @@ fn start_register(
 #[repr(u8)]
 pub(crate) enum ServiceWorkerJobType {
     Register = 0,
+    Update = 1,
     Unregister = 2,
 }
 
@@ -646,6 +650,7 @@ pub(crate) fn schedule_job(
     script_url: Option<&str>,
     worker_type: WorkerType,
     update_via_cache: ServiceWorkerUpdateViaCache,
+    registration_id: Option<u64>,
 ) {
     // AD-HOC: The job of a client whose document is not fully active is rejected with an "InvalidStateError"
     //         DOMException, matching other engines.
@@ -674,6 +679,8 @@ pub(crate) fn schedule_job(
             ak::Span::new(script_url.unwrap_or_default().as_bytes()),
             worker_type as u8,
             update_via_cache as u8,
+            registration_id.is_some(),
+            registration_id.unwrap_or_default(),
         );
     }
 }

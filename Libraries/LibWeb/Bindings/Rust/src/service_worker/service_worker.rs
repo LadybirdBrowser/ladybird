@@ -102,6 +102,10 @@ impl ServiceWorker {
         self.id
     }
 
+    pub(crate) fn script_url_string(&self) -> String {
+        self.script_url.to_utf8()
+    }
+
     // https://w3c.github.io/ServiceWorker/#dom-serviceworker-scripturl
     pub(crate) fn script_url(&self, _: &mut CallContext) -> WebIdlResult<UsvString> {
         // The scriptURL getter steps are to return the service worker's serialized script url.

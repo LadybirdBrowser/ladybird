@@ -222,8 +222,11 @@ void ServiceWorkerGlobalScope::fetch_imported_script(NonnullRefPtr<Fetch::Infras
     // 5. If map[url] exists:
     if (auto resource = m_script_resource_map.get(url); resource.has_value()) {
         // 1. Append url to serviceWorker's set of used scripts.
-        if (!m_set_of_used_scripts.contains_slow(url))
+        // NB: The Hub prunes the map that it holds by the set, so it is told of each script that is used.
+        if (!m_set_of_used_scripts.contains_slow(url)) {
             m_set_of_used_scripts.append(url);
+            page()->client().page_did_use_service_worker_script(url);
+        }
 
         // 2. Return map[url].
         stored_response(*resource);
@@ -236,16 +239,20 @@ void ServiceWorkerGlobalScope::fetch_imported_script(NonnullRefPtr<Fetch::Infras
 
     // 8. Set request's cache mode to "no-cache" if any of the following are true:
     //    - registration's update via cache mode is "none".
-    //    - FIXME: The current global object's force bypass cache for import scripts flag is set.
-    //    - FIXME: registration is stale.
-    if (m_registration.update_via_cache == ServiceWorkerUpdateViaCache::None)
+    //    - The current global object's force bypass cache for import scripts flag is set.
+    //    - registration is stale.
+    if (m_registration.update_via_cache == ServiceWorkerUpdateViaCache::None || m_force_bypass_cache_for_import_scripts || m_registration_is_stale)
         request->set_cache_mode(HTTP::CacheMode::NoCache);
 
     // 9. Let response be the result of fetching request.
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::ConsumeForCallback };
     fetch_algorithms_input.process_response_consume_body = GC::create_function(heap(), GC::captures(GC::Ref { *this }, url, process_custom_fetch_response), [](auto& self, auto const& url, auto& process_custom_fetch_response_function, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes body_bytes) {
-        // FIXME: 10. If response's cache state is not "local", set registration's last update check time to the current
-        //            time.
+        // 10. If response's cache state is not "local", set registration's last update check time to the current time.
+        // NB: The Hub holds the registration. A registration that was checked this moment is not stale.
+        if (response->cache_state() != Fetch::Infrastructure::Response::CacheState::Local) {
+            self->m_registration_is_stale = false;
+            self->page()->client().page_did_fetch_imported_service_worker_script_from_network();
+        }
 
         // 11. If response's unsafe response is a bad import script response, then return a network error.
         if (is_a_bad_import_script_response(*response->unsafe_response()) || !body_bytes.has<Core::ImmutableBytes>()) {
@@ -263,7 +270,8 @@ void ServiceWorkerGlobalScope::fetch_imported_script(NonnullRefPtr<Fetch::Infras
         if (!self->m_set_of_used_scripts.contains_slow(url))
             self->m_set_of_used_scripts.append(url);
 
-        // FIXME: 14. Set serviceWorker's classic scripts imported flag.
+        // 14. Set serviceWorker's classic scripts imported flag.
+        // NB: The Hub holds the scripts that the worker imported, so it has no need of the flag.
 
         // 15. Return response.
         process_custom_fetch_response_function->function()(response, move(body_bytes));

@@ -11,6 +11,8 @@
 #include <LibHTTP/Header.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibURL/Site.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalDocument.h>
@@ -340,9 +342,10 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
     auto& active_worker = **m_service_workers.get(match->active_worker.id);
 
     // 11. Let activeWorker be registration's active worker.
-    // FIXME: 12. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
-    //            - request is a non-subresource request.
-    //            - request is a subresource request and registration is stale.
+    // 12. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
+    //     - request is a non-subresource request.
+    //     - request is a subresource request and registration is stale.
+    // NB: A navigation request is a non-subresource request, for which the match scheduled Soft Update.
     // FIXME: 13. If activeWorker's list of router rules is not empty:
     // 14. Let responseForAutoPreload be null.
     // FIXME: 15. If request is a navigation request, request's method is `GET`, registration's active worker's set of
@@ -360,7 +363,7 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
     // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
     // 11. If the result of running the Should Skip Event algorithm with "fetch" and activeWorker is true, then:
     if (should_skip_event("fetch"sv, active_worker.set_of_event_types_to_handle)) {
-        // FIXME: 1. If shouldSoftUpdate is true, then in parallel run the Soft Update algorithm with registration.
+        // 1. If shouldSoftUpdate is true, then in parallel run the Soft Update algorithm with registration.
         // 2. Return null.
         on_complete(Web::ServiceWorker::FetchEventFallback {});
         return {};
@@ -512,6 +515,12 @@ Optional<ServiceWorkerControllerMatch> ServiceWorkerRegistry::match_reserved_cli
             .active_service_worker = active_worker.id,
         });
     }
+
+    // 12. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
+    //     - request is a non-subresource request.
+    //     - request is a subresource request and registration is stale.
+    // NB: A request with a reserved client is a non-subresource request.
+    schedule_soft_update(*registration);
 
     // NOTE: From this point, the service worker client starts to use its active service worker's containing service
     //       worker registration.
@@ -747,6 +756,30 @@ void ServiceWorkerRegistry::schedule_job(ServiceWorkerClientEnvironment const& c
         .has_started = false,
     });
 
+    // https://w3c.github.io/ServiceWorker/#service-worker-registration-update
+    // 6. Let job be the result of running Create Job with update, registration's storage key, registration's scope
+    //    url, newestWorker's script url, promise, and this's relevant settings object.
+    // 7. Set job's worker type to newestWorker's type.
+    // NB: The client's process took newestWorker from its ServiceWorkerRegistration object, which follows the
+    //     registration in tasks. The registration is the one of that object, which another may have replaced in the
+    //     registration map.
+    if (job->job_type == ServiceWorkerJobType::Update && request.registration_id.has_value()) {
+        if (auto* registration = registration_by_id(*request.registration_id); registration && registration->key.partition == job->partition && registration->scope_url == job->scope_url) {
+            if (auto newest_worker = get_newest_worker(*registration); newest_worker.has_value()) {
+                auto const& worker = *m_service_workers.get(*newest_worker);
+                job->script_url = worker->script_url;
+                job->worker_type = worker->type;
+            }
+            job->update_via_cache = registration->update_via_cache;
+        }
+    }
+
+    schedule_job(move(job));
+}
+
+// https://w3c.github.io/ServiceWorker/#schedule-job-algorithm
+void ServiceWorkerRegistry::schedule_job(NonnullOwnPtr<Job> job)
+{
     // 1. Let jobQueue be null.
     // 2. Let jobScope be job's scope url, serialized.
     // AD-HOC: The job queues are keyed as the registrations are, so that clients in one partition never wait for the
@@ -967,6 +1000,11 @@ void ServiceWorkerRegistry::register_(RegistrationKey const& job_queue_key, Job&
                 return;
             }
         }
+
+        // AD-HOC: Set registration's update via cache mode to job's update via cache mode before the update, so that
+        //         the update fetches the scripts with the mode that the job asks for.
+        //         https://github.com/w3c/ServiceWorker/issues/1189
+        set_update_via_cache_mode(*registration, job.update_via_cache);
     }
     // 6. Else:
     else {
@@ -995,6 +1033,11 @@ void ServiceWorkerRegistry::update(RegistrationKey const& job_queue_key, Job& jo
         return;
     }
 
+    // AD-HOC: The specification gives an update job no update via cache mode. It has the registration's as it runs, so
+    //         it sets no other mode on the registration than a register job before it did.
+    if (job.job_type == ServiceWorkerJobType::Update)
+        job.update_via_cache = registration->update_via_cache;
+
     // 3. Let newestWorker be the result of running Get Newest Worker algorithm passing registration as the argument.
     auto newest_worker = get_newest_worker(*registration);
 
@@ -1019,9 +1062,9 @@ void ServiceWorkerRegistry::update(RegistrationKey const& job_queue_key, Job& jo
     //       Fetch a module worker script graph given job's serialized script url, job's client, "serviceworker",
     //       "same-origin", and the to-be-created environment settings object for this service worker.
     // NB: The Hub fetches the script, with the steps of the perform the fetch hook, and the process that runs
-    //     the service worker creates the script from what was fetched. A job from Soft Update has no client.
+    //     the service worker creates the script from what was fetched.
     // FIXME: Fetch the script of a module service worker.
-    if (!job.client.has_value() || job.worker_type == Web::HTML::WorkerType::Module) {
+    if (job.worker_type == Web::HTML::WorkerType::Module) {
         reject_job_promise(job, ServiceWorkerJobError::TypeError);
         if (!newest_worker.has_value())
             remove_registration(*registration);
@@ -1030,22 +1073,7 @@ void ServiceWorkerRegistry::update(RegistrationKey const& job_queue_key, Job& jo
     }
 
     auto job_id = job.id;
-    ServiceWorkerScriptFetch::Job script_fetch_job {
-        .script_url = *job.script_url,
-        .scope_url = job.scope_url,
-        .worker_type = job.worker_type,
-        .update_via_cache = registration->update_via_cache,
-        .force_bypass_cache = job.force_bypass_cache,
-    };
-    ServiceWorkerScriptFetch::Client script_fetch_client {
-        .settings = job.client->settings,
-        .navigable_id = job.client->navigable_id,
-        .top_level_traversable_id = job.client->top_level_traversable_id,
-        .report_violation = [connection = job.client->connection, environment_id = job.client->environment_id](auto directive, u64 policy_index, URL::URL const& resource) {
-            connection.report_violation_of_environment(environment_id, policy_index, directive, resource);
-        },
-    };
-    auto script_fetch = ServiceWorkerScriptFetch::start(m_session, move(script_fetch_job), move(script_fetch_client), [weak_this = make_weak_ptr(), job_id](ServiceWorkerScriptFetch::Result result) {
+    auto script_fetch = ServiceWorkerScriptFetch::start(m_session, script_fetch_job_of(job, *registration), script_fetch_client_of(job, *registration), [weak_this = make_weak_ptr(), job_id](ServiceWorkerScriptFetch::Result result) {
         if (auto* registry = weak_this.ptr())
             registry->continue_update(job_id, move(result));
     });
@@ -1055,7 +1083,76 @@ void ServiceWorkerRegistry::update(RegistrationKey const& job_queue_key, Job& jo
         .job_queue_key = job_queue_key,
         .newest_worker = newest_worker,
         .script_fetch = move(script_fetch),
+        .updated_resource_map = {},
+        .has_updated_resources = false,
+        .imported_scripts_to_check = {},
     });
+}
+
+ServiceWorkerScriptFetch::Job ServiceWorkerRegistry::script_fetch_job_of(Job const& job, Registration const& registration) const
+{
+    return ServiceWorkerScriptFetch::Job {
+        .script_url = *job.script_url,
+        .scope_url = job.scope_url,
+        .worker_type = job.worker_type,
+        .update_via_cache = registration.update_via_cache,
+        .force_bypass_cache = job.force_bypass_cache,
+        .has_newest_worker = get_newest_worker(registration).has_value(),
+        .registration_is_stale = is_stale(registration),
+    };
+}
+
+// https://w3c.github.io/ServiceWorker/#update-algorithm
+ServiceWorkerScriptFetch::Client ServiceWorkerRegistry::script_fetch_client_of(Job const& job, Registration const& registration) const
+{
+    if (job.client.has_value()) {
+        return ServiceWorkerScriptFetch::Client {
+            .settings = job.client->settings,
+            .navigable_id = job.client->navigable_id,
+            .top_level_traversable_id = job.client->top_level_traversable_id,
+            .report_violation = [connection = job.client->connection, environment_id = job.client->environment_id](auto directive, u64 policy_index, URL::URL const& resource) {
+                connection.report_violation_of_environment(environment_id, policy_index, directive, resource);
+            },
+        };
+    }
+
+    // NOTE: job's client is null when passed from the Soft Update algorithm.
+    // AD-HOC: Fetch needs a client. A job without one fetches with what describes the to-be-created environment
+    //         settings object of the service worker.
+    auto const& partition = registration.key.partition;
+    Optional<URL::Origin> top_level_origin;
+    if (auto newest_worker = get_newest_worker(registration); newest_worker.has_value())
+        top_level_origin = (*m_service_workers.get(*newest_worker))->top_level_origin;
+    Web::HTML::SerializedPolicyContainer policy_container {};
+    return ServiceWorkerScriptFetch::Client {
+        .settings = Web::HTML::SerializedEnvironmentSettingsObject {
+            .id = Web::HTML::EnvironmentId::generate(),
+            .environment = {
+                .creation_url = *job.script_url,
+                .top_level_creation_url = {},
+                .top_level_origin = move(top_level_origin),
+            },
+            .api_base_url = *job.script_url,
+            .origin = partition.storage_key.origin,
+            .has_cross_site_ancestor = partition.has_cross_site_ancestor,
+            .is_part_of_the_browser = false,
+            .policy_container = policy_container,
+            .cross_origin_isolated_capability = Web::HTML::CanUseCrossOriginIsolatedAPIs::No,
+            .prohibits_mixed_security_contexts = Web::MixedContent::ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts,
+            .agent_cluster_id = {},
+            .agent_cluster_cross_origin_isolation_mode = Web::HTML::CrossOriginIsolationMode::None,
+            .time_origin = 0,
+            .global = Web::HTML::SerializedWorkerGlobalScope {
+                .site_for_cookies = partition.has_cross_site_ancestor ? URL::Origin::create_opaque() : partition.storage_key.origin,
+                .relevant_settings_object_is_secure_context = true,
+                .relevant_settings_object_policy_container = policy_container,
+                .is_supported_animation_frame_provider = false,
+            },
+        },
+        .navigable_id = {},
+        .top_level_traversable_id = {},
+        .report_violation = {},
+    };
 }
 
 // https://w3c.github.io/ServiceWorker/#update-algorithm
@@ -1071,8 +1168,9 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
     auto& job = *job_queue->first();
     VERIFY(job.id == ongoing_update.job_id);
 
+    if (abandon_update_if_registration_was_removed(ongoing_update.job_queue_key, job))
+        return;
     auto* registration = get_registration(job.partition, job.scope_url);
-    VERIFY(registration);
 
     // When the algorithm asynchronously completes, continue the rest of these steps, with script being the asynchronous
     // completion value.
@@ -1094,10 +1192,201 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
     }
     auto& script = result.get<ServiceWorkerScriptFetch::Script>();
 
-    // FIXME: 9. If hasUpdatedResources is false, then:
-    // FIXME:    1. Set registration's update via cache mode to job's update via cache mode.
-    // FIXME:    2. Invoke Resolve Job Promise with job and registration.
-    // FIXME:    3. Invoke Finish Job with job and abort these steps.
+    // NB: These are the steps of the perform the fetch hook that need the registration and its newest worker.
+    // 7.17. Let url be request's url.
+    auto const& url = *job.script_url;
+
+    // 7.18. Set updatedResourceMap[url] to response.
+    ongoing_update.updated_resource_map.append(ServiceWorkerScriptResource {
+        .url = url,
+        .status = script.response->status(),
+        .header_list = script.response->header_list()->headers(),
+        .body = move(script.body),
+    });
+    auto const& body = ongoing_update.updated_resource_map.first().body;
+
+    // 7.19. If response's cache state is not "local", set registration's last update check time to the current time.
+    if (script.response->cache_state() != Web::Fetch::Infrastructure::ResponseCacheState::Local)
+        set_last_update_check_time(*registration);
+
+    // 7.20. Set hasUpdatedResources to true if any of the following are true:
+    //       - newestWorker is null.
+    //       - newestWorker's script url is not url or newestWorker's type is not job's worker type.
+    //       - newestWorker's script resource map[url]'s body is not byte-for-byte identical with response's body.
+    auto const* newest_worker = ongoing_update.newest_worker.has_value() ? *m_service_workers.get(*ongoing_update.newest_worker) : nullptr;
+    Vector<ServiceWorkerScriptResource> newest_worker_script_resource_map;
+    if (newest_worker)
+        newest_worker_script_resource_map = script_resource_map_of(*newest_worker).value_or({});
+    auto stored_body_is_identical = any_of(newest_worker_script_resource_map, [&](auto const& resource) { return resource.url == url && resource.body == body; });
+    ongoing_update.has_updated_resources = !newest_worker
+        || newest_worker->script_url != url
+        || newest_worker->type != job.worker_type
+        || !stored_body_is_identical;
+
+    // 7.21. If hasUpdatedResources is false and newestWorker's classic scripts imported flag is set, then:
+    // NOTE: The following checks to see if an imported script has been updated, since the main script has not changed.
+    // AD-HOC: The flag is set for a worker that imported a script from the network. A worker that an update created
+    //         with the scripts of updatedResourceMap imports them without a fetch, which would leave the flag unset and
+    //         those scripts unchecked from then on. Every classic worker's imported scripts are checked instead, which
+    //         are the scripts of its script resource map other than its own.
+    if (!ongoing_update.has_updated_resources && newest_worker->type == Web::HTML::WorkerType::Classic) {
+        // 1. For each importUrl → storedResponse of newestWorker's script resource map:
+        for (auto& resource : newest_worker_script_resource_map) {
+            // 1. If importUrl is url, then continue.
+            if (resource.url == url)
+                continue;
+            ongoing_update.imported_scripts_to_check.append(move(resource));
+        }
+    }
+    m_ongoing_updates.append(move(ongoing_update));
+    check_the_next_imported_script(job_id);
+}
+
+// A registration can be removed while its job runs, by the clearing of site data and by the test-web reset.
+bool ServiceWorkerRegistry::abandon_update_if_registration_was_removed(RegistrationKey const& job_queue_key, Job& job)
+{
+    if (get_registration(job.partition, job.scope_url))
+        return false;
+    m_ongoing_updates.remove_all_matching([&](auto const& ongoing_update) {
+        if (ongoing_update.job_id != job.id)
+            return false;
+        ongoing_update.script_fetch->cancel();
+        return true;
+    });
+
+    // https://w3c.github.io/ServiceWorker/#update-algorithm
+    // 2.1. Invoke Reject Job Promise with job and TypeError.
+    reject_job_promise(job, ServiceWorkerJobError::TypeError);
+
+    // 2.2. Invoke Finish Job with job and abort these steps.
+    finish_job(job_queue_key, job);
+    return true;
+}
+
+// https://w3c.github.io/ServiceWorker/#update-algorithm
+void ServiceWorkerRegistry::check_the_next_imported_script(u64 job_id)
+{
+    auto ongoing_update = m_ongoing_updates.find_if([&](auto const& ongoing_update) { return ongoing_update.job_id == job_id; });
+    if (ongoing_update == m_ongoing_updates.end())
+        return;
+    auto& job = *m_scope_to_job_queue_map.get(ongoing_update->job_queue_key)->first();
+    if (auto job_queue_key = ongoing_update->job_queue_key; abandon_update_if_registration_was_removed(job_queue_key, job))
+        return;
+    auto* registration = get_registration(job.partition, job.scope_url);
+
+    // 7.22. Asynchronously complete these steps with response.
+    if (ongoing_update->imported_scripts_to_check.is_empty()) {
+        auto finished_update = m_ongoing_updates.take(ongoing_update.index());
+        finish_update(move(finished_update));
+        return;
+    }
+
+    // 7.21.1.2. Let importRequest be a new request whose url is importUrl, client is job's client, destination is
+    //           "script", parser metadata is "not parser-inserted", and whose use-URL-credentials flag is set.
+    // 7.21.1.3. Set importRequest's cache mode to "no-cache" if any of the following are true:
+    // 7.21.1.4. Let fetchedResponse be the result of fetching importRequest.
+    auto import_url = ongoing_update->imported_scripts_to_check.first().url;
+    ongoing_update->script_fetch = ServiceWorkerScriptFetch::start_for_imported_script(m_session, move(import_url), script_fetch_job_of(job, *registration), script_fetch_client_of(job, *registration), [weak_this = make_weak_ptr(), job_id](ServiceWorkerScriptFetch::Result result) {
+        if (auto* registry = weak_this.ptr())
+            registry->did_fetch_imported_script_to_check(job_id, move(result));
+    });
+}
+
+// https://w3c.github.io/ServiceWorker/#dfn-bad-import-script-response
+static bool is_a_bad_import_script_response(Web::Fetch::Infrastructure::Response const& response)
+{
+    // A bad import script response is a response for which any of the following conditions are met:
+    // - response's type is "error"
+    // - response's status is not an ok status
+    // - The result of extracting a MIME type from response's header list is not a JavaScript MIME type
+    if (response.type() == Web::Fetch::Infrastructure::Response::Type::Error || !Web::Fetch::Infrastructure::is_ok_status(response.status()))
+        return true;
+    auto mime_type = Web::Fetch::Infrastructure::extract_mime_type(response.header_list());
+    return !mime_type.has_value() || !mime_type->is_javascript();
+}
+
+// https://w3c.github.io/ServiceWorker/#update-algorithm
+void ServiceWorkerRegistry::did_fetch_imported_script_to_check(u64 job_id, ServiceWorkerScriptFetch::Result result)
+{
+    auto ongoing_update = m_ongoing_updates.find_if([&](auto const& ongoing_update) { return ongoing_update.job_id == job_id; });
+    if (ongoing_update == m_ongoing_updates.end())
+        return;
+    auto& job = *m_scope_to_job_queue_map.get(ongoing_update->job_queue_key)->first();
+    if (auto job_queue_key = ongoing_update->job_queue_key; abandon_update_if_registration_was_removed(job_queue_key, job))
+        return;
+    auto* registration = get_registration(job.partition, job.scope_url);
+    auto stored_resource = ongoing_update->imported_scripts_to_check.take_first();
+
+    // NB: A fetch that gave a network error is kept as a response whose status is 0.
+    ServiceWorkerScriptResource fetched_resource {
+        .url = stored_resource.url,
+        .status = 0,
+        .header_list = {},
+        .body = {},
+    };
+    if (auto* script = result.get_pointer<ServiceWorkerScriptFetch::Script>()) {
+        // 7.21.1.6. Set fetchedResponse to fetchedResponse's unsafe response.
+        // NB: The fetch completed with the unsafe response.
+        auto const& fetched_response = *script->response;
+        fetched_resource.status = fetched_response.status();
+        fetched_resource.header_list = fetched_response.header_list()->headers();
+
+        // 7.21.1.7. If fetchedResponse's cache state is not "local", set registration's last update check time to the
+        //           current time.
+        if (fetched_response.cache_state() != Web::Fetch::Infrastructure::ResponseCacheState::Local)
+            set_last_update_check_time(*registration);
+
+        // 7.21.1.8. If fetchedResponse is a bad import script response, continue.
+        // NOTE: Bad responses for importScripts() are ignored for the purpose of the byte-to-byte check. Only good
+        //       responses for the incumbent worker and good responses for the potential update worker are considered.
+        //       See issue #1374 for some rationale.
+        if (!is_a_bad_import_script_response(fetched_response)) {
+            // 7.21.1.9. If fetchedResponse's body is not byte-for-byte identical with storedResponse's unsafe
+            //           response's body, set hasUpdatedResources to true.
+            // NOTE: The control does not break the loop in this step to continue with all the imported scripts to
+            //       populate the cache.
+            if (script->body != stored_resource.body)
+                ongoing_update->has_updated_resources = true;
+        }
+        fetched_resource.body = move(script->body);
+    } else {
+        // 7.21.1.7. If fetchedResponse's cache state is not "local", set registration's last update check time to the
+        //           current time.
+        set_last_update_check_time(*registration);
+    }
+
+    // 7.21.1.5. Set updatedResourceMap[importRequest's url] to fetchedResponse.
+    ongoing_update->updated_resource_map.append(move(fetched_resource));
+    check_the_next_imported_script(job_id);
+}
+
+// https://w3c.github.io/ServiceWorker/#update-algorithm
+void ServiceWorkerRegistry::finish_update(OngoingUpdate ongoing_update)
+{
+    auto& job = *m_scope_to_job_queue_map.get(ongoing_update.job_queue_key)->first();
+    VERIFY(job.id == ongoing_update.job_id);
+    if (abandon_update_if_registration_was_removed(ongoing_update.job_queue_key, job))
+        return;
+    auto* registration = get_registration(job.partition, job.scope_url);
+
+    // 9. If hasUpdatedResources is false, then:
+    if (!ongoing_update.has_updated_resources) {
+        // 1. Set registration's update via cache mode to job's update via cache mode.
+        set_update_via_cache_mode(*registration, job.update_via_cache);
+
+        // 2. Invoke Resolve Job Promise with job and registration.
+        resolve_job_promise(job, snapshot_of(*registration));
+
+        // 3. Invoke Finish Job with job and abort these steps.
+        finish_job(ongoing_update.job_queue_key, job);
+        return;
+    }
+
+    Optional<URL::Origin> top_level_origin;
+    if (job.client.has_value())
+        top_level_origin = job.client->settings.environment.top_level_origin;
+    else if (ongoing_update.newest_worker.has_value())
+        top_level_origin = (*m_service_workers.get(*ongoing_update.newest_worker))->top_level_origin;
 
     // 10. Let worker be a new service worker.
     // 11. Set worker's script url to job's script url, worker's script resource to script, worker's type to job's
@@ -1116,6 +1405,7 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
             .state = ServiceWorkerState::Parsed,
             .set_of_event_types_to_handle = {},
             .skip_waiting_flag = false,
+            .has_pending_events = false,
             .agent_id = {},
             .process = {},
             .awaited_step = AwaitedStep::None,
@@ -1125,9 +1415,11 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
                 .newest_worker = ongoing_update.newest_worker,
             },
             .deadline_timer = {},
-            .top_level_origin = job.client->settings.environment.top_level_origin,
+            .top_level_origin = move(top_level_origin),
             .script_resources = {},
             .script_resources_are_stored = false,
+            .set_of_used_scripts = { *job.script_url },
+            .force_bypass_cache_for_import_scripts = job.force_bypass_cache,
             .messages_waiting_for_run = {},
             .activate_event_waits_for_run = false,
             .heartbeat_timer = {},
@@ -1135,12 +1427,8 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
             .fetch_channel_of_hub = {},
         });
     });
-    record_script(worker, ServiceWorkerScriptResource {
-                              .url = worker.script_url,
-                              .status = script.response->status(),
-                              .header_list = script.response->header_list()->headers(),
-                              .body = move(script.body),
-                          });
+    for (auto& script_resource : ongoing_update.updated_resource_map)
+        record_script(worker, move(script_resource));
 
     // 14. Let forceBypassCache be true if job's force bypass cache flag is set, and false otherwise.
     // 15. Let runResult be the result of running the Run Service Worker algorithm with worker and forceBypassCache.
@@ -1148,6 +1436,90 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
     //     steps.
     if (!run_service_worker(worker))
         fail_update(worker, ServiceWorkerJobError::TypeError);
+}
+
+void ServiceWorkerRegistry::set_last_update_check_time(Registration& registration)
+{
+    registration.last_update_check_time = UnixDateTime::now();
+    schedule_storing(registration);
+}
+
+// https://w3c.github.io/ServiceWorker/#service-worker-registration-stale
+bool ServiceWorkerRegistry::is_stale(Registration const& registration) const
+{
+    // A service worker registration is said to be stale if the registration's last update check time is non-null and
+    // the time difference in seconds calculated by the current time minus the registration's last update check time is
+    // greater than 86400.
+    return registration.last_update_check_time.has_value()
+        && (UnixDateTime::now() - *registration.last_update_check_time).to_seconds() > 86400;
+}
+
+// https://w3c.github.io/ServiceWorker/#soft-update-algorithm
+void ServiceWorkerRegistry::soft_update(Registration& registration, bool force_bypass_cache)
+{
+    // 1. Let newestWorker be the result of running Get Newest Worker algorithm passing registration as its argument.
+    auto newest_worker = get_newest_worker(registration);
+
+    // 2. If newestWorker is null, abort these steps.
+    if (!newest_worker.has_value())
+        return;
+    auto const& worker = **m_service_workers.get(*newest_worker);
+
+    // 3. Let job be the result of running Create Job with update, registration's storage key, registration's scope url,
+    //    newestWorker's script url, null, and null.
+    // 4. Set job's worker type to newestWorker's type.
+    // 5. Set job's force bypass cache flag if forceBypassCache is true.
+    auto job = make<Job>(Job {
+        .id = ++m_next_job_id,
+        .job_type = ServiceWorkerJobType::Update,
+        .partition = registration.key.partition,
+        .scope_url = registration.scope_url,
+        .script_url = worker.script_url,
+        .worker_type = worker.type,
+        .update_via_cache = registration.update_via_cache,
+        .client = {},
+        .referrer_origin = registration.key.partition.storage_key.origin,
+        .force_bypass_cache = force_bypass_cache,
+        .list_of_equivalent_jobs = {},
+        .job_promise_has_settled = false,
+        .has_started = false,
+    });
+
+    // 6. Invoke Schedule Job with job.
+    schedule_job(move(job));
+}
+
+// AD-HOC: The Soft Update that a request triggers runs a moment later, so that its script fetch does not compete with
+//         the request's own loading.
+static AK::Duration soft_update_delay()
+{
+    if (is_test_mode())
+        return AK::Duration::from_milliseconds(100);
+    return AK::Duration::from_seconds(1);
+}
+
+void ServiceWorkerRegistry::schedule_soft_update(Registration& registration)
+{
+    auto registration_id = registration.id;
+    if (any_of(m_scheduled_soft_updates, [&](auto const& scheduled) { return scheduled.registration_id == registration_id; }))
+        return;
+    auto timer = Core::Timer::create_single_shot(soft_update_delay(), [weak_this = make_weak_ptr(), registration_id] {
+        auto* registry = weak_this.ptr();
+        if (!registry)
+            return;
+
+        // The timer outlives its own handler.
+        registry->m_scheduled_soft_updates.remove_all_matching([&](auto& scheduled) {
+            if (scheduled.registration_id != registration_id)
+                return false;
+            Core::deferred_invoke([timer = scheduled.timer] { });
+            return true;
+        });
+        if (auto* registration = registry->registration_by_id(registration_id); registration && !registry->is_unregistered(*registration))
+            registry->soft_update(*registration);
+    });
+    timer->start();
+    m_scheduled_soft_updates.append({ registration_id, move(timer) });
 }
 
 void ServiceWorkerRegistry::record_script(ServiceWorkerRecord& worker, ServiceWorkerScriptResource script)
@@ -1209,6 +1581,8 @@ bool ServiceWorkerRegistry::run_service_worker(ServiceWorkerRecord& worker)
         .top_level_origin = worker.top_level_origin,
         .script_resources = script_resources.release_value(),
         .extendable_event_timeout_ms = static_cast<u64>(lifecycle_event_deadline().to_milliseconds()),
+        .force_bypass_cache_for_import_scripts = worker.force_bypass_cache_for_import_scripts,
+        .registration_is_stale = is_stale(*registration),
     });
 
     // 10. Wait for serviceWorker to be running, or for startFailed to be true.
@@ -1295,7 +1669,37 @@ void ServiceWorkerRegistry::service_worker_did_import_script(Web::HTML::WorkerAg
         return;
 
     // 12. Set map[url] to response.
+    // 13. Append url to serviceWorker's set of used scripts.
+    if (!worker->set_of_used_scripts.contains_slow(script.url))
+        worker->set_of_used_scripts.append(script.url);
     record_script(*worker, move(script));
+}
+
+// https://w3c.github.io/ServiceWorker/#importscripts
+void ServiceWorkerRegistry::service_worker_did_use_script(Web::HTML::WorkerAgentId agent_id, URL::URL url)
+{
+    auto* worker = service_worker_of_agent(agent_id);
+    if (!worker || !first_is_one_of(worker->state, ServiceWorkerState::Parsed, ServiceWorkerState::Installing))
+        return;
+
+    // 5. If map[url] exists:
+    //    1. Append url to serviceWorker's set of used scripts.
+    // NB: The worker's process returned the script from its copy of the map.
+    auto is_in_map = any_of(worker->script_resources, [&](auto const& script) { return script.url == url; });
+    if (is_in_map && !worker->set_of_used_scripts.contains_slow(url))
+        worker->set_of_used_scripts.append(move(url));
+}
+
+// https://w3c.github.io/ServiceWorker/#importscripts
+void ServiceWorkerRegistry::service_worker_did_fetch_imported_script_from_network(Web::HTML::WorkerAgentId agent_id)
+{
+    auto* worker = service_worker_of_agent(agent_id);
+    if (!worker || !first_is_one_of(worker->state, ServiceWorkerState::Parsed, ServiceWorkerState::Installing))
+        return;
+
+    // 10. If response's cache state is not "local", set registration's last update check time to the current time.
+    if (auto* registration = registration_by_id(worker->registration_id))
+        set_last_update_check_time(*registration);
 }
 
 // https://w3c.github.io/ServiceWorker/#update-algorithm
@@ -1380,7 +1784,7 @@ void ServiceWorkerRegistry::install(ServiceWorkerRecord& worker)
     // NB: Update already took the newest worker, which it holds with the job.
 
     // 3. Set registration's update via cache mode to job's update via cache mode.
-    registration.update_via_cache = job.update_via_cache;
+    set_update_via_cache_mode(registration, job.update_via_cache);
 
     // 4. Run the Update Registration State algorithm passing registration, "installing" and worker as the arguments.
     update_registration_state(registration, ServiceWorkerRegistrationSlot::Installing, worker.id);
@@ -1461,7 +1865,10 @@ void ServiceWorkerRegistry::finish_install(ServiceWorkerRecord& worker, bool ins
     // 14. Let usedSet be registration's installing worker's set of used scripts.
     // 15. For each url of map:
     //     1. If usedSet does not contain url, then remove map[url].
-    // NB: The worker's process holds the map and the set, and prunes the map once the install event has finished.
+    // NB: The worker's process prunes its copy of the map once the install event has finished.
+    VERIFY(!worker.script_resources_are_stored);
+    worker.script_resources.remove_all_matching([&](auto const& script) { return !worker.set_of_used_scripts.contains_slow(script.url); });
+    worker.set_of_used_scripts.clear();
 
     // 16. If registration's waiting worker is not null, then:
     if (registration.waiting_worker.has_value()) {
@@ -2048,18 +2455,8 @@ void ServiceWorkerRegistry::connect_fetch_channel(ServiceWorkerClientConnection 
     };
 
     // NB: A client's controller may have changed since its process asked.
-    auto client = m_controlled_clients.find_if([&](ControlledClient const& client) { return client.id == client_id; });
-    if (client == m_controlled_clients.end() || client->active_service_worker != worker_id) {
-        reply(false, {});
-        return;
-    }
-    bool requester_hosts_client = false;
-    for_each_hosted_client([&](HostedClient const& hosted_client) {
-        requester_hosts_client = hosted_client.settings.id() == client_id && hosted_client.connection.identity() == requester.identity();
-        return requester_hosts_client ? IterationDecision::Break : IterationDecision::Continue;
-    });
     auto worker = m_service_workers.get(worker_id);
-    if (!requester_hosts_client || !worker.has_value()) {
+    if (!is_active_service_worker_of_hosted_client(requester, client_id, worker_id) || !worker.has_value()) {
         reply(false, {});
         return;
     }
@@ -2098,6 +2495,40 @@ void ServiceWorkerRegistry::connect_fetch_channel(ServiceWorkerClientConnection 
     });
     (*worker)->process->async_connect_service_worker_fetch_channel(move(channel.value().first), client_id, move(script_request_client_id));
     reply(false, move(channel.value().second));
+}
+
+bool ServiceWorkerRegistry::is_active_service_worker_of_hosted_client(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, ServiceWorkerId worker_id) const
+{
+    auto client = m_controlled_clients.find_if([&](ControlledClient const& client) { return client.id == client_id; });
+    if (client == m_controlled_clients.end() || client->active_service_worker != worker_id)
+        return false;
+    bool requester_hosts_client = false;
+    for_each_hosted_client([&](HostedClient const& hosted_client) {
+        requester_hosts_client = hosted_client.settings.id() == client_id && hosted_client.connection.identity() == requester.identity();
+        return requester_hosts_client ? IterationDecision::Break : IterationDecision::Continue;
+    });
+    return requester_hosts_client;
+}
+
+// https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+void ServiceWorkerRegistry::client_did_fetch_subresource(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, ServiceWorkerId worker_id)
+{
+    // 10.1. If client's active service worker is non-null, set registration to client's active service worker's
+    //       containing service worker registration.
+    auto worker = m_service_workers.get(worker_id);
+    if (!is_active_service_worker_of_hosted_client(requester, client_id, worker_id) || !worker.has_value())
+        return;
+    auto* registration = registration_by_id((*worker)->registration_id);
+    if (!registration || is_unregistered(*registration))
+        return;
+
+    // 12. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
+    //     - request is a non-subresource request.
+    //     - request is a subresource request and registration is stale.
+    // NB: The client's process handles the fetch of a subresource request without this process. It says now and then
+    //     that it fetches subresource requests that the worker handles, which is when the registration is checked.
+    if (is_stale(*registration))
+        schedule_soft_update(*registration);
 }
 
 // https://w3c.github.io/ServiceWorker/#clients-claim
@@ -2709,6 +3140,21 @@ void ServiceWorkerRegistry::for_each_process_in_partition(Partition const& parti
     });
 }
 
+void ServiceWorkerRegistry::set_update_via_cache_mode(Registration& registration, Web::ServiceWorker::ServiceWorkerUpdateViaCache update_via_cache)
+{
+    if (registration.update_via_cache == update_via_cache)
+        return;
+    registration.update_via_cache = update_via_cache;
+
+    for_each_process_in_partition(registration.key.partition, [&](ServiceWorkerClientConnection const& connection) {
+        connection.visit_open_connection([&](auto& client) {
+            client.async_service_worker_registration_update_via_cache_changed(registration.id, update_via_cache);
+        });
+    });
+
+    schedule_storing(registration);
+}
+
 // https://w3c.github.io/ServiceWorker/#set-registration-algorithm
 ServiceWorkerRegistry::Registration& ServiceWorkerRegistry::set_registration(Job const& job)
 {
@@ -2728,6 +3174,7 @@ ServiceWorkerRegistry::Registration& ServiceWorkerRegistry::set_registration(Job
         .active_worker = {},
         .navigation_preload_enabled = false,
         .navigation_preload_header_value = "true"sv,
+        .last_update_check_time = {},
         .last_write = UnixDateTime::now(),
         .is_stored = false,
     });
@@ -3074,6 +3521,7 @@ void ServiceWorkerRegistry::store_registration(Registration& registration)
         .update_via_cache = registration.update_via_cache,
         .navigation_preload_enabled = registration.navigation_preload_enabled,
         .navigation_preload_header_value = registration.navigation_preload_header_value,
+        .last_update_check_time = registration.last_update_check_time,
         .last_write = registration.last_write,
         .waiting_worker = stored_worker(registration.waiting_worker, false),
         .active_worker = stored_worker(registration.active_worker, true),
@@ -3190,6 +3638,8 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
                                                  .top_level_origin = move(stored_worker->top_level_origin),
                                                  .script_resources = {},
                                                  .script_resources_are_stored = true,
+                                                 .set_of_used_scripts = {},
+                                                 .force_bypass_cache_for_import_scripts = false,
                                                  .messages_waiting_for_run = {},
                                                  .activate_event_waits_for_run = false,
                                                  .heartbeat_timer = {},
@@ -3210,6 +3660,7 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
                                         .active_worker = active_worker,
                                         .navigation_preload_enabled = stored_registration.navigation_preload_enabled,
                                         .navigation_preload_header_value = move(stored_registration.navigation_preload_header_value),
+                                        .last_update_check_time = stored_registration.last_update_check_time,
                                         .last_write = stored_registration.last_write,
                                         .is_stored = true,
                                     }));

@@ -52,6 +52,9 @@ public:
     virtual void page_did_request_service_worker_ready(Web::HTML::EnvironmentId const&, Web::ServiceWorker::ServiceWorkerRequestId, URL::URL const& creation_url) override;
     virtual void page_did_call_service_worker_skip_waiting(Web::ServiceWorker::ServiceWorkerRequestId) override;
     virtual void page_did_import_service_worker_script(Web::ServiceWorker::ServiceWorkerScriptResource const&) override;
+    virtual void page_did_use_service_worker_script(URL::URL const&) override;
+    virtual void page_did_fetch_imported_service_worker_script_from_network() override;
+    virtual void page_did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId) override;
     virtual void page_did_post_message_to_service_worker(Web::ServiceWorker::ServiceWorkerClientSnapshot, Web::ServiceWorker::ServiceWorkerId, Web::HTML::SerializedTransferRecord) override;
     virtual void page_did_post_message_to_service_worker_client(String client_id, Web::HTML::SerializedTransferRecord) override;
     virtual void page_did_request_navigation_preload(Web::HTML::EnvironmentId const&, Web::ServiceWorker::ServiceWorkerRequestId, Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation, ByteString header_value) override;

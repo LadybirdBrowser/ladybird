@@ -42,6 +42,8 @@ endpoint WebWorkerClient {
     did_request_service_worker_registrations(Web::HTML::EnvironmentId environment_id, u64 request_id) =|
     did_request_service_worker_ready(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL creation_url) =|
     did_import_service_worker_script(Web::ServiceWorker::ServiceWorkerScriptResource script) =|
+    did_use_service_worker_script(URL::URL url) =|
+    did_fetch_imported_service_worker_script_from_network() =|
     did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult result, Vector<String> event_types_to_handle) =|
     did_finish_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, bool succeeded) =|
     did_call_service_worker_skip_waiting(u64 request_id) =|
@@ -55,4 +57,5 @@ endpoint WebWorkerClient {
     did_request_service_worker_match(u64 request_id, Web::HTML::EnvironmentId reserved_client, URL::URL url) =|
     did_request_service_worker_claim(u64 request_id) =|
     did_request_service_worker_fetch_channel(u64 request_id, Web::HTML::EnvironmentId client_id, u64 service_worker_id) =|
+    did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId client_id, u64 service_worker_id) =|
 }

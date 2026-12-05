@@ -40,7 +40,11 @@ public:
     bool is_active_worker() const { return m_registration.active_worker.has_value() && m_registration.active_worker->id == m_service_worker.id; }
     void service_worker_state_changed(ServiceWorkerDescriptor const&);
     void registration_state_changed(ServiceWorkerRegistrationSlot, Optional<ServiceWorkerDescriptor>);
+    void registration_update_via_cache_changed(ServiceWorkerUpdateViaCache update_via_cache) { m_registration.update_via_cache = update_via_cache; }
     void prune_script_resource_map();
+    void set_force_bypass_cache_for_import_scripts(bool force_bypass_cache_for_import_scripts) { m_force_bypass_cache_for_import_scripts = force_bypass_cache_for_import_scripts; }
+    void set_registration_is_stale(bool registration_is_stale) { m_registration_is_stale = registration_is_stale; }
+    ServiceWorkerDescriptor const& service_worker_descriptor() const { return m_service_worker; }
     void set_imported_script_resources(Vector<ServiceWorkerScriptResource>);
 
     virtual HTML::PerformTheFetchHook import_scripts_perform_the_fetch_hook() override;
@@ -71,6 +75,12 @@ private:
 
     // https://w3c.github.io/ServiceWorker/#dfn-set-of-used-scripts
     Vector<URL::URL> m_set_of_used_scripts;
+
+    // https://w3c.github.io/ServiceWorker/#dfn-force-bypass-cache-for-import-scripts-flag
+    bool m_force_bypass_cache_for_import_scripts { false };
+
+    // https://w3c.github.io/ServiceWorker/#service-worker-registration-stale
+    bool m_registration_is_stale { false };
 
     HashMap<ServiceWorkerRequestId, GC::Ref<WebIDL::Promise>> m_skip_waiting_promises;
     ServiceWorkerRequestId m_next_skip_waiting_request_id { 0 };

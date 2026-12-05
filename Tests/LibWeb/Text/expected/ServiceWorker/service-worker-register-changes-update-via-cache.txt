@@ -1,0 +1,11 @@
+updateViaCache after the first register(): all
+updateViaCache in the worker: all through the registration it started with, all through self.registration
+updateViaCache in the frame: all
+updateViaCache after register() with "none": none
+Cache-Control of the update's request for the script: max-age=0
+updateViaCache in the frame: none
+updateViaCache in the worker: none through the registration it started with, none through self.registration
+updateViaCache after register() with "all": all
+Cache-Control of the update's request for the script: absent
+updateViaCache after an update that was queued behind register() with "none": none
+unregister(): true

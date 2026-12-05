@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const javascript = { "Content-Type": "text/javascript" };
+        const first = await server.createEcho("GET", "/replaced/first.js", { status: 200, headers: javascript, body: "// The first worker" });
+        const second = await server.createEcho("GET", "/replaced/second.js", { status: 200, headers: javascript, body: "// The second worker" });
+        const frameURL = await server.createEcho("GET", "/replaced/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html><p>In scope</p>",
+        });
+
+        const oldRegistration = await navigator.serviceWorker.register(first);
+        const firstWorker = oldRegistration.installing;
+        await waitForCondition(() => firstWorker.state === "activated");
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        await loaded;
+        println(`unregister() while the frame uses the registration: ${await oldRegistration.unregister()}`);
+
+        const newRegistration = await navigator.serviceWorker.register(second, { scope: oldRegistration.scope });
+        const secondWorker = newRegistration.installing;
+        await waitForCondition(() => secondWorker.state === "activated");
+        println(`The scope has another registration: ${newRegistration !== oldRegistration}`);
+
+        const outcome = await oldRegistration.update().then(
+            registration => `resolved with ${registration === newRegistration ? "the new registration" : "a registration"}`,
+            error => `rejected with ${error.name}`
+        );
+        println(`update() of the registration that was replaced: ${outcome}`);
+        println(`update() of the new registration resolves with it: ${(await newRegistration.update()) === newRegistration}`);
+
+        frame.remove();
+        println(`unregister(): ${await newRegistration.unregister()}`);
+    });
+</script>

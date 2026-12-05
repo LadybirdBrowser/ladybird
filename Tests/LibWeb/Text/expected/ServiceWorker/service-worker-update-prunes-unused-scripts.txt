@@ -1,0 +1,5 @@
+The first worker: first.js version 1, importScripts(first.js): imported, importScripts(second.js): imported, importScripts(never-imported.js): NetworkError
+update() after an imported script changed installs a worker: true
+The second worker: first.js version 2, importScripts(first.js): imported, importScripts(second.js): NetworkError, importScripts(never-imported.js): NetworkError
+update() after a script that the worker no longer uses changed installs no worker: true
+unregister(): true

@@ -52,6 +52,7 @@ static void store_registration(ServiceWorkerStore& store, u64 id, StringView sco
         .update_via_cache = ServiceWorkerUpdateViaCache::Imports,
         .navigation_preload_enabled = false,
         .navigation_preload_header_value = "true"sv,
+        .last_update_check_time = {},
         .last_write = last_write,
         .waiting_worker = {},
         .active_worker = ServiceWorkerStore::Worker {

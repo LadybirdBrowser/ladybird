@@ -96,6 +96,9 @@ struct ServiceWorkerJobRequest {
     HTML::WorkerType worker_type { HTML::WorkerType::Classic };
     ServiceWorkerUpdateViaCache update_via_cache { ServiceWorkerUpdateViaCache::Imports };
     bool client_has_dispatched_dom_content_loaded { false };
+
+    // The registration of the ServiceWorkerRegistration object that update() was called on.
+    Optional<ServiceWorkerRegistrationId> registration_id;
 };
 
 using ServiceWorkerJobResult = Variant<ServiceWorkerRegistrationSnapshot, bool, ServiceWorkerJobError>;
@@ -143,6 +146,12 @@ struct ServiceWorkerStartRequest {
     Vector<ServiceWorkerScriptResource> script_resources;
 
     u64 extendable_event_timeout_ms { 0 };
+
+    // https://w3c.github.io/ServiceWorker/#dfn-force-bypass-cache-for-import-scripts-flag
+    bool force_bypass_cache_for_import_scripts { false };
+
+    // https://w3c.github.io/ServiceWorker/#service-worker-registration-stale
+    bool registration_is_stale { false };
 };
 
 }

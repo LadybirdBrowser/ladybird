@@ -29,7 +29,7 @@ use crate::service_worker::service_worker_container::{
 use crate::service_worker::service_worker_registration::get_the_service_worker_registration_object;
 use crate::service_worker::service_worker_registration::{
     ServiceWorkerRegistrationSlot, ServiceWorkerUpdateViaCache, service_worker_registration_state_changed,
-    service_worker_update_found,
+    service_worker_registration_update_via_cache_changed, service_worker_update_found,
 };
 use crate::service_worker::{ServiceWorkerDescriptor, ServiceWorkerRegistrationSnapshot};
 
@@ -210,6 +210,24 @@ pub unsafe extern "C" fn web_rust_service_worker_update_found(vm: *mut c_void, r
     // SAFETY: The caller passes the live VM.
     let vm = unsafe { &*vm.cast::<Vm>() };
     service_worker_update_found(vm, registration_id);
+}
+
+/// The Hub changed the update via cache mode of a registration.
+///
+/// # Safety
+///
+/// `vm` must be the live VM.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_service_worker_registration_update_via_cache_changed(
+    vm: *mut c_void,
+    registration_id: u64,
+    update_via_cache: u8,
+) {
+    // SAFETY: The caller passes the live VM.
+    let vm = unsafe { &*vm.cast::<Vm>() };
+    let update_via_cache =
+        ServiceWorkerUpdateViaCache::from_u8(update_via_cache).expect("C++ passes a ServiceWorkerUpdateViaCache");
+    service_worker_registration_update_via_cache_changed(vm, registration_id, update_via_cache);
 }
 
 /// The Hub found the registration that resolves a ready promise of this process.

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const javascript = { "Content-Type": "text/javascript" };
+        const script = await server.createEcho("GET", "/update-via-cache/worker.js", {
+            status: 200,
+            headers: javascript,
+            body: `const registrationAtStart = self.registration;
+            self.addEventListener("message", event => {
+                event.source.postMessage({ kept: registrationAtStart.updateViaCache, read: self.registration.updateViaCache });
+            });`,
+        });
+        const page = await server.createEcho("GET", "/update-via-cache/page.html", { status: 200, headers: { "Content-Type": "text/html" }, body: "A page" });
+        const cacheControlOfLastScriptRequest = async () => {
+            const headers = await (await fetch(server.recordedRequestHeadersURL(script))).json();
+            const name = Object.keys(headers).find(name => name.toLowerCase() === "cache-control");
+            return name ? String(headers[name]) : "absent";
+        };
+        const inWorker = async worker => {
+            const reply = new Promise(resolve => navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true }));
+            worker.postMessage("report");
+            const { kept, read } = await reply;
+            return `${kept} through the registration it started with, ${read} through self.registration`;
+        };
+
+        const registration = await navigator.serviceWorker.register(script, { updateViaCache: "all" });
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+        println(`updateViaCache after the first register(): ${registration.updateViaCache}`);
+        println(`updateViaCache in the worker: ${await inWorker(worker)}`);
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = page;
+        document.body.appendChild(frame);
+        await loaded;
+        const registrationInFrame = await frame.contentWindow.navigator.serviceWorker.getRegistration(registration.scope);
+        println(`updateViaCache in the frame: ${registrationInFrame.updateViaCache}`);
+
+        await navigator.serviceWorker.register(script, { updateViaCache: "none" });
+        println(`updateViaCache after register() with "none": ${registration.updateViaCache}`);
+        println(`Cache-Control of the update's request for the script: ${await cacheControlOfLastScriptRequest()}`);
+        await waitForCondition(() => registrationInFrame.updateViaCache === "none");
+        println(`updateViaCache in the frame: ${registrationInFrame.updateViaCache}`);
+        println(`updateViaCache in the worker: ${await inWorker(worker)}`);
+
+        await navigator.serviceWorker.register(script, { updateViaCache: "all" });
+        println(`updateViaCache after register() with "all": ${registration.updateViaCache}`);
+        println(`Cache-Control of the update's request for the script: ${await cacheControlOfLastScriptRequest()}`);
+
+        const firstUpdate = registration.update();
+        const queuedRegister = navigator.serviceWorker.register(script, { updateViaCache: "none" });
+        const queuedUpdate = registration.update();
+        await Promise.all([firstUpdate, queuedRegister, queuedUpdate]);
+        println(`updateViaCache after an update that was queued behind register() with "none": ${registration.updateViaCache}`);
+
+        frame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>
