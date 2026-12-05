@@ -129,6 +129,7 @@ struct ServiceWorkerScriptResource {
     u16 status { 200 };
     Vector<HTTP::Header> header_list;
     ByteBuffer body;
+    bool is_cors_cross_origin { false };
 };
 
 // https://w3c.github.io/ServiceWorker/#run-service-worker-algorithm

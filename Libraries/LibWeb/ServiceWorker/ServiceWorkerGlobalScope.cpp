@@ -161,16 +161,19 @@ void ServiceWorkerGlobalScope::set_imported_script_resources(Vector<ServiceWorke
 
 ServiceWorkerScriptResource script_resource_from_response(URL::URL url, Fetch::Infrastructure::ResponseView const& response, ReadonlyBytes body)
 {
+    auto unsafe_response = response.record()->unsafe_response();
+
     // A module script's base URL is its response's URL, which a redirect makes another than the script's.
     Optional<URL::URL> response_url;
-    if (auto url_of_response = response.record()->url(); url_of_response.has_value() && *url_of_response != url)
+    if (auto url_of_response = unsafe_response->url(); url_of_response.has_value() && *url_of_response != url)
         response_url = *url_of_response;
     return ServiceWorkerScriptResource {
         .url = move(url),
         .response_url = move(response_url),
-        .status = response.status(),
-        .header_list = response.header_list()->headers(),
+        .status = unsafe_response->status(),
+        .header_list = unsafe_response->header_list()->headers(),
         .body = MUST(ByteBuffer::copy(body)),
+        .is_cors_cross_origin = response.is_cors_cross_origin(),
     };
 }
 
@@ -180,6 +183,8 @@ GC::Ref<Fetch::Infrastructure::ResponseView> response_from_script_resource(Servi
     response->set_url_list({ resource.response_url.value_or(resource.url) });
     response->set_status(resource.status);
     response->set_header_list(HTTP::HeaderList::create(resource.header_list));
+    if (resource.is_cors_cross_origin)
+        return Fetch::Infrastructure::ResponseView::create(Fetch::Infrastructure::OpaqueFilteredResponse::create(response), nullptr);
     return Fetch::Infrastructure::ResponseView::create(response, nullptr);
 }
 
@@ -341,7 +346,7 @@ void ServiceWorkerGlobalScope::fetch_imported_script(NonnullRefPtr<Fetch::Infras
         // NB: The Hub holds the worker's script resource map, so it is told of the script.
         auto const& body = body_bytes.get<Core::ImmutableBytes>();
         self->m_script_resource_map.set(url, ScriptResource { .response = response, .body = body });
-        self->page()->client().page_did_import_service_worker_script(script_resource_from_response(url, *response->unsafe_response(), body.bytes()));
+        self->page()->client().page_did_import_service_worker_script(script_resource_from_response(url, *response, body.bytes()));
 
         // 13. Append url to serviceWorker's set of used scripts.
         if (!self->m_set_of_used_scripts.contains_slow(url))

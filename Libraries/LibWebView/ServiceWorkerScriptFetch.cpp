@@ -336,6 +336,8 @@ void ServiceWorkerScriptFetch::read_body(NonnullRefPtr<Web::Fetch::Infrastructur
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-script
 void ServiceWorkerScriptFetch::process_response_consume_body(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Optional<ByteBuffer> body_bytes)
 {
+    auto is_cors_cross_origin = response->is_cors_cross_origin();
+
     // 1. Set response to response's unsafe response.
     response = response->unsafe_response();
 
@@ -348,7 +350,7 @@ void ServiceWorkerScriptFetch::process_response_consume_body(NonnullRefPtr<Web::
     //     have nothing to compare a body that could not be read with.
     if (m_is_top_level == IsTopLevel::No) {
         if (body_bytes.has_value())
-            complete(Script { move(response), body_bytes.release_value() });
+            complete(Script { move(response), body_bytes.release_value(), is_cors_cross_origin });
         else
             complete(Web::ServiceWorker::ServiceWorkerJobError::TypeError);
         return;
