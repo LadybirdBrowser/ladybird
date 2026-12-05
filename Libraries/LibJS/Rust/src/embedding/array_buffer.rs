@@ -565,17 +565,6 @@ pub unsafe extern "C" fn js_array_buffer_detach_key(buffer: *mut JSObject) -> JS
     unsafe { array_buffer_from_abi(buffer) }.detach_key().0
 }
 
-/// Sets [[ArrayBufferDetachKey]], which the buffer keeps alive. Main thread only.
-///
-/// # Safety
-///
-/// `buffer` must be a live ArrayBuffer, and `key` a value of the VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_array_buffer_set_detach_key(buffer: *mut JSObject, key: JSValue) {
-    // SAFETY: The caller passes a live buffer.
-    unsafe { array_buffer_from_abi(buffer) }.set_detach_key(Value::from_bits(key));
-}
-
 /// DataView::create(): a view of `buffer` from `byte_offset` on, of `byte_length` bytes, or of the rest of a resizable
 /// buffer for a byte length of kind JS_BYTE_LENGTH_AUTO. The caller has checked that the view fits in the buffer. Main
 /// thread only.

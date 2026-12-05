@@ -51,9 +51,4 @@ bool Promise::is_handled() const
     return js_promise_is_handled(object_to_abi(*this));
 }
 
-void Promise::set_is_handled()
-{
-    js_promise_set_is_handled(object_to_abi(*this));
-}
-
 }

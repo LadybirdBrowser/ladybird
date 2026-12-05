@@ -102,19 +102,6 @@ pub unsafe extern "C" fn js_vm_heap(vm: *mut JSVM) -> *mut GCHeap {
     unsafe { vm_from_abi(vm) }.heap().raw()
 }
 
-/// VM::finish_execution_generation(): ends the synchronous run of code during which WeakRef targets that were
-/// dereferenced stay alive, as an embedder does at the end of each microtask checkpoint. Only the VM's thread may call
-/// this.
-///
-/// # Safety
-///
-/// `vm` must be a live VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_vm_finish_execution_generation(vm: *mut JSVM) {
-    // SAFETY: The caller passes a live VM.
-    unsafe { vm_from_abi(vm) }.head.finish_execution_generation();
-}
-
 /// VM::did_reach_stack_space_limit(): whether so little of the thread's native stack is left that running more
 /// JavaScript could overflow it, which code that recurses on behalf of JavaScript, such as structured serialization,
 /// checks before it goes deeper. Only the VM's thread may call this.

@@ -362,11 +362,6 @@ void VM::push_execution_context_growing_the_stack(ExecutionContext& execution_co
     js_execution_context_push(vm_abi(*this), execution_context_to_abi(execution_context));
 }
 
-void VM::finish_execution_generation()
-{
-    js_vm_finish_execution_generation(vm_abi(*this));
-}
-
 Vector<StackTraceElement> VM::stack_trace() const
 {
     Vector<StackTraceElement> stack_trace;

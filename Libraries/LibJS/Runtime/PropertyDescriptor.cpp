@@ -43,11 +43,4 @@ bool PropertyDescriptor::is_data_descriptor() const
     return false;
 }
 
-void PropertyDescriptor::visit_edges(GC::Cell::Visitor& visitor)
-{
-    visitor.visit(value);
-    visitor.visit(get);
-    visitor.visit(set);
-}
-
 }

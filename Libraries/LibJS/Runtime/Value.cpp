@@ -331,18 +331,6 @@ ThrowCompletionOr<u32> Value::to_u32(VM& vm) const
     return result;
 }
 
-// 7.1.11 ToUint8 ( argument ), https://tc39.es/ecma262/#sec-touint8
-ThrowCompletionOr<u8> Value::to_u8(VM& vm) const
-{
-    // OPTIMIZATION: Fast path for the common case of an int32.
-    if (is_int32())
-        return static_cast<u8>(as_i32() & NumericLimits<u8>::max());
-
-    u8 result = 0;
-    TRY(completion_from_abi<void>(js_value_to_u8(vm_to_abi(vm), value_to_abi(*this), &result)));
-    return result;
-}
-
 // 7.1.20 ToLength ( argument ), https://tc39.es/ecma262/#sec-tolength
 ThrowCompletionOr<size_t> Value::to_length(VM& vm) const
 {
@@ -371,12 +359,6 @@ ThrowCompletionOr<GC::Ptr<FunctionObject>> Value::get_method(VM& vm, PropertyKey
 bool same_value(Value lhs, Value rhs)
 {
     return js_value_same_value(value_to_abi(lhs), value_to_abi(rhs));
-}
-
-// 7.2.11 SameValueZero ( x, y ), https://tc39.es/ecma262/#sec-samevaluezero
-bool same_value_zero(Value lhs, Value rhs)
-{
-    return js_value_same_value_zero(value_to_abi(lhs), value_to_abi(rhs));
 }
 
 }

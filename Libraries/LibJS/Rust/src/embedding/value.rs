@@ -13,7 +13,7 @@ use crate::embedding::abi_types::{
 };
 use crate::layout::host_class::{JSCompletion, JSVM, JSValue};
 use crate::runtime::abstract_operations::can_be_held_weakly;
-use crate::runtime::value::{same_value, same_value_zero};
+use crate::runtime::value::same_value;
 
 /// ToBoolean(value). Call on the VM's thread.
 ///
@@ -43,16 +43,6 @@ pub unsafe extern "C" fn js_value_is_constructor(value: JSValue) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn js_value_same_value(lhs: JSValue, rhs: JSValue) -> bool {
     same_value(value_from_abi(lhs), value_from_abi(rhs))
-}
-
-/// SameValueZero(lhs, rhs). Call on the VM's thread.
-///
-/// # Safety
-///
-/// `lhs` and `rhs` must be values of the embedder's VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_value_same_value_zero(lhs: JSValue, rhs: JSValue) -> bool {
-    same_value_zero(value_from_abi(lhs), value_from_abi(rhs))
 }
 
 /// CanBeHeldWeakly(v): whether `value` is an object or a symbol that is not in the global symbol registry, which
@@ -154,20 +144,6 @@ pub unsafe extern "C" fn js_value_to_u16(vm: *mut JSVM, value: JSValue, out: *mu
     // SAFETY: The caller passes its VM.
     let vm = unsafe { vm_from_abi(vm) };
     let result = value_from_abi(value).to_u16(vm);
-    // SAFETY: The caller passes an out parameter valid for writing.
-    unsafe { completion_writing_result_to(result, out) }
-}
-
-/// ToUint8(value), written to `out`. Call on the VM's thread.
-///
-/// # Safety
-///
-/// `vm` must be the embedder's VM, `value` a value of it, and `out` valid for writing.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_value_to_u8(vm: *mut JSVM, value: JSValue, out: *mut u8) -> JSCompletion {
-    // SAFETY: The caller passes its VM.
-    let vm = unsafe { vm_from_abi(vm) };
-    let result = value_from_abi(value).to_u8(vm);
     // SAFETY: The caller passes an out parameter valid for writing.
     unsafe { completion_writing_result_to(result, out) }
 }

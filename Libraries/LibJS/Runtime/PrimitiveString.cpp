@@ -50,11 +50,6 @@ Utf16View PrimitiveString::utf16_string_view() const
     return utf16_view_from_abi(js_string_utf16_view(primitive_string_to_abi(*this)));
 }
 
-size_t PrimitiveString::length_in_utf16_code_units() const
-{
-    return js_string_length_in_code_units(primitive_string_to_abi(*this));
-}
-
 bool PrimitiveString::operator==(PrimitiveString const& other) const
 {
     return js_string_equals(primitive_string_to_abi(*this), primitive_string_to_abi(other));

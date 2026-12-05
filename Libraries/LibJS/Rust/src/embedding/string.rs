@@ -110,17 +110,6 @@ pub unsafe extern "C" fn js_string_utf16_view(string: *mut JSPrimitiveString) ->
     JSUtf16View::of(unsafe { cell_from_abi(string) }.resolved_utf16_string_view())
 }
 
-/// The length of `string` in UTF-16 code units. Call on the VM's thread.
-///
-/// # Safety
-///
-/// `string` must be a string of the embedder's VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_string_length_in_code_units(string: *mut JSPrimitiveString) -> usize {
-    // SAFETY: The caller passes a string of the VM.
-    unsafe { cell_from_abi(string) }.length_in_utf16_code_units()
-}
-
 /// Whether `lhs` and `rhs` have the same code units. Call on the VM's thread.
 ///
 /// # Safety
