@@ -1930,7 +1930,7 @@ private:
     void set_aside_effects_needing_animated_style_update();
     void restore_effects_needing_animated_style_update();
 
-    GC::Ref<WebIDL::ObservableArray> adopted_style_sheets() const;
+    GC::Ref<GC::ForeignCell> adopted_style_sheets() const;
 
     void set_needs_repaint(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
     void request_frame_for_pending_repaint();
@@ -2515,7 +2515,7 @@ private:
 
     mutable StyleUpdateStatistics m_style_update_statistics;
 
-    mutable GC::Ptr<WebIDL::ObservableArray> m_adopted_style_sheets;
+    mutable GC::Ptr<GC::ForeignCell> m_adopted_style_sheets;
 
     // Document should not visit ShadowRoot list to avoid leaks.
     // It's responsibility of object that allocated ShadowRoot to keep it alive.

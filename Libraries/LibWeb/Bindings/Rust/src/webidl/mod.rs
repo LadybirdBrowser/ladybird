@@ -9,4 +9,5 @@
 pub(crate) mod buffers;
 pub(crate) mod dom_exception;
 pub(crate) mod promise;
+pub(crate) mod observable_array;
 pub(crate) mod quota_exceeded_error;

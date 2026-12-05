@@ -100,12 +100,6 @@ static StyleSheetState& state_of(void* cell)
     return state_cell_of(cell).state();
 }
 
-StyleSheetState* css_style_sheet_from_value(JS::Value value)
-{
-    auto* sheet = value.is_object() ? Bindings::impl_from<CSSStyleSheet>(&value.as_object()) : nullptr;
-    return sheet ? &sheet->state() : nullptr;
-}
-
 JS::Value css_style_sheet(JS::Realm& realm, StyleSheetState& style_sheet)
 {
     return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { style_sheet.cssom_sheet() });

@@ -5,7 +5,6 @@
  */
 
 #include <AK/Utf16String.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/CSS/StyleSheetList.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/Document.h>
@@ -58,8 +57,6 @@ extern "C" {
 Element* web_dom_node_element(Node*, NodeElement);
 void* web_dom_node_object(Node*, NodeObject);
 GC::Cell* web_dom_node_collection(Node*, NodeCollection, bool has_first, FlatPtr first, FlatPtr second);
-JSValue web_dom_node_adopted_style_sheets(Node*);
-bool web_dom_node_set_adopted_style_sheets(RustFFI::HookException*, Node*, JSValue);
 bool web_dom_parent_node_move_before(RustFFI::HookException*, Node*, Node* node, Node* child);
 bool web_dom_parent_node_query_selector(RustFFI::HookException*, Node*, FlatPtr selectors, bool all, GC::Cell** result);
 Element* web_dom_node_element_from_point(Node*, double x, double y);
@@ -160,24 +157,6 @@ GC::Cell* web_dom_node_collection(Node* node, NodeCollection which, bool has_fir
         return as<Document>(*node).get_elements_by_name(Utf16String::from_raw(first)).ptr();
     }
     VERIFY_NOT_REACHED();
-}
-
-JSValue web_dom_node_adopted_style_sheets(Node* node)
-{
-    if (auto* document = as_if<Document>(*node))
-        return JS::HostABI::value_to_abi(Bindings::adopted_style_sheets(*document));
-    return JS::HostABI::value_to_abi(Bindings::adopted_style_sheets(as<ShadowRoot>(*node)));
-}
-
-bool web_dom_node_set_adopted_style_sheets(RustFFI::HookException* exception, Node* node, JSValue value)
-{
-    auto new_value = JS::HostABI::value_from_abi(value);
-    auto result = [&] {
-        if (auto* document = as_if<Document>(*node))
-            return Bindings::set_adopted_style_sheets(*document, new_value);
-        return Bindings::set_adopted_style_sheets(as<ShadowRoot>(*node), new_value);
-    }();
-    return completed_normally(*exception, result);
 }
 
 bool web_dom_parent_node_move_before(RustFFI::HookException* exception, Node* parent, Node* node, Node* child)

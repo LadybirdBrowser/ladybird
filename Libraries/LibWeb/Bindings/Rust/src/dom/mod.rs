@@ -13,6 +13,8 @@ pub(crate) mod abort_signal;
 #[cfg(not(test))]
 pub(crate) mod abstract_range;
 #[cfg(not(test))]
+pub(crate) mod adopted_style_sheets;
+#[cfg(not(test))]
 pub(crate) mod attr;
 #[cfg(not(test))]
 pub(crate) mod caret_position;

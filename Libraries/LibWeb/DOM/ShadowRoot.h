@@ -15,7 +15,6 @@
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
-#include <LibWeb/WebIDL/ObservableArray.h>
 
 namespace Web::DOM {
 
@@ -118,7 +117,7 @@ protected:
 private:
     friend struct AdoptedStyleSheetsAccess;
 
-    GC::Ref<WebIDL::ObservableArray> adopted_style_sheets() const;
+    GC::Ref<GC::ForeignCell> adopted_style_sheets() const;
 
     explicit ShadowRoot(RustMadePrefix);
 
@@ -150,7 +149,7 @@ private:
     AnchorNameMap m_anchor_name_map;
 
     GC::Member<CSS::StyleSheetList> m_style_sheets;
-    mutable GC::Member<WebIDL::ObservableArray> m_adopted_style_sheets;
+    mutable GC::Member<GC::ForeignCell> m_adopted_style_sheets;
 
     IntrusiveListNode<ShadowRoot> m_list_node;
     IntrusiveListNode<ShadowRoot> m_slot_assignment_list_node;
