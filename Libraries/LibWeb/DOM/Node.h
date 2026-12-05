@@ -63,11 +63,6 @@ enum class ShouldComputeRole {
     Yes,
 };
 
-enum class RootNodeComposed {
-    No,
-    Yes,
-};
-
 #define ENUMERATE_SET_NEEDS_LAYOUT_REASONS(X)         \
     X(CharacterDataReplaceData)                       \
     X(DefaultPreferredSizeAttributeChange)            \
@@ -224,7 +219,6 @@ public:
     bool is_svg_style_element() const { return fast_is<SVG::SVGStyleElement>(); }
     bool is_svg_svg_element() const { return fast_is<SVG::SVGSVGElement>(); }
     bool is_svg_a_element() const { return fast_is<SVG::SVGAElement>(); }
-    bool is_svg_foreign_object_element() const { return fast_is<SVG::SVGForeignObjectElement>(); }
     bool is_svg_gradient_element() const { return fast_is<SVG::SVGGradientElement>(); }
     bool is_svg_pattern_element() const { return fast_is<SVG::SVGPatternElement>(); }
     bool is_svg_clip_path_element() const { return fast_is<SVG::SVGClipPathElement>(); }
@@ -265,8 +259,6 @@ public:
     bool is_html_script_element() const { return fast_is<HTML::HTMLScriptElement>(); }
     bool is_html_style_element() const { return fast_is<HTML::HTMLStyleElement>(); }
     bool is_html_template_element() const { return fast_is<HTML::HTMLTemplateElement>(); }
-    bool is_html_details_element() const { return fast_is<HTML::HTMLDetailsElement>(); }
-    bool is_html_slot_element() const { return fast_is<HTML::HTMLSlotElement>(); }
     bool is_html_iframe_element() const { return fast_is<HTML::HTMLIFrameElement>(); }
     bool is_html_textarea_element() const { return fast_is<HTML::HTMLTextAreaElement>(); }
     bool is_html_frameset_element() const { return fast_is<HTML::HTMLFrameSetElement>(); }
@@ -548,8 +540,6 @@ public:
     void string_replace_all(Utf16View);
     void string_replace_all(Utf16String);
 
-    GC::Ref<Node> get_root_node(RootNodeComposed = RootNodeComposed::No);
-
     bool is_uninteresting_whitespace_node() const;
 
     Utf16String debug_description() const;
@@ -568,17 +558,6 @@ public:
     template<typename Callback>
     TraversalDecision for_each_shadow_including_descendant(Callback);
 
-    template<typename U, typename Callback>
-    WebIDL::ExceptionOr<void> for_each_child_of_type_fallible(Callback callback)
-    {
-        for (auto* node = first_child(); node; node = node->next_sibling()) {
-            if (auto* maybe_node_of_type = as_if<U>(node)) {
-                if (TRY(callback(*maybe_node_of_type)) == IterationDecision::Break)
-                    return {};
-            }
-        }
-        return {};
-    }
     template<typename U>
     U const* first_flat_tree_ancestor_of_type() const
     {

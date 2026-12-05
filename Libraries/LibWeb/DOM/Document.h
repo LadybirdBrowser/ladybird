@@ -400,8 +400,6 @@ public:
         return identity;
     }
 
-    bool preserve_selection_offsets_during_identical_character_data_replacement() const { return m_document_core.flags & RustFFI::DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT; }
-
     WebIDL::ExceptionOr<void> populate_with_html_head_and_body();
 
     GC::Ptr<Selection::Selection> get_selection() const;
@@ -1039,7 +1037,6 @@ public:
     // Has the next rendering update of the document take frame `generation` of the animation of `marquee`.
     void schedule_marquee_frame(GC::Ref<Element> marquee, u64 generation);
     void cancel_marquee_frame(Element const& marquee);
-    bool has_pending_marquee_frames() const { return !m_pending_marquee_frames.is_empty(); }
     void run_marquee_frames(double now);
     void release_video_frames_held_for_callbacks();
 
@@ -1364,7 +1361,6 @@ public:
     void make_unsalvageable(Utf16View reason);
 
     HTML::ListOfAvailableImages& list_of_available_images();
-    HTML::ListOfAvailableImages const& list_of_available_images() const;
 
     // https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
     HashMap<HTML::PreloadKey, GC::Ref<HTML::PreloadEntry>>& map_of_preloaded_resources() { return m_map_of_preloaded_resources; }

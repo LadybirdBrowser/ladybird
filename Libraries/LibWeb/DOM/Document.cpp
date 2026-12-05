@@ -7470,11 +7470,6 @@ HTML::ListOfAvailableImages& Document::list_of_available_images()
     return *m_list_of_available_images;
 }
 
-HTML::ListOfAvailableImages const& Document::list_of_available_images() const
-{
-    return *m_list_of_available_images;
-}
-
 CSSPixelRect Document::viewport_rect() const
 {
     if (auto const navigable = this->navigable())

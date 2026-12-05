@@ -2105,13 +2105,6 @@ bool Node::in_a_document_tree() const
     return root().is_document();
 }
 
-// https://dom.spec.whatwg.org/#dom-node-getrootnode
-GC::Ref<Node> Node::get_root_node(RootNodeComposed composed)
-{
-    // NB: libweb_rust runs the method steps, see Rust/src/dom/node_interface.rs.
-    return const_cast<Node&>(*RustFFI::rust_dom_get_root_node(this, composed == RootNodeComposed::Yes));
-}
-
 Utf16String Node::debug_description() const
 {
     Utf16StringBuilder builder;
