@@ -15,7 +15,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/FileAPI/FileList.h>
-#include <LibWeb/HTML/AutocompleteElement.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/Layout/ImageProvider.h>
@@ -66,10 +65,8 @@ extern "C" WEB_API Array<u32, DOM::RustFFI::INPUT_TYPE_STATE_COUNT> const ladybi
 class WEB_API HTMLInputElement final
     : public HTMLElement
     , public FormAssociatedTextControlElement
-    , public Layout::ImageProvider
-    , public AutocompleteElement {
+    , public Layout::ImageProvider {
     WEB_WRAPPABLE(HTMLInputElement, HTMLElement);
-    AUTOCOMPLETE_ELEMENT(HTMLElement, HTMLInputElement);
 
 public:
     virtual ~HTMLInputElement() override;

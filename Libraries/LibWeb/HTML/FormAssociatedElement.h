@@ -20,6 +20,7 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/XHR/FormDataEntry.h>
+#include <LibWebCommon/HTML/FocusTrigger.h>
 #include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
@@ -224,6 +225,16 @@ public:
 
     // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
     void run_text_control_step(DOM::RustFFI::TextControlStep, bool flag, SelectionSource);
+
+    // https://w3c.github.io/webauthn/#GetAssn-ConditionalMediation-Interact-FormControl
+    // NB: The browser process holds the request with conditional mediation, if the document has one, and offers the
+    //     credentials for it when the user interacts with a form control that has the "webauthn" token.
+    void user_interacted_with_web_authentication_field();
+    void web_authentication_field_received_focus(FocusTrigger);
+    // NB: Input also says so, once, for a control that has the focus without the user giving it, such as with
+    //     autofocus.
+    void user_typed_in_web_authentication_field();
+    void conditional_web_authentication_request_started();
 
 protected:
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value

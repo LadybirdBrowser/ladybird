@@ -50,12 +50,8 @@ pub struct SelectCore {
     pub user_validity: Cell<bool>,
 }
 
-/// The size of the AutocompleteElement base of HTMLSelectElement, a pointer to a table of virtual functions and a flag,
-/// between its HTMLElement base and its SelectCore.
-pub const SELECT_AUTOCOMPLETE_ELEMENT_SIZE: usize = 16;
-
-/// Where the SelectCore of a select element starts.
-const SELECT_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET + SELECT_AUTOCOMPLETE_ELEMENT_SIZE;
+/// Where the SelectCore of a select element starts: right after its HTMLElement base.
+const SELECT_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET;
 
 /// The core of `select`, a select element.
 #[inline(always)]

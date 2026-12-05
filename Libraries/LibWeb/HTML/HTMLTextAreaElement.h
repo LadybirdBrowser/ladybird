@@ -14,7 +14,6 @@
 #include <LibCore/Timer.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/HTML/AutocompleteElement.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWebCommon/WebIDL/Types.h>
@@ -23,10 +22,8 @@ namespace Web::HTML {
 
 class WEB_API HTMLTextAreaElement final
     : public HTMLElement
-    , public FormAssociatedTextControlElement
-    , public AutocompleteElement {
+    , public FormAssociatedTextControlElement {
     WEB_WRAPPABLE(HTMLTextAreaElement, HTMLElement);
-    AUTOCOMPLETE_ELEMENT(HTMLElement, HTMLTextAreaElement);
 
 public:
     virtual ~HTMLTextAreaElement() override;

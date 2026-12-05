@@ -96,6 +96,10 @@ pub const TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL: u16 = 1 << 10;
 pub const INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR: u16 = 1 << 11;
 /// The indeterminateness of an input element before its legacy-pre-activation behavior ran.
 pub const INPUT_INDETERMINATE_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR: u16 = 1 << 12;
+/// Whether the user interacted with the element, as far as conditional mediation of Web Authentication goes, since it
+/// got the focus.
+#[expect(dead_code, reason = "C++ reads and writes the flag")]
+pub const TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS: u16 = 1 << 13;
 
 // The directions of a selection, as C++'s HTML::SelectionDirection has them.
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#selection-direction

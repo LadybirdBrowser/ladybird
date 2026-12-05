@@ -56,7 +56,7 @@ HTMLSelectElement::HTMLSelectElement(DOM::RustMadePrefix prefix)
     // NB: libweb_rust finds the SelectCore of a select element right after its bases, see Rust/src/html/select.rs.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
-    static_assert(offsetof(HTMLSelectElement, m_select_core) == sizeof(DOM::RustFFI::HTMLElementPrefix) + DOM::RustFFI::SELECT_AUTOCOMPLETE_ELEMENT_SIZE);
+    static_assert(offsetof(HTMLSelectElement, m_select_core) == sizeof(DOM::RustFFI::HTMLElementPrefix));
 #pragma GCC diagnostic pop
 }
 

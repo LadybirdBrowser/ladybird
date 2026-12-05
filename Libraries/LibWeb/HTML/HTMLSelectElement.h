@@ -12,7 +12,6 @@
 #include <AK/Utf16View.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/HTML/AutocompleteElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/HTML/SelectItem.h>
@@ -21,11 +20,8 @@
 
 namespace Web::HTML {
 
-class WEB_API HTMLSelectElement final
-    : public HTMLElement
-    , public AutocompleteElement {
+class WEB_API HTMLSelectElement final : public HTMLElement {
     WEB_WRAPPABLE(HTMLSelectElement, HTMLElement);
-    AUTOCOMPLETE_ELEMENT(HTMLElement, HTMLSelectElement);
 
 public:
     virtual ~HTMLSelectElement() override;
