@@ -58,6 +58,7 @@ use super::strings::is_short_raw;
 use super::strings::raw_strings_equal;
 use super::strings::string_hash;
 use super::strings::units_contain_ascii_uppercase;
+use super::strings::units_equal;
 use super::strings::units_equal_ascii;
 use super::strings::units_equal_ascii_lowercased;
 use super::strings::units_start_with_ascii;
@@ -166,10 +167,26 @@ pub(super) fn synchronize_attribute(
 #[inline(always)]
 fn find_by_qualified_name(main_thread: &mut MainThread<'_>, element: NodeRef, name: LookupName) -> Option<usize> {
     synchronize_attribute(main_thread, element, || name.is_ascii("style"));
-    let core = element.element_core().expect("only an element has attributes");
-    core.attributes()
-        .iter()
-        .position(|attribute| name.matches(attribute.name().as_string().raw_identity()))
+    let attributes = element
+        .element_core()
+        .expect("only an element has attributes")
+        .attributes();
+    let LookupName::Exact(raw) = name else {
+        return attributes
+            .iter()
+            .position(|attribute| name.matches(attribute.name().as_string().raw_identity()));
+    };
+    // OPTIMIZATION: The name looked up is decoded once, rather than for each attribute it is compared with.
+    // SAFETY: The name looked up lives for the lookup.
+    let units = unsafe { ak::utf16_string_units(&raw) };
+    let raw_is_short = is_short_raw(raw);
+    attributes.iter().position(|attribute| {
+        let attribute_name = attribute.name().as_string();
+        let attribute_raw = attribute_name.raw_identity();
+        // NB: The names compare as raw_strings_equal() compares them.
+        attribute_raw == raw
+            || (!(raw_is_short && is_short_raw(attribute_raw)) && units_equal(attribute_name.units(), units))
+    })
 }
 
 /// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-name
