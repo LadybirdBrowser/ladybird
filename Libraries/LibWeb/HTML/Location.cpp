@@ -7,11 +7,7 @@
  */
 
 #include <AK/Utf16String.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Completion.h>
 #include <LibWeb/Bindings/Location.h>
-#include <LibWeb/Bindings/RustSerialization.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/BrowsingContext.h>
@@ -432,132 +428,128 @@ enum class LocationSteps : u8 {
     Reload,
 };
 
+// What the steps of a member did, for the Rust bindings.
+enum class LocationStepsResult : u8 {
+    Completed,
+    Threw,
+    // NB: The Location is not same origin-domain with the current settings object, so the Rust bindings perform the
+    //     rest of the security check that they deferred to the steps, and call them again if it passes.
+    NeedsCrossOriginSecurityCheck,
+};
+
 extern "C" {
-JSCompletion web_html_location_string(JSObject* wrapper, JS::Realm* realm, ReadonlyBytes identifier, u8 check_type, LocationString, FlatPtr* result);
-JSCompletion web_html_location_steps(JSObject* wrapper, JS::Realm* realm, ReadonlyBytes identifier, u8 check_type, LocationSteps, FlatPtr value);
-JSCompletion web_html_location_ancestor_origins(JSObject* wrapper, JS::Realm* realm, ReadonlyBytes identifier, u8 check_type);
+u8 web_html_location_string(DOM::RustFFI::HookException*, Bindings::Wrappable*, bool security_check_deferred, LocationString, FlatPtr* result);
+u8 web_html_location_steps(DOM::RustFFI::HookException*, Bindings::Wrappable*, bool security_check_deferred, LocationSteps, FlatPtr value);
+u8 web_html_location_ancestor_origins(DOM::RustFFI::HookException*, Bindings::Wrappable*, bool security_check_deferred, DOMStringList** result);
 
-bool web_html_location_is_same_origin(JSObject* wrapper);
-
-// Defined in Libraries/LibWeb/Bindings/Rust/src/html/cross_origin.rs.
-bool web_html_perform_a_cross_origin_location_security_check(JS::VM&, ReadonlyBytes identifier, u8 check_type, JSValue* error);
+bool web_html_location_is_same_origin(Bindings::Wrappable*);
 }
 
-// IsPlatformObjectSameOrigin(O) for the Location object of a wrapper, which the internal methods of Location objects
-// that the Rust bindings implement ask first.
-bool web_html_location_is_same_origin(JSObject* wrapper)
+// IsPlatformObjectSameOrigin(O) for the Location object that a wrapper wraps, which the internal methods of Location
+// objects that the Rust bindings implement ask first.
+bool web_html_location_is_same_origin(Bindings::Wrappable* location)
 {
-    return is_platform_object_same_origin(*Bindings::impl_from<Location>(JS::HostABI::object_from_abi(wrapper)));
+    return is_platform_object_same_origin(static_cast<Location&>(*location));
 }
 
-// NB: The Location of a wrapper, once the security check that the Rust bindings deferred to the steps passes, if they
-//     did: its identifier is not empty then.
 // NB: Performing a security check on a Location object that is same origin-domain with the current settings object
 //     returns before anything else. The Rust bindings perform the rest of the check on any other one.
-static JS::ThrowCompletionOr<Location*> location_after_the_security_check(JS::VM& vm, JSObject* wrapper, ReadonlyBytes identifier, u8 check_type)
+static bool needs_cross_origin_security_check(Location const& location, bool security_check_deferred)
 {
-    auto* location = Bindings::impl_from<Location>(JS::HostABI::object_from_abi(wrapper));
-    if (!identifier.is_empty() && !is_platform_object_same_origin(*location)) {
-        JSValue error;
-        if (!web_html_perform_a_cross_origin_location_security_check(vm, identifier, check_type, &error))
-            return JS::throw_completion(JS::HostABI::value_from_abi(error));
-    }
-    return location;
+    return security_check_deferred && !is_platform_object_same_origin(location);
 }
 
-// NB: The completion of a result, whose exception is thrown in the current realm, as the bindings throw it.
-static JSCompletion completion_of(JS::VM& vm, WebIDL::ExceptionOr<JS::Value> result)
+template<typename T>
+static u8 result_of(DOM::RustFFI::HookException& exception, WebIDL::ExceptionOr<T>& result)
 {
-    return Bindings::completion_to_abi(*vm.current_realm(), move(result));
+    if (!result.is_exception())
+        return to_underlying(LocationStepsResult::Completed);
+    DOM::store_hook_exception(exception, result.release_error());
+    return to_underlying(LocationStepsResult::Threw);
 }
 
-JSCompletion web_html_location_string(JSObject* wrapper, JS::Realm* realm, ReadonlyBytes identifier, u8 check_type, LocationString which, FlatPtr* result)
+u8 web_html_location_string(DOM::RustFFI::HookException* exception, Bindings::Wrappable* wrappable, bool security_check_deferred, LocationString which, FlatPtr* result)
 {
     *result = 0;
-    auto& vm = realm->vm();
-    auto location = location_after_the_security_check(vm, wrapper, identifier, check_type);
-    if (location.is_error())
-        return JS::HostABI::throw_completion_to_abi(location.error().value());
+    auto& location = static_cast<Location&>(*wrappable);
+    if (needs_cross_origin_security_check(location, security_check_deferred))
+        return to_underlying(LocationStepsResult::NeedsCrossOriginSecurityCheck);
     auto string = [&]() -> WebIDL::ExceptionOr<Utf16String> {
-        auto& location_object = *location.value();
         switch (which) {
         case LocationString::Href:
-            return location_object.href();
+            return location.href();
         case LocationString::Origin:
-            return location_object.origin();
+            return location.origin();
         case LocationString::Protocol:
-            return location_object.protocol();
+            return location.protocol();
         case LocationString::Host:
-            return location_object.host();
+            return location.host();
         case LocationString::Hostname:
-            return location_object.hostname();
+            return location.hostname();
         case LocationString::Port:
-            return location_object.port();
+            return location.port();
         case LocationString::Pathname:
-            return location_object.pathname();
+            return location.pathname();
         case LocationString::Search:
-            return location_object.search();
+            return location.search();
         case LocationString::Hash:
-            return location_object.hash();
+            return location.hash();
         }
         VERIFY_NOT_REACHED();
     }();
-    if (string.is_exception())
-        return completion_of(vm, string.release_error());
-    *result = string.release_value().to_raw_leaked();
-    return completion_of(vm, JS::js_undefined());
+    auto status = result_of(*exception, string);
+    if (!string.is_error())
+        *result = string.release_value().to_raw_leaked();
+    return status;
 }
 
-JSCompletion web_html_location_steps(JSObject* wrapper, JS::Realm* realm, ReadonlyBytes identifier, u8 check_type, LocationSteps which, FlatPtr value)
+u8 web_html_location_steps(DOM::RustFFI::HookException* exception, Bindings::Wrappable* wrappable, bool security_check_deferred, LocationSteps which, FlatPtr value)
 {
-    auto& vm = realm->vm();
-    auto location = location_after_the_security_check(vm, wrapper, identifier, check_type);
-    if (location.is_error())
-        return JS::HostABI::throw_completion_to_abi(location.error().value());
-    auto& location_object = *location.value();
+    auto& location = static_cast<Location&>(*wrappable);
+    if (needs_cross_origin_security_check(location, security_check_deferred))
+        return to_underlying(LocationStepsResult::NeedsCrossOriginSecurityCheck);
     auto string = [&] { return Utf16String::from_raw(value); };
     auto result = [&]() -> WebIDL::ExceptionOr<void> {
         switch (which) {
         case LocationSteps::SetHref:
-            return location_object.set_href(string());
+            return location.set_href(string());
         case LocationSteps::SetProtocol:
-            return location_object.set_protocol(string());
+            return location.set_protocol(string());
         case LocationSteps::SetHost:
-            return location_object.set_host(string());
+            return location.set_host(string());
         case LocationSteps::SetHostname:
-            return location_object.set_hostname(string());
+            return location.set_hostname(string());
         case LocationSteps::SetPort:
-            return location_object.set_port(string());
+            return location.set_port(string());
         case LocationSteps::SetPathname:
-            return location_object.set_pathname(string());
+            return location.set_pathname(string());
         case LocationSteps::SetSearch:
-            return location_object.set_search(string());
+            return location.set_search(string());
         case LocationSteps::SetHash:
-            return location_object.set_hash(string());
+            return location.set_hash(string());
         case LocationSteps::Assign:
-            return location_object.assign(string());
+            return location.assign(string());
         case LocationSteps::Replace:
-            return location_object.replace(string());
+            return location.replace(string());
         case LocationSteps::Reload:
-            return location_object.reload();
+            return location.reload();
         }
         VERIFY_NOT_REACHED();
     }();
-    if (result.is_exception())
-        return completion_of(vm, result.release_error());
-    return completion_of(vm, JS::js_undefined());
+    return result_of(*exception, result);
 }
 
-JSCompletion web_html_location_ancestor_origins(JSObject* wrapper, JS::Realm* realm, ReadonlyBytes identifier, u8 check_type)
+u8 web_html_location_ancestor_origins(DOM::RustFFI::HookException* exception, Bindings::Wrappable* wrappable, bool security_check_deferred, DOMStringList** result)
 {
-    auto& vm = realm->vm();
-    auto location = location_after_the_security_check(vm, wrapper, identifier, check_type);
-    if (location.is_error())
-        return JS::HostABI::throw_completion_to_abi(location.error().value());
-    auto ancestor_origins = location.value()->ancestor_origins();
-    if (ancestor_origins.is_exception())
-        return completion_of(vm, ancestor_origins.release_error());
-    return completion_of(vm, JS::Value { wrap(Bindings::host_defined_wrapper_world(*realm), *realm, ancestor_origins.release_value()).ptr() });
+    *result = nullptr;
+    auto& location = static_cast<Location&>(*wrappable);
+    if (needs_cross_origin_security_check(location, security_check_deferred))
+        return to_underlying(LocationStepsResult::NeedsCrossOriginSecurityCheck);
+    auto ancestor_origins = location.ancestor_origins();
+    auto status = result_of(*exception, ancestor_origins);
+    if (!ancestor_origins.is_error())
+        *result = ancestor_origins.release_value().ptr();
+    return status;
 }
 
 }

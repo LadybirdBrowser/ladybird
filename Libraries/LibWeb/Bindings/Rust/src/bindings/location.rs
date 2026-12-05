@@ -11,6 +11,7 @@ use core::ffi::c_void;
 
 use libjs_rust::api::{
     ErrorKind, ErrorType, Gc, JSHostClass, Object, Realm, ThrowCompletionOr, Value, Vm, is_host_instance_of,
+    wrappable_of,
 };
 
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
@@ -46,19 +47,18 @@ pub(crate) struct LocationReceiver {
 }
 
 impl LocationReceiver {
-    /// The wrapper, and the identifier and the type of the security check that the C++ steps perform first, whose
-    /// identifier is empty if the check already ran, as C++ takes them.
+    /// The Bindings::Wrappable of the Location, as C++ takes it.
     #[inline(always)]
-    pub(crate) fn to_abi(&self) -> (*mut c_void, ak::Span<'static, u8>, u8) {
-        let (identifier, check_type) = match self.deferred_security_check {
-            Some((identifier, check_type)) => (identifier, check_type),
-            None => ("", SecurityCheckType::Method),
-        };
-        (
-            self.wrapper.as_ptr().cast(),
-            ak::Span::new(identifier.as_bytes()),
-            check_type as u8,
-        )
+    pub(crate) fn wrappable(&self) -> *mut c_void {
+        wrappable_of(&self.wrapper)
+            .expect("a wrapper of a Location holds the Location")
+            .as_ptr()
+    }
+
+    /// The identifier and the type of the security check that the C++ steps start, if the check was deferred to them.
+    #[inline(always)]
+    pub(crate) fn deferred_security_check(&self) -> Option<(&'static str, SecurityCheckType)> {
+        self.deferred_security_check
     }
 }
 

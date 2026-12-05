@@ -14,7 +14,7 @@ use libjs_rust::api::{
     JSSetCacheMetadata, JSValue, JSValueSink, Must, Object, PropertyDescriptor, PropertyKey, PropertyLookupPhase,
     ThrowCompletionOr, Value, Vm, append_to_sink_of_hook, completion_into_abi, get_cache_metadata_lent_to_hook,
     lookup_phase_lent_to_hook, object_from_abi, property_descriptor_for_hook, property_descriptor_lent_to_hook,
-    property_key_lent_to_hook, set_cache_metadata_lent_to_hook,
+    property_key_lent_to_hook, set_cache_metadata_lent_to_hook, wrappable_of,
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
@@ -24,8 +24,8 @@ use crate::html::cross_origin::{
 };
 
 unsafe extern "C" {
-    /// IsPlatformObjectSameOrigin(O) for the Location object of a wrapper.
-    fn web_html_location_is_same_origin(wrapper: *mut JSObject) -> bool;
+    /// IsPlatformObjectSameOrigin(O) for the Location object, given as its Bindings::Wrappable.
+    fn web_html_location_is_same_origin(location: *mut c_void) -> bool;
 
     /// What the hooks of every other platform object do for these.
     fn web_bindings_preserve_identity_of_platform_object(wrapper: *mut JSObject);
@@ -74,8 +74,9 @@ unsafe fn wrapper_and_vm<'a>(wrapper: *mut JSObject) -> (Gc<Object>, &'a Vm) {
 /// IsPlatformObjectSameOrigin(this).
 #[inline(always)]
 fn is_platform_object_same_origin(wrapper: Gc<Object>) -> bool {
-    // SAFETY: The wrapper is the live wrapper of a Location object.
-    unsafe { web_html_location_is_same_origin(wrapper.as_ptr().cast()) }
+    let location = wrappable_of(&wrapper).expect("a wrapper of a Location holds the Location");
+    // SAFETY: The wrapper keeps the Location alive.
+    unsafe { web_html_location_is_same_origin(location.as_ptr()) }
 }
 
 // 7.10.5.1 [[GetPrototypeOf]] ( ), https://html.spec.whatwg.org/multipage/history.html#location-getprototypeof
