@@ -358,13 +358,6 @@ void add_module_to_resolved_module_set(EnvironmentSettingsObject& settings_objec
     window->append_resolved_module(move(resolution));
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#concept-incumbent-realm
-JS::Realm& incumbent_realm()
-{
-    // Then, the incumbent realm is the realm of the incumbent settings object.
-    return incumbent_settings_object().realm();
-}
-
 GC::Ptr<EnvironmentSettingsObject> environment_settings_object_at(EnvironmentSettingsObjectAddress address)
 {
     return current_event_loop().environment_settings_object_at(address);
@@ -380,16 +373,11 @@ EnvironmentSettingsObject& incumbent_settings_object()
     return *static_cast<EnvironmentSettingsObject*>(web_html_incumbent_settings_object());
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#concept-incumbent-global
-JS::Object& incumbent_global_object()
-{
-    // Similarly, the incumbent global object is the global object of the incumbent settings object.
-    return incumbent_settings_object().global_object();
-}
-
 Window& incumbent_window()
 {
-    auto* window = window_from_global_object(incumbent_global_object());
+    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-incumbent-global
+    // Similarly, the incumbent global object is the global object of the incumbent settings object.
+    auto* window = window_from_global_object(incumbent_settings_object().global_object());
     VERIFY(window);
     return *window;
 }

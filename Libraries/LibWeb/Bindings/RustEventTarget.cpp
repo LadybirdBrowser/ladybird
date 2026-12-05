@@ -423,9 +423,10 @@ DOM::EventTarget* web_bindings_window_or_remote_window_of_window_proxy(HTML::Win
 void web_bindings_append_event_listener(DOM::EventTarget* target, size_t type, JSObject* callback, bool capture, bool passive, bool once, DOM::AbortSignal* signal)
 {
     // NB: This makes the IDL callback interface type value of the callback that the bindings converted the callback
-    //     argument to, with the incumbent realm as its callback context, which is the realm that was incumbent then.
+    //     argument to, with the incumbent settings object as its callback context, which is the one that was incumbent
+    //     then.
     //     https://webidl.spec.whatwg.org/#js-callback-interface
-    auto callback_type = GC::Heap::the().allocate<WebIDL::CallbackType>(*JS::HostABI::object_from_abi(callback), HTML::incumbent_realm());
+    auto callback_type = GC::Heap::the().allocate<WebIDL::CallbackType>(*JS::HostABI::object_from_abi(callback), HTML::incumbent_settings_object());
 
     auto listener = GC::Heap::the().allocate<DOM::DOMEventListener>();
     listener->type = Utf16FlyString::from_raw(static_cast<FlatPtr>(type));
