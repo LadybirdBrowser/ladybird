@@ -628,7 +628,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     //     continuing to expose fallback text from a previous broken request.
     image.step(main_thread, ImageRequestStep::RemoveAltTextShadowTree);
 
-    // 26. Let delay load event be true if the img's lazy loading attribute is in the Eager state, or if scripting is
+    // 27. Let delay load event be true if the img's lazy loading attribute is in the Eager state, or if scripting is
     //     disabled for the img, and false otherwise.
     let delay_load_event = loading_attribute_is_eager(main_thread, image.img);
 
@@ -669,15 +669,16 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     // 21. Let request be the result of creating a potential-CORS request given urlString, "image", and the current
     //     state of element's crossorigin content attribute.
     // 22. Set request's client to element's node document's relevant settings object.
-    // 23. If element uses srcset or picture, set request's initiator to "imageset".
-    // 24. Set request's referrer policy to the current state of element's referrerpolicy attribute.
-    // 25. Set request's priority to the current state of element's fetchpriority attribute.
+    // 23. Set request's initiator type to "img".
+    // 24. If element uses srcset or picture, set request's initiator to "imageset".
+    // 25. Set request's referrer policy to the current state of element's referrerpolicy attribute.
+    // 26. Set request's priority to the current state of element's fetchpriority attribute.
     // NB: C++ creates the request as it fetches the image, or as it defers fetching it.
     if uses_srcset_or_picture(main_thread, image.img) {
         fetch_state.flags |= IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET;
     }
 
-    // 27. If the will lazy load element steps given the img return true, then:
+    // 28. If the will lazy load element steps given the img return true, then:
     // INTEROP: Like Blink and WebKit, only defer until the image first resumes lazy loading. Subsequent source changes
     //          must not wait for another intersection observation.
     if !image.core.has(IMAGE_HAS_RESUMED_LAZY_LOADING)
@@ -697,7 +698,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
     image.queue(main_thread, ImageContinuation::FetchTheImage, &fetch_state);
 }
 
-/// The lazy load resumption steps that step 27 of "update the image data" sets, after C++ stopped intersection-observing
+/// The lazy load resumption steps that step 28 of "update the image data" sets, after C++ stopped intersection-observing
 /// the img element in the document that registered it. Answers whether they resume fetching the image, which C++ then
 /// does before it settles the decode() calls that waited for them.
 fn lazy_load_resumption(image: Image<'_>, state: &ImageContinuationState) -> bool {
@@ -1016,14 +1017,15 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     // 1. Let request be the result of creating a potential-CORS request given urlString, "image", and
     //    corsAttributeState.
     // 2. Set request's client to client, set request's initiator to "imageset", and set request's synchronous flag.
-    // 3. Set request's referrer policy to the current state of the element's referrerpolicy attribute.
-    // FIXME: 4. Set request's priority to the current state of the element's fetchpriority attribute.
-    // 5. Let response be the result of fetching request.
-    // 6. If response's unsafe response is a network error or if the image format is unsupported (as determined by
+    // 3. Set request's initiator type to "img".
+    // 4. Set request's referrer policy to the current state of the element's referrerpolicy attribute.
+    // FIXME: 5. Set request's priority to the current state of the element's fetchpriority attribute.
+    // 6. Let response be the result of fetching request.
+    // 7. If response's unsafe response is a network error or if the image format is unsupported (as determined by
     //    applying the image sniffing rules, again as mentioned earlier), or if the user agent is able to determine that
     //    image request's image is corrupted in some fatal way such that the image dimensions cannot be obtained, or if
     //    the resource type is multipart/x-mixed-replace, then set the pending request to null and abort these steps.
-    // 7. Otherwise, response's unsafe response is image request's image data. It can be either CORS-same-origin or
+    // 8. Otherwise, response's unsafe response is image request's image data. It can be either CORS-same-origin or
     //    CORS-cross-origin; this affects the image's interaction with other APIs (e.g., when used on a canvas).
     // NB: C++ creates the request, adds the callbacks for these steps and fetches the image. Its callback for a fetch
     //     that succeeds continues with EnvironmentFetchSucceeded in a task of its own.
@@ -1033,7 +1035,7 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
 /// The task in which "react to changes in the environment" continues once its fetch succeeded.
 /// https://html.spec.whatwg.org/multipage/images.html#img-environment-changes
 fn environment_fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &ImageContinuationState) {
-    // 7. Otherwise, response's unsafe response is image request's image data. It can be either CORS-same-origin or
+    // 8. Otherwise, response's unsafe response is image request's image data. It can be either CORS-same-origin or
     //    CORS-cross-origin; this affects the image's interaction with other APIs (e.g., when used on a canvas).
     let image_request = state
         .image_request()
