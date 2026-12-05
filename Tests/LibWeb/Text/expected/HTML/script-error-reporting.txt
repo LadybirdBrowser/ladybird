@@ -1,0 +1,37 @@
+Classic scripts
+onerror(5): "TypeError: classic" FILE/script-error-reporting.html 1:7 TypeError TypeError: classic
+error event: ErrorEvent cancelable=true "TypeError: classic" FILE/script-error-reporting.html 1:7 TypeError TypeError: classic
+onerror(5): "Uncaught exception: a string" FILE/script-error-reporting.html 1:1 string a string
+error event: ErrorEvent cancelable=true "Uncaught exception: a string" FILE/script-error-reporting.html 1:1 string a string
+onerror(5): "not an error" FILE/script-error-reporting.html 1:1 Object undefined: not an error
+error event: ErrorEvent cancelable=true "not an error" FILE/script-error-reporting.html 1:1 Object undefined: not an error
+onerror(5): "NotFoundError: dom message" FILE/script-error-reporting.html 1:7 DOMException NotFoundError: dom message
+error event: ErrorEvent cancelable=true "NotFoundError: dom message" FILE/script-error-reporting.html 1:7 DOMException NotFoundError: dom message
+onerror(5): "SyntaxError: Unexpected token ';'. Expected primary expression (line: 1, column: 9)" FILE/script-error-reporting.html 1:9 SyntaxError SyntaxError: Unexpected token ';'. Expected primary expression (line: 1, column: 9)
+error event: ErrorEvent cancelable=true "SyntaxError: Unexpected token ';'. Expected primary expression (line: 1, column: 9)" FILE/script-error-reporting.html 1:9 SyntaxError SyntaxError: Unexpected token ';'. Expected primary expression (line: 1, column: 9)
+onerror(5): "Error: line 3" FILE/script-error-reporting.html 3:25 Error Error: line 3
+error event: ErrorEvent cancelable=true "Error: line 3" FILE/script-error-reporting.html 3:25 Error Error: line 3
+Event handler attributes
+onerror(5): "RangeError: from handler"  2:7 RangeError RangeError: from handler
+error event: ErrorEvent cancelable=true "RangeError: from handler"  2:7 RangeError RangeError: from handler
+onerror(5): "SyntaxError: Unexpected end of input. Expected ')' (line: 1, column: 9)" FILE/script-error-reporting.html 88:53 SyntaxError SyntaxError: Unexpected end of input. Expected ')' (line: 1, column: 9)
+error event: ErrorEvent cancelable=true "SyntaxError: Unexpected end of input. Expected ')' (line: 1, column: 9)" FILE/script-error-reporting.html 88:53 SyntaxError SyntaxError: Unexpected end of input. Expected ')' (line: 1, column: 9)
+handler that failed to compile: null
+body onerror(5): Error: canceled by a handler 1:7
+error event: ErrorEvent cancelable=true "Error: canceled by a handler" FILE/script-error-reporting.html 1:7 Error Error: canceled by a handler
+External scripts
+error event: ErrorEvent cancelable=true "Script error."  0:0 object null
+error event: ErrorEvent cancelable=true "Error: shared" HTTP 1:7 Error Error: shared
+error event: ErrorEvent cancelable=true "Script error."  0:0 object null
+Module scripts
+error event: ErrorEvent cancelable=true "Error: module" FILE/script-error-reporting.html 1:7 Error Error: module
+error event: ErrorEvent cancelable=true "SyntaxError: Identifier must not be a reserved word in strict mode (line: 1, column: 1)" FILE/script-error-reporting.html 1:1 SyntaxError SyntaxError: Identifier must not be a reserved word in strict mode (line: 1, column: 1)
+error event: ErrorEvent cancelable=true "Error: dependency" data:text/javascript,throw new Error("dependency") 1:7 Error Error: dependency
+error event: ErrorEvent cancelable=true "SyntaxError: Invalid or ambiguous export entry 'missing'"  0:0 SyntaxError SyntaxError: Invalid or ambiguous export entry 'missing'
+error event: ErrorEvent cancelable=true "Error: after await" FILE/script-error-reporting.html 1:16 Error Error: after await
+Workers
+worker error: ErrorEvent cancelable=true "TypeError: classic worker" BLOB 2:7 object null
+worker error: ErrorEvent cancelable=true "Error: module worker" BLOB 1:7 object null
+worker error: ErrorEvent cancelable=true "Uncaught exception: 17" BLOB 1:1 object null
+worker message: worker onerror(5): Error: handled in worker 1:189 handled in worker
+worker error: Event cancelable=false "undefined" undefined undefined:undefined undefined undefined
