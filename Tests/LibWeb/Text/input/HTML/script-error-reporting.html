@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<button id="runtimeError" onclick="throw new RangeError('from handler')"></button>
+<button id="syntaxError" onclick="return ("></button>
+<script>
+    removeTestErrorHandler();
+    function normalize(s) {
+        return String(s)
+            .replace(/blob:[^ "')]*/g, "BLOB")
+            .replace(/http:\/\/[^ "')]*/g, "HTTP")
+            .replace(/file:\/\/[^ "')]*\//g, "FILE/");
+    }
+    function describeError(e) {
+        if (e === null || e === undefined || typeof e !== "object")
+            return `${typeof e} ${String(e)}`;
+        return `${e.constructor.name} ${e.name}: ${normalize(e.message)}`;
+    }
+    window.onerror = function (message, source, lineno, colno, error) {
+        println(`onerror(${arguments.length}): ${JSON.stringify(normalize(message))} ${normalize(source)} ${lineno}:${colno} ${describeError(error)}`);
+    };
+    window.addEventListener("error", e => {
+        println(`error event: ${e.constructor.name} cancelable=${e.cancelable} ${JSON.stringify(normalize(e.message))} ${normalize(e.filename)} ${e.lineno}:${e.colno} ${describeError(e.error)}`);
+        e.preventDefault();
+    });
+    function addScript(text, type) {
+        const script = document.createElement("script");
+        if (type)
+            script.type = type;
+        script.async = false;
+        script.textContent = text;
+        document.body.appendChild(script);
+    }
+    function addExternalScript(src, crossOrigin) {
+        return new Promise(resolve => {
+            const script = document.createElement("script");
+            if (crossOrigin)
+                script.crossOrigin = crossOrigin;
+            script.onload = resolve;
+            script.onerror = resolve;
+            script.src = src;
+            document.body.appendChild(script);
+        });
+    }
+    async function crossOriginScriptURL(name, body, headers = {}) {
+        const url = new URL(await httpTestServer().createEcho("GET", `/script-error-reporting-${name}-${crypto.randomUUID()}.js`, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript", ...headers },
+            body,
+        }));
+        url.hostname = uniqueLocalhostHostname(`script-error-reporting-${name}`);
+        return url.href;
+    }
+    function moduleScriptsSettled() {
+        // The module scripts run in the order they were added, so the ones before have run once this one does.
+        return new Promise(resolve => {
+            window.markerModuleRan = resolve;
+            addScript("window.markerModuleRan();", "module");
+        });
+    }
+    function workerError(source, options = {}) {
+        return new Promise(resolve => {
+            const worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })), options);
+            worker.onerror = e => {
+                println(`worker error: ${e.constructor.name} cancelable=${e.cancelable} ${JSON.stringify(normalize(e.message))} ${normalize(e.filename)} ${e.lineno}:${e.colno} ${describeError(e.error)}`);
+                e.preventDefault();
+                worker.terminate();
+                resolve();
+            };
+            worker.onmessage = e => {
+                println(`worker message: ${e.data}`);
+                worker.terminate();
+                resolve();
+            };
+        });
+    }
+
+    asyncTest(async done => {
+        println("Classic scripts");
+        addScript("throw new TypeError('classic')");
+        addScript("throw 'a string'");
+        addScript("throw { message: 'not an error' }");
+        addScript("throw new DOMException('dom message', 'NotFoundError')");
+        addScript("let x = ;");
+        addScript("\n\n   function f() { throw new Error('line 3'); }\n f();");
+
+        println("Event handler attributes");
+        document.getElementById("runtimeError").click();
+        document.getElementById("syntaxError").click();
+        println(`handler that failed to compile: ${document.getElementById("syntaxError").onclick}`);
+        document.body.setAttribute("onerror", "println(`body onerror(${arguments.length}): ${normalize(arguments[0])} ${arguments[2]}:${arguments[3]}`); return true;");
+        addScript("throw new Error('canceled by a handler')");
+        document.body.removeAttribute("onerror");
+
+        println("External scripts");
+        await addExternalScript(await crossOriginScriptURL("muted", "throw new Error('secret');"));
+        await addExternalScript(await crossOriginScriptURL("cors", "throw new Error('shared');", { "Access-Control-Allow-Origin": "*" }), "anonymous");
+        await addExternalScript(await crossOriginScriptURL("syntax", "let = = 1;"));
+
+        println("Module scripts");
+        addScript("throw new Error('module')", "module");
+        addScript("let = ;", "module");
+        addScript("import 'data:text/javascript,throw new Error(\"dependency\")';", "module");
+        addScript("import { missing } from 'data:text/javascript,export const present = 1';", "module");
+        addScript("await 0; throw new Error('after await');", "module");
+        await moduleScriptsSettled();
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        println("Workers");
+        await workerError("\nthrow new TypeError('classic worker')");
+        await workerError("throw new Error('module worker')", { type: "module" });
+        await workerError("throw 17");
+        await workerError("self.onerror = function (message, source, lineno, colno, error) { postMessage(`worker onerror(${arguments.length}): ${message} ${lineno}:${colno} ${error.message}`); return true; }; throw new Error('handled in worker');");
+        await workerError("let = ;");
+        done();
+    });
+</script>
