@@ -95,25 +95,21 @@ bool consume_a_preloaded_resource(
     // 4. Let entry be preloads[key].
     auto entry = it->value;
 
-    // FIXME: 5. Let consumerIntegrityMetadata be the result of parsing integrityMetadata via SRI::parse_metadata.
-    // FIXME: 6. Let preloadIntegrityMetadata be the result of parsing entry's integrity metadata via SRI::parse_metadata.
-    // FIXME: 7. If none of the following conditions apply:
-    //              - consumerIntegrityMetadata is no metadata;
-    //              - consumerIntegrityMetadata is equal to preloadIntegrityMetadata;
-    //           then return false.
+    // FIXME: 5. If the result of running match integrity metadata given integrityMetadata and entry's integrity metadata
+    //           is false, then return false.
     (void)integrity_metadata;
 
     // AD-HOC: A sync XHR consumer, whose event loop is paused while it's blocked, can't park on an in-flight entry whose
     //         fetch's response has already arrived: Its processing may already be queued against the event loop,
-    //         beyond the reach of step 9's re-targeting, so it could not hand the response over. Return false, so
-    //         the consumer fetches on its own (as Blink/WebKit have every sync request do; see step 9), and leave the
+    //         beyond the reach of step 7's re-targeting, so it could not hand the response over. Return false, so
+    //         the consumer fetches on its own (as Blink/WebKit have every sync request do; see step 7), and leave the
     //         entry in the map: The preload completes once the loop resumes.
     if (!entry->response && consumer_body_intent == Fetch::Engine::BodyIntent::SyncAccumulate && entry->controller
         && entry->controller->response_arrived()) {
         return false;
     }
 
-    // 8. Remove preloads[key].
+    // 6. Remove preloads[key].
     preloads.remove(it);
 
     // AD-HOC: A cancelled entry has no response to give. Return false, so the consumer fetches on its own.
@@ -124,7 +120,7 @@ bool consume_a_preloaded_resource(
     //         know, so that it only reports timing when the preload does not.
     preload_reports_timing = !entry->is_speculative;
 
-    // 9. If entry's response is null, then set entry's on response available to onResponseAvailable.
+    // 7. If entry's response is null, then set entry's on response available to onResponseAvailable.
     if (!entry->response) {
         entry->on_response_available = on_response_available;
 
@@ -138,12 +134,12 @@ bool consume_a_preloaded_resource(
         if (consumer_body_intent == Fetch::Engine::BodyIntent::SyncAccumulate && entry->controller)
             entry->controller->retarget(ParallelQueue::create(), consumer_body_intent);
     }
-    // 10. Otherwise, call onResponseAvailable with entry's response.
+    // 8. Otherwise, call onResponseAvailable with entry's response.
     else {
         on_response_available->function()(*entry->response);
     }
 
-    // 11. Return true.
+    // 9. Return true.
     return true;
 }
 
