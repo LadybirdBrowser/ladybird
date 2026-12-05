@@ -46,6 +46,7 @@ members = [
     "Tests/LibGC/RustAPI",
     "Tests/LibJS/Rust",
     "Tests/LibIPC/RustEchoServer",
+    "Utilities/wasm",
 ]
 exclude = [
     "Libraries/LibJS/Flap",
