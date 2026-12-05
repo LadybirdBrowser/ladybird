@@ -191,6 +191,17 @@ static ObjectToWrap object_to_wrap(GC::Ptr<T> object)
     return object_to_wrap(GC::Ref { *object });
 }
 
+// NB: The Rust bindings invoke the callbacks of requestIdleCallback() and requestAnimationFrame() of a Window, in
+//     Libraries/LibWeb/Bindings/Rust/src/html/window.rs.
+extern "C" {
+// Invokes the idle request callback with the wrapper of the deadline in the realm of the callback function, and reports
+// what it throws to the console of the relevant realm of the window.
+void web_html_invoke_idle_request_callback(WebIDL::CallbackType&, RequestIdleCallback::IdleDeadline&, Window&);
+// Invokes the frame request callback with the timestamp, and reports what it throws to the console of the realm of the
+// callback function.
+void web_html_invoke_frame_request_callback(WebIDL::CallbackType&, double now);
+}
+
 extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
 void web_html_window_move_or_resize(DOM::EventTarget*, WindowMoveOrResize, i32, i32);
@@ -585,12 +596,10 @@ u32 web_html_window_request_idle_callback(DOM::EventTarget* target, WebIDL::Call
     // NB: A plain GC reference rather than a GC::Root, for the same reason as in
     //     web_html_global_scope_request_animation_frame() below: the window's idle callback lists trace the handler, so
     //     the callback lives exactly as long as the window's document.
-    // NB: An exception that the callback throws is reported to the console of the window's principal realm.
+    // NB: An exception that the callback throws is reported to the console of the window's relevant realm.
     auto& window = as_window(target);
     auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *callback }, GC::Ref { window }), [](GC::Ref<WebIDL::CallbackType>& callback, GC::Ref<Window>& window, GC::Ref<RequestIdleCallback::IdleDeadline> deadline) {
-        auto& callback_realm = callback->callback->shape().realm();
-        JS::Value arguments[] { wrap(Bindings::host_defined_wrapper_world(callback_realm), callback_realm, deadline) };
-        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(*callback, arguments, 1, window->principal_realm());
+        web_html_invoke_idle_request_callback(*callback, *deadline, *window);
     });
     Optional<u32> options_timeout;
     if (has_timeout)
@@ -619,8 +628,7 @@ bool web_html_global_scope_request_animation_frame(DOM::RustFFI::HookException* 
     //     would keep a callback that never runs (a hidden document gets no animation frames) alive for the life of
     //     the process, and with it the window, its document, and everything the document holds.
     auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *callback }), [](GC::Ref<WebIDL::CallbackType>& callback, double now) {
-        JS::Value arguments[] { JS::Value(now) };
-        WebIDL::web_webidl_invoke_callback_and_report_exception_in_realm(*callback, arguments, 1, callback->callback->shape().realm());
+        web_html_invoke_frame_request_callback(*callback, now);
     });
     *handle = as_window(target).request_animation_frame(handler);
     return true;
