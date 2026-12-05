@@ -11,6 +11,7 @@
 //! The performance timeline, https://w3c.github.io/performance-timeline/#performance-timeline
 
 use core::cell::Cell;
+use std::collections::VecDeque;
 
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
@@ -67,7 +68,7 @@ pub(crate) struct PerformanceTimeline {
     // A resource timing secondary buffer current size which is initially 0.
     // https://w3c.github.io/resource-timing/#dfn-resource-timing-secondary-buffer
     // A resource timing secondary buffer to store PerformanceResourceTiming objects that is initially empty.
-    resource_timing_secondary_buffer: GcRefCell<Vec<AnyPerformanceEntry>>,
+    resource_timing_secondary_buffer: GcRefCell<VecDeque<AnyPerformanceEntry>>,
 }
 
 static PERFORMANCE_TIMELINE_CLASS: EmbedderClass<PerformanceTimeline> = EmbedderClass::new("PerformanceTimeline");
@@ -436,7 +437,9 @@ impl PerformanceTimeline {
 
         // 3. Add new entry to the resource timing secondary buffer.
         // 4. Increase resource timing secondary buffer current size by 1.
-        self.resource_timing_secondary_buffer.borrow_mut(vm).push(*new_entry);
+        self.resource_timing_secondary_buffer
+            .borrow_mut(vm)
+            .push_back(*new_entry);
     }
 
     // https://w3c.github.io/resource-timing/#dfn-can-add-resource-timing-entry
@@ -488,19 +491,23 @@ impl PerformanceTimeline {
 
     // https://w3c.github.io/resource-timing/#dfn-copy-secondary-buffer
     fn copy_resource_timing_secondary_buffer(&self, vm: &Vm) {
+        let mut secondary_buffer = self.resource_timing_secondary_buffer.borrow_mut(vm);
+        let resource = Utf16String::from_utf8("resource");
         // 1. While resource timing secondary buffer is not empty and can add resource timing entry returns true,
         //    run the following substeps:
-        while !self.resource_timing_secondary_buffer.borrow().is_empty() && self.can_add_resource_timing_entry() {
+        while !secondary_buffer.is_empty() && self.can_add_resource_timing_entry() {
             // 1. Let entry be the oldest PerformanceResourceTiming in resource timing secondary buffer.
+            let entry = secondary_buffer[0];
+
             // 2. Add entry to the end of performance entry buffer.
             // 3. Increment resource timing buffer current size by 1.
-            // 4. Remove entry from resource timing secondary buffer.
-            // 5. Decrement resource timing secondary buffer current size by 1.
-            let mut secondary_buffer = self.resource_timing_secondary_buffer.borrow_mut(vm);
-            let entry = secondary_buffer.remove(0);
-            self.with_relevant_performance_entry_tuple_mut(vm, &Utf16String::from_utf8("resource"), |tuple| {
+            self.with_relevant_performance_entry_tuple_mut(vm, &resource, |tuple| {
                 tuple.performance_entry_buffer.push(entry);
             });
+
+            // 4. Remove entry from resource timing secondary buffer.
+            // 5. Decrement resource timing secondary buffer current size by 1.
+            secondary_buffer.pop_front();
         }
     }
 }
