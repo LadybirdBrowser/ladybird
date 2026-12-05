@@ -41,7 +41,7 @@ sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const& surface, M
 
     auto* device = skia_backend_context.direct3d_context().device();
     ComPtr<ID3D12Resource> texture;
-    auto result = device->OpenSharedHandle(to_handle(surface.shared_texture_handle().fd()), IID_PPV_ARGS(&texture));
+    auto result = device->OpenSharedHandle(surface.shared_texture_handle().native(), IID_PPV_ARGS(&texture));
     if (FAILED(result)) {
         dbgln("Could not open a video surface's texture: {:#x}", static_cast<u32>(result));
         return nullptr;
