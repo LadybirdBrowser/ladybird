@@ -4683,10 +4683,17 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     ) -> CssPixels {
         let node = sized.node;
         if preferred_size.is_auto() && self.facts(node).has_preferred_aspect_ratio() {
-            // NB: A replaced element's calc-size() height resolves against its own automatic height, which its width
-            //     then follows through the ratio.
+            // NB: A replaced element's calc-size() size resolves against its own automatic height, which its width
+            //     then follows through the ratio. This is the height before its minimum and maximum apply: the size
+            //     asked for may be one of those, and asking for the used block size would ask for it again without
+            //     end.
             if preferred_size.calc_size().is_some() && self.facts(node).is_replaced_box() {
-                return self.compute_block_size_for_replaced_element(sized, available_space, constraints);
+                return self.tentative_block_size_for_replaced_element(
+                    sized,
+                    preferred_size,
+                    available_space,
+                    constraints,
+                );
             }
             let block_size = self.content_block_size_from_aspect_ratio(sized, sized.metrics().content_inline_size());
             return self.resolve_calc_size(
