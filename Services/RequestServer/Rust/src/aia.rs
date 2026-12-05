@@ -8,7 +8,7 @@
 //! its certificates name in their Authority Information Access (AIA) extension, and applying the exceptions that the
 //! user granted.
 
-use core::ffi::{CStr, c_int, c_long, c_void};
+use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
@@ -287,15 +287,24 @@ pub fn parse_certificates(body: &[u8]) -> Vec<Certificate> {
     // SAFETY: This only touches the error queue of this thread.
     unsafe { ERR_clear_error() };
 
+    // Without a callback, OpenSSL asks for the password of an encrypted PEM block on the terminal, and blocks until it
+    // gets one. No issuer certificate is encrypted, so have it give up on such a block instead.
+    extern "C" fn refuse_password(_: *mut c_char, _: c_int, _: c_int, _: *mut c_void) -> c_int {
+        -1
+    }
+
     if let Ok(length) = c_int::try_from(body.len()) {
         // SAFETY: The body outlives the BIO that reads from it, which is freed here. Each read gives its caller the
         //         certificate that it decodes.
         unsafe {
             let bio = BIO_new_mem_buf(body.as_ptr().cast(), length);
             if !bio.is_null() {
-                while let Some(certificate) =
-                    Certificate::from_owned(PEM_read_bio_X509(bio, std::ptr::null_mut(), None, std::ptr::null_mut()))
-                {
+                while let Some(certificate) = Certificate::from_owned(PEM_read_bio_X509(
+                    bio,
+                    std::ptr::null_mut(),
+                    Some(refuse_password),
+                    std::ptr::null_mut(),
+                )) {
                     certificates.push(certificate);
                 }
                 BIO_free(bio);
