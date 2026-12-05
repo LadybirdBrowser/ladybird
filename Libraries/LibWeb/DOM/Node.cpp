@@ -1481,8 +1481,9 @@ void Node::inserted()
 
     // A node can also arrive in the shadow tree of a text control that is already focused, which is the one other
     // inherited state a row is built with. Only the nodes of the focused control's own shadow tree hold it.
-    if (auto focused_area = document().focused_area(); is<HTML::FormAssociatedTextControlElement>(focused_area.ptr())) {
-        if (auto* shadow_root = as_if<ShadowRoot>(root()); shadow_root && shadow_root->host() == focused_area.ptr())
+    // OPTIMIZATION: Most nodes are in no shadow tree, which their root tells before the focused area is asked about.
+    if (auto* shadow_root = as_if<ShadowRoot>(root())) {
+        if (auto focused_area = document().focused_area(); focused_area && shadow_root->host() == focused_area.ptr() && is<HTML::FormAssociatedTextControlElement>(*focused_area))
             Layout::publish_is_in_focused_text_control(*this);
     }
 }
