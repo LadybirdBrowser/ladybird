@@ -10,6 +10,7 @@
 #include <LibWebView/URL.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
+#include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/Menu.h>
@@ -147,7 +148,7 @@ void Bookmarks::add_show_bookmarks_bar_menu(QMenu& parent)
 
 QMenu& Bookmarks::create_menu(QWidget& parent)
 {
-    auto* menu = new QMenu("&Bookmarks", &parent);
+    auto* menu = ChromeStyle::create_width_limited_menu("&Bookmarks", parent);
     menu->addAction(m_manage_bookmarks_action);
     add_show_bookmarks_bar_menu(*menu);
     menu->addSeparator();
@@ -282,7 +283,7 @@ QMenu& Bookmarks::create_folder_menu(QWidget& parent, BookmarkItem const& item, 
     auto const& folder = item.folder();
 
     auto title = bookmark_menu_title(folder.title.value_or("(no title)"_string));
-    auto* menu = new QMenu(qstring_from_ak_string(title), &parent);
+    auto* menu = ChromeStyle::create_width_limited_menu(qstring_from_ak_string(title), parent);
     size_t bookmark_count = 0;
 
     for (auto const& child : folder.children) {
