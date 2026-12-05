@@ -92,6 +92,7 @@ public:
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> reserved_client_became_window(Web::HTML::EnvironmentId const& reserved_client_id, Web::HTML::EnvironmentId const& window_id);
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker_of_client(Web::HTML::EnvironmentId const&);
     static void environment_became_execution_ready(Web::HTML::EnvironmentId const&);
+    static void navigable_did_activate_document(CanonicalNavigable const&, Optional<Utf16String const&> navigation_id);
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> client_inherits_active_service_worker(Web::HTML::EnvironmentId const& client_id, Web::HTML::EnvironmentId const& creator_id);
     static void client_has_no_active_service_worker(Web::HTML::EnvironmentId const&);
 
@@ -114,6 +115,8 @@ public:
 
     void navigation_preload(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation, ByteString header_value);
     void service_worker_did_request_claim(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId);
+    void service_worker_did_request_client_navigation(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, URL::URL const&);
+    void client_did_navigate_service_worker_client(u64 navigation_id, ServiceWorkerClientConnection const& provider, Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot>, Optional<Utf16String> started_navigation_id);
     void connect_fetch_channel(ServiceWorkerClientConnection const& requester, Web::ServiceWorker::ServiceWorkerRequestId, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId);
     void client_did_fetch_subresource(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId);
     void service_worker_did_request_clients(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType);
@@ -267,6 +270,7 @@ private:
         Web::ServiceWorker::ServiceWorkerId worker_id { 0 };
         Web::ServiceWorker::ServiceWorkerRequestId request_id { 0 };
         bool is_get { false };
+        bool is_client_navigation { false };
         Vector<MatchedClient> clients;
         RefPtr<Core::Timer> timeout;
     };
@@ -275,6 +279,7 @@ private:
         Web::HTML::WorkerAgentId agent_id { 0 };
         Web::ServiceWorker::ServiceWorkerRequestId request_id { 0 };
         String client_id;
+        bool is_client_navigation { false };
     };
 
     // The clients that one process was asked to describe for a ClientsRequest.
@@ -451,6 +456,23 @@ private:
     Vector<ClientsQuery> m_clients_queries;
     u64 m_next_clients_request_id { 0 };
     u64 m_next_clients_query_id { 0 };
+
+    // FIXME: Settle the navigation of a navigable whose navigation ends without a new document, such as one whose
+    //        response has a 204 status.
+    struct ClientNavigation {
+        u64 id { 0 };
+        Web::ServiceWorker::ServiceWorkerId worker_id { 0 };
+        Web::ServiceWorker::ServiceWorkerRequestId request_id { 0 };
+        WeakPtr<CanonicalNavigable> navigable;
+        void const* client_process { nullptr };
+        URL::Origin worker_origin;
+        Optional<Utf16String> started_navigation_id;
+    };
+    void resolve_client_navigation(ClientNavigation const&);
+    void request_clients(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType, bool is_client_navigation);
+    void finish_client_navigation(u64 navigation_id, Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot> const&);
+    Vector<ClientNavigation> m_client_navigations;
+    u64 m_next_client_navigation_id { 0 };
 
     HashMap<Web::ServiceWorker::ServiceWorkerId, NonnullOwnPtr<ServiceWorkerRecord>> m_service_workers;
 

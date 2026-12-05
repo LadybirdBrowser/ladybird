@@ -101,6 +101,7 @@ public:
     virtual void did_post_message_to_service_worker_client(String client_id, Web::HTML::SerializedTransferRecord message) override;
     virtual void did_request_service_worker_match(u64 request_id, Web::HTML::EnvironmentId reserved_client, URL::URL url) override;
     virtual void did_request_service_worker_claim(u64 request_id) override;
+    virtual void did_request_service_worker_client_navigation(u64 request_id, String client_id, URL::URL url) override;
     virtual void did_request_service_worker_fetch_channel(u64 request_id, Web::HTML::EnvironmentId client_id, u64 service_worker_id) override;
     virtual void did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId client_id, u64 service_worker_id) override;
     virtual void did_change_service_worker_pending_events(bool has_pending_events) override;

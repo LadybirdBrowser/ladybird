@@ -1,0 +1,28 @@
+Harness status: OK
+
+Found 22 tests
+
+21 Pass
+1 Fail
+Pass	normal
+Pass	blank url
+Pass	in scope but not controlled test on installing worker
+Pass	in scope but not controlled test on active worker
+Pass	out of scope
+Pass	cross origin url
+Pass	invalid url (http://[example.com])
+Pass	invalid url (view-source://example.com)
+Pass	invalid url (file:///)
+Pass	invalid url (about:blank)
+Pass	navigate on a top-level window client
+Pass	normal worker side
+Pass	blank url worker side
+Pass	in scope but not controlled test on installing worker worker side
+Pass	in scope but not controlled test on active worker worker side
+Pass	out of scope worker side
+Pass	cross origin url worker side
+Pass	invalid url (http://[example.com]) worker side
+Pass	invalid url (view-source://example.com) worker side
+Pass	invalid url (file:///) worker side
+Pass	invalid url (about:blank) worker side
+Fail	navigate on a top-level window client worker side

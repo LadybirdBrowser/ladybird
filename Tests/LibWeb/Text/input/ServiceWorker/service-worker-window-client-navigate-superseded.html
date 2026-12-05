@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const definePage = path => server.createEcho("GET", path, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html><body>Page</body>",
+        });
+        const firstURL = await definePage("/navigate-superseded/first.html");
+        const pendingURL = await definePage("/navigate-superseded/pending.html");
+        const otherURL = await definePage("/navigate-superseded/other.html");
+        const script = await server.createEcho("GET", "/navigate-superseded/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `let owner;
+            self.addEventListener("fetch", event => {
+                if (!new URL(event.request.url).pathname.endsWith("/pending.html"))
+                    return;
+                owner.postMessage("started");
+                event.respondWith(new Promise(() => { }));
+            });
+            self.addEventListener("message", event => event.waitUntil((async () => {
+                owner = event.source;
+                const client = (await clients.matchAll()).find(client => client.url === event.data.firstURL);
+                try {
+                    const result = await client.navigate(event.data.pendingURL);
+                    owner.postMessage("navigate() resolved with " + (result ? new URL(result.url).pathname.split("/").pop() : "null"));
+                } catch (error) {
+                    owner.postMessage("navigate() rejected with " + error.name);
+                }
+            })()));`,
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = firstURL;
+        document.body.appendChild(frame);
+        await loaded;
+
+        const outcome = new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => {
+                if (event.data === "started")
+                    frame.src = otherURL;
+                else
+                    resolve(event.data);
+            });
+        });
+        worker.postMessage({ firstURL, pendingURL });
+        println(await outcome);
+
+        frame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

@@ -6,13 +6,46 @@
 
 //! WindowClient, https://w3c.github.io/ServiceWorker/#windowclient
 
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use core::ffi::c_void;
+
+use ak::Utf16String;
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
+use liburl_rust::url::{ExcludeFragment, Url};
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::interface::{
+    Inherits, Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks, wrap,
+};
+use crate::bindings::promise::{
+    TaskSource, WebIdlPromise, create_promise, create_rejected_promise_from_exception, promise_realm,
+    queue_a_global_task, reject_promise_with_exception, resolve_promise,
+};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::document::DocumentVisibilityState;
 use crate::service_worker::client::{Client, ServiceWorkerClientSnapshot};
+use crate::service_worker::service_worker_container::{
+    ServiceWorkerRequestKind, add_pending_request, parse_with_base, service_worker_client, take_pending_request,
+};
+
+unsafe extern "C" {
+    fn web_service_worker_navigate_client(
+        realm: *mut c_void,
+        request_id: u64,
+        client_id: ak::Span<'_, u8>,
+        url: ak::Span<'_, u8>,
+    );
+}
+
+// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#matches-about:blank
+fn matches_about_blank(url: &Url) -> bool {
+    // A URL matches about:blank if its scheme is "about", its path contains a single string "blank", its username and
+    // password are the empty string, and its host is null.
+    url.scheme() == "about"
+        && url.serialize_path() == "blank"
+        && url.username().is_empty()
+        && url.password().is_empty()
+        && url.serialized_host().is_none()
+}
 
 // https://w3c.github.io/ServiceWorker/#windowclient
 #[derive(Trace)]
@@ -83,4 +116,131 @@ impl WindowClient {
         // The ancestorOrigins getter steps are to return this's associated ancestor origins array.
         Ok(self.ancestor_origins.clone())
     }
+
+    // https://w3c.github.io/ServiceWorker/#client-navigate
+    pub(crate) fn navigate(&self, cx: &mut CallContext, url: UsvString) -> WebIdlResult<WebIdlPromise> {
+        let vm = cx.vm();
+        let realm = self.client.realm();
+
+        // 1. Let url be the result of parsing url with this's relevant settings object's API base URL.
+        let url = parse_with_base(&url, &service_worker_client(realm).api_base_url);
+
+        // 2. If url is failure, return a promise rejected with a TypeError.
+        let Some(url) = url else {
+            return Ok(create_rejected_promise_from_exception(
+                vm,
+                realm,
+                Exception::TypeError(Utf16String::from_utf8("The URL is not valid")),
+            ));
+        };
+
+        // 3. If url is about:blank, return a promise rejected with a TypeError.
+        if matches_about_blank(&url) {
+            return Ok(create_rejected_promise_from_exception(
+                vm,
+                realm,
+                Exception::TypeError(Utf16String::from_utf8(
+                    "A window client cannot be navigated to about:blank",
+                )),
+            ));
+        }
+
+        // 4. If this's associated service worker client's active service worker is not this's relevant global object's
+        //    service worker, return a promise rejected with a TypeError.
+        // NB: The Hub rejects the promise.
+
+        // 5. Let serviceWorkerEventLoop be the current global object's event loop.
+        // 6. Let promise be a new promise.
+        let promise = create_promise(vm, realm);
+        let request_id = add_pending_request(vm, promise, ServiceWorkerRequestKind::ClientNavigate);
+
+        // 7. Queue a task to run the following steps on this's associated service worker client's responsible event
+        //    loop using the user interaction task source:
+        // NB: The client's process runs the steps, and service_worker_client_navigated() settles the promise.
+        let client_id = self.client.id_string();
+        // SAFETY: The realm is live, and the strings are lent for the call.
+        unsafe {
+            web_service_worker_navigate_client(
+                realm.as_ptr().cast(),
+                request_id,
+                ak::Span::new(client_id.as_bytes()),
+                ak::Span::new(url.serialize(ExcludeFragment::No).as_bytes()),
+            );
+        }
+
+        // 8. Return promise.
+        Ok(promise)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ClientNavigationError {
+    TypeError,
+    SecurityError,
+}
+
+pub(crate) enum ClientNavigationOutcome {
+    Rejected(ClientNavigationError),
+    Navigated(Option<ServiceWorkerClientSnapshot>),
+}
+
+#[derive(Trace)]
+struct ClientNavigationResult {
+    promise: WebIdlPromise,
+    #[gc(untraced)]
+    outcome: ClientNavigationOutcome,
+}
+
+static CLIENT_NAVIGATION_RESULT_CLASS: EmbedderClass<ClientNavigationResult> =
+    EmbedderClass::new("ServiceWorkerClientNavigationResult");
+
+impl EmbedderValue for ClientNavigationResult {
+    const CLASS: &'static EmbedderClass<Self> = &CLIENT_NAVIGATION_RESULT_CLASS;
+}
+
+pub(crate) fn service_worker_client_navigated(vm: &Vm, request_id: u64, outcome: ClientNavigationOutcome) {
+    let Some((request, _root)) = take_pending_request(vm, request_id, ServiceWorkerRequestKind::ClientNavigate) else {
+        return;
+    };
+    let result = CLIENT_NAVIGATION_RESULT_CLASS.allocate(vm, |_| ClientNavigationResult {
+        promise: request.promise,
+        outcome,
+    });
+
+    // https://w3c.github.io/ServiceWorker/#client-navigate
+    // 7.9. Queue a task to run the following steps on serviceWorkerEventLoop using the DOM manipulation task source:
+    queue_a_global_task(
+        vm,
+        promise_realm(result.promise).global_object(),
+        TaskSource::DOMManipulation,
+        result,
+        |vm, result: Gc<EmbedderCell<ClientNavigationResult>>| {
+            let realm = promise_realm(result.promise);
+            with_temporary_execution_context_and_callbacks(realm, || match &result.outcome {
+                ClientNavigationOutcome::Rejected(error) => {
+                    let exception = match error {
+                        ClientNavigationError::TypeError => {
+                            Exception::TypeError(Utf16String::from_utf8("The window client could not be navigated"))
+                        }
+                        ClientNavigationError::SecurityError => Exception::Dom(
+                            "SecurityError",
+                            Utf16String::from_utf8("The window client is not allowed to navigate to the URL"),
+                        ),
+                    };
+                    reject_promise_with_exception(vm, result.promise, exception);
+                }
+                // 1. If browsingContext's Window object's environment settings object's creation URL's origin is not
+                //    the same as the service worker's origin, resolve promise with null and abort these steps.
+                ClientNavigationOutcome::Navigated(None) => resolve_promise(vm, result.promise, Value::NULL),
+                // 2. Let windowClient be the result of running Create Window Client with this's service worker client,
+                //    frameType, visibilityState, focusState, and ancestorOriginsList.
+                // 3. Resolve promise with windowClient.
+                ClientNavigationOutcome::Navigated(Some(client)) => {
+                    let cx = CallContext::new(vm, realm);
+                    let window_client = WindowClient::create(vm, realm, client);
+                    resolve_promise(vm, result.promise, Value::from_object(wrap(&cx, window_client)));
+                }
+            });
+        },
+    );
 }

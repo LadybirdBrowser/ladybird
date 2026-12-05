@@ -17,6 +17,7 @@
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
+#include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/StorageJar.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
@@ -1684,6 +1685,7 @@ void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operatio
         if (navigable.is_top_level_traversable())
             operation.has_unactivated_load = false;
         end_history_jobs(navigable);
+        ServiceWorkerRegistry::navigable_did_activate_document(navigable, navigation_id);
     }
 
     if (&navigable == this) {
