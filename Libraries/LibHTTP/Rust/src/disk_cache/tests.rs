@@ -198,6 +198,35 @@ mod cache_index {
     }
 
     #[test]
+    fn remove_entries_exceeding_cache_limit_keeps_what_fits_among_entries_accessed_together() {
+        let mut state =
+            create_cache_index("remove_entries_exceeding_cache_limit_keeps_what_fits_among_entries_accessed_together");
+
+        let headers = HeaderList::new();
+
+        // NB: These are created fast enough to usually have the same access time, which is in milliseconds.
+        for cache_key in 1..=3 {
+            create_entry_of_size(
+                &mut state.index,
+                cache_key,
+                "https://example.com",
+                &headers,
+                &headers,
+                30,
+            )
+            .unwrap();
+        }
+        state.index.set_maximum_disk_cache_size(80);
+
+        let mut removed_entry_count = 0;
+        state
+            .index
+            .remove_entries_exceeding_cache_limit(&mut |_, _| removed_entry_count += 1);
+
+        assert_eq!(removed_entry_count, 1);
+    }
+
+    #[test]
     fn remove_entries_exceeding_cache_limit_tolerates_replaced_unloaded_entries() {
         let mut state = create_cache_index("remove_entries_exceeding_cache_limit_tolerates_replaced_unloaded_entries");
 
