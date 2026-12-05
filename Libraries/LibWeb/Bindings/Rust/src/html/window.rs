@@ -24,13 +24,13 @@ use libweb_rust::dom::bindings::HookException;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::conversions::{window_proxy_from_object, window_proxy_in_realm};
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
 use crate::bindings::dom_node::{DomNode, hook_exception, wrap_wrappable};
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::cell_from_abi;
 use crate::bindings::interface::{Interface, Ref, implementation_of, with_temporary_execution_context_and_callbacks};
+use crate::bindings::interface::{cell_from_abi, report_an_exception, wrap};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::realm_data;
@@ -49,6 +49,7 @@ use crate::html::window_or_worker_global_scope::{
     GlobalScopeBoolean, GlobalScopeObject, GlobalScopeString, global_scope_boolean, global_scope_object,
     global_scope_string,
 };
+use crate::request_idle_callback::idle_deadline::IdleDeadline;
 use crate::request_idle_callback::idle_request::IdleRequestOptions;
 use crate::selection::selection::Selection;
 
@@ -1128,4 +1129,38 @@ pub(crate) fn get_computed_style(
             pseudo_elt.as_ref().map_or(0, Utf16String::raw_identity),
         ))
     })
+}
+
+/// Invokes the idle request callback of requestIdleCallback() with the wrapper of the deadline in the realm of the
+/// callback function, and reports what it throws to the console of the relevant realm of the Window.
+///
+/// # Safety
+///
+/// `deadline` must be the live cell of an IdleDeadline.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_invoke_idle_request_callback(
+    callback: &LentCppCell<cpp_class::CallbackType>,
+    deadline: NonNull<c_void>,
+    window: &LentCppCell<cpp_class::Window>,
+) {
+    let vm = Vm::of_this_thread();
+    let callback = CallbackFunction::from_lent(callback);
+    let callback_realm = callback.callback_realm();
+    // SAFETY: Guaranteed by the caller.
+    let deadline = unsafe { cell_from_abi::<IdleDeadline>(deadline.as_ptr()) };
+    let deadline = wrap(&CallContext::new(vm, callback_realm), deadline);
+    if let Err(error) = callback.invoke(vm, None, &[Value::from_object(deadline)]) {
+        report_an_exception(CppWindow::from_lent(window).realm(), error.value());
+    }
+}
+
+/// Invokes the frame request callback of requestAnimationFrame() with the timestamp, and reports what it throws to the
+/// console of the realm of the callback function.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_invoke_frame_request_callback(callback: &LentCppCell<cpp_class::CallbackType>, now: f64) {
+    let vm = Vm::of_this_thread();
+    let callback = CallbackFunction::from_lent(callback);
+    if let Err(error) = callback.invoke(vm, None, &[Value::from_f64(now)]) {
+        report_an_exception(callback.callback_realm(), error.value());
+    }
 }
