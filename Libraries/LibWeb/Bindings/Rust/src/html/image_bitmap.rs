@@ -13,8 +13,10 @@ use std::borrow::Cow;
 
 use ak::Utf16String;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{RawNativeFunctionResult, Trace, Vm};
+use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libweb_rust::dom::bindings::HookException;
 
+use crate::bindings::dom_node::hook_exception_in_realm;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{
     Serializable, SerializationReader, SerializationWriter, TransferDataReader, TransferDataWriter, Transferable,
@@ -61,10 +63,11 @@ unsafe extern "C" {
     // frame. A frame that it hands over is a Gfx::DecodedImageFrame allocated with new, or null for none.
     fn web_image_bitmap_frame_color_space(frame: *const c_void, color_space: &mut FrameColorSpace);
     fn web_image_bitmap_create_frame(
+        exception: *mut HookException,
         realm: *mut c_void,
         pixels: &FramePixels,
         out_frame: &mut *mut c_void,
-    ) -> RawNativeFunctionResult;
+    ) -> bool;
     fn web_image_bitmap_copy_to_shared_pixels(
         image_bitmap_pixels: *mut c_void,
         frame: *const c_void,
@@ -72,13 +75,24 @@ unsafe extern "C" {
         offset: &mut u64,
     ) -> bool;
     fn web_image_bitmap_create_frame_from_shared_pixels(
+        exception: *mut HookException,
         realm: *mut c_void,
         data_holder: *mut c_void,
         buffer_index: u32,
         offset: u64,
         pixels: &FramePixels,
         out_frame: &mut *mut c_void,
-    ) -> RawNativeFunctionResult;
+    ) -> bool;
+}
+
+/// Runs steps of LibWeb that create a frame, which store what they throw in a hook exception slot, and throws what they
+/// stored in the realm.
+fn run_frame_steps(realm: Gc<Realm>, steps: impl FnOnce(*mut HookException) -> bool) -> WebIdlResult<()> {
+    let mut exception = HookException::new();
+    if steps(&raw mut exception) {
+        return Ok(());
+    }
+    Err(hook_exception_in_realm(realm, &mut exception))
 }
 
 /// The bitmap data of an ImageBitmap: an image frame, which has the bitmap and keeps its id, so that each drawing of
@@ -317,18 +331,19 @@ fn read_transferred_bitmap_data(data_holder: &mut TransferDataReader) -> WebIdlR
         pixels.format = data_holder.read()?;
         pixels.alpha_type = data_holder.read()?;
         read_transferred_color_space(data_holder, &mut pixels.color_space)?;
+        let shared_pixels = data_holder.shared_pixels_as_raw()?;
         // SAFETY: The realm is live, the data holder is lent for the steps, and the call borrows the bytes.
-        unsafe {
+        run_frame_steps(realm, |exception| unsafe {
             web_image_bitmap_create_frame_from_shared_pixels(
+                exception,
                 realm.as_ptr().cast(),
-                data_holder.shared_pixels_as_raw()?,
+                shared_pixels,
                 buffer_index,
                 offset,
                 &pixels,
                 &mut frame,
             )
-        }
-        .into_completion()?;
+        })?;
     } else {
         let kind = data_holder.read::<u8>()?;
         if kind == BITMAP_KIND_NONE {
@@ -349,7 +364,9 @@ fn read_transferred_bitmap_data(data_holder: &mut TransferDataReader) -> WebIdlR
             read_transferred_color_space(data_holder, &mut pixels.color_space)?;
         }
         // SAFETY: The realm is live, and the call borrows the bytes.
-        unsafe { web_image_bitmap_create_frame(realm.as_ptr().cast(), &pixels, &mut frame) }.into_completion()?;
+        run_frame_steps(realm, |exception| unsafe {
+            web_image_bitmap_create_frame(exception, realm.as_ptr().cast(), &pixels, &mut frame)
+        })?;
     }
     // SAFETY: C++ hands over the frame it created.
     Ok(unsafe { BitmapData::from_handed_over_frame(frame) })
@@ -413,8 +430,11 @@ fn deserialize_bitmap_data(cx: &CallContext, serialized: &mut SerializationReade
         },
     };
     let mut frame = core::ptr::null_mut();
+    let realm = cx.realm();
     // SAFETY: The realm is live, and the call borrows the bytes.
-    unsafe { web_image_bitmap_create_frame(cx.realm().as_ptr().cast(), &pixels, &mut frame) }.into_completion()?;
+    run_frame_steps(realm, |exception| unsafe {
+        web_image_bitmap_create_frame(exception, realm.as_ptr().cast(), &pixels, &mut frame)
+    })?;
     // SAFETY: C++ hands over the frame it created.
     Ok(unsafe { BitmapData::from_handed_over_frame(frame) })
 }

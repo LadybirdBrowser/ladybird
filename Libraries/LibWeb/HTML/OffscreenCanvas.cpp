@@ -13,7 +13,6 @@
 #include <LibWeb/Bindings/CanvasRenderingContext2DSettings.h>
 #include <LibWeb/Bindings/ImageBitmapRenderingContextSettings.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
-#include <LibWeb/Bindings/RustSerialization.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/FontComputer.h>
@@ -494,8 +493,8 @@ struct OffscreenCanvasTransferredFields {
     u64 placeholder_secret;
 };
 
-JSCompletion web_offscreen_canvas_transfer_steps(void* realm, JSObject*, OffscreenCanvasTransferredFields*);
-JSCompletion web_offscreen_canvas_create_from_transfer(void* realm, OffscreenCanvasTransferredFields const*);
+bool web_offscreen_canvas_transfer_steps(Web::DOM::RustFFI::HookException*, JSObject*, OffscreenCanvasTransferredFields*);
+Web::HTML::OffscreenCanvas* web_offscreen_canvas_create_from_transfer(void* realm, OffscreenCanvasTransferredFields const*);
 
 u16 web_offscreen_canvas_interface_name()
 {
@@ -507,13 +506,12 @@ bool web_offscreen_canvas_is_detached(JSObject* object)
     return Web::Bindings::impl_from<Web::HTML::OffscreenCanvas>(JS::HostABI::object_from_abi(object))->is_detached();
 }
 
-JSCompletion web_offscreen_canvas_transfer_steps(void* realm, JSObject* object, OffscreenCanvasTransferredFields* fields)
+bool web_offscreen_canvas_transfer_steps(Web::DOM::RustFFI::HookException* exception, JSObject* object, OffscreenCanvasTransferredFields* fields)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
     auto* offscreen_canvas = Web::Bindings::impl_from<Web::HTML::OffscreenCanvas>(JS::HostABI::object_from_abi(object));
     auto result = offscreen_canvas->transfer_steps();
-    if (result.is_exception())
-        return Web::Bindings::completion_to_abi(js_realm, result.release_error());
+    if (!Web::DOM::completed_normally(*exception, result))
+        return false;
     auto transferred = result.release_value();
     *fields = {
         .width = transferred.width,
@@ -522,12 +520,11 @@ JSCompletion web_offscreen_canvas_transfer_steps(void* realm, JSObject* object, 
         .placeholder_canvas_id = transferred.placeholder_link.has_value() ? transferred.placeholder_link->canvas_id.value() : 0,
         .placeholder_secret = transferred.placeholder_link.has_value() ? transferred.placeholder_link->secret : 0,
     };
-    return Web::Bindings::completion_to_abi(js_realm, JS::js_undefined());
+    return true;
 }
 
-// A new OffscreenCanvas in the realm, after its transfer-receiving steps given the fields of the data holder, as the
-// value of the completion.
-JSCompletion web_offscreen_canvas_create_from_transfer(void* realm, OffscreenCanvasTransferredFields const* fields)
+// A new OffscreenCanvas in the realm, after its transfer-receiving steps given the fields of the data holder.
+Web::HTML::OffscreenCanvas* web_offscreen_canvas_create_from_transfer(void* realm, OffscreenCanvasTransferredFields const* fields)
 {
     auto& js_realm = *static_cast<JS::Realm*>(realm);
     auto* global_scope = Web::HTML::window_or_worker_global_scope_from_global_object(js_realm.global_object());
@@ -537,7 +534,6 @@ JSCompletion web_offscreen_canvas_create_from_transfer(void* realm, OffscreenCan
     if (fields->has_placeholder_canvas)
         placeholder_link = Web::Compositor::PlaceholderCanvasLink { Compositing::CanvasId { fields->placeholder_canvas_id }, fields->placeholder_secret };
     offscreen_canvas->transfer_receiving_steps({ .width = fields->width, .height = fields->height, .placeholder_link = placeholder_link });
-    auto wrapper = Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(js_realm), js_realm, offscreen_canvas);
-    return Web::Bindings::completion_to_abi(js_realm, JS::Value { wrapper });
+    return offscreen_canvas.ptr();
 }
 }

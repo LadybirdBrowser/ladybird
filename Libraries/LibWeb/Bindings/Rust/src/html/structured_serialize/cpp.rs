@@ -15,11 +15,12 @@ use core::mem::ManuallyDrop;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    ArrayBuffer, AsSharedMemory, Gc, NO_DESCRIPTOR, Object, RawDescriptor, RawNativeFunctionResult, Realm, Value,
-    raw_descriptor, release_stores_of_lost_messages,
+    ArrayBuffer, AsSharedMemory, Gc, NO_DESCRIPTOR, Object, RawDescriptor, Realm, Throw, Value, raw_descriptor,
+    release_stores_of_lost_messages,
 };
 
-use crate::bindings::{Exception, WebIdlResult};
+use crate::bindings::Exception;
+use crate::bindings::services::web_bindings_create_dom_exception;
 use crate::html::structured_serialize::message_record::SharedMemory;
 
 unsafe extern "C" {
@@ -36,10 +37,6 @@ unsafe extern "C" {
         record: *const c_void,
         side_table_index: u32,
     ) -> *mut c_void;
-    fn web_structured_serialize_data_clone_error_from_serialization_error(
-        realm: *mut c_void,
-        message: ak::Span<'_, u8>,
-    ) -> RawNativeFunctionResult;
 
     fn web_structured_serialize_current_settings_object_agent_cluster(agent_cluster: &mut u64) -> bool;
     fn web_structured_serialize_current_settings_object_cross_origin_isolated_capability() -> bool;
@@ -78,10 +75,6 @@ fn object_into_abi<T>(object: Gc<T>) -> *mut c_void {
 unsafe fn object_from_abi(object: *mut c_void) -> Option<Gc<Object>> {
     // SAFETY: The caller passes a live object or null.
     NonNull::new(object.cast::<Object>()).map(|object| unsafe { Gc::from_non_null(object) })
-}
-
-fn completion(result: RawNativeFunctionResult) -> WebIdlResult<Value> {
-    Ok(result.into_completion()?)
 }
 
 /// The values of an array of objects, as the C ABI takes them.
@@ -206,18 +199,22 @@ pub(crate) fn gather_image_bitmap_pixels(
 
 /// data_clone_error_from_serialization_error(): the "DataCloneError" DOMException in the realm for a record that does
 /// not hold what deserializing it reads.
-pub(crate) fn data_clone_error_from_serialization_error(realm: Gc<Realm>, message: &str) -> Exception {
-    // SAFETY: The realm is live, and the message is lent for the call.
-    let result = completion(unsafe {
-        web_structured_serialize_data_clone_error_from_serialization_error(
+///
+/// NB: `_reason` tells readers of the caller what is wrong with the record. Scripts see the same message for every
+///     record that is rejected.
+pub(crate) fn data_clone_error_from_serialization_error(realm: Gc<Realm>, _reason: &str) -> Exception {
+    let message = ak::Utf16String::from_ascii(b"Unable to process structured serialized data");
+    // SAFETY: The realm is live, and the name and the message are lent for the call.
+    let exception = unsafe {
+        web_bindings_create_dom_exception(
             realm.as_ptr().cast(),
-            ak::Span::new(message.as_bytes()),
+            ak::Span::new(b"DataCloneError"),
+            message.raw_identity(),
         )
-    });
-    match result {
-        Err(exception) => exception,
-        Ok(_) => unreachable!("the helper throws"),
-    }
+    };
+    let exception = NonNull::new(exception.cast::<Object>()).expect("LibWeb returns the DOMException");
+    // SAFETY: LibWeb returns a live wrapper.
+    Exception::Thrown(Throw::new(Value::from_object(unsafe { Gc::from_non_null(exception) })))
 }
 
 /// The agent cluster of the current settings object, if it has one.
