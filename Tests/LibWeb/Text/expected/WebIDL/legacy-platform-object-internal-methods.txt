@@ -1,0 +1,82 @@
+== DOMStringMap
+keys: alpha,beta
+alpha: "a" w=true e=true c=true
+set gamma: 42
+define data: true
+delta: d
+define accessor: false
+epsilon: null
+delete alpha: true
+alpha after delete: false
+delete missing: true
+preventExtensions: false
+extensible: true
+bad name: threw SyntaxError
+set other receiver: true
+zeta: false z
+toString shadowed: function
+== Storage
+keys: one,two
+one: "1" w=true e=true c=true
+getItem shadow: function
+getItem after setItem: function undefined
+delete one: true
+one after delete: null
+== HTMLCollection
+keys: 0,form,theForm
+0: <form> w=false e=true c=true
+1: undefined
+theForm: <form> w=false e=false c=true
+for-in: 0
+set index: false
+set name: false
+define index: false
+define name: false
+define new name: true
+fresh: 1 w=false e=false c=true
+delete index: false
+delete missing index: true
+delete name: false
+delete fresh: true
+length in: true 0 in: true 3 in: false
+== HTMLFormElement
+first: <input> w=false e=false c=true
+action overrides: true
+0: <input> w=false e=true c=true
+keys: 0,1,first,action
+expando: 1 w=true e=true c=true
+== Document
+docNamed: <img> w=false e=true c=true
+theForm: <form> w=false e=true c=true
+has docNamed: true
+delete docNamed: false
+== Window
+windowNamed: true
+in window: true
+own: true
+== Indexed setters
+options: 2 b
+define option: true
+options after define: 3
+bad option: threw TypeError
+options keys: 0,1,2
+delete option: false
+svg set existing: uno
+svg set new: threw IndexSizeError
+== Indexed only
+keys: 0,1
+0: "p" w=false e=true c=true
+set index: false
+classes: p q
+custom: "c" w=true e=true c=true
+define index: false
+preventExtensions: false
+== NamedNodeMap
+id: true enumerable: false
+keys include id: true
+== Ordinary wrapper
+setPrototypeOf: true
+proto: true
+preventExtensions: true
+extensible: false
+window setPrototypeOf: false
