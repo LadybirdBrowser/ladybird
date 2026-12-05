@@ -84,8 +84,6 @@ private:
     virtual void adopted_from(DOM::Document&) override;
     virtual void moved_from(IsSubtreeRoot, GC::Ptr<Node> old_ancestor) override;
 
-    GC::Ptr<SVGViewElement> active_view_element() const { return m_active_view_element; }
-
     // The view box of the active SVG view, given by a view element or a view specification.
     Optional<ViewBox> active_view_box_of_svg_view() const;
 
