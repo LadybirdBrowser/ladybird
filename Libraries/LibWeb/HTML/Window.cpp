@@ -1202,22 +1202,18 @@ GC::Ptr<WindowProxy const> Window::top() const
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-opener
-JS::Value Window::opener() const
+GC::Ptr<WindowProxy> Window::opener() const
 {
     // 1. Let current be this's browsing context.
     auto current = browsing_context();
 
     // 2. If current is null, then return null.
     if (!current)
-        return JS::js_null();
+        return nullptr;
 
     // 3. If current's opener browsing context is null, then return null.
-    auto opener_window_proxy = current->opener_browsing_context_window_proxy();
-    if (!opener_window_proxy)
-        return JS::js_null();
-
     // 4. Return current's opener browsing context's WindowProxy object.
-    return &opener_window_proxy->object();
+    return current->opener_browsing_context_window_proxy();
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-parent
