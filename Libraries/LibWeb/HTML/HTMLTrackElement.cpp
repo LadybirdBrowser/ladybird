@@ -7,8 +7,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
@@ -58,16 +56,11 @@ bool web_html_track_element_parent_is_media_element(HTMLTrackElement&);
 void web_html_track_element_fetch(HTMLTrackElement&, FlatPtr url, u64 src_generation);
 bool web_html_track_element_has_fetch_controller(HTMLTrackElement&);
 void web_html_track_element_abort_fetch(HTMLTrackElement&);
-void web_html_track_element_queue_task(HTMLTrackElement&, u8 task_source, GC::Cell*, void (*steps)(JSVM*, void*));
+void web_html_track_element_queue_task(HTMLTrackElement&, u8 task_source, GC::Cell*, void (*steps)(void*));
 void web_html_track_element_fire_event(HTMLTrackElement&, TrackElementEvent);
 
 // Declared in Bindings/Rust/src/html/html_track_element.rs.
 WEB_API void* web_html_track_element_track(HTMLTrackElement const&);
-}
-
-static JSVM* vm_abi()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
 }
 
 HTMLTrackElement::HTMLTrackElement(DOM::RustMadePrefix prefix)
@@ -211,10 +204,10 @@ void web_html_track_element_abort_fetch(HTMLTrackElement& element)
     element.abort_the_fetch();
 }
 
-void web_html_track_element_queue_task(HTMLTrackElement& element, u8 task_source, GC::Cell* cell, void (*steps)(JSVM*, void*))
+void web_html_track_element_queue_task(HTMLTrackElement& element, u8 task_source, GC::Cell* cell, void (*steps)(void*))
 {
     element.queue_an_element_task(static_cast<Task::Source>(task_source), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps) {
-        steps(vm_abi(), cell.ptr());
+        steps(cell.ptr());
     }));
 }
 

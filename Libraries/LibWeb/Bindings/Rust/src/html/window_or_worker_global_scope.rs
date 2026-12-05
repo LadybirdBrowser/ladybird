@@ -39,7 +39,7 @@ unsafe extern "C" {
         global_object: *mut c_void,
         milliseconds: u64,
         cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void),
+        steps: unsafe extern "C" fn(*mut c_void),
     );
     fn web_html_window_or_worker_global_scope_trusted_types(global_object: *mut c_void) -> *mut c_void;
 }

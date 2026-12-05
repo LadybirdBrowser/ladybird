@@ -15,7 +15,7 @@ unsafe extern "C" {
     fn web_platform_timer_create_single_shot(
         milliseconds: u64,
         cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void),
+        steps: unsafe extern "C" fn(*mut c_void),
     ) -> *mut c_void;
     fn web_platform_timer_stop(timer: *mut c_void);
 }

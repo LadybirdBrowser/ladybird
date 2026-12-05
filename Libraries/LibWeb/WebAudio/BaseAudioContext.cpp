@@ -9,7 +9,6 @@
 
 #include <LibCore/EventLoop.h>
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibMediaClient/Client.h>
 #include <LibWeb/DOM/Document.h>
@@ -36,7 +35,7 @@ GC::Ref<DOM::EventTarget> BaseAudioContext::relevant_global_event_target() const
 JS::Object& BaseAudioContext::relevant_global_object() const { return *web_rust_audio_context_global_wrapper(this); }
 extern "C" HTML::UniqueTaskSource* web_audio_context_create_task_source();
 extern "C" void web_audio_context_destroy_task_source(HTML::UniqueTaskSource*);
-extern "C" void web_audio_context_queue_task(HTML::UniqueTaskSource*, DOM::EventTarget*, GC::Cell*, void (*)(void*, void*));
+extern "C" void web_audio_context_queue_task(HTML::UniqueTaskSource*, DOM::EventTarget*, GC::Cell*, void (*)(void*));
 extern "C" DOM::DocumentObserver* web_audio_context_observe_document(DOM::EventTarget*, Bindings::RustInterfaceCell*);
 extern "C" JS::Realm* web_audio_context_global_realm(DOM::EventTarget*);
 extern "C" JS::Object* web_audio_context_global_wrapper(DOM::EventTarget*);
@@ -55,11 +54,11 @@ void RustFFI::web_audio_deferred_invoke(void* event_loop, void* task, void (*inv
 }
 HTML::UniqueTaskSource* web_audio_context_create_task_source() { return new HTML::UniqueTaskSource; }
 void web_audio_context_destroy_task_source(HTML::UniqueTaskSource* source) { delete source; }
-void web_audio_context_queue_task(HTML::UniqueTaskSource* source, DOM::EventTarget* global, GC::Cell* cell, void (*invoke)(void*, void*))
+void web_audio_context_queue_task(HTML::UniqueTaskSource* source, DOM::EventTarget* global, GC::Cell* cell, void (*invoke)(void*))
 {
     auto& settings = HTML::relevant_settings_object(HTML::relevant_window_or_worker_global_scope(*global));
-    auto task = HTML::Task::create(source->source, settings.responsible_document(), GC::create_function(GC::Heap::the(), GC::captures(*cell, invoke), [](GC::Cell& cell, void (*invoke)(void*, void*)) {
-        invoke(JS::HostABI::vm_to_abi(JS::VM::the()), &cell);
+    auto task = HTML::Task::create(source->source, settings.responsible_document(), GC::create_function(GC::Heap::the(), GC::captures(*cell, invoke), [](GC::Cell& cell, void (*invoke)(void*)) {
+        invoke(&cell);
     }));
     (void)HTML::main_thread_event_loop().task_queue().add(task);
 }

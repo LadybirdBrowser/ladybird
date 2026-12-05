@@ -103,14 +103,14 @@ unsafe extern "C" {
         window: *mut c_void,
         request: &MakeCredentialRequestAbi<'_>,
         cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void, Option<&MakeCredentialResponseAbi<'_>>, u8),
+        steps: unsafe extern "C" fn(*mut c_void, Option<&MakeCredentialResponseAbi<'_>>, u8),
     ) -> u64;
     fn web_authentication_cancel_ceremony(window: *mut c_void, request_id: u64);
     fn web_authentication_get_assertion(
         window: *mut c_void,
         request: &GetAssertionRequestAbi<'_>,
         cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void, Option<&GetAssertionResponseAbi<'_>>, u8),
+        steps: unsafe extern "C" fn(*mut c_void, Option<&GetAssertionResponseAbi<'_>>, u8),
     ) -> u64;
 }
 
@@ -278,11 +278,11 @@ fn cancel_when_aborted(
 /// # Safety
 ///
 /// The pointers are the VM and the cell that the ceremony gave to LibWeb, which kept the cell alive.
-unsafe fn pending_ceremony<'a>(vm: *mut c_void, cell: *mut c_void) -> (&'a Vm, WebIdlPromise, bool) {
-    // SAFETY: The caller passes the VM and a live PendingCeremony.
+unsafe fn pending_ceremony<'a>(cell: *mut c_void) -> (&'a Vm, WebIdlPromise, bool) {
+    // SAFETY: The caller passes a live PendingCeremony.
     let (vm, ceremony) = unsafe {
         (
-            &*vm.cast::<Vm>(),
+            crate::bindings::cpp_cell::vm_of_cell(cell),
             PENDING_CEREMONY_CLASS
                 .downcast(NonNull::new(cell).expect("LibWeb passes the cell"))
                 .expect("LibWeb passes a PendingCeremony"),
@@ -334,13 +334,12 @@ fn resolve_with_credential(vm: &Vm, promise: WebIdlPromise, credential: Ref<Publ
 }
 
 unsafe extern "C" fn make_credential_completed(
-    vm: *mut c_void,
     cell: *mut c_void,
     response: Option<&MakeCredentialResponseAbi<'_>>,
     error: u8,
 ) {
-    // SAFETY: LibWeb passes the VM and the cell of create(), which it kept alive.
-    let (vm, promise, wants_credential_properties) = unsafe { pending_ceremony(vm, cell) };
+    // SAFETY: LibWeb passes the cell of create(), which it kept alive.
+    let (vm, promise, wants_credential_properties) = unsafe { pending_ceremony(cell) };
     let Some(response) = response else {
         reject_with_authenticator_error(vm, promise, error);
         return;
@@ -416,13 +415,12 @@ unsafe extern "C" fn make_credential_completed(
 }
 
 unsafe extern "C" fn get_assertion_completed(
-    vm: *mut c_void,
     cell: *mut c_void,
     response: Option<&GetAssertionResponseAbi<'_>>,
     error: u8,
 ) {
-    // SAFETY: LibWeb passes the VM and the cell of get(), which it kept alive.
-    let (vm, promise, _) = unsafe { pending_ceremony(vm, cell) };
+    // SAFETY: LibWeb passes the cell of get(), which it kept alive.
+    let (vm, promise, _) = unsafe { pending_ceremony(cell) };
     let Some(response) = response else {
         reject_with_authenticator_error(vm, promise, error);
         return;

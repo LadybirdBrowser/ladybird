@@ -35,7 +35,7 @@ unsafe extern "C" {
         settings_object: *mut c_void,
         name: u8,
         cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void, u8),
+        steps: unsafe extern "C" fn(*mut c_void, u8),
     );
 }
 
@@ -120,11 +120,11 @@ impl EmbedderValue for PendingDecision {
     const CLASS: &'static EmbedderClass<Self> = &PENDING_DECISION_CLASS;
 }
 
-unsafe extern "C" fn run_pending_decision(vm: *mut c_void, cell: *mut c_void, state: u8) {
-    // SAFETY: LibWeb passes the VM and the cell that request_permission_to_use() made, which it kept alive.
+unsafe extern "C" fn run_pending_decision(cell: *mut c_void, state: u8) {
+    // SAFETY: LibWeb passes the cell that request_permission_to_use() made, which it kept alive.
     let (vm, cell) = unsafe {
         (
-            &*vm.cast::<Vm>(),
+            crate::bindings::cpp_cell::vm_of_cell(cell),
             PENDING_DECISION_CLASS
                 .downcast(NonNull::new(cell).expect("LibWeb passes the cell"))
                 .expect("LibWeb passes a PendingDecision"),

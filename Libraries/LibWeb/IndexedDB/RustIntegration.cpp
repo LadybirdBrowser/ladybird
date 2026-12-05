@@ -35,7 +35,7 @@ void web_indexed_db_enqueue_close_collected_connections();
 void* web_indexed_db_create_dom_exception(ReadonlyBytes name, FlatPtr message);
 void* web_indexed_db_dom_exception_from_value(JSValue);
 JSObject* web_indexed_db_wrap_dom_exception(void* realm, void* exception);
-void web_indexed_db_queue_a_database_task(void* cell, void (*steps)(JSVM*, void*));
+void web_indexed_db_queue_a_database_task(void* cell, void (*steps)(void*));
 void* web_indexed_db_current_event_loop();
 bool web_indexed_db_devtools_client_is_active(void* realm);
 bool web_indexed_db_responsible_document_is_fully_active(void* realm);
@@ -82,12 +82,12 @@ JSObject* web_indexed_db_wrap_dom_exception(void* realm, void* exception)
 }
 
 // https://w3c.github.io/IndexedDB/#queue-a-database-task
-void web_indexed_db_queue_a_database_task(void* cell, void (*steps)(JSVM*, void*))
+void web_indexed_db_queue_a_database_task(void* cell, void (*steps)(void*))
 {
     GC::Ref<GC::Cell> function = *static_cast<GC::Cell*>(cell);
     // NB: The task's captures, which the collector traces, keep the function alive until the steps run.
     HTML::queue_a_task(HTML::Task::Source::DatabaseAccess, nullptr, nullptr, GC::create_function(GC::Heap::the(), GC::captures(function, steps), [](auto& function, auto& steps) {
-        steps(JS::HostABI::vm_to_abi(JS::VM::the()), function.ptr());
+        steps(function.ptr());
     }));
 }
 

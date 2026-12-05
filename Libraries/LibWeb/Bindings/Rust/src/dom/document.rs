@@ -76,7 +76,7 @@ unsafe extern "C" {
     fn web_bindings_document_observe_visibility_state(
         document: *mut c_void,
         cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void, bool),
+        steps: unsafe extern "C" fn(*mut c_void, bool),
     ) -> *mut c_void;
     fn web_bindings_document_has_been_destroyed(document: *mut c_void) -> bool;
     fn web_bindings_document_url(document: *mut c_void) -> liburl_rust::RustUrl;
@@ -190,12 +190,12 @@ impl CppDocument {
         }
     }
 
-    /// Calls the steps with the VM, the cell and whether the Document is visible whenever its visibility state
+    /// Calls the steps with the cell and whether the Document is visible whenever its visibility state
     /// changes, for as long as the returned DocumentObserver lives.
     pub(crate) fn observe_visibility_state(
         &self,
         cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void, bool),
+        steps: unsafe extern "C" fn(*mut c_void, bool),
     ) -> CppCell {
         // SAFETY: The Document and the cell are live, and LibWeb returns a live DocumentObserver.
         unsafe {

@@ -48,7 +48,7 @@ unsafe extern "C" {
     fn web_media_source_queue_a_media_source_task(
         media_element: *mut c_void,
         cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void),
+        steps: unsafe extern "C" fn(*mut c_void),
     );
     fn web_media_source_set_live_seekable_range(media_element: *mut c_void, has_range: bool, start: f64, end: f64);
     fn web_media_source_run_media_element_duration_change(media_element: *mut c_void, new_duration: f64);

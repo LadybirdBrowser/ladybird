@@ -23,7 +23,7 @@ unsafe extern "C" {
     fn web_indexed_db_create_dom_exception(name: ak::Span<'_, u8>, message: usize) -> *mut c_void;
     fn web_indexed_db_dom_exception_from_value(value: u64) -> *mut c_void;
     fn web_indexed_db_wrap_dom_exception(realm: *mut c_void, exception: *mut c_void) -> *mut c_void;
-    fn web_indexed_db_queue_a_database_task(cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void, *mut c_void));
+    fn web_indexed_db_queue_a_database_task(cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
     fn web_indexed_db_current_event_loop() -> *mut c_void;
     fn web_indexed_db_devtools_client_is_active(realm: *mut c_void) -> bool;
     fn web_indexed_db_responsible_document_is_fully_active(realm: *mut c_void) -> bool;
@@ -90,11 +90,11 @@ impl DomException {
     }
 }
 
-unsafe extern "C" fn run_function(vm: *mut c_void, cell: *mut c_void) {
-    // SAFETY: LibWeb passes the VM and the cell of the function, which it kept alive.
+unsafe extern "C" fn run_function(cell: *mut c_void) {
+    // SAFETY: LibWeb passes the cell of the function, which it kept alive.
     let (vm, function) = unsafe {
         (
-            &*vm.cast::<Vm>(),
+            crate::bindings::cpp_cell::vm_of_cell(cell),
             Function::from_cell(Gc::from_non_null(NonNull::new_unchecked(
                 cell.cast::<EmbedderCell<FunctionCell>>(),
             ))),

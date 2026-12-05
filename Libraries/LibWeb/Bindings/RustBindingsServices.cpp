@@ -84,10 +84,10 @@ extern "C" {
 void* web_bindings_wrapper_world(void* realm, bool* is_main_world);
 JSObject* web_bindings_rust_wrapper_for(void* realm, void* cell);
 void web_bindings_set_rust_wrapper(void* realm, void* cell, JSObject* wrapper);
-void web_bindings_deferred_invoke(void* cell, void (*steps)(JSVM*, void*));
-void web_bindings_run_in_parallel(void* realm, void* cell, void (*steps)(JSVM*, void*));
-void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(JSVM*, void*));
-u64 web_bindings_queue_a_global_task(JSObject* global_object, u8 task_source, void* cell, void (*steps)(JSVM*, void*));
+void web_bindings_deferred_invoke(void* cell, void (*steps)(void*));
+void web_bindings_run_in_parallel(void* realm, void* cell, void (*steps)(void*));
+void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(void*));
+u64 web_bindings_queue_a_global_task(JSObject* global_object, u8 task_source, void* cell, void (*steps)(void*));
 void web_bindings_remove_tasks(void* realm, ReadonlySpan<u64> task_ids);
 u64 web_bindings_currently_running_task(void* realm);
 void web_bindings_spin_until_promise_is_settled(JSObject* promise);
@@ -162,7 +162,7 @@ u8 web_bindings_document_visibility_state(DOM::Document*);
 void web_bindings_document_origin(DOM::Document*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 bool web_bindings_document_has_focus(DOM::Document*);
 bool web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention(DOM::Document*);
-DOM::DocumentObserver* web_bindings_document_observe_visibility_state(DOM::Document*, GC::Cell*, void (*steps)(JSVM*, GC::Cell*, bool visible));
+DOM::DocumentObserver* web_bindings_document_observe_visibility_state(DOM::Document*, GC::Cell*, void (*steps)(GC::Cell*, bool visible));
 bool web_bindings_document_has_been_destroyed(DOM::Document*);
 URL::FFI::RustUrl web_bindings_document_url(DOM::Document*);
 void web_bindings_document_load_timing_info(DOM::Document const*, DOM::DocumentLoadTimingInfo*);
@@ -490,11 +490,11 @@ bool web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable
     return document->is_fully_active_descendant_of_a_top_level_traversable_with_user_attention();
 }
 
-DOM::DocumentObserver* web_bindings_document_observe_visibility_state(DOM::Document* document, GC::Cell* cell, void (*steps)(JSVM*, GC::Cell*, bool visible))
+DOM::DocumentObserver* web_bindings_document_observe_visibility_state(DOM::Document* document, GC::Cell* cell, void (*steps)(GC::Cell*, bool visible))
 {
     auto observer = DOM::DocumentObserver::create(*document);
     observer->set_document_visibility_state_observer(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps, HTML::VisibilityState state) {
-        steps(JS::HostABI::vm_to_abi(JS::VM::the()), cell.ptr(), state == HTML::VisibilityState::Visible);
+        steps(cell.ptr(), state == HTML::VisibilityState::Visible);
     }));
     return observer.ptr();
 }
@@ -706,20 +706,20 @@ bool web_bindings_extract_an_origin(JSObject* object, void* ctx, void (*on_origi
     return true;
 }
 
-void web_bindings_deferred_invoke(void* cell, void (*steps)(JSVM*, void*))
+void web_bindings_deferred_invoke(void* cell, void (*steps)(void*))
 {
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
-        steps(JS::HostABI::vm_to_abi(JS::VM::the()), cell.ptr());
+        steps(cell.ptr());
     }));
 }
 
-void web_bindings_run_in_parallel(void* realm, void* cell, void (*steps)(JSVM*, void*))
+void web_bindings_run_in_parallel(void* realm, void* cell, void (*steps)(void*))
 {
     GC::Ref<JS::Realm> js_realm = *static_cast<JS::Realm*>(realm);
     // NB: The function's captures, which the collector traces, keep the cell alive until the steps run.
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(js_realm, GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& js_realm, auto& cell, auto& steps) {
         HTML::TemporaryExecutionContext execution_context { js_realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-        steps(JS::HostABI::vm_to_abi(js_realm->vm()), cell.ptr());
+        steps(cell.ptr());
     }));
 }
 
@@ -746,20 +746,20 @@ static_assert(to_underlying(HTML::Task::Source::WebGL) == 26);
 static_assert(to_underlying(HTML::Task::Source::Crypto) == 27);
 static_assert(to_underlying(HTML::Task::Source::Storage) == 29);
 
-void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(JSVM*, void*))
+void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(void*))
 {
     // NB: The task's captures, which the collector traces, keep the cell alive until the steps run.
     HTML::queue_a_task(static_cast<HTML::Task::Source>(task_source), nullptr, nullptr, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
-        steps(JS::HostABI::vm_to_abi(JS::VM::the()), cell.ptr());
+        steps(cell.ptr());
     }));
 }
 
-u64 web_bindings_queue_a_global_task(JSObject* global_object, u8 task_source, void* cell, void (*steps)(JSVM*, void*))
+u64 web_bindings_queue_a_global_task(JSObject* global_object, u8 task_source, void* cell, void (*steps)(void*))
 {
     auto& global = *JS::HostABI::object_from_abi(global_object);
     // NB: The task's captures, which the collector traces, keep the cell alive until the steps run.
-    auto task_id = HTML::queue_global_task(static_cast<HTML::Task::Source>(task_source), global, GC::create_function(GC::Heap::the(), GC::captures(global, GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& global, auto& cell, auto& steps) {
-        steps(JS::HostABI::vm_to_abi(global.vm()), cell.ptr());
+    auto task_id = HTML::queue_global_task(static_cast<HTML::Task::Source>(task_source), global, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
+        steps(cell.ptr());
     }));
     return task_id.value();
 }

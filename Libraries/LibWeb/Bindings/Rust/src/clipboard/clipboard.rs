@@ -53,7 +53,7 @@ unsafe extern "C" {
     fn web_clipboard_request_system_clipboard_data(
         window: *mut c_void,
         request: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void),
+        steps: unsafe extern "C" fn(*mut c_void, *const c_void),
     );
 
     fn web_clipboard_for_each_system_clipboard_item(
@@ -658,7 +658,7 @@ impl Clipboard {
 fn request_system_clipboard_data<T: EmbedderValue>(
     realm: Gc<Realm>,
     request: Gc<EmbedderCell<T>>,
-    steps: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void),
+    steps: unsafe extern "C" fn(*mut c_void, *const c_void),
 ) {
     let window = relevant_window(realm);
     // SAFETY: The Window and the request are live.
@@ -669,7 +669,6 @@ fn request_system_clipboard_data<T: EmbedderValue>(
 ///
 /// The pointers must be the live VM, a live request of the type and a live Vector<SystemClipboardItem>.
 unsafe fn requested_data_arguments<'a, T: EmbedderValue>(
-    vm: *mut c_void,
     request: *mut c_void,
     system_clipboard_data: *const c_void,
 ) -> (&'a Vm, Gc<EmbedderCell<T>>, Vec<SystemClipboardItem>) {
@@ -683,16 +682,16 @@ unsafe fn requested_data_arguments<'a, T: EmbedderValue>(
             on_system_clipboard_representation,
         );
         (
-            &*vm.cast::<Vm>(),
+            crate::bindings::cpp_cell::vm_of_cell(request),
             Gc::from_non_null(NonNull::new(request.cast()).expect("LibWeb passes the request")),
             data,
         )
     }
 }
 
-unsafe extern "C" fn read_with_requested_data(vm: *mut c_void, request: *mut c_void, data: *const c_void) {
-    // SAFETY: LibWeb passes the VM, the request that read() made and the data.
-    let (vm, request, data) = unsafe { requested_data_arguments::<ReadRequest>(vm, request, data) };
+unsafe extern "C" fn read_with_requested_data(request: *mut c_void, data: *const c_void) {
+    // SAFETY: LibWeb passes the request that read() made and the data.
+    let (vm, request, data) = unsafe { requested_data_arguments::<ReadRequest>(request, data) };
     if data.is_empty() {
         queue_a_permission_denial(vm, request.realm, request.promise, READING_IS_NOT_ALLOWED);
         return;
@@ -700,9 +699,9 @@ unsafe extern "C" fn read_with_requested_data(vm: *mut c_void, request: *mut c_v
     read_steps_with_data(vm, request, data);
 }
 
-unsafe extern "C" fn read_text_with_requested_data(vm: *mut c_void, request: *mut c_void, data: *const c_void) {
-    // SAFETY: LibWeb passes the VM, the request that readText() made and the data.
-    let (vm, request, data) = unsafe { requested_data_arguments::<ReadTextRequest>(vm, request, data) };
+unsafe extern "C" fn read_text_with_requested_data(request: *mut c_void, data: *const c_void) {
+    // SAFETY: LibWeb passes the request that readText() made and the data.
+    let (vm, request, data) = unsafe { requested_data_arguments::<ReadTextRequest>(request, data) };
     if data.is_empty() {
         queue_a_permission_denial(vm, request.realm, request.promise, READING_IS_NOT_ALLOWED);
         return;

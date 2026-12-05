@@ -27,26 +27,18 @@ use crate::html::microtask_queue::queue_a_microtask_to_call;
 pub(crate) type WebIdlPromise = Gc<PromiseCapability>;
 
 unsafe extern "C" {
-    fn web_bindings_deferred_invoke(cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void, *mut c_void));
+    fn web_bindings_deferred_invoke(cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
 
     /// Performs the steps of a wait for all, a GC::Function<void()>.
     fn web_webidl_run_wait_for_all_steps(steps: *mut c_void);
 
-    /// Calls the steps with the VM and the cell in parallel: later, outside of any task, while an execution context of
+    /// Calls the steps with the cell in parallel: later, outside of any task, while an execution context of
     /// the realm is on the stack. The cell lives until then.
-    fn web_bindings_run_in_parallel(
-        realm: *mut c_void,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    );
+    fn web_bindings_run_in_parallel(realm: *mut c_void, cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
 
-    /// Queues a task on the task source, an HTML::Task::Source, that calls the steps with the VM and the cell, as
+    /// Queues a task on the task source, an HTML::Task::Source, that calls the steps with the cell, as
     /// HTML::queue_a_task() queues one without a document. The cell lives until then.
-    fn web_bindings_queue_a_task(
-        task_source: u8,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    );
+    fn web_bindings_queue_a_task(task_source: u8, cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
 
     /// Queues a global task on the task source, an HTML::Task::Source, with the global object, that calls the steps with
     /// the VM and the cell, as HTML::queue_global_task() queues one. The cell lives until then. Returns the task's
@@ -55,7 +47,7 @@ unsafe extern "C" {
         global_object: *mut c_void,
         task_source: u8,
         cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void),
+        steps: unsafe extern "C" fn(*mut c_void),
     ) -> u64;
 
     /// Removes the tasks with the HTML::TaskIDs from the task queue of the event loop of the realm's agent.
@@ -709,11 +701,11 @@ pub(crate) fn pending_steps<C: Trace + Clone + 'static>(vm: &Vm, captures: C, st
         .cast()
 }
 
-pub(crate) unsafe extern "C" fn run_pending_steps(vm: *mut c_void, cell: *mut c_void) {
-    // SAFETY: LibWeb passes the VM and the cell that pending_steps() made, which it kept alive.
+pub(crate) unsafe extern "C" fn run_pending_steps(cell: *mut c_void) {
+    // SAFETY: LibWeb passes the cell that pending_steps() made, which it kept alive.
     let (vm, cell) = unsafe {
         (
-            &*vm.cast::<Vm>(),
+            crate::bindings::cpp_cell::vm_of_cell(cell),
             Gc::from_non_null(NonNull::new_unchecked(cell.cast::<EmbedderCell<PendingSteps>>())),
         )
     };
