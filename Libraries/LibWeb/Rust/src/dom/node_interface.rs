@@ -17,7 +17,6 @@ use super::node_core::NodeType;
 use super::node_objects::create_text;
 use super::node_ref::NodeRef;
 use super::queries::concatenated_data;
-use super::queries::shadow_including_root;
 use super::queries::text_descendants;
 use super::replace::replace_all_collecting;
 use super::rooted_nodes::RootedNodeListCore;
@@ -299,28 +298,6 @@ pub unsafe extern "C" fn rust_dom_string_replace_all(parent: &NodeCell, string: 
     // SAFETY: The list lives for the call, and only this code uses it.
     let mut list = unsafe { RootedNodes::from_core(list) };
     string_replace_all(&mut main_thread, parent, string, &mut list);
-}
-
-/// The result of getRootNode() on the node, with options["composed"] `composed`.
-/// https://dom.spec.whatwg.org/#dom-node-getrootnode
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_get_root_node(node: &NodeCell, composed: bool) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
-    // The getRootNode(options) method steps are to return this’s shadow-including root if options["composed"] is
-    // true; otherwise this’s root.
-    let root = match composed {
-        true => shadow_including_root(node),
-        false => node.root(),
-    };
-    // SAFETY: The root is live as long as the node is.
-    unsafe { &*core::ptr::from_ref(root.cell()) }
 }
 
 /// The length of the node.

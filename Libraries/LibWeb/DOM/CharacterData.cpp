@@ -230,13 +230,6 @@ WebIDL::ExceptionOr<void> CharacterData::append_data(Utf16View const& data)
     return replace_data(this->length_in_utf16_code_units(), 0, data);
 }
 
-// https://dom.spec.whatwg.org/#dom-characterdata-insertdata
-WebIDL::ExceptionOr<void> CharacterData::insert_data(size_t offset, Utf16View const& data)
-{
-    // The insertData(offset, data) method steps are to replace data with node this, offset offset, count 0, and data data.
-    return replace_data(offset, 0, data);
-}
-
 // https://dom.spec.whatwg.org/#dom-characterdata-deletedata
 WebIDL::ExceptionOr<void> CharacterData::delete_data(size_t offset, size_t count)
 {

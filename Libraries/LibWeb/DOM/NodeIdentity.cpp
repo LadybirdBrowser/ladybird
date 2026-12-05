@@ -56,16 +56,4 @@ Layout::Node* NodeIdentity::bound_layout_node(Layout::BegunRead const& read, Lay
     VERIFY_NOT_REACHED();
 }
 
-bool NodeIdentity::binds(Layout::Node const& layout_node) const
-{
-    switch (m_kind) {
-    case Kind::None:
-        return false;
-    case Kind::StyleNode:
-    case Kind::Document:
-        return Layout::RustFFI::layout_row_is_bound_to(layout_node.document_host(), Layout::Node::slot_id(&layout_node), style_node().value());
-    }
-    VERIFY_NOT_REACHED();
-}
-
 }
