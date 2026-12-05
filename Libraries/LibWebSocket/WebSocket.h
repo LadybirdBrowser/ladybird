@@ -67,8 +67,6 @@ public:
 
     ReadyState ready_state();
 
-    ByteString subprotocol_in_use();
-
     // Call this to start the WebSocket connection.
     void start();
 
