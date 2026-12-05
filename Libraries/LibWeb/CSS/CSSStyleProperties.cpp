@@ -124,11 +124,26 @@ static bool element_exposes_computed_style(DOM::Element const& element)
     return true;
 }
 
+static void update_style_for_computed_style_read(DOM::AbstractElement const& abstract_element)
+{
+    auto const& installed_style = abstract_element.pseudo_element().has_value()
+        ? abstract_element.element().installed_style()
+        : abstract_element.installed_style();
+    bool const style_is_in_display_none_subtree = installed_style
+        && (has_flag(installed_style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree)
+            || (!abstract_element.document().layout_is_up_to_date()
+                && abstract_element.element().has_inclusive_ancestor_with_display_none_ignoring_animations()));
+    if (!installed_style || style_is_in_display_none_subtree)
+        abstract_element.document().update_style_for_element(abstract_element);
+    else
+        abstract_element.document().update_style_for_element(abstract_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
+}
+
 Vector<Utf16FlyString> const& CSSStyleProperties::computed_custom_property_names() const
 {
     auto const& element = *owner_node();
     auto& document = element.document();
-    document.update_style_for_element(element);
+    update_style_for_computed_style_read(element);
     auto data = element.custom_property_data();
     auto registration_generation = document.custom_property_registration_generation();
     if (m_cached_computed_custom_property_document.ptr().ptr() == &document
@@ -209,7 +224,7 @@ Optional<StyleProperty const&> CSSStyleProperties::custom_property(Utf16FlyStrin
         auto& element = owner_node()->element();
         auto pseudo_element = owner_node()->pseudo_element();
 
-        element.document().update_style_for_element(*owner_node());
+        update_style_for_computed_style_read(*owner_node());
 
         auto data = element.custom_property_data(pseudo_element);
         if (!data)
