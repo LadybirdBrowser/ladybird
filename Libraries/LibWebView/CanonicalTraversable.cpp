@@ -734,6 +734,10 @@ void CanonicalTraversable::reload(BypassCache bypass_cache, Optional<Utf16String
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#nav-stop
 void CanonicalTraversable::stop_loading()
 {
+    // NB: The page runs all of these steps in one task, so it hears of the stop before step 2 ends its navigation.
+    if (auto page = display_page(); page && page->is_open())
+        page->async_stop_loading();
+
     // 1. Let document be navigable's active document.
     // 2. If document's unload counter is 0, and navigable's ongoing navigation is a navigation ID, then set the ongoing
     //    navigation for navigable to null.
@@ -753,8 +757,6 @@ void CanonicalTraversable::stop_loading()
 
     // 3. Abort a document and its descendants given document.
     // NB: The page hosting document runs this step.
-    if (auto page = display_page(); page && page->is_open())
-        page->async_stop_loading();
 
     if (auto view = this->view(); view.has_value())
         view->did_stop_loading({}, stopped_navigation);
