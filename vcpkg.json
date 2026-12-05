@@ -116,10 +116,6 @@
     "openssl",
     "pdfjs",
     {
-      "name": "pthread",
-      "platform": "windows"
-    },
-    {
       "name": "qtbase",
       "platform": "freebsd",
       "default-features": false,
@@ -436,10 +432,6 @@
     {
       "name": "pdfjs",
       "version": "6.5.438#0"
-    },
-    {
-      "name": "pthread",
-      "version": "3.0.0#2"
     },
     {
       "name": "qtbase",

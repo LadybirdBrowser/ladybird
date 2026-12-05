@@ -137,10 +137,6 @@ else()
     set(ANGLE_TARGETS PkgConfig::angle)
 endif()
 
-if (WIN32)
-    find_package(pthread REQUIRED)
-endif()
-
 find_package(Git REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
