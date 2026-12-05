@@ -253,11 +253,16 @@ ErrorOr<void> FormatBuilder::put_padding(char fill, size_t amount)
 }
 ErrorOr<void> FormatBuilder::put_literal(StringView value)
 {
+    size_t run_start = 0;
     for (size_t i = 0; i < value.length(); ++i) {
-        TRY(append(value[i]));
-        if (value[i] == '{' || value[i] == '}')
+        if (value[i] == '{' || value[i] == '}') {
+            TRY(append(value.substring_view(run_start, i + 1 - run_start)));
             ++i;
+            run_start = i + 1;
+        }
     }
+    if (run_start < value.length())
+        TRY(append(value.substring_view(run_start)));
     return {};
 }
 
