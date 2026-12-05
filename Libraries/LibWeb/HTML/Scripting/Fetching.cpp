@@ -284,6 +284,35 @@ WebIDL::ExceptionOr<URL::URL> resolve_module_specifier(Optional<Script&> referri
     return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::formatted("Failed to resolve non relative module specifier '{}' from an import map.", specifier) };
 }
 
+// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/import_meta.rs.
+extern "C" {
+FlatPtr web_html_module_script_base_url(Script&);
+bool web_html_resolve_module_specifier(Script&, FlatPtr specifier, FlatPtr* result);
+}
+
+// The base URL of the script, a JavaScript module script, serialized, as a string that the caller owns.
+FlatPtr web_html_module_script_base_url(Script& script)
+{
+    return Utf16String::from_utf8(script.base_url()->serialize()).into_raw();
+}
+
+// Resolves a module specifier given the script and the specifier, which the caller lends. Writes the serialization of
+// the URL, or the message of the TypeError to throw if this returns false, as a string that the caller owns.
+bool web_html_resolve_module_specifier(Script& script, FlatPtr specifier, FlatPtr* result)
+{
+    auto specifier_string = Utf16String::from_raw(specifier);
+    auto url = resolve_module_specifier(script, specifier_string.utf16_view());
+    if (url.is_exception()) {
+        auto exception = url.exception();
+        auto& simple_exception = exception.get<WebIDL::SimpleException>();
+        VERIFY(simple_exception.type == WebIDL::SimpleExceptionType::TypeError);
+        *result = Utf16String { simple_exception.message }.into_raw();
+        return false;
+    }
+    *result = Utf16String::from_utf8(url.value().serialize()).into_raw();
+    return true;
+}
+
 // https://html.spec.whatwg.org/multipage/webappapis.html#resolving-an-imports-match
 WebIDL::ExceptionOr<Optional<URL::URL>> resolve_imports_match(Utf16View normalized_specifier, Optional<URL::URL> as_url, ModuleSpecifierMap const& specifier_map)
 {

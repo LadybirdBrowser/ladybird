@@ -29,10 +29,8 @@
 #include <LibJS/Runtime/FinalizationRegistry.h>
 #include <LibJS/Runtime/GlobalEnvironment.h>
 #include <LibJS/Runtime/ModuleRequest.h>
-#include <LibJS/Runtime/NativeFunction.h>
 #include <LibJS/Runtime/PrimitiveString.h>
 #include <LibJS/Runtime/VM.h>
-#include <LibJS/SourceTextModule.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Bindings/Element.h>
@@ -317,53 +315,6 @@ void initialize_agent(HTML::AgentType type)
             if (result.is_error())
                 HTML::report_exception(result, finalization_registry.realm());
         }));
-    };
-
-    // 8.1.6.7.1 HostGetImportMetaProperties(moduleRecord), https://html.spec.whatwg.org/multipage/webappapis.html#hostgetimportmetaproperties
-    vm.host_get_import_meta_properties = [](JS::SourceTextModule& module_record) {
-        auto& realm = module_record.realm();
-        auto& vm = realm.vm();
-
-        // 1. Let moduleScript be moduleRecord.[[HostDefined]].
-        auto& module_script = *HTML::script_from_host_defined(module_record.host_defined());
-
-        // 2. Assert: moduleScript's base URL is not null, as moduleScript is a JavaScript module script.
-        VERIFY(module_script.base_url().has_value());
-
-        // 3. Let urlString be moduleScript's base URL, serialized.
-        auto url_string = module_script.base_url()->serialize();
-
-        // 4. Let steps be the following steps, given the argument specifier:
-        auto steps = GC::create_function(GC::Heap::the(), GC::captures(realm, GC::Ref { module_script }), [](auto& realm, auto& module_script, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
-            auto specifier = vm.argument(0);
-
-            // 1. Set specifier to ? ToString(specifier).
-            auto specifier_string = TRY(specifier.to_utf16_string(vm));
-
-            // 2. Let url be the result of resolving a module specifier given moduleScript and specifier.
-            auto url = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&] {
-                return HTML::resolve_module_specifier(*module_script, specifier_string);
-            }));
-
-            // 3. Return the serialization of url.
-            return JS::PrimitiveString::create(vm, Utf16String::from_utf8(url.serialize()));
-        });
-
-        // 4. Let resolveFunction be ! CreateBuiltinFunction(steps, 1, "resolve", « »).
-        auto resolve_function = JS::NativeFunction::create(realm, steps, 1, vm.names.resolve);
-
-        // 5. Return « Record { [[Key]]: "url", [[Value]]: urlString }, Record { [[Key]]: "resolve", [[Value]]: resolveFunction } ».
-        GC::RootHashMap<JS::PropertyKey, JS::Value> meta;
-        meta.set("url"_utf16_fly_string, JS::PrimitiveString::create(vm, Utf16String::from_utf8(url_string)));
-        meta.set("resolve"_utf16_fly_string, resolve_function);
-
-        return meta;
-    };
-
-    // 8.1.6.7.2 HostGetSupportedImportAttributes(), https://html.spec.whatwg.org/multipage/webappapis.html#hostgetsupportedimportassertions
-    vm.host_get_supported_import_attributes = []() -> Vector<Utf16String> {
-        // 1. Return « "type" ».
-        return { "type"_utf16 };
     };
 
     // 8.1.6.7.3 HostLoadImportedModule(referrer, moduleRequest, loadState, payload), https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule
