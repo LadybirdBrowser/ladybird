@@ -14,6 +14,7 @@ pub use libgc_api::capi::GC_PRIMITIVE_STORAGE_NULL_HANDLE;
 pub use crate::ast::FunctionKind;
 pub use crate::console_log_level::ConsoleLogLevel;
 pub use crate::embedding::abi_types::{completion_into_abi, object_from_abi, vm_from_abi};
+pub use crate::embedding::completion::log_exception_if_enabled;
 pub use crate::embedding::host::host_function::HostFunction;
 pub use crate::embedding::host::host_module::{HostModule, host_class_of as host_module_class_of};
 pub use crate::embedding::host::host_object::{
