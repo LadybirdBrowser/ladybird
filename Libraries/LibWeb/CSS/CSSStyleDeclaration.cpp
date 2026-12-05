@@ -42,12 +42,12 @@ Bindings::RustInterfaceCell& CSSStyleDeclaration::ensure_owner()
     return *m_rust_owner;
 }
 
-extern "C" JSObject* web_rust_bindings_wrap(JSVM*, void* realm, u16 interface_name, void* cell);
+extern "C" JSObject* web_rust_bindings_wrap(void* realm, u16 interface_name, void* cell);
 
 GC::Ref<JS::HostObject> CSSStyleDeclaration::create_wrapper(JS::Realm& realm)
 {
     auto& owner = ensure_owner();
-    auto* wrapper = web_rust_bindings_wrap(JS::HostABI::vm_to_abi(realm.vm()), &realm, to_underlying(m_rust_owner_interface_name), &owner);
+    auto* wrapper = web_rust_bindings_wrap(&realm, to_underlying(m_rust_owner_interface_name), &owner);
     return as<JS::HostObject>(*JS::HostABI::object_from_abi(wrapper));
 }
 

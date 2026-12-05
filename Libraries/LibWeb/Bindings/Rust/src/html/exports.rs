@@ -288,7 +288,8 @@ pub extern "C" fn web_rust_message_port_disentangle_ports_of_realm(realm: Gc<Rea
 
 /// Releases what the thread's agent keeps outside its heap, for an agent that goes away.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_shut_down_agent(vm: &Vm) {
+pub extern "C" fn web_rust_shut_down_agent() {
+    let vm = Vm::of_this_thread();
     MessagePort::shut_down_ports_of_agent(vm);
     crate::html::broadcast_channel::forget_broadcast_channels_of_agent();
     crate::html::event_source::forget_event_sources_of_agent();
@@ -463,7 +464,7 @@ pub unsafe extern "C" fn web_window_queue_posted_message(
     source: *mut c_void,
 ) {
     let vm = target_window.vm();
-    // SAFETY: The caller passes the live VM, and lends the Window, the source, the record and the origins.
+    // SAFETY: The caller lends the Window, the source, the record and the origins.
     unsafe {
         let posted_message = PostedMessage {
             target_window: CppCell::from_lent(target_window),

@@ -50,7 +50,7 @@
 
 // The wrapper of an object of an interface implemented in Rust that the C++ bindings name, in the wrapper world of
 // the realm, which the Rust bindings generated for those interfaces define.
-extern "C" JSObject* web_rust_bindings_wrap(JSVM*, void* realm, u16 interface_name, void* cell);
+extern "C" JSObject* web_rust_bindings_wrap(void* realm, u16 interface_name, void* cell);
 
 namespace Web::Bindings {
 
@@ -58,7 +58,7 @@ GC::Ref<JS::HostObject> wrap_rust_interface_object(WrapperWorld& wrapper_world, 
 {
     // NB: The Rust bindings find the wrapper world of an object through the realm that asks for its wrapper.
     VERIFY(&wrapper_world == &host_defined_wrapper_world(preferred_realm));
-    auto* wrapper = web_rust_bindings_wrap(JS::HostABI::vm_to_abi(preferred_realm.vm()), &preferred_realm, to_underlying(interface_name), &cell);
+    auto* wrapper = web_rust_bindings_wrap(&preferred_realm, to_underlying(interface_name), &cell);
     return as<JS::HostObject>(*JS::HostABI::object_from_abi(wrapper));
 }
 

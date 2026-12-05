@@ -21,7 +21,6 @@
 #include <LibGC/DeferGC.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/SystemTheme.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Module.h>
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/Environment.h>
@@ -262,7 +261,7 @@ void initialize_agent(HTML::AgentType type)
     };
 }
 
-extern "C" void web_rust_shut_down_agent(JSVM*);
+extern "C" void web_rust_shut_down_agent();
 
 void shut_down_agent()
 {
@@ -299,7 +298,7 @@ void shut_down_agent()
     }
     Platform::EventLoopPlugin::set_discard_deferred_invocations_on_this_thread(false);
 
-    web_rust_shut_down_agent(JS::HostABI::vm_to_abi(vm));
+    web_rust_shut_down_agent();
     ResourceLoader::shut_down();
     Platform::ImageCodecPlugin::shut_down();
 
