@@ -57,6 +57,29 @@ pub(crate) struct TextDecorationSet {
     pub skip_ink: u8,
 }
 
+impl TextDecorationSet {
+    pub(crate) fn lines_under_text(&self) -> Option<Self> {
+        self.with_lines_where(|line| line == text_decoration_line::UNDERLINE || line == text_decoration_line::OVERLINE)
+    }
+
+    pub(crate) fn lines_over_text(&self) -> Option<Self> {
+        self.with_lines_where(|line| line != text_decoration_line::UNDERLINE && line != text_decoration_line::OVERLINE)
+    }
+
+    fn with_lines_where(&self, keep: impl Fn(u8) -> bool) -> Option<Self> {
+        let mut set = *self;
+        set.lines = [text_decoration_line::NONE; 8];
+        set.line_count = 0;
+        for &line in &self.lines[..self.line_count as usize] {
+            if keep(line) {
+                set.lines[set.line_count as usize] = line;
+                set.line_count += 1;
+            }
+        }
+        (set.line_count > 0).then_some(set)
+    }
+}
+
 fn text_decoration_lines(style: crate::css::computed_value_views::ComputedValuesView<'_>) -> &[u8] {
     let list = &style.text_reset().text_decoration_lines;
     if list.pointer.is_null() {

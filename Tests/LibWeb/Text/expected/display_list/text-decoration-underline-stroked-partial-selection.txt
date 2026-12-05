@@ -1,0 +1,21 @@
+AccumulatedVisualContext Tree:
+  spatial:
+    [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
+      [s1] scroll (Viewport<#document>)
+  effects:
+    [e0 in s0] effects=[]
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport
+
+DisplayList:
+L0 FillRect@s1/e0 rect=[8,65 37x10] color=rgb(0, 0, 255) owner=BlockContainer(anonymous) phase=text-fragment
+L0 FillRect@s1/e0 rect=[57,65 10x10] color=rgb(0, 0, 255) owner=BlockContainer(anonymous) phase=text-fragment
+L0 FillRect@s1/e0 rect=[116,65 37x10] color=rgb(0, 0, 255) owner=BlockContainer(anonymous) phase=text-fragment
+L0 FillRect@s1/e0 rect=[165,65 12x10] color=rgb(0, 0, 255) owner=BlockContainer(anonymous) phase=text-fragment
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=3 rect=[8,-17 169x100] glyph_bounding_rect=[9,-15 191x91] translation=[8,63] color=rgb(0, 0, 0) inline_clips=[clip_path=[bounds: [69,-17 47x100], path: M69 -17L116 -17L116 83L69 83L69 -17Z] mode=difference] text="xgx" owner=BlockContainer(anonymous) phase=text-fragment
+L0 DrawGlyphRun@s1/e0 stroke_width=2 font_id=font1 glyphs=3 rect=[8,-17 169x100] glyph_bounding_rect=[5,-19 199x99] translation=[8,63] color=rgb(0, 0, 255) inline_clips=[clip_path=[bounds: [69,-17 47x100], path: M69 -17L116 -17L116 83L69 83L69 -17Z] mode=difference] text="xgx" owner=BlockContainer(anonymous) phase=text-fragment
+L0 FillRect@s1/e0 rect=[69,-17 47x100] color=rgba(101, 2, 0, 0.8) owner=BlockContainer(anonymous) phase=text-fragment
+L0 FillRect@s1/e0 rect=[109,65 7x10] color=rgb(0, 0, 255) owner=BlockContainer(anonymous) phase=text-fragment
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=3 rect=[8,-17 169x100] glyph_bounding_rect=[9,-15 191x91] translation=[8,63] color=rgb(0, 0, 0) inline_clips=[clip=[69,-15 47x91]] text="g" owner=BlockContainer(anonymous) phase=text-fragment
+
