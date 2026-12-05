@@ -65,6 +65,11 @@ struct ClientContext {
         Yes,
     };
 
+    enum class IsServiceWorker : u8 {
+        No,
+        Yes,
+    };
+
     URL::Origin origin;
     URL::Origin site_for_cookies;
     HTML::SerializedEnvironment environment;
@@ -72,6 +77,7 @@ struct ClientContext {
     IsWindowOfATopLevelNavigable is_window_of_a_top_level_navigable { IsWindowOfATopLevelNavigable::No };
     IsWindowOfADecodedSVGImage is_window_of_a_decoded_svg_image { IsWindowOfADecodedSVGImage::No };
     IsPartOfTheBrowser is_part_of_the_browser { IsPartOfTheBrowser::No };
+    IsServiceWorker is_service_worker { IsServiceWorker::No };
     HasCrossSiteAncestor has_cross_site_ancestor { HasCrossSiteAncestor::No };
     HTML::CanUseCrossOriginIsolatedAPIs cross_origin_isolated_capability { HTML::CanUseCrossOriginIsolatedAPIs::No };
     IsSecureContext is_secure_context { IsSecureContext::No };

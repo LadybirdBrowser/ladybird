@@ -32,6 +32,7 @@ using FetchEventId = u64;
 struct FetchEventRequest {
     ByteString method;
     Vector<URL::URL> url_list;
+    Vector<URL::URL> redirect_chain;
     Optional<URL::Origin> origin;
     Vector<HTTP::Header> header_list;
     Optional<ByteBuffer> body;

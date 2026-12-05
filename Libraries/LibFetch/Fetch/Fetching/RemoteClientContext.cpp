@@ -54,6 +54,8 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
         // NB: Only its own process fetches for the document of a decoded SVG image.
         .is_window_of_a_decoded_svg_image = Context::IsWindowOfADecodedSVGImage::No,
         .is_part_of_the_browser = settings.is_part_of_the_browser ? Context::IsPartOfTheBrowser::Yes : Context::IsPartOfTheBrowser::No,
+        // A service worker fetches in its own process.
+        .is_service_worker = Context::IsServiceWorker::No,
         .has_cross_site_ancestor = settings.has_cross_site_ancestor ? Infrastructure::HasCrossSiteAncestor::Yes : Infrastructure::HasCrossSiteAncestor::No,
         .cross_origin_isolated_capability = settings.cross_origin_isolated_capability,
         .is_secure_context = relevant_settings_object_is_secure_context ? Context::IsSecureContext::Yes : Context::IsSecureContext::No,

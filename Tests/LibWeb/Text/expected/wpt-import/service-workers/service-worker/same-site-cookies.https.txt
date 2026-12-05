@@ -1,0 +1,72 @@
+Harness status: OK
+
+Found 66 tests
+
+58 Pass
+8 Fail
+Pass	Setup service workers
+Pass	same-origin, window.open with no service worker
+Pass	same-origin, window.open with fallback
+Pass	same-origin, window.open with passthrough
+Pass	same-origin, window.open with change-request
+Pass	same-origin, window.open with navpreload
+Pass	same-site, window.open with no service worker
+Pass	same-site, window.open with fallback
+Pass	same-site, window.open with passthrough
+Pass	same-site, window.open with change-request
+Pass	same-site, window.open with navpreload
+Pass	cross-site, window.open with no service worker
+Pass	cross-site, window.open with fallback
+Pass	cross-site, window.open with passthrough
+Pass	cross-site, window.open with change-request
+Pass	cross-site, window.open with navpreload
+Pass	same-origin, window.open with no service worker and same-site redirect
+Pass	same-origin, window.open with fallback and same-site redirect
+Pass	same-origin, window.open with passthrough and same-site redirect
+Pass	same-origin, window.open with change-request and same-site redirect
+Pass	same-origin, window.open with navpreload and same-site redirect
+Pass	same-origin, window.open with no service worker and cross-site redirect
+Pass	same-origin, window.open with fallback and cross-site redirect
+Pass	same-origin, window.open with passthrough and cross-site redirect
+Pass	same-origin, window.open with change-request and cross-site redirect
+Pass	same-origin, window.open with navpreload and cross-site redirect
+Pass	same-origin, window.open with no service worker, cross-site redirect, and same-origin redirect
+Pass	same-origin, window.open with fallback, cross-site redirect, and same-origin redirect
+Pass	same-origin, window.open with passthrough, cross-site redirect, and same-origin redirect
+Pass	same-origin, window.open with change-request, cross-site redirect, and same-origin redirect
+Pass	same-origin, window.open with navpreload, cross-site redirect, and same-origin redirect
+Fail	same-origin, nested window.open with cross-site middle frame and no service worker
+Fail	same-origin, nested window.open with cross-site middle frame and fallback service worker
+Pass	same-origin, nested window.open with cross-site middle frame and passthrough service worker
+Pass	same-origin, nested window.open with cross-site middle frame and change-request service worker
+Fail	same-origin, nested window.open with cross-site middle frame and navpreload service worker
+Fail	same-origin, nested set location with cross-site middle frame and no service worker
+Fail	same-origin, nested set location with cross-site middle frame and fallback service worker
+Fail	same-origin, nested set location with cross-site middle frame and passthrough service worker
+Fail	same-origin, nested set location with cross-site middle frame and change-request service worker
+Fail	same-origin, nested set location with cross-site middle frame and navpreload service worker
+Pass	same-origin, form post with no service worker
+Pass	same-origin, form post with fallback
+Pass	same-origin, form post with passthrough
+Pass	same-origin, form post with change-request
+Pass	same-site, form post with no service worker
+Pass	same-site, form post with fallback
+Pass	same-site, form post with passthrough
+Pass	same-site, form post with change-request
+Pass	cross-site, form post with no service worker
+Pass	cross-site, form post with fallback
+Pass	cross-site, form post with passthrough
+Pass	cross-site, form post with change-request
+Pass	same-origin, form post with no service worker and same-site redirect
+Pass	same-origin, form post with fallback and same-site redirect
+Pass	same-origin, form post with passthrough and same-site redirect
+Pass	same-origin, form post with change-request and same-site redirect
+Pass	same-origin, form post with no service worker and cross-site redirect
+Pass	same-origin, form post with fallback and cross-site redirect
+Pass	same-origin, form post with passthrough and cross-site redirect
+Pass	same-origin, form post with change-request and cross-site redirect
+Pass	same-origin, form post with no service worker, cross-site redirect, and same-origin redirect
+Pass	same-origin, form post with fallback, cross-site redirect, and same-origin redirect
+Pass	same-origin, form post with passthrough, cross-site redirect, and same-origin redirect
+Pass	same-origin, form post with change-request, cross-site redirect, and same-origin redirect
+Pass	Cleanup service workers

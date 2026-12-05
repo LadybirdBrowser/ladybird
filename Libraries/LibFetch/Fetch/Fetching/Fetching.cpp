@@ -2933,21 +2933,23 @@ void set_sec_fetch_site_header(Infrastructure::Request& request)
         VERIFY(request.origin().has<URL::Origin>());
         auto const& request_origin = request.origin().get<URL::Origin>();
 
-        for (auto const& url : request.url_list()) {
+        // AD-HOC: The URLs of the request's redirect chain come before them.
+        request.for_each_url_from_redirect_chain_on([&](URL::URL const& url) {
             // 1. If url is same origin with r’s origin, continue.
             if (url.origin().is_same_origin(request_origin))
-                continue;
+                return IterationDecision::Continue;
 
             // 2. Set header’s value to cross-site.
             value = "cross-site"sv;
 
             // 3. If r’s origin is not same site with url’s origin, then break.
             if (!request_origin.is_same_site(url.origin()))
-                break;
+                return IterationDecision::Break;
 
             // 4. Set header’s value to same-site.
             value = "same-site"sv;
-        }
+            return IterationDecision::Continue;
+        });
     }
 
     // 6. Set a structured field value `Sec-Fetch-Site`/header in r’s header list.

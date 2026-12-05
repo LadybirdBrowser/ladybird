@@ -399,6 +399,12 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
     auto descriptor = Web::ServiceWorker::describe_request(request);
     descriptor.resulting_client_id = reserved_client.id.to_string();
 
+    // AD-HOC: A navigation from the browser's UI has no client, and its request's origin is a new opaque origin. A
+    //         request that the service worker makes from it would be cross-site if it kept that origin, so its origin
+    //         is left as "client".
+    if (!request.client_snapshot())
+        descriptor.origin = {};
+
     // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
     // 15. If request is a navigation request, request's method is `GET`, registration's active worker's set of event
     //     types to handle contains fetch, and registration's active worker's all fetch listeners are empty flag is not

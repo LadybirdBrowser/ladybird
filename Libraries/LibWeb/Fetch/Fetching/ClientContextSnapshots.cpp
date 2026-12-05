@@ -15,6 +15,7 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/MixedContent/SettingsObject.h>
+#include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 
 namespace Web::Fetch::Fetching {
 
@@ -127,6 +128,7 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
         .is_window_of_a_top_level_navigable = navigable && navigable->is_top_level_traversable() ? Context::IsWindowOfATopLevelNavigable::Yes : Context::IsWindowOfATopLevelNavigable::No,
         .is_window_of_a_decoded_svg_image = window && window->associated_document().is_decoded_svg() ? Context::IsWindowOfADecodedSVGImage::Yes : Context::IsWindowOfADecodedSVGImage::No,
         .is_part_of_the_browser = is_part_of_the_browser(client) ? Context::IsPartOfTheBrowser::Yes : Context::IsPartOfTheBrowser::No,
+        .is_service_worker = worker && is<ServiceWorker::ServiceWorkerGlobalScope>(*worker) ? Context::IsServiceWorker::Yes : Context::IsServiceWorker::No,
         .has_cross_site_ancestor = client.has_cross_site_ancestor() ? Infrastructure::HasCrossSiteAncestor::Yes : Infrastructure::HasCrossSiteAncestor::No,
         .cross_origin_isolated_capability = client.cross_origin_isolated_capability(),
         .is_secure_context = HTML::is_secure_context(client) ? Context::IsSecureContext::Yes : Context::IsSecureContext::No,
