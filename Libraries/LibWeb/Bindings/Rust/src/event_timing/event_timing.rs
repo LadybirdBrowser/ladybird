@@ -630,10 +630,10 @@ fn dispatch_pending_event_timing_entries(vm: &Vm, window: &CppWindow) {
 /// https://w3c.github.io/event-timing/#compute-interactionid
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_event_timing_compute_interaction_id(
-    vm: &Vm,
     window: &LentCppCell<cpp_class::Window>,
     event: &LentCppCell<cpp_class::Event>,
 ) -> u64 {
+    let vm = window.vm();
     let (window, event) = (CppWindow::from_lent(window), CppEvent::from_lent(event));
     compute_interaction_id(vm, &event, &window)
 }
@@ -641,11 +641,11 @@ pub extern "C" fn web_rust_event_timing_compute_interaction_id(
 /// https://w3c.github.io/event-timing/#initialize-event-timing
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_event_timing_initialize_event_timing(
-    vm: &Vm,
     event: &LentCppCell<cpp_class::Event>,
     processing_start: f64,
     interaction_id: u64,
 ) -> *mut c_void {
+    let vm = event.vm();
     let event = CppEvent::from_lent(event);
     cell_into_abi(initialize_event_timing(vm, &event, processing_start, interaction_id))
 }
@@ -653,7 +653,6 @@ pub extern "C" fn web_rust_event_timing_initialize_event_timing(
 /// https://w3c.github.io/event-timing/#finalize-event-timing
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_event_timing_finalize_event_timing(
-    vm: &Vm,
     timing_entry: &InterfaceCell,
     event: &LentCppCell<cpp_class::Event>,
     relevant_global: &LentCppCell<cpp_class::Window>,
@@ -661,6 +660,7 @@ pub extern "C" fn web_rust_event_timing_finalize_event_timing(
     target_selector: Utf16String,
     processing_end: f64,
 ) {
+    let vm = timing_entry.vm();
     let (timing_entry, event, relevant_global, target_node) = (
         timing_entry.object::<PerformanceEventTiming>(),
         CppEvent::from_lent(event),
@@ -680,29 +680,25 @@ pub extern "C" fn web_rust_event_timing_finalize_event_timing(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_event_timing_has_pending_event_timing_entries(
-    vm: &Vm,
     window: &LentCppCell<cpp_class::Window>,
 ) -> bool {
+    let vm = window.vm();
     let window = CppWindow::from_lent(window);
     has_pending_event_timing_entries(vm, &window)
 }
 
 /// https://w3c.github.io/event-timing/#dispatch-pending-event-timing-entries
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_event_timing_dispatch_pending_event_timing_entries(
-    vm: &Vm,
-    window: &LentCppCell<cpp_class::Window>,
-) {
+pub extern "C" fn web_rust_event_timing_dispatch_pending_event_timing_entries(window: &LentCppCell<cpp_class::Window>) {
+    let vm = window.vm();
     let window = CppWindow::from_lent(window);
     dispatch_pending_event_timing_entries(vm, &window);
 }
 
 /// https://w3c.github.io/event-timing/#sec-modifications-HTML
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_event_timing_has_dispatched_input_event(
-    vm: &Vm,
-    window: &LentCppCell<cpp_class::Window>,
-) -> bool {
+pub extern "C" fn web_rust_event_timing_has_dispatched_input_event(window: &LentCppCell<cpp_class::Window>) -> bool {
+    let vm = window.vm();
     let window = CppWindow::from_lent(window);
     window.event_timing_state(vm).has_dispatched_input_event()
 }

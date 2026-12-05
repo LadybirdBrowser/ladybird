@@ -65,12 +65,12 @@ impl PerformancePaintTiming {
 /// https://w3c.github.io/paint-timing/#report-paint-timing
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_paint_timing_create_performance_paint_timing(
-    vm: &Vm,
     paint_type: Utf16String,
     rendering_update_end_time: f64,
     has_presentation_time: bool,
     presentation_time: f64,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let paint_timing_info =
         PaintTimingInfo::from_abi(rendering_update_end_time, has_presentation_time, presentation_time);
     cell_into_abi(PerformancePaintTiming::create(vm, paint_type, paint_timing_info))
