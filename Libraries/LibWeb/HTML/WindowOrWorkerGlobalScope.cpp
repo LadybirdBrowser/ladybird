@@ -76,19 +76,6 @@
 #include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
-namespace Web::Bindings {
-
-static void resolve_image_bitmap_promise(JS::Realm& realm, WebIDL::Promise& promise, GC::Ref<HTML::ImageBitmap> image_bitmap)
-{
-    // Force the wrapper through JS::Object here. Passing GC::Ref<JS::HostObject>
-    // directly can select JS::Value's generic Cell constructor and produce an
-    // untagged cell value instead of an object value.
-    auto wrapper = Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, image_bitmap);
-    WebIDL::resolve_promise(promise, JS::Value { static_cast<JS::Object const*>(wrapper.ptr()) });
-}
-
-}
-
 namespace Web::HTML {
 
 WindowOrWorkerGlobalScopeMixin::~WindowOrWorkerGlobalScopeMixin() = default;
@@ -474,8 +461,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(JS::Realm& realm, 
     // 1. If either sw or sh is given and is 0, then return a promise rejected with a RangeError.
     if (sw == 0 || sh == 0) {
         auto error_message = Utf16String::formatted("{} is an invalid value for {}", sw == 0 ? *sw : *sh, sw == 0 ? "sw"sv : "sh"sv);
-        auto error = JS::RangeError::create(realm, move(error_message));
-        WebIDL::reject_promise(p, move(error));
+        WebIDL::reject_promise(realm, p, WebIDL::SimpleException { WebIDL::SimpleExceptionType::RangeError, move(error_message) });
         return;
     }
 
@@ -576,7 +562,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(JS::Realm& realm, 
                     queue_global_task(Task::Source::BitmapTask, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
                         auto& realm = WebIDL::promise_realm(*p);
                         TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                        Bindings::resolve_image_bitmap_promise(realm, *p, GC::Ref { *image_bitmap });
+                        WebIDL::resolve_promise(realm, *p, GC::Ref { *image_bitmap });
                     }));
                     return {};
                 };
@@ -619,7 +605,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(JS::Realm& realm, 
             queue_global_task(Task::Source::BitmapTask, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
                 auto& realm = WebIDL::promise_realm(*p);
                 TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                Bindings::resolve_image_bitmap_promise(realm, *p, image_bitmap);
+                WebIDL::resolve_promise(realm, *p, image_bitmap);
             }));
         },
         [&](CanvasImageSource const& image_source) {
@@ -651,7 +637,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(JS::Realm& realm, 
                     queue_global_task(Task::Source::BitmapTask, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
                         auto& realm = WebIDL::promise_realm(*p);
                         TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                        Bindings::resolve_image_bitmap_promise(realm, *p, image_bitmap);
+                        WebIDL::resolve_promise(realm, *p, image_bitmap);
                     }));
                 },
                 // -> ImageBitmap
@@ -680,7 +666,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(JS::Realm& realm, 
                     queue_global_task(Task::Source::BitmapTask, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
                         auto& realm = WebIDL::promise_realm(*p);
                         TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                        Bindings::resolve_image_bitmap_promise(realm, *p, image_bitmap);
+                        WebIDL::resolve_promise(realm, *p, image_bitmap);
                     }));
                 },
                 // -> video
@@ -719,7 +705,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(JS::Realm& realm, 
                     queue_global_task(Task::Source::BitmapTask, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
                         auto& realm = WebIDL::promise_realm(*p);
                         TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                        Bindings::resolve_image_bitmap_promise(realm, *p, image_bitmap);
+                        WebIDL::resolve_promise(realm, *p, image_bitmap);
                     }));
                 },
                 // -> img
@@ -780,7 +766,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(JS::Realm& realm, 
                     queue_global_task(Task::Source::BitmapTask, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
                         auto& realm = WebIDL::promise_realm(*p);
                         TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                        Bindings::resolve_image_bitmap_promise(realm, *p, image_bitmap);
+                        WebIDL::resolve_promise(realm, *p, image_bitmap);
                     }));
                 });
         });

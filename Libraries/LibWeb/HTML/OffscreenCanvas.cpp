@@ -433,7 +433,7 @@ GC::Ref<WebIDL::Promise> convert_to_blob(JS::Realm& realm, HTML::OffscreenCanvas
             // 2. Otherwise, resolve result with a new Blob object, created in global's relevant realm, representing file. [FILEAPI]
             else {
                 auto blob = FileAPI::Blob::create(file_result->buffer, Utf16String::from_utf8(serialized_bitmap_mime_type_to_byte_string(file_result->mime_type)));
-                WebIDL::resolve_promise(result_promise, Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, blob));
+                WebIDL::resolve_promise(realm, result_promise, blob);
             }
         }));
     }));

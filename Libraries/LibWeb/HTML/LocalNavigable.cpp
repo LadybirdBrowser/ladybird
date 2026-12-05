@@ -5838,7 +5838,7 @@ LocalNavigable::PerformedScroll LocalNavigable::perform_a_scroll_of_a_scrolling_
 
     auto initial_scroll_offset = scroll_offset_for(stable_node_id);
     if (!initial_scroll_offset.has_value())
-        return { .promise = WebIDL::create_resolved_promise_for(*document, JS::js_undefined()) };
+        return { .promise = WebIDL::create_resolved_promise_for(*document) };
 
     // The scroll joins the box's sequence, which ends without a scrollend event if no scroll in it moves the box.
     (void)begin_scroll_sequence(stable_node_id);
@@ -5904,7 +5904,7 @@ LocalNavigable::PerformedScroll LocalNavigable::perform_a_scroll_of_a_scrolling_
 
     // AD-HOC: A wheel step's gesture goes on once no further steps arrive.
     if (should_scroll_smoothly && trigger == ScrollTrigger::UserInput && animation_kind == Compositing::ScrollAnimationKind::Wheel && position == *initial_scroll_offset)
-        return { WebIDL::create_resolved_promise_for(*document, JS::js_undefined()), goes_to_a_snap_position };
+        return { WebIDL::create_resolved_promise_for(*document), goes_to_a_snap_position };
 
     // https://drafts.csswg.org/cssom-view-1/#perform-a-scroll
     // 1. Abort any ongoing smooth scroll for box.

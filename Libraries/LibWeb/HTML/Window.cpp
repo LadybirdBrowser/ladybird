@@ -1738,7 +1738,7 @@ void Window::scroll(ScrollToOptions const& options, GC::Ptr<WebIDL::Promise> pro
     //     Let scrollPromise be the Promise returned from this step.
     auto scroll_promise = navigable->perform_a_scroll_of_the_viewport({ x, y }, options.behavior, LocalNavigable::ScrollTrigger::Programmatic, relative_displacement);
     if (promise)
-        WebIDL::resolve_promise(*promise, scroll_promise->promise());
+        WebIDL::resolve_promise(*promise, *scroll_promise);
 }
 
 // https://drafts.csswg.org/cssom-view/#dom-window-scroll
