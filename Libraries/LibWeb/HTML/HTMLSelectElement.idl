@@ -23,8 +23,8 @@ interface HTMLSelectElement : HTMLElement {
     [FIXME, CEReactions] setter undefined (unsigned long index, HTMLOptionElement? option);
 
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection selectedOptions;
-    [ImplementedIn=Rust] attribute long selectedIndex;
-    [ImplementedIn=Rust] attribute DOMString value;
+    [CEReactions, ImplementedIn=Rust] attribute long selectedIndex;
+    [CEReactions, ImplementedIn=Rust] attribute DOMString value;
 
     [ImplementedIn=Rust] readonly attribute boolean willValidate;
     [ImplementedIn=Rust] readonly attribute ValidityState validity;

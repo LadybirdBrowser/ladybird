@@ -10,5 +10,5 @@ interface HTMLOptionsCollection : HTMLCollection {
     [CEReactions] setter undefined (unsigned long index, HTMLOptionElement? option);
     [CEReactions, ImplementedIn=Rust] undefined add((HTMLOptionElement or HTMLOptGroupElement) element, optional (HTMLElement or long)? before = null);
     [CEReactions, ImplementedIn=Rust] undefined remove(long index);
-    [ImplementedIn=Rust] attribute long selectedIndex;
+    [CEReactions, ImplementedIn=Rust] attribute long selectedIndex;
 };

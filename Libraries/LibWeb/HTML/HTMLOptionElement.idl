@@ -7,7 +7,7 @@ interface HTMLOptionElement : HTMLElement {
     [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
     [CEReactions, ImplementedIn=Rust] attribute DOMString label;
     [CEReactions, Reflect=selected] attribute boolean defaultSelected;
-    [ImplementedIn=Rust] attribute boolean selected;
+    [CEReactions, ImplementedIn=Rust] attribute boolean selected;
     [CEReactions, ImplementedIn=Rust] attribute DOMString value;
 
     [CEReactions, ImplementedIn=Rust] attribute DOMString text;
