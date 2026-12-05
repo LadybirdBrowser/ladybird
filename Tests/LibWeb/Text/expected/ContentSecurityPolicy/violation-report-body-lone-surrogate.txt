@@ -1,0 +1,2 @@
+script-sample code units: 27 61 d800 62 27
+{"csp-report":{"document-uri":"URL","referrer":null,"blocked_uri":"eval","effective-directive":"script-src","violated-directive":"script-src","original-policy":"script-src 'unsafe-inline' 'report-sample'; report-uri URL","disposition":"enforce","status-code":0,"script-sample":"'a\ud800b'","source-file":"URL","line-number":2,"column-number":27}}

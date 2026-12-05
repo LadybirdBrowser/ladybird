@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const report = await server.createEcho("POST", `/violation-report-body-lone-surrogate-${crypto.randomUUID()}`, {
+            status: 204,
+            headers: { "Cache-Control": "no-store" },
+        });
+        // The eval() source, and so the script sample of the report, holds a lone surrogate.
+        const page = await server.createEcho("GET", `/violation-report-body-lone-surrogate-page-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: {
+                "Cache-Control": "no-store",
+                "Content-Type": "text/html",
+                "Content-Security-Policy": `script-src 'unsafe-inline' 'report-sample'; report-uri ${report}`,
+            },
+            body: `<!DOCTYPE html><script>
+                try { eval("'a" + String.fromCharCode(0xD800) + "b'"); } catch {}
+            <\/script>`,
+        });
+
+        const frame = document.createElement("iframe");
+        frame.src = page;
+        document.body.append(frame);
+
+        let response;
+        while ((response = await fetch(server.recordedRequestBodyURL(report)).catch(() => null))?.ok !== true)
+            await new Promise(resolve => setTimeout(resolve, 10));
+        const body = await response.text();
+        frame.remove();
+
+        const sample = JSON.parse(body)["csp-report"]["script-sample"];
+        println(`script-sample code units: ${[...sample].map(c => c.charCodeAt(0).toString(16)).join(" ")}`);
+
+        // The URLs hold the port and the unique paths of the echo server.
+        println(body.replaceAll(/http:\/\/[^"; ]*/g, "URL"));
+    });
+</script>
