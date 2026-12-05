@@ -74,13 +74,6 @@ enum class EvalMode {
     Indirect
 };
 
-enum class CompilationType {
-    DirectEval,
-    IndirectEval,
-    Function,
-    Timer,
-};
-
 // The constructors of the errors that the runtime creates for the embedder, in the order of the runtime's own list.
 enum class EngineErrorKind : u8 {
     Error,
@@ -440,7 +433,6 @@ public:
     Function<ThrowCompletionOr<Value>(JobCallback&, Value, ReadonlySpan<Value>)> host_call_job_callback;
     Function<void(PromiseJob, GC::Ptr<Realm>)> host_enqueue_promise_job;
     Function<GC::Ref<JobCallback>(FunctionObject&)> host_make_job_callback;
-    Function<ThrowCompletionOr<void>(Realm&, ReadonlySpan<Utf16String>, Utf16View, Utf16View, CompilationType, ReadonlySpan<Value>, Value)> host_ensure_can_compile_strings;
     Function<void(Utf16View)> host_unrecognized_date_string;
     Function<bool()> host_promise_job_queue_is_empty;
 

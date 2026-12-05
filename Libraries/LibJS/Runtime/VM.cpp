@@ -34,11 +34,6 @@ static_assert(to_underlying(EngineErrorKind::URIError) == JS_ERROR_KIND_URI_ERRO
 static_assert(to_underlying(EngineErrorKind::AggregateError) == JS_ERROR_KIND_AGGREGATE_ERROR);
 static_assert(to_underlying(EngineErrorKind::SuppressedError) == JS_ERROR_KIND_SUPPRESSED_ERROR);
 
-static_assert(to_underlying(CompilationType::DirectEval) == JS_COMPILATION_TYPE_DIRECT_EVAL);
-static_assert(to_underlying(CompilationType::IndirectEval) == JS_COMPILATION_TYPE_INDIRECT_EVAL);
-static_assert(to_underlying(CompilationType::Function) == JS_COMPILATION_TYPE_FUNCTION);
-static_assert(to_underlying(CompilationType::Timer) == JS_COMPILATION_TYPE_TIMER);
-
 static_assert(to_underlying(Promise::RejectionOperation::Reject) == JS_PROMISE_REJECTION_OPERATION_REJECT);
 static_assert(to_underlying(Promise::RejectionOperation::Handle) == JS_PROMISE_REJECTION_OPERATION_HANDLE);
 
@@ -121,23 +116,6 @@ struct HostHookThunks {
         return *static_cast<VM*>(data);
     }
 
-    static JSCompletion ensure_can_compile_strings(void* data, JSVM*, JSEnsureCanCompileStringsArguments const* arguments)
-    {
-        Vector<Utf16String> parameter_strings;
-        parameter_strings.ensure_capacity(arguments->parameter_string_count);
-        for (size_t index = 0; index < arguments->parameter_string_count; ++index)
-            parameter_strings.unchecked_append(Utf16String::from_utf16(utf16_view_from_abi(arguments->parameter_strings[index])));
-
-        return completion_to_abi(vm_of(data).host_ensure_can_compile_strings(
-            cell_ref_from_abi<Realm>(arguments->callee_realm),
-            parameter_strings,
-            utf16_view_from_abi(arguments->body_string),
-            utf16_view_from_abi(arguments->code_string),
-            static_cast<CompilationType>(arguments->compilation_type),
-            values_from_abi(arguments->parameter_args, arguments->parameter_arg_count),
-            value_from_abi(arguments->body_arg)));
-    }
-
     static void promise_rejection_tracker(void* data, JSVM*, JSObject* promise, u8 operation)
     {
         vm_of(data).host_promise_rejection_tracker(cell_ref_from_abi<Promise>(promise), static_cast<Promise::RejectionOperation>(operation));
@@ -188,7 +166,7 @@ struct HostHookThunks {
 // The hooks that VM has no member for keep the runtime's own behavior.
 static constexpr JSVmHostHooks s_host_hook_thunks {
     .ensure_can_add_private_element = nullptr,
-    .ensure_can_compile_strings = HostHookThunks::ensure_can_compile_strings,
+    .ensure_can_compile_strings = nullptr,
     .get_code_for_eval = nullptr,
     .promise_rejection_tracker = HostHookThunks::promise_rejection_tracker,
     .call_job_callback = HostHookThunks::call_job_callback,
@@ -283,10 +261,6 @@ void VM::install_default_host_hooks()
         return JobCallback::create(*this, function_object, nullptr);
     };
 
-    host_ensure_can_compile_strings = [](Realm&, ReadonlySpan<Utf16String>, Utf16View, Utf16View, CompilationType, ReadonlySpan<Value>, Value) -> ThrowCompletionOr<void> {
-        return {};
-    };
-
     host_unrecognized_date_string = [](Utf16View) {
     };
 }
@@ -297,7 +271,6 @@ void VM::clear_host_hooks()
     host_call_job_callback = nullptr;
     host_enqueue_promise_job = nullptr;
     host_make_job_callback = nullptr;
-    host_ensure_can_compile_strings = nullptr;
     host_unrecognized_date_string = nullptr;
     host_promise_job_queue_is_empty = nullptr;
 }

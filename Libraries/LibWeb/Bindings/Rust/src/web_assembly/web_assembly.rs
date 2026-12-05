@@ -587,7 +587,7 @@ impl WebAssembly {
         let stable_bytes = stable_bytes_of(bytes);
 
         // 2. Perform HostEnsureCanCompileWasmBytes()
-        crate::web_assembly::host_ensure_can_compile_wasm_bytes(realm)?;
+        crate::web_assembly::host_ensure_can_compile_wasm_bytes(vm, realm)?;
 
         // 3. Asynchronously compile a WebAssembly module from stableBytes using options and let promiseOfModule be the
         //    result.

@@ -24,7 +24,6 @@
 #include <LibWeb/SVG/SVGUseElement.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
-#include <LibWeb/WebAssembly/WebAssembly.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/KeywordSources.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
@@ -320,60 +319,17 @@ Directives::Directive::Result should_elements_inline_type_behavior_be_blocked_by
 }
 
 // https://w3c.github.io/webappsec-csp/#can-compile-strings
-JS::ThrowCompletionOr<void> ensure_csp_does_not_block_string_compilation(JS::Realm& realm, ReadonlySpan<Utf16String> parameter_strings, Utf16View body_string, Utf16View code_string, JS::CompilationType compilation_type, ReadonlySpan<JS::Value> parameter_args, JS::Value body_arg)
+// NB: Steps 1 and 2, which check Trusted Types, run in Rust, in
+//     Libraries/LibWeb/Bindings/Rust/src/content_security_policy/blocking_algorithms.rs, as does throwing the
+//     EvalError of step 6. These are the remaining steps, given realm and sourceString, which return whether result
+//     is "Blocked". Unless the 'script' sink group requires Trusted Types, getting a Trusted Type compliant string in
+//     step 2 returns sourceString, so with check_trusted_types, this returns TrustedTypesRequired without running the
+//     steps if the 'script' sink group requires Trusted Types, and runs them right away otherwise.
+StringCompilationResult web_content_security_policy_ensure_does_not_block_string_compilation(JS::Realm& realm, FlatPtr source_string_identity, bool check_trusted_types)
 {
-    // 1. Let sourceString be codeString.
-    auto source_string = Utf16String::from_utf16(code_string);
-
-    // 2. If compilationType is not "TIMER", then:
-    if (compilation_type != JS::CompilationType::Timer) {
-        // 1. Let compilationSink be "Function" if compilationType is "FUNCTION", and "eval" otherwise.
-        auto const compilation_sink = compilation_type == JS::CompilationType::Function ? TrustedTypes::InjectionSink::Function : TrustedTypes::InjectionSink::Eval;
-
-        // 2. Let isTrusted be true if bodyArg implements TrustedScript, and false otherwise.
-        auto is_trusted = TrustedTypes::trusted_script_value_matches(body_arg, body_string.to_utf8_but_should_be_ported_to_utf16());
-
-        // 3. If isTrusted is true, then:
-        if (is_trusted) {
-            // 1. Assert: bodyString is equal to bodyArg’s data.
-            // NB: trusted_script_value_matches() also performs the data equality check from this step.
-
-            // 2. Assert: parameterArgs’ size is equal to parameterStrings’ size.
-            VERIFY(parameter_args.size() == parameter_strings.size());
-
-            // 3. For each index of the range 0 to parameterArgs’ size:
-            //    1. Let arg be parameterArgs[index].
-            //    2. If arg implements TrustedScript, then:
-            //       1. Assert: parameterStrings[index] is equal to arg’s data.
-            //    3. Otherwise, set isTrusted to false.
-            Vector<String> utf8_parameter_strings;
-            utf8_parameter_strings.ensure_capacity(parameter_strings.size());
-            for (auto const& parameter_string : parameter_strings)
-                utf8_parameter_strings.append(parameter_string.to_utf8());
-            is_trusted = TrustedTypes::trusted_script_values_match(parameter_args, utf8_parameter_strings);
-        }
-
-        // 4. If isTrusted is false, then:
-        if (!is_trusted) {
-            // 1. Set sourceString to the result of executing the get trusted type compliant string algorithm,
-            //    with TrustedScript, realm, codeString, compilationSink, and 'script'.
-            auto maybe_source_string = TrustedTypes::get_trusted_type_compliant_string(
-                TrustedTypes::TrustedTypeName::TrustedScript,
-                realm.global_object(),
-                source_string,
-                compilation_sink,
-                TrustedTypes::Script.view());
-
-            // 2. If the algorithm throws an error, throw an EvalError.
-            if (maybe_source_string.is_error())
-                return realm.vm().throw_completion<JS::EvalError>("Blocked by Content Security Policy"_utf16);
-            source_string = maybe_source_string.release_value();
-
-            // 3. If sourceString is not equal to codeString, throw an EvalError.
-            if (source_string != code_string)
-                return realm.vm().throw_completion<JS::EvalError>("Blocked by Content Security Policy"_utf16);
-        }
-    }
+    if (check_trusted_types && TrustedTypes::does_sink_require_trusted_types(realm.global_object(), TrustedTypes::Script.view(), TrustedTypes::IncludeReportOnlyPolicies::Yes))
+        return StringCompilationResult::TrustedTypesRequired;
+    auto source_string = Utf16String::from_raw(source_string_identity);
 
     // 3. Let result be "Allowed".
     auto result = Directives::Directive::Result::Allowed;
@@ -451,16 +407,14 @@ JS::ThrowCompletionOr<void> ensure_csp_does_not_block_string_compilation(JS::Rea
         }
     }
 
-    // 6. If result is "Blocked", throw an EvalError exception.
-    if (result == Directives::Directive::Result::Blocked) {
-        return realm.vm().throw_completion<JS::EvalError>("Blocked by Content Security Policy"_utf16);
-    }
-
-    return {};
+    return result == Directives::Directive::Result::Blocked ? StringCompilationResult::Blocked : StringCompilationResult::Allowed;
 }
 
 // https://w3c.github.io/webappsec-csp/#can-compile-wasm-bytes
-JS::ThrowCompletionOr<void> ensure_csp_does_not_block_wasm_byte_compilation(JS::Realm& realm)
+// NB: Rust throws the CompileError of step 4, in
+//     Libraries/LibWeb/Bindings/Rust/src/content_security_policy/blocking_algorithms.rs, if this returns that result
+//     is "Blocked".
+bool web_content_security_policy_ensure_does_not_block_wasm_byte_compilation(JS::Realm& realm)
 {
     // 1. Let global be realm’s global object.
     auto& global = realm.global_object();
@@ -522,12 +476,7 @@ JS::ThrowCompletionOr<void> ensure_csp_does_not_block_wasm_byte_compilation(JS::
         }
     }
 
-    // 4. If result is "Blocked", throw a WebAssembly.CompileError exception.
-    if (result == Directives::Directive::Result::Blocked) {
-        return JS::throw_completion(WebAssembly::create_compile_error(realm, "Blocked by Content Security Policy"_utf16));
-    }
-
-    return {};
+    return result == Directives::Directive::Result::Blocked;
 }
 
 // https://w3c.github.io/webappsec-csp/#allow-base-for-document
