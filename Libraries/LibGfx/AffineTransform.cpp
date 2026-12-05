@@ -36,11 +36,6 @@ float AffineTransform::y_translation() const
     return f();
 }
 
-FloatPoint AffineTransform::translation() const
-{
-    return { x_translation(), y_translation() };
-}
-
 AffineTransform& AffineTransform::scale(float sx, float sy)
 {
     m_values[0] *= sx;
@@ -128,26 +123,6 @@ AffineTransform& AffineTransform::rotate_radians(float radians)
     AffineTransform rotation(cos_angle, sin_angle, -sin_angle, cos_angle, 0, 0);
     multiply(rotation);
     return *this;
-}
-
-float AffineTransform::determinant() const
-{
-    return a() * d() - b() * c();
-}
-
-Optional<AffineTransform> AffineTransform::inverse() const
-{
-    auto det = determinant();
-    if (det == 0)
-        return {};
-    return AffineTransform {
-        d() / det,
-        -b() / det,
-        -c() / det,
-        a() / det,
-        (c() * f() - d() * e()) / det,
-        (b() * e() - a() * f()) / det,
-    };
 }
 
 void AffineTransform::map(float unmapped_x, float unmapped_y, float& mapped_x, float& mapped_y) const
