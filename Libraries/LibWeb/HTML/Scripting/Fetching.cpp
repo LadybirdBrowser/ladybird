@@ -17,6 +17,7 @@
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
 #include <LibHTTP/Cache/Utilities.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/ModuleRequest.h>
 #include <LibJS/ScriptCompilation.h>
 #include <LibJS/SourceCode.h>
@@ -311,6 +312,168 @@ bool web_html_resolve_module_specifier(Script& script, FlatPtr specifier, FlatPt
     }
     *result = Utf16String::from_utf8(url.value().serialize()).into_raw();
     return true;
+}
+
+// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/module_loading.rs, which runs
+// https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule.
+extern "C" {
+bool web_html_global_object_is_worklet_or_service_worker_global_scope(EnvironmentSettingsObject&);
+EnvironmentSettingsObject* web_html_script_settings_object(Script&);
+void web_html_fetch_context_set_error_to_rethrow_if_null(FetchContext&, JSValue error);
+u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSettingsObject&, FlatPtr specifier, FlatPtr type_attribute, FlatPtr* error_message);
+bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject&, FetchContext* load_state, FlatPtr specifier, FlatPtr type_attribute, GC::Cell& load, FlatPtr* error_message);
+void web_html_module_script_parse_error_and_record(Script&, JSValue* parse_error, void** record);
+
+// Defined in Libraries/LibWeb/Bindings/Rust/src/html/module_loading.rs.
+void web_html_finish_loading_imported_module(JS::VM&, GC::Cell& load, Script* module_script);
+}
+
+// Whether the global object of the settings object implements WorkletGlobalScope or ServiceWorkerGlobalScope.
+bool web_html_global_object_is_worklet_or_service_worker_global_scope(EnvironmentSettingsObject& settings_object)
+{
+    auto const* global_object = Bindings::wrappable_impl_from(&settings_object.global_object());
+    return global_object && (global_object->implements_interface("WorkletGlobalScope"_string) || global_object->implements_interface("ServiceWorkerGlobalScope"_string));
+}
+
+EnvironmentSettingsObject* web_html_script_settings_object(Script& script)
+{
+    return &script.settings_object();
+}
+
+// Sets the fetch context's [[ErrorToRethrow]] to the error if it is null.
+void web_html_fetch_context_set_error_to_rethrow_if_null(FetchContext& fetch_context, JSValue error)
+{
+    if (fetch_context.error_to_rethrow.is_null())
+        fetch_context.error_to_rethrow = JS::HostABI::value_from_abi(error);
+}
+
+static JS::ModuleRequest module_request_from(FlatPtr specifier, FlatPtr type_attribute)
+{
+    JS::ModuleRequest module_request { Utf16FlyString::from_raw(specifier) };
+    if (type_attribute)
+        module_request.add_attribute("type"_utf16, Utf16String::from_raw(type_attribute));
+    return module_request;
+}
+
+static Optional<Script&> optional_script(Script* script)
+{
+    if (!script)
+        return {};
+    return *script;
+}
+
+static FlatPtr type_error_message(WebIDL::Exception const& exception)
+{
+    auto const& simple_exception = exception.get<WebIDL::SimpleException>();
+    VERIFY(simple_exception.type == WebIDL::SimpleExceptionType::TypeError);
+    return Utf16String { simple_exception.message }.into_raw();
+}
+
+// Steps 7.2 to 7.5 of https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule, given
+// referencingScript (or null), settingsObject, and moduleRequest's [[Specifier]] and "type" attribute (or 0 if it has
+// none), which the caller lends. Returns 1 if resolving the module specifier throws and 2 if the module type is not
+// allowed, writing the message of the TypeError to throw as a string that the caller owns, and 0 otherwise.
+u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSettingsObject& settings_object, FlatPtr specifier, FlatPtr type_attribute, FlatPtr* error_message)
+{
+    auto module_request = module_request_from(specifier, type_attribute);
+
+    // 2. Resolve a module specifier given referencingScript and moduleRequest.[[Specifier]], catching any
+    //    exceptions. If they throw an exception, let resolutionError be the thrown exception.
+    auto maybe_exception = resolve_module_specifier(optional_script(referencing_script), module_request.module_specifier.view());
+
+    // 3. If the previous step threw an exception, then:
+    if (maybe_exception.is_exception()) {
+        *error_message = type_error_message(maybe_exception.exception());
+        return 1;
+    }
+
+    // 4. Let moduleType be the result of running the module type from module request steps given moduleRequest.
+    auto module_type = module_type_from_module_request(module_request);
+
+    // 5. If the result of running the module type allowed steps given moduleType and settingsObject is false, then:
+    if (!module_type_allowed(settings_object, module_type)) {
+        // 1. Let error be a new TypeError exception.
+        *error_message = Utf16String::formatted("Module type '{}' is not supported", module_type).into_raw();
+        return 2;
+    }
+
+    return 0;
+}
+
+// Steps 8 and 10 to 16 of https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule, given
+// referencingScript (or null), settingsObject, loadState (or null), moduleRequest's [[Specifier]] and "type" attribute
+// as for web_html_validate_module_request(), and the cell that onSingleFetchComplete is given. Returns false, writing
+// the message of the TypeError to throw as a string that the caller owns, if resolving the module specifier throws.
+bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject& settings_object, FetchContext* load_state, FlatPtr specifier, FlatPtr type_attribute, GC::Cell& load, FlatPtr* error_message)
+{
+    auto module_request = module_request_from(specifier, type_attribute);
+
+    // 4. Let originalFetchOptions be the default script fetch options.
+    auto original_fetch_options = default_script_fetch_options();
+
+    // 5. Let fetchReferrer be "client".
+    Fetch::Infrastructure::Request::ReferrerType fetch_referrer = Fetch::Infrastructure::Request::Referrer::Client;
+
+    // 6. If referrer is a Script Record or a Cyclic Module Record, then:
+    if (referencing_script) {
+        // 3. Set fetchReferrer to referencingScript's base URL.
+        fetch_referrer = referencing_script->base_url().value();
+
+        // 4. Set originalFetchOptions to referencingScript's fetch options.
+        original_fetch_options = referencing_script->fetch_options();
+    }
+
+    // 8. Let url be the result of resolving a module specifier given referencingScript and moduleRequest.[[Specifier]],
+    //    catching any exceptions. If they throw an exception, let resolutionError be the thrown exception.
+    auto url = resolve_module_specifier(optional_script(referencing_script), module_request.module_specifier.view());
+
+    // 9. If the previous step threw an exception, then:
+    if (url.is_exception()) {
+        *error_message = type_error_message(url.exception());
+        return false;
+    }
+
+    // 10. Let fetchOptions be the result of getting the descendant script fetch options given originalFetchOptions, url, and settingsObject.
+    auto fetch_options = get_descendant_script_fetch_options(original_fetch_options, url.value(), settings_object);
+
+    // 11. Let destination be "script".
+    auto destination = Fetch::Infrastructure::Request::Destination::Script;
+
+    // 12. Let fetchClient be settingsObject.
+    FetchClient fetch_client { GC::Ref { settings_object } };
+
+    // 15. If loadState is not undefined, then:
+    PerformTheFetchHook perform_fetch;
+    if (load_state) {
+        // 1. Set destination to loadState.[[Destination]].
+        destination = load_state->destination;
+
+        // 2. Set fetchClient to loadState.[[FetchClient]].
+        fetch_client = load_state->fetch_client;
+
+        // For step 13
+        perform_fetch = load_state->perform_fetch;
+    }
+
+    // NB: The Rust bindings run onSingleFetchComplete given moduleScript.
+    auto on_single_fetch_complete = create_on_fetch_script_complete(settings_object.heap(), GC::captures(GC::Ref { load }), [](auto& load, GC::Ptr<Script> const& module_script) {
+        web_html_finish_loading_imported_module(JS::VM::the(), *load, module_script.ptr());
+    });
+
+    // 16. Fetch a single imported module script given url, fetchClient, destination, fetchOptions, settingsObject, fetchReferrer,
+    //     moduleRequest, and onSingleFetchComplete as defined below.
+    //     If loadState is not undefined and loadState.[[PerformFetch]] is not null, pass loadState.[[PerformFetch]] along as well.
+    fetch_single_imported_module_script(settings_object.realm(), url.release_value(), fetch_client, destination, fetch_options, settings_object, fetch_referrer, module_request, perform_fetch, on_single_fetch_complete);
+    return true;
+}
+
+// The parse error of the script, a module script, and its record (null if it has none).
+void web_html_module_script_parse_error_and_record(Script& script, JSValue* parse_error, void** record)
+{
+    *parse_error = JS::HostABI::value_to_abi(script.parse_error());
+    *record = as<ModuleScript>(script).record().visit(
+        [](Empty) -> void* { return nullptr; },
+        [](auto& module) -> void* { return module.ptr(); });
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#resolving-an-imports-match
