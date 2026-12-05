@@ -12,6 +12,7 @@ use super::hooks::IsSubtreeRoot;
 use super::hooks::RemovalFacts;
 use super::id_map;
 use super::links;
+use super::links::SubtreeRoots;
 use super::mutation_observers::add_transient_registered_observers;
 use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::NodeCell;
@@ -59,7 +60,8 @@ pub(crate) fn remove(main_thread: &mut MainThread<'_>, node: NodeRef, suppress_o
     let parent_root = parent.root();
 
     // 7. Remove node from its parent’s children.
-    links::remove_child(main_thread, parent, node);
+    let roots = subtree_roots_for_removal(node, parent_root, facts);
+    links::remove_child_with_subtree_roots(main_thread, parent, node, roots);
 
     // 8. If node is assigned, then run assign slottables for node’s assigned slot.
     // 9. If parent’s root is a shadow root, and parent is a slot whose assigned nodes is the empty list, then run signal
@@ -144,7 +146,8 @@ pub(crate) fn remove_all_children(main_thread: &mut MainThread<'_>, parent: Node
         let old_next_sibling = node.next_sibling();
 
         // 7. Remove node from its parent’s children.
-        links::remove_child(main_thread, parent, node);
+        let roots = subtree_roots_for_removal(node, parent_root, facts);
+        links::remove_child_with_subtree_roots(main_thread, parent, node, roots);
 
         // 8. If node is assigned, then run assign slottables for node’s assigned slot.
         // 9. If parent’s root is a shadow root, and parent is a slot whose assigned nodes is the empty list, then run
@@ -188,6 +191,26 @@ pub(crate) fn remove_all_children(main_thread: &mut MainThread<'_>, parent: Node
     hooks::end_removing_all_children(main_thread, parent);
 
     bump_dom_tree_version(main_thread, parent);
+}
+
+/// Which nodes of the subtree of `node`, which is about to leave the children of a parent whose root is `parent_root`,
+/// with `facts`, take `node` as their root as it is unlinked.
+///
+/// OPTIMIZATION: The walk that disconnects a subtree that leaves a connected tree visits every node of it, and gives
+///               each its new root on the way, see run_removing_steps_for_subtree(), where nothing reads the root of a
+///               node below `node` before the walk. Nothing runs between the two where the steps between them do
+///               nothing: where parent's root is no shadow root, `node` is assigned to no slot, and the callback after
+///               unlinking has nothing to do, see assign_slots_and_finish_unlinking().
+#[inline(always)]
+fn subtree_roots_for_removal(node: NodeRef, parent_root: NodeRef, facts: RemovalFacts) -> SubtreeRoots {
+    if parent_root.is_connected()
+        && !parent_root.is_shadow_root()
+        && node.assigned_slot().is_none()
+        && after_removal_unlink_does_nothing(node, facts)
+    {
+        return SubtreeRoots::RootOnly;
+    }
+    SubtreeRoots::All
 }
 
 /// Steps 8 to 10 of removing `node`, which has just left the children of `parent`, whose root is `parent_root`. Then
@@ -254,7 +277,11 @@ fn run_removing_steps_for_subtree(
     //     leave the tree's map of elements by ID, see id_map.rs. Both happen for all of its nodes before any removing
     //     steps run, since those can ask about nodes that come later in the subtree.
     if parent_root.is_connected() {
+        let (old_root, root) = (parent_root.pointer(), node.pointer());
         for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
+            // NB: The nodes below node take node as their root here where unlinking left them their old one, see
+            //     subtree_roots_for_removal().
+            links::settle_root(inclusive_descendant, old_root, root);
             inclusive_descendant.core().set_is_connected(false);
             id_map::element_disconnected(main_thread, inclusive_descendant, parent_root);
         });
