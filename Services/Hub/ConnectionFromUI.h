@@ -214,6 +214,7 @@ private:
     virtual void view_ignore_misspelling(u64 view_id, Utf16String word) override;
     virtual void view_learn_misspelling(u64 view_id, Utf16String word) override;
     virtual void view_do_context_menu_media_action(u64 view_id, WebView::ContextMenuMediaAction action) override;
+    virtual void view_set_context_menu_media_playback_rate(u64 view_id, double playback_rate) override;
     virtual void view_debug_request(u64 view_id, ByteString request, ByteString argument) override;
     virtual void view_dump_gc_graph(u64 view_id) override;
     virtual void view_zoom_in(u64 view_id) override;

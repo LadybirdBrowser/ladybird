@@ -3984,6 +3984,12 @@ void ConnectionFromClient::toggle_media_statistics_state(Web::PageId page_id)
         page->page().toggle_media_statistics_state();
 }
 
+void ConnectionFromClient::set_media_playback_rate(Web::PageId page_id, double playback_rate)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().set_media_playback_rate(playback_rate);
+}
+
 void ConnectionFromClient::toggle_media_fullscreen_state(Web::PageId page_id)
 {
     if (auto page = this->page(page_id); page.has_value())

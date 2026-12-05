@@ -26,6 +26,7 @@ class QWidget;
 
 namespace Ladybird {
 
+class PlaybackSpeedRowWidget;
 class WebContentView;
 
 QAction* create_action(QObject& parent, StringView text, Function<void()> = {});
@@ -58,6 +59,36 @@ public:
 private:
     QPushButton* m_zoom_out { nullptr };
     QPushButton* m_zoom_in { nullptr };
+};
+
+static constexpr double MINIMUM_PLAYBACK_SPEED = 0.25;
+static constexpr double MAXIMUM_PLAYBACK_SPEED = 4.0;
+static constexpr double NORMAL_PLAYBACK_SPEED = 1.0;
+static constexpr double PLAYBACK_SPEED_DRAG_STEP = 0.05;
+static constexpr double PLAYBACK_SPEED_KEY_STEP = 0.25;
+static constexpr int PLAYBACK_SPEED_SNAP_DISTANCE = 6;
+
+QString format_playback_speed(double);
+double playback_speed_after_key_step(double playback_speed, int direction);
+
+#if defined(AK_OS_MACOS)
+// AppKit shows the menu, so the action's item gets a native slider in place of the widget Qt would put there.
+void use_native_playback_speed_view(QMenu&, QAction&, double playback_speed, Function<void(double)> on_change);
+#endif
+
+// A row whose slider sets a playback speed. Left and Right step the speed while the row is the menu's active item.
+class MenuPlaybackSpeedRow final : public QWidgetAction {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    MenuPlaybackSpeedRow(QMenu&, double playback_speed, Function<void(double)> on_change);
+
+private:
+    virtual bool eventFilter(QObject*, QEvent*) override;
+
+    QMenu& m_menu;
+    PlaybackSpeedRowWidget* m_row { nullptr };
+    Function<void(double)> m_on_change;
 };
 
 // The property of a QAction whose button pulses while its work is in progress.

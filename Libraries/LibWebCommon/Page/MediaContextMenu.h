@@ -23,6 +23,8 @@ struct MediaContextMenu {
     bool is_fullscreen { false };
     bool is_picture_in_picture { false };
     bool can_enter_picture_in_picture { false };
+    // Empty when the element ignores changes to its playback rate.
+    Optional<double> playback_rate;
 };
 
 }

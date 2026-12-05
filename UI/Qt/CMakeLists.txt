@@ -169,6 +169,7 @@ if (APPLE)
         NativeTextEditingBindings.mm
         Menu.mm
         PlatformColorsMac.mm
+        PlaybackSpeedMenuItemMac.mm
         ScrollbarPreferencesMac.mm
         SpellCheckerMac.mm
         SystemAppearanceMac.mm
@@ -182,6 +183,7 @@ if (APPLE)
         DefaultBrowserMacOS.mm
         LadybirdAccessibilityElement.mm
         PlatformColorsMac.mm
+        PlaybackSpeedMenuItemMac.mm
         SoftwareUpdaterMac.mm
         SpellCheckerMac.mm
         TranslateIconMac.mm

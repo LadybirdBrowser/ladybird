@@ -2291,6 +2291,15 @@ void Page::toggle_media_statistics_state()
     media_element->set_showing_statistics(!media_element->is_showing_statistics());
 }
 
+void Page::set_media_playback_rate(double playback_rate)
+{
+    auto media_element = media_context_menu_element();
+    if (!media_element)
+        return;
+
+    media_element->set_playback_rate_from_user(playback_rate);
+}
+
 void Page::toggle_media_fullscreen_state()
 {
     auto media_element = media_context_menu_element();

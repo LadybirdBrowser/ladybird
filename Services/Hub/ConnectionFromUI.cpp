@@ -1293,6 +1293,12 @@ void ConnectionFromUI::view_do_context_menu_media_action(u64 view_id, WebView::C
         view->do_context_menu_media_action(action);
 }
 
+void ConnectionFromUI::view_set_context_menu_media_playback_rate(u64 view_id, double playback_rate)
+{
+    if (auto* view = find_view(view_id))
+        view->set_context_menu_media_playback_rate(playback_rate);
+}
+
 void ConnectionFromUI::view_debug_request(u64 view_id, ByteString request, ByteString argument)
 {
     if (auto* view = find_view(view_id))
