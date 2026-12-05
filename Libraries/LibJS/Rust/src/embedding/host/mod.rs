@@ -9,6 +9,7 @@
 
 pub mod class_table;
 pub mod console_client;
+pub mod hook_arguments;
 pub mod host_array;
 pub mod host_function;
 pub mod host_module;

@@ -166,7 +166,7 @@ pub(crate) fn lookup_phase_from_abi(phase: u8) -> PropertyLookupPhase {
 /// # Safety
 ///
 /// `metadata` must be null or point to inline cache metadata the runtime handed out for a [[Get]] still running.
-unsafe fn get_cache_metadata_from_abi<'metadata>(
+pub(crate) unsafe fn get_cache_metadata_from_abi<'metadata>(
     metadata: *mut JSGetCacheMetadata,
 ) -> Option<&'metadata mut CacheableGetPropertyMetadata> {
     // SAFETY: The runtime passes its own metadata through the embedder unchanged, as the caller guarantees.
