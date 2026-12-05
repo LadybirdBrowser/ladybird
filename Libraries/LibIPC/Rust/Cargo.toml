@@ -40,6 +40,7 @@ local_handle_broker = []
 
 [build-dependencies]
 cbindgen = "0.29"
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 
 [lints]
 workspace = true

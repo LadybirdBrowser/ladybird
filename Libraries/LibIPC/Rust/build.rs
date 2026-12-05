@@ -6,7 +6,7 @@
 
 use std::env;
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=build.rs");
@@ -39,11 +39,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     if env::var("CARGO_CFG_TARGET_OS")? == "macos" {
         sources.push("src/cpp_mach_bootstrap.rs");
     }
-    let mut builder = cbindgen::Builder::new().with_config(config);
-    for source in sources {
+    for source in &sources {
         println!("cargo:rerun-if-changed={source}");
-        builder = builder.with_src(manifest_dir.join(source));
     }
-    builder.generate()?.write_to_file(out_dir.join("RustFFI.h"));
+    let sources: Vec<PathBuf> = sources.iter().map(|source| manifest_dir.join(source)).collect();
+    ladybird_build_support::generate_ffi_header_strict(config, &sources, &out_dir, Path::new("RustFFI.h"));
     Ok(())
 }

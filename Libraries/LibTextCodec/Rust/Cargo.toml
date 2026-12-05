@@ -16,7 +16,7 @@ ladybird_allocator = { path = "../../RustAllocator", optional = true }
 rustc-demangle = "0.1"
 
 [build-dependencies]
-cbindgen = "0.29"
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
 
 [lints]
 workspace = true

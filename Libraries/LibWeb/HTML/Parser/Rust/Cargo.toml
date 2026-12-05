@@ -10,4 +10,4 @@ crate-type = ["rlib"]
 ak = { path = "../../../../../AK/Rust" }
 
 [build-dependencies]
-cbindgen = "0.29"
+ladybird_build_support = { path = "../../../../../Meta/RustBuildSupport" }

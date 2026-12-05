@@ -631,6 +631,7 @@ dependencies = [
  "ak",
  "cbindgen",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libcompositing_rust",
  "libgfx_rust",
  "libipc_rust",
@@ -1925,8 +1926,8 @@ name = "libdns_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libcrypto_rust",
  "rustc-demangle",
 ]
@@ -1963,9 +1964,9 @@ name = "libgc_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
  "crossbeam-deque",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libc",
  "rustc-demangle",
  "windows-sys 0.61.2",
@@ -1976,7 +1977,6 @@ name = "libgfx_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
  "foldhash 0.2.0",
  "hashbrown 0.17.1",
  "ladybird_allocator",
@@ -2006,9 +2006,9 @@ name = "libimagedecoders_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
  "jxl",
  "ladybird_allocator",
+ "ladybird_build_support",
  "png",
  "rustc-demangle",
 ]
@@ -2020,6 +2020,7 @@ dependencies = [
  "ak",
  "cbindgen",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libc",
  "libipc_rust_macros",
  "rustc-demangle",
@@ -2138,8 +2139,8 @@ name = "libregex_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libregex_compiler",
  "libunicode_rust",
  "memchr",
@@ -2151,9 +2152,9 @@ name = "libtextcodec_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
  "encoding_rs",
  "ladybird_allocator",
+ "ladybird_build_support",
  "rustc-demangle",
 ]
 
@@ -2163,9 +2164,9 @@ version = "0.1.0"
 dependencies = [
  "ak",
  "calendrical_calculations",
- "cbindgen",
  "icu_calendar",
  "ladybird_allocator",
+ "ladybird_build_support",
  "rustc-demangle",
 ]
 
@@ -2174,10 +2175,10 @@ name = "liburl_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
  "encoding_rs",
  "getrandom 0.4.2",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libregex_compiler",
  "libregex_rust",
  "libunicode_rust",
@@ -2252,8 +2253,8 @@ version = "0.1.0"
 dependencies = [
  "adblock",
  "ak",
- "cbindgen",
  "ladybird_allocator",
+ "ladybird_build_support",
  "rustc-demangle",
  "serde_json",
 ]
@@ -2263,7 +2264,7 @@ name = "libweb_html_tokenizer"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
+ "ladybird_build_support",
 ]
 
 [[package]]
@@ -2298,8 +2299,8 @@ name = "libwebcommon_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libhttp_rust",
  "libipc_rust",
  "liburl_rust",
@@ -2319,8 +2320,8 @@ name = "libwebview_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
  "ladybird_allocator",
+ "ladybird_build_support",
  "libcrypto_rust",
  "rustc-demangle",
 ]
@@ -2330,8 +2331,8 @@ name = "libxml_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
- "cbindgen",
  "ladybird_allocator",
+ "ladybird_build_support",
  "rustc-demangle",
 ]
 
