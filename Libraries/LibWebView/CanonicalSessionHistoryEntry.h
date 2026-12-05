@@ -94,8 +94,6 @@ public:
 
     ~CanonicalSessionHistoryEntry();
 
-    ErrorOr<void> update_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const&);
-
     Web::HTML::SessionHistoryEntryDescriptor descriptor() const;
     Web::HTML::SessionHistoryEntryIdentity identity() const { return { document_state->id, navigation_api_id }; }
 

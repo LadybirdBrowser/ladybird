@@ -162,18 +162,6 @@ ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> CanonicalSessionHistoryEntr
     return entry;
 }
 
-// The entry's document state is updated when the descriptor names it, and replaced otherwise.
-ErrorOr<void> CanonicalSessionHistoryEntry::update_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const& descriptor)
-{
-    DocumentStates document_states;
-    document_states.set(document_state->id, document_state);
-    auto updated_document_state = document_state_from_descriptor(descriptor.document_state, document_states, UpdateDocumentState::Yes);
-    TRY(reject_document_state_cycle(*updated_document_state, document_states));
-    document_state = move(updated_document_state);
-    set_entry_fields_from_descriptor(*this, descriptor);
-    return {};
-}
-
 NonnullRefPtr<CanonicalSessionHistoryEntry> CanonicalSessionHistoryEntry::create(NonnullRefPtr<CanonicalDocumentState> document_state)
 {
     return adopt_ref(*new CanonicalSessionHistoryEntry(move(document_state)));
