@@ -2710,7 +2710,7 @@ void LocalNavigable::navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastru
     history_entry->set_url(entry_to_replace->url());
     history_entry->set_document_state(document_state);
 
-    // 13. Append session history traversal steps to targetNavigable's traversable to finalize a cross-document navigation with targetNavigable, historyHandling, userInvolvement, and historyEntry.
+    // 13. Append session history traversal steps to targetNavigable's traversable navigable to finalize a cross-document navigation with targetNavigable, historyHandling, userInvolvement, and historyEntry.
     // NB: The navigation ID lets the UI process match this to the navigation it admitted. It is not compared with the
     //     ongoing navigation, which step 3 set to null.
     finalize_a_cross_document_navigation(*this, user_involvement, history_entry, new_document, navigation_id, true);

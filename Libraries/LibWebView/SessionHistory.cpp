@@ -714,8 +714,8 @@ Vector<CanonicalNavigable&> TraversableSessionHistory::get_all_navigables_whose_
         if (!navigable->current_session_history_entry_is(*target_entry) || target_entry->document_state->reload_pending)
             results.append(*navigable);
 
-        // 3. If targetEntry's document is navigable's document, and targetEntry's document state's reload pending is
-        //    false, then extend navigablesToCheck with the child navigables of navigable.
+        // 3. If targetEntry's document is navigable's active document, and targetEntry's document state's reload
+        //    pending is false, then extend navigablesToCheck with the child navigables of navigable.
         if (navigable->active_document_is(*target_entry) && !target_entry->document_state->reload_pending) {
             for (auto const& child : navigable->children())
                 navigables_to_check.append(child.ptr());
@@ -744,8 +744,8 @@ Vector<Web::HTML::CrossProcessId> TraversableSessionHistory::get_all_navigables_
         if (!target_entry)
             continue;
 
-        // 2. If targetEntry's document is not navigable's document or targetEntry's document state's reload pending
-        //    is true, then append navigable to results.
+        // 2. If targetEntry's document is not navigable's active document or targetEntry's document state's reload
+        //    pending is true, then append navigable to results.
         if (!navigable->active_document_is(*target_entry) || target_entry->document_state->reload_pending) {
             results.append(navigable->id());
         }

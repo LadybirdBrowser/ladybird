@@ -2234,7 +2234,7 @@ impl Navigation {
         // 4. Otherwise, if all the following are true:
         //    - navigationType is "replace";
         //    - previousEntryForActivation's document state's origin is same origin with document's origin; and
-        //    - previousEntryForActivation's document's initial about:blank is false,
+        //    - previousEntryForActivation's document's is initial about:blank is false,
         //    then set activation's old entry to a new NavigationHistoryEntry in navigation's relevant realm, whose
         //    session history entry is previousEntryForActivation.
         else if navigation_type == NavigationType::Replace

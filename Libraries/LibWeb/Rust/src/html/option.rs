@@ -473,7 +473,7 @@ pub(crate) fn index(option: NodeRef) -> i32 {
 pub(crate) fn form(option: NodeRef) -> Option<NodeRef> {
     // The form getter steps are:
 
-    // 1. Let select be this's option element nearest ancestor select.
+    // 1. Let select be this's nearest ancestor select.
     // 2. If select is null, then return null.
     let select = cached_nearest_ancestor_select(option)?;
 
@@ -677,7 +677,7 @@ fn update_an_options_nearest_ancestor_select(main_thread: &mut MainThread<'_>, o
     // 1. Let oldSelect be option's cached nearest ancestor select element.
     let old_select = cached_nearest_ancestor_select(option);
 
-    // 2. Let newSelect be option's option element nearest ancestor select.
+    // 2. Let newSelect be option's nearest ancestor select.
     let new_select = nearest_ancestor_select(option);
 
     // 3. If oldSelect is not newSelect:
