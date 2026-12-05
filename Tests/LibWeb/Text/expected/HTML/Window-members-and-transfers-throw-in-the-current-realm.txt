@@ -1,0 +1,17 @@
+frame open() with an invalid URL: SyntaxError: Invalid URL 'http://[' (frame realm)
+main open() on the frame with an invalid URL: SyntaxError: Invalid URL 'http://[' (main realm)
+frame document.open() with an invalid URL: SyntaxError: Invalid URL 'http://[' (frame realm)
+document.open() of a document without a browsing context: InvalidAccessError: Cannot perform open on a document that isn't fully active. (main realm)
+frame defaultView is its WindowProxy: true
+defaultView without a browsing context: null
+opener set to 5: 5 writable=true enumerable=true configurable=true
+opener set to null: null
+localStorage of a sandboxed frame: SecurityError: localStorage is not available (own realm)
+sessionStorage of a sandboxed frame: SecurityError: sessionStorage is not available (own realm)
+frame structuredClone() transferring an OffscreenCanvas with a context: InvalidStateError: Cannot transfer an OffscreenCanvas that has a rendering context (frame realm)
+main structuredClone() transferring an OffscreenCanvas with a context: InvalidStateError: Cannot transfer an OffscreenCanvas that has a rendering context (main realm)
+transferred OffscreenCanvas: 3x4, frame realm true, source 0x0
+transferring it again: DataCloneError: Value already transferred (main realm)
+cloned ImageBitmap: 2x1, frame realm true
+transferred ImageBitmap: 2x1, frame realm true, source 0x0
+worker postMessage(): a function: DataCloneError: Cannot serialize functions (own realm), a buffer transferred twice: DataCloneError: Cannot transfer value twice (own realm), a buffer in the options: no exception, a detached buffer: DataCloneError: Cannot transfer detached buffer (own realm)
