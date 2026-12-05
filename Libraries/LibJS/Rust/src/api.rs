@@ -106,6 +106,7 @@ pub use crate::runtime::shared_backing_store::{
     SharedBackingStore, SharedByMessage, SharedStoreLifeline, SharedStorePin, duplicate_lifeline_from_raw_descriptor,
     lifeline_from_raw_descriptor, lifeline_into_raw_descriptor, release_stores_of_lost_messages,
 };
+pub use crate::runtime::source_text_module::SourceTextModule;
 pub use crate::runtime::string_object::StringObject;
 pub use crate::runtime::typed_array::{
     Kind as TypedArrayKind, TypedArrayBase, TypedArrayWithBufferWitness, create_typed_array,
