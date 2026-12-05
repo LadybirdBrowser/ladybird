@@ -2178,19 +2178,21 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         root.set_content_inline_size(other_axis_size);
         root.set_content_block_size(transferred_size);
         root.has_definite_block_size = true;
-        let result = formatting_context::lay_out_measurement_root_for_its_result(
-            self.pass,
-            node,
-            root,
-            LayoutInput::new(
-                AvailableSpace {
-                    inline_size: AvailableSize::definite(other_axis_size),
-                    block_size: AvailableSize::definite(transferred_size),
-                },
-                constraints,
-                ParticipationInParentFormattingContext::Root,
-            ),
+        let mut input = LayoutInput::new(
+            AvailableSpace {
+                inline_size: AvailableSize::definite(other_axis_size),
+                block_size: AvailableSize::definite(transferred_size),
+            },
+            constraints,
+            ParticipationInParentFormattingContext::Root,
         );
+        // NB: This measures the block size of the contents of the box. A flex or grid container whose max-height is an
+        //     intrinsic size keyword would otherwise resolve it inside, which asks for this measurement again.
+        input.sizing.root_is_measured_for_its_content_block_size = matches!(
+            formatting_context::independent_formatting_context_type(node, &self.pass),
+            formatting_context::FormattingContextType::Flex | formatting_context::FormattingContextType::Grid
+        );
+        let result = formatting_context::lay_out_measurement_root_for_its_result(self.pass, node, root, input);
         result
             .content_block_size_for_aspect_ratio_minimum
             .unwrap_or(result.automatic_content_block_size)
