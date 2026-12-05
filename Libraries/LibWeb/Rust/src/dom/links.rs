@@ -29,7 +29,20 @@ crate::stage::main_thread_ffi_entries!(without_host);
 ///     main thread token lends cannot live across it, which the token's mutable borrow says.
 #[inline(always)]
 pub(crate) fn insert_child(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef, child: Option<NodeRef>) {
-    link_child(parent, node, child);
+    insert_child_with_subtree_roots(main_thread, parent, node, child, SubtreeRoots::All);
+}
+
+/// Inserts `node` into `parent`'s children before `child`, as insert_child() does, but makes `parent`'s root the root
+/// of the nodes of `node`'s subtree that `roots` says.
+#[inline(always)]
+pub(crate) fn insert_child_with_subtree_roots(
+    main_thread: &mut MainThread<'_>,
+    parent: NodeRef,
+    node: NodeRef,
+    child: Option<NodeRef>,
+    roots: SubtreeRoots,
+) {
+    link_child(parent, node, child, roots);
     tree_version::child_list_changed(main_thread, parent, node.is_element());
     account_for_linked_child(parent, node);
 }
@@ -113,7 +126,7 @@ pub(crate) fn change_associated_animation_count(node: NodeRef, delta: i32) {
 }
 
 #[inline]
-fn link_child(parent: NodeRef, node: NodeRef, child: Option<NodeRef>) {
+fn link_child(parent: NodeRef, node: NodeRef, child: Option<NodeRef>, roots: SubtreeRoots) {
     assert!(node.parent().is_none(), "an inserted node has no parent");
     let node_core = node.core();
     match child {
@@ -143,7 +156,10 @@ fn link_child(parent: NodeRef, node: NodeRef, child: Option<NodeRef>) {
         }
     }
     node_core.set_parent(Some(parent.pointer()));
-    set_root_for_subtree(node, parent.core().root());
+    match roots {
+        SubtreeRoots::All => set_root_for_subtree(node, parent.core().root()),
+        SubtreeRoots::RootOnly => node_core.set_root(parent.core().root()),
+    }
     child_index::child_linked(parent, node, child);
 }
 
@@ -194,6 +210,22 @@ fn set_root_for_subtree(node: NodeRef, root: NodePointer) {
     }
 }
 
+/// Makes the root of `node`, which has just joined a parent's children, the root of every node of its subtree, for the
+/// C++ steps of inserting it that read the root of a node below it before the walk that would give it its root, see
+/// SubtreeRoots::RootOnly. Where the nodes have their root already, they keep it.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_settle_subtree_roots(node: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
+    set_root_for_subtree(node, node.core().root());
+}
+
 /// Inserts `node` into `parent`'s children before `child`, or appends it if `child` is null, for DOM::Node.
 ///
 /// # Safety
@@ -229,7 +261,7 @@ pub unsafe extern "C" fn rust_dom_change_associated_animation_count(node: &NodeC
 /// across the write.
 #[cfg(test)]
 pub(crate) fn append_child_for_test(parent: NodeRef, node: NodeRef) {
-    link_child(parent, node, None);
+    link_child(parent, node, None, SubtreeRoots::All);
 }
 
 #[cfg(test)]

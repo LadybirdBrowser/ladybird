@@ -15,6 +15,7 @@ use super::hooks::InsertionKind;
 use super::hooks::ParserInserter;
 use super::id_map;
 use super::links;
+use super::links::SubtreeRoots;
 use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
@@ -182,7 +183,13 @@ fn insert_nodes<I: Inserter>(
         if child.is_some() || document_allows_child(parent, node) {
             // 2. If child is null, then append node to parent’s children.
             // 3. Otherwise, insert node into parent’s children before child’s index.
-            links::insert_child(main_thread, parent, node, child);
+            links::insert_child_with_subtree_roots(
+                main_thread,
+                parent,
+                node,
+                child,
+                subtree_roots_for_insertion(parent),
+            );
 
             // 4. If parent is a shadow host whose shadow root’s slot assignment is "named" and node is a slottable,
             //    then assign a slot for node.
@@ -274,6 +281,23 @@ fn insert_nodes<I: Inserter>(
     bump_dom_tree_version(main_thread, parent);
 }
 
+/// Which nodes of the subtree of a node that is about to join `parent`'s children take `parent`'s root as their root as
+/// it is linked.
+///
+/// OPTIMIZATION: The walk that connects a subtree that joins a connected parent visits every node of it, and gives each
+///               its new root on the way, see run_insertion_steps_for_subtree(), where nothing reads the root of a node
+///               below the subtree's root before the walk. Of the steps between the two, those of slots do nothing
+///               where parent is no shadow host and its root is no shadow root. The callback for the DOM's insertions
+///               into a connected parent gives the nodes their root itself before it does anything that could read
+///               it, see RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp.
+#[inline(always)]
+fn subtree_roots_for_insertion(parent: NodeRef) -> SubtreeRoots {
+    if parent.is_connected() && parent.shadow_root().is_none() && !parent.root().is_shadow_root() {
+        return SubtreeRoots::RootOnly;
+    }
+    SubtreeRoots::All
+}
+
 /// Whether `parent` allows `node` as its last child, which every node but a document does for every node it can be
 /// given: a document allows a comment, a processing instruction, and a doctype or an element where it has none yet.
 #[inline(always)]
@@ -332,7 +356,11 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
     //     run, since those can ask about nodes that come later in the subtree.
     let connects = node.parent().is_some_and(|parent| parent.is_connected());
     if connects {
+        let (old_root, root) = (node.pointer(), node.core().root());
         for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
+            // NB: The nodes below node take its root here where linking left them their old one, see
+            //     subtree_roots_for_insertion().
+            links::settle_root(inclusive_descendant, old_root, root);
             inclusive_descendant.core().set_connected_by_insertion();
             id_map::element_connected(main_thread, inclusive_descendant);
         });
