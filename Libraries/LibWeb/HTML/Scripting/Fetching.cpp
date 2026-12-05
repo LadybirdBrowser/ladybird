@@ -320,6 +320,10 @@ extern "C" {
 bool web_html_global_object_is_worklet_or_service_worker_global_scope(EnvironmentSettingsObject&);
 EnvironmentSettingsObject* web_html_script_settings_object(Script&);
 void web_html_fetch_context_set_error_to_rethrow_if_null(FetchContext&, JSValue error);
+JSValue web_html_fetch_context_error_to_rethrow(FetchContext&);
+void web_html_script_set_error_to_rethrow(Script&, JSValue error);
+void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>&, Script*);
+void web_html_fetch_descendants_of_and_link_a_module_script(ModuleScript&, FetchContext& state, EnvironmentSettingsObject& callback_settings, GC::Function<void(GC::Ptr<Script>)>& on_complete);
 u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSettingsObject&, FlatPtr specifier, FlatPtr type_attribute, FlatPtr* error_message);
 bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject&, FetchContext* load_state, FlatPtr specifier, FlatPtr type_attribute, GC::Cell& load, FlatPtr* error_message);
 void web_html_module_script_parse_error_and_record(Script&, JSValue* parse_error, void** record);
@@ -345,6 +349,21 @@ void web_html_fetch_context_set_error_to_rethrow_if_null(FetchContext& fetch_con
 {
     if (fetch_context.error_to_rethrow.is_null())
         fetch_context.error_to_rethrow = JS::HostABI::value_from_abi(error);
+}
+
+JSValue web_html_fetch_context_error_to_rethrow(FetchContext& fetch_context)
+{
+    return JS::HostABI::value_to_abi(fetch_context.error_to_rethrow);
+}
+
+void web_html_script_set_error_to_rethrow(Script& script, JSValue error)
+{
+    script.set_error_to_rethrow(JS::HostABI::value_from_abi(error));
+}
+
+void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>& on_complete, Script* script)
+{
+    on_complete.function()(script);
 }
 
 static JS::ModuleRequest module_request_from(FlatPtr specifier, FlatPtr type_attribute)
@@ -911,7 +930,7 @@ WebIDL::ExceptionOr<void> fetch_worklet_module_worker_script_graph(URL::URL cons
     };
 
     // onSingleFetchComplete given result is the following algorithm:
-    auto on_single_fetch_complete = create_on_fetch_script_complete(GC::Heap::the(), GC::captures(realm, fetch_client, destination, perform_fetch, on_complete), [](auto& realm, auto& fetch_client, auto& destination, auto& perform_fetch, auto& on_complete, GC::Ptr<Script> result) {
+    auto on_single_fetch_complete = create_on_fetch_script_complete(GC::Heap::the(), GC::captures(fetch_client, destination, perform_fetch, on_complete), [](auto& fetch_client, auto& destination, auto& perform_fetch, auto& on_complete, GC::Ptr<Script> result) {
         // 1. If result is null, run onComplete with null, and abort these steps.
         if (!result) {
             dbgln("on single fetch complete with nool");
@@ -920,7 +939,7 @@ WebIDL::ExceptionOr<void> fetch_worklet_module_worker_script_graph(URL::URL cons
         }
 
         // 2. Fetch the descendants of and link result given fetchClient, destination, and onComplete. If performFetch was given, pass it along as well.
-        fetch_descendants_of_and_link_a_module_script(realm, as<ModuleScript>(*result), fetch_client, destination, perform_fetch, on_complete);
+        fetch_descendants_of_and_link_a_module_script(as<ModuleScript>(*result), fetch_client, destination, perform_fetch, on_complete);
     });
 
     // 2. Fetch a single module script given url, fetchClient, destination, options, settingsObject, "client", true,
@@ -1131,7 +1150,7 @@ void fetch_single_module_script(JS::Realm& realm,
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-module-script-tree
 void fetch_external_module_script_graph(JS::Realm& realm, URL::URL const& url, EnvironmentSettingsObject& settings_object, ScriptFetchOptions const& options, OnFetchScriptComplete on_complete)
 {
-    auto steps = create_on_fetch_script_complete(GC::Heap::the(), GC::captures(realm, settings_object, on_complete), [](auto& realm, auto& settings_object, auto& on_complete, GC::Ptr<Script> result) {
+    auto steps = create_on_fetch_script_complete(GC::Heap::the(), GC::captures(settings_object, on_complete), [](auto& settings_object, auto& on_complete, GC::Ptr<Script> result) {
         // 1. If result is null, run onComplete given null, and abort these steps.
         if (!result) {
             on_complete->function()(nullptr);
@@ -1140,7 +1159,7 @@ void fetch_external_module_script_graph(JS::Realm& realm, URL::URL const& url, E
 
         // 2. Fetch the descendants of and link result given settingsObject, "script", and onComplete.
         auto& module_script = as<ModuleScript>(*result);
-        fetch_descendants_of_and_link_a_module_script(realm, module_script, GC::Ref { settings_object }, Fetch::Infrastructure::Request::Destination::Script, nullptr, on_complete);
+        fetch_descendants_of_and_link_a_module_script(module_script, GC::Ref { settings_object }, Fetch::Infrastructure::Request::Destination::Script, nullptr, on_complete);
     });
 
     // 1. Fetch a single module script given url, settingsObject, "script", options, settingsObject, "client", true, and with the following steps given result:
@@ -1150,7 +1169,7 @@ void fetch_external_module_script_graph(JS::Realm& realm, URL::URL const& url, E
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-modulepreload-module-script-graph
 void fetch_modulepreload_module_script_graph(JS::Realm& realm, URL::URL const& url, Fetch::Infrastructure::Request::Destination destination, EnvironmentSettingsObject& settings_object, ScriptFetchOptions const& options, OnFetchScriptComplete on_complete)
 {
-    auto steps = create_on_fetch_script_complete(GC::Heap::the(), GC::captures(realm, settings_object, destination, on_complete), [](auto& realm, auto& settings_object, auto& destination, auto& on_complete, GC::Ptr<Script> result) {
+    auto steps = create_on_fetch_script_complete(GC::Heap::the(), GC::captures(settings_object, destination, on_complete), [](auto& settings_object, auto& destination, auto& on_complete, GC::Ptr<Script> result) {
         // 1. Run onComplete given result.
         on_complete->function()(result);
 
@@ -1161,7 +1180,7 @@ void fetch_modulepreload_module_script_graph(JS::Realm& realm, URL::URL const& u
         //    destination, and an empty algorithm.
         if (result) {
             auto on_descendants_complete = create_on_fetch_script_complete(GC::Heap::the(), [](auto) { });
-            fetch_descendants_of_and_link_a_module_script(realm, as<ModuleScript>(*result), GC::Ref { settings_object }, destination, nullptr, on_descendants_complete);
+            fetch_descendants_of_and_link_a_module_script(as<ModuleScript>(*result), GC::Ref { settings_object }, destination, nullptr, on_descendants_complete);
         }
     });
 
@@ -1185,14 +1204,14 @@ void fetch_modulepreload_module_script_graph(JS::Realm& realm, URL::URL const& u
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-an-inline-module-script-graph
-void fetch_inline_module_script_graph(JS::Realm& realm, ByteString const& filename, Utf16View source_text, URL::URL const& base_url, EnvironmentSettingsObject& settings_object, ScriptFetchOptions const& options, size_t source_line_number, OnFetchScriptComplete on_complete)
+void fetch_inline_module_script_graph(ByteString const& filename, Utf16View source_text, URL::URL const& base_url, EnvironmentSettingsObject& settings_object, ScriptFetchOptions const& options, size_t source_line_number, OnFetchScriptComplete on_complete)
 {
     // 1. Let script be the result of creating a JavaScript module script using sourceText, settingsObject, baseURL, and options.
     auto script = ModuleScript::create_a_javascript_module_script(filename, source_text, settings_object, base_url, source_line_number, ScriptRegistry::IsInlineSource::Yes).release_value_but_fixme_should_propagate_errors();
     script->set_fetch_options(options);
 
     // 2. Fetch the descendants of and link script, given settingsObject, "script", and onComplete.
-    fetch_descendants_of_and_link_a_module_script(realm, *script, GC::Ref { settings_object }, Fetch::Infrastructure::Request::Destination::Script, nullptr, on_complete);
+    fetch_descendants_of_and_link_a_module_script(*script, GC::Ref { settings_object }, Fetch::Infrastructure::Request::Destination::Script, nullptr, on_complete);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-imported-module-script
@@ -1228,92 +1247,26 @@ void fetch_single_imported_module_script(JS::Realm& realm,
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-the-descendants-of-and-link-a-module-script
-void fetch_descendants_of_and_link_a_module_script(JS::Realm& realm,
-    ModuleScript& module_script,
+void fetch_descendants_of_and_link_a_module_script(ModuleScript& module_script,
     FetchClient const& fetch_client,
     Fetch::Infrastructure::Request::Destination destination,
     PerformTheFetchHook perform_fetch,
     OnFetchScriptComplete on_complete)
 {
-    // 1. Let record be moduleScript's record.
-    auto record = module_script.record();
-
-    // 2. If record is null, then:
-    if (record.has<Empty>()) {
-        // 1. Set moduleScript's error to rethrow to moduleScript's parse error.
-        module_script.set_error_to_rethrow(module_script.parse_error());
-
-        // 2. Run onComplete given moduleScript.
-        on_complete->function()(module_script);
-
-        // 3. Return.
-        return;
-    }
-
     // 3. Let state be Record { [[ErrorToRethrow]]: null, [[Destination]]: destination, [[PerformFetch]]: null, [[FetchClient]]: fetchClient }.
     auto state = GC::Heap::the().allocate<FetchContext>(JS::js_null(), destination, nullptr, fetch_client);
 
     // 4. If performFetch was given, set state.[[PerformFetch]] to performFetch.
     state->perform_fetch = perform_fetch;
 
-    // FIXME: These should most likely be steps in the spec.
-    // NOTE: For reasons beyond my understanding, we cannot use TemporaryExecutionContext here.
-    //       Calling perform_a_microtask_checkpoint() on the callback settings' responsible_event_loop
-    //       prevents this from functioning properly. HTMLParser::the_end would be run before
-    //       HTMLScriptElement::prepare_script had a chance to setup the callback to mark_done properly,
-    //       resulting in the event loop hanging forever awaiting for the script to be ready for parser
-    //       execution.
     // AD-HOC: A fetch client another process hosts has no realm here, so the callback runs in the module script's
     //         settings object.
     auto& callback_settings = fetch_client.visit(
         [](GC::Ref<EnvironmentSettingsObject> const& settings_object) -> EnvironmentSettingsObject& { return settings_object; },
         [&](NonnullRefPtr<RemoteEnvironmentSettings const> const&) -> EnvironmentSettingsObject& { return module_script.settings_object(); });
-    realm.vm().push_execution_context(callback_settings.realm_execution_context());
-    prepare_to_run_callback(callback_settings);
 
-    // 5. Let loadingPromise be record.LoadRequestedModules(state).
-    auto loading_promise = record.visit(
-        [](Empty) -> GC::Ref<JS::PromiseCapability> { VERIFY_NOT_REACHED(); },
-        [&](GC::Ref<JS::Module> module) { return GC::Ref { module->load_requested_modules(state) }; });
-
-    WebIDL::react_to_promise(loading_promise,
-        // 6. Upon fulfillment of loadingPromise, run the following steps:
-        GC::create_function(GC::Heap::the(), GC::captures(realm, record, module_script, on_complete), [](auto& realm, auto& record, auto& module_script, auto& on_complete, JS::Value) -> WebIDL::ExceptionOr<JS::Value> {
-            // 1. Perform record.Link().
-            auto linking_result = record.visit(
-                [](Empty) -> JS::ThrowCompletionOr<void> { VERIFY_NOT_REACHED(); },
-                [&](GC::Ref<JS::Module> module) { return module->link(realm.vm()); });
-
-            // If this throws an exception, set result's error to rethrow to that exception.
-            if (linking_result.is_throw_completion())
-                module_script.set_error_to_rethrow(linking_result.release_error().value());
-
-            // 2. Run onComplete given moduleScript.
-            on_complete->function()(module_script);
-
-            return JS::js_undefined();
-        }),
-
-        // 7. Upon rejection of loadingPromise, run the following steps:
-        GC::create_function(GC::Heap::the(), GC::captures(state, module_script, on_complete), [](auto& state, auto& module_script, auto& on_complete, JS::Value) -> WebIDL::ExceptionOr<JS::Value> {
-            // 1. If state.[[ErrorToRethrow]] is not null, set moduleScript's error to rethrow to state.[[ErrorToRethrow]] and run
-            //    onComplete given moduleScript.
-            if (!state->error_to_rethrow.is_null()) {
-                module_script.set_error_to_rethrow(state->error_to_rethrow);
-
-                on_complete->function()(module_script);
-            }
-            // 2. Otherwise, run onComplete given null.
-            else {
-                on_complete->function()(nullptr);
-            }
-
-            return JS::js_undefined();
-        }));
-
-    clean_up_after_running_callback(callback_settings);
-
-    realm.vm().pop_execution_context();
+    // NB: The Rust bindings run the other steps.
+    web_html_fetch_descendants_of_and_link_a_module_script(module_script, *state, callback_settings, *on_complete);
 }
 
 }
