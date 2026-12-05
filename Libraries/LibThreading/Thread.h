@@ -13,6 +13,7 @@
 #include <AK/DistinctNumeric.h>
 #include <AK/Function.h>
 #include <AK/Result.h>
+#include <AK/ThreadID.h>
 #include <LibCore/EventReceiver.h>
 #include <LibCore/Platform/ThreadQoS.h>
 #include <pthread.h>
@@ -75,7 +76,7 @@ public:
     Result<T, ThreadError> join();
 
     ByteString thread_name() const;
-    pthread_t tid() const;
+    AK::ThreadID tid() const;
     ThreadState state() const;
     bool is_started() const;
     bool needs_to_be_joined() const;
@@ -85,6 +86,7 @@ private:
     explicit Thread(ESCAPING Function<intptr_t()> action, StringView thread_name);
     Function<intptr_t()> m_action;
     pthread_t m_tid {};
+    AK::ThreadID m_thread_id;
     ByteString m_thread_name;
     Atomic<ThreadState> m_state { ThreadState::Startable };
     size_t m_stack_size { 0 };
@@ -114,16 +116,6 @@ Result<T, ThreadError> Thread::join()
 }
 
 }
-
-#ifdef AK_OS_WINDOWS
-template<>
-struct AK::Formatter<pthread_t> : AK::Formatter<FormatString> {
-    ErrorOr<void> format(FormatBuilder& builder, pthread_t const& tid)
-    {
-        return Formatter<FormatString>::format(builder, "{}"sv, pthread_getw32threadid_np(tid));
-    }
-};
-#endif
 
 template<>
 struct AK::Formatter<Threading::Thread> : AK::Formatter<FormatString> {
