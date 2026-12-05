@@ -31,6 +31,7 @@ enum Web::ServiceWorker::CacheStorageError : u8 {
     TypeError,
     InvalidStateError,
     SecurityError,
+    QuotaExceededError,
 }
 
 [ExistingCpp]
@@ -43,7 +44,6 @@ struct Web::ServiceWorker::CachedRequest {
 
 [ExistingCpp]
 struct Web::ServiceWorker::CachedResponse {
-    Vector<HTTP::Header> filtered_header_list;
     ByteBuffer description;
     Optional<ByteBuffer> body;
 }

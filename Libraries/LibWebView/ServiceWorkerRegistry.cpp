@@ -19,6 +19,7 @@
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalWindow.h>
+#include <LibWebView/ServiceWorkerCacheStore.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ServiceWorkerStore.h>
 #include <LibWebView/WebContentClient.h>
@@ -3853,6 +3854,12 @@ Optional<Vector<ServiceWorkerScriptResource>> ServiceWorkerRegistry::script_reso
     return script_resources.release_value();
 }
 
+void ServiceWorkerRegistry::load_stored_caches()
+{
+    if (auto* store = m_session.service_worker_cache_store.ptr())
+        m_cache_storage.load_stored_caches(*store);
+}
+
 void ServiceWorkerRegistry::load_stored_registrations()
 {
     load_stored_registrations([](Partition const&) { return true; });
@@ -4034,6 +4041,7 @@ void ServiceWorkerRegistry::reload_stored_registrations_for_testing(URL::Origin 
     m_ready_requests.remove_all_matching([&](auto const& ready_request) { return is_of_test(ready_request.partition); });
 
     load_stored_registrations([&](Partition const& partition) { return is_of_test(partition); });
+    m_cache_storage.reload_stored_caches_for_testing([&](Partition const& partition) { return is_of_test(partition); });
 }
 
 }

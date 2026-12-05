@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, PrimitiveString, PropertyKey,
-    Realm, Trace, Value, Vm,
+    Realm, Throw, Trace, Value, Vm,
 };
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -36,6 +36,8 @@ use crate::service_worker::service_worker_container::{
 };
 use crate::streams::readable_stream::{ReadableStream, is_readable_stream_locked};
 use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
+use crate::webidl::dom_exception::DOMExceptionFields;
+use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
 
 unsafe extern "C" {
     fn web_service_worker_request_method_is_get(request: *mut c_void) -> bool;
@@ -1070,7 +1072,7 @@ const CACHE_REQUEST_KINDS: [ServiceWorkerRequestKind; 9] = [
 ];
 
 /// The steps that the Hub ran for the request threw. `error` is 0 for a TypeError, 1 for an "InvalidStateError"
-/// DOMException and 2 for a "SecurityError" DOMException.
+/// DOMException, 2 for a "SecurityError" DOMException and 3 for a QuotaExceededError.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_service_worker_cache_operation_failed(vm: &Vm, request_id: u64, error: u8) {
     let Some((request, _root)) = take_pending_request_of_kinds(vm, request_id, &CACHE_REQUEST_KINDS) else {
@@ -1082,10 +1084,24 @@ pub extern "C" fn web_rust_service_worker_cache_operation_failed(vm: &Vm, reques
             "InvalidStateError",
             Utf16String::from_utf8("The cache operation adds a request that an earlier operation added"),
         ),
-        _ => Exception::Dom(
+        2 => Exception::Dom(
             "SecurityError",
             Utf16String::from_utf8("Cache storage is not available to this context"),
         ),
+        _ => {
+            let fields = QuotaExceededErrorFields {
+                dom_exception: DOMExceptionFields {
+                    name: Utf16String::from_utf8("QuotaExceededError"),
+                    message: Utf16String::from_utf8("The cache could not be stored"),
+                },
+                quota: None,
+                requested: None,
+            };
+            Exception::Thrown(Throw::new(Value::from_object(quota_exceeded_error::create(
+                promise_realm(request.promise),
+                &fields,
+            ))))
+        }
     };
     with_temporary_execution_context_and_callbacks(promise_realm(request.promise), || {
         reject_promise_with_exception(vm, request.promise, exception);

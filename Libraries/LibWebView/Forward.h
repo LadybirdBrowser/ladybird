@@ -66,6 +66,7 @@ class ProcessManager;
 class RequestServerInstance;
 class RequestServerManager;
 class RequestServerSiteBindings;
+class ServiceWorkerCacheStore;
 class ServiceWorkerRegistry;
 class ServiceWorkerStore;
 class FetchController;

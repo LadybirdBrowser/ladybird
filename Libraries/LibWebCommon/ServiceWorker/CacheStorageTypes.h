@@ -30,7 +30,6 @@ struct CachedRequest {
 
 // A response of a request response list, with its body's bytes.
 struct CachedResponse {
-    Vector<HTTP::Header> filtered_header_list;
     ByteBuffer description;
     Optional<ByteBuffer> body;
 };
@@ -106,6 +105,7 @@ enum class CacheStorageError : u8 {
     TypeError,
     InvalidStateError,
     SecurityError,
+    QuotaExceededError,
 };
 
 struct CacheStorageItems {

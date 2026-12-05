@@ -1,0 +1,13 @@
+Names: ["first","second \ud800"]
+Requests: made?query, fetched.txt, without-a-body
+The request that the page made: GET, X-Request: kept, credentials: omit, referrerPolicy: no-referrer
+Its response without the header that it varies on: no match
+Its response: default 201 "Made"  [Content-Type: text/plain;charset=UTF-8, X-From: null, X-Made: yes] "made by the page"
+The response that was fetched: basic 203 "Non-Authoritative Information" fetched.txt [Content-Type: text/plain, X-From: the server, X-Made: null] "fetched from the server"
+The response without a body: 204, body: null
+The opaque response: opaque 0
+A response that was put afterwards: default 200 ""  [Content-Type: text/plain;charset=UTF-8, X-From: null, X-Made: null] "put later"
+The service worker reads: put later
+delete(): true, true
+Names afterwards: []
+unregister(): true
