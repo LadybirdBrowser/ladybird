@@ -85,18 +85,6 @@ void Notifier::close()
     m_handle = no_handle;
 }
 
-void Notifier::set_type(Type type)
-{
-    if (m_is_enabled) {
-        // FIXME: Directly communicate intent to the EventLoop.
-        set_enabled(false);
-        m_type = type;
-        set_enabled(true);
-    } else {
-        m_type = type;
-    }
-}
-
 void Notifier::event(Core::Event& event)
 {
     if (event.type() == Core::Event::NotifierActivation) {

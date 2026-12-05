@@ -95,19 +95,6 @@ ErrorOr<NonnullOwnPtr<TCPSocket>> TCPServer::accept()
     return socket;
 }
 
-Optional<IPv4Address> TCPServer::local_address() const
-{
-    if (!m_socket.is_valid())
-        return {};
-
-    sockaddr_in address;
-    socklen_t len = sizeof(address);
-    if (getsockname(m_socket.fd(), (sockaddr*)&address, &len) != 0)
-        return {};
-
-    return IPv4Address(address.sin_addr.s_addr);
-}
-
 Optional<u16> TCPServer::local_port() const
 {
     if (!m_socket.is_valid())

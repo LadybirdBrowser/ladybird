@@ -343,7 +343,6 @@ public:
     ErrorOr<size_t> send_message(ReadonlyBytes msg, int flags, Vector<int, 1> fds = {});
 
     ErrorOr<pid_t> peer_pid() const;
-    ErrorOr<Bytes> read_without_waiting(Bytes buffer);
 
     /// Release the socket associated with this LocalSocket. After the socket is
     /// released, the LocalSocket will be considered "closed" and all operations done

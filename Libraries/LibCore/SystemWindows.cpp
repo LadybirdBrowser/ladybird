@@ -78,16 +78,6 @@ ErrorOr<void> commit_memory(void* address, size_t size, [[maybe_unused]] MemoryT
     return {};
 }
 
-ErrorOr<void> protect_memory_readonly(void* address, size_t size)
-{
-    if (size == 0)
-        return {};
-    DWORD previous_protection;
-    if (!VirtualProtect(address, size, PAGE_READONLY, &previous_protection))
-        return Error::from_windows_error();
-    return {};
-}
-
 ErrorOr<void> decommit_memory(void* address, size_t size, [[maybe_unused]] MemoryTag tag)
 {
     if (size == 0)

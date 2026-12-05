@@ -58,7 +58,6 @@ public:
     int fd() const { return m_handle; }
 #endif
     Type type() const { return m_type; }
-    void set_type(Type type);
 
     void event(Core::Event&) override;
 

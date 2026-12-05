@@ -27,7 +27,6 @@ public:
 
     bool is_valid() const { return m_valid; }
     void start();
-    void reset();
 
     i64 elapsed_milliseconds() const;
     AK::Duration elapsed_time() const;

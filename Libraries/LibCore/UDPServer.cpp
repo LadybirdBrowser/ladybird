@@ -74,19 +74,6 @@ ErrorOr<ByteBuffer> UDPServer::receive(size_t size)
     return receive(size, saddr);
 }
 
-Optional<IPv4Address> UDPServer::local_address() const
-{
-    if (!m_socket.is_valid())
-        return {};
-
-    sockaddr_in address;
-    socklen_t len = sizeof(address);
-    if (getsockname(m_socket.fd(), (sockaddr*)&address, &len) != 0)
-        return {};
-
-    return IPv4Address(address.sin_addr.s_addr);
-}
-
 Optional<u16> UDPServer::local_port() const
 {
     if (!m_socket.is_valid())
